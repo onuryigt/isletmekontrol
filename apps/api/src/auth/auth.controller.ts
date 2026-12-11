@@ -18,8 +18,8 @@ export class AuthController {
 
   @Public()
   @Post('auth/signup')
-  signup(@Body() dto: SignupDto) {
-    return this.auth.signup(dto);
+  signup(@Body() dto: SignupDto, @Req() req: Request) {
+    return this.auth.signup(dto, req.ip);
   }
 
   @Public()
@@ -65,7 +65,7 @@ export class AuthController {
   async accept(@Body() dto: AcceptInvitationDto, @Req() req: Request) {
     const header = req.headers.authorization;
     const userId = header ? await this.tokens.verifyBearer(header) : undefined;
-    return this.auth.acceptInvitation(dto, userId);
+    return this.auth.acceptInvitation(dto, userId, req.ip);
   }
 
   /** Her zaman aynı yanıt döner; e-postanın kayıtlı olup olmadığı belli olmaz. */

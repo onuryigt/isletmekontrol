@@ -4,6 +4,12 @@ import { JwtModule } from '@nestjs/jwt';
 
 import { AccessService } from './access/access.service';
 import { AuthController } from './auth/auth.controller';
+import { BillingController } from './billing/billing.controller';
+import { BillingService } from './billing/billing.service';
+import { BILLING_PRICING } from './billing/branch-limit';
+import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
+import { pricingFromEnv } from './billing/pricing';
+import { RenewalScheduler } from './billing/renewal.scheduler';
 import { AuthService } from './auth/auth.service';
 import { PasswordResetService } from './auth/password-reset.service';
 import { BusinessesController } from './businesses/businesses.controller';
@@ -37,7 +43,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -47,7 +53,11 @@ function jwtSecret() {
     MembersService,
     TokenVerifier,
     PasswordResetService,
+    BillingService,
+    RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
+    { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
+    { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },

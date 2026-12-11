@@ -15,7 +15,7 @@ import {
 import { Reflector } from '@nestjs/core';
 
 import { AccessService } from '../access/access.service';
-import { PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY } from './decorators';
+import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,10 +49,23 @@ export class AuthGuard implements CanActivate {
     if (loaded.accountStatus === 'SUSPENDED') {
       throw new ForbiddenException('Hesap askıya alınmış.');
     }
-    if (loaded.accountStatus === 'READ_ONLY' && !SAFE_METHODS.has(req.method)) {
-      throw new ForbiddenException('Hesap salt okunur durumda.');
+    if (
+      loaded.accountStatus === 'READ_ONLY' &&
+      !SAFE_METHODS.has(req.method) &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_READ_ONLY_KEY, targets)
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_READ_ONLY',
+        reason: loaded.statusReason ?? 'MANUAL',
+        message: readOnlyMessage(loaded.statusReason),
+      });
     }
     req.access = loaded.access;
+
+    if (this.reflector.getAllAndOverride<boolean>(OWNER_ONLY_KEY, targets) && !loaded.access.isOwner) {
+      throw new ForbiddenException('Bu işlemi yalnızca hesap sahibi yapabilir.');
+    }
 
     const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
     if (required && !loaded.access.has(required)) {
@@ -60,4 +73,10 @@ export class AuthGuard implements CanActivate {
     }
     return true;
   }
+}
+
+function readOnlyMessage(reason?: string) {
+  if (reason === 'TRIAL_ENDED') return 'Deneme süresi bitti; hesap salt okunur. Hesap sahibi abonelik başlatınca devam edebilirsiniz.';
+  if (reason === 'SUBSCRIPTION_ENDED') return 'Abonelik sona erdi; hesap salt okunur. Hesap sahibi aboneliği yenileyince devam edebilirsiniz.';
+  return 'Hesap salt okunur durumda.';
 }

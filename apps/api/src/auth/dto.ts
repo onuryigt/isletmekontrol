@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { Equals, IsBoolean, IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+
+const MUST_ACCEPT = 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const lower = ({ value }: { value: unknown }) =>
@@ -14,6 +16,10 @@ export class SignupDto {
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
+  /** Kullanım koşullarını kabul ediyorum (zorunlu). */
+  @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptTerms: boolean;
+  /** KVKK aydınlatma metnini okudum (zorunlu). */
+  @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptPrivacyNotice: boolean;
 }
 
 export class LoginDto {
@@ -32,6 +38,9 @@ export class AcceptInvitationDto {
   @IsString() @MaxLength(300) token: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) fullName?: string;
   @IsOptional() @IsString() @MinLength(8) @MaxLength(200) password?: string;
+  /** Yeni kullanıcı oluşturuluyorsa zorunlu. */
+  @IsOptional() @IsBoolean() acceptTerms?: boolean;
+  @IsOptional() @IsBoolean() acceptPrivacyNotice?: boolean;
 }
 
 export class ForgotPasswordDto {

@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../db/prisma.service';
+import { effectiveAccountState } from '../billing/account-state';
 import { Access } from './access';
 
 export type AccessLoadResult =
-  | { ok: true; access: Access; accountStatus: string }
+  | { ok: true; access: Access; accountStatus: string; statusReason?: string }
   | { ok: false; reason: 'NOT_MEMBER' };
 
 /** Bir kullanıcının seçtiği hesaptaki yetkisini yükler. */
@@ -17,7 +18,7 @@ export class AccessService {
       const membership = await tx.membership.findFirst({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { status: true } },
+          account: { select: { status: true, trialEndsAt: true, accessEndsAt: true } },
           role: { include: { permissions: true } },
           units: { include: { branch: { select: { id: true, businessId: true } } } },
         },
@@ -38,7 +39,9 @@ export class AccessService {
           .filter((u) => u.branch)
           .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
       });
-      return { ok: true, access, accountStatus: membership.account.status } as const;
+      // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.
+      const state = effectiveAccountState(membership.account);
+      return { ok: true, access, accountStatus: state.status, statusReason: state.reason } as const;
     });
   }
 }

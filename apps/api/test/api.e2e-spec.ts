@@ -34,7 +34,7 @@ describe('API', () => {
       .expect(201);
     const acc = await request(server())
       .post('/invitations/accept')
-      .send({ token: inv.body.token, fullName: 'Davetli Kişi', password: 'parola-12345' })
+      .send({ token: inv.body.token, fullName: 'Davetli Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
       .expect(200);
     return { token: acc.body.accessToken as string, email, membershipId: acc.body.membershipId as string, roleId: role.id };
   }
@@ -58,7 +58,7 @@ describe('API', () => {
     it('aynı e-postayla ikinci kayıt reddedilir', async () => {
       await request(server())
         .post('/auth/signup')
-        .send({ fullName: 'Başka Kişi', email: A.email, password: 'parola-12345', businessName: 'Yeni İşletme' })
+        .send({ fullName: 'Başka Kişi', email: A.email, password: 'parola-12345', businessName: 'Yeni İşletme', acceptTerms: true, acceptPrivacyNotice: true })
         .expect(409);
     });
 
@@ -131,7 +131,7 @@ describe('API', () => {
       const [, invId, secret] = inv.body.token.split('.');
       await request(server())
         .post('/invitations/accept')
-        .send({ token: `${A.accountId}.${invId}.${secret}`, fullName: 'X Y', password: 'parola-12345' })
+        .send({ token: `${A.accountId}.${invId}.${secret}`, fullName: 'X Y', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
         .expect(404);
     });
   });
@@ -293,7 +293,7 @@ describe('API', () => {
       await request(server()).get('/invitations/preview').query({ token: 'bozuk' }).expect(404);
       await request(server()).get('/invitations/preview').expect(404);
 
-      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Ön İzleme', password: 'parola-12345' }).expect(200);
+      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Ön İzleme', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
       await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(404);
     });
 
@@ -316,12 +316,12 @@ describe('API', () => {
       const staff = roles.body.find((r: any) => r.name === 'Personel');
       const api = as(app, A.token, A.accountId);
       const inv = await api.post('/invitations').send({ email: uniqueEmail(), roleId: staff.id, units: [{ branchId: A.branchId }] }).expect(201);
-      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Bir Kişi', password: 'parola-12345' }).expect(200);
-      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Bir Kişi', password: 'parola-12345' }).expect(404);
+      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Bir Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
+      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Bir Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(404);
 
       const inv2 = await api.post('/invitations').send({ email: uniqueEmail(), roleId: staff.id, units: [{ branchId: A.branchId }] }).expect(201);
       await api.delete(`/invitations/${inv2.body.id}`).expect(200);
-      await request(server()).post('/invitations/accept').send({ token: inv2.body.token, fullName: 'Bir Kişi', password: 'parola-12345' }).expect(404);
+      await request(server()).post('/invitations/accept').send({ token: inv2.body.token, fullName: 'Bir Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(404);
     });
 
     it('kayıtlı kişi giriş yapıp daveti kabul eder ve iki hesabı da görür', async () => {
@@ -332,7 +332,7 @@ describe('API', () => {
         .send({ email: B.email, roleId: staff.id, units: [{ branchId: A.branchId }] })
         .expect(201);
       // Giriş yapmadan aynı e-postayla yeni kullanıcı açılamaz.
-      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'X Y', password: 'parola-12345' }).expect(409);
+      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'X Y', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(409);
       // Başka bir kullanıcı bu daveti kendi hesabıyla kabul edemez.
       await as(app, A.token).post('/invitations/accept').send({ token: inv.body.token }).expect(403);
       await as(app, B.token).post('/invitations/accept').send({ token: inv.body.token }).expect(200);

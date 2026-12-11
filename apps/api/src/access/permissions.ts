@@ -31,7 +31,6 @@ const ALL: PermissionScope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
 export const PERMISSIONS = [
   // Hesap
   { key: 'ACCOUNT_MANAGE', label: 'Hesap bilgilerini yönet', group: 'Hesap', scopes: A },
-  { key: 'BILLING_MANAGE', label: 'Abonelik ve ödemeyi yönet', group: 'Hesap', scopes: A },
   { key: 'ROLE_VIEW', label: 'Rolleri gör', group: 'Hesap', scopes: A },
   { key: 'ROLE_MANAGE', label: 'Rolleri yönet', group: 'Hesap', scopes: A },
   // İşletme ve şube

@@ -1,0 +1,173 @@
+/**
+ * Fiyat ve abonelik kuralları. Bütün tutarlar kuruş cinsindendir (tam sayı),
+ * KDV hariç saklanır ve ayrıca hesaplanır.
+ *
+ * Varsayılan değerler fiyat önerisinden gelir ve henüz kesinleşmemiştir.
+ * Kod değiştirmeden ayarlamak için `BILLING_PRICING_JSON` ortam değişkenine
+ * aşağıdaki alanlardan değişecek olanlar JSON olarak verilir, örneğin:
+ *   BILLING_PRICING_JSON='{"singleBranchMonthlyKurus":109000,"trialDays":30}'
+ * Değerler açılışta doğrulanır; hatalıysa uygulama başlamaz.
+ */
+
+export type BillingPeriodKey = 'MONTHLY' | 'YEARLY';
+
+export interface PricingConfig {
+  currency: 'TRY';
+  /** Tek şubeli hesabın aylık ücreti. */
+  singleBranchMonthlyKurus: number;
+  /** 2 ile `multiBranchUpTo` arası şubede, şube başına aylık ücret. */
+  multiBranchMonthlyKurus: number;
+  multiBranchUpTo: number;
+  /** `multiBranchUpTo`'dan sonraki her şubenin aylık ücreti. */
+  extraBranchMonthlyKurus: number;
+  /** KDV oranı (yüzde). Fiyatlar KDV hariçtir. */
+  vatPercent: number;
+  /** Yıllık ödemede bedava ay sayısı (yıllık = aylık × (12 − bu)). */
+  yearlyFreeMonths: number;
+  /** Kayıtta verilen ücretsiz deneme süresi. */
+  trialDays: number;
+  /** Deneme süresinde açılabilecek en fazla etkin şube. */
+  trialBranchLimit: number;
+  /** Yenileme ödemesi alınamazsa salt okunura geçmeden önceki ek süre. */
+  graceDays: number;
+  /** Bir hesabın satın alabileceği en fazla şube (yanlış girişe karşı). */
+  maxBranches: number;
+}
+
+export const DEFAULT_PRICING: PricingConfig = {
+  currency: 'TRY',
+  singleBranchMonthlyKurus: 99_000,
+  multiBranchMonthlyKurus: 79_000,
+  multiBranchUpTo: 9,
+  extraBranchMonthlyKurus: 59_000,
+  vatPercent: 20,
+  yearlyFreeMonths: 2,
+  trialDays: 14,
+  trialBranchLimit: 5,
+  graceDays: 3,
+  maxBranches: 500,
+};
+
+const INT_FIELDS: (keyof PricingConfig)[] = [
+  'singleBranchMonthlyKurus',
+  'multiBranchMonthlyKurus',
+  'multiBranchUpTo',
+  'extraBranchMonthlyKurus',
+  'vatPercent',
+  'yearlyFreeMonths',
+  'trialDays',
+  'trialBranchLimit',
+  'graceDays',
+  'maxBranches',
+];
+
+export function validatePricing(c: PricingConfig): PricingConfig {
+  for (const k of INT_FIELDS) {
+    const v = c[k];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+      throw new Error(`Fiyat ayarı hatalı: ${k} sıfır ya da pozitif bir tam sayı olmalı.`);
+    }
+  }
+  if (c.currency !== 'TRY') throw new Error('Fiyat ayarı hatalı: şimdilik yalnızca TRY destekleniyor.');
+  if (c.multiBranchUpTo < 1) throw new Error('Fiyat ayarı hatalı: multiBranchUpTo en az 1 olmalı.');
+  if (c.yearlyFreeMonths > 11) throw new Error('Fiyat ayarı hatalı: yearlyFreeMonths en fazla 11 olabilir.');
+  if (c.trialBranchLimit < 1 || c.maxBranches < 1) {
+    throw new Error('Fiyat ayarı hatalı: şube sınırları en az 1 olmalı.');
+  }
+  return c;
+}
+
+export function pricingFromEnv(env: NodeJS.ProcessEnv = process.env): PricingConfig {
+  const raw = env.BILLING_PRICING_JSON;
+  if (!raw) return { ...DEFAULT_PRICING };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('BILLING_PRICING_JSON geçerli bir JSON değil.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('BILLING_PRICING_JSON bir nesne olmalı.');
+  }
+  const unknownKeys = Object.keys(parsed).filter((k) => !(k in DEFAULT_PRICING));
+  if (unknownKeys.length) throw new Error(`BILLING_PRICING_JSON bilinmeyen alan: ${unknownKeys.join(', ')}`);
+  return validatePricing({ ...DEFAULT_PRICING, ...(parsed as Partial<PricingConfig>) });
+}
+
+/** KDV hariç aylık ücret. */
+export function monthlyNetKurus(c: PricingConfig, branches: number): number {
+  if (!Number.isInteger(branches) || branches < 1) throw new RangeError('Şube sayısı en az 1 olmalı.');
+  if (branches === 1) return c.singleBranchMonthlyKurus;
+  if (branches <= c.multiBranchUpTo) return branches * c.multiBranchMonthlyKurus;
+  return c.multiBranchUpTo * c.multiBranchMonthlyKurus + (branches - c.multiBranchUpTo) * c.extraBranchMonthlyKurus;
+}
+
+export function periodMonths(c: PricingConfig, period: BillingPeriodKey): number {
+  return period === 'MONTHLY' ? 1 : 12 - c.yearlyFreeMonths;
+}
+
+export function vatOf(c: PricingConfig, netKurus: number): number {
+  return Math.round((netKurus * c.vatPercent) / 100);
+}
+
+export interface Quote {
+  branches: number;
+  period: BillingPeriodKey;
+  /** Şube başına düşen aylık ortalama (gösterim için). */
+  perBranchMonthlyKurus: number;
+  monthlyNetKurus: number;
+  netKurus: number;
+  taxKurus: number;
+  totalKurus: number;
+  /** Yıllıkta aylık ödemeye göre kazanç (KDV hariç). */
+  savingKurus: number;
+  vatPercent: number;
+  currency: 'TRY';
+}
+
+export function quote(c: PricingConfig, branches: number, period: BillingPeriodKey): Quote {
+  const monthly = monthlyNetKurus(c, branches);
+  const net = monthly * periodMonths(c, period);
+  const tax = vatOf(c, net);
+  return {
+    branches,
+    period,
+    perBranchMonthlyKurus: Math.round(monthly / branches),
+    monthlyNetKurus: monthly,
+    netKurus: net,
+    taxKurus: tax,
+    totalKurus: net + tax,
+    savingKurus: period === 'YEARLY' ? monthly * 12 - net : 0,
+    vatPercent: c.vatPercent,
+    currency: c.currency,
+  };
+}
+
+/** Dönem sonu: başlangıçtan 1 ay ya da 1 yıl sonra (ay sonları taşmaz: 31 Ocak → 28/29 Şubat). */
+export function addPeriod(start: Date, period: BillingPeriodKey): Date {
+  const months = period === 'MONTHLY' ? 1 : 12;
+  const d = new Date(start.getTime());
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, lastDay));
+  return d;
+}
+
+/**
+ * Dönem ortasında şube artırmanın farkı: yeni ve eski dönem ücretinin farkı,
+ * dönemin kalan kısmı oranında (KDV hariç, kuruşa yuvarlanır).
+ */
+export function upgradeNetKurus(
+  c: PricingConfig,
+  args: { fromBranches: number; toBranches: number; period: BillingPeriodKey; periodStart: Date; periodEnd: Date; now: Date },
+): number {
+  if (args.toBranches <= args.fromBranches) return 0;
+  const months = periodMonths(c, args.period);
+  const diff = (monthlyNetKurus(c, args.toBranches) - monthlyNetKurus(c, args.fromBranches)) * months;
+  const total = args.periodEnd.getTime() - args.periodStart.getTime();
+  const left = Math.max(0, args.periodEnd.getTime() - Math.max(args.now.getTime(), args.periodStart.getTime()));
+  if (total <= 0) return 0;
+  return Math.max(0, Math.round((diff * left) / total));
+}

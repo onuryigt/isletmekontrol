@@ -54,6 +54,7 @@ model User {
 
   memberships         Membership[]
   passwordResetTokens PasswordResetToken[]
+  legalAcceptances    LegalAcceptance[]
 
   @@map("users")
 }
@@ -64,6 +65,9 @@ model Account {
   name        String
   status      AccountStatus @default(TRIAL)
   trialEndsAt DateTime?     @map("trial_ends_at")
+  /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
+  /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
+  accessEndsAt DateTime?    @map("access_ends_at")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
 
@@ -78,6 +82,9 @@ model Account {
   attendance      AttendanceRecord[]
   tasks           Task[]
   leaveRequests   LeaveRequest[]
+  subscription    Subscription?
+  billingProfile  BillingProfile?
+  payments        Payment[]
 
   @@map("accounts")
 }
@@ -391,4 +398,147 @@ model LeaveRequest {
   @@index([accountId])
   @@index([membershipId, startDate])
   @@map("leave_requests")
+}
+
+// ---------------------------------------------------------------------------
+// 4. aşama: abonelik, fatura bilgileri, ödemeler ve yasal metin onayları
+// ---------------------------------------------------------------------------
+
+enum BillingPeriod {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  /// Dönem ödendi.
+  ACTIVE
+  /// Yenileme ödemesi alınamadı; ek süre içinde tekrar denenir.
+  PAST_DUE
+  /// Sahip iptal etti; dönem sonunda yenilenmez.
+  CANCELED
+}
+
+/// Hesabın ücretli aboneliği. Deneme süresi hesapta (`trial_ends_at`) tutulur;
+/// bu kayıt ilk ödemeyle oluşur.
+model Subscription {
+  id                   String             @id @default(uuid()) @db.Uuid
+  accountId            String             @unique @map("account_id") @db.Uuid
+  status               SubscriptionStatus @default(ACTIVE)
+  period               BillingPeriod
+  /// Ödenmiş şube sayısı: hesapta en fazla bu kadar etkin şube olabilir.
+  branchLimit          Int                @map("branch_limit")
+  /// Bir sonraki yenilemede geçerli olacak değişiklikler (azaltma, dönem değişikliği).
+  nextBranchLimit      Int?               @map("next_branch_limit")
+  nextPeriod           BillingPeriod?     @map("next_period")
+  currentPeriodStart   DateTime           @map("current_period_start")
+  currentPeriodEnd     DateTime           @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  canceledAt           DateTime?          @map("canceled_at")
+  /// Son başarısız yenileme denemesi (tekrar deneme aralığı için).
+  lastRenewalAttemptAt DateTime?          @map("last_renewal_attempt_at")
+  provider             String
+  /// Sağlayıcıda kayıtlı ödeme yönteminin anahtarı (kart numarası DEĞİL).
+  paymentMethodRef     String?            @map("payment_method_ref")
+  /// Gösterim için: "Kart •••• 4242" gibi.
+  paymentMethodLabel   String?            @map("payment_method_label")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+enum BillingPartyType {
+  INDIVIDUAL
+  CORPORATE
+}
+
+/// Fatura bilgileri: faturanın kime kesileceği.
+model BillingProfile {
+  id         String           @id @default(uuid()) @db.Uuid
+  accountId  String           @unique @map("account_id") @db.Uuid
+  partyType  BillingPartyType @map("party_type")
+  /// Bireyselde ad soyad, kurumsalda ticari unvan.
+  name       String
+  /// Kurumsalda vergi kimlik numarası (10 hane), bireyselde T.C. kimlik numarası (11 hane).
+  taxId      String           @map("tax_id")
+  taxOffice  String?          @map("tax_office")
+  address    String
+  district   String?
+  city       String
+  postalCode String?          @map("postal_code")
+  email      String
+  phone      String?
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("billing_profiles")
+}
+
+enum PaymentKind {
+  /// İlk abonelik ödemesi.
+  NEW
+  /// Dönem yenileme.
+  RENEWAL
+  /// Dönem içinde şube artırma farkı.
+  UPGRADE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// Ödeme denemesi ve sonucu. Tutarlar kuruş cinsinden.
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  accountId     String        @map("account_id") @db.Uuid
+  kind          PaymentKind
+  status        PaymentStatus
+  provider      String
+  /// Sağlayıcının işlem anahtarı. Aynı işlem iki kez kaydedilmez.
+  providerRef   String        @map("provider_ref")
+  period        BillingPeriod
+  branchCount   Int           @map("branch_count")
+  netKurus      Int           @map("net_kurus")
+  taxKurus      Int           @map("tax_kurus")
+  totalKurus    Int           @map("total_kurus")
+  currency      String        @default("TRY")
+  periodStart   DateTime      @map("period_start")
+  periodEnd     DateTime      @map("period_end")
+  failureReason String?       @map("failure_reason")
+  createdById   String?       @map("created_by_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerRef])
+  @@index([accountId, createdAt])
+  @@map("payments")
+}
+
+enum LegalDocument {
+  TERMS
+  PRIVACY_NOTICE
+}
+
+/// Kişinin yasal metinleri hangi sürümüyle ne zaman onayladığı. Kişiye ait
+/// (hesaplar arası), RLS dışında; yalnızca kimlik servisi yazar.
+model LegalAcceptance {
+  id         String        @id @default(uuid()) @db.Uuid
+  userId     String        @map("user_id") @db.Uuid
+  document   LegalDocument
+  version    String
+  acceptedAt DateTime      @default(now()) @map("accepted_at")
+  ip         String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("legal_acceptances")
 }

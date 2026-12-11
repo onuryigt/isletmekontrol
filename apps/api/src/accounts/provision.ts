@@ -7,7 +7,7 @@
 import type { Tx } from '../db/prisma.service';
 import { ROLE_TEMPLATES } from '../access/role-templates';
 
-export const TRIAL_DAYS = 14;
+import { DEFAULT_PRICING } from '../billing/pricing';
 
 export interface ProvisionInput {
   accountId: string;
@@ -16,6 +16,8 @@ export interface ProvisionInput {
   businessName: string;
   sector?: string;
   branchName?: string;
+  /** Deneme süresi (gün); fiyat ayarından gelir. */
+  trialDays?: number;
   now?: Date;
 }
 
@@ -26,7 +28,7 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
       id: input.accountId,
       name: input.accountName,
       status: 'TRIAL',
-      trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
+      trialEndsAt: new Date(now.getTime() + (input.trialDays ?? DEFAULT_PRICING.trialDays) * 24 * 60 * 60 * 1000),
     },
   });
   const accountId = input.accountId;

@@ -1,0 +1,43 @@
+import { Transform, Type } from 'class-transformer';
+import { IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const emptyToUndefined = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const v = value.trim();
+  return v === '' ? undefined : v;
+};
+
+const PERIODS = ['MONTHLY', 'YEARLY'] as const;
+
+export class QuoteQuery {
+  @Type(() => Number) @IsInt() @Min(1) @Max(10_000) branches: number;
+  @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
+}
+
+export class CheckoutDto {
+  @IsInt() @Min(1) @Max(10_000) branches: number;
+  @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
+}
+
+export class ChangeBranchesDto {
+  @IsInt() @Min(1) @Max(10_000) branches: number;
+}
+
+export class ChangePeriodDto {
+  @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
+}
+
+export class BillingProfileDto {
+  @IsIn(['INDIVIDUAL', 'CORPORATE']) partyType: 'INDIVIDUAL' | 'CORPORATE';
+  /** Kişi adı soyadı ya da şirket unvanı. */
+  @Transform(trim) @IsString() @Length(2, 200) name: string;
+  @Transform(trim) @Matches(/^\d{10,11}$/, { message: 'Vergi/T.C. kimlik numarası 10 ya da 11 haneli olmalı.' }) taxId: string;
+  @IsOptional() @Transform(emptyToUndefined) @IsString() @Length(2, 120) taxOffice?: string;
+  @Transform(trim) @IsString() @Length(5, 500) address: string;
+  @IsOptional() @Transform(emptyToUndefined) @IsString() @MaxLength(120) district?: string;
+  @Transform(trim) @IsString() @Length(2, 120) city: string;
+  @IsOptional() @Transform(emptyToUndefined) @Matches(/^\d{5}$/, { message: 'Posta kodu 5 haneli olmalı.' }) postalCode?: string;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value)) @IsEmail() @MaxLength(254) email: string;
+  @IsOptional() @Transform(emptyToUndefined) @Matches(/^\+?[0-9 ]{10,20}$/, { message: 'Telefon numarası geçerli değil.' }) phone?: string;
+}

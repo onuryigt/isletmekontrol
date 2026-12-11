@@ -5,6 +5,8 @@ import type { PermissionKey } from '../access/permissions';
 export const PUBLIC_KEY = 'auth:public';
 export const USER_ONLY_KEY = 'auth:userOnly';
 export const PERMISSION_KEY = 'auth:permission';
+export const OWNER_ONLY_KEY = 'auth:ownerOnly';
+export const ALLOW_READ_ONLY_KEY = 'auth:allowWhenReadOnly';
 
 /** Kimlik istemeyen uç (kayıt, giriş). */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
@@ -18,6 +20,15 @@ export const UserOnly = () => SetMetadata(USER_ONLY_KEY, true);
  */
 export const RequirePermission = (permission: PermissionKey) =>
   SetMetadata(PERMISSION_KEY, permission);
+
+/** Yalnızca hesap sahibi (sahip rolündeki üye). Abonelik ve ödeme uçları. */
+export const OwnerOnly = () => SetMetadata(OWNER_ONLY_KEY, true);
+
+/**
+ * Hesap salt okunurken de yazmaya izin verilen uç. Yalnızca abonelik
+ * uçları: deneme ya da abonelik bitince sahip ödeme yapabilmeli.
+ */
+export const AllowWhenReadOnly = () => SetMetadata(ALLOW_READ_ONLY_KEY, true);
 
 /** Hesap seçilmiş isteklerde üyenin yetkisi (`Access`). */
 export const CurrentAccess = createParamDecorator((_: unknown, ctx: ExecutionContext) => {

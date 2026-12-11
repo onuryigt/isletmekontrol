@@ -1,0 +1,133 @@
+import { accessEndsAt, effectiveAccountState } from './account-state';
+import { isValidTckn } from './billing.service';
+import { DisabledPaymentProvider, FakePaymentProvider, paymentProviderFromEnv } from './payment-provider';
+import { addPeriod, DEFAULT_PRICING, monthlyNetKurus, pricingFromEnv, quote, upgradeNetKurus } from './pricing';
+
+const P = DEFAULT_PRICING;
+const buyer = { name: 'A', email: 'a@ornek.test', taxId: '1234567890', address: 'Adres', city: 'İstanbul' };
+
+describe('fiyat', () => {
+  it('1 şube 990, 2–9 şube şube başı 790, 10. şubeden sonrası 590 (KDV hariç)', () => {
+    expect(monthlyNetKurus(P, 1)).toBe(99_000);
+    expect(monthlyNetKurus(P, 2)).toBe(158_000);
+    expect(monthlyNetKurus(P, 9)).toBe(711_000);
+    expect(monthlyNetKurus(P, 10)).toBe(770_000);
+    expect(monthlyNetKurus(P, 12)).toBe(711_000 + 3 * 59_000);
+    expect(() => monthlyNetKurus(P, 0)).toThrow();
+  });
+
+  it('KDV ayrı eklenir; yıllık 10 ay fiyatına', () => {
+    expect(quote(P, 1, 'MONTHLY')).toMatchObject({ netKurus: 99_000, taxKurus: 19_800, totalKurus: 118_800, savingKurus: 0 });
+    expect(quote(P, 1, 'YEARLY')).toMatchObject({ netKurus: 990_000, taxKurus: 198_000, totalKurus: 1_188_000, savingKurus: 198_000 });
+    expect(quote(P, 3, 'MONTHLY').perBranchMonthlyKurus).toBe(79_000);
+  });
+
+  it('ayar ortam değişkeniyle değişir; bilinmeyen alan ve hatalı değer reddedilir', () => {
+    expect(pricingFromEnv({}).singleBranchMonthlyKurus).toBe(99_000);
+    const c = pricingFromEnv({ BILLING_PRICING_JSON: '{"singleBranchMonthlyKurus":109000,"trialDays":30}' });
+    expect(c.singleBranchMonthlyKurus).toBe(109_000);
+    expect(c.trialDays).toBe(30);
+    expect(c.multiBranchMonthlyKurus).toBe(79_000);
+    expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"bedava":1}' })).toThrow(/bilinmeyen/);
+    expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"trialDays":-1}' })).toThrow();
+    expect(() => pricingFromEnv({ BILLING_PRICING_JSON: 'x' })).toThrow();
+  });
+
+  it('dönem sonu ay sonunu taşırmaz', () => {
+    expect(addPeriod(new Date('2027-01-31T10:00:00Z'), 'MONTHLY').toISOString()).toBe('2027-02-28T10:00:00.000Z');
+    expect(addPeriod(new Date('2028-01-31T10:00:00Z'), 'MONTHLY').toISOString()).toBe('2028-02-29T10:00:00.000Z');
+    expect(addPeriod(new Date('2027-03-15T00:00:00Z'), 'YEARLY').toISOString()).toBe('2028-03-15T00:00:00.000Z');
+  });
+
+  it('dönem ortasında şube artırma farkı kalan süreye göre', () => {
+    const periodStart = new Date('2027-01-01T00:00:00Z');
+    const periodEnd = new Date('2027-01-31T00:00:00Z');
+    const args = { fromBranches: 1, toBranches: 2, period: 'MONTHLY' as const, periodStart, periodEnd };
+    expect(upgradeNetKurus(P, { ...args, now: new Date('2027-01-16T00:00:00Z') })).toBe(29_500);
+    expect(upgradeNetKurus(P, { ...args, now: periodStart })).toBe(59_000);
+    expect(upgradeNetKurus(P, { ...args, now: periodEnd })).toBe(0);
+    expect(upgradeNetKurus(P, { ...args, toBranches: 1, now: periodStart })).toBe(0);
+  });
+});
+
+describe('hesap durumu', () => {
+  const now = new Date('2027-01-10T00:00:00Z');
+  const past = new Date('2027-01-09T00:00:00Z');
+  const future = new Date('2027-01-11T00:00:00Z');
+
+  it('deneme bitince salt okunur', () => {
+    expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: future }, now)).toEqual({ status: 'TRIAL' });
+    expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: past }, now)).toEqual({ status: 'READ_ONLY', reason: 'TRIAL_ENDED' });
+  });
+
+  it('ücretli erişim bitince salt okunur', () => {
+    expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: past, accessEndsAt: future }, now).status).toBe('ACTIVE');
+    expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: past, accessEndsAt: past }, now)).toEqual({
+      status: 'READ_ONLY',
+      reason: 'SUBSCRIPTION_ENDED',
+    });
+    expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: null, accessEndsAt: null }, now).status).toBe('ACTIVE');
+  });
+
+  it('elle verilen durumlar korunur, bilinmeyen durum askıya düşer', () => {
+    expect(effectiveAccountState({ status: 'SUSPENDED', trialEndsAt: future }, now).status).toBe('SUSPENDED');
+    expect(effectiveAccountState({ status: 'READ_ONLY', trialEndsAt: future }, now).status).toBe('READ_ONLY');
+    expect(effectiveAccountState({ status: 'X', trialEndsAt: future }, now).status).toBe('SUSPENDED');
+  });
+
+  it('iptalde ek süre yok', () => {
+    const end = new Date('2027-02-01T00:00:00Z');
+    expect(accessEndsAt(end, { graceDays: 3, canceled: false }).toISOString()).toBe('2027-02-04T00:00:00.000Z');
+    expect(accessEndsAt(end, { graceDays: 3, canceled: true })).toEqual(end);
+  });
+});
+
+describe('T.C. kimlik numarası', () => {
+  it('sağlama kuralı', () => {
+    expect(isValidTckn('10000000146')).toBe(true);
+    expect(isValidTckn('10000000145')).toBe(false);
+    expect(isValidTckn('01000000146')).toBe(false);
+    expect(isValidTckn('1234')).toBe(false);
+  });
+});
+
+describe('ödeme sağlayıcısı', () => {
+  it('üretimde varsayılan kapalı; sahte sağlayıcı üretimde açılamaz', () => {
+    expect(paymentProviderFromEnv({ NODE_ENV: 'production' })).toBeInstanceOf(DisabledPaymentProvider);
+    expect(() => paymentProviderFromEnv({ NODE_ENV: 'production', PAYMENT_DRIVER: 'fake' })).toThrow();
+    expect(paymentProviderFromEnv({ NODE_ENV: 'development' })).toBeInstanceOf(FakePaymentProvider);
+    expect(() => paymentProviderFromEnv({ PAYMENT_DRIVER: 'iyzico' })).toThrow();
+  });
+
+  it('kapalı sağlayıcı ödeme almaz', async () => {
+    const p: import('./payment-provider').PaymentProvider = new DisabledPaymentProvider();
+    expect(p.enabled).toBe(false);
+    await expect(
+      p.startCheckout({ accountId: 'a', reference: 'r', description: 'd', totalKurus: 1, currency: 'TRY', buyer, returnUrl: 'x' }),
+    ).rejects.toThrow();
+  });
+
+  it('sahte sağlayıcı: sonuç sırası, kayıtlı kart, imzalı bildirim', async () => {
+    const p = new FakePaymentProvider('succeed', 'gizli');
+    const req = { accountId: 'a', reference: 'r', description: 'd', totalKurus: 100, currency: 'TRY' as const, buyer };
+    const first = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik' });
+    expect(first.kind).toBe('completed');
+    if (first.kind !== 'completed' || !first.result.ok) throw new Error('beklenmedik');
+    expect(first.result.paymentMethodRef).toMatch(/^fake_pm_/);
+
+    p.nextOutcomes.push('fail');
+    expect((await p.chargeSaved(first.result.paymentMethodRef!, req)).ok).toBe(false);
+    expect((await p.chargeSaved(first.result.paymentMethodRef!, req)).ok).toBe(true);
+    expect((await p.chargeSaved('baska_kart', req)).ok).toBe(false);
+
+    p.nextOutcomes.push('redirect');
+    const r = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik' });
+    expect(r.kind).toBe('redirect');
+
+    const body = { accountId: 'a', providerRef: 'fake_1', ok: true };
+    expect(p.parseEvent({}, body)).toBeNull();
+    expect(p.parseEvent({ 'x-fake-signature': 'yanlis' }, body)).toBeNull();
+    expect(p.parseEvent({ 'x-fake-signature': 'gizli' }, body)?.result.ok).toBe(true);
+    expect(new FakePaymentProvider().parseEvent({ 'x-fake-signature': '' }, body)).toBeNull();
+  });
+});
