@@ -72,7 +72,9 @@ Ekranlar:
 - Kontrol yalnızca dünün tamamı için yapılır; gün içi "hedefin gerisindesiniz"
   uyarısı yok.
 - Sunucu kapalıyken geçen günler sonradan değerlendirilmez.
-- Kapsam dışında kalan kişilerin maliyeti rapora katılmaz, ancak sayısı
-  (`hiddenPeople`) görünür; şube toplamından fark alınarak tahmin edilebilir.
+- Şube toplamları o şubede çalışan herkesi içerir (genel bakışla aynı).
+  Yetkilinin kapsamadığı kişilerin satırı gösterilmez, yalnız sayısı
+  (`hiddenPeople`) görünür; ancak gizli kişi tek ise şube toplamından
+  görünen kişiler çıkarılarak onun maliyeti hesaplanabilir.
 - Bildirim yalnızca uygulama içidir. Mobil uygulamaya anlık bildirim ve
   e-posta/SMS, servis seçildikten sonra eklenecek.
