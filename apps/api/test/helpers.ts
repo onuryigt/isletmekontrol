@@ -8,14 +8,22 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
   return JSON.parse(readFileSync(join(__dirname, '..', '.pgtest', 'env.json'), 'utf8'));
 }
 
-export async function createTestApp(): Promise<INestApplication> {
+/**
+ * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
+ * nesneye gider (ör. `MemoryMailSender`).
+ */
+export async function createTestApp(opts: { mail?: unknown } = {}): Promise<INestApplication> {
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Modüller ortam değişkenleri ayarlandıktan sonra yüklenmeli.
   const { AppModule } = await import('../src/app.module');
   const { configureApp } = await import('../src/bootstrap');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const { MAIL_SENDER, MemoryMailSender } = await import('../src/mail/mail');
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(MAIL_SENDER)
+    .useValue(opts.mail ?? new MemoryMailSender())
+    .compile();
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();
   return app;

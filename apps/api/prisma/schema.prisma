@@ -42,15 +42,18 @@ enum PermissionScope {
 
 /// Kişi kimliği. Hesaplar arası ortak, RLS dışında.
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  phone        String?  @unique
-  fullName     String   @map("full_name")
-  passwordHash String   @map("password_hash")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String    @unique
+  phone             String?   @unique
+  fullName          String    @map("full_name")
+  passwordHash      String    @map("password_hash")
+  /// Parola en son ne zaman değişti. Bundan önce verilmiş oturum jetonları geçersizdir.
+  passwordChangedAt DateTime? @map("password_changed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  memberships Membership[]
+  memberships         Membership[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
 }
@@ -71,24 +74,28 @@ model Account {
   roles           Role[]
   rolePermissions RolePermission[]
   invitations     Invitation[]
+  shifts          Shift[]
+  attendance      AttendanceRecord[]
+  tasks           Task[]
+  leaveRequests   LeaveRequest[]
 
   @@map("accounts")
 }
 
 /// İşletme: hesabın altındaki marka veya şirket.
 model Business {
-  id         String   @id @default(uuid()) @db.Uuid
-  accountId  String   @map("account_id") @db.Uuid
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
   name       String
-  legalName  String?  @map("legal_name")
-  taxNumber  String?  @map("tax_number")
-  taxOffice  String?  @map("tax_office")
+  legalName  String?   @map("legal_name")
+  taxNumber  String?   @map("tax_number")
+  taxOffice  String?   @map("tax_office")
   sector     String?
-  timezone   String   @default("Europe/Istanbul")
-  currency   String   @default("TRY")
+  timezone   String    @default("Europe/Istanbul")
+  currency   String    @default("TRY")
   archivedAt DateTime? @map("archived_at")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
 
   account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branches Branch[]
@@ -114,10 +121,13 @@ model Branch {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
-  business Business         @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  units    MembershipUnit[]
+  business   Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  units      MembershipUnit[]
+  shifts     Shift[]
+  attendance AttendanceRecord[]
+  tasks      Task[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -175,10 +185,14 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role    Role             @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
-  units   MembershipUnit[]
+  account       Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          Role               @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
+  units         MembershipUnit[]
+  shifts        Shift[]
+  attendance    AttendanceRecord[]
+  assignedTasks Task[]
+  leaveRequests LeaveRequest[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -225,4 +239,156 @@ model Invitation {
 
   @@index([accountId])
   @@map("invitations")
+}
+
+/// Parola sıfırlama jetonu. Kişiye ait (hesaplar arası), RLS dışında.
+/// Bağlantıdaki gizli değerin yalnızca özeti saklanır.
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  secretHash String    @map("secret_hash")
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// 3. aşama: personel işlevleri
+// ---------------------------------------------------------------------------
+
+/// Planlanmış vardiya: bir kişinin bir şubede çalışacağı zaman aralığı.
+model Shift {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  startsAt     DateTime @map("starts_at")
+  endsAt       DateTime @map("ends_at")
+  note         String?
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, startsAt])
+  @@index([membershipId, startsAt])
+  @@map("shifts")
+}
+
+enum AttendanceSource {
+  SELF
+  MANAGER
+}
+
+/// Giriş-çıkış (mesai) kaydı. Kişi başına aynı anda en fazla bir açık kayıt olur.
+model AttendanceRecord {
+  id                String           @id @default(uuid()) @db.Uuid
+  accountId         String           @map("account_id") @db.Uuid
+  branchId          String           @map("branch_id") @db.Uuid
+  membershipId      String           @map("membership_id") @db.Uuid
+  clockInAt         DateTime         @map("clock_in_at")
+  clockOutAt        DateTime?        @map("clock_out_at")
+  clockInLat        Float?           @map("clock_in_lat")
+  clockInLng        Float?           @map("clock_in_lng")
+  clockInDistanceM  Int?             @map("clock_in_distance_m")
+  clockOutLat       Float?           @map("clock_out_lat")
+  clockOutLng       Float?           @map("clock_out_lng")
+  clockOutDistanceM Int?             @map("clock_out_distance_m")
+  source            AttendanceSource @default(SELF)
+  note              String?
+  editedById        String?          @map("edited_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, clockInAt])
+  @@index([membershipId, clockInAt])
+  @@map("attendance_records")
+}
+
+enum TaskStatus {
+  OPEN
+  DONE
+}
+
+/// Görev: bir şubeye ait iş. Bir kişiye atanabilir ya da şubedeki herkese açık kalabilir.
+model Task {
+  id            String     @id @default(uuid()) @db.Uuid
+  accountId     String     @map("account_id") @db.Uuid
+  branchId      String     @map("branch_id") @db.Uuid
+  /// Atanan üyelik. Boşsa şubede çalışan herkes görür ve tamamlayabilir.
+  assigneeId    String?    @map("assignee_id") @db.Uuid
+  title         String
+  description   String?
+  /// Kontrol listesi: [{ text, done }]
+  checklist     Json       @default("[]")
+  dueAt         DateTime?  @map("due_at")
+  status        TaskStatus @default(OPEN)
+  completedAt   DateTime?  @map("completed_at")
+  completedById String?    @map("completed_by_id") @db.Uuid
+  createdById   String     @map("created_by_id") @db.Uuid
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch   Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  // Veritabanında: kişi çıkarılınca yalnızca assignee_id boşalır (migration'a bakın).
+  assignee Membership? @relation(fields: [accountId, assigneeId], references: [accountId, id], onDelete: NoAction)
+
+  @@index([accountId])
+  @@index([branchId, status])
+  @@index([assigneeId])
+  @@map("tasks")
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  EXCUSE
+  UNPAID
+  OTHER
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// İzin talebi. Tarihler gün olarak tutulur (başlangıç ve bitiş dahil).
+model LeaveRequest {
+  id           String      @id @default(uuid()) @db.Uuid
+  accountId    String      @map("account_id") @db.Uuid
+  membershipId String      @map("membership_id") @db.Uuid
+  type         LeaveType
+  startDate    DateTime    @map("start_date") @db.Date
+  endDate      DateTime    @map("end_date") @db.Date
+  note         String?
+  status       LeaveStatus @default(PENDING)
+  decidedById  String?     @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime?   @map("decided_at")
+  decisionNote String?     @map("decision_note")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId, startDate])
+  @@map("leave_requests")
 }
