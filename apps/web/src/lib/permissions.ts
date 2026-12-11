@@ -2,7 +2,6 @@ import type { MyAccess, Scope } from '../api/types';
 
 export type PermissionKey =
   | 'ACCOUNT_MANAGE'
-  | 'BILLING_MANAGE'
   | 'ROLE_VIEW'
   | 'ROLE_MANAGE'
   | 'BUSINESS_VIEW'
@@ -47,7 +46,6 @@ export function scopeOf(access: MyAccess | undefined | null, key: PermissionKey)
  */
 const MANAGEMENT: PermissionKey[] = [
   'ACCOUNT_MANAGE',
-  'BILLING_MANAGE',
   'ROLE_MANAGE',
   'BUSINESS_CREATE',
   'BUSINESS_UPDATE',
@@ -70,6 +68,19 @@ export function isManager(access: MyAccess | undefined | null): boolean {
 /** Kişinin hesaptaki ilk ekranı. */
 export function homePath(access: MyAccess | undefined | null): string {
   return isManager(access) ? '/panel' : '/m';
+}
+
+/** Hesap sahibi mi? Abonelik ekranı yalnızca sahibe açık. */
+export function isOwner(access: MyAccess | undefined | null): boolean {
+  return !!access?.role.isOwner;
+}
+
+/** Salt okunur hesabın nedenini anlatan uyarı metni. */
+export function readOnlyText(reason: MyAccess['account']['statusReason'], owner: boolean): string {
+  const fix = owner ? ' Abonelik sayfasından devam edebilirsiniz.' : ' Hesap sahibi aboneliği başlatınca devam edebilirsiniz.';
+  if (reason === 'TRIAL_ENDED') return `Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
+  if (reason === 'SUBSCRIPTION_ENDED') return `Abonelik sona erdi. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
+  return 'Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.';
 }
 
 /** Hesap durumu için kısa açıklama. */

@@ -13,6 +13,10 @@ Yapılanlar:
   yöneticiler için sol menülü **V2 yönetim paneli**; mobil uygulamayı
   indiremeyen personel için kart tabanlı **V1 mobil web** görünümü (ana ekrana
   eklenebilir, PWA).
+- **3. aşama:** giriş-çıkış, vardiya, görev, izin ve parola sıfırlama.
+- **4. aşama:** abonelik altyapısı (ayardan okunan fiyatlar, 14 gün deneme,
+  şube sınırı, salt okunura geçiş, test ödeme sağlayıcısı, sahibe özel
+  abonelik ekranı) ve taslak kullanım koşulları / KVKK aydınlatma metni.
 
 ## Yapı
 
@@ -25,11 +29,14 @@ apps/api          NestJS 11 + Prisma 6 + PostgreSQL 16 API
   src/businesses  işletme ve şube
   src/roles       hesaba özel roller
   src/members     üyeler ve davetler
+  src/billing     fiyat, deneme, şube sınırı, abonelik, ödeme sağlayıcısı
+  src/legal       yasal metin sürümleri ve onay kaydı
   test/           gerçek veritabanıyla çalışan uçtan uca testler
 apps/web          React 19 + Vite + MUI 7 web arayüzü
   src/pages/auth  giriş, kayıt, davet kabulü, hesap seçimi
   src/pages/panel V2 yönetim paneli (/panel)
   src/pages/staff V1 personel mobil görünümü (/m)
+  src/pages/legal taslak yasal metinler ve kayıt onay kutuları
   public/         PWA dosyaları: manifest, simgeler, hizmet çalışanı
 docs/             tasarım notları
 ```
@@ -75,6 +82,9 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 - API: kayıt, giriş, ikinci hesap, A'nın B'nin hiçbir kaydına ulaşamaması,
   roller, yetki yükseltme engeli, şube müdürü ve personel kapsamı, davet,
   salt okunur ve askıdaki hesap
+- abonelik: fiyat hesabı, deneme sonu, şube sınırı ve arşiv, başarılı ve
+  başarısız ödeme, şube artırma/azaltma, yenileme, ödeme toleransı, iptal,
+  yönlendirmeli ödeme ve webhook, yalnızca sahibin erişimi, yasal onay kaydı
 
 ## API
 
@@ -83,7 +93,7 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 
 | Yol | Ne yapar |
 | --- | --- |
-| `POST /auth/signup` | Kişi + hesap + ilk işletme + ilk şube + hazır roller (14 gün deneme) |
+| `POST /auth/signup` | Kişi + hesap + ilk işletme + ilk şube + hazır roller (14 gün deneme); kullanım koşulları ve KVKK onayı zorunlu |
 | `POST /auth/login` | Jeton ve üye olunan hesapların listesi |
 | `GET /me` | Kişi ve hesapları (hesap seçme ekranı) |
 | `POST /accounts` | Giriş yapmış kişi yeni bir hesap açar |
@@ -105,5 +115,12 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `GET /leaves/mine`, `POST /leaves`, `POST /leaves/:id/cancel` | Personelin izin talepleri |
 | `GET /leaves`, `POST /leaves/:id/decide` | İzin onayı ve reddi |
 | `GET /branches/:id/staff` | Şubede çalışan kişiler (vardiya ve görev atamak için) |
+| `GET /branches?archived=true`, `POST /branches/:id/archive`, `POST /branches/:id/restore` | Şube arşivi (geri açarken şube sınırına bakılır) |
+| `GET /billing/plans`, `GET /billing/quote?branches=&period=` | Fiyatlar ve KDV'li tutar (oturum gerekmez) |
+| `GET /legal` | Yasal metinlerin güncel sürümleri (oturum gerekmez) |
+| `GET /billing` | Abonelik durumu, şube sınırı, fatura bilgisi, ödemeler (yalnızca sahip) |
+| `PUT /billing/profile`, `POST /billing/checkout` | Fatura bilgisi ve abone olma (sahip; salt okunurda da açık) |
+| `POST /billing/branches`, `POST /billing/period`, `POST /billing/cancel`, `POST /billing/resume` | Şube sayısı, dönem, iptal (sahip) |
+| `POST /billing/webhooks/:provider` | Ödeme sağlayıcısının imzalı bildirimi |
 
-Tasarım kararları için `docs/asama-1.md`, `docs/asama-2.md` ve `docs/asama-3.md` dosyalarına bakın.
+Tasarım kararları için `docs/asama-1.md` … `docs/asama-4.md` dosyalarına bakın.

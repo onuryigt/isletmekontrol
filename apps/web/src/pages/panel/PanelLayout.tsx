@@ -4,6 +4,7 @@ import BeachIcon from '@mui/icons-material/BeachAccess';
 import CalendarIcon from '@mui/icons-material/CalendarMonth';
 import ChecklistIcon from '@mui/icons-material/Checklist';
 import ClockIcon from '@mui/icons-material/AccessTime';
+import CardIcon from '@mui/icons-material/CreditCard';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -38,7 +39,7 @@ import { ReactNode, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { BRAND } from '../../config';
-import { accountStatusText, can, PermissionKey } from '../../lib/permissions';
+import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 import { Logo } from '../auth/AuthShell';
 
@@ -50,6 +51,8 @@ interface NavItem {
   icon: ReactNode;
   /** Menüde görünmesi için gereken izin. Yoksa herkese açık. */
   permission?: PermissionKey;
+  /** Yalnızca hesap sahibi görür. */
+  ownerOnly?: boolean;
 }
 
 export const NAV: NavItem[] = [
@@ -62,7 +65,14 @@ export const NAV: NavItem[] = [
   { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
   { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
   { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
+  { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
 ];
+
+/** Denemenin bitmesine kaç gün kaldı (bitmişse 0). */
+function trialDaysLeft(trialEndsAt: string | null | undefined, now = new Date()) {
+  if (!trialEndsAt) return null;
+  return Math.max(0, Math.ceil((new Date(trialEndsAt).getTime() - now.getTime()) / 86_400_000));
+}
 
 function initials(name: string) {
   return name
@@ -84,8 +94,11 @@ export function PanelLayout() {
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
 
-  const items = NAV.filter((n) => !n.permission || can(access, n.permission));
+  const owner = isOwner(access);
+  const items = NAV.filter((n) => (n.ownerOnly ? owner : !n.permission || can(access, n.permission)));
   const status = access?.account.status;
+  const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
+  const onBillingPage = location.pathname === '/panel/abonelik';
 
   const drawer = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -173,8 +186,31 @@ export function PanelLayout() {
           </Toolbar>
         </AppBar>
         {status === 'READ_ONLY' && (
-          <Alert severity="warning" square>
-            Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.
+          <Alert
+            severity="warning"
+            square
+            action={
+              owner && access?.account.statusReason !== 'MANUAL' && !onBillingPage ? (
+                <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                  Aboneliğe git
+                </Button>
+              ) : undefined
+            }
+          >
+            {readOnlyText(access?.account.statusReason, owner)}
+          </Alert>
+        )}
+        {owner && daysLeft !== null && daysLeft <= 3 && !onBillingPage && (
+          <Alert
+            severity="info"
+            square
+            action={
+              <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                Abone ol
+              </Button>
+            }
+          >
+            {daysLeft === 0 ? 'Deneme süreniz bugün bitiyor.' : `Deneme sürenizin bitmesine ${daysLeft} gün var.`} Abone olursanız kalan deneme günleri kaybolmaz.
           </Alert>
         )}
         <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
