@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** API'nin verdiği makine kodu (ör. `BRANCH_LIMIT`, `ACCOUNT_READ_ONLY`). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -53,8 +55,10 @@ export function humanizeValidation(msg: string): string {
 
 export async function toApiError(res: Response): Promise<ApiError> {
   let message = FALLBACK[res.status] ?? 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  let code: string | undefined;
   try {
     const body = await res.json();
+    if (typeof body?.code === 'string') code = body.code;
     const raw = body?.message;
     if (res.status === 400 && Array.isArray(raw) && raw.length) {
       message = humanizeValidation(String(raw[0]));
@@ -67,7 +71,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) {
     message = FALLBACK[401];
   }
-  return new ApiError(res.status, message);
+  return new ApiError(res.status, message, code);
 }
 
 export interface ApiOptions {
@@ -78,7 +82,7 @@ export interface ApiOptions {
   fetchImpl?: typeof fetch;
 }
 
-export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export function createApi(opts: ApiOptions) {
   async function request<T>(method: Method, path: string, body?: unknown, init?: { account?: boolean }): Promise<T> {
@@ -112,6 +116,7 @@ export function createApi(opts: ApiOptions) {
   return {
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean }) => request<T>('POST', path, body ?? {}, init),
+    put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
     patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
     delete: <T>(path: string) => request<T>('DELETE', path),
   };

@@ -12,7 +12,7 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
  * nesneye gider (ör. `MemoryMailSender`).
  */
-export async function createTestApp(opts: { mail?: unknown } = {}): Promise<INestApplication> {
+export async function createTestApp(opts: { mail?: unknown; payments?: unknown } = {}): Promise<INestApplication> {
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
@@ -20,9 +20,12 @@ export async function createTestApp(opts: { mail?: unknown } = {}): Promise<INes
   const { AppModule } = await import('../src/app.module');
   const { configureApp } = await import('../src/bootstrap');
   const { MAIL_SENDER, MemoryMailSender } = await import('../src/mail/mail');
+  const { PAYMENT_PROVIDER, FakePaymentProvider } = await import('../src/billing/payment-provider');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAIL_SENDER)
     .useValue(opts.mail ?? new MemoryMailSender())
+    .overrideProvider(PAYMENT_PROVIDER)
+    .useValue(opts.payments ?? new FakePaymentProvider())
     .compile();
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();
@@ -48,7 +51,7 @@ export async function signup(app: INestApplication, businessName = 'Deneme Kafe'
   const email = uniqueEmail('sahip');
   const res = await request(app.getHttpServer())
     .post('/auth/signup')
-    .send({ fullName: 'Hesap Sahibi', email, password: 'parola-12345', businessName })
+    .send({ fullName: 'Hesap Sahibi', email, password: 'parola-12345', businessName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
   return {
     token: res.body.accessToken,
@@ -72,6 +75,7 @@ export function as(app: INestApplication, token: string, accountId?: string) {
     get: (url: string) => wrap(request(server).get(url)),
     post: (url: string) => wrap(request(server).post(url)),
     patch: (url: string) => wrap(request(server).patch(url)),
+    put: (url: string) => wrap(request(server).put(url)),
     delete: (url: string) => wrap(request(server).delete(url)),
   };
 }

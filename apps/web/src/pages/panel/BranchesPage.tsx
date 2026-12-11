@@ -1,7 +1,9 @@
 import AddIcon from '@mui/icons-material/Add';
+import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
+import UnarchiveIcon from '@mui/icons-material/UnarchiveOutlined';
 import {
   Alert,
   Button,
@@ -20,13 +22,38 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import type { Branch, Business } from '../../api/types';
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { can } from '../../lib/permissions';
+import { ApiError } from '../../api/client';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
-import { useAccess } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+
+/** Şube sınırına takılınca sahibe abonelik bağlantısı gösterir; diğer hatalar olduğu gibi. */
+export function BranchError({ error, owner }: { error: unknown; owner: boolean }) {
+  if (error instanceof ApiError && error.code === 'BRANCH_LIMIT') {
+    return (
+      <Alert
+        severity="warning"
+        sx={{ mb: 2 }}
+        action={
+          owner ? (
+            <Button color="inherit" size="small" component={RouterLink} to="/panel/abonelik">
+              Aboneliğe git
+            </Button>
+          ) : undefined
+        }
+      >
+        {error.message}
+      </Alert>
+    );
+  }
+  return <ErrorAlert error={error} />;
+}
 
 type Form = { businessId: string; name: string; address: string; latitude: string; longitude: string; geofenceRadiusM: string };
 
@@ -73,6 +100,17 @@ export function BranchesPage() {
   const branches = useBranches();
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
+  const [archiving, setArchiving] = useState<Branch | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const { api, accountId } = useSession();
+  const archived = useQuery({
+    queryKey: ['branches', accountId, 'archived'],
+    queryFn: () => api.get<Branch[]>('/branches?archived=true'),
+    enabled: !!accountId && showArchived,
+  });
+  const archive = useAccountMutation<string>((a, id) => a.post(`/branches/${id}/archive`), ['branches', 'billing']);
+  const restore = useAccountMutation<string>((a, id) => a.post(`/branches/${id}/restore`), ['branches', 'billing']);
+  const owner = isOwner(access);
   const canCreate = can(access, 'BRANCH_CREATE');
   const canUpdate = can(access, 'BRANCH_UPDATE');
   const bizName = (id: string) => businesses.data?.find((b) => b.id === id)?.name;
@@ -124,11 +162,18 @@ export function BranchesPage() {
                       )}
                     </div>
                     {canUpdate && (
-                      <Tooltip title="Düzenle">
-                        <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+                      <Stack direction="row">
+                        <Tooltip title="Düzenle">
+                          <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Arşivle">
+                          <IconButton size="small" onClick={() => setArchiving(b)} aria-label={`${b.name} arşivle`}>
+                            <ArchiveIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
                     )}
                   </Stack>
                   <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1.5 }}>
@@ -144,8 +189,53 @@ export function BranchesPage() {
           ))}
         </Grid>
       )}
+      {canUpdate && (
+        <Stack sx={{ mt: 3 }} spacing={1.5}>
+          <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? 'Arşivi gizle' : 'Arşivdeki şubeler'}
+          </Button>
+          {showArchived && (
+            <>
+              <BranchError error={restore.error} owner={owner} />
+              {archived.isPending ? (
+                <Loading />
+              ) : (archived.data ?? []).length === 0 ? (
+                <Typography color="text.secondary">Arşivde şube yok.</Typography>
+              ) : (
+                archived.data!.map((b) => (
+                  <Card key={b.id} variant="outlined">
+                    <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, '&:last-child': { pb: 2 } }}>
+                      <Typography sx={{ flex: 1 }}>
+                        {b.name}
+                        {bizName(b.businessId) ? ` · ${bizName(b.businessId)}` : ''}
+                      </Typography>
+                      <Button startIcon={<UnarchiveIcon />} disabled={restore.isPending} onClick={() => restore.mutate(b.id)}>
+                        Geri aç
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </>
+          )}
+        </Stack>
+      )}
+      <ConfirmDialog
+        open={!!archiving}
+        title="Şubeyi arşivle"
+        text={`${archiving?.name ?? ''} arşive alınacak. Kayıtları silinmez; şube listelerde görünmez ve şube sınırına sayılmaz. İstediğiniz zaman geri açabilirsiniz.`}
+        confirmLabel="Arşivle"
+        busy={archive.isPending}
+        error={archive.error}
+        onConfirm={() => archive.mutate(archiving!.id, { onSuccess: () => setArchiving(null) })}
+        onClose={() => {
+          archive.reset();
+          setArchiving(null);
+        }}
+      />
       {editing && (
         <BranchDialog
+          owner={owner}
           branch={editing === 'new' ? null : editing}
           businesses={businesses.data ?? []}
           defaultBusinessId={filter || (businesses.data?.length === 1 ? businesses.data[0].id : '')}
@@ -156,7 +246,7 @@ export function BranchesPage() {
   );
 }
 
-function BranchDialog({ branch, businesses, defaultBusinessId, onClose }: { branch: Branch | null; businesses: Business[]; defaultBusinessId: string; onClose(): void }) {
+function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }: { branch: Branch | null; businesses: Business[]; defaultBusinessId: string; owner: boolean; onClose(): void }) {
   const [f, setF] = useState<Form>(
     branch
       ? {
@@ -204,7 +294,7 @@ function BranchDialog({ branch, businesses, defaultBusinessId, onClose }: { bran
       <form onSubmit={submit} noValidate>
         <DialogTitle>{branch ? 'Şubeyi düzenle' : 'Yeni şube'}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={save.error} />
+          <BranchError error={save.error} owner={owner} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             {!branch && (
               <TextField select label="İşletme" value={f.businessId} onChange={set('businessId')} error={!!show('businessId')} helperText={show('businessId')}>

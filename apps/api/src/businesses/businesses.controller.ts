@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -42,8 +42,9 @@ export class BusinessesController {
   listBranches(
     @CurrentAccess() access: Access,
     @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
+    @Query('archived') archived?: string,
   ) {
-    return this.service.listBranches(access, businessId);
+    return this.service.listBranches(access, businessId, archived === 'true');
   }
 
   @RequirePermission('BRANCH_VIEW')
@@ -66,5 +67,19 @@ export class BusinessesController {
     @Body() dto: UpdateBranchDto,
   ) {
     return this.service.updateBranch(access, id, dto);
+  }
+
+  @RequirePermission('BRANCH_UPDATE')
+  @HttpCode(200)
+  @Post('branches/:id/archive')
+  archiveBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.archiveBranch(access, id);
+  }
+
+  @RequirePermission('BRANCH_UPDATE')
+  @HttpCode(200)
+  @Post('branches/:id/restore')
+  restoreBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.restoreBranch(access, id);
   }
 }

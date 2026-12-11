@@ -87,8 +87,21 @@ describe('kayıt', () => {
     await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
     await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Kafe');
     await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
+    expect(await screen.findByText('Devam etmek için iki kutuyu da işaretleyin.')).toBeInTheDocument();
+    expect(api.find('POST', '/auth/signup')).toHaveLength(0);
+    expect(screen.getByRole('link', { name: 'Kullanım koşullarını' })).toHaveAttribute('href', '/kullanim-kosullari');
+    expect(screen.getByRole('link', { name: 'KVKK aydınlatma metnini' })).toHaveAttribute('target', '_blank');
+    await userEvent.click(screen.getByRole('checkbox', { name: /Kullanım koşullarını/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /KVKK aydınlatma metnini/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel'));
-    expect(api.find('POST', '/auth/signup')[0].body).toMatchObject({ fullName: 'Ayşe Yılmaz', email: 'ayse@ornek.com', businessName: 'Yılmaz Kafe' });
+    expect(api.find('POST', '/auth/signup')[0].body).toMatchObject({
+      fullName: 'Ayşe Yılmaz',
+      email: 'ayse@ornek.com',
+      businessName: 'Yılmaz Kafe',
+      acceptTerms: true,
+      acceptPrivacyNotice: true,
+    });
   });
 });
 
@@ -113,8 +126,29 @@ describe('davet', () => {
     expect(api.find('GET', '/invitations/preview')[0].query.get('token')).toBe(token);
     await userEvent.type(screen.getByLabelText('Ad soyad'), 'Mehmet Kaya');
     await userEvent.type(screen.getByLabelText('Parola belirleyin'), 'parola-123');
+    expect(screen.getByRole('button', { name: 'Katıl' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Kullanım koşullarını/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /KVKK aydınlatma metnini/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Katıl' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/m'));
-    expect(api.find('POST', '/invitations/accept')[0].body).toMatchObject({ token, fullName: 'Mehmet Kaya', password: 'parola-123' });
+    expect(api.find('POST', '/invitations/accept')[0].body).toMatchObject({ token, fullName: 'Mehmet Kaya', password: 'parola-123', acceptTerms: true, acceptPrivacyNotice: true });
+  });
+});
+
+describe('yasal metinler', () => {
+  it('kullanım koşulları oturum açmadan okunur ve taslak olduğu yazar', async () => {
+    renderApp('/kullanim-kosullari', { routes: {} });
+    expect(await screen.findByRole('heading', { name: 'Kullanım Koşulları' })).toBeInTheDocument();
+    expect(screen.getByText(/TASLAK\./)).toBeInTheDocument();
+    expect(screen.getByText(/avukat incelemesinden geçmedi/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'KVKK Aydınlatma Metni' })).toHaveAttribute('href', '/kvkk');
+  });
+
+  it('KVKK aydınlatma metni hakları ve başvuru yolunu içerir', async () => {
+    renderApp('/kvkk', { routes: {} });
+    expect(await screen.findByRole('heading', { name: 'KVKK Aydınlatma Metni' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '8. Haklarınız' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '9. Başvuru' })).toBeInTheDocument();
+    expect(screen.getAllByText(/\[ŞİRKET UNVANI\]/).length).toBeGreaterThan(0);
   });
 });

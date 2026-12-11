@@ -1,0 +1,54 @@
+/**
+ * Hesabın o anki gerçek durumu. Saf mantık: veritabanına dokunmaz.
+ *
+ * Saklanan `status` yalnızca son bilinen durumdur; deneme ya da ödenmiş
+ * dönem bitince bunu güncelleyen ayrı bir iş beklenmez, durum her istekte
+ * buradan hesaplanır:
+ *  - SUSPENDED ve READ_ONLY elle verilir, olduğu gibi kalır.
+ *  - TRIAL: deneme bitiş anı geçtiyse READ_ONLY (TRIAL_ENDED).
+ *  - ACTIVE: ücretli erişim bitiş anı (`accessEndsAt`) geçtiyse READ_ONLY
+ *    (SUBSCRIPTION_ENDED).
+ *
+ * Varsayılan karar: süre bitince hesap SALT OKUNUR olur. Veriler görünür,
+ * değişiklik yapılamaz; abonelik ekranı hesap sahibine açık kalır.
+ */
+export type StoredStatus = 'TRIAL' | 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
+
+export type InactiveReason = 'TRIAL_ENDED' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+
+export interface AccountState {
+  status: StoredStatus;
+  /** Hesap neden salt okunur ya da askıda. Etkin hesapta yok. */
+  reason?: InactiveReason;
+}
+
+export function effectiveAccountState(
+  account: { status: StoredStatus | string; trialEndsAt: Date | null; accessEndsAt?: Date | null },
+  now: Date = new Date(),
+): AccountState {
+  switch (account.status) {
+    case 'SUSPENDED':
+      return { status: 'SUSPENDED', reason: 'MANUAL' };
+    case 'READ_ONLY':
+      return { status: 'READ_ONLY', reason: 'MANUAL' };
+    case 'TRIAL':
+      if (account.trialEndsAt && account.trialEndsAt.getTime() <= now.getTime()) {
+        return { status: 'READ_ONLY', reason: 'TRIAL_ENDED' };
+      }
+      return { status: 'TRIAL' };
+    case 'ACTIVE':
+      if (account.accessEndsAt && account.accessEndsAt.getTime() <= now.getTime()) {
+        return { status: 'READ_ONLY', reason: 'SUBSCRIPTION_ENDED' };
+      }
+      return { status: 'ACTIVE' };
+    default:
+      // Bilinmeyen değer: kapalı varsayılan.
+      return { status: 'SUSPENDED', reason: 'MANUAL' };
+  }
+}
+
+/** Ödenmiş dönem bitince erişimin süreceği son an. İptal edilmişse ek süre yok. */
+export function accessEndsAt(periodEnd: Date, opts: { graceDays: number; canceled: boolean }): Date {
+  if (opts.canceled) return periodEnd;
+  return new Date(periodEnd.getTime() + opts.graceDays * 86_400_000);
+}

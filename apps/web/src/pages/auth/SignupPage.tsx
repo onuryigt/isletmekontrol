@@ -4,6 +4,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
+import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
 
 export const SECTORS = ['Kafe', 'Restoran', 'Pastane / Fırın', 'Perakende mağaza', 'Market', 'Güzellik / Kuaför', 'Spor salonu', 'Otel / Konaklama', 'Diğer'];
@@ -24,6 +25,7 @@ export function SignupPage() {
   const { signup } = useSession();
   const navigate = useNavigate();
   const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '', branchName: '' });
+  const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,7 @@ export function SignupPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setTouched(true);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length || !consentGiven(consent)) return;
     setBusy(true);
     setError(null);
     try {
@@ -46,6 +48,7 @@ export function SignupPage() {
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
         branchName: v.branchName.trim() || undefined,
+        ...consentBody(consent),
       });
       navigate('/panel', { replace: true });
     } catch (err) {
@@ -94,6 +97,7 @@ export function SignupPage() {
           <Alert severity="info" variant="outlined">
             Daha sonra yeni işletmeler, şubeler ve ekip arkadaşları ekleyebilirsiniz.
           </Alert>
+          <LegalConsent value={consent} onChange={setConsent} showError={touched} />
           <Button type="submit" variant="contained" size="large" disabled={busy}>
             Hesabımı oluştur
           </Button>

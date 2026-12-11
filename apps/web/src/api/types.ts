@@ -9,10 +9,14 @@ export interface User {
   phone: string | null;
 }
 
+/** Hesap neden salt okunur ya da askıda. */
+export type StatusReason = 'TRIAL_ENDED' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+
 export interface AccountSummary {
   id: string;
   name: string;
   status: AccountStatus;
+  statusReason?: StatusReason | null;
   trialEndsAt: string | null;
   role: { id: string; name: string; isOwner: boolean };
 }
@@ -32,7 +36,14 @@ export interface SignupResponse {
 }
 
 export interface MyAccess {
-  account: { id: string; name: string; status: AccountStatus; trialEndsAt: string | null };
+  account: {
+    id: string;
+    name: string;
+    status: AccountStatus;
+    statusReason?: StatusReason | null;
+    trialEndsAt: string | null;
+    accessEndsAt?: string | null;
+  };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
   permissions: Partial<Record<string, Scope>>;
@@ -60,6 +71,7 @@ export interface Branch {
   longitude: number | null;
   geofenceRadiusM: number | null;
   timezone: string | null;
+  archivedAt?: string | null;
   createdAt: string;
 }
 
@@ -208,4 +220,90 @@ export interface StaffPerson {
   membershipId: string;
   fullName: string;
   roleName: string;
+}
+
+// ---- Abonelik ----
+
+export type BillingPeriod = 'MONTHLY' | 'YEARLY';
+
+export interface Quote {
+  branches: number;
+  period: BillingPeriod;
+  perBranchMonthlyKurus: number;
+  monthlyNetKurus: number;
+  netKurus: number;
+  taxKurus: number;
+  totalKurus: number;
+  savingKurus: number;
+  vatPercent: number;
+  currency: 'TRY';
+}
+
+export interface Plans {
+  currency: 'TRY';
+  vatPercent: number;
+  trialDays: number;
+  trialBranchLimit: number;
+  graceDays: number;
+  yearlyFreeMonths: number;
+  maxBranches: number;
+  tiers: { fromBranch: number; toBranch: number | null; monthlyPerBranchKurus: number }[];
+}
+
+export interface BillingProfile {
+  partyType: 'INDIVIDUAL' | 'CORPORATE';
+  name: string;
+  taxId: string;
+  taxOffice: string | null;
+  address: string;
+  district: string | null;
+  city: string;
+  postalCode: string | null;
+  email: string;
+  phone: string | null;
+}
+
+export interface Payment {
+  id: string;
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE';
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  period: BillingPeriod;
+  branchCount: number;
+  netKurus: number;
+  taxKurus: number;
+  totalKurus: number;
+  currency: string;
+  periodStart: string;
+  periodEnd: string;
+  failureReason: string | null;
+  createdAt: string;
+}
+
+export interface BillingOverview {
+  account: {
+    id: string;
+    name: string;
+    status: AccountStatus;
+    reason: StatusReason | null;
+    storedStatus: AccountStatus;
+    trialEndsAt: string | null;
+    accessEndsAt: string | null;
+  };
+  trialDaysLeft: number | null;
+  subscription: null | {
+    status: 'ACTIVE' | 'PAST_DUE' | 'CANCELED';
+    period: BillingPeriod;
+    branchLimit: number;
+    nextBranchLimit: number | null;
+    nextPeriod: BillingPeriod | null;
+    currentPeriodStart: string;
+    currentPeriodEnd: string;
+    cancelAtPeriodEnd: boolean;
+    paymentMethodLabel: string | null;
+  };
+  renewal: Quote | null;
+  branches: { active: number; limit: number | null };
+  profile: BillingProfile | null;
+  payments: Payment[];
+  provider: { key: string; enabled: boolean; testMode: boolean };
 }

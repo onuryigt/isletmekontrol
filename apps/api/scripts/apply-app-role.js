@@ -25,6 +25,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${r}`,
       `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

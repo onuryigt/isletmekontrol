@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -12,7 +13,11 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { provisionAccount } from '../accounts/provision';
+import { effectiveAccountState } from '../billing/account-state';
+import { BILLING_PRICING } from '../billing/branch-limit';
+import type { PricingConfig } from '../billing/pricing';
 import { PrismaService } from '../db/prisma.service';
+import { recordLegalAcceptance } from '../legal/legal';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
 import { hashPassword, verifyPassword } from './password';
@@ -27,6 +32,7 @@ export class AuthService {
   constructor(
     private readonly db: PrismaService,
     private readonly jwt: JwtService,
+    @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
   ) {}
 
   private issueToken(userId: string) {
@@ -34,7 +40,7 @@ export class AuthService {
   }
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
-  async signup(dto: SignupDto) {
+  async signup(dto: SignupDto, ip?: string) {
     const passwordHash = await hashPassword(dto.password);
     const userId = randomUUID();
     const accountId = randomUUID();
@@ -50,6 +56,7 @@ export class AuthService {
           },
           select: PUBLIC_USER,
         });
+        await recordLegalAcceptance(tx, userId, ip);
         const provisioned = await provisionAccount(tx, {
           accountId,
           ownerUserId: userId,
@@ -57,6 +64,7 @@ export class AuthService {
           businessName: dto.businessName,
           sector: dto.sector,
           branchName: dto.branchName,
+          trialDays: this.pricing.trialDays,
         });
         return { user, ...provisioned };
       });
@@ -94,12 +102,12 @@ export class AuthService {
       const memberships = await tx.membership.findMany({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { id: true, name: true, status: true, trialEndsAt: true } },
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true } },
           role: { select: { id: true, name: true, isOwner: true } },
         },
         orderBy: { createdAt: 'asc' },
       });
-      return memberships.map((m) => ({ ...m.account, role: m.role }));
+      return memberships.map((m) => ({ ...withEffectiveStatus(m.account), role: m.role }));
     });
   }
 
@@ -115,7 +123,7 @@ export class AuthService {
     const { account, role } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true },
       }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
@@ -123,7 +131,7 @@ export class AuthService {
       }),
     }));
     return {
-      account,
+      account: account && withEffectiveStatus(account),
       role,
       membershipId: access.membershipId,
       permissions: access.permissionMap(),
@@ -177,6 +185,7 @@ export class AuthService {
         businessName: dto.businessName,
         sector: dto.sector,
         branchName: dto.branchName,
+        trialDays: this.pricing.trialDays,
       }),
     );
     return {
@@ -191,7 +200,7 @@ export class AuthService {
    * davetle aynı olmalı); giriş yapmamışsa davet e-postasıyla yeni kullanıcı
    * oluşturulur.
    */
-  async acceptInvitation(dto: AcceptInvitationDto, currentUserId?: string) {
+  async acceptInvitation(dto: AcceptInvitationDto, currentUserId?: string, ip?: string) {
     const parsed = parseInvitationToken(dto.token);
     if (!parsed) throw new NotFoundException('Davet bulunamadı veya süresi doldu.');
     const { accountId, invitationId, secret } = parsed;
@@ -200,6 +209,9 @@ export class AuthService {
     if (!currentUserId) {
       if (!dto.password || !dto.fullName) {
         throw new BadRequestException('Ad soyad ve parola gerekli.');
+      }
+      if (dto.acceptTerms !== true || dto.acceptPrivacyNotice !== true) {
+        throw new BadRequestException('Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.');
       }
       newUser = { id: randomUUID(), passwordHash: await hashPassword(dto.password), fullName: dto.fullName };
     }
@@ -231,6 +243,7 @@ export class AuthService {
           await tx.user.create({
             data: { id: userId, email: inv.email, fullName: newUser!.fullName, passwordHash: newUser!.passwordHash },
           });
+          await recordLegalAcceptance(tx, userId, ip);
         }
 
         const already = await tx.membership.findFirst({ where: { userId } });
@@ -263,4 +276,10 @@ export class AuthService {
       throw e;
     }
   }
+}
+
+/** Saklanan durum yerine o anki gerçek durum (deneme/abonelik bitti mi). */
+function withEffectiveStatus<T extends { status: string; trialEndsAt: Date | null; accessEndsAt: Date | null }>(account: T) {
+  const state = effectiveAccountState(account);
+  return { ...account, status: state.status, statusReason: state.reason ?? null };
 }

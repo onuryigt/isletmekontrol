@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
-import { homePath, isManager } from './lib/permissions';
+import { homePath, isManager, isOwner } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
@@ -11,7 +11,10 @@ import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { SignupPage } from './pages/auth/SignupPage';
+import { LegalPage } from './pages/legal/LegalPage';
+import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
 import { AttendancePanelPage } from './pages/panel/AttendancePanelPage';
+import { BillingPage } from './pages/panel/BillingPage';
 import { BranchesPage } from './pages/panel/BranchesPage';
 import { BusinessesPage } from './pages/panel/BusinessesPage';
 import { LeavesPanelPage } from './pages/panel/LeavesPanelPage';
@@ -75,6 +78,14 @@ function Staff({ children }: { children: ReactNode }) {
   );
 }
 
+/** Abonelik gibi yalnızca hesap sahibinin göreceği sayfalar. */
+function OwnerOnly({ children }: { children: ReactNode }) {
+  const access = useAccess();
+  if (access.isPending) return <Loading />;
+  if (!access.data || !isOwner(access.data)) return <Navigate to="/panel" replace />;
+  return <>{children}</>;
+}
+
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
   if (token) return <Navigate to="/" replace />;
@@ -89,6 +100,8 @@ export function AppRoutes() {
       <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
       <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
       <Route path="/davet" element={<AcceptInvitePage />} />
+      <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
+      <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
       <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
       <Route
         path="/panel"
@@ -109,6 +122,7 @@ export function AppRoutes() {
         <Route path="giris-cikis" element={<AttendancePanelPage />} />
         <Route path="gorevler" element={<TasksPanelPage />} />
         <Route path="izinler" element={<LeavesPanelPage />} />
+        <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
       </Route>
       <Route path="/m" element={<Staff><StaffHome /></Staff>} />
       <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />

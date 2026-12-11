@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { InvitationPreview } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { useSession } from '../../lib/session';
+import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
 
 /**
@@ -34,6 +35,7 @@ export function AcceptInvitePage() {
 
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
+  const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -51,7 +53,7 @@ export function AcceptInvitePage() {
   const acceptAsNew = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password }, { account: false });
+      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password, ...consentBody(consent) }, { account: false });
       await adoptToken(res.accessToken, accountId);
       navigate('/', { replace: true });
     });
@@ -155,7 +157,8 @@ export function AcceptInvitePage() {
             onChange={(e) => setPassword(e.target.value)}
             helperText="En az 8 karakter."
           />
-          <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8}>
+          <LegalConsent value={consent} onChange={setConsent} />
+          <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8 || !consentGiven(consent)}>
             Katıl
           </Button>
         </Stack>

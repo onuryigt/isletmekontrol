@@ -1,0 +1,315 @@
+/**
+ * Abonelik: deneme, şube sınırı, süre bitince salt okunur, test
+ * sağlayıcısıyla ödeme, şube/dönem değişikliği, iptal ve yenileme.
+ * Gerçek para çekilmez: sahte ödeme sağlayıcısı kullanılır.
+ */
+import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
+import request from 'supertest';
+
+import { BillingService } from '../src/billing/billing.service';
+import { FakePaymentProvider } from '../src/billing/payment-provider';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+
+const PROFILE = {
+  partyType: 'CORPORATE',
+  name: 'Deneme Gıda Ltd. Şti.',
+  taxId: '1234567890',
+  taxOffice: 'Kadıköy',
+  address: 'Örnek Mah. Deneme Sok. No: 1',
+  city: 'İstanbul',
+  email: 'fatura@ornek.test',
+};
+
+describe('abonelik', () => {
+  let app: INestApplication;
+  let payments: FakePaymentProvider;
+  let billing: BillingService;
+  let db: Client;
+
+  beforeAll(async () => {
+    payments = new FakePaymentProvider('succeed', 'test-bildirim-sirri');
+    app = await createTestApp({ payments });
+    billing = app.get(BillingService);
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+  });
+  afterAll(async () => {
+    await db.end();
+    await app.close();
+  });
+
+  const server = () => app.getHttpServer();
+  const api = (u: SignedUp) => as(app, u.token, u.accountId);
+
+  async function endTrial(u: SignedUp) {
+    await db.query(`UPDATE accounts SET trial_ends_at = now() - interval '1 minute' WHERE id = $1`, [u.accountId]);
+  }
+
+  async function addBranches(u: SignedUp, n: number) {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const res = await api(u).post('/branches').send({ businessId: u.businessId, name: `Şube ${i + 2}` }).expect(201);
+      ids.push(res.body.id);
+    }
+    return ids;
+  }
+
+  async function invite(owner: SignedUp, templateKey: string) {
+    const roles = await api(owner).get('/roles').expect(200);
+    const role = roles.body.find((r: any) => r.templateKey === templateKey);
+    const inv = await api(owner).post('/invitations').send({ email: uniqueEmail('ekip'), roleId: role.id, units: [] }).expect(201);
+    const acc = await request(server())
+      .post('/invitations/accept')
+      .send({ token: inv.body.token, fullName: 'Ekip Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    return { ...owner, token: acc.body.accessToken as string };
+  }
+
+  describe('herkese açık', () => {
+    it('fiyatlar ve fiyat hesabı', async () => {
+      const plans = await request(server()).get('/billing/plans').expect(200);
+      expect(plans.body).toMatchObject({ trialDays: 14, vatPercent: 20, yearlyFreeMonths: 2 });
+      expect(plans.body.tiers.map((t: any) => t.monthlyPerBranchKurus)).toEqual([99_000, 79_000, 59_000]);
+      const q = await request(server()).get('/billing/quote?branches=3&period=YEARLY').expect(200);
+      expect(q.body).toMatchObject({ netKurus: 3 * 79_000 * 10, totalKurus: 3 * 79_000 * 10 * 1.2 });
+      await request(server()).get('/billing/quote?branches=0&period=MONTHLY').expect(400);
+    });
+
+    it('yasal metinler taslak olarak işaretli', async () => {
+      const res = await request(server()).get('/legal').expect(200);
+      expect(res.body.draft).toBe(true);
+      expect(res.body.documents.map((d: any) => d.key).sort()).toEqual(['PRIVACY_NOTICE', 'TERMS']);
+    });
+  });
+
+  describe('kayıt', () => {
+    it('koşullar onaylanmadan kayıt olunamaz', async () => {
+      const base = { fullName: 'Biri', email: uniqueEmail(), password: 'parola-12345', businessName: 'X Kafe' };
+      await request(server()).post('/auth/signup').send(base).expect(400);
+      await request(server()).post('/auth/signup').send({ ...base, acceptTerms: true, acceptPrivacyNotice: false }).expect(400);
+    });
+
+    it('kabul edilen sürümler kaydedilir, 14 günlük deneme başlar', async () => {
+      const u = await signup(app);
+      const rows = await db.query(`SELECT document, version FROM legal_acceptances WHERE user_id = $1 ORDER BY document`, [u.userId]);
+      expect(rows.rows.map((r) => r.document).sort()).toEqual(['PRIVACY_NOTICE', 'TERMS']);
+      expect(rows.rows.every((r) => r.version.endsWith('taslak'))).toBe(true);
+      const acc = await db.query(`SELECT status, trial_ends_at FROM accounts WHERE id = $1`, [u.accountId]);
+      expect(acc.rows[0].status).toBe('TRIAL');
+      const days = (new Date(acc.rows[0].trial_ends_at).getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(13.9);
+      expect(days).toBeLessThanOrEqual(14);
+    });
+
+    it('davetle yeni kullanıcı olurken de onay gerekir', async () => {
+      const owner = await signup(app);
+      const roles = await api(owner).get('/roles').expect(200);
+      const role = roles.body.find((r: any) => r.templateKey === 'STAFF');
+      const inv = await api(owner).post('/invitations').send({ email: uniqueEmail(), roleId: role.id, units: [] }).expect(201);
+      await request(server())
+        .post('/invitations/accept')
+        .send({ token: inv.body.token, fullName: 'Ekip Kişi', password: 'parola-12345' })
+        .expect(400);
+    });
+  });
+
+  describe('yetki', () => {
+    it('abonelik ekranı yalnızca hesap sahibine açık', async () => {
+      const owner = await signup(app);
+      const manager = await invite(owner, 'BUSINESS_MANAGER');
+      await api(owner).get('/billing').expect(200);
+      await api(manager).get('/billing').expect(403);
+      await api(manager).put('/billing/profile').send(PROFILE).expect(403);
+      await api(manager).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(403);
+    });
+
+    it('abonelik bilgisi başka hesaptan görünmez', async () => {
+      const A = await signup(app);
+      const B = await signup(app);
+      await api(A).put('/billing/profile').send(PROFILE).expect(200);
+      const b = await api(B).get('/billing').expect(200);
+      expect(b.body.profile).toBeNull();
+      await as(app, B.token, A.accountId).get('/billing').expect(403);
+    });
+  });
+
+  describe('şube sınırı', () => {
+    it('denemede en fazla 5 etkin şube; arşivlenen sayılmaz', async () => {
+      const u = await signup(app);
+      const ids = await addBranches(u, 4);
+      const over = await api(u).post('/branches').send({ businessId: u.businessId, name: 'Fazla' }).expect(402);
+      expect(over.body).toMatchObject({ code: 'BRANCH_LIMIT', limit: 5, active: 5 });
+
+      await api(u).post(`/branches/${ids[0]}/archive`).expect(200);
+      const archived = await api(u).get('/branches?archived=true').expect(200);
+      expect(archived.body.map((b: any) => b.id)).toEqual([ids[0]]);
+      await api(u).post('/branches').send({ businessId: u.businessId, name: 'Yeni' }).expect(201);
+      await api(u).post(`/branches/${ids[0]}/restore`).expect(402);
+    });
+
+    it('son etkin şube arşivlenemez', async () => {
+      const u = await signup(app);
+      await api(u).post(`/branches/${u.branchId}/archive`).expect(409);
+    });
+  });
+
+  describe('deneme bitince', () => {
+    let u: SignedUp;
+    beforeAll(async () => {
+      u = await signup(app);
+      await addBranches(u, 1);
+      await endTrial(u);
+    });
+
+    it('hesap salt okunur olur: okuma serbest, yazma kapalı', async () => {
+      const me = await api(u).get('/me/access').expect(200);
+      expect(me.body.account).toMatchObject({ status: 'READ_ONLY', statusReason: 'TRIAL_ENDED' });
+      const list = await as(app, u.token).get('/me').expect(200);
+      expect(list.body.accounts[0]).toMatchObject({ status: 'READ_ONLY', statusReason: 'TRIAL_ENDED' });
+      await api(u).get('/businesses').expect(200);
+      const blocked = await api(u).post('/branches').send({ businessId: u.businessId, name: 'X' }).expect(403);
+      expect(blocked.body).toMatchObject({ code: 'ACCOUNT_READ_ONLY', reason: 'TRIAL_ENDED' });
+    });
+
+    it('sahip fatura bilgisini girer; geçersiz kimlik numarası reddedilir', async () => {
+      await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(400);
+      await api(u).put('/billing/profile').send({ ...PROFILE, partyType: 'INDIVIDUAL', taxId: '12345678901' }).expect(400);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxOffice: undefined }).expect(400);
+      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      await api(u).put('/billing/profile').send({ ...PROFILE, partyType: 'INDIVIDUAL', name: 'Ad Soyad', taxId: '10000000146' }).expect(200);
+    });
+
+    it('etkin şubeden az şube satın alınamaz; reddedilen ödeme aboneliği açmaz', async () => {
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(400);
+      payments.nextOutcomes.push('fail');
+      const res = await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(402);
+      expect(res.body.code).toBe('PAYMENT_FAILED');
+      const me = await api(u).get('/me/access').expect(200);
+      expect(me.body.account.status).toBe('READ_ONLY');
+    });
+
+    it('ödeme alınınca abonelik başlar ve hesap açılır', async () => {
+      const res = await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(200);
+      expect(res.body.status).toBe('ACTIVE');
+      const me = await api(u).get('/me/access').expect(200);
+      expect(me.body.account.status).toBe('ACTIVE');
+      const o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'MONTHLY', branchLimit: 2, paymentMethodLabel: 'Test kartı •••• 4242' });
+      expect(o.body.branches).toEqual({ active: 2, limit: 2 });
+      expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true });
+      expect(o.body.payments.map((p: any) => [p.kind, p.status, p.totalKurus])).toEqual([
+        ['NEW', 'SUCCEEDED', 189_600],
+        ['NEW', 'FAILED', 189_600],
+      ]);
+      await api(u).post('/branches').send({ businessId: u.businessId, name: 'Üçüncü' }).expect(402);
+      await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(409);
+    });
+
+    it('şube artırma kalan süre için hemen çekilir; azaltma ve dönem değişikliği yenilemede geçerli', async () => {
+      const up = await api(u).post('/billing/branches').send({ branches: 3 }).expect(200);
+      expect(up.body.status).toBe('UPDATED');
+      // 2 → 3 şube: aylık fark 79.000 kuruş; dönem yeni başladığı için neredeyse tamamı.
+      expect(up.body.chargedKurus).toBeGreaterThan(94_000);
+      expect(up.body.chargedKurus).toBeLessThanOrEqual(94_800);
+      await api(u).post('/branches').send({ businessId: u.businessId, name: 'Üçüncü' }).expect(201);
+
+      await api(u).post('/billing/branches').send({ branches: 2 }).expect(400); // 3 etkin şube var
+      const branches = await api(u).get('/branches').expect(200);
+      await api(u).post(`/branches/${branches.body[2].id}/archive`).expect(200);
+      const down = await api(u).post('/billing/branches').send({ branches: 2 }).expect(200);
+      expect(down.body.status).toBe('SCHEDULED');
+      const period = await api(u).post('/billing/period').send({ period: 'YEARLY' }).expect(200);
+      expect(period.body.status).toBe('SCHEDULED');
+      const o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription).toMatchObject({ branchLimit: 3, nextBranchLimit: 2, nextPeriod: 'YEARLY' });
+      expect(o.body.renewal).toMatchObject({ branches: 2, period: 'YEARLY', totalKurus: 2 * 79_000 * 10 * 1.2 });
+    });
+
+    it('dönem bitince yenilenir; ödeme alınamazsa ek süre sonunda salt okunur', async () => {
+      await db.query(
+        `UPDATE subscriptions SET current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 hour' WHERE account_id = $1`,
+        [u.accountId],
+      );
+      const due = await billing.runDueRenewals();
+      expect(due[u.accountId]).toBe('RENEWED');
+      let o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'YEARLY', branchLimit: 2, nextBranchLimit: null, nextPeriod: null });
+      expect(o.body.payments[0]).toMatchObject({ kind: 'RENEWAL', status: 'SUCCEEDED', totalKurus: 1_896_000 });
+
+      // Bir sonraki yenileme reddedilir.
+      await db.query(
+        `UPDATE subscriptions SET current_period_end = now() - interval '1 hour' WHERE account_id = $1`,
+        [u.accountId],
+      );
+      await db.query(`UPDATE accounts SET access_ends_at = now() + interval '3 days' WHERE id = $1`, [u.accountId]);
+      payments.nextOutcomes.push('fail');
+      expect(await billing.renewAccount(u.accountId)).toBe('FAILED');
+      o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription.status).toBe('PAST_DUE');
+      expect(o.body.account.status).toBe('ACTIVE'); // ek süre içinde
+      // Hemen tekrar denenmez.
+      expect(await billing.renewAccount(u.accountId)).toBe('SKIPPED');
+
+      await db.query(`UPDATE accounts SET access_ends_at = now() - interval '1 minute' WHERE id = $1`, [u.accountId]);
+      const me = await api(u).get('/me/access').expect(200);
+      expect(me.body.account).toMatchObject({ status: 'READ_ONLY', statusReason: 'SUBSCRIPTION_ENDED' });
+      // Sahip yeniden abone olabilir.
+      const again = await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(200);
+      expect(again.body.status).toBe('ACTIVE');
+      o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'MONTHLY', branchLimit: 2 });
+    });
+  });
+
+  describe('iptal', () => {
+    it('dönem sonuna kadar sürer, sonra salt okunur; dönem bitmeden geri alınabilir', async () => {
+      const u = await signup(app);
+      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      await api(u).post('/billing/cancel').expect(409); // ücretli abonelik yok
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      // Deneme sürerken ödendi: ücretli dönem deneme bitince başlar.
+      let o = await api(u).get('/billing').expect(200);
+      const trialEnd = await db.query(`SELECT trial_ends_at FROM accounts WHERE id = $1`, [u.accountId]);
+      expect(new Date(o.body.subscription.currentPeriodStart).getTime()).toBe(new Date(trialEnd.rows[0].trial_ends_at).getTime());
+
+      const c = await api(u).post('/billing/cancel').expect(200);
+      expect(c.body.status).toBe('CANCELED');
+      o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription.cancelAtPeriodEnd).toBe(true);
+      expect(o.body.renewal).toBeNull();
+      expect(new Date(o.body.account.accessEndsAt).getTime()).toBe(new Date(o.body.subscription.currentPeriodEnd).getTime());
+
+      await api(u).post('/billing/resume').expect(200);
+      o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', cancelAtPeriodEnd: false });
+    });
+  });
+
+  describe('sağlayıcı sayfasında ödeme (yönlendirme ve bildirim)', () => {
+    it('imzalı bildirim aboneliği açar; imzasız bildirim reddedilir', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      payments.nextOutcomes.push('redirect');
+      const res = await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      expect(res.body.status).toBe('REDIRECT');
+      const providerRef = new URL(res.body.redirectUrl).searchParams.get('test_odeme');
+      expect(providerRef).toMatch(/^fake_/);
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(409); // bekleyen ödeme var
+
+      const body = { accountId: u.accountId, providerRef, ok: true };
+      await request(server()).post('/billing/webhooks/fake').send(body).expect(400);
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'yanlis').send(body).expect(400);
+      await request(server()).post('/billing/webhooks/baska').set('x-fake-signature', 'test-bildirim-sirri').send(body).expect(404);
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'test-bildirim-sirri').send(body).expect(200);
+      // Aynı bildirim ikinci kez gelirse bir şey değişmez.
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'test-bildirim-sirri').send(body).expect(200);
+
+      const o = await api(u).get('/billing').expect(200);
+      expect(o.body.account.status).toBe('ACTIVE');
+      expect(o.body.payments).toHaveLength(1);
+      expect(o.body.payments[0].status).toBe('SUCCEEDED');
+    });
+  });
+});

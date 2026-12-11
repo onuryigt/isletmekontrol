@@ -50,7 +50,7 @@ describe('personel işlevleri', () => {
     const inv = await api(A).post('/invitations').send({ email, roleId: role.id, units }).expect(201);
     const acc = await request(server())
       .post('/invitations/accept')
-      .send({ token: inv.body.token, fullName: `${roleName} Kişi`, password: 'parola-12345' })
+      .send({ token: inv.body.token, fullName: `${roleName} Kişi`, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
       .expect(200);
     return { token: acc.body.accessToken, email, membershipId: acc.body.membershipId };
   }
