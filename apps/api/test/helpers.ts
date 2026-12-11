@@ -38,6 +38,16 @@ export function uniqueEmail(prefix = 'kisi') {
   return `${prefix}.${Date.now()}.${counter}@ornek.test`;
 }
 
+/** Her çağrıda farklı cep telefonu (deneme telefon başına bir kez verilir). */
+export function uniquePhone() {
+  return `05${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+}
+
+/** Her çağrıda farklı 10 haneli vergi kimlik numarası (deneme vergi numarası başına bir kez). */
+export function uniqueVkn() {
+  return String(1_000_000_000 + Math.floor(Math.random() * 8_999_999_999));
+}
+
 export interface SignedUp {
   token: string;
   accountId: string;
@@ -47,11 +57,11 @@ export interface SignedUp {
   email: string;
 }
 
-export async function signup(app: INestApplication, businessName = 'Deneme Kafe'): Promise<SignedUp> {
+export async function signup(app: INestApplication, businessName = 'Deneme Kafe', phone = uniquePhone()): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
   const res = await request(app.getHttpServer())
     .post('/auth/signup')
-    .send({ fullName: 'Hesap Sahibi', email, password: 'parola-12345', businessName, acceptTerms: true, acceptPrivacyNotice: true })
+    .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
   return {
     token: res.body.accessToken,

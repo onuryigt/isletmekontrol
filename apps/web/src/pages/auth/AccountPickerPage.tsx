@@ -69,7 +69,9 @@ export function AccountPickerPage() {
 }
 
 export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; onClose(): void; onCreated(id: string): void }) {
-  const { api, refreshMe } = useSession();
+  const { api, refreshMe, user } = useSession();
+  const needsPhone = !user?.phone;
+  const [phone, setPhone] = useState('');
   const [accountName, setAccountName] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [branchName, setBranchName] = useState('');
@@ -83,7 +85,12 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
     try {
       const res = await api.post<{ account: { id: string } }>(
         '/accounts',
-        { accountName: accountName.trim(), businessName: businessName.trim(), branchName: branchName.trim() || undefined },
+        {
+          accountName: accountName.trim(),
+          businessName: businessName.trim(),
+          branchName: branchName.trim() || undefined,
+          phone: needsPhone ? phone.trim() : undefined,
+        },
         { account: false },
       );
       await refreshMe();
@@ -102,9 +109,13 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
         <DialogContent>
           <ErrorAlert error={error} />
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Ayrı bir firma için ayrı hesap açın. Hesaplar birbirinin verisini görmez. 14 günlük deneme ile başlar.
+            Ayrı bir firma için ayrı hesap açın. Hesaplar birbirinin verisini görmez. Ücretsiz deneme kişi ve telefon numarası başına bir
+            kez verilir; daha önce deneme kullandıysanız yeni hesap abone olunca açılır.
           </Typography>
           <Stack spacing={2}>
+            {needsPhone && (
+              <TextField label="Cep telefonu" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            )}
             <TextField label="Hesap (firma) adı" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
             <TextField label="İlk işletmenin adı" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
             <TextField label="İlk şube adı" placeholder="Merkez" value={branchName} onChange={(e) => setBranchName(e.target.value)} />

@@ -3,6 +3,9 @@ import { Equals, IsBoolean, IsEmail, IsOptional, IsString, Length, Matches, MaxL
 
 const MUST_ACCEPT = 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.';
 
+const PHONE = /^\+?[0-9 ]{10,20}$/;
+const PHONE_MESSAGE = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
+
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const lower = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
@@ -11,7 +14,10 @@ export class SignupDto {
   @Transform(trim) @IsString() @Length(2, 120) fullName: string;
   @Transform(lower) @IsEmail() @MaxLength(254) email: string;
   @IsString() @MinLength(8) @MaxLength(200) password: string;
-  @IsOptional() @Transform(trim) @Matches(/^\+?[0-9 ]{10,20}$/) phone?: string;
+  /** Zorunlu: ücretsiz deneme telefon numarası başına bir kez verilir. */
+  @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone: string;
+  /** Telefon doğrulama kodu. SMS sağlayıcısı bağlanınca zorunlu olacak. */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(12) phoneCode?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) accountName?: string;
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
@@ -32,6 +38,9 @@ export class CreateAccountDto {
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
+  /** Kullanıcının kayıtlı telefonu yoksa gerekli (deneme telefon başına bir kez). */
+  @IsOptional() @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(12) phoneCode?: string;
 }
 
 export class AcceptInvitationDto {

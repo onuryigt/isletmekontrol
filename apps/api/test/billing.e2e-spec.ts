@@ -9,7 +9,7 @@ import request from 'supertest';
 
 import { BillingService } from '../src/billing/billing.service';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniquePhone, uniqueVkn } from './helpers';
 
 const PROFILE = {
   partyType: 'CORPORATE',
@@ -85,7 +85,7 @@ describe('abonelik', () => {
 
   describe('kayıt', () => {
     it('koşullar onaylanmadan kayıt olunamaz', async () => {
-      const base = { fullName: 'Biri', email: uniqueEmail(), password: 'parola-12345', businessName: 'X Kafe' };
+      const base = { fullName: 'Biri', email: uniqueEmail(), phone: uniquePhone(), password: 'parola-12345', businessName: 'X Kafe' };
       await request(server()).post('/auth/signup').send(base).expect(400);
       await request(server()).post('/auth/signup').send({ ...base, acceptTerms: true, acceptPrivacyNotice: false }).expect(400);
     });
@@ -127,7 +127,7 @@ describe('abonelik', () => {
     it('abonelik bilgisi başka hesaptan görünmez', async () => {
       const A = await signup(app);
       const B = await signup(app);
-      await api(A).put('/billing/profile').send(PROFILE).expect(200);
+      await api(A).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
       const b = await api(B).get('/billing').expect(200);
       expect(b.body.profile).toBeNull();
       await as(app, B.token, A.accountId).get('/billing').expect(403);
@@ -176,7 +176,7 @@ describe('abonelik', () => {
       await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(400);
       await api(u).put('/billing/profile').send({ ...PROFILE, partyType: 'INDIVIDUAL', taxId: '12345678901' }).expect(400);
       await api(u).put('/billing/profile').send({ ...PROFILE, taxOffice: undefined }).expect(400);
-      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
       await api(u).put('/billing/profile').send({ ...PROFILE, partyType: 'INDIVIDUAL', name: 'Ad Soyad', taxId: '10000000146' }).expect(200);
     });
 
@@ -265,7 +265,7 @@ describe('abonelik', () => {
   describe('iptal', () => {
     it('dönem sonuna kadar sürer, sonra salt okunur; dönem bitmeden geri alınabilir', async () => {
       const u = await signup(app);
-      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
       await api(u).post('/billing/cancel').expect(409); // ücretli abonelik yok
       await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
       // Deneme sürerken ödendi: ücretli dönem deneme bitince başlar.
@@ -290,7 +290,7 @@ describe('abonelik', () => {
     it('imzalı bildirim aboneliği açar; imzasız bildirim reddedilir', async () => {
       const u = await signup(app);
       await endTrial(u);
-      await api(u).put('/billing/profile').send(PROFILE).expect(200);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
       payments.nextOutcomes.push('redirect');
       const res = await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
       expect(res.body.status).toBe('REDIRECT');

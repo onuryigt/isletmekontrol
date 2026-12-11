@@ -68,6 +68,9 @@ model Account {
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
   accessEndsAt DateTime?    @map("access_ends_at")
+  /// Doluysa bu hesaba deneme verilmedi (aynı telefon, vergi numarası ya da
+  /// kullanıcı daha önce deneme kullandı). Hesap abone olunca açılır.
+  trialDeniedReason TrialDeniedReason? @map("trial_denied_reason")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
 
@@ -541,4 +544,32 @@ model LegalAcceptance {
 
   @@index([userId])
   @@map("legal_acceptances")
+}
+
+enum TrialClaimKind {
+  PHONE
+  TAX_ID
+  USER
+}
+
+enum TrialDeniedReason {
+  PHONE_USED
+  TAX_ID_USED
+  USER_USED
+}
+
+/// Ücretsiz denemenin kime verildiği: telefon, vergi numarası (VKN/TCKN) ve
+/// kullanıcı başına bir kez. Hesaplar arası bakıldığı için genel tablodur
+/// (satır düzeyi güvenlik dışında). Değerin kendisi değil, normalleştirilmiş
+/// değerin özeti (sha256) saklanır. Hesap silinse de kayıt kalır ki aynı
+/// numarayla yeniden deneme açılamasın; bu yüzden hesaba yabancı anahtar yok.
+model TrialClaim {
+  id        String         @id @default(uuid()) @db.Uuid
+  kind      TrialClaimKind
+  valueHash String         @map("value_hash")
+  accountId String         @map("account_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@unique([kind, valueHash])
+  @@map("trial_claims")
 }

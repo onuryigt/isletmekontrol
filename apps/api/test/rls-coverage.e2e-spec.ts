@@ -10,8 +10,8 @@ import { TENANT_MODELS } from '../src/db/tenant-filter';
 import { testEnv } from './helpers';
 
 /** Hesaba ait olmayan, bilinçli istisnalar. */
-const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'legal_acceptances', '_prisma_migrations']);
-const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'LegalAcceptance']);
+const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'legal_acceptances', 'trial_claims', '_prisma_migrations']);
+const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'LegalAcceptance', 'TrialClaim']);
 
 describe('hesap ayrımı kapsamı', () => {
   let db: Client;

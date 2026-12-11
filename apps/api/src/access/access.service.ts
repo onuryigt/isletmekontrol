@@ -18,7 +18,7 @@ export class AccessService {
       const membership = await tx.membership.findFirst({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { status: true, trialEndsAt: true, accessEndsAt: true } },
+          account: { select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true } },
           role: { include: { permissions: true } },
           units: { include: { branch: { select: { id: true, businessId: true } } } },
         },

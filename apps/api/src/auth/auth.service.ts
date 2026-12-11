@@ -16,8 +16,10 @@ import { provisionAccount } from '../accounts/provision';
 import { effectiveAccountState } from '../billing/account-state';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { recordLegalAcceptance } from '../legal/legal';
+import { PHONE_VERIFIER, type PhoneVerifier } from '../trial/phone-verifier';
+import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
 import { hashPassword, verifyPassword } from './password';
@@ -33,7 +35,22 @@ export class AuthService {
     private readonly db: PrismaService,
     private readonly jwt: JwtService,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+    @Inject(PHONE_VERIFIER) private readonly phoneVerifier: PhoneVerifier,
   ) {}
+
+  /**
+   * Ücretsiz deneme telefon ve kullanıcı başına bir kez. Daha önce kullanılmış
+   * bir değer varsa hesap denemesiz (hemen salt okunur) başlar; sahibi abone
+   * olunca açılır.
+   */
+  private async applyTrialLimit(tx: Tx, accountId: string, userId: string, phone: string | null) {
+    const denied = await claimTrial(tx, accountId, [
+      { kind: 'PHONE', value: normalizePhone(phone) },
+      { kind: 'USER', value: userId },
+    ]);
+    if (denied) return denyTrial(tx, accountId, denied);
+    return null;
+  }
 
   private issueToken(userId: string) {
     return this.jwt.signAsync({ sub: userId });
@@ -41,6 +58,7 @@ export class AuthService {
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
   async signup(dto: SignupDto, ip?: string) {
+    await this.phoneVerifier.assertVerified(dto.phone, dto.phoneCode);
     const passwordHash = await hashPassword(dto.password);
     const userId = randomUUID();
     const accountId = randomUUID();
@@ -66,12 +84,13 @@ export class AuthService {
           branchName: dto.branchName,
           trialDays: this.pricing.trialDays,
         });
-        return { user, ...provisioned };
+        const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
+        return { user, ...provisioned, account };
       });
       return {
         accessToken: await this.issueToken(userId),
         user: result.user,
-        account: { id: result.account.id, name: result.account.name, status: result.account.status, trialEndsAt: result.account.trialEndsAt },
+        account: publicAccount(result.account),
         business: { id: result.business.id, name: result.business.name },
         branch: { id: result.branch.id, name: result.branch.name },
       };
@@ -102,7 +121,7 @@ export class AuthService {
       const memberships = await tx.membership.findMany({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true } },
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true } },
           role: { select: { id: true, name: true, isOwner: true } },
         },
         orderBy: { createdAt: 'asc' },
@@ -123,7 +142,7 @@ export class AuthService {
     const { account, role } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true },
       }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
@@ -177,19 +196,41 @@ export class AuthService {
   /** Giriş yapmış bir kişi (örneğin davetle gelen personel) kendi hesabını açar. */
   async createAccount(userId: string, dto: CreateAccountDto) {
     const accountId = randomUUID();
-    const result = await this.db.run({ userId, accountId }, (tx) =>
-      provisionAccount(tx, {
-        accountId,
-        ownerUserId: userId,
-        accountName: dto.accountName,
-        businessName: dto.businessName,
-        sector: dto.sector,
-        branchName: dto.branchName,
-        trialDays: this.pricing.trialDays,
-      }),
-    );
+    const me = await this.db.run({ userId }, (tx) => tx.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true } }));
+    const phone = me.phone ?? dto.phone;
+    if (!phone) throw new BadRequestException({ message: 'Yeni hesap açmak için telefon numaranız gerekli.', code: 'PHONE_REQUIRED' });
+    if (!me.phone) await this.phoneVerifier.assertVerified(phone, dto.phoneCode);
+    try {
+      const result = await this.db.run({ userId, accountId }, async (tx) => {
+        if (!me.phone) await tx.user.update({ where: { id: userId }, data: { phone } });
+        const provisioned = await provisionAccount(tx, {
+          accountId,
+          ownerUserId: userId,
+          accountName: dto.accountName,
+          businessName: dto.businessName,
+          sector: dto.sector,
+          branchName: dto.branchName,
+          trialDays: this.pricing.trialDays,
+        });
+        const account = (await this.applyTrialLimit(tx, accountId, userId, phone)) ?? provisioned.account;
+        return { ...provisioned, account };
+      });
+      return this.createdAccountResponse(result);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Bu telefonla kayıtlı başka bir kullanıcı var.');
+      }
+      throw e;
+    }
+  }
+
+  private createdAccountResponse(result: {
+    account: Parameters<typeof publicAccount>[0];
+    business: { id: string; name: string };
+    branch: { id: string; name: string };
+  }) {
     return {
-      account: { id: result.account.id, name: result.account.name, status: result.account.status, trialEndsAt: result.account.trialEndsAt },
+      account: publicAccount(result.account),
       business: { id: result.business.id, name: result.business.name },
       branch: { id: result.branch.id, name: result.branch.name },
     };
@@ -278,8 +319,24 @@ export class AuthService {
   }
 }
 
-/** Saklanan durum yerine o anki gerçek durum (deneme/abonelik bitti mi). */
-function withEffectiveStatus<T extends { status: string; trialEndsAt: Date | null; accessEndsAt: Date | null }>(account: T) {
+/** Yeni açılan hesabın yanıttaki hali: gerçek durumuyla (deneme verildi mi). */
+function publicAccount(account: { id: string; name: string; status: string; trialEndsAt: Date | null; accessEndsAt: Date | null; trialDeniedReason: string | null }) {
   const state = effectiveAccountState(account);
-  return { ...account, status: state.status, statusReason: state.reason ?? null };
+  return {
+    id: account.id,
+    name: account.name,
+    status: state.status,
+    statusReason: state.reason ?? null,
+    trialEndsAt: account.trialEndsAt,
+    trialAvailable: !account.trialDeniedReason,
+  };
+}
+
+/** Saklanan durum yerine o anki gerçek durum (deneme/abonelik bitti mi). */
+function withEffectiveStatus<T extends { status: string; trialEndsAt: Date | null; accessEndsAt: Date | null; trialDeniedReason?: string | null }>(
+  account: T,
+) {
+  const state = effectiveAccountState(account);
+  const { trialDeniedReason: _hidden, ...rest } = account;
+  return { ...rest, status: state.status, statusReason: state.reason ?? null };
 }

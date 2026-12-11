@@ -17,6 +17,8 @@ Yapılanlar:
 - **4. aşama:** abonelik altyapısı (ayardan okunan fiyatlar, 14 gün deneme,
   şube sınırı, salt okunura geçiş, test ödeme sağlayıcısı, sahibe özel
   abonelik ekranı) ve taslak kullanım koşulları / KVKK aydınlatma metni.
+  Ücretsiz deneme telefon, vergi numarası ve kişi başına bir kez verilir
+  (`docs/deneme-siniri.md`).
 
 ## Yapı
 
@@ -85,6 +87,8 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 - abonelik: fiyat hesabı, deneme sonu, şube sınırı ve arşiv, başarılı ve
   başarısız ödeme, şube artırma/azaltma, yenileme, ödeme toleransı, iptal,
   yönlendirmeli ödeme ve webhook, yalnızca sahibin erişimi, yasal onay kaydı
+- deneme sınırı: aynı telefonun farklı yazımları, aynı kişinin ikinci hesabı,
+  kullanılmış vergi numarası, denemesiz hesabın abone olunca açılması
 
 ## API
 
@@ -93,10 +97,10 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 
 | Yol | Ne yapar |
 | --- | --- |
-| `POST /auth/signup` | Kişi + hesap + ilk işletme + ilk şube + hazır roller (14 gün deneme); kullanım koşulları ve KVKK onayı zorunlu |
+| `POST /auth/signup` | Kişi + hesap + ilk işletme + ilk şube + hazır roller; cep telefonu, kullanım koşulları ve KVKK onayı zorunlu. 14 gün deneme, telefon daha önce deneme kullandıysa hesap denemesiz açılır |
 | `POST /auth/login` | Jeton ve üye olunan hesapların listesi |
 | `GET /me` | Kişi ve hesapları (hesap seçme ekranı) |
-| `POST /accounts` | Giriş yapmış kişi yeni bir hesap açar |
+| `POST /accounts` | Giriş yapmış kişi yeni bir hesap açar (telefonu kayıtlı değilse `phone` ister; kişi daha önce deneme aldıysa denemesiz) |
 | `GET/POST/PATCH /businesses` | İşletmeler |
 | `GET/POST/PATCH /branches` | Şubeler |
 | `GET /permissions` | Sistemdeki izinler ve izin verilen kapsamlar |

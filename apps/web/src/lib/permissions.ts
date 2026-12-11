@@ -78,6 +78,9 @@ export function isOwner(access: MyAccess | undefined | null): boolean {
 /** Salt okunur hesabın nedenini anlatan uyarı metni. */
 export function readOnlyText(reason: MyAccess['account']['statusReason'], owner: boolean): string {
   const fix = owner ? ' Abonelik sayfasından devam edebilirsiniz.' : ' Hesap sahibi aboneliği başlatınca devam edebilirsiniz.';
+  if (reason === 'TRIAL_NOT_AVAILABLE') {
+    return `Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı, bu yüzden hesap denemesiz açıldı. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
+  }
   if (reason === 'TRIAL_ENDED') return `Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
   if (reason === 'SUBSCRIPTION_ENDED') return `Abonelik sona erdi. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
   return 'Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.';
