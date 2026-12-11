@@ -29,6 +29,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION account_deletion_due_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_api_key_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,

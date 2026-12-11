@@ -9,6 +9,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -16,9 +17,10 @@ import {
 } from 'class-validator';
 
 import { Access } from '../access/access';
-import { AllowWhenReadOnly, CurrentAccess } from '../common/decorators';
+import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
 import { NotificationsService } from './notifications.service';
 import { CATEGORY_CODES } from './preferences';
+import { QUIET_MODES, QuietModeCode } from './quiet';
 
 export class NotificationQueryDto {
   @IsOptional()
@@ -62,14 +64,63 @@ export class CategoryChoiceDto {
 
   @IsBoolean()
   push!: boolean;
+
+  /** Eski uygulama sürümleri göndermez: gönderilmezse önceki seçim kalır. */
+  @IsOptional()
+  @IsBoolean()
+  email?: boolean;
+}
+
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export class QuietHoursDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @Matches(HM, { message: 'Saat SS:DD biçiminde olmalı (ör. 22:00).' })
+  start!: string;
+
+  @Matches(HM, { message: 'Saat SS:DD biçiminde olmalı (ör. 08:00).' })
+  end!: string;
+
+  @IsString()
+  @MaxLength(64)
+  timeZone!: string;
+
+  @IsIn(QUIET_MODES)
+  mode!: QuietModeCode;
 }
 
 export class SetPreferencesDto {
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => CategoryChoiceDto)
-  categories!: CategoryChoiceDto[];
+  categories?: CategoryChoiceDto[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => QuietHoursDto)
+  quietHours?: QuietHoursDto;
+}
+
+export class BranchQuietHoursDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  /** Çalışma saatleri dışında sessiz (çalışma saatleri ciro hedefinden). */
+  @IsBoolean()
+  useOpenHours!: boolean;
+
+  @Matches(HM, { message: 'Saat SS:DD biçiminde olmalı (ör. 23:00).' })
+  start!: string;
+
+  @Matches(HM, { message: 'Saat SS:DD biçiminde olmalı (ör. 08:00).' })
+  end!: string;
+
+  @IsIn(QUIET_MODES)
+  mode!: QuietModeCode;
 }
 
 /**
@@ -90,7 +141,7 @@ export class NotificationsController {
     return this.service.unreadCount(access);
   }
 
-  /** Hangi bildirimler uygulamada görünsün, hangileri telefona gelsin. */
+  /** Hangi bildirimler uygulamada görünsün, hangileri telefona ve e-postaya gelsin; sessiz saatler. */
   @Get('preferences')
   preferences(@CurrentAccess() access: Access) {
     return this.service.getPreferences(access);
@@ -99,7 +150,20 @@ export class NotificationsController {
   @AllowWhenReadOnly()
   @Put('preferences')
   setPreferences(@CurrentAccess() access: Access, @Body() body: SetPreferencesDto) {
-    return this.service.setPreferences(access, body.categories);
+    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours });
+  }
+
+  /** Şubenin sessiz saatleri: bu şubeyle ilgili bildirimler o saatlerde telefona ve e-postaya gitmez. */
+  @RequirePermission('BRANCH_UPDATE')
+  @Get('branch-quiet-hours/:branchId')
+  branchQuietHours(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string) {
+    return this.service.getBranchQuietHours(access, branchId);
+  }
+
+  @RequirePermission('BRANCH_UPDATE')
+  @Put('branch-quiet-hours/:branchId')
+  setBranchQuietHours(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Body() body: BranchQuietHoursDto) {
+    return this.service.setBranchQuietHours(access, branchId, body);
   }
 
   @AllowWhenReadOnly()

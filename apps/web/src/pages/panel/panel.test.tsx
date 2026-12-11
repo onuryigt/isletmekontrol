@@ -88,6 +88,52 @@ describe('yönetim paneli', () => {
     expect(api.find('POST', '/invitations')[0].body).toEqual({ email: 'mehmet@ornek.com', roleId: STAFF_ROLE, units: [{ branchId: BRANCH_ID }] });
   });
 
+  it('davet e-postayla gittiyse bunu söyler', async () => {
+    renderApp('/panel/kisiler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /roles': [staffRole],
+        'POST /invitations': { id: 'i1', email: 'mehmet@ornek.com', expiresAt: '2026-12-18T00:00:00Z', token: `${ACCOUNT_ID}.i1.gizli`, emailed: true },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kişi davet et' }));
+    await userEvent.type(screen.getByLabelText('E-posta'), 'mehmet@ornek.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Davet oluştur' }));
+    expect(await screen.findByText(/Davet e-postası/)).toBeInTheDocument();
+  });
+
+  it('şubenin sessiz saatlerini çalışma saatlerine göre kaydeder', async () => {
+    const path = `/notifications/branch-quiet-hours/${BRANCH_ID}`;
+    const { api } = renderApp('/panel/subeler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        [`GET ${path}`]: {
+          branchId: BRANCH_ID,
+          timeZone: 'Europe/Istanbul',
+          enabled: false,
+          useOpenHours: false,
+          start: '23:00',
+          end: '08:00',
+          mode: 'DIGEST',
+          openHours: { open: '18:00', close: '02:00', crossesMidnight: true },
+          closedWindow: { start: '02:00', end: '18:00' },
+        },
+        [`PUT ${path}`]: {},
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kadıköy sessiz saatler' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(await within(dialog).findByLabelText('Şubede sessiz saatler'));
+    expect(within(dialog).getByLabelText('Sessiz saat başlangıcı')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText(/Şube kapalıyken \(çalışma saatleri 18:00 – 02:00 \(ertesi gün\)\)/));
+    expect(within(dialog).getByText('Sessiz: 02:00 – 18:00')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+    expect(api.find('PUT', path)[0].body).toEqual({ enabled: true, useOpenHours: true, start: '23:00', end: '08:00', mode: 'DIGEST' });
+  });
+
   it('davet bağlantısı jetonu sunucuya gitmeyen # kısmında taşır', () => {
     expect(inviteLink('a.b.c', 'https://ornek.app')).toBe('https://ornek.app/davet#a.b.c');
   });

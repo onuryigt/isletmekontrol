@@ -5,7 +5,7 @@ import { AttendanceScreen } from '../src/screens/AttendanceScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { LeaveScreen } from '../src/screens/LeaveScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
-import { NotificationSettingsScreen } from '../src/screens/NotificationSettingsScreen';
+import { NotificationSettingsScreen, quietError } from '../src/screens/NotificationSettingsScreen';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
 import { TasksScreen } from '../src/screens/TasksScreen';
 import { access, account, fakeFetch, me, renderWithSession, seedSession, user } from '../test/helpers';
@@ -207,13 +207,15 @@ describe('bildirimler', () => {
   it('bildirim ayarlarını açar ve telefon bildirimini kapatır', async () => {
     await seedSession();
     const cats = [
-      { code: 'SHIFTS', label: 'Vardiyalar', description: 'Vardiya değişiklikleri.', locked: false, inApp: true, push: true },
-      { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true },
+      { code: 'SHIFTS', label: 'Vardiyalar', description: 'Vardiya değişiklikleri.', locked: false, inApp: true, push: true, email: false },
+      { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true, email: true },
     ];
+    const quietHours = { enabled: false, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'DIGEST' };
+    const base = { devices: 1, pushEnabled: true, emailEnabled: false, quietHours };
     const f = fakeFetch({
       'GET /me': me,
-      'GET /notifications/preferences': { devices: 1, pushEnabled: true, categories: cats },
-      'PUT /notifications/preferences': { devices: 1, pushEnabled: true, categories: [{ ...cats[0], push: false }, cats[1]] },
+      'GET /notifications/preferences': { ...base, categories: cats },
+      'PUT /notifications/preferences': { ...base, categories: [{ ...cats[0], push: false }, cats[1]] },
     });
     await renderWithSession(<NotificationSettingsScreen />, f.impl);
     const sw = await screen.findByLabelText('Vardiyalar: telefonda');
@@ -221,7 +223,24 @@ describe('bildirimler', () => {
     await fireEvent(sw, 'valueChange', false);
     await waitFor(() => expect(f.calls.some((c) => c.method === 'PUT' && c.path === '/notifications/preferences')).toBe(true));
     const put = f.calls.find((c) => c.method === 'PUT')!;
-    expect(put.body).toEqual({ categories: [{ code: 'SHIFTS', inApp: true, push: false }] });
+    expect(put.body).toEqual({ categories: [{ code: 'SHIFTS', inApp: true, push: false, email: false }] });
     await waitFor(() => expect(screen.getByLabelText('Vardiyalar: telefonda').props.value).toBe(false));
+    expect(screen.getByText(/E-posta bildirimleri henüz açılmadı/)).toBeTruthy();
+
+    await fireEvent(screen.getByLabelText('Sessiz saatler'), 'valueChange', true);
+    await fireEvent.changeText(screen.getByLabelText('Başlangıç (SS:DD)'), '23:00');
+    await fireEvent(screen.getByLabelText('Bitince toplu gönderilsin'), 'valueChange', false);
+    await fireEvent.press(screen.getByText('Sessiz saatleri kaydet'));
+    await waitFor(() => expect(f.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(f.calls.filter((c) => c.method === 'PUT')[1].body).toEqual({
+      quietHours: { enabled: true, start: '23:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'SKIP' },
+    });
+  });
+
+  it('sessiz saat formunu doğrular', () => {
+    expect(quietError({ enabled: true, start: '22:00', end: '08:00' })).toBeNull();
+    expect(quietError({ enabled: true, start: '22', end: '08:00' })).toMatch(/SS:DD/);
+    expect(quietError({ enabled: true, start: '08:00', end: '08:00' })).toMatch(/aynı olamaz/);
+    expect(quietError({ enabled: false, start: '', end: '' })).toBeNull();
   });
 });

@@ -91,7 +91,9 @@ describe('gün içi ciro uyarıları ve bildirim tercihleri', () => {
 
   it('ayarlar: doğrulama, yetki ve kayıt', async () => {
     const base = { dailyAmounts: every(20_000), alertEnabled: false };
-    await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, openHour: 21, closeHour: 9 }).expect(400);
+    await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, openHour: 9, closeHour: 9 }).expect(400);
+    // Gece yarısını geçen saatler geçerli, ama dünün kontrolü kapanıştan sonra olmalı.
+    await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, openHour: 18, closeHour: 2, checkHour: 1 }).expect(400);
     await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, openHour: 9, closeHour: 21, intradayFromHour: 22 }).expect(400);
     await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, intradayFromHour: 8 }).expect(400);
     await api(A).put(`/sales-targets/${A.branchId}`).send({ ...base, noSalesMinutes: 10 }).expect(400);

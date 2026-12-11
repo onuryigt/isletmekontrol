@@ -2,6 +2,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
+import QuietIcon from '@mui/icons-material/NotificationsPausedOutlined';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import UnarchiveIcon from '@mui/icons-material/UnarchiveOutlined';
 import {
@@ -32,6 +33,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { BranchQuietDialog } from './BranchQuietDialog';
 
 /** Şube sınırına takılınca sahibe abonelik bağlantısı gösterir; diğer hatalar olduğu gibi. */
 export function BranchError({ error, owner }: { error: unknown; owner: boolean }) {
@@ -101,6 +103,7 @@ export function BranchesPage() {
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
   const [archiving, setArchiving] = useState<Branch | null>(null);
+  const [quiet, setQuiet] = useState<Branch | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const { api, accountId } = useSession();
   const archived = useQuery({
@@ -168,6 +171,11 @@ export function BranchesPage() {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        <Tooltip title="Sessiz saatler">
+                          <IconButton size="small" onClick={() => setQuiet(b)} aria-label={`${b.name} sessiz saatler`}>
+                            <QuietIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                         <Tooltip title="Arşivle">
                           <IconButton size="small" onClick={() => setArchiving(b)} aria-label={`${b.name} arşivle`}>
                             <ArchiveIcon fontSize="small" />
@@ -233,6 +241,7 @@ export function BranchesPage() {
           setArchiving(null);
         }}
       />
+      {quiet && <BranchQuietDialog branch={quiet} onClose={() => setQuiet(null)} />}
       {editing && (
         <BranchDialog
           owner={owner}

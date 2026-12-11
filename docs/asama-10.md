@@ -13,7 +13,7 @@ kendisi seçer. E-posta ya da SMS eklenmedi.
 | Alan | Varsayılan | Kural |
 | --- | --- | --- |
 | `openHour` | 9 | 0–23, şubenin açılış saati |
-| `closeHour` | 23 | 1–24, açılıştan sonra olmalı (gece yarısını geçen saatler henüz yok) |
+| `closeHour` | 23 | 1–24, açılıştan farklı; açılıştan küçükse gece yarısını geçer (11. aşama) |
 | `intradayEnabled` | false | hedefin gerisinde uyarısı açık mı |
 | `intradayThresholdPct` | 80 | 1–100 |
 | `intradayFromHour` | 13 | açılış ile kapanış arasında |

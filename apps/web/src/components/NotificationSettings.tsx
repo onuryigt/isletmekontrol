@@ -8,6 +8,10 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
+  FormControlLabel,
+  Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -18,13 +22,15 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import type { NotificationCategoryPref, NotificationPreferences } from '../api/types';
+import type { NotificationCategoryPref, NotificationPreferences, QuietHours } from '../api/types';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
+import { describeRange, QuietRangeFields, TimeZoneField } from './QuietHours';
 
-type Choice = Pick<NotificationCategoryPref, 'code' | 'inApp' | 'push'>;
+type Choice = Pick<NotificationCategoryPref, 'code' | 'inApp' | 'push' | 'email'>;
+type Field = 'inApp' | 'push' | 'email';
 
-/** Kişinin hangi bildirimleri uygulamada ve telefonda alacağı. */
+/** Kişinin hangi bildirimleri uygulamada, telefonda ve e-postada alacağı; sessiz saatleri. */
 export function NotificationSettingsDialog({ onClose }: { onClose: () => void }) {
   const { api, accountId } = useSession();
   const qc = useQueryClient();
@@ -34,27 +40,35 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
     enabled: !!accountId,
   });
   const [choices, setChoices] = useState<Choice[] | null>(null);
+  const [quiet, setQuiet] = useState<QuietHours | null>(null);
   useEffect(() => {
-    if (prefs.data && !choices) setChoices(prefs.data.categories.map(({ code, inApp, push }) => ({ code, inApp, push })));
-  }, [prefs.data, choices]);
+    if (prefs.data && !choices) setChoices(prefs.data.categories.map(({ code, inApp, push, email }) => ({ code, inApp, push, email })));
+    if (prefs.data && !quiet) setQuiet(prefs.data.quietHours);
+  }, [prefs.data, choices, quiet]);
   const save = useMutation({
-    mutationFn: (body: Choice[]) => api.put<NotificationPreferences>('/notifications/preferences', { categories: body }),
+    mutationFn: (body: { categories: Choice[]; quietHours: QuietHours }) => api.put<NotificationPreferences>('/notifications/preferences', body),
     onSuccess: (data) => {
       qc.setQueryData(['notification-prefs', accountId], data);
       onClose();
     },
   });
 
-  const set = (code: Choice['code'], field: 'inApp' | 'push', value: boolean) =>
+  const set = (code: Choice['code'], field: Field, value: boolean) =>
     setChoices((cs) => cs?.map((c) => (c.code === code ? { ...c, [field]: value } : c)) ?? cs);
 
   const data = prefs.data;
+  const quietError = quiet?.enabled && quiet.start === quiet.end ? 'Başlangıç ve bitiş saati aynı olamaz.' : null;
+  const columns: { field: Field; label: string }[] = [
+    { field: 'inApp', label: 'Uygulamada' },
+    { field: 'push', label: 'Telefonda' },
+    { field: 'email', label: 'E-postada' },
+  ];
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>Bildirim ayarları</DialogTitle>
       <DialogContent>
         <ErrorAlert error={prefs.error ?? save.error} />
-        {!data || !choices ? (
+        {!data || !choices || !quiet ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
             <CircularProgress size={24} aria-label="Yükleniyor" />
           </Box>
@@ -69,12 +83,20 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                 Telefon bildirimi için mobil uygulamaya giriş yapıp bildirim iznini verin.
               </Alert>
             ) : null}
+            {!data.emailEnabled && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                E-posta bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.
+              </Alert>
+            )}
             <Table size="small" aria-label="Bildirim türleri">
               <TableHead>
                 <TableRow>
                   <TableCell>Bildirim</TableCell>
-                  <TableCell align="center">Uygulamada</TableCell>
-                  <TableCell align="center">Telefonda</TableCell>
+                  {columns.map((col) => (
+                    <TableCell key={col.field} align="center">
+                      {col.label}
+                    </TableCell>
+                  ))}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -90,33 +112,54 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                           {cat.locked ? `${cat.description} Kapatılamaz.` : cat.description}
                         </Typography>
                       </TableCell>
-                      <TableCell align="center">
-                        <Checkbox
-                          checked={c.inApp}
-                          disabled={cat.locked}
-                          onChange={(e) => set(cat.code, 'inApp', e.target.checked)}
-                          slotProps={{ input: { 'aria-label': `${cat.label}: uygulamada` } }}
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Checkbox
-                          checked={c.push}
-                          disabled={cat.locked}
-                          onChange={(e) => set(cat.code, 'push', e.target.checked)}
-                          slotProps={{ input: { 'aria-label': `${cat.label}: telefonda` } }}
-                        />
-                      </TableCell>
+                      {columns.map((col) => (
+                        <TableCell key={col.field} align="center">
+                          <Checkbox
+                            checked={c[col.field]}
+                            disabled={cat.locked}
+                            onChange={(e) => set(cat.code, col.field, e.target.checked)}
+                            slotProps={{ input: { 'aria-label': `${cat.label}: ${col.label.toLocaleLowerCase('tr')}` } }}
+                          />
+                        </TableCell>
+                      ))}
                     </TableRow>
                   );
                 })}
               </TableBody>
             </Table>
+            <Divider sx={{ my: 2 }} />
+            <Stack spacing={1.5}>
+              <FormControlLabel
+                control={<Switch checked={quiet.enabled} onChange={(e) => setQuiet({ ...quiet, enabled: e.target.checked })} />}
+                label="Sessiz saatler"
+              />
+              <Typography variant="body2" color="text.secondary">
+                {quiet.enabled
+                  ? `${describeRange(quiet.start, quiet.end)} arasında telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.`
+                  : 'Açarsanız seçtiğiniz saatlerde telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.'}
+              </Typography>
+              {quiet.enabled && (
+                <>
+                  <QuietRangeFields start={quiet.start} end={quiet.end} mode={quiet.mode} onChange={(v) => setQuiet({ ...quiet, ...v })} />
+                  <TimeZoneField value={quiet.timeZone} onChange={(timeZone) => setQuiet({ ...quiet, timeZone })} />
+                  {quietError && <Alert severity="error">{quietError}</Alert>}
+                </>
+              )}
+            </Stack>
           </>
         )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" disabled={!choices || save.isPending} onClick={() => choices && save.mutate(choices.filter((c) => !data?.categories.find((x) => x.code === c.code)?.locked))}>
+        <Button
+          variant="contained"
+          disabled={!choices || !quiet || !!quietError || save.isPending}
+          onClick={() =>
+            choices &&
+            quiet &&
+            save.mutate({ categories: choices.filter((c) => !data?.categories.find((x) => x.code === c.code)?.locked), quietHours: quiet })
+          }
+        >
           Kaydet
         </Button>
       </DialogActions>

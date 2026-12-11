@@ -67,9 +67,11 @@ describe('bildirimler', () => {
     const prefs = {
       devices: 0,
       pushEnabled: true,
+      emailEnabled: false,
+      quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'DIGEST' },
       categories: [
-        { code: 'SALES', label: 'Satış ve ciro', description: 'Hedef ve gün içi uyarılar.', locked: false, inApp: true, push: true },
-        { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true },
+        { code: 'SALES', label: 'Satış ve ciro', description: 'Hedef ve gün içi uyarılar.', locked: false, inApp: true, push: true, email: false },
+        { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true, email: true },
       ],
     };
     const { api } = renderApp('/panel', {
@@ -86,10 +88,18 @@ describe('bildirimler', () => {
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText(/mobil uygulamaya giriş yapıp/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Hesap: telefonda')).toBeDisabled();
+    expect(within(dialog).getByText(/E-posta bildirimleri bu sunucuda henüz açılmadı/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByLabelText('Satış ve ciro: telefonda'));
+    await userEvent.click(within(dialog).getByLabelText('Satış ve ciro: e-postada'));
+    await userEvent.click(within(dialog).getByLabelText('Sessiz saatler'));
+    expect(within(dialog).getByText(/22:00 – 08:00 \(ertesi gün\) arasında/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText('Hiç gönderilmesin'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/notifications/preferences')).toHaveLength(1));
-    expect(api.find('PUT', '/notifications/preferences')[0].body).toEqual({ categories: [{ code: 'SALES', inApp: true, push: false }] });
+    expect(api.find('PUT', '/notifications/preferences')[0].body).toEqual({
+      categories: [{ code: 'SALES', inApp: true, push: false, email: true }],
+      quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'SKIP' },
+    });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

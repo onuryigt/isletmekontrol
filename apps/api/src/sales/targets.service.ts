@@ -20,11 +20,20 @@ import { BranchSalesTarget, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import {
+  addDays,
+  businessClock,
+  businessDayShift,
+  businessMinuteOfHour,
+  crossesMidnight,
+  hourInOpenHours,
+  validOpenHours,
+  zonedInstant,
+} from '../common/clock';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
-import { dayStartIn } from '../reports/period';
 import { parseDay } from '../workforce/dates';
 import { SetSalesTargetDto } from './dto';
 import {
@@ -34,7 +43,6 @@ import {
   formatMinute,
   isBehind,
   isOpenDay,
-  localMinute,
   noSalesGap,
   PROFILE_WEEKS,
 } from './intraday';
@@ -100,10 +108,12 @@ export async function branchSalesSoFar(tx: Tx, branchId: string, dayStart: Date,
 }
 
 /**
- * Şubenin aynı haftagününde son haftalardaki saatlik net cirosu (şube
- * saatiyle) ve satış olan gün sayısı.
+ * Şubenin aynı haftagününde son haftalardaki saatlik net cirosu ve satış
+ * olan gün sayısı. Saatler iş gününün başından sayılır (0-47): gece
+ * yarısını geçen şubede kapanıştan önceki satışlar önceki iş gününe yazılır
+ * (`shiftMinutes`, bkz. businessDayShift).
  */
-export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Date, timeZone: string, isoDow: number) {
+export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Date, timeZone: string, isoDow: number, shiftMinutes = 0) {
   const from = new Date(dayStart.getTime() - PROFILE_WEEKS * 7 * DAY - DAY);
   const rows = await tx.$queryRaw<{ h: number; d: string; net: number }[]>(Prisma.sql`
     WITH s AS (
@@ -113,25 +123,32 @@ export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Da
         AND status = 'COMPLETED'
         AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND sold_at < (${dayStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    ), b AS (
+      SELECT local_at, (local_at - make_interval(mins => ${shiftMinutes}::int))::date AS bday, type, total FROM s
     )
-    SELECT EXTRACT(HOUR FROM local_at)::int AS h, to_char(local_at, 'YYYY-MM-DD') AS d,
+    SELECT FLOOR(EXTRACT(EPOCH FROM (local_at - bday::timestamp)) / 3600)::int AS h, to_char(bday, 'YYYY-MM-DD') AS d,
       SUM(CASE WHEN type = 'SALE' THEN total ELSE -total END)::float8 AS net
-    FROM s
-    WHERE EXTRACT(ISODOW FROM local_at) = ${isoDow}
+    FROM b
+    WHERE EXTRACT(ISODOW FROM bday) = ${isoDow}
     GROUP BY 1, 2`);
-  const hourly = new Array<number>(24).fill(0);
+  const hourly = new Array<number>(48).fill(0);
   const days = new Set<string>();
   for (const r of rows) {
-    hourly[r.h] += Number(r.net);
+    if (r.h >= 0 && r.h < 48) hourly[r.h] += Number(r.net);
     if (Number(r.net) > 0) days.add(r.d);
   }
   return { hourly, days: days.size };
 }
 
-/** Bir şubenin bir günkü net cirosu ve fiş sayısı (gün şubenin saat diliminde). */
-export async function branchDaySales(tx: Tx, branchId: string, day: Date, timeZone: string) {
-  const start = dayStartIn(day, timeZone);
-  const end = dayStartIn(new Date(day.getTime() + DAY), timeZone);
+/**
+ * Bir şubenin bir iş günündeki net cirosu ve fiş sayısı (gün şubenin saat
+ * diliminde). Gece yarısını geçen şubede gün kapanış saatinde biter
+ * (`shiftMinutes`).
+ */
+export async function branchDaySales(tx: Tx, branchId: string, day: Date, timeZone: string, shiftMinutes = 0) {
+  const dayStr = day.toISOString().slice(0, 10);
+  const start = zonedInstant(dayStr, shiftMinutes, timeZone);
+  const end = zonedInstant(addDays(dayStr, 1), shiftMinutes, timeZone);
   const rows = await tx.$queryRaw<{ gross: number; returns: number; receipts: number }[]>(Prisma.sql`
     SELECT
       COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
@@ -145,10 +162,26 @@ export async function branchDaySales(tx: Tx, branchId: string, day: Date, timeZo
   return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts) };
 }
 
-function validateHours(d: { openHour: number; closeHour: number; intradayFromHour: number; noSalesMinutes: number }) {
-  if (d.closeHour <= d.openHour) throw new BadRequestException('Kapanış saati açılış saatinden sonra olmalı.');
-  if (d.intradayFromHour < d.openHour || d.intradayFromHour >= d.closeHour) {
+/**
+ * Kapanış açılıştan küçükse şube gece yarısını geçerek çalışır (ör. 18–02).
+ * O zaman dünün kontrolü kapanıştan önce yapılamaz.
+ */
+/** Gün içi kontrol saati verilmezse: 13:00 açık saatteyse o, değilse açılıştan bir saat sonra. */
+export function defaultIntradayFrom(h: { openHour: number; closeHour: number }): number {
+  if (!validOpenHours(h)) return 13;
+  if (hourInOpenHours(13, h)) return 13;
+  const next = (h.openHour + 1) % 24;
+  return hourInOpenHours(next, h) ? next : h.openHour;
+}
+
+export function validateHours(d: { openHour: number; closeHour: number; intradayFromHour: number; noSalesMinutes: number; checkHour: number }) {
+  const hours = { openHour: d.openHour, closeHour: d.closeHour };
+  if (!validOpenHours(hours)) throw new BadRequestException('Açılış ve kapanış saati aynı olamaz.');
+  if (!hourInOpenHours(d.intradayFromHour, hours)) {
     throw new BadRequestException('Gün içi kontrol saati açılış ile kapanış arasında olmalı.');
+  }
+  if (crossesMidnight(hours) && d.checkHour < d.closeHour) {
+    throw new BadRequestException('Şube gece yarısından sonra kapandığı için dünün kontrol saati kapanıştan sonra olmalı.');
   }
   if (d.noSalesMinutes !== 0 && d.noSalesMinutes < 30) throw new BadRequestException('Satış yok uyarısı en az 30 dakika olmalı (0: kapalı).');
 }
@@ -237,7 +270,7 @@ export class SalesTargetsService {
         closeHour: dto.closeHour ?? 23,
         intradayEnabled: dto.intradayEnabled ?? false,
         intradayThresholdPct: dto.intradayThresholdPct ?? 80,
-        intradayFromHour: dto.intradayFromHour ?? 13,
+        intradayFromHour: dto.intradayFromHour ?? defaultIntradayFrom({ openHour: dto.openHour ?? 9, closeHour: dto.closeHour ?? 23 }),
         noSalesMinutes: dto.noSalesMinutes ?? 0,
         updatedById: access.userId,
       };
@@ -314,7 +347,7 @@ export class SalesTargetsService {
         if (!target) continue;
         const done = await tx.branchSalesTargetResult.findUnique({ where: { branchId_day: { branchId: t.branchId, day } } });
         if (done) continue;
-        const { net, receipts } = await branchDaySales(tx, t.branchId, day, tz);
+        const { net, receipts } = await branchDaySales(tx, t.branchId, day, tz, businessDayShift(t));
         const status = evaluateTarget({ target, net, receipts, thresholdPct: t.alertThresholdPct });
         const created = await tx.branchSalesTargetResult.createMany({
           data: [{ accountId, branchId: t.branchId, day, target, net, receipts, status }],
@@ -331,6 +364,7 @@ export class SalesTargetsService {
             body: `Net ciro ${formatTl(net)}, hedef ${formatTl(target)} (%${achievement(net, target).toLocaleString('tr-TR')}).`,
             entityType: 'BRANCH',
             entityId: t.branchId,
+            branchId: t.branchId,
             link: `/panel?gun=${dayStr}&sube=${t.branchId}`,
             recipients,
           });
@@ -381,22 +415,24 @@ export class SalesTargetsService {
       for (const t of targets) {
         if (!live.has(t.branchId)) continue;
         const tz = t.branch.timezone ?? t.branch.business.timezone;
-        const local = localMinute(now, tz);
+        const hours = { openHour: t.openHour, closeHour: t.closeHour };
+        // İş günü: gece yarısını geçen şubede 01:30 önceki günün gecesidir.
+        const local = businessClock(now, tz, hours);
+        if (!local.open) continue;
         const day = parseDay(local.day)!;
         const weekday = weekdayIndex(day);
         if (!isOpenDay(t.dailyAmounts, weekday)) continue;
-        const hours = { openHour: t.openHour, closeHour: t.closeHour };
-        if (local.minute < t.openHour * 60 || local.minute >= t.closeHour * 60) continue;
-        const dayStart = dayStartIn(day, tz);
+        const shift = businessDayShift(hours);
+        const dayStart = zonedInstant(local.day, shift, tz);
         const sofar = await branchSalesSoFar(tx, t.branchId, dayStart, now);
         const recipients = () => membersCoveringBranch(tx, accountId, VIEW, { id: t.branchId, businessId: t.branch.businessId });
         const link = `/panel?gun=${local.day}&sube=${t.branchId}`;
 
         const target = targetOn(t.dailyAmounts, day);
-        if (t.intradayEnabled && target && local.minute >= t.intradayFromHour * 60) {
+        if (t.intradayEnabled && target && local.minute >= businessMinuteOfHour(t.intradayFromHour, hours)) {
           const key = { branchId_day_kind_ref: { branchId: t.branchId, day, kind: 'BEHIND_TARGET' as const, ref: '' } };
           if (!(await tx.branchSalesAlert.findUnique({ where: key }))) {
-            const profile = await branchHourlyProfile(tx, t.branchId, dayStart, tz, weekday + 1);
+            const profile = await branchHourlyProfile(tx, t.branchId, dayStart, tz, weekday + 1, shift);
             const share = expectedShare(hours, local.minute, profile.hourly, profile.days);
             const expected = expectedSoFar(target, share);
             if (isBehind({ net: sofar.net, receipts: sofar.receipts, expected, thresholdPct: t.intradayThresholdPct })) {
@@ -413,6 +449,7 @@ export class SalesTargetsService {
                     `(%${achievement(sofar.net, expected).toLocaleString('tr-TR')}). Günlük hedef ${formatTl(target)}.`,
                   entityType: 'BRANCH',
                   entityId: t.branchId,
+                  branchId: t.branchId,
                   link,
                   recipients: await recipients(),
                 });
@@ -424,7 +461,7 @@ export class SalesTargetsService {
         }
 
         if (t.noSalesMinutes > 0) {
-          const lastLocal = sofar.lastSaleAt ? localMinute(sofar.lastSaleAt, tz) : null;
+          const lastLocal = sofar.lastSaleAt ? businessClock(sofar.lastSaleAt, tz, hours) : null;
           const gap = noSalesGap({
             hours,
             minuteOfDay: local.minute,
@@ -448,6 +485,7 @@ export class SalesTargetsService {
                 body,
                 entityType: 'BRANCH',
                 entityId: t.branchId,
+                branchId: t.branchId,
                 link,
                 recipients: await recipients(),
               });

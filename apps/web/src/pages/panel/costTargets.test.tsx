@@ -6,7 +6,7 @@ import type { BranchSalesTarget, DailyOverview, LaborCell, LaborCostReport } fro
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { defaultLaborFilters, laborQuery, laborRangeError, missingText } from './LaborCostPage';
-import { parseDailyAmounts, targetSummary } from './SalesTargets';
+import { hourInOpenHours, intradayError, parseDailyAmounts, targetSummary } from './SalesTargets';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const BRANCH2 = '66666666-6666-4666-8666-666666666666';
@@ -57,6 +57,19 @@ describe('maliyet ve hedef yardımcıları', () => {
     expect(targetSummary(Array(7).fill(1_000_000))).toMatch(/^Her gün ₺10\.000,00/);
     expect(targetSummary([100, 100, 0, 0, 0, 0, 0])).toMatch(/^Haftalık ₺2,00/);
     expect(targetSummary(Array(7).fill(0))).toBe('Hedef yok');
+  });
+
+  it('gece yarısını geçen çalışma saatleri', () => {
+    const night = { openHour: 18, closeHour: 2 };
+    expect(hourInOpenHours(23, night)).toBe(true);
+    expect(hourInOpenHours(1, night)).toBe(true);
+    expect(hourInOpenHours(2, night)).toBe(false);
+    expect(hourInOpenHours(12, night)).toBe(false);
+    const base = { intradayEnabled: true, intradayThresholdPct: 80 };
+    expect(intradayError({ ...base, ...night, intradayFromHour: 22 })).toBeNull();
+    expect(intradayError({ ...base, ...night, intradayFromHour: 1 })).toBeNull();
+    expect(intradayError({ ...base, ...night, intradayFromHour: 13 })).toMatch(/açılış ile kapanış arasında/);
+    expect(intradayError({ ...base, openHour: 9, closeHour: 9, intradayFromHour: 9 })).toMatch(/aynı olamaz/);
   });
 });
 

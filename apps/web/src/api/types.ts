@@ -112,6 +112,8 @@ export interface CreatedInvitation {
   email: string;
   expiresAt: string;
   token: string;
+  /** Davet e-postayla gönderildi mi (gerçek e-posta servisi bağlıysa). */
+  emailed?: boolean;
 }
 
 export interface InvitationPreview {
@@ -741,6 +743,21 @@ export interface NotificationCategoryPref {
   locked: boolean;
   inApp: boolean;
   push: boolean;
+  /** E-postayla da gelsin mi (Hesap kategorisi her zaman). */
+  email: boolean;
+}
+
+export type QuietMode = 'DIGEST' | 'SKIP';
+
+/** Sessiz saatler: bu aralıkta telefona ve e-postaya bildirim gitmez. */
+export interface QuietHours {
+  enabled: boolean;
+  /** "22:00" */
+  start: string;
+  end: string;
+  timeZone: string;
+  /** DIGEST: aralık bitince toplu gönder; SKIP: hiç gönderme. */
+  mode: QuietMode;
 }
 
 export interface NotificationPreferences {
@@ -749,4 +766,21 @@ export interface NotificationPreferences {
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */
   pushEnabled: boolean;
+  /** Sunucuda e-posta bildirimi açık mı. */
+  emailEnabled: boolean;
+  quietHours: QuietHours;
+}
+
+/** Şubenin sessiz saatleri (şubeyle ilgili bildirimler için). */
+export interface BranchQuietHours {
+  branchId: string;
+  timeZone: string;
+  enabled: boolean;
+  /** Ciro hedefindeki çalışma saatlerinin dışında sessiz. */
+  useOpenHours: boolean;
+  start: string;
+  end: string;
+  mode: QuietMode;
+  openHours: { open: string; close: string; crossesMidnight: boolean } | null;
+  closedWindow: { start: string; end: string } | null;
 }

@@ -75,11 +75,19 @@ const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 export const NO_SALES_OPTIONS = [0, 30, 45, 60, 90, 120, 180, 240];
 const noSalesLabel = (m: number) => (m === 0 ? 'Kapalı' : m < 120 ? `${m} dakika` : `${m / 60} saat`);
 
+/** Kapanış açılıştan önceyse şube gece yarısını geçer (ör. 18:00 – 02:00). */
+export const crossesMidnight = (h: { openHour: number; closeHour: number }) => h.closeHour < h.openHour;
+
+/** Takvim saati (0-23) çalışma saatleri içinde mi; gece yarısını geçen şubeler dahil. */
+export function hourInOpenHours(hour: number, h: { openHour: number; closeHour: number }): boolean {
+  return crossesMidnight(h) ? hour >= h.openHour || hour < h.closeHour : hour >= h.openHour && hour < h.closeHour;
+}
+
 /** Gün içi ayarların tutarlılığı; hata metni ya da null. */
 export function intradayError(v: { openHour: number; closeHour: number; intradayEnabled: boolean; intradayFromHour: number; intradayThresholdPct: number }): string | null {
-  if (v.closeHour <= v.openHour) return 'Kapanış saati açılış saatinden sonra olmalı.';
+  if (v.closeHour === v.openHour) return 'Açılış ve kapanış saati aynı olamaz.';
   if (v.intradayEnabled) {
-    if (v.intradayFromHour < v.openHour || v.intradayFromHour >= v.closeHour) return 'Gün içi kontrol saati açılış ile kapanış arasında olmalı.';
+    if (!hourInOpenHours(v.intradayFromHour, v)) return 'Gün içi kontrol saati açılış ile kapanış arasında olmalı.';
     if (!Number.isInteger(v.intradayThresholdPct) || v.intradayThresholdPct < 1 || v.intradayThresholdPct > 100) return 'Gün içi eşik 1 ile 100 arasında olmalı.';
   }
   return null;
@@ -108,7 +116,8 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
     intradayEnabled,
     intradayThresholdPct: Number(intradayThreshold),
     // Gün içi kapalıyken kayıtlı saat yeni açılış-kapanışa uymayabilir: aralığa çekilir.
-    intradayFromHour: intradayEnabled ? Number(intradayFrom) : Math.min(Math.max(Number(intradayFrom), Number(openHour)), Number(closeHour) - 1),
+    intradayFromHour:
+      intradayEnabled || hourInOpenHours(Number(intradayFrom), { openHour: Number(openHour), closeHour: Number(closeHour) }) ? Number(intradayFrom) : Number(openHour),
     noSalesMinutes: Number(noSales),
   };
   const save = useAccountMutation<number[]>(
@@ -220,6 +229,11 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
               ))}
             </TextField>
           </Stack>
+          {crossesMidnight(intraday) && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Şube gece yarısından sonra kapanıyor. Kapanıştan önceki satışlar açılış gününe sayılır.
+            </Typography>
+          )}
           <FormControlLabel
             control={<Switch checked={intradayEnabled} onChange={(e) => setIntradayEnabled(e.target.checked)} />}
             label="Gün içinde hedefin gerisinde kalınca bildir"

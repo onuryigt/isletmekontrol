@@ -261,7 +261,16 @@ function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): void }) {
         <DialogTitle>Davet hazır</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
-            Bu bağlantıyı <strong>{created.email}</strong> adresinin sahibine gönderin. Bağlantı 7 gün geçerli ve bir kez kullanılabilir.
+            {created.emailed ? (
+              <>
+                Davet e-postası <strong>{created.email}</strong> adresine gönderildi. İsterseniz bağlantıyı kendiniz de iletebilirsiniz. Bağlantı 7 gün geçerli ve bir kez
+                kullanılabilir.
+              </>
+            ) : (
+              <>
+                Bu bağlantıyı <strong>{created.email}</strong> adresinin sahibine gönderin. Bağlantı 7 gün geçerli ve bir kez kullanılabilir.
+              </>
+            )}
           </Typography>
           <TextField label="Davet bağlantısı" value={link} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
           <Alert severity="info" variant="outlined" sx={{ mt: 2 }}>

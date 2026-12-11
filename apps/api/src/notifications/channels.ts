@@ -3,9 +3,9 @@
  *
  * Her bildirim önce uygulama içinde (zil ve liste) saklanır; bu her zaman
  * açıktır. `NOTIFICATION_CHANNELS` ile ek kanallar virgülle açılır:
- *  - `email`  : mevcut e-posta göndericisini (MAIL_DRIVER) kullanır. Gerçek
- *               e-posta servisi bağlanana kadar e-posta yalnızca günlüğe
- *               yazılır ya da hiç gönderilmez.
+ *  - `email`  : e-posta göndericisini (MAIL_DRIVER, bkz. mail/mail.ts)
+ *               kullanır. Kişi hangi kategorilerin e-postayla geleceğini
+ *               seçer (varsayılan: yalnızca Hesap).
  *  - `webpush`: tarayıcı bildirimi. Henüz bir push servisi/anahtarı yok;
  *               bu sürücü hiçbir şey göndermez.
  *  - `sms`    : SMS. Henüz bir SMS sağlayıcısı yok; hiçbir şey göndermez.
@@ -16,10 +16,15 @@
  *
  * Gerçek bir sağlayıcı eklemek: `NotificationChannel` uygulayan bir sınıf
  * yazıp `channelsFromEnv` içinde ilgili adın yerine bağlamak yeterli.
+ *
+ * Sessiz saatlerde bekletilen bildirimler sonra tek seferde gider: kanal
+ * `deliverDigest` uygularsa özet olarak (tek e-posta, tek telefon
+ * bildirimi), uygulamazsa tek tek.
  */
 import { Logger } from '@nestjs/common';
 
 import type { MailSender } from '../mail/mail';
+import { digestMail, notificationMail } from '../mail/templates';
 import { PushSender, pushSenderFromEnv } from './push';
 
 export interface OutgoingNotification {
@@ -34,9 +39,42 @@ export interface OutgoingNotification {
   devices: { token: string; platform: string }[];
 }
 
+export interface DigestItem {
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  createdAt: Date;
+}
+
+/** Sessiz saatlerde biriken bildirimler (en eski önce). */
+export interface OutgoingDigest {
+  accountId: string;
+  membershipId: string;
+  items: DigestItem[];
+  recipient: OutgoingNotification['recipient'];
+  devices: OutgoingNotification['devices'];
+  /** Saatleri yazarken kullanılan saat dilimi (kişinin sessiz saat dilimi). */
+  timeZone: string;
+}
+
 export interface NotificationChannel {
   readonly name: string;
   deliver(n: OutgoingNotification): Promise<void>;
+  /** Birden fazla bekleyen bildirimi tek gönderimde toplar. Yoksa tek tek gönderilir. */
+  deliverDigest?(d: OutgoingDigest): Promise<void>;
+}
+
+/** Özetin kısa başlığı: "Sessiz saatlerde 3 bildirim". */
+export function digestTitle(count: number): string {
+  return `Sessiz saatlerde ${count} bildirim`;
+}
+
+/** Özetin kısa metni: ilk birkaç başlık. */
+export function digestBody(items: DigestItem[], max = 3): string {
+  const titles = items.slice(-max).reverse().map((i) => i.title);
+  const rest = items.length - titles.length;
+  return rest > 0 ? `${titles.join(' · ')} ve ${rest} bildirim daha` : titles.join(' · ');
 }
 
 export const NOTIFICATION_CHANNELS = Symbol('NOTIFICATION_CHANNELS');
@@ -46,11 +84,13 @@ export class EmailChannel implements NotificationChannel {
   constructor(private readonly mail: MailSender) {}
 
   async deliver(n: OutgoingNotification) {
-    await this.mail.send({
-      to: n.recipient.email,
-      subject: n.title,
-      text: [n.title, n.body ?? '', '', 'Ayrıntılar için uygulamaya giriş yapın.'].join('\n'),
-    });
+    const m = notificationMail({ name: n.recipient.fullName, item: { title: n.title, body: n.body, link: n.link } });
+    await this.mail.send({ to: n.recipient.email, ...m });
+  }
+
+  async deliverDigest(d: OutgoingDigest) {
+    const m = digestMail({ name: d.recipient.fullName, items: d.items, timeZone: d.timeZone });
+    await this.mail.send({ to: d.recipient.email, ...m });
   }
 }
 
@@ -75,6 +115,10 @@ export class LogChannel implements NotificationChannel {
   async deliver(n: OutgoingNotification) {
     this.logger.log(`Bildirim → ${n.recipient.fullName}: ${n.title}${n.body ? ` · ${n.body}` : ''}`);
   }
+
+  async deliverDigest(d: OutgoingDigest) {
+    this.logger.log(`Bildirim özeti → ${d.recipient.fullName}: ${d.items.length} bildirim (${d.items.map((i) => i.title).join(' · ')})`);
+  }
 }
 
 /** Telefon uygulamasına bildirim: kişinin kayıtlı cihazlarına gönderir. */
@@ -92,15 +136,30 @@ export class PushChannel implements NotificationChannel {
     const result = await this.sender.send(n.devices.map((d) => ({ token: d.token, title: n.title, body: n.body, data })));
     if (result.invalidTokens.length && this.onInvalidTokens) await this.onInvalidTokens(n.accountId, result.invalidTokens);
   }
+
+  /** Bekleyenler tek bildirim olarak gider; dokununca bildirim listesi açılır. */
+  async deliverDigest(d: OutgoingDigest) {
+    if (!d.devices.length) return;
+    const data: Record<string, string> = { kind: 'DIGEST', accountId: d.accountId };
+    const title = digestTitle(d.items.length);
+    const body = digestBody(d.items);
+    const result = await this.sender.send(d.devices.map((x) => ({ token: x.token, title, body, data })));
+    if (result.invalidTokens.length && this.onInvalidTokens) await this.onInvalidTokens(d.accountId, result.invalidTokens);
+  }
 }
 
 /** Testler için: gönderilenleri bellekte tutar. */
 export class MemoryChannel implements NotificationChannel {
   readonly name = 'memory';
   readonly sent: OutgoingNotification[] = [];
+  readonly digests: OutgoingDigest[] = [];
 
   async deliver(n: OutgoingNotification) {
     this.sent.push(n);
+  }
+
+  async deliverDigest(d: OutgoingDigest) {
+    this.digests.push(d);
   }
 }
 

@@ -87,3 +87,34 @@ describe('yardımcılar', () => {
     expect(localMinute(new Date('2026-12-11T22:30:00Z'), 'Europe/Istanbul')).toEqual({ day: '2026-12-12', minute: 90 });
   });
 });
+
+describe('gece yarısını geçen şube (18:00–02:00)', () => {
+  const night = { openHour: 18, closeHour: 2 };
+
+  it('beklenen pay iş günü dakikasıyla hesaplanır', () => {
+    expect(expectedShare(night, 17 * 60, null, 0)).toBe(0);
+    expect(expectedShare(night, 22 * 60, null, 0)).toBeCloseTo(0.5);
+    // ertesi gün 01:00 = iş gününün 1500. dakikası
+    expect(expectedShare(night, 1500, null, 0)).toBeCloseTo(7 / 8);
+    expect(expectedShare(night, 1560, null, 0)).toBe(1);
+  });
+
+  it('geçmiş dağılımı gece saatlerini de içerir (48 dilim)', () => {
+    const hourly = new Array(48).fill(0);
+    hourly[20] = 100;
+    hourly[25] = 300; // ertesi gün 01:00
+    expect(expectedShare(night, 21 * 60, hourly, 4)).toBeCloseTo(0.25);
+    expect(expectedShare(night, 1530, hourly, 4)).toBeCloseTo(0.625);
+  });
+});
+
+describe('gece yarısını geçen şubede satış yok', () => {
+  it('gece 01:00 açık saattir, 03:00 değildir', () => {
+    const night = { openHour: 18, closeHour: 2 };
+    expect(noSalesGap({ hours: night, minuteOfDay: 1500, lastSaleMinute: 1380, lastSaleAt: new Date('2026-12-11T20:00:00Z'), limitMinutes: 60 })).toMatchObject({
+      silentMinutes: 120,
+      since: 'sale',
+    });
+    expect(noSalesGap({ hours: night, minuteOfDay: 1620, lastSaleMinute: null, lastSaleAt: null, limitMinutes: 60 })).toBeNull();
+  });
+});
