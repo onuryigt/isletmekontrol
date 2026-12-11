@@ -30,6 +30,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   BillingProfile: 'accountId',
   Payment: 'accountId',
   Notification: 'accountId',
+  PushDevice: 'accountId',
   AuditLog: 'accountId',
 };
 

@@ -377,6 +377,7 @@ export class PrivacyService {
         if (!own) return;
         if (own.status === 'ACTIVE') await tx.membership.update({ where: { id: own.id }, data: { status: 'DISABLED' } });
         await tx.notification.deleteMany({ where: { membershipId: own.id } });
+        await tx.pushDevice.deleteMany({ where: { membershipId: own.id } });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });
     }

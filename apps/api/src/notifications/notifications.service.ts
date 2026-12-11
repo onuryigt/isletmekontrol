@@ -1,9 +1,10 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { NOTIFICATION_CHANNELS, NotificationChannel } from './channels';
+import { NOTIFICATION_CHANNELS, NotificationChannel, PushChannel } from './channels';
+import { isExpoPushToken } from './push';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
 export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT';
@@ -43,7 +44,11 @@ export class NotificationsService {
   constructor(
     private readonly db: PrismaService,
     @Inject(NOTIFICATION_CHANNELS) private readonly channels: NotificationChannel[],
-  ) {}
+  ) {
+    for (const ch of channels) {
+      if (ch instanceof PushChannel) ch.onInvalidTokens = (accountId, tokens) => this.removeTokens(accountId, tokens);
+    }
+  }
 
   async notify(tx: Tx, accountId: string, n: NewNotification): Promise<number> {
     const recipients = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
@@ -76,13 +81,17 @@ export class NotificationsService {
     const people = await this.db.run({ accountId }, (tx) =>
       tx.membership.findMany({
         where: { id: { in: membershipIds }, status: 'ACTIVE' },
-        select: { id: true, user: { select: { fullName: true, email: true, phone: true } } },
+        select: {
+          id: true,
+          user: { select: { fullName: true, email: true, phone: true } },
+          pushDevices: { select: { token: true, platform: true } },
+        },
       }),
     );
     for (const p of people) {
       for (const ch of this.channels) {
         try {
-          await ch.deliver({ accountId, membershipId: p.id, ...n, recipient: p.user });
+          await ch.deliver({ accountId, membershipId: p.id, ...n, recipient: p.user, devices: p.pushDevices });
         } catch (e) {
           this.logger.error(`${ch.name} kanalına bildirim gönderilemedi: ${(e as Error).message}`);
         }
@@ -143,5 +152,31 @@ export class NotificationsService {
       });
       return { updated: r.count };
     });
+  }
+
+  /** Telefonu bildirim almak üzere kaydeder (giriş yapınca). Aynı cihaz başka kişideyse ona geçer. */
+  async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID') {
+    if (!isExpoPushToken(token)) throw new BadRequestException('Bildirim adresi geçersiz.');
+    return this.db.run(access, async (tx) => {
+      const existing = await tx.pushDevice.findFirst({ where: { token } });
+      if (existing) {
+        await tx.pushDevice.update({ where: { id: existing.id }, data: { membershipId: access.membershipId, platform } });
+      } else {
+        await tx.pushDevice.create({ data: { accountId: access.accountId, membershipId: access.membershipId, token, platform } });
+      }
+      return { registered: true };
+    });
+  }
+
+  /** Çıkış yapınca: bu cihaza artık bildirim gitmez. Yalnızca kendi cihazını silebilir. */
+  async unregisterDevice(access: Access, token: string) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.pushDevice.deleteMany({ where: { token, membershipId: access.membershipId } });
+      return { removed: r.count };
+    });
+  }
+
+  private async removeTokens(accountId: string, tokens: string[]) {
+    await this.db.run({ accountId }, (tx) => tx.pushDevice.deleteMany({ where: { token: { in: tokens } } }));
   }
 }

@@ -3,7 +3,8 @@
   "private": true,
   "description": "Çok hesaplı, çok işletmeli ve çok şubeli işletme yönetim ürünü (çalışma adı)",
   "workspaces": [
-    "apps/*"
+    "apps/api",
+    "apps/web"
   ],
   "scripts": {
     "dev:api": "npm run start:dev -w apps/api",
