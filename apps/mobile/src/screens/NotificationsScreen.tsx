@@ -30,15 +30,14 @@ export function NotificationsScreen() {
   return (
     <Screen refreshing={list.isRefetching} onRefresh={() => void list.refetch()}>
       <ErrorBanner error={list.error ?? markAll.error} />
-      {(list.data?.unread ?? 0) > 0 ? (
-        <View style={{ alignItems: 'flex-end', marginBottom: space(1) }}>
-          <Button tone="plain" title="Tümünü okundu yap" onPress={() => markAll.mutate()} disabled={markAll.isPending} />
-        </View>
-      ) : null}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space(1) }}>
+        <Button tone="plain" title="Bildirim ayarları" onPress={() => router.push('/bildirim-ayarlari')} />
+        {(list.data?.unread ?? 0) > 0 ? <Button tone="plain" title="Tümünü okundu yap" onPress={() => markAll.mutate()} disabled={markAll.isPending} /> : null}
+      </View>
       {list.isPending ? (
         <Loading />
       ) : items.length === 0 ? (
-        <Empty title="Bildirim yok" text="Vardiya, görev ve izinlerle ilgili gelişmeler burada görünür." />
+        <Empty title="Bildirim yok" text="Vardiya, görev, izin ve satış uyarıları burada görünür." />
       ) : (
         <Card style={{ paddingVertical: 0 }}>
           {items.map((n, i) => (

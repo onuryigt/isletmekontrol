@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { AttendanceMe, Leave, NotificationList, Shift, Task } from '../api/types';
+import type { AttendanceMe, Leave, NotificationList, NotificationPreferences, Shift, Task } from '../api/types';
 import { useSession } from './session';
 
 function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
@@ -24,6 +24,7 @@ export const useShifts = (params: { from: string; to: string }) => useAccountQue
 export const useTasks = () => useAccountQuery<Task[]>('tasks', '/tasks');
 export const useMyLeaves = () => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine');
 export const useNotifications = () => useAccountQuery<NotificationList>('notifications', '/notifications?limit=50');
+export const useNotificationPrefs = () => useAccountQuery<NotificationPreferences>('notification-prefs', '/notifications/preferences');
 export const useUnreadCount = () => useAccountQuery<{ unread: number }>('notifications-unread', '/notifications/unread-count');
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */

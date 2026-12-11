@@ -321,7 +321,7 @@ export interface BillingOverview {
 
 // ---- Bildirimler ----
 
-export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT';
+export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH';
 
 export interface NotificationItem {
   id: string;
@@ -436,4 +436,21 @@ export interface AuditItem {
 export interface AuditPage {
   items: AuditItem[];
   nextBefore: string | null;
+}
+
+export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
+
+export interface NotificationCategoryPref {
+  code: NotificationCategoryCode;
+  label: string;
+  description: string;
+  locked: boolean;
+  inApp: boolean;
+  push: boolean;
+}
+
+export interface NotificationPreferences {
+  categories: NotificationCategoryPref[];
+  devices: number;
+  pushEnabled: boolean;
 }

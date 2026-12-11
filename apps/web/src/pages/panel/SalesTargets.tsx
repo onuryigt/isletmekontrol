@@ -1,6 +1,7 @@
 /**
- * Şube ciro hedefleri: haftanın her günü için hedef, son günlerin sonucu ve
- * hedefin altında kalınca uygulama içi bildirim ayarı. Görmek için
+ * Şube ciro hedefleri: haftanın her günü için hedef, son günlerin sonucu,
+ * hedefin altında kalınca bildirim ve gün içi uyarılar (hedefin gerisinde,
+ * satış yok). Görmek için
  * SALES_VIEW, değiştirmek için SALES_MANAGE gerekir (sunucu da denetler).
  */
 import {
@@ -11,6 +12,7 @@ import {
   Chip,
   Dialog,
   DialogActions,
+  Divider,
   DialogContent,
   DialogTitle,
   FormControlLabel,
@@ -31,7 +33,8 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 
-import type { BranchSalesTarget, SalesTargetStatus } from '../../api/types';
+import type { BranchSalesTarget, SalesAlertKind, SalesTargetStatus } from '../../api/types';
+import { fmtDateTime } from '../../lib/format';
 import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDate, fmtMoney } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
@@ -68,6 +71,22 @@ export function targetSummary(amounts: number[]): string {
   return `Haftalık ${fmtMoney(amounts.reduce((a, b) => a + b, 0))}`;
 }
 
+const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
+export const NO_SALES_OPTIONS = [0, 30, 45, 60, 90, 120, 180, 240];
+const noSalesLabel = (m: number) => (m === 0 ? 'Kapalı' : m < 120 ? `${m} dakika` : `${m / 60} saat`);
+
+/** Gün içi ayarların tutarlılığı; hata metni ya da null. */
+export function intradayError(v: { openHour: number; closeHour: number; intradayEnabled: boolean; intradayFromHour: number; intradayThresholdPct: number }): string | null {
+  if (v.closeHour <= v.openHour) return 'Kapanış saati açılış saatinden sonra olmalı.';
+  if (v.intradayEnabled) {
+    if (v.intradayFromHour < v.openHour || v.intradayFromHour >= v.closeHour) return 'Gün içi kontrol saati açılış ile kapanış arasında olmalı.';
+    if (!Number.isInteger(v.intradayThresholdPct) || v.intradayThresholdPct < 1 || v.intradayThresholdPct > 100) return 'Gün içi eşik 1 ile 100 arasında olmalı.';
+  }
+  return null;
+}
+
+const ALERT_LABEL: Record<SalesAlertKind, string> = { BEHIND_TARGET: 'Hedefin gerisinde', NO_SALES: 'Satış yok' };
+
 const toInput = (kurus: number) => (kurus ? (kurus / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
 
 function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): void }) {
@@ -76,10 +95,32 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
   const [alertEnabled, setAlertEnabled] = useState(t?.alertEnabled ?? true);
   const [threshold, setThreshold] = useState(String(t?.alertThresholdPct ?? 100));
   const [checkHour, setCheckHour] = useState(String(t?.checkHour ?? 9));
+  const [openHour, setOpenHour] = useState(String(t?.openHour ?? 9));
+  const [closeHour, setCloseHour] = useState(String(t?.closeHour ?? 23));
+  const [intradayEnabled, setIntradayEnabled] = useState(t?.intradayEnabled ?? false);
+  const [intradayThreshold, setIntradayThreshold] = useState(String(t?.intradayThresholdPct ?? 80));
+  const [intradayFrom, setIntradayFrom] = useState(String(t?.intradayFromHour ?? 13));
+  const [noSales, setNoSales] = useState(String(t?.noSalesMinutes ?? 0));
   const [formError, setFormError] = useState<string | null>(null);
+  const intraday = {
+    openHour: Number(openHour),
+    closeHour: Number(closeHour),
+    intradayEnabled,
+    intradayThresholdPct: Number(intradayThreshold),
+    // Gün içi kapalıyken kayıtlı saat yeni açılış-kapanışa uymayabilir: aralığa çekilir.
+    intradayFromHour: intradayEnabled ? Number(intradayFrom) : Math.min(Math.max(Number(intradayFrom), Number(openHour)), Number(closeHour) - 1),
+    noSalesMinutes: Number(noSales),
+  };
   const save = useAccountMutation<number[]>(
     (api, dailyAmounts) =>
-      api.put(`/sales-targets/${row.branchId}`, { dailyAmounts, alertEnabled, alertThresholdPct: Number(threshold), checkHour: Number(checkHour) }),
+      api.put(`/sales-targets/${row.branchId}`, {
+        dailyAmounts,
+        alertEnabled,
+        alertThresholdPct: Number(threshold),
+        checkHour: Number(checkHour),
+        ...intraday,
+        intradayThresholdPct: intradayEnabled ? intraday.intradayThresholdPct : (t?.intradayThresholdPct ?? 80),
+      }),
     ['sales-targets', 'overview-daily'],
   );
   const remove = useAccountMutation<void>((api) => api.delete(`/sales-targets/${row.branchId}`), ['sales-targets', 'overview-daily']);
@@ -92,6 +133,8 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
     if (parsed.every((v) => v === 0)) return setFormError('En az bir gün için hedef girin.');
     const pct = Number(threshold);
     if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError('Bildirim eşiği 1 ile 100 arasında olmalı.');
+    const err = intradayError(intraday);
+    if (err) return setFormError(err);
     save.mutate(parsed, { onSuccess: onClose });
   }
 
@@ -150,7 +193,66 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             </Stack>
           )}
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
-            Bildirim, bu şubenin satışlarını görebilen herkese uygulama içinde gider. O gün hiç satış gelmediyse kasa bağlantısı kopmuş olabilir; bildirim gönderilmez.
+            Bildirim, bu şubenin satışlarını görebilen herkese uygulamada ve kayıtlı telefonlarına gider. O gün hiç satış gelmediyse kasa bağlantısı kopmuş olabilir; bildirim gönderilmez.
+          </Typography>
+          <Divider sx={{ my: 2 }} />
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>
+            Gün içi uyarılar
+          </Typography>
+          {!row.live && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Gün içi uyarılar, satışları kasa bağlantısıyla anlık gelen şubelerde çalışır. Bu şubenin kasa bağlantısı son 7 günde veri göndermedi.
+            </Alert>
+          )}
+          <Stack direction="row" spacing={2} sx={{ mb: 1 }}>
+            <TextField select label="Açılış" value={openHour} onChange={(e) => setOpenHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <MenuItem key={h} value={String(h)}>
+                  {hourLabel(h)}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField select label="Kapanış" value={closeHour} onChange={(e) => setCloseHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
+              {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => (
+                <MenuItem key={h} value={String(h)}>
+                  {h === 24 ? '24:00' : hourLabel(h)}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Stack>
+          <FormControlLabel
+            control={<Switch checked={intradayEnabled} onChange={(e) => setIntradayEnabled(e.target.checked)} />}
+            label="Gün içinde hedefin gerisinde kalınca bildir"
+          />
+          {intradayEnabled && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1, mb: 1 }}>
+              <TextField
+                type="number"
+                label="Gün içi eşik (%)"
+                helperText="Bu saate kadar beklenen cironun bu yüzdesinin altındaysa"
+                value={intradayThreshold}
+                onChange={(e) => setIntradayThreshold(e.target.value)}
+                slotProps={{ htmlInput: { min: 1, max: 100 } }}
+                size="small"
+              />
+              <TextField select label="Kontrol başlangıcı" helperText="Bu saatten kapanışa kadar" value={intradayFrom} onChange={(e) => setIntradayFrom(e.target.value)} size="small" sx={{ minWidth: 160 }}>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <MenuItem key={h} value={String(h)}>
+                    {hourLabel(h)}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Stack>
+          )}
+          <TextField select label="Satış gelmezse uyar" helperText="Açık saatte bu kadar süre hiç satış olmazsa" value={noSales} onChange={(e) => setNoSales(e.target.value)} size="small" sx={{ mt: 1, minWidth: 220 }}>
+            {NO_SALES_OPTIONS.map((m) => (
+              <MenuItem key={m} value={String(m)}>
+                {noSalesLabel(m)}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
+            Beklenen ciro, şubenin son haftalarda aynı gün saat saat yaptığı satışa göre hesaplanır; yeterli geçmiş yoksa açık saatlere eşit bölünür. Her uyarı günde bir kez, satış yok uyarısı her sessizlik için bir kez gider.
           </Typography>
         </Box>
       </DialogContent>
@@ -209,6 +311,16 @@ export function SalesTargets() {
                       Bildirim kapalı
                     </Typography>
                   )}
+                  {r.target && (r.target.intradayEnabled || r.target.noSalesMinutes > 0) && (
+                    <Typography variant="caption" color={r.live ? 'text.secondary' : 'warning.main'} component="div">
+                      {r.live ? 'Gün içi uyarı açık' : 'Gün içi uyarı açık, kasa bağlantısı yok'}
+                    </Typography>
+                  )}
+                  {r.alerts.slice(0, 2).map((a) => (
+                    <Typography key={`${a.kind}-${a.at}`} variant="caption" color="error" component="div">
+                      {ALERT_LABEL[a.kind]} · {fmtDateTime(a.at)}
+                    </Typography>
+                  ))}
                 </TableCell>
                 <TableCell>
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>

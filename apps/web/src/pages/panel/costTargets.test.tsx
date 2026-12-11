@@ -116,6 +116,8 @@ describe('ciro hedefleri', () => {
     canManage: true,
     target: null,
     recent: [],
+    live: false,
+    alerts: [],
     ...over,
   });
   const summary = { period: { from: '2026-11-12', to: '2026-12-11', timeZone: 'Europe/Istanbul' }, totals: { gross: 0, returns: 0, net: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 }, compare: null, branches: [], businesses: [], days: [], hours: [], payments: [], products: [], categories: [] };
@@ -126,7 +128,7 @@ describe('ciro hedefleri', () => {
       routes: {
         ...signedInRoutes(ownerAccess()),
         'GET /sales/summary': summary,
-        'GET /sales-targets': [target(), target({ branchId: BRANCH2, branchName: 'Moda', canManage: false, target: { dailyAmounts: Array(7).fill(500_000), alertEnabled: true, alertThresholdPct: 90, checkHour: 9, updatedAt: '' }, recent: [{ day: '2026-12-10', target: 500_000, net: 300_000, status: 'MISSED', achievement: 60 }] })],
+        'GET /sales-targets': [target(), target({ branchId: BRANCH2, branchName: 'Moda', canManage: false, target: { dailyAmounts: Array(7).fill(500_000), alertEnabled: true, alertThresholdPct: 90, checkHour: 9, openHour: 9, closeHour: 23, intradayEnabled: false, intradayThresholdPct: 80, intradayFromHour: 13, noSalesMinutes: 0, updatedAt: '' }, recent: [{ day: '2026-12-10', target: 500_000, net: 300_000, status: 'MISSED', achievement: 60 }] })],
         'PUT /sales-targets/33333333-3333-4333-8333-333333333333': { dailyAmounts: Array(7).fill(1_000_000) },
       },
     });
@@ -149,7 +151,70 @@ describe('ciro hedefleri', () => {
       alertEnabled: true,
       alertThresholdPct: 100,
       checkHour: 9,
+      openHour: 9,
+      closeHour: 23,
+      intradayEnabled: false,
+      intradayThresholdPct: 80,
+      intradayFromHour: 13,
+      noSalesMinutes: 0,
     });
+  });
+
+  it('gün içi uyarıları ayarlar ve son uyarıları gösterir', async () => {
+    const saved = { dailyAmounts: Array(7).fill(500_000), alertEnabled: true, alertThresholdPct: 90, checkHour: 9, openHour: 9, closeHour: 23, intradayEnabled: false, intradayThresholdPct: 80, intradayFromHour: 13, noSalesMinutes: 0, updatedAt: '' };
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /sales/summary': summary,
+        'GET /sales-targets': [
+          target({ target: { ...saved, noSalesMinutes: 60 }, live: true, alerts: [{ day: '2026-12-11', kind: 'NO_SALES', net: 0, expected: null, at: '2026-12-11T09:30:00Z' }] }),
+          target({ branchId: BRANCH2, branchName: 'Moda', target: { ...saved, intradayEnabled: true } }),
+        ],
+        [`PUT /sales-targets/${BRANCH_ID}`]: saved,
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Ciro hedefleri' });
+    expect(within(table).getByText('Gün içi uyarı açık')).toBeInTheDocument();
+    expect(within(table).getByText('Gün içi uyarı açık, kasa bağlantısı yok')).toBeInTheDocument();
+    expect(within(table).getByText(/Satış yok ·/)).toBeInTheDocument();
+
+    await userEvent.click(within(table).getAllByRole('button', { name: 'Düzenle' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/kasa bağlantısı son 7 günde/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText('Gün içinde hedefin gerisinde kalınca bildir'));
+    // Kontrol saati kapanıştan sonra olamaz.
+    await userEvent.click(within(dialog).getByLabelText('Kapanış'));
+    await userEvent.click(await screen.findByRole('option', { name: '12:00' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(within(dialog).getByText(/Gün içi kontrol saati açılış ile kapanış arasında/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText('Kapanış'));
+    await userEvent.click(await screen.findByRole('option', { name: '22:00' }));
+    await userEvent.clear(within(dialog).getByLabelText('Gün içi eşik (%)'));
+    await userEvent.type(within(dialog).getByLabelText('Gün içi eşik (%)'), '70');
+    await userEvent.click(within(dialog).getByLabelText('Satış gelmezse uyar'));
+    await userEvent.click(await screen.findByRole('option', { name: '90 dakika' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/sales-targets/${BRANCH_ID}`)).toHaveLength(1));
+    expect(api.find('PUT', `/sales-targets/${BRANCH_ID}`)[0].body).toMatchObject({
+      openHour: 9,
+      closeHour: 22,
+      intradayEnabled: true,
+      intradayThresholdPct: 70,
+      intradayFromHour: 13,
+      noSalesMinutes: 90,
+    });
+  });
+
+  it('kasa bağlantısı olmayan şubede uyarı notu gösterir', async () => {
+    renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': summary, 'GET /sales-targets': [target()] },
+    });
+    const table = await screen.findByRole('table', { name: 'Ciro hedefleri' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Hedef koy' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/kasa bağlantısı son 7 günde veri göndermedi/)).toBeInTheDocument();
   });
 
   it('genel bakış hedefi gösterir ve bildirimden gelen günü açar', async () => {

@@ -4,6 +4,7 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { NOTIFICATION_CHANNELS, NotificationChannel, PushChannel } from './channels';
+import { CATEGORIES, inAppOn, pushOn, StoredPreference, toStored, wantsInApp, wantsPush } from './preferences';
 import { isExpoPushToken } from './push';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
@@ -51,7 +52,12 @@ export class NotificationsService {
   }
 
   async notify(tx: Tx, accountId: string, n: NewNotification): Promise<number> {
-    const recipients = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
+    const candidates = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
+    if (candidates.length === 0) return 0;
+    // Kişinin kapattığı kategoride bildirim hiç oluşturulmaz.
+    const prefs = await tx.notificationPreference.findMany({ where: { membershipId: { in: candidates } } });
+    const prefOf = new Map(prefs.map((p) => [p.membershipId, p]));
+    const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind));
     if (recipients.length === 0) return 0;
     const title = n.title.slice(0, MAX_TITLE);
     const body = n.body ? n.body.slice(0, MAX_BODY) : null;
@@ -85,11 +91,13 @@ export class NotificationsService {
           id: true,
           user: { select: { fullName: true, email: true, phone: true } },
           pushDevices: { select: { token: true, platform: true } },
+          notificationPref: { select: { mutedInApp: true, mutedPush: true } },
         },
       }),
     );
     for (const p of people) {
       for (const ch of this.channels) {
+        if (ch.name === 'push' && !wantsPush(p.notificationPref, n.kind)) continue;
         try {
           await ch.deliver({ accountId, membershipId: p.id, ...n, recipient: p.user, devices: p.pushDevices });
         } catch (e) {
@@ -174,6 +182,53 @@ export class NotificationsService {
       const r = await tx.pushDevice.deleteMany({ where: { token, membershipId: access.membershipId } });
       return { removed: r.count };
     });
+  }
+
+  /** Kişinin bildirim tercihleri. Satış kategorisi yalnızca satışları görebilene gösterilir. */
+  async getPreferences(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const [pref, devices] = await Promise.all([
+        tx.notificationPreference.findUnique({ where: { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } } }),
+        tx.pushDevice.count({ where: { membershipId: access.membershipId } }),
+      ]);
+      return this.preferencesView(access, pref, devices);
+    });
+  }
+
+  async setPreferences(access: Access, choices: { code: string; inApp: boolean; push: boolean }[]) {
+    const known = new Set(CATEGORIES.map((c) => c.code as string));
+    const unknown = choices.find((c) => !known.has(c.code));
+    if (unknown) throw new BadRequestException(`Bilinmeyen bildirim kategorisi: ${unknown.code}`);
+    return this.db.run(access, async (tx) => {
+      const key = { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } };
+      const previous = await tx.notificationPreference.findUnique({ where: key });
+      const stored = toStored(choices, previous);
+      const row = await tx.notificationPreference.upsert({
+        where: key,
+        create: { accountId: access.accountId, membershipId: access.membershipId, ...stored },
+        update: stored,
+      });
+      const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
+      return this.preferencesView(access, row, devices);
+    });
+  }
+
+  private preferencesView(access: Access, pref: StoredPreference | null, devices: number) {
+    const pushChannel = this.channels.find((c) => c.name === 'push');
+    return {
+      categories: CATEGORIES.filter((c) => !c.permission || access.has(c.permission)).map((c) => ({
+        code: c.code,
+        label: c.label,
+        description: c.description,
+        locked: !!c.locked,
+        inApp: inAppOn(pref, c.code),
+        push: pushOn(pref, c.code),
+      })),
+      /** Bu kişinin bildirim alacak kayıtlı telefonu sayısı. */
+      devices,
+      /** Sunucuda telefon bildirimi kanalı açık mı (PUSH_DRIVER seçilmiş mi). */
+      pushEnabled: !!pushChannel && pushChannel instanceof PushChannel && pushChannel.sender.driver !== 'none',
+    };
   }
 
   private async removeTokens(accountId: string, tokens: string[]) {

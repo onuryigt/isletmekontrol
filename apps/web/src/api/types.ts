@@ -707,8 +707,17 @@ export interface SalesTarget {
   alertEnabled: boolean;
   alertThresholdPct: number;
   checkHour: number;
+  openHour: number;
+  closeHour: number;
+  intradayEnabled: boolean;
+  intradayThresholdPct: number;
+  intradayFromHour: number;
+  /** 0: kapalı. */
+  noSalesMinutes: number;
   updatedAt: string;
 }
+
+export type SalesAlertKind = 'BEHIND_TARGET' | 'NO_SALES';
 
 export interface BranchSalesTarget {
   branchId: string;
@@ -719,4 +728,25 @@ export interface BranchSalesTarget {
   canManage: boolean;
   target: SalesTarget | null;
   recent: { day: string; target: number; net: number; status: SalesTargetStatus; achievement: number }[];
+  /** Kasa bağlantısı son 7 günde veri gönderdi mi: gün içi uyarılar yalnızca bunda çalışır. */
+  live: boolean;
+  alerts: { day: string; kind: SalesAlertKind; net: number; expected: number | null; at: string }[];
+}
+
+export interface NotificationCategoryPref {
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
+  label: string;
+  description: string;
+  /** Hesapla ilgili bildirimler kapatılamaz. */
+  locked: boolean;
+  inApp: boolean;
+  push: boolean;
+}
+
+export interface NotificationPreferences {
+  categories: NotificationCategoryPref[];
+  /** Bildirim alabilen kayıtlı telefon sayısı. */
+  devices: number;
+  /** Sunucuda telefon bildirimi gönderimi açık mı. */
+  pushEnabled: boolean;
 }

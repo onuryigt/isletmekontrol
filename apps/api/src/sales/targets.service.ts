@@ -15,7 +15,7 @@
  * bildirim gönderilmez. Salt okunur ya da askıdaki hesaplara bildirim
  * gitmez.
  */
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { BranchSalesTarget, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -27,12 +27,35 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { dayStartIn } from '../reports/period';
 import { parseDay } from '../workforce/dates';
 import { SetSalesTargetDto } from './dto';
-import { achievement, evaluateTarget, formatTl, localDayHour, targetOn, TargetStatus } from './targets';
+import {
+  expectedShare,
+  expectedSoFar,
+  formatDuration,
+  formatMinute,
+  isBehind,
+  isOpenDay,
+  localMinute,
+  noSalesGap,
+  PROFILE_WEEKS,
+} from './intraday';
+import { achievement, evaluateTarget, formatTl, localDayHour, targetOn, TargetStatus, weekdayIndex } from './targets';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
 const DAY = 86_400_000;
 const RECENT_DAYS = 7;
+/** Kasa bağlantısı bu süre içinde veri göndermişse şube "canlı" sayılır. */
+const LIVE_WINDOW_MS = 7 * DAY;
+
+export type IntradayOutcome = {
+  accountId: string;
+  branchId: string;
+  day: string;
+  kind: 'BEHIND_TARGET' | 'NO_SALES';
+  net: number;
+  expected: number | null;
+  notified: number;
+};
 
 export function toTargetView(t: BranchSalesTarget) {
   return {
@@ -40,8 +63,69 @@ export function toTargetView(t: BranchSalesTarget) {
     alertEnabled: t.alertEnabled,
     alertThresholdPct: t.alertThresholdPct,
     checkHour: t.checkHour,
+    openHour: t.openHour,
+    closeHour: t.closeHour,
+    intradayEnabled: t.intradayEnabled,
+    intradayThresholdPct: t.intradayThresholdPct,
+    intradayFromHour: t.intradayFromHour,
+    noSalesMinutes: t.noSalesMinutes,
     updatedAt: t.updatedAt,
   };
+}
+
+/** Şubenin kasa bağlantısı (API anahtarı) son günlerde veri göndermiş mi: gün içi uyarılar yalnızca bunlarda çalışır. */
+export async function liveBranchIds(tx: Tx, branchIds: string[], now: Date): Promise<Set<string>> {
+  if (!branchIds.length) return new Set();
+  const keys = await tx.salesApiKey.findMany({
+    where: { branchId: { in: branchIds }, revokedAt: null, lastUsedAt: { gte: new Date(now.getTime() - LIVE_WINDOW_MS) } },
+    select: { branchId: true },
+  });
+  return new Set(keys.map((k) => k.branchId));
+}
+
+/** Bugün şimdiye kadarki net ciro, fiş sayısı ve son satış anı. */
+export async function branchSalesSoFar(tx: Tx, branchId: string, dayStart: Date, now: Date) {
+  const rows = await tx.$queryRaw<{ gross: number; returns: number; receipts: number; last: Date | null }[]>(Prisma.sql`
+    SELECT
+      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
+      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
+      COUNT(*) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')::int AS receipts,
+      (MAX(sold_at) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')) AT TIME ZONE 'UTC' AS last
+    FROM sales
+    WHERE branch_id = ${branchId}::uuid
+      AND sold_at >= (${dayStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND sold_at <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`);
+  const r = rows[0] ?? { gross: 0, returns: 0, receipts: 0, last: null };
+  return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts), lastSaleAt: r.last ? new Date(r.last) : null };
+}
+
+/**
+ * Şubenin aynı haftagününde son haftalardaki saatlik net cirosu (şube
+ * saatiyle) ve satış olan gün sayısı.
+ */
+export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Date, timeZone: string, isoDow: number) {
+  const from = new Date(dayStart.getTime() - PROFILE_WEEKS * 7 * DAY - DAY);
+  const rows = await tx.$queryRaw<{ h: number; d: string; net: number }[]>(Prisma.sql`
+    WITH s AS (
+      SELECT (sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS local_at, type, total
+      FROM sales
+      WHERE branch_id = ${branchId}::uuid
+        AND status = 'COMPLETED'
+        AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND sold_at < (${dayStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    )
+    SELECT EXTRACT(HOUR FROM local_at)::int AS h, to_char(local_at, 'YYYY-MM-DD') AS d,
+      SUM(CASE WHEN type = 'SALE' THEN total ELSE -total END)::float8 AS net
+    FROM s
+    WHERE EXTRACT(ISODOW FROM local_at) = ${isoDow}
+    GROUP BY 1, 2`);
+  const hourly = new Array<number>(24).fill(0);
+  const days = new Set<string>();
+  for (const r of rows) {
+    hourly[r.h] += Number(r.net);
+    if (Number(r.net) > 0) days.add(r.d);
+  }
+  return { hourly, days: days.size };
 }
 
 /** Bir şubenin bir günkü net cirosu ve fiş sayısı (gün şubenin saat diliminde). */
@@ -59,6 +143,14 @@ export async function branchDaySales(tx: Tx, branchId: string, day: Date, timeZo
       AND sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')`);
   const r = rows[0] ?? { gross: 0, returns: 0, receipts: 0 };
   return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts) };
+}
+
+function validateHours(d: { openHour: number; closeHour: number; intradayFromHour: number; noSalesMinutes: number }) {
+  if (d.closeHour <= d.openHour) throw new BadRequestException('Kapanış saati açılış saatinden sonra olmalı.');
+  if (d.intradayFromHour < d.openHour || d.intradayFromHour >= d.closeHour) {
+    throw new BadRequestException('Gün içi kontrol saati açılış ile kapanış arasında olmalı.');
+  }
+  if (d.noSalesMinutes !== 0 && d.noSalesMinutes < 30) throw new BadRequestException('Satış yok uyarısı en az 30 dakika olmalı (0: kapalı).');
 }
 
 @Injectable()
@@ -96,6 +188,13 @@ export class SalesTargetsService {
             orderBy: { day: 'desc' },
           })
         : [];
+      const alerts = branches.length
+        ? await tx.branchSalesAlert.findMany({
+            where: { branchId: { in: branches.map((b) => b.id) }, day: { gte: since } },
+            orderBy: { createdAt: 'desc' },
+          })
+        : [];
+      const live = await liveBranchIds(tx, branches.map((b) => b.id), new Date());
       return branches.map((b) => ({
         branchId: b.id,
         branchName: b.name,
@@ -114,6 +213,12 @@ export class SalesTargetsService {
             status: r.status,
             achievement: achievement(r.net, r.target),
           })),
+        /** Kasa bağlantısı son 7 günde veri gönderdi mi (gün içi uyarılar yalnızca bunda çalışır). */
+        live: live.has(b.id),
+        alerts: alerts
+          .filter((a) => a.branchId === b.id)
+          .slice(0, 10)
+          .map((a) => ({ day: a.day.toISOString().slice(0, 10), kind: a.kind, net: a.net, expected: a.expected, at: a.createdAt })),
       }));
     });
   }
@@ -128,8 +233,15 @@ export class SalesTargetsService {
         alertEnabled: dto.alertEnabled ?? true,
         alertThresholdPct: dto.alertThresholdPct ?? 100,
         checkHour: dto.checkHour ?? 9,
+        openHour: dto.openHour ?? 9,
+        closeHour: dto.closeHour ?? 23,
+        intradayEnabled: dto.intradayEnabled ?? false,
+        intradayThresholdPct: dto.intradayThresholdPct ?? 80,
+        intradayFromHour: dto.intradayFromHour ?? 13,
+        noSalesMinutes: dto.noSalesMinutes ?? 0,
         updatedById: access.userId,
       };
+      validateHours(data);
       const row = await tx.branchSalesTarget.upsert({
         where: { accountId_branchId: { accountId: access.accountId, branchId } },
         create: { accountId: access.accountId, branchId, ...data },
@@ -139,7 +251,17 @@ export class SalesTargetsService {
         action: 'sales.target_set',
         entityType: 'BRANCH',
         entityId: branchId,
-        meta: { alertEnabled: data.alertEnabled, alertThresholdPct: data.alertThresholdPct, checkHour: data.checkHour },
+        meta: {
+          alertEnabled: data.alertEnabled,
+          alertThresholdPct: data.alertThresholdPct,
+          checkHour: data.checkHour,
+          openHour: data.openHour,
+          closeHour: data.closeHour,
+          intradayEnabled: data.intradayEnabled,
+          intradayThresholdPct: data.intradayThresholdPct,
+          intradayFromHour: data.intradayFromHour,
+          noSalesMinutes: data.noSalesMinutes,
+        },
       });
       return toTargetView(row);
     });
@@ -215,6 +337,128 @@ export class SalesTargetsService {
           await tx.branchSalesTargetResult.update({ where: { branchId_day: { branchId: t.branchId, day } }, data: { notifiedCount: notified } });
         }
         out.push({ accountId, branchId: t.branchId, day: dayStr, status, notified });
+      }
+      return out;
+    });
+  }
+
+  /** Bütün hesaplarda gün içi uyarılar. Zamanlayıcı ve testler çağırır. */
+  async runIntradayChecks(now = new Date()) {
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT sales_target_alert_account_ids AS id FROM sales_target_alert_account_ids()`),
+    );
+    const results: IntradayOutcome[] = [];
+    for (const { id } of rows) {
+      try {
+        results.push(...(await this.checkIntraday(id, now)));
+      } catch (e) {
+        this.logger.error(`Gün içi kontrol hatası (${id}): ${(e as Error).message}`);
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Bir hesabın şubelerinde gün içi kontrol. Yalnızca açık saatte, açık
+   * günde ve kasa bağlantısı canlı olan şubelerde çalışır. Her uyarı
+   * `branch_sales_alerts`a bir kez yazılır; aynı uyarı ikinci kez gitmez.
+   */
+  async checkIntraday(accountId: string, now = new Date()): Promise<IntradayOutcome[]> {
+    return this.db.run({ accountId }, async (tx) => {
+      const account = await tx.account.findUnique({ where: { id: accountId } });
+      if (!account) return [];
+      const state = effectiveAccountState(account, now);
+      if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') return [];
+      const targets = await tx.branchSalesTarget.findMany({
+        where: {
+          OR: [{ intradayEnabled: true }, { noSalesMinutes: { gt: 0 } }],
+          branch: { archivedAt: null, business: { archivedAt: null } },
+        },
+        include: { branch: { include: { business: { select: { timezone: true } } } } },
+      });
+      const live = await liveBranchIds(tx, targets.map((t) => t.branchId), now);
+      const out: IntradayOutcome[] = [];
+      for (const t of targets) {
+        if (!live.has(t.branchId)) continue;
+        const tz = t.branch.timezone ?? t.branch.business.timezone;
+        const local = localMinute(now, tz);
+        const day = parseDay(local.day)!;
+        const weekday = weekdayIndex(day);
+        if (!isOpenDay(t.dailyAmounts, weekday)) continue;
+        const hours = { openHour: t.openHour, closeHour: t.closeHour };
+        if (local.minute < t.openHour * 60 || local.minute >= t.closeHour * 60) continue;
+        const dayStart = dayStartIn(day, tz);
+        const sofar = await branchSalesSoFar(tx, t.branchId, dayStart, now);
+        const recipients = () => membersCoveringBranch(tx, accountId, VIEW, { id: t.branchId, businessId: t.branch.businessId });
+        const link = `/panel?gun=${local.day}&sube=${t.branchId}`;
+
+        const target = targetOn(t.dailyAmounts, day);
+        if (t.intradayEnabled && target && local.minute >= t.intradayFromHour * 60) {
+          const key = { branchId_day_kind_ref: { branchId: t.branchId, day, kind: 'BEHIND_TARGET' as const, ref: '' } };
+          if (!(await tx.branchSalesAlert.findUnique({ where: key }))) {
+            const profile = await branchHourlyProfile(tx, t.branchId, dayStart, tz, weekday + 1);
+            const share = expectedShare(hours, local.minute, profile.hourly, profile.days);
+            const expected = expectedSoFar(target, share);
+            if (isBehind({ net: sofar.net, receipts: sofar.receipts, expected, thresholdPct: t.intradayThresholdPct })) {
+              const created = await tx.branchSalesAlert.createMany({
+                data: [{ accountId, branchId: t.branchId, day, kind: 'BEHIND_TARGET', ref: '', net: sofar.net, expected }],
+                skipDuplicates: true,
+              });
+              if (created.count) {
+                const notified = await this.notifications.notify(tx, accountId, {
+                  kind: 'SALES_BEHIND_TARGET',
+                  title: `${t.branch.name}: bugünkü ciro hedefin gerisinde`,
+                  body:
+                    `Saat ${formatMinute(local.minute)} itibarıyla net ciro ${formatTl(sofar.net)}, bu saate kadar beklenen ${formatTl(expected)} ` +
+                    `(%${achievement(sofar.net, expected).toLocaleString('tr-TR')}). Günlük hedef ${formatTl(target)}.`,
+                  entityType: 'BRANCH',
+                  entityId: t.branchId,
+                  link,
+                  recipients: await recipients(),
+                });
+                await tx.branchSalesAlert.update({ where: key, data: { notifiedCount: notified } });
+                out.push({ accountId, branchId: t.branchId, day: local.day, kind: 'BEHIND_TARGET', net: sofar.net, expected, notified });
+              }
+            }
+          }
+        }
+
+        if (t.noSalesMinutes > 0) {
+          const lastLocal = sofar.lastSaleAt ? localMinute(sofar.lastSaleAt, tz) : null;
+          const gap = noSalesGap({
+            hours,
+            minuteOfDay: local.minute,
+            lastSaleMinute: lastLocal && lastLocal.day === local.day ? lastLocal.minute : null,
+            lastSaleAt: sofar.lastSaleAt,
+            limitMinutes: t.noSalesMinutes,
+          });
+          if (gap) {
+            const created = await tx.branchSalesAlert.createMany({
+              data: [{ accountId, branchId: t.branchId, day, kind: 'NO_SALES', ref: gap.ref, net: sofar.net, expected: null }],
+              skipDuplicates: true,
+            });
+            if (created.count) {
+              const body =
+                gap.since === 'open'
+                  ? `Açılıştan (${formatMinute(t.openHour * 60)}) beri hiç satış gelmedi. Kasa ya da bağlantı sorunu olabilir.`
+                  : `Son satış saat ${formatMinute(lastLocal!.minute)}. Kasa ya da bağlantı sorunu olabilir.`;
+              const notified = await this.notifications.notify(tx, accountId, {
+                kind: 'SALES_NO_ACTIVITY',
+                title: `${t.branch.name}: ${formatDuration(gap.silentMinutes)} satış yok`,
+                body,
+                entityType: 'BRANCH',
+                entityId: t.branchId,
+                link,
+                recipients: await recipients(),
+              });
+              await tx.branchSalesAlert.update({
+                where: { branchId_day_kind_ref: { branchId: t.branchId, day, kind: 'NO_SALES', ref: gap.ref } },
+                data: { notifiedCount: notified },
+              });
+              out.push({ accountId, branchId: t.branchId, day: local.day, kind: 'NO_SALES', net: sofar.net, expected: null, notified });
+            }
+          }
+        }
       }
       return out;
     });

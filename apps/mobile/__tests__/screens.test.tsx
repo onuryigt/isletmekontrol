@@ -5,6 +5,7 @@ import { AttendanceScreen } from '../src/screens/AttendanceScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { LeaveScreen } from '../src/screens/LeaveScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
+import { NotificationSettingsScreen } from '../src/screens/NotificationSettingsScreen';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
 import { TasksScreen } from '../src/screens/TasksScreen';
 import { access, account, fakeFetch, me, renderWithSession, seedSession, user } from '../test/helpers';
@@ -201,5 +202,26 @@ describe('bildirimler', () => {
     const f = fakeFetch({ 'GET /me': me, 'GET /notifications': { unread: 0, items: [] } });
     await renderWithSession(<NotificationsScreen />, f.impl);
     expect(await screen.findByText('Bildirim yok')).toBeTruthy();
+  });
+
+  it('bildirim ayarlarını açar ve telefon bildirimini kapatır', async () => {
+    await seedSession();
+    const cats = [
+      { code: 'SHIFTS', label: 'Vardiyalar', description: 'Vardiya değişiklikleri.', locked: false, inApp: true, push: true },
+      { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true },
+    ];
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /notifications/preferences': { devices: 1, pushEnabled: true, categories: cats },
+      'PUT /notifications/preferences': { devices: 1, pushEnabled: true, categories: [{ ...cats[0], push: false }, cats[1]] },
+    });
+    await renderWithSession(<NotificationSettingsScreen />, f.impl);
+    const sw = await screen.findByLabelText('Vardiyalar: telefonda');
+    expect(screen.getByLabelText('Hesap: telefonda').props.disabled).toBe(true);
+    await fireEvent(sw, 'valueChange', false);
+    await waitFor(() => expect(f.calls.some((c) => c.method === 'PUT' && c.path === '/notifications/preferences')).toBe(true));
+    const put = f.calls.find((c) => c.method === 'PUT')!;
+    expect(put.body).toEqual({ categories: [{ code: 'SHIFTS', inApp: true, push: false }] });
+    await waitFor(() => expect(screen.getByLabelText('Vardiyalar: telefonda').props.value).toBe(false));
   });
 });
