@@ -3,6 +3,7 @@ import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../db/prisma.service';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
 import { passwordResetMail } from '../mail/templates';
+import { markEmailVerified } from './email-verification.service';
 import { hashPassword } from './password';
 import { buildResetToken, newResetSecret, parseResetToken, secretMatches } from './reset-token';
 
@@ -64,6 +65,8 @@ export class PasswordResetService {
       if (claimed.count !== 1) return false;
       await tx.user.update({ where: { id: row.userId }, data: { passwordHash, passwordChangedAt: now } });
       await tx.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: now } });
+      // Sıfırlama bağlantısı e-postaya gitti: adresin sahibi olduğu bellidir.
+      await markEmailVerified(tx, row.userId, now);
       return true;
     });
     if (!ok) throw new BadRequestException(INVALID);

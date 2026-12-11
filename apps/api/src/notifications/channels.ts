@@ -34,7 +34,8 @@ export interface OutgoingNotification {
   title: string;
   body: string | null;
   link: string | null;
-  recipient: { fullName: string; email: string; phone: string | null };
+  /** `emailVerifiedAt` boşsa (adres doğrulanmamış) e-posta kanalı göndermez. Verilmezse doğrulanmış sayılır. */
+  recipient: { fullName: string; email: string; phone: string | null; emailVerifiedAt?: Date | null };
   /** Kişinin bu hesapta kayıtlı telefonları (push adresleri). */
   devices: { token: string; platform: string }[];
 }
@@ -84,11 +85,13 @@ export class EmailChannel implements NotificationChannel {
   constructor(private readonly mail: MailSender) {}
 
   async deliver(n: OutgoingNotification) {
+    if (n.recipient.emailVerifiedAt === null) return;
     const m = notificationMail({ name: n.recipient.fullName, item: { title: n.title, body: n.body, link: n.link } });
     await this.mail.send({ to: n.recipient.email, ...m });
   }
 
   async deliverDigest(d: OutgoingDigest) {
+    if (d.recipient.emailVerifiedAt === null) return;
     const m = digestMail({ name: d.recipient.fullName, items: d.items, timeZone: d.timeZone });
     await this.mail.send({ to: d.recipient.email, ...m });
   }

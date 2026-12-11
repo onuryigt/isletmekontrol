@@ -3,7 +3,7 @@ import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query } fro
 import { Access } from '../access/access';
 import type { AuditAction } from '../audit/audit';
 import { AuditService } from '../audit/audit.service';
-import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public } from '../common/decorators';
+import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public, RequireVerifiedEmail } from '../common/decorators';
 import { legalInfo } from '../legal/legal';
 import { BillingService } from './billing.service';
 import { BillingProfileDto, ChangeBranchesDto, ChangePeriodDto, CheckoutDto, QuoteQuery } from './dto';
@@ -54,6 +54,7 @@ export class BillingController {
   @OwnerOnly()
   @AllowWhenReadOnly()
   @HttpCode(200)
+  @RequireVerifiedEmail()
   @Post('billing/checkout')
   checkout(@CurrentAccess() access: Access, @Body() dto: CheckoutDto) {
     return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period), { branches: dto.branches, period: dto.period });
@@ -61,6 +62,7 @@ export class BillingController {
 
   @OwnerOnly()
   @HttpCode(200)
+  @RequireVerifiedEmail()
   @Post('billing/branches')
   changeBranches(@CurrentAccess() access: Access, @Body() dto: ChangeBranchesDto) {
     return this.logged(access, 'billing.branches_changed', this.billing.changeBranches(access, dto.branches), { branches: dto.branches });
@@ -68,6 +70,7 @@ export class BillingController {
 
   @OwnerOnly()
   @HttpCode(200)
+  @RequireVerifiedEmail()
   @Post('billing/period')
   changePeriod(@CurrentAccess() access: Access, @Body() dto: ChangePeriodDto) {
     return this.logged(access, 'billing.period_changed', this.billing.changePeriod(access, dto.period), { period: dto.period });

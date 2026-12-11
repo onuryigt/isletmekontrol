@@ -25,8 +25,9 @@ import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
 import { hashPassword, verifyPassword } from './password';
+import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 
-const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true } as const;
+const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true } as const;
 
 @Injectable()
 export class AuthService {
@@ -39,6 +40,7 @@ export class AuthService {
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
     @Inject(PHONE_VERIFIER) private readonly phoneVerifier: PhoneVerifier,
     private readonly notifications: NotificationsService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   /**
@@ -90,9 +92,14 @@ export class AuthService {
         const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
         return { user, ...provisioned, account };
       });
+      // Doğrulama kodu kayıt kaydedildikten sonra gider; gönderilemese de kayıt geçerli.
+      const verification = await this.emailVerification
+        .send(userId, { quiet: true })
+        .catch(() => ({ sent: false }) as { sent: boolean; expiresAt?: Date });
       return {
         accessToken: await this.issueToken(userId),
-        user: result.user,
+        user: publicUser(result.user),
+        emailVerification: { sent: verification.sent, expiresAt: 'expiresAt' in verification ? verification.expiresAt : null },
         account: publicAccount(result.account),
         business: { id: result.business.id, name: result.business.name },
         branch: { id: result.branch.id, name: result.branch.name },
@@ -113,7 +120,7 @@ export class AuthService {
     if (!user || !ok) throw new UnauthorizedException('E-posta veya parola hatalı.');
     return {
       accessToken: await this.issueToken(user.id),
-      user: { id: user.id, email: user.email, fullName: user.fullName, phone: user.phone },
+      user: publicUser(user),
       accounts: await this.listAccounts(user.id),
     };
   }
@@ -138,7 +145,7 @@ export class AuthService {
       tx.user.findUnique({ where: { id: userId }, select: PUBLIC_USER }),
     );
     if (!user) throw new UnauthorizedException();
-    return { user, accounts: await this.listAccounts(userId) };
+    return { user: publicUser(user), accounts: await this.listAccounts(userId) };
   }
 
   async myAccess(access: Access) {
@@ -279,13 +286,15 @@ export class AuthService {
           if (!me || me.email !== inv.email) {
             throw new ForbiddenException('Bu davet başka bir e-posta adresine gönderilmiş.');
           }
+          await markEmailVerified(tx, currentUserId);
         } else {
           const existing = await tx.user.findUnique({ where: { email: inv.email } });
           if (existing) {
             throw new ConflictException('Bu e-postayla bir hesap var. Giriş yapıp daveti kabul edin.');
           }
+          // Davet bağlantısı bu adrese gitti: adresin sahibi olduğu bellidir.
           await tx.user.create({
-            data: { id: userId, email: inv.email, fullName: newUser!.fullName, passwordHash: newUser!.passwordHash },
+            data: { id: userId, email: inv.email, fullName: newUser!.fullName, passwordHash: newUser!.passwordHash, emailVerifiedAt: new Date() },
           });
           await recordLegalAcceptance(tx, userId, ip);
         }
@@ -336,6 +345,11 @@ export class AuthService {
       throw e;
     }
   }
+}
+
+/** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
+function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null }) {
+  return { id: u.id, email: u.email, fullName: u.fullName, phone: u.phone, emailVerified: !!u.emailVerifiedAt, emailVerifiedAt: u.emailVerifiedAt };
 }
 
 /** Yeni açılan hesabın yanıttaki hali: gerçek durumuyla (deneme verildi mi). */

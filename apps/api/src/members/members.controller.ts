@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { CurrentAccess, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
 import { CreateInvitationDto, UpdateMemberDto } from './dto';
 import { MembersService } from './members.service';
 
@@ -28,6 +28,7 @@ export class MembersController {
   }
 
   @RequirePermission('MEMBER_MANAGE')
+  @RequireVerifiedEmail()
   @Post('invitations')
   invite(@CurrentAccess() access: Access, @Body() dto: CreateInvitationDto) {
     return this.service.invite(access, dto);

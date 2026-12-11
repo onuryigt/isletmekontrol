@@ -30,6 +30,14 @@ describe('bildirim kanalları', () => {
     expect(mail.sent[0]).toMatchObject({ to: 'ayse@ornek.test', subject: 'Size görev verildi' });
   });
 
+  it('e-postası doğrulanmamış kişiye bildirim e-postası gitmez', async () => {
+    const mail = new MemoryMailSender();
+    const recipient = { fullName: 'Ayşe', email: 'ayse@ornek.test', phone: null, emailVerifiedAt: null };
+    await new EmailChannel(mail).deliver({ accountId: 'a', membershipId: 'm', kind: 'TASK_ASSIGNED', title: 'Görev', body: null, link: null, recipient, devices: [] });
+    await new EmailChannel(mail).deliverDigest({ accountId: 'a', membershipId: 'm', timeZone: 'Europe/Istanbul', items: [], recipient, devices: [] });
+    expect(mail.sent).toHaveLength(0);
+  });
+
   it('e-posta kanalı özeti tek e-posta olarak gönderir', async () => {
     const mail = new MemoryMailSender();
     await new EmailChannel(mail).deliverDigest({

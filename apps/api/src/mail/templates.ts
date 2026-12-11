@@ -74,6 +74,28 @@ export function passwordResetMail(p: { name: string; link: string }): RenderedMa
   return { subject, text, html };
 }
 
+export function emailVerificationMail(p: { name: string; code: string; link: string; minutes: number }): RenderedMail {
+  const subject = `E-posta doğrulama kodunuz: ${p.code}`;
+  const text =
+    `Merhaba ${p.name},\n\n` +
+    `${appName()} hesabınızdaki e-posta adresini doğrulamak için kodunuz: ${p.code}\n\n` +
+    `Kodu uygulamadaki doğrulama alanına yazın ya da bu bağlantıyı açın (${p.minutes} dakika geçerli):\n${p.link}\n\n` +
+    'Bu kaydı siz yapmadıysanız bu e-postayı yok sayabilirsiniz.';
+  const html = layout({
+    heading: 'E-posta adresinizi doğrulayın',
+    preheader: `Doğrulama kodunuz ${p.code} (${p.minutes} dakika geçerli).`,
+    body:
+      para(`Merhaba ${p.name},`) +
+      para('E-posta adresinizi doğrulamak için bu kodu uygulamaya yazın:') +
+      `<p style="font-size:28px;letter-spacing:6px;font-weight:700;margin:8px 0 16px">${escapeHtml(p.code)}</p>` +
+      para('Ya da aşağıdaki düğmeye basın:') +
+      button(p.link, 'E-postamı doğrula') +
+      para(`Kod ve bağlantı ${p.minutes} dakika geçerlidir ve bir kez kullanılabilir. Bu kaydı siz yapmadıysanız bu e-postayı yok sayabilirsiniz.`),
+    footer: AUTO_FOOTER,
+  });
+  return { subject, text, html };
+}
+
 function formatDate(d: Date, timeZone = 'Europe/Istanbul'): string {
   return new Intl.DateTimeFormat('tr-TR', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 }

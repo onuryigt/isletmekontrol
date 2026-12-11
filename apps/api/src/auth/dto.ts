@@ -60,3 +60,11 @@ export class ResetPasswordDto {
   @IsString() @MaxLength(100) token: string;
   @IsString() @MinLength(8) @MaxLength(200) password: string;
 }
+
+export class VerifyEmailCodeDto {
+  @IsString() @MaxLength(20) code: string;
+}
+
+export class VerifyEmailLinkDto {
+  @IsString() @MaxLength(100) token: string;
+}

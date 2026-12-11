@@ -154,7 +154,7 @@ export class NotificationsService {
       where: { id: { in: membershipIds }, status: 'ACTIVE' },
       select: {
         id: true,
-        user: { select: { fullName: true, email: true, phone: true } },
+        user: { select: { fullName: true, email: true, phone: true, emailVerifiedAt: true } },
         pushDevices: { select: { token: true, platform: true } },
         notificationPref: true,
       },
