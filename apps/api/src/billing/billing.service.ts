@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { appUrl } from '../mail/mail';
+import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
 import { BillingProfileDto } from './dto';
@@ -89,7 +90,7 @@ export class BillingService {
     return this.db.run(access, async (tx) => {
       const account = await tx.account.findUniqueOrThrow({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true },
       });
       const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
@@ -162,13 +163,25 @@ export class BillingService {
       email: dto.email,
       phone: dto.phone ?? null,
     };
-    return this.db.run(access, (tx) =>
-      tx.billingProfile.upsert({
+    return this.db.run(access, async (tx) => {
+      const profile = await tx.billingProfile.upsert({
         where: { accountId: access.accountId },
         create: { accountId: access.accountId, ...data },
         update: data,
-      }),
-    );
+      });
+      // Vergi numarası başına bir deneme. Bu numara başka bir hesapta deneme
+      // kullandıysa ve bu hesap hâlâ ödemesiz denemedeyse deneme burada biter.
+      const denied = await claimTrial(tx, access.accountId, [{ kind: 'TAX_ID', value: normalizeTaxId(dto.taxId) }]);
+      if (denied) {
+        const now = new Date();
+        const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
+        const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
+        if (!subscription && effectiveAccountState(account, now).status === 'TRIAL') {
+          await denyTrial(tx, access.accountId, denied, now);
+        }
+      }
+      return profile;
+    });
   }
 
   /**

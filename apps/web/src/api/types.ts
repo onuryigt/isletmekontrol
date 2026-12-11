@@ -10,7 +10,7 @@ export interface User {
 }
 
 /** Hesap neden salt okunur ya da askıda. */
-export type StatusReason = 'TRIAL_ENDED' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+export type StatusReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
 
 export interface AccountSummary {
   id: string;
@@ -30,9 +30,19 @@ export interface LoginResponse {
 export interface SignupResponse {
   accessToken: string;
   user: User;
-  account: { id: string; name: string; status: AccountStatus; trialEndsAt: string | null };
+  account: CreatedAccount;
   business: { id: string; name: string };
   branch: { id: string; name: string };
+}
+
+/** Yeni açılan hesap. Telefon/vergi numarası daha önce deneme kullandıysa deneme verilmez. */
+export interface CreatedAccount {
+  id: string;
+  name: string;
+  status: AccountStatus;
+  statusReason?: StatusReason | null;
+  trialEndsAt: string | null;
+  trialAvailable?: boolean;
 }
 
 export interface MyAccess {

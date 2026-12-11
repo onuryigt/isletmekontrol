@@ -38,6 +38,16 @@ ve `GET /billing/quote?branches=&period=` fiyat sayfası için kullanılabilir.
 - **Deneme.** Kayıtta 14 gün deneme başlar. Denemede en fazla 5 etkin şube
   açılabilir (`trialBranchLimit`). Deneme sürerken abone olunursa ücretli
   dönem deneme bitince başlar; kalan deneme günleri kaybolmaz.
+- **Deneme telefon, vergi numarası ve kişi başına bir kez.** Kayıtta cep
+  telefonu zorunlu. Aynı telefonla (0532…, +90 532…, 532… aynı sayılır),
+  aynı kişiyle ya da fatura bilgisinde aynı VKN/TCKN ile ikinci kez deneme
+  alınamaz; bakış bütün hesaplar arasındadır. Böyle açılan hesap denemesiz
+  başlar: hemen salt okunur olur (neden `TRIAL_NOT_AVAILABLE`) ve sahibi abone
+  olunca açılır. Denemedeki bir hesap fatura bilgisine başka hesapta
+  kullanılmış bir vergi numarası girerse denemesi o anda biter (ödeme yapmış
+  hesaba dokunulmaz). Kayıtlar `trial_claims` tablosunda değerin kendisi değil
+  normalleştirilmiş değerin özeti (sha256) olarak tutulur ve hesap silinse de
+  kalır. Ayrıntı: `docs/deneme-siniri.md`.
 - **Deneme ya da abonelik bitince hesap salt okunur olur.** Okuma serbest,
   yazma kapalı (`403 ACCOUNT_READ_ONLY`, nedeniyle birlikte). Veriler
   silinmez. Hesap sahibi yine de abonelik ekranını kullanabilir: fatura
@@ -111,7 +121,7 @@ tutulmalı.
    avukat tarafından gözden geçirilmeli.
 5. Fiyatlar kesinleşmeli (`BILLING_PRICING_JSON`).
 6. E-fatura / e-arşiv entegratörü seçilmeli.
-7. Aynı kişinin yeni hesap açarak tekrar tekrar deneme alması şu an
-   engellenmiyor (giriş yapmış kişi `POST /accounts` ile yeni hesap açabilir
-   ve o hesap da deneme alır). Buna bir sınır konup konmayacağına karar
-   verilmeli.
+7. Telefon doğrulaması için bir SMS sağlayıcısı seçilmeli. Deneme sınırı
+   var (telefon, vergi numarası ve kişi başına bir deneme), ama telefon
+   doğrulanmadığı için başka numara yazan kişi yeniden deneme alabilir.
+   Bkz. `docs/deneme-siniri.md`.

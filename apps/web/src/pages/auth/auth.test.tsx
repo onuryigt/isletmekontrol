@@ -63,9 +63,10 @@ describe('giriş', () => {
 
 describe('kayıt', () => {
   it('formu doğrular', () => {
-    const ok = { fullName: 'Ayşe Yılmaz', email: 'a@b.co', password: '12345678', businessName: 'Kafe', phone: '' };
+    const ok = { fullName: 'Ayşe Yılmaz', email: 'a@b.co', password: '12345678', businessName: 'Kafe', phone: '0532 123 45 67' };
     expect(validateSignup(ok)).toEqual({});
     expect(Object.keys(validateSignup({ ...ok, email: 'yok', password: '123', phone: 'abc' })).sort()).toEqual(['email', 'password', 'phone']);
+    expect(validateSignup({ ...ok, phone: ' ' })).toEqual({ phone: 'Telefon numaranızı yazın.' });
   });
 
   it('kayıt olan kişi yönetim paneline düşer', async () => {
@@ -85,6 +86,7 @@ describe('kayıt', () => {
     await userEvent.type(screen.getByLabelText('Ad soyad'), 'Ayşe Yılmaz');
     await userEvent.type(screen.getByLabelText(/^E-posta/), 'ayse@ornek.com');
     await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
+    await userEvent.type(screen.getByLabelText(/^Cep telefonu/), '0532 123 45 67');
     await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Kafe');
     await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
     expect(await screen.findByText('Devam etmek için iki kutuyu da işaretleyin.')).toBeInTheDocument();
@@ -98,10 +100,40 @@ describe('kayıt', () => {
     expect(api.find('POST', '/auth/signup')[0].body).toMatchObject({
       fullName: 'Ayşe Yılmaz',
       email: 'ayse@ornek.com',
+      phone: '0532 123 45 67',
       businessName: 'Yılmaz Kafe',
       acceptTerms: true,
       acceptPrivacyNotice: true,
     });
+  });
+});
+
+describe('kayıt: deneme daha önce kullanılmışsa', () => {
+  it('hesap denemesiz açılır; panel nedenini ve aboneliğe giden düğmeyi gösterir', async () => {
+    const access = ownerAccess();
+    access.account = { ...access.account, status: 'READ_ONLY', statusReason: 'TRIAL_NOT_AVAILABLE' };
+    renderApp('/kayit', {
+      routes: {
+        ...signedInRoutes(access),
+        'POST /auth/signup': {
+          accessToken: 'yeni',
+          user,
+          account: { ...access.account, status: 'READ_ONLY', statusReason: 'TRIAL_NOT_AVAILABLE', trialAvailable: false },
+          business: { id: 'b', name: 'Yılmaz Kafe' },
+          branch: { id: 's', name: 'Merkez' },
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText('Ad soyad'), 'Ayşe Yılmaz');
+    await userEvent.type(screen.getByLabelText(/^E-posta/), 'ayse@ornek.com');
+    await userEvent.type(screen.getByLabelText(/^Cep telefonu/), '0532 123 45 67');
+    await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
+    await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Kafe');
+    await userEvent.click(screen.getByRole('checkbox', { name: /Kullanım koşullarını/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /KVKK aydınlatma metnini/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
+    expect(await screen.findByText(/daha önce ücretsiz deneme kullanıldı/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Aboneliğe git' })).toHaveAttribute('href', '/panel/abonelik');
   });
 });
 

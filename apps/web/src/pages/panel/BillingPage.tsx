@@ -107,6 +107,8 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
     const text =
       o.account.reason === 'TRIAL_ENDED'
         ? 'Deneme süresi bitti. Hesap salt okunur; abone olunca kaldığınız yerden devam edersiniz.'
+        : o.account.reason === 'TRIAL_NOT_AVAILABLE'
+          ? 'Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı. Abone olarak hemen başlayabilirsiniz.'
         : o.account.reason === 'SUBSCRIPTION_ENDED'
           ? 'Abonelik sona erdi. Hesap salt okunur; yeniden abone olunca devam edersiniz.'
           : 'Hesap salt okunur. Destekle iletişime geçin.';

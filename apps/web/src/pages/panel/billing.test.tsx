@@ -256,6 +256,8 @@ describe('abonelik ekranı', () => {
     expect(statusLine(trialOverview()).text).toMatch(/Denemenin bitmesine 10 gün var/);
     const ended = trialOverview({ account: { ...trialOverview().account, status: 'READ_ONLY', reason: 'SUBSCRIPTION_ENDED' } });
     expect(statusLine(ended)).toMatchObject({ label: 'Salt okunur', color: 'warning' });
+    const noTrial = trialOverview({ account: { ...trialOverview().account, status: 'READ_ONLY', reason: 'TRIAL_NOT_AVAILABLE' } });
+    expect(statusLine(noTrial).text).toMatch(/daha önce ücretsiz deneme kullanıldı/);
     const pastDue = activeOverview();
     pastDue.subscription!.status = 'PAST_DUE';
     expect(statusLine(pastDue).label).toBe('Ödeme alınamadı');

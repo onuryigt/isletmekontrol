@@ -8,6 +8,7 @@ import { BillingController } from './billing/billing.controller';
 import { BillingService } from './billing/billing.service';
 import { BILLING_PRICING } from './billing/branch-limit';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
+import { PHONE_VERIFIER, phoneVerifierFromEnv } from './trial/phone-verifier';
 import { pricingFromEnv } from './billing/pricing';
 import { RenewalScheduler } from './billing/renewal.scheduler';
 import { AuthService } from './auth/auth.service';
@@ -58,6 +59,7 @@ function jwtSecret() {
     ...WORKFORCE_PROVIDERS,
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
+    { provide: PHONE_VERIFIER, useFactory: () => phoneVerifierFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },

@@ -17,7 +17,8 @@ export function validateSignup(v: { fullName: string; email: string; password: s
   if (!EMAIL.test(v.email.trim())) errors.email = 'Geçerli bir e-posta adresi yazın.';
   if (v.password.length < 8) errors.password = 'Parola en az 8 karakter olmalı.';
   if (v.businessName.trim().length < 2) errors.businessName = 'İşletmenizin adını yazın.';
-  if (v.phone.trim() && !/^\+?[0-9 ]{10,20}$/.test(v.phone.trim())) errors.phone = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
+  if (!v.phone.trim()) errors.phone = 'Telefon numaranızı yazın.';
+  else if (!/^\+?[0-9 ]{10,20}$/.test(v.phone.trim())) errors.phone = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
   return errors;
 }
 
@@ -44,12 +45,14 @@ export function SignupPage() {
         fullName: v.fullName.trim(),
         email: v.email.trim(),
         password: v.password,
-        phone: v.phone.trim() || undefined,
+        phone: v.phone.trim(),
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
         branchName: v.branchName.trim() || undefined,
         ...consentBody(consent),
       });
+      // Bu telefonla daha önce deneme kullanıldıysa hesap denemesiz (salt okunur) açılır;
+      // panel bunu söyler ve sahibe "Aboneliğe git" düğmesini gösterir.
       navigate('/panel', { replace: true });
     } catch (err) {
       setError(err);
@@ -68,7 +71,15 @@ export function SignupPage() {
           <TextField label="Ad soyad" autoComplete="name" value={v.fullName} onChange={set('fullName')} error={!!show('fullName')} helperText={show('fullName')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField label="E-posta" type="email" autoComplete="email" value={v.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} />
-            <TextField label="Telefon (isteğe bağlı)" type="tel" autoComplete="tel" value={v.phone} onChange={set('phone')} error={!!show('phone')} helperText={show('phone')} />
+            <TextField
+              label="Cep telefonu"
+              type="tel"
+              autoComplete="tel"
+              value={v.phone}
+              onChange={set('phone')}
+              error={!!show('phone')}
+              helperText={show('phone') ?? 'Ücretsiz deneme her telefon numarasına bir kez verilir.'}
+            />
           </Stack>
           <TextField
             label="Parola"

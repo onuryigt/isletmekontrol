@@ -7,7 +7,7 @@ import request from 'supertest';
 
 import { Client } from 'pg';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniquePhone } from './helpers';
 
 describe('API', () => {
   let app: INestApplication;
@@ -58,7 +58,7 @@ describe('API', () => {
     it('aynı e-postayla ikinci kayıt reddedilir', async () => {
       await request(server())
         .post('/auth/signup')
-        .send({ fullName: 'Başka Kişi', email: A.email, password: 'parola-12345', businessName: 'Yeni İşletme', acceptTerms: true, acceptPrivacyNotice: true })
+        .send({ fullName: 'Başka Kişi', email: A.email, phone: uniquePhone(), password: 'parola-12345', businessName: 'Yeni İşletme', acceptTerms: true, acceptPrivacyNotice: true })
         .expect(409);
     });
 

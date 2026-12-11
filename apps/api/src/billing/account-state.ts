@@ -5,7 +5,9 @@
  * dönem bitince bunu güncelleyen ayrı bir iş beklenmez, durum her istekte
  * buradan hesaplanır:
  *  - SUSPENDED ve READ_ONLY elle verilir, olduğu gibi kalır.
- *  - TRIAL: deneme bitiş anı geçtiyse READ_ONLY (TRIAL_ENDED).
+ *  - TRIAL: deneme bitiş anı geçtiyse READ_ONLY (TRIAL_ENDED). Hesaba hiç
+ *    deneme verilmediyse (aynı telefon/vergi numarası daha önce deneme
+ *    kullandı) TRIAL_NOT_AVAILABLE.
  *  - ACTIVE: ücretli erişim bitiş anı (`accessEndsAt`) geçtiyse READ_ONLY
  *    (SUBSCRIPTION_ENDED).
  *
@@ -14,7 +16,7 @@
  */
 export type StoredStatus = 'TRIAL' | 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
 
-export type InactiveReason = 'TRIAL_ENDED' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+export type InactiveReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
 
 export interface AccountState {
   status: StoredStatus;
@@ -23,7 +25,7 @@ export interface AccountState {
 }
 
 export function effectiveAccountState(
-  account: { status: StoredStatus | string; trialEndsAt: Date | null; accessEndsAt?: Date | null },
+  account: { status: StoredStatus | string; trialEndsAt: Date | null; accessEndsAt?: Date | null; trialDeniedReason?: string | null },
   now: Date = new Date(),
 ): AccountState {
   switch (account.status) {
@@ -33,7 +35,7 @@ export function effectiveAccountState(
       return { status: 'READ_ONLY', reason: 'MANUAL' };
     case 'TRIAL':
       if (account.trialEndsAt && account.trialEndsAt.getTime() <= now.getTime()) {
-        return { status: 'READ_ONLY', reason: 'TRIAL_ENDED' };
+        return { status: 'READ_ONLY', reason: account.trialDeniedReason ? 'TRIAL_NOT_AVAILABLE' : 'TRIAL_ENDED' };
       }
       return { status: 'TRIAL' };
     case 'ACTIVE':
