@@ -1,0 +1,131 @@
+/**
+ * Otomatik hesap filtresi (birinci kilit).
+ *
+ * Her sorguya o anki hesabın kimliği eklenir; hesap bilinmiyorsa sorgu
+ * hiç çalışmaz. İkinci kilit PostgreSQL satır düzeyi güvenliğidir: bu
+ * dosyada bir hata olsa bile veritabanı başka hesabın satırını vermez.
+ *
+ * Yazarken kod `accountId` alanını açıkça verir (tip güvenliği için); bu
+ * filtre değerin oturumdaki hesapla aynı olduğunu doğrular, verilmemişse
+ * ekler. İlişki nesnesi (`business: {connect}`) değil düz kimlik alanı
+ * (`businessId`) kullanılır.
+ */
+import type { DbContext } from './request-context';
+
+/** Hesaba ait modeller ve hesap kimliğini taşıyan alan. */
+export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
+  Account: 'id',
+  Business: 'accountId',
+  Branch: 'accountId',
+  Role: 'accountId',
+  RolePermission: 'accountId',
+  Membership: 'accountId',
+  MembershipUnit: 'accountId',
+  Invitation: 'accountId',
+};
+
+/** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
+const USER_SCOPED_READ_MODELS = new Set(['Account', 'Membership']);
+
+const READ_OPS = new Set([
+  'findUnique',
+  'findUniqueOrThrow',
+  'findFirst',
+  'findFirstOrThrow',
+  'findMany',
+  'count',
+  'aggregate',
+  'groupBy',
+]);
+
+const WHERE_OPS = new Set([
+  ...READ_OPS,
+  'update',
+  'updateMany',
+  'updateManyAndReturn',
+  'delete',
+  'deleteMany',
+]);
+
+export class TenantContextError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TenantContextError';
+  }
+}
+
+type Args = Record<string, any> | undefined;
+
+function scopedWhere(where: Args, field: string, accountId: string, model: string) {
+  const w = { ...(where ?? {}) };
+  if (w[field] !== undefined && w[field] !== accountId) {
+    throw new TenantContextError(
+      `${model}: sorgu başka bir hesabı hedefliyor (${field}).`,
+    );
+  }
+  w[field] = accountId;
+  return w;
+}
+
+function scopedData(data: Args, field: string, accountId: string, model: string) {
+  const d = { ...(data ?? {}) };
+  if (d[field] !== undefined && d[field] !== accountId) {
+    throw new TenantContextError(
+      `${model}: kayıt başka bir hesaba yazılmak isteniyor (${field}).`,
+    );
+  }
+  d[field] = accountId;
+  return d;
+}
+
+/**
+ * Verilen sorgu argümanlarını hesaba göre daraltır. Hesaba ait olmayan
+ * modelleri olduğu gibi bırakır.
+ */
+export function applyTenantFilter(
+  model: string | undefined,
+  operation: string,
+  args: Args,
+  ctx: DbContext | undefined,
+): Args {
+  if (!model) return args;
+  const field = TENANT_MODELS[model];
+  if (!field) return args;
+
+  const accountId = ctx?.accountId;
+  if (!accountId) {
+    if (READ_OPS.has(operation) && USER_SCOPED_READ_MODELS.has(model) && ctx?.userId) {
+      // Satır düzeyi güvenlik burada yalnızca kişinin kendi üyeliklerini
+      // ve üyesi olduğu hesapları döndürür.
+      return args;
+    }
+    throw new TenantContextError(
+      `${model}.${operation}: hesap seçilmeden çalıştırılamaz.`,
+    );
+  }
+
+  const next: Record<string, any> = { ...(args ?? {}) };
+
+  if (WHERE_OPS.has(operation)) {
+    next.where = scopedWhere(next.where, field, accountId, model);
+    return next;
+  }
+
+  switch (operation) {
+    case 'create':
+      next.data = scopedData(next.data, field, accountId, model);
+      return next;
+    case 'createMany':
+    case 'createManyAndReturn': {
+      const rows = Array.isArray(next.data) ? next.data : [next.data];
+      next.data = rows.map((r: Args) => scopedData(r, field, accountId, model));
+      return next;
+    }
+    case 'upsert':
+      next.where = scopedWhere(next.where, field, accountId, model);
+      next.create = scopedData(next.create, field, accountId, model);
+      return next;
+    default:
+      throw new TenantContextError(`${model}.${operation}: desteklenmeyen işlem.`);
+  }
+}

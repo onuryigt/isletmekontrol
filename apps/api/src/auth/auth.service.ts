@@ -1,0 +1,210 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+
+import { provisionAccount } from '../accounts/provision';
+import { PrismaService } from '../db/prisma.service';
+import { parseInvitationToken, secretMatches } from '../members/invitation-token';
+import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
+import { hashPassword, verifyPassword } from './password';
+
+const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true } as const;
+
+@Injectable()
+export class AuthService {
+  /** Kullanıcı bulunamadığında da parola doğrulamasına aynı süreyi harcatır. */
+  private readonly dummyHash = hashPassword(randomUUID());
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  private issueToken(userId: string) {
+    return this.jwt.signAsync({ sub: userId });
+  }
+
+  /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
+  async signup(dto: SignupDto) {
+    const passwordHash = await hashPassword(dto.password);
+    const userId = randomUUID();
+    const accountId = randomUUID();
+    try {
+      const result = await this.db.run({ userId, accountId }, async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            id: userId,
+            email: dto.email,
+            phone: dto.phone,
+            fullName: dto.fullName,
+            passwordHash,
+          },
+          select: PUBLIC_USER,
+        });
+        const provisioned = await provisionAccount(tx, {
+          accountId,
+          ownerUserId: userId,
+          accountName: dto.accountName ?? dto.businessName,
+          businessName: dto.businessName,
+          sector: dto.sector,
+          branchName: dto.branchName,
+        });
+        return { user, ...provisioned };
+      });
+      return {
+        accessToken: await this.issueToken(userId),
+        user: result.user,
+        account: { id: result.account.id, name: result.account.name, status: result.account.status, trialEndsAt: result.account.trialEndsAt },
+        business: { id: result.business.id, name: result.business.name },
+        branch: { id: result.branch.id, name: result.branch.name },
+      };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Bu e-posta veya telefonla kayıtlı bir kullanıcı var.');
+      }
+      throw e;
+    }
+  }
+
+  async login(dto: LoginDto) {
+    const user = await this.db.run({}, (tx) =>
+      tx.user.findUnique({ where: { email: dto.email } }),
+    );
+    const ok = await verifyPassword(dto.password, user?.passwordHash ?? (await this.dummyHash));
+    if (!user || !ok) throw new UnauthorizedException('E-posta veya parola hatalı.');
+    return {
+      accessToken: await this.issueToken(user.id),
+      user: { id: user.id, email: user.email, fullName: user.fullName, phone: user.phone },
+      accounts: await this.listAccounts(user.id),
+    };
+  }
+
+  /** Kişinin aktif üyesi olduğu hesaplar (hesap seçme ekranı). */
+  async listAccounts(userId: string) {
+    return this.db.run({ userId }, async (tx) => {
+      const memberships = await tx.membership.findMany({
+        where: { userId, status: 'ACTIVE' },
+        include: {
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true } },
+          role: { select: { id: true, name: true, isOwner: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      return memberships.map((m) => ({ ...m.account, role: m.role }));
+    });
+  }
+
+  async me(userId: string) {
+    const user = await this.db.run({}, (tx) =>
+      tx.user.findUnique({ where: { id: userId }, select: PUBLIC_USER }),
+    );
+    if (!user) throw new UnauthorizedException();
+    return { user, accounts: await this.listAccounts(userId) };
+  }
+
+  /** Giriş yapmış bir kişi (örneğin davetle gelen personel) kendi hesabını açar. */
+  async createAccount(userId: string, dto: CreateAccountDto) {
+    const accountId = randomUUID();
+    const result = await this.db.run({ userId, accountId }, (tx) =>
+      provisionAccount(tx, {
+        accountId,
+        ownerUserId: userId,
+        accountName: dto.accountName,
+        businessName: dto.businessName,
+        sector: dto.sector,
+        branchName: dto.branchName,
+      }),
+    );
+    return {
+      account: { id: result.account.id, name: result.account.name, status: result.account.status, trialEndsAt: result.account.trialEndsAt },
+      business: { id: result.business.id, name: result.business.name },
+      branch: { id: result.branch.id, name: result.branch.name },
+    };
+  }
+
+  /**
+   * Daveti kabul eder. Giriş yapmış kişi kendi hesabıyla katılır (e-posta
+   * davetle aynı olmalı); giriş yapmamışsa davet e-postasıyla yeni kullanıcı
+   * oluşturulur.
+   */
+  async acceptInvitation(dto: AcceptInvitationDto, currentUserId?: string) {
+    const parsed = parseInvitationToken(dto.token);
+    if (!parsed) throw new NotFoundException('Davet bulunamadı veya süresi doldu.');
+    const { accountId, invitationId, secret } = parsed;
+
+    let newUser: { id: string; passwordHash: string; fullName: string } | null = null;
+    if (!currentUserId) {
+      if (!dto.password || !dto.fullName) {
+        throw new BadRequestException('Ad soyad ve parola gerekli.');
+      }
+      newUser = { id: randomUUID(), passwordHash: await hashPassword(dto.password), fullName: dto.fullName };
+    }
+    const userId = currentUserId ?? newUser!.id;
+
+    try {
+      const result = await this.db.run({ userId, accountId }, async (tx) => {
+        const inv = await tx.invitation.findUnique({ where: { id: invitationId } });
+        if (
+          !inv ||
+          inv.acceptedAt ||
+          inv.revokedAt ||
+          inv.expiresAt.getTime() < Date.now() ||
+          !secretMatches(secret, inv.secretHash)
+        ) {
+          throw new NotFoundException('Davet bulunamadı veya süresi doldu.');
+        }
+
+        if (currentUserId) {
+          const me = await tx.user.findUnique({ where: { id: currentUserId } });
+          if (!me || me.email !== inv.email) {
+            throw new ForbiddenException('Bu davet başka bir e-posta adresine gönderilmiş.');
+          }
+        } else {
+          const existing = await tx.user.findUnique({ where: { email: inv.email } });
+          if (existing) {
+            throw new ConflictException('Bu e-postayla bir hesap var. Giriş yapıp daveti kabul edin.');
+          }
+          await tx.user.create({
+            data: { id: userId, email: inv.email, fullName: newUser!.fullName, passwordHash: newUser!.passwordHash },
+          });
+        }
+
+        const already = await tx.membership.findFirst({ where: { userId } });
+        if (already) throw new ConflictException('Bu hesaba zaten üyesiniz.');
+
+        const units = (inv.units as { businessId?: string; branchId?: string }[]) ?? [];
+        const membership = await tx.membership.create({ data: { accountId, userId, roleId: inv.roleId } });
+        if (units.length) {
+          await tx.membershipUnit.createMany({
+            data: units.map((u) => ({
+              accountId,
+              membershipId: membership.id,
+              businessId: u.businessId ?? null,
+              branchId: u.branchId ?? null,
+            })),
+          });
+        }
+        await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } });
+        const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, name: true } });
+        return { account, membershipId: membership.id };
+      });
+      return {
+        accessToken: currentUserId ? undefined : await this.issueToken(userId),
+        ...result,
+      };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Bu e-postayla bir hesap var. Giriş yapıp daveti kabul edin.');
+      }
+      throw e;
+    }
+  }
+}

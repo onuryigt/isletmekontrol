@@ -1,0 +1,70 @@
+/**
+ * İzin kaydı. İzinler kodda sabittir; roller hesap tarafından tanımlanır.
+ *
+ * Yetki kararı rol ADINA bakılarak verilmez, yalnızca izne ve kapsamına
+ * bakılır. Varsayılan kapalıdır: rolde olmayan izin yoktur.
+ *
+ * `scopes`: bu iznin hangi kapsamlarla verilebileceği. Örneğin hesap
+ * ayarlarını yönetmek yalnızca hesabın tamamı için anlamlıdır.
+ */
+import { PermissionScope } from '@prisma/client';
+
+export const SCOPE_RANK: Record<PermissionScope, number> = {
+  OWN: 0,
+  BRANCH: 1,
+  BUSINESS: 2,
+  ACCOUNT: 3,
+};
+
+export interface PermissionDef {
+  key: string;
+  label: string;
+  group: string;
+  scopes: PermissionScope[];
+}
+
+const A: PermissionScope[] = ['ACCOUNT'];
+const AB: PermissionScope[] = ['ACCOUNT', 'BUSINESS'];
+const ABR: PermissionScope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH'];
+const ALL: PermissionScope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
+
+export const PERMISSIONS = [
+  // Hesap
+  { key: 'ACCOUNT_MANAGE', label: 'Hesap bilgilerini yönet', group: 'Hesap', scopes: A },
+  { key: 'BILLING_MANAGE', label: 'Abonelik ve ödemeyi yönet', group: 'Hesap', scopes: A },
+  { key: 'ROLE_VIEW', label: 'Rolleri gör', group: 'Hesap', scopes: A },
+  { key: 'ROLE_MANAGE', label: 'Rolleri yönet', group: 'Hesap', scopes: A },
+  // İşletme ve şube
+  { key: 'BUSINESS_VIEW', label: 'İşletmeleri gör', group: 'İşletme ve şube', scopes: ALL },
+  { key: 'BUSINESS_CREATE', label: 'İşletme ekle', group: 'İşletme ve şube', scopes: A },
+  { key: 'BUSINESS_UPDATE', label: 'İşletme bilgilerini düzenle', group: 'İşletme ve şube', scopes: AB },
+  { key: 'BRANCH_VIEW', label: 'Şubeleri gör', group: 'İşletme ve şube', scopes: ALL },
+  { key: 'BRANCH_CREATE', label: 'Şube ekle', group: 'İşletme ve şube', scopes: AB },
+  { key: 'BRANCH_UPDATE', label: 'Şube bilgilerini düzenle', group: 'İşletme ve şube', scopes: ABR },
+  // Kişiler
+  { key: 'MEMBER_VIEW', label: 'Kişileri gör', group: 'Kişiler', scopes: ABR },
+  { key: 'MEMBER_MANAGE', label: 'Kişi davet et, rolünü ve şubesini değiştir', group: 'Kişiler', scopes: ABR },
+  // Aşama 2 modülleri (izinler şimdiden kayıtlı ki şablon roller anlamlı olsun)
+  { key: 'SHIFT_VIEW', label: 'Vardiya planını gör', group: 'Vardiya', scopes: ALL },
+  { key: 'SHIFT_MANAGE', label: 'Vardiya planla', group: 'Vardiya', scopes: ABR },
+  { key: 'ATTENDANCE_SELF', label: 'Kendi giriş-çıkışını yap', group: 'Mesai', scopes: ['OWN'] },
+  { key: 'ATTENDANCE_VIEW', label: 'Mesai kayıtlarını gör', group: 'Mesai', scopes: ALL },
+  { key: 'ATTENDANCE_MANAGE', label: 'Mesai kayıtlarını düzelt', group: 'Mesai', scopes: ABR },
+  { key: 'LEAVE_REQUEST', label: 'İzin talep et', group: 'İzin', scopes: ['OWN'] },
+  { key: 'LEAVE_APPROVE', label: 'İzin taleplerini onayla', group: 'İzin', scopes: ABR },
+  { key: 'TASK_VIEW', label: 'Görevleri gör', group: 'Görev', scopes: ALL },
+  { key: 'TASK_MANAGE', label: 'Görev ve kontrol listesi yönet', group: 'Görev', scopes: ABR },
+  { key: 'REPORT_VIEW', label: 'Raporları gör', group: 'Rapor', scopes: ABR },
+] as const satisfies readonly PermissionDef[];
+
+export type PermissionKey = (typeof PERMISSIONS)[number]['key'];
+
+const BY_KEY = new Map<string, PermissionDef>(PERMISSIONS.map((p) => [p.key, p]));
+
+export function getPermission(key: string): PermissionDef | undefined {
+  return BY_KEY.get(key);
+}
+
+export function isScopeAllowed(key: string, scope: PermissionScope): boolean {
+  return BY_KEY.get(key)?.scopes.includes(scope) ?? false;
+}
