@@ -46,6 +46,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BRAND } from '../../config';
 import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
+import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
 
@@ -231,6 +232,7 @@ export function PanelLayout() {
             {daysLeft === 0 ? 'Deneme süreniz bugün bitiyor.' : `Deneme sürenizin bitmesine ${daysLeft} gün var.`} Abone olursanız kalan deneme günleri kaybolmaz.
           </Alert>
         )}
+        <EmailVerifyBanner />
         <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
           <Outlet />
         </Box>

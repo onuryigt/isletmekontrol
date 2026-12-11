@@ -1,0 +1,171 @@
+/**
+ * E-posta doğrulama: koddan doğrulama formu, panelde uyarı şeridi.
+ *
+ * Doğrulanmamış hesap paneli ve kurulum sihirbazını kullanır; ekip davet
+ * etmek, abonelik başlatmak ve yeni hesap açmak için doğrulama gerekir.
+ */
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useEffect, useState } from 'react';
+
+import type { EmailVerificationStatus } from '../api/types';
+import { useSession } from '../lib/session';
+import { errorText } from './common';
+
+/** Eski API yanıtlarında alan yoksa doğrulanmış sayılır. */
+export function needsEmailVerification(user: { emailVerified?: boolean } | null | undefined) {
+  return !!user && user.emailVerified === false;
+}
+
+export function useEmailVerificationStatus(enabled = true) {
+  const { api, token } = useSession();
+  return useQuery({
+    queryKey: ['email-verification', token],
+    queryFn: () => api.get<EmailVerificationStatus>('/auth/email/verification', { account: false }),
+    enabled: !!token && enabled,
+  });
+}
+
+/** Saniye sayacı: verilen saniyeden geriye sayar. */
+function useCountdown(seconds: number | undefined, stamp: unknown) {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    const until = Date.now() + (seconds ?? 0) * 1000;
+    const tick = () => setLeft(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    if (!seconds) return;
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [seconds, stamp]);
+  return left;
+}
+
+export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
+  const { api, refreshMe } = useSession();
+  const qc = useQueryClient();
+  const status = useEmailVerificationStatus();
+  const [code, setCode] = useState('');
+  const [resent, setResent] = useState<{ retryAfterSec: number; at: number } | null>(null);
+  const wait = useCountdown(resent?.retryAfterSec ?? status.data?.retryAfterSec, resent?.at ?? status.dataUpdatedAt);
+
+  const done = async () => {
+    await refreshMe();
+    await Promise.all([qc.invalidateQueries({ queryKey: ['email-verification'] }), qc.invalidateQueries({ queryKey: ['onboarding'] })]);
+    onVerified?.();
+  };
+  const verify = useMutation({
+    mutationFn: () => api.post<{ verified: boolean }>('/auth/email/verify', { code }, { account: false }),
+    onSuccess: done,
+  });
+  const resend = useMutation({
+    mutationFn: () => api.post<{ sent: boolean; retryAfterSec?: number; alreadyVerified?: boolean }>('/auth/email/verification', {}, { account: false }),
+    onSuccess: async (r) => {
+      if (r.alreadyVerified) return done();
+      setResent({ retryAfterSec: r.retryAfterSec ?? 60, at: Date.now() });
+      setCode('');
+      verify.reset();
+      await qc.invalidateQueries({ queryKey: ['email-verification'] });
+    },
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    verify.mutate();
+  }
+
+  const s = status.data;
+  if (s?.verified) {
+    return (
+      <Alert severity="success" icon={<MarkEmailReadIcon />}>
+        E-posta adresiniz doğrulandı.
+      </Alert>
+    );
+  }
+  const digits = code.replace(/[\s-]/g, '');
+  return (
+    <Box component="form" onSubmit={submit} noValidate>
+      <Typography variant="body2" sx={{ mb: 2 }}>
+        {s ? (
+          <>
+            <strong>{s.email}</strong> adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.
+          </>
+        ) : (
+          'E-posta adresinize gönderdiğimiz 6 haneli kodu yazın.'
+        )}
+      </Typography>
+      {s && s.emailed === false && (
+        <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+          E-posta servisi henüz bağlı değil; kod sunucu günlüğüne yazıldı.
+        </Alert>
+      )}
+      {s && !s.pending && !resent && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Geçerli bir kodunuz yok. Yeni kod isteyin.
+        </Alert>
+      )}
+      <TextField
+        label="Doğrulama kodu"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 9 }}
+        error={verify.isError}
+        helperText={verify.isError ? errorText(verify.error) : undefined}
+        autoFocus
+      />
+      {resend.isError && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          {errorText(resend.error)}
+        </Alert>
+      )}
+      {resend.isSuccess && !resend.data.alreadyVerified && (
+        <Alert severity="success" sx={{ mt: 2 }}>
+          Yeni kod gönderildi. Önceki kod artık geçmez.
+        </Alert>
+      )}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
+        <Button type="submit" variant="contained" disabled={!/^\d{6}$/.test(digits) || verify.isPending}>
+          Doğrula
+        </Button>
+        <Button onClick={() => resend.mutate()} disabled={wait > 0 || resend.isPending}>
+          {wait > 0 ? `Yeni kod gönder (${wait} sn)` : 'Yeni kod gönder'}
+        </Button>
+      </Stack>
+    </Box>
+  );
+}
+
+export function EmailVerifyDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>E-posta adresinizi doğrulayın</DialogTitle>
+      <DialogContent>{open && <EmailVerifyForm onVerified={onClose} />}</DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Panelin üstünde: doğrulanmamış e-posta uyarısı. */
+export function EmailVerifyBanner() {
+  const { user } = useSession();
+  const [open, setOpen] = useState(false);
+  if (!needsEmailVerification(user)) return null;
+  return (
+    <>
+      <Alert
+        severity="info"
+        square
+        action={
+          <Button color="inherit" size="small" onClick={() => setOpen(true)}>
+            Kodu gir
+          </Button>
+        }
+      >
+        E-posta adresinizi doğrulayın. Doğrulamadan ekip davet edemez ve abonelik başlatamazsınız.
+      </Alert>
+      <EmailVerifyDialog open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}

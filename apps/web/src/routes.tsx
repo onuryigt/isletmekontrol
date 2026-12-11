@@ -11,6 +11,7 @@ import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { SignupPage } from './pages/auth/SignupPage';
+import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
 import { AttendancePanelPage } from './pages/panel/AttendancePanelPage';
@@ -113,6 +114,7 @@ export function AppRoutes() {
       <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
       <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
       <Route path="/davet" element={<AcceptInvitePage />} />
+      <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
       <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
       <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
       <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
