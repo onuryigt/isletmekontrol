@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "İşletme Kontrol",
+    "slug": "isletme-kontrol",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.example.isletmekontrol",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Giriş ve çıkışınızı şubede olduğunuzu doğrulayarak kaydetmek için konumunuz kullanılır."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.example.isletmekontrol",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Giriş ve çıkışınızı şubede olduğunuzu doğrulayarak kaydetmek için konumunuz kullanılır."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#4f5bd5"
+        }
+      ]
+    ],
+    "scheme": "isletmekontrol",
+    "extra": {
+      "apiUrl": "http://localhost:3000"
+    }
+  }
+}

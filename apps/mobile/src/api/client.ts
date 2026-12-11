@@ -1,0 +1,109 @@
+/**
+ * API istemcisi. Web'deki (apps/web/src/api/client.ts) ile aynı davranır:
+ * jeton `Authorization`, seçili hesap `X-Account-Id` başlığıyla gider; hata
+ * mesajları kullanıcıya gösterilebilir Türkçe metindir.
+ */
+import { API_BASE } from '../config';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+const FALLBACK: Record<number, string> = {
+  400: 'Bilgileri kontrol edin.',
+  401: 'Oturumunuz sona erdi. Lütfen yeniden giriş yapın.',
+  403: 'Bu işlem için yetkiniz yok.',
+  404: 'Kayıt bulunamadı.',
+  409: 'Bu kayıt başka bir kayıtla çakışıyor.',
+  429: 'Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.',
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  email: 'E-posta',
+  password: 'Parola',
+  note: 'Not',
+  token: 'Bildirim adresi',
+};
+
+export function humanizeValidation(msg: string): string {
+  const field = msg.split(' ')[0];
+  const label = FIELD_LABELS[field];
+  if (!label) return msg;
+  if (/must be an email/.test(msg)) return `${label} geçerli bir e-posta adresi olmalı.`;
+  if (/longer than or equal to (\d+)/.test(msg)) return `${label} en az ${msg.match(/longer than or equal to (\d+)/)![1]} karakter olmalı.`;
+  if (/shorter than or equal to (\d+)/.test(msg)) return `${label} en fazla ${msg.match(/shorter than or equal to (\d+)/)![1]} karakter olmalı.`;
+  return `${label} geçersiz.`;
+}
+
+export async function toApiError(res: Response): Promise<ApiError> {
+  let message = FALLBACK[res.status] ?? 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  let code: string | undefined;
+  try {
+    const body = await res.json();
+    if (typeof body?.code === 'string') code = body.code;
+    const raw = body?.message;
+    if (res.status === 400 && Array.isArray(raw) && raw.length) {
+      message = humanizeValidation(String(raw[0]));
+    } else if (typeof raw === 'string' && raw && !/^(Forbidden|Unauthorized|Not Found|Bad Request|Conflict)/.test(raw)) {
+      message = raw;
+    }
+  } catch {
+    // Gövde JSON değil: varsayılan metin kalır.
+  }
+  if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) message = FALLBACK[401];
+  return new ApiError(res.status, message, code);
+}
+
+export interface ApiOptions {
+  getToken: () => string | null;
+  getAccountId: () => string | null;
+  onUnauthorized?: () => void;
+  fetchImpl?: typeof fetch;
+  baseUrl?: string;
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export function createApi(opts: ApiOptions) {
+  const base = opts.baseUrl ?? API_BASE;
+  async function request<T>(method: Method, path: string, body?: unknown, init?: { account?: boolean; accountId?: string }): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const token = opts.getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const accountId = init?.account === false ? null : (init?.accountId ?? opts.getAccountId());
+    if (accountId) headers['X-Account-Id'] = accountId;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let res: Response;
+    try {
+      res = await (opts.fetchImpl ?? fetch)(`${base}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+    }
+    if (!res.ok) {
+      const err = await toApiError(res);
+      if (res.status === 401 && token) opts.onUnauthorized?.();
+      throw err;
+    }
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  return {
+    get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
+    post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

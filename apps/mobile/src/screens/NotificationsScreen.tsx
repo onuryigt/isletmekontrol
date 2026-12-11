@@ -1,0 +1,64 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { Pressable, Text, View } from 'react-native';
+
+import type { NotificationItem } from '../api/types';
+import { fmtDateTime } from '../lib/format';
+import { routeForNotification } from '../lib/push';
+import { useNotifications } from '../lib/queries';
+import { useSession } from '../lib/session';
+import { Button, Card, Empty, ErrorBanner, Loading } from '../ui/components';
+import { Screen } from '../ui/Screen';
+import { colors, space } from '../ui/theme';
+
+export function NotificationsScreen() {
+  const list = useNotifications();
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const router = useRouter();
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['notifications'] }), qc.invalidateQueries({ queryKey: ['notifications-unread'] })]);
+  const markOne = useMutation({ mutationFn: (id: string) => api.post(`/notifications/${id}/read`), onSuccess: refresh });
+  const markAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh });
+  const items = list.data?.items ?? [];
+
+  function open(n: NotificationItem) {
+    if (!n.read) markOne.mutate(n.id);
+    const to = routeForNotification(n.kind);
+    if (to !== '/bildirimler') router.push(to);
+  }
+
+  return (
+    <Screen refreshing={list.isRefetching} onRefresh={() => void list.refetch()}>
+      <ErrorBanner error={list.error ?? markAll.error} />
+      {(list.data?.unread ?? 0) > 0 ? (
+        <View style={{ alignItems: 'flex-end', marginBottom: space(1) }}>
+          <Button tone="plain" title="Tümünü okundu yap" onPress={() => markAll.mutate()} disabled={markAll.isPending} />
+        </View>
+      ) : null}
+      {list.isPending ? (
+        <Loading />
+      ) : items.length === 0 ? (
+        <Empty title="Bildirim yok" text="Vardiya, görev ve izinlerle ilgili gelişmeler burada görünür." />
+      ) : (
+        <Card style={{ paddingVertical: 0 }}>
+          {items.map((n, i) => (
+            <Pressable
+              key={n.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${n.read ? '' : 'Okunmamış: '}${n.title}`}
+              onPress={() => open(n)}
+              style={{ flexDirection: 'row', paddingVertical: space(1.5), borderTopWidth: i ? 1 : 0, borderColor: colors.border }}
+            >
+              <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 5, marginRight: space(1), backgroundColor: n.read ? 'transparent' : colors.primary }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontWeight: n.read ? '400' : '700' }}>{n.title}</Text>
+                {n.body ? <Text style={{ color: colors.muted, marginTop: 2 }}>{n.body}</Text> : null}
+                <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDateTime(n.createdAt)}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </Card>
+      )}
+    </Screen>
+  );
+}

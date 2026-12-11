@@ -24,6 +24,10 @@ Yapılanlar:
   veri dökümü, kullanıcı silme, bekleme süreli hesap kapatma), değiştirilemez
   işlem kaydı, giriş uçlarında istek sınırı, yedekleme betiği
   (`docs/asama-5.md`, `docs/yedekleme.md`).
+- **6. aşama:** personel için Expo telefon uygulaması (`apps/mobile`):
+  giriş, işyeri seçimi, konumla giriş-çıkış, vardiya, görev, izin, bildirim
+  listesi; sunucuda telefon kaydı ve Expo push kanalı (sağlayıcıya bağlı
+  değil). Mağazaya yükleme için gerekenler `docs/asama-6.md` içinde.
 
 ## Yapı
 
@@ -50,11 +54,14 @@ apps/web          React 19 + Vite + MUI 7 web arayüzü
   src/pages/legal taslak yasal metinler ve kayıt onay kutuları
   src/pages/privacy verilerim, hesap kapatma, işlem kayıtları
   public/         PWA dosyaları: manifest, simgeler, hizmet çalışanı
+apps/mobile       Expo (React Native) personel uygulaması, ayrı kurulum
+  app/            ekranların yolları (Expo Router)
+  src/screens     giriş, işyeri seçimi, ana ekran, giriş-çıkış, vardiya,
+                  görevler, izin, bildirimler
+  src/lib         oturum, sorgular, konum, push kaydı
 docs/             tasarım notları
 scripts/backup.sh veritabanı yedeği (pg_dump), bkz. docs/yedekleme.md
 ```
-
-İleride `apps/mobile` (Expo) bu yapıya eklenecek.
 
 ## Çalıştırma
 
@@ -84,6 +91,9 @@ TEST_ADMIN_URL=postgresql://postgres:postgres@localhost:5432/postgres npm test
 
 # Yalnızca web arayüzü (veritabanı gerekmez):
 npm test -w apps/web
+
+# Telefon uygulaması (ayrı kurulum):
+cd apps/mobile && npm ci && npm run typecheck && npm test
 ```
 
 Testler `isletme_test` adlı veritabanını her seferinde sıfırdan kurar ve
@@ -141,8 +151,9 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `POST /billing/branches`, `POST /billing/period`, `POST /billing/cancel`, `POST /billing/resume` | Şube sayısı, dönem, iptal (sahip) |
 | `POST /billing/webhooks/:provider` | Ödeme sağlayıcısının imzalı bildirimi |
 | `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/:id/read`, `POST /notifications/read-all` | Kişinin kendi bildirimleri |
+| `POST /notifications/devices`, `POST /notifications/devices/unregister` | Telefonun push adresini seçili hesapta kaydetme ve silme |
 | `GET /reports/attendance`, `/punctuality`, `/leaves`, `/tasks` | Yönetici raporları (`format=csv` ile indirme) |
 | `GET /me/export`, `POST /me/delete` | Kişisel veri dökümü, kullanıcı hesabını silme |
 | `GET /account/export`, `GET/POST /account/closure`, `POST /account/closure/cancel`, `GET /account/audit-logs` | Sahip: hesap verisi, kapatma talebi, işlem kayıtları |
 
-Tasarım kararları için `docs/asama-1.md` … `docs/asama-5.md` dosyalarına bakın.
+Tasarım kararları için `docs/asama-1.md` … `docs/asama-6.md` dosyalarına bakın.
