@@ -142,4 +142,40 @@ describe('bildirimler', () => {
     await flush();
     expect(channel.sent).toEqual([]);
   });
+
+  describe('telefon kaydı (push)', () => {
+    const tokenA = 'ExponentPushToken[telefonA000000000]';
+    const tokenB = 'ExponentPushToken[telefonB000000000]';
+
+    it('personel telefonunu kaydeder; bildirim o telefona da gider', async () => {
+      await api(s1).post('/notifications/devices').send({ token: tokenA, platform: 'ANDROID' }).expect(200);
+      await api(s1).post('/notifications/devices').send({ token: tokenA, platform: 'ANDROID' }).expect(200);
+      channel.sent.length = 0;
+      await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Kasa sayımı', assigneeId: s1.membershipId }).expect(201);
+      await flush();
+      expect(channel.sent[0].devices).toEqual([{ token: tokenA, platform: 'ANDROID' }]);
+    });
+
+    it('geçersiz adres ve platform reddedilir', async () => {
+      await api(s1).post('/notifications/devices').send({ token: 'http://kotu.example', platform: 'ANDROID' }).expect(400);
+      await api(s1).post('/notifications/devices').send({ token: tokenB, platform: 'WINDOWS' }).expect(400);
+    });
+
+    it('aynı telefona başka biri giriş yaparsa kayıt ona geçer', async () => {
+      await api(s2).post('/notifications/devices').send({ token: tokenA, platform: 'IOS' }).expect(200);
+      channel.sent.length = 0;
+      await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Vitrin silme', assigneeId: s1.membershipId }).expect(201);
+      await flush();
+      expect(channel.sent[0].devices).toEqual([]);
+    });
+
+    it('başka hesap aynı adresi kendi hesabında ayrı tutar; çıkışta yalnızca kendi kaydı silinir', async () => {
+      await api(B, B).post('/notifications/devices').send({ token: tokenA, platform: 'IOS' }).expect(200);
+      // s1 artık bu cihazın sahibi değil: silemez.
+      expect((await api(s1).post('/notifications/devices/unregister').send({ token: tokenA }).expect(200)).body.removed).toBe(0);
+      expect((await api(s2).post('/notifications/devices/unregister').send({ token: tokenA }).expect(200)).body.removed).toBe(1);
+      // B hesabındaki kayıt duruyor.
+      expect((await api(B, B).post('/notifications/devices/unregister').send({ token: tokenA }).expect(200)).body.removed).toBe(1);
+    });
+  });
 });

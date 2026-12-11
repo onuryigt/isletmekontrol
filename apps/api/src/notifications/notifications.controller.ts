@@ -1,6 +1,6 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsDateString, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess } from '../common/decorators';
@@ -22,6 +22,21 @@ export class NotificationQueryDto {
   @IsOptional()
   @IsDateString()
   before?: string;
+}
+
+export class RegisterDeviceDto {
+  @IsString()
+  @MaxLength(200)
+  token!: string;
+
+  @IsIn(['IOS', 'ANDROID'])
+  platform!: 'IOS' | 'ANDROID';
+}
+
+export class UnregisterDeviceDto {
+  @IsString()
+  @MaxLength(200)
+  token!: string;
 }
 
 /**
@@ -54,5 +69,21 @@ export class NotificationsController {
   @Post(':id/read')
   read(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.markRead(access, id);
+  }
+
+  /** Telefon uygulaması: bu cihaza bildirim gönderilsin. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('devices')
+  registerDevice(@CurrentAccess() access: Access, @Body() body: RegisterDeviceDto) {
+    return this.service.registerDevice(access, body.token, body.platform);
+  }
+
+  /** Telefon uygulaması: çıkış yapıldı, bu cihaza artık bildirim gitmesin. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('devices/unregister')
+  unregisterDevice(@CurrentAccess() access: Access, @Body() body: UnregisterDeviceDto) {
+    return this.service.unregisterDevice(access, body.token);
   }
 }

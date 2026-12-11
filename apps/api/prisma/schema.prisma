@@ -61,24 +61,24 @@ model User {
 
 /// Hesap (abone): ürünü satın alan taraf. Plan ve şube sayısı burada sayılır.
 model Account {
-  id          String        @id @default(uuid()) @db.Uuid
-  name        String
-  status      AccountStatus @default(TRIAL)
-  trialEndsAt DateTime?     @map("trial_ends_at")
+  id                   String             @id @default(uuid()) @db.Uuid
+  name                 String
+  status               AccountStatus      @default(TRIAL)
+  trialEndsAt          DateTime?          @map("trial_ends_at")
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
-  accessEndsAt DateTime?    @map("access_ends_at")
+  accessEndsAt         DateTime?          @map("access_ends_at")
   /// Doluysa bu hesaba deneme verilmedi (aynı telefon, vergi numarası ya da
   /// kullanıcı daha önce deneme kullandı). Hesap abone olunca açılır.
-  trialDeniedReason TrialDeniedReason? @map("trial_denied_reason")
+  trialDeniedReason    TrialDeniedReason? @map("trial_denied_reason")
   /// Hesap sahibi kapatma istedi. Bu andan itibaren hesap salt okunurdur.
-  closureRequestedAt   DateTime? @map("closure_requested_at")
-  closureRequestedById String?   @map("closure_requested_by_id") @db.Uuid
+  closureRequestedAt   DateTime?          @map("closure_requested_at")
+  closureRequestedById String?            @map("closure_requested_by_id") @db.Uuid
   /// Bu andan sonra hesap ve bütün verileri kalıcı olarak silinir. Sahip o
   /// zamana kadar kapatmayı geri alabilir.
-  deletionScheduledFor DateTime? @map("deletion_scheduled_for")
-  createdAt   DateTime      @default(now()) @map("created_at")
-  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletionScheduledFor DateTime?          @map("deletion_scheduled_for")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
 
   businesses      Business[]
   branches        Branch[]
@@ -95,6 +95,7 @@ model Account {
   billingProfile  BillingProfile?
   payments        Payment[]
   notifications   Notification[]
+  pushDevices     PushDevice[]
   auditLogs       AuditLog[]
 
   @@map("accounts")
@@ -212,6 +213,7 @@ model Membership {
   assignedTasks Task[]
   leaveRequests LeaveRequest[]
   notifications Notification[]
+  pushDevices   PushDevice[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -611,6 +613,28 @@ model Notification {
   @@index([accountId])
   @@index([membershipId, createdAt])
   @@map("notifications")
+}
+
+/// Telefon uygulamasının bildirim (push) adresi. Kişi uygulamada giriş
+/// yapınca kaydedilir, çıkış yapınca silinir. Aynı cihaz aynı hesapta tek
+/// satırdır; başka biri giriş yaparsa satır ona geçer.
+model PushDevice {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  /// Expo push adresi (ExponentPushToken[...]).
+  token        String
+  /// IOS ya da ANDROID.
+  platform     String
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, token])
+  @@index([membershipId])
+  @@map("push_devices")
 }
 
 /// Hassas işlemlerin kaydı (KVKK ve güvenlik). Uygulama rolü bu tabloya

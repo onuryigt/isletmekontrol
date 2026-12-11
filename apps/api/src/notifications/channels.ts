@@ -9,6 +9,8 @@
  *  - `webpush`: tarayıcı bildirimi. Henüz bir push servisi/anahtarı yok;
  *               bu sürücü hiçbir şey göndermez.
  *  - `sms`    : SMS. Henüz bir SMS sağlayıcısı yok; hiçbir şey göndermez.
+ *  - `push`   : telefon uygulamasına bildirim. Gönderici `PUSH_DRIVER` ile
+ *               seçilir (bkz. push.ts); varsayılan hiçbir şey göndermez.
  *  - `log`    : geliştirme için bildirimi günlüğe yazar.
  * Varsayılan: hiçbiri (yalnızca uygulama içi).
  *
@@ -18,6 +20,7 @@
 import { Logger } from '@nestjs/common';
 
 import type { MailSender } from '../mail/mail';
+import { PushSender, pushSenderFromEnv } from './push';
 
 export interface OutgoingNotification {
   accountId: string;
@@ -27,6 +30,8 @@ export interface OutgoingNotification {
   body: string | null;
   link: string | null;
   recipient: { fullName: string; email: string; phone: string | null };
+  /** Kişinin bu hesapta kayıtlı telefonları (push adresleri). */
+  devices: { token: string; platform: string }[];
 }
 
 export interface NotificationChannel {
@@ -72,6 +77,23 @@ export class LogChannel implements NotificationChannel {
   }
 }
 
+/** Telefon uygulamasına bildirim: kişinin kayıtlı cihazlarına gönderir. */
+export class PushChannel implements NotificationChannel {
+  readonly name = 'push';
+  /** Geçersiz adresleri kayıttan silmek için; NotificationsService bağlar. */
+  onInvalidTokens?: (accountId: string, tokens: string[]) => Promise<void>;
+
+  constructor(readonly sender: PushSender) {}
+
+  async deliver(n: OutgoingNotification) {
+    if (!n.devices.length) return;
+    const data: Record<string, string> = { kind: n.kind, accountId: n.accountId };
+    if (n.link) data.link = n.link;
+    const result = await this.sender.send(n.devices.map((d) => ({ token: d.token, title: n.title, body: n.body, data })));
+    if (result.invalidTokens.length && this.onInvalidTokens) await this.onInvalidTokens(n.accountId, result.invalidTokens);
+  }
+}
+
 /** Testler için: gönderilenleri bellekte tutar. */
 export class MemoryChannel implements NotificationChannel {
   readonly name = 'memory';
@@ -94,10 +116,12 @@ export function channelsFromEnv(mail: MailSender, env: NodeJS.ProcessEnv = proce
       case 'webpush':
       case 'sms':
         return new NotConfiguredChannel(name);
+      case 'push':
+        return new PushChannel(pushSenderFromEnv(env));
       case 'log':
         return new LogChannel();
       default:
-        throw new Error(`Bilinmeyen bildirim kanalı: ${name} (email, webpush, sms ya da log olmalı).`);
+        throw new Error(`Bilinmeyen bildirim kanalı: ${name} (email, push, webpush, sms ya da log olmalı).`);
     }
   });
 }
