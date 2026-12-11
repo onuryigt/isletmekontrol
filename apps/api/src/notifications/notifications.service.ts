@@ -7,7 +7,7 @@ import { NOTIFICATION_CHANNELS, NotificationChannel, PushChannel } from './chann
 import { isExpoPushToken } from './push';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
-export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT';
+export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH';
 
 export interface NewNotification {
   kind: string;

@@ -22,6 +22,7 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
+import { achievement, targetOn } from '../sales/targets';
 import { dayIn, parseDay } from '../workforce/dates';
 
 const DAY = 86_400_000;
@@ -155,6 +156,7 @@ export class OverviewService {
 
       const sales = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
       const labor = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales) : null;
+      const target = sales && salesBranches ? await this.targets(tx, salesBranches, dayDate, sales) : null;
 
       return {
         day: dayStr,
@@ -165,8 +167,26 @@ export class OverviewService {
         asOf: now.toISOString(),
         sales,
         labor,
+        target,
       };
     });
+  }
+
+  /**
+   * Seçilen günün ciro hedefleri (şube hedefi tanımlanmışsa). Toplam hedef
+   * yalnızca hedefi olan şubelerin cirosuyla karşılaştırılır.
+   */
+  private async targets(tx: Tx, branches: OvBranch[], day: Date, sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>) {
+    const rows = await tx.branchSalesTarget.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, dailyAmounts: true } });
+    const net = new Map(sales.branches.map((b) => [b.id, b.day.net]));
+    const list = rows
+      .map((r) => ({ branchId: r.branchId, target: targetOn(r.dailyAmounts, day), net: net.get(r.branchId) ?? 0 }))
+      .filter((r): r is { branchId: string; target: number; net: number } => r.target !== null)
+      .map((r) => ({ ...r, achievement: achievement(r.net, r.target) }));
+    if (!list.length) return null;
+    const target = list.reduce((a, r) => a + r.target, 0);
+    const n = list.reduce((a, r) => a + r.net, 0);
+    return { target, net: n, achievement: achievement(n, target), branches: list };
   }
 
   private async sales(
