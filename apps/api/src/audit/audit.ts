@@ -47,6 +47,13 @@ export const AUDIT_ACTIONS = {
   'billing.cancelled': 'Abonelik iptal edildi',
   'billing.resumed': 'Abonelik iptali geri alındı',
   'report.exported': 'Rapor indirildi',
+  'sales.source_created': 'Satış kaynağı eklendi',
+  'sales.source_updated': 'Satış kaynağı değişti',
+  'sales.source_archived': 'Satış kaynağı kapatıldı',
+  'sales.api_key_created': 'Kasa bağlantı anahtarı oluşturuldu',
+  'sales.api_key_revoked': 'Kasa bağlantı anahtarı iptal edildi',
+  'sales.imported': 'Satış dosyası içe aktarıldı',
+  'sales.import_undone': 'Satış içe aktarımı geri alındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

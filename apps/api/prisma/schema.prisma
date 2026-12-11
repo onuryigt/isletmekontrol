@@ -97,6 +97,12 @@ model Account {
   notifications   Notification[]
   pushDevices     PushDevice[]
   auditLogs       AuditLog[]
+  salesSources    SalesSource[]
+  salesApiKeys    SalesApiKey[]
+  salesImports    SalesImport[]
+  sales           Sale[]
+  saleItems       SaleItem[]
+  salePayments    SalePayment[]
 
   @@map("accounts")
 }
@@ -116,9 +122,11 @@ model Business {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branches Branch[]
-  units    MembershipUnit[]
+  account      Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branches     Branch[]
+  units        MembershipUnit[]
+  salesSources SalesSource[]
+  sales        Sale[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -143,10 +151,13 @@ model Branch {
   account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
   business   Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  units      MembershipUnit[]
-  shifts     Shift[]
-  attendance AttendanceRecord[]
-  tasks      Task[]
+  units        MembershipUnit[]
+  shifts       Shift[]
+  attendance   AttendanceRecord[]
+  tasks        Task[]
+  salesSources SalesSource[]
+  salesApiKeys SalesApiKey[]
+  sales        Sale[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -656,4 +667,193 @@ model AuditLog {
 
   @@index([accountId, createdAt])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Satış verisi (7. aşama): kasa markasından bağımsız. Satışlar bir kaynaktan
+// (dosya ya da kasa bağlantısı) gelir; aynı kaynağın aynı fiş kimliği bir
+// kez kaydedilir. Tutarlar kuruş cinsinden tam sayıdır.
+// ---------------------------------------------------------------------------
+
+enum SalesSourceKind {
+  /// CSV/Excel dosyasıyla elle içe aktarma.
+  FILE
+  /// Kasa yazılımının API anahtarıyla gönderdiği satışlar.
+  API
+}
+
+enum SaleType {
+  SALE
+  RETURN
+}
+
+enum SaleStatus {
+  COMPLETED
+  CANCELLED
+}
+
+enum SalePaymentMethod {
+  CASH
+  CARD
+  MEAL_CARD
+  ONLINE
+  OTHER
+}
+
+/// Satış kaynağı: bir işletmenin bir kasa yazılımı ya da dosya biçimi.
+model SalesSource {
+  id         String          @id @default(uuid()) @db.Uuid
+  accountId  String          @map("account_id") @db.Uuid
+  businessId String          @map("business_id") @db.Uuid
+  /// Doluysa bütün satışlar bu şubeye yazılır; boşsa dosyadaki şube sütunu kullanılır.
+  branchId   String?         @map("branch_id") @db.Uuid
+  name       String
+  kind       SalesSourceKind
+  /// Dosya kaynağında sütun eşlemesi (bkz. src/sales/mapping.ts). Bir kez kaydedilir.
+  mapping    Json?
+  archivedAt DateTime?       @map("archived_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch?       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  apiKeys  SalesApiKey[]
+  imports  SalesImport[]
+  sales    Sale[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("sales_sources")
+}
+
+/// Kasa bağlantısının anahtarı. Şube başınadır; anahtarın kendisi saklanmaz,
+/// yalnızca SHA-256 özeti tutulur. İptal edilen anahtar bir daha çalışmaz.
+model SalesApiKey {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  sourceId    String    @map("source_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  name        String
+  /// Anahtarın ilk karakterleri: listede hangisi olduğunu tanımak için.
+  prefix      String
+  keyHash     String    @unique @map("key_hash")
+  createdById String?   @map("created_by_id") @db.Uuid
+  lastUsedAt  DateTime? @map("last_used_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  branch  Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([sourceId])
+  @@map("sales_api_keys")
+}
+
+/// Bir dosya içe aktarımı. Geri alınınca bu içe aktarmayla gelen satışlar silinir.
+model SalesImport {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  sourceId       String    @map("source_id") @db.Uuid
+  fileName       String    @map("file_name")
+  rowCount       Int       @map("row_count")
+  createdCount   Int       @map("created_count")
+  duplicateCount Int       @map("duplicate_count")
+  errorCount     Int       @map("error_count")
+  /// İlk hatalar (satır numarası ve açıklama).
+  errors         Json      @default("[]")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  undoneAt       DateTime? @map("undone_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  sales   Sale[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([sourceId, createdAt])
+  @@map("sales_imports")
+}
+
+/// Satış fişi (adisyon). İade ayrı bir fiştir (type RETURN); iptal edilen
+/// fiş ciroya girmez ama iptal raporunda görünür.
+model Sale {
+  id            String     @id @default(uuid()) @db.Uuid
+  accountId     String     @map("account_id") @db.Uuid
+  businessId    String     @map("business_id") @db.Uuid
+  branchId      String     @map("branch_id") @db.Uuid
+  sourceId      String     @map("source_id") @db.Uuid
+  importId      String?    @map("import_id") @db.Uuid
+  /// Kaynağın kendi fiş kimliği. Aynı kaynakta tekildir (tekrar gönderim korunur).
+  externalId    String     @map("external_id")
+  receiptNo     String?    @map("receipt_no")
+  soldAt        DateTime   @map("sold_at")
+  type          SaleType   @default(SALE)
+  status        SaleStatus @default(COMPLETED)
+  /// KDV dahil, indirim düşülmüş fiş toplamı (kuruş).
+  total         Int
+  discountTotal Int        @default(0) @map("discount_total")
+  taxTotal      Int?       @map("tax_total")
+  currency      String     @default("TRY")
+  cancelledAt   DateTime?  @map("cancelled_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  source   SalesSource   @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  import   SalesImport?  @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
+  items    SaleItem[]
+  payments SalePayment[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, sourceId, externalId])
+  @@index([accountId])
+  @@index([branchId, soldAt])
+  @@index([importId])
+  @@map("sales")
+}
+
+/// Fişteki ürün satırı.
+model SaleItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  accountId   String  @map("account_id") @db.Uuid
+  saleId      String  @map("sale_id") @db.Uuid
+  name        String
+  category    String?
+  productCode String? @map("product_code")
+  quantity    Decimal @db.Decimal(12, 3)
+  /// Birim fiyat (kuruş, KDV dahil).
+  unitPrice   Int     @map("unit_price")
+  /// Satır toplamı (kuruş, KDV dahil, satır indirimi düşülmüş).
+  total       Int
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+/// Fişin ödemesi. Bölünmüş ödemede birden fazla satır olur.
+model SalePayment {
+  id        String            @id @default(uuid()) @db.Uuid
+  accountId String            @map("account_id") @db.Uuid
+  saleId    String            @map("sale_id") @db.Uuid
+  method    SalePaymentMethod
+  /// Kasadaki asıl adı (ör. "Multinet", "Yemeksepeti").
+  label     String?
+  amount    Int
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([saleId])
+  @@map("sale_payments")
 }

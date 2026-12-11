@@ -32,6 +32,12 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Notification: 'accountId',
   PushDevice: 'accountId',
   AuditLog: 'accountId',
+  SalesSource: 'accountId',
+  SalesApiKey: 'accountId',
+  SalesImport: 'accountId',
+  Sale: 'accountId',
+  SaleItem: 'accountId',
+  SalePayment: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

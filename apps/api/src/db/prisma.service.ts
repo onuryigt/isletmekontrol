@@ -73,14 +73,18 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  /**
+   * `timeoutMs`: uzun işler (ör. binlerce satışlık içe aktarma) için işlem
+   * süresi. Varsayılan Prisma'nınki (5 sn).
+   */
+  async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number } = {}): Promise<T> {
     const afterCommit: (() => unknown)[] = [];
     const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId, afterCommit };
     const result = await dbContextStorage.run(frozen, () =>
       this.client.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true)`;
         return fn(tx as Tx);
-      }),
+      }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined),
     );
     // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
     for (const job of afterCommit) {
