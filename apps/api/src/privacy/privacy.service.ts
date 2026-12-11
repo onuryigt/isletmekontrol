@@ -87,7 +87,7 @@ export class PrivacyService {
           });
           if (!m) return null;
           const mid = m.id;
-          const [shifts, attendance, tasks, leaves, notifications, payRates] = await Promise.all([
+          const [shifts, attendance, tasks, leaves, notifications, payRates, notificationPreferences] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
               where: { membershipId: mid },
@@ -126,6 +126,7 @@ export class PrivacyService {
               select: { payType: true, amount: true, monthlyHours: true, effectiveFrom: true },
               orderBy: { effectiveFrom: 'asc' },
             }),
+            tx.notificationPreference.findFirst({ where: { membershipId: mid }, select: { mutedInApp: true, mutedPush: true, updatedAt: true } }),
           ]);
           return {
             account: m.account,
@@ -139,6 +140,7 @@ export class PrivacyService {
             leaveRequests: leaves,
             notifications,
             payRates,
+            notificationPreferences,
           };
         }),
       );
@@ -168,7 +170,7 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs, payRates, salesTargets] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
@@ -208,6 +210,7 @@ export class PrivacyService {
           tx.auditLog.findMany({ orderBy: { createdAt: 'asc' }, take: 20_000 }),
           tx.memberPayRate.findMany({ orderBy: [{ membershipId: 'asc' }, { effectiveFrom: 'asc' }] }),
           tx.branchSalesTarget.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.branchSalesAlert.findMany({ orderBy: { createdAt: 'asc' } }),
         ]);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
@@ -237,6 +240,7 @@ export class PrivacyService {
         leaveRequests: leaves,
         payRates,
         salesTargets,
+        salesAlerts,
         subscription,
         billingProfile,
         payments: payments.map(({ providerRef: _ref, ...p }) => p),
@@ -388,6 +392,7 @@ export class PrivacyService {
         if (own.status === 'ACTIVE') await tx.membership.update({ where: { id: own.id }, data: { status: 'DISABLED' } });
         await tx.notification.deleteMany({ where: { membershipId: own.id } });
         await tx.pushDevice.deleteMany({ where: { membershipId: own.id } });
+        await tx.notificationPreference.deleteMany({ where: { membershipId: own.id } });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });
     }

@@ -131,4 +131,15 @@ export class SetSalesTargetDto {
   @IsOptional() @IsInt() @Min(1) @Max(100) alertThresholdPct?: number;
   /** Dünün kontrol edileceği saat, şubenin saatiyle (0-23, varsayılan 9). */
   @IsOptional() @IsInt() @Min(0) @Max(23) checkHour?: number;
+  /** Açılış saati (0-23, varsayılan 9) ve kapanış saati (1-24, varsayılan 23), şubenin saatiyle. */
+  @IsOptional() @IsInt() @Min(0) @Max(23) openHour?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(24) closeHour?: number;
+  /** Gün içinde hedefin gerisinde kalınca uyarı (varsayılan kapalı). */
+  @IsOptional() @IsBoolean() intradayEnabled?: boolean;
+  /** Bu saate kadar beklenen cironun yüzde kaçının altında uyarı (1-100, varsayılan 80). */
+  @IsOptional() @IsInt() @Min(1) @Max(100) intradayThresholdPct?: number;
+  /** Gün içi kontrolün başladığı saat (varsayılan 13; açılış ile kapanış arasında). */
+  @IsOptional() @IsInt() @Min(0) @Max(23) intradayFromHour?: number;
+  /** Açık saatte bu kadar dakika satış gelmezse uyarı (0: kapalı, ya da 30-720). */
+  @IsOptional() @IsInt() @Min(0) @Max(720) noSalesMinutes?: number;
 }

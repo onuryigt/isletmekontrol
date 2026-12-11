@@ -1,4 +1,5 @@
 import NotificationsIcon from '@mui/icons-material/NotificationsNone';
+import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import {
   Badge,
   Box,
@@ -21,6 +22,7 @@ import type { NotificationItem, NotificationList } from '../api/types';
 import { fmtDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
+import { NotificationSettingsDialog } from './NotificationSettings';
 
 export type BellVariant = 'panel' | 'staff';
 
@@ -30,8 +32,9 @@ export type BellVariant = 'panel' | 'staff';
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
 export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null }, variant: BellVariant): string | null {
-  // Ciro hedefi: sunucu genel bakışın gününü ve şubesini bağlantıya yazar.
-  if (n.kind === 'SALES_TARGET_MISSED') {
+  // Ciro hedefi ve gün içi satış uyarıları: sunucu genel bakışın gününü ve
+  // şubesini bağlantıya yazar.
+  if (n.kind.startsWith('SALES_')) {
     if (variant !== 'panel') return null;
     return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
   }
@@ -62,6 +65,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const count = useQuery({
     queryKey: ['notifications-count', accountId],
@@ -121,6 +125,16 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
               Tümünü okundu say
             </Button>
           )}
+          <IconButton
+            size="small"
+            aria-label="Bildirim ayarları"
+            onClick={() => {
+              setAnchor(null);
+              setSettingsOpen(true);
+            }}
+          >
+            <SettingsIcon fontSize="small" />
+          </IconButton>
         </Stack>
         <Divider />
         <Box sx={{ px: 2 }}>
@@ -164,6 +178,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
           </List>
         )}
       </Popover>
+      {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>
   );
 }

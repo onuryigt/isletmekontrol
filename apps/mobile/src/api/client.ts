@@ -69,7 +69,7 @@ export interface ApiOptions {
   baseUrl?: string;
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export function createApi(opts: ApiOptions) {
   const base = opts.baseUrl ?? API_BASE;
@@ -103,6 +103,7 @@ export function createApi(opts: ApiOptions) {
   return {
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
+    put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   };
 }
 

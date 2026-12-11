@@ -96,6 +96,7 @@ model Account {
   payments           Payment[]
   notifications      Notification[]
   pushDevices        PushDevice[]
+  notificationPrefs  NotificationPreference[]
   auditLogs          AuditLog[]
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
@@ -106,6 +107,7 @@ model Account {
   payRates           MemberPayRate[]
   salesTargets       BranchSalesTarget[]
   salesTargetResults BranchSalesTargetResult[]
+  salesAlerts        BranchSalesAlert[]
 
   @@map("accounts")
 }
@@ -163,6 +165,7 @@ model Branch {
   sales              Sale[]
   salesTarget        BranchSalesTarget?
   salesTargetResults BranchSalesTargetResult[]
+  salesAlerts        BranchSalesAlert[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -220,17 +223,18 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  account       Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role          Role               @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
-  units         MembershipUnit[]
-  shifts        Shift[]
-  attendance    AttendanceRecord[]
-  assignedTasks Task[]
-  leaveRequests LeaveRequest[]
-  notifications Notification[]
-  pushDevices   PushDevice[]
-  payRates      MemberPayRate[]
+  account          Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role             Role                    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
+  units            MembershipUnit[]
+  shifts           Shift[]
+  attendance       AttendanceRecord[]
+  assignedTasks    Task[]
+  leaveRequests    LeaveRequest[]
+  notifications    Notification[]
+  pushDevices      PushDevice[]
+  notificationPref NotificationPreference?
+  payRates         MemberPayRate[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -901,20 +905,31 @@ model MemberPayRate {
 
 /// Şube ciro hedefi. Haftanın her günü için ayrı tutar (pazartesi..pazar).
 model BranchSalesTarget {
-  id                String   @id @default(uuid()) @db.Uuid
-  accountId         String   @map("account_id") @db.Uuid
-  branchId          String   @map("branch_id") @db.Uuid
+  id                   String   @id @default(uuid()) @db.Uuid
+  accountId            String   @map("account_id") @db.Uuid
+  branchId             String   @map("branch_id") @db.Uuid
   /// Kuruş, 7 değer (pazartesi..pazar). 0: o gün hedef yok.
-  dailyAmounts      Int[]    @map("daily_amounts")
+  dailyAmounts         Int[]    @map("daily_amounts")
   /// Hedefin altında kalınca bildirim gönderilsin mi.
-  alertEnabled      Boolean  @default(true) @map("alert_enabled")
+  alertEnabled         Boolean  @default(true) @map("alert_enabled")
   /// Net ciro hedefin yüzde kaçının altındaysa bildirim (1-100).
-  alertThresholdPct Int      @default(100) @map("alert_threshold_pct")
+  alertThresholdPct    Int      @default(100) @map("alert_threshold_pct")
   /// Dünün kontrol edildiği saat (şubenin saatiyle, 0-23).
-  checkHour         Int      @default(9) @map("check_hour")
-  updatedById       String?  @map("updated_by_id") @db.Uuid
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  checkHour            Int      @default(9) @map("check_hour")
+  /// Şubenin açılış ve kapanış saati (şubenin saatiyle). Kapanış 1-24, açılıştan sonra.
+  openHour             Int      @default(9) @map("open_hour")
+  closeHour            Int      @default(23) @map("close_hour")
+  /// Gün içi "hedefin gerisinde" uyarısı açık mı.
+  intradayEnabled      Boolean  @default(false) @map("intraday_enabled")
+  /// Bu saate kadar beklenen cironun yüzde kaçının altındaysa uyarı (1-100).
+  intradayThresholdPct Int      @default(80) @map("intraday_threshold_pct")
+  /// Gün içi kontrolün başladığı saat (açılış ile kapanış arasında).
+  intradayFromHour     Int      @default(13) @map("intraday_from_hour")
+  /// Açık saatte bu kadar dakika hiç satış gelmezse uyarı. 0: kapalı.
+  noSalesMinutes       Int      @default(0) @map("no_sales_minutes")
+  updatedById          String?  @map("updated_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
@@ -950,4 +965,55 @@ model BranchSalesTargetResult {
   @@unique([branchId, day])
   @@index([accountId])
   @@map("branch_sales_target_results")
+}
+
+enum SalesAlertKind {
+  /// Gün içinde beklenen cironun gerisinde.
+  BEHIND_TARGET
+  /// Açık saatte uzun süre hiç satış yok.
+  NO_SALES
+}
+
+/// Gün içi uyarı kaydı: aynı uyarı ikinci kez gönderilmesin diye tutulur.
+/// Hedef gerisi günde bir kez; satış yok uyarısı her sessizlik için bir kez
+/// (`ref`: son satışın anı ya da açılış).
+model BranchSalesAlert {
+  id            String         @id @default(uuid()) @db.Uuid
+  accountId     String         @map("account_id") @db.Uuid
+  branchId      String         @map("branch_id") @db.Uuid
+  day           DateTime       @db.Date
+  kind          SalesAlertKind
+  ref           String         @default("")
+  /// Kuruş: o ana kadarki net ciro ve beklenen ciro.
+  net           Int
+  expected      Int?
+  notifiedCount Int            @default(0) @map("notified_count")
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, day, kind, ref])
+  @@index([accountId])
+  @@map("branch_sales_alerts")
+}
+
+/// Kişinin bildirim tercihleri. Kategori kodları: src/notifications/preferences.ts.
+/// Boş liste: hepsi açık.
+model NotificationPreference {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  /// Uygulama içinde hiç oluşturulmayan kategoriler (telefona da gitmez).
+  mutedInApp   String[] @map("muted_in_app")
+  /// Uygulama içinde görünen ama telefona gönderilmeyen kategoriler.
+  mutedPush    String[] @map("muted_push")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, membershipId])
+  @@index([accountId])
+  @@map("notification_preferences")
 }

@@ -25,6 +25,8 @@ describe('bildirimler', () => {
     expect(notificationTarget(target, 'staff')).toBeNull();
     expect(notificationTarget({ ...target, link: 'https://kotu.example/panel' }, 'panel')).toBe('/panel');
     expect(notificationTarget({ ...target, link: null }, 'panel')).toBe('/panel');
+    expect(notificationTarget({ ...target, kind: 'SALES_NO_ACTIVITY' }, 'panel')).toBe(target.link);
+    expect(notificationTarget({ ...target, kind: 'SALES_BEHIND_TARGET' }, 'staff')).toBeNull();
   });
 
   it('panelde okunmamış sayısını gösterir, dokununca okundu sayar ve ilgili ekrana gider', async () => {
@@ -59,5 +61,35 @@ describe('bildirimler', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Tümünü okundu say' }));
     await waitFor(() => expect(api.find('POST', '/notifications/read-all')).toHaveLength(1));
+  });
+
+  it('bildirim ayarlarını değiştirir', async () => {
+    const prefs = {
+      devices: 0,
+      pushEnabled: true,
+      categories: [
+        { code: 'SALES', label: 'Satış ve ciro', description: 'Hedef ve gün içi uyarılar.', locked: false, inApp: true, push: true },
+        { code: 'ACCOUNT', label: 'Hesap', description: 'Abonelik ve güvenlik.', locked: true, inApp: true, push: true },
+      ],
+    };
+    const { api } = renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /notifications': { unread: 0, items: [] },
+        'GET /notifications/preferences': prefs,
+        'PUT /notifications/preferences': prefs,
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirim ayarları' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/mobil uygulamaya giriş yapıp/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Hesap: telefonda')).toBeDisabled();
+    await userEvent.click(within(dialog).getByLabelText('Satış ve ciro: telefonda'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/notifications/preferences')).toHaveLength(1));
+    expect(api.find('PUT', '/notifications/preferences')[0].body).toEqual({ categories: [{ code: 'SALES', inApp: true, push: false }] });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

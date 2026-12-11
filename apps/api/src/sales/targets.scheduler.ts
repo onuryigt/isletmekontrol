@@ -3,7 +3,8 @@ import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } fro
 import { SalesTargetsService } from './targets.service';
 
 /**
- * Ciro hedefi kontrolü zamanlayıcısı. `SALES_TARGET_CHECK_INTERVAL_MINUTES`
+ * Ciro hedefi kontrolü zamanlayıcısı: dünün sonucu ve gün içi uyarılar
+ * (hedefin gerisinde, satış yok). `SALES_TARGET_CHECK_INTERVAL_MINUTES`
  * verilmezse kapalıdır (testler için). Önerilen: 15. Birden fazla sunucu
  * varsa yalnızca birinde açılmalı; aynı gün için ikinci bildirimi sonuç
  * tablosundaki tekil kayıt da engeller.
@@ -35,6 +36,8 @@ export class SalesTargetScheduler implements OnApplicationBootstrap, OnApplicati
       const results = await this.targets.runDueChecks();
       const missed = results.filter((r) => r.status === 'MISSED').length;
       if (results.length) this.logger.log(`${results.length} şube-gün kontrol edildi, ${missed} hedef altında.`);
+      const alerts = await this.targets.runIntradayChecks();
+      if (alerts.length) this.logger.log(`${alerts.length} gün içi uyarı gönderildi.`);
     } catch (e) {
       this.logger.error(`Hedef kontrolü çalışmadı: ${(e as Error).message}`);
     } finally {
