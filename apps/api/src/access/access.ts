@@ -70,6 +70,16 @@ export class Access {
     return this.perms.has(permission);
   }
 
+  /** İzin → en geniş kapsam. Arayüz menüleri ve düğmeleri buna göre çizer. */
+  permissionMap(): Record<string, PermissionScope> {
+    return Object.fromEntries(this.perms);
+  }
+
+  /** Üyenin doğrudan bağlı olduğu işletme ve şubeler. */
+  directUnits(): { businessIds: string[]; branchIds: string[] } {
+    return { businessIds: [...this.directBusinessIds], branchIds: [...this.branchIds] };
+  }
+
   /** İzin bu işletmenin tamamı üzerinde geçerli mi? */
   coversBusiness(permission: string, businessId: string): boolean {
     const scope = this.perms.get(permission);

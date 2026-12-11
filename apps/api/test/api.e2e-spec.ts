@@ -253,6 +253,63 @@ describe('API', () => {
     });
   });
 
+  describe('arayüz için yetki özeti (/me/access)', () => {
+    it('sahip bütün izinleri hesap kapsamında görür', async () => {
+      const res = await as(app, A.token, A.accountId).get('/me/access').expect(200);
+      expect(res.body.account).toMatchObject({ id: A.accountId, name: 'A Kafe', status: 'TRIAL' });
+      expect(res.body.role).toMatchObject({ name: 'Hesap Sahibi', isOwner: true });
+      expect(res.body.permissions.MEMBER_MANAGE).toBe('ACCOUNT');
+      expect(res.body.permissions.ROLE_MANAGE).toBe('ACCOUNT');
+    });
+
+    it('personel yalnızca kendi izinlerini ve şubesini görür; başka hesabı seçemez', async () => {
+      const staff = await inviteAndAccept(A, 'Personel', [{ branchId: A.branchId }]);
+      const res = await as(app, staff.token, A.accountId).get('/me/access').expect(200);
+      expect(res.body.role).toMatchObject({ name: 'Personel', isOwner: false });
+      expect(res.body.permissions.MEMBER_MANAGE).toBeUndefined();
+      expect(res.body.permissions.ATTENDANCE_SELF).toBe('OWN');
+      expect(res.body.units).toEqual({ businessIds: [], branchIds: [A.branchId] });
+      await as(app, staff.token, B.accountId).get('/me/access').expect(403);
+      await as(app, staff.token).get('/me/access').expect(403);
+    });
+  });
+
+  describe('davet önizleme', () => {
+    it('geçerli jeton hesap adını, e-postayı ve rolü gösterir; kullanılmış veya bozuk jeton 404', async () => {
+      const roles = await as(app, A.token, A.accountId).get('/roles').expect(200);
+      const staff = roles.body.find((r: any) => r.name === 'Personel');
+      const email = uniqueEmail('onizleme');
+      const inv = await as(app, A.token, A.accountId)
+        .post('/invitations')
+        .send({ email, roleId: staff.id, units: [{ branchId: A.branchId }] })
+        .expect(201);
+      const pre = await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(200);
+      expect(pre.body).toMatchObject({ accountName: 'A Kafe', email, roleName: 'Personel', hasUser: false });
+
+      // Gizli kısım değiştirilirse görünmez.
+      const [acc, id] = inv.body.token.split('.');
+      const forged = `${acc}.${id}.${'A'.repeat(43)}`;
+      await request(server()).get('/invitations/preview').query({ token: forged }).expect(404);
+      await request(server()).get('/invitations/preview').query({ token: 'bozuk' }).expect(404);
+      await request(server()).get('/invitations/preview').expect(404);
+
+      await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Ön İzleme', password: 'parola-12345' }).expect(200);
+      await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(404);
+    });
+
+    it('kayıtlı e-postaya giden davette hasUser doğrudur', async () => {
+      const roles = await as(app, A.token, A.accountId).get('/roles').expect(200);
+      const staff = roles.body.find((r: any) => r.name === 'Personel');
+      const C = await signup(app, 'C Pastane');
+      const inv = await as(app, A.token, A.accountId)
+        .post('/invitations')
+        .send({ email: C.email, roleId: staff.id, units: [{ branchId: A.branchId }] })
+        .expect(201);
+      const pre = await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(200);
+      expect(pre.body.hasUser).toBe(true);
+    });
+  });
+
   describe('davet', () => {
     it('jeton bir kez kullanılır; iptal edilen davet çalışmaz', async () => {
       const roles = await as(app, A.token, A.accountId).get('/roles').expect(200);

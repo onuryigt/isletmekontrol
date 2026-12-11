@@ -5,8 +5,14 @@ işletme ve şube yönettiği genel bir işletme yönetim ürünü. Bu depo eski
 `Justgida-yonetim-ap` sisteminden bağımsız, sıfırdan kurulmuştur; eski
 verileri veya eski işletmelere özel kuralları içermez.
 
-Bu sürüm yol haritasının **1. aşamasıdır**: hesap, işletme, şube, kullanıcı,
-roller, hesaplar arası veri ayrımı ve kayıt akışı. Arayüz henüz yok.
+Yapılanlar:
+
+- **1. aşama:** hesap, işletme, şube, kullanıcı, roller, hesaplar arası veri
+  ayrımı ve kayıt akışı (API).
+- **2. aşama:** web arayüzü. Kayıt, giriş ve davet ekranları; sahip ve
+  yöneticiler için sol menülü **V2 yönetim paneli**; mobil uygulamayı
+  indiremeyen personel için kart tabanlı **V1 mobil web** görünümü (ana ekrana
+  eklenebilir, PWA).
 
 ## Yapı
 
@@ -20,11 +26,15 @@ apps/api          NestJS 11 + Prisma 6 + PostgreSQL 16 API
   src/roles       hesaba özel roller
   src/members     üyeler ve davetler
   test/           gerçek veritabanıyla çalışan uçtan uca testler
+apps/web          React 19 + Vite + MUI 7 web arayüzü
+  src/pages/auth  giriş, kayıt, davet kabulü, hesap seçimi
+  src/pages/panel V2 yönetim paneli (/panel)
+  src/pages/staff V1 personel mobil görünümü (/m)
+  public/         PWA dosyaları: manifest, simgeler, hizmet çalışanı
 docs/             tasarım notları
 ```
 
-İleride `apps/web` (V2 yönetim paneli ve V1 personel mobil web / PWA) ve
-`apps/mobile` (Expo) bu yapıya eklenecek.
+İleride `apps/mobile` (Expo) bu yapıya eklenecek.
 
 ## Çalıştırma
 
@@ -36,13 +46,24 @@ npm run prisma:generate -w apps/api
 # Uygulama rolünü bir kez oluşturun (bkz. .env.example), sonra:
 npm run db:migrate -w apps/api
 npm run start:dev -w apps/api
+npm run dev -w apps/web                    # http://localhost:5173
 ```
+
+Web arayüzü API'ye `/api` yolundan gider. Geliştirmede Vite bu yolu
+`API_URL` adresine (varsayılan `http://localhost:3000`) aktarır; üretimde de
+aynı işi ters vekil (ör. Nginx `location /api/`) yapar. Böylece tarayıcı ile
+API aynı adreste olur ve CORS gerekmez. Web arayüzü başka bir adresten
+sunulacaksa API'de `CORS_ORIGINS=https://panel.ornek.com` ayarlanır ve web
+derlemesine `VITE_API_URL` verilir.
 
 ## Testler
 
 ```bash
 # Herhangi bir PostgreSQL 16'ya süper kullanıcı bağlantısıyla:
 TEST_ADMIN_URL=postgresql://postgres:postgres@localhost:5432/postgres npm test
+
+# Yalnızca web arayüzü (veritabanı gerekmez):
+npm test -w apps/web
 ```
 
 Testler `isletme_test` adlı veritabanını her seferinde sıfırdan kurar ve
@@ -73,5 +94,7 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `GET/PATCH/DELETE /members` | Hesaptaki kişiler, rol ve birim atama |
 | `GET/POST/DELETE /invitations` | Davet (jeton bir kez gösterilir) |
 | `POST /invitations/accept` | Daveti yeni kullanıcı olarak veya giriş yapmış kişi olarak kabul |
+| `GET /me/access` | Seçili hesaptaki rol, izinler ve atanan birimler (arayüz menüleri için) |
+| `GET /invitations/preview?token=` | Davet ekranı için hesap adı, e-posta ve rol (oturum gerekmez) |
 
-Tasarım kararları için `docs/asama-1.md` dosyasına bakın.
+Tasarım kararları için `docs/asama-1.md` ve `docs/asama-2.md` dosyalarına bakın.

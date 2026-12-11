@@ -1,0 +1,87 @@
+import type { MyAccess, Scope } from '../api/types';
+
+export type PermissionKey =
+  | 'ACCOUNT_MANAGE'
+  | 'BILLING_MANAGE'
+  | 'ROLE_VIEW'
+  | 'ROLE_MANAGE'
+  | 'BUSINESS_VIEW'
+  | 'BUSINESS_CREATE'
+  | 'BUSINESS_UPDATE'
+  | 'BRANCH_VIEW'
+  | 'BRANCH_CREATE'
+  | 'BRANCH_UPDATE'
+  | 'MEMBER_VIEW'
+  | 'MEMBER_MANAGE'
+  | 'SHIFT_VIEW'
+  | 'SHIFT_MANAGE'
+  | 'ATTENDANCE_SELF'
+  | 'ATTENDANCE_VIEW'
+  | 'ATTENDANCE_MANAGE'
+  | 'LEAVE_REQUEST'
+  | 'LEAVE_APPROVE'
+  | 'TASK_VIEW'
+  | 'TASK_MANAGE'
+  | 'REPORT_VIEW';
+
+export const SCOPE_LABEL: Record<Scope, string> = {
+  ACCOUNT: 'Bütün hesap',
+  BUSINESS: 'Bağlı işletmeleri',
+  BRANCH: 'Bağlı şubeleri',
+  OWN: 'Yalnız kendisi',
+};
+
+export const SCOPE_ORDER: Scope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
+
+export function can(access: MyAccess | undefined | null, key: PermissionKey): boolean {
+  return !!access?.permissions[key];
+}
+
+export function scopeOf(access: MyAccess | undefined | null, key: PermissionKey): Scope | undefined {
+  return access?.permissions[key];
+}
+
+/**
+ * Yönetim paneline (V2) girebilir mi? Bir şeyi yönetebilen herkes girer;
+ * yalnızca kendi işini gören personel V1 mobil görünüme yönlendirilir.
+ */
+const MANAGEMENT: PermissionKey[] = [
+  'ACCOUNT_MANAGE',
+  'BILLING_MANAGE',
+  'ROLE_MANAGE',
+  'BUSINESS_CREATE',
+  'BUSINESS_UPDATE',
+  'BRANCH_CREATE',
+  'BRANCH_UPDATE',
+  'MEMBER_VIEW',
+  'MEMBER_MANAGE',
+];
+
+export function isManager(access: MyAccess | undefined | null): boolean {
+  if (!access) return false;
+  if (access.role.isOwner) return true;
+  return MANAGEMENT.some((k) => can(access, k));
+}
+
+/** Kişinin hesaptaki ilk ekranı. */
+export function homePath(access: MyAccess | undefined | null): string {
+  return isManager(access) ? '/panel' : '/m';
+}
+
+/** Hesap durumu için kısa açıklama. */
+export function accountStatusText(status: MyAccess['account']['status'], trialEndsAt: string | null, now = new Date()) {
+  switch (status) {
+    case 'TRIAL': {
+      if (!trialEndsAt) return 'Deneme sürümü';
+      const days = Math.ceil((new Date(trialEndsAt).getTime() - now.getTime()) / 86_400_000);
+      if (days <= 0) return 'Deneme süresi bitti';
+      return `Denemenin bitmesine ${days} gün var`;
+    }
+    case 'ACTIVE':
+      return 'Abonelik etkin';
+    case 'READ_ONLY':
+      return 'Salt okunur: değişiklik yapılamaz';
+    case 'SUSPENDED':
+      return 'Hesap askıda';
+  }
+}
