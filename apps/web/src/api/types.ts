@@ -10,7 +10,7 @@ export interface User {
 }
 
 /** Hesap neden salt okunur ya da askıda. */
-export type StatusReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+export type StatusReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL' | 'CLOSING';
 
 export interface AccountSummary {
   id: string;
@@ -316,4 +316,123 @@ export interface BillingOverview {
   profile: BillingProfile | null;
   payments: Payment[];
   provider: { key: string; enabled: boolean; testMode: boolean };
+}
+
+// ---- Bildirimler ----
+
+export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT';
+
+export interface NotificationItem {
+  id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  entityType: NotificationEntity | string | null;
+  entityId: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  unread: number;
+  items: NotificationItem[];
+}
+
+// ---- Raporlar ----
+
+export interface ReportMeta {
+  from: string;
+  to: string;
+  timeZone: string;
+  branches: { id: string; name: string; businessName: string }[];
+}
+
+export interface AttendanceReport extends ReportMeta {
+  rows: {
+    membershipId: string;
+    personName: string;
+    daysWorked: number;
+    records: number;
+    workedMinutes: number;
+    plannedMinutes: number;
+    differenceMinutes: number;
+    openRecords: number;
+    editedRecords: number;
+  }[];
+  totals: { workedMinutes: number; plannedMinutes: number; records: number };
+}
+
+export interface PunctualityReport extends ReportMeta {
+  graceMinutes: number;
+  rows: {
+    membershipId: string;
+    personName: string;
+    shifts: number;
+    onTime: number;
+    late: number;
+    lateMinutes: number;
+    absent: number;
+    onLeave: number;
+    earlyLeave: number;
+    earlyLeaveMinutes: number;
+    pending: number;
+  }[];
+  incidentsTotal: number;
+}
+
+export interface LeaveReport extends ReportMeta {
+  types: string[];
+  rows: {
+    membershipId: string;
+    personName: string;
+    approvedDays: Record<string, number>;
+    approvedTotal: number;
+    pending: number;
+    rejected: number;
+  }[];
+}
+
+export interface TaskReportRow {
+  key: string | null;
+  name: string;
+  created: number;
+  done: number;
+  doneOnTime: number;
+  doneLate: number;
+  open: number;
+  overdue: number;
+  completionRate: number;
+}
+
+export interface TaskReport extends ReportMeta {
+  byAssignee: TaskReportRow[];
+  byBranch: TaskReportRow[];
+}
+
+// ---- Gizlilik ve hesap kapatma ----
+
+export interface ClosureStatus {
+  requested: boolean;
+  requestedAt: string | null;
+  requestedBy: string | null;
+  deletionScheduledFor: string | null;
+  graceDays: number;
+}
+
+export interface AuditItem {
+  id: string;
+  action: string;
+  label: string;
+  entityType: string | null;
+  entityId: string | null;
+  meta: unknown;
+  actor: { id: string; fullName: string; email: string | null } | null;
+  ip: string | null;
+  createdAt: string;
+}
+
+export interface AuditPage {
+  items: AuditItem[];
+  nextBefore: string | null;
 }

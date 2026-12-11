@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { DAY } from './dates';
 import { CreateTaskDto, TaskQueryDto, UpdateTaskDto } from './dto';
 import {
@@ -66,7 +67,10 @@ export function canActOnTask(
  */
 @Injectable()
 export class TasksService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces) {
     const completerIds = [...new Set(rows.map((r) => r.completedById).filter((id): id is string => !!id))];
@@ -158,6 +162,7 @@ export class TasksService {
         },
         include: TASK_INCLUDE,
       });
+      await this.notifyAssigned(tx, access, task);
       const [view] = await this.view(tx, access, [task], await workplacesOf(tx, access.membershipId));
       return view;
     });
@@ -179,6 +184,7 @@ export class TasksService {
         },
         include: TASK_INCLUDE,
       });
+      if (updated.assigneeId && updated.assigneeId !== task.assigneeId) await this.notifyAssigned(tx, access, updated);
       const [view] = await this.view(tx, access, [updated], await workplacesOf(tx, access.membershipId));
       return view;
     });
@@ -206,8 +212,37 @@ export class TasksService {
           : { status: 'OPEN', completedAt: null, completedById: null },
         include: TASK_INCLUDE,
       });
+      if (done && task.status !== 'DONE') {
+        const creator = await tx.membership.findFirst({ where: { userId: updated.createdById, status: 'ACTIVE' }, select: { id: true } });
+        const by = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'TASK_COMPLETED',
+          title: `Görev tamamlandı: ${updated.title}`,
+          body: `${by?.user.fullName ?? 'Bir kişi'} · ${updated.branch.name}`,
+          entityType: 'TASK',
+          entityId: updated.id,
+          recipients: [creator?.id],
+          exclude: access.membershipId,
+        });
+      }
       const [view] = await this.view(tx, access, [updated], wp);
       return view;
+    });
+  }
+
+  private async notifyAssigned(tx: Tx, access: Access, task: TaskRow & { assigneeId: string | null }) {
+    if (!task.assigneeId) return;
+    const due = task.dueAt
+      ? ` · Son: ${new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(task.dueAt)}`
+      : '';
+    await this.notifications.notify(tx, access.accountId, {
+      kind: 'TASK_ASSIGNED',
+      title: `Size görev verildi: ${task.title}`,
+      body: `${task.branch.name}${due}`,
+      entityType: 'TASK',
+      entityId: task.id,
+      recipients: [task.assigneeId],
+      exclude: access.membershipId,
     });
   }
 

@@ -90,7 +90,7 @@ export class BillingService {
     return this.db.run(access, async (tx) => {
       const account = await tx.account.findUniqueOrThrow({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
       });
       const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
@@ -196,6 +196,7 @@ export class BillingService {
     const prepared = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
+      if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılıyor; önce kapatma talebini geri alın.');
       const state = effectiveAccountState(account, now);
       if (state.status === 'SUSPENDED') throw new ConflictException('Hesap askıda; destekle iletişime geçin.');
       if (state.status === 'ACTIVE') {
@@ -495,6 +496,7 @@ export class BillingService {
 
   private async requirePaid(tx: Tx, accountId: string, now: Date) {
     const account = await tx.account.findUniqueOrThrow({ where: { id: accountId } });
+    if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılıyor; önce kapatma talebini geri alın.');
     const subscription = await tx.subscription.findUnique({ where: { accountId } });
     const state = effectiveAccountState(account, now);
     if (!subscription || state.status !== 'ACTIVE') {

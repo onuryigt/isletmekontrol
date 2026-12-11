@@ -3,6 +3,7 @@ import type { Request } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, CurrentUserId, Public, UserOnly } from '../common/decorators';
+import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
 import { AuthService } from './auth.service';
 import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto } from './dto';
@@ -17,6 +18,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @RateLimit(...LIMITS.signup)
   @Post('auth/signup')
   signup(@Body() dto: SignupDto, @Req() req: Request) {
     return this.auth.signup(dto, req.ip);
@@ -24,6 +26,7 @@ export class AuthController {
 
   @Public()
   @HttpCode(200)
+  @RateLimit(...LIMITS.login)
   @Post('auth/login')
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
@@ -53,6 +56,7 @@ export class AuthController {
 
   /** Davet sayfası için: hangi hesaba, hangi e-postayla, hangi rolle. */
   @Public()
+  @RateLimit(...LIMITS.invitationPreview)
   @Get('invitations/preview')
   preview(@Query('token') token: string) {
     return this.auth.previewInvitation(token ?? '');
@@ -61,6 +65,7 @@ export class AuthController {
   /** Giriş yapmadan da çağrılabilir; jeton varsa o kullanıcıyla katılır. */
   @Public()
   @HttpCode(200)
+  @RateLimit(...LIMITS.invitationAccept)
   @Post('invitations/accept')
   async accept(@Body() dto: AcceptInvitationDto, @Req() req: Request) {
     const header = req.headers.authorization;
@@ -71,6 +76,7 @@ export class AuthController {
   /** Her zaman aynı yanıt döner; e-postanın kayıtlı olup olmadığı belli olmaz. */
   @Public()
   @HttpCode(200)
+  @RateLimit(...LIMITS.passwordForgot)
   @Post('auth/password/forgot')
   forgot(@Body() dto: ForgotPasswordDto) {
     return this.passwordReset.requestReset(dto.email);
@@ -78,6 +84,7 @@ export class AuthController {
 
   @Public()
   @HttpCode(200)
+  @RateLimit(...LIMITS.passwordReset)
   @Post('auth/password/reset')
   reset(@Body() dto: ResetPasswordDto) {
     return this.passwordReset.reset(dto.token, dto.password);

@@ -26,6 +26,10 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION account_deletion_due_ids(timestamp) TO ${r}`,
+      // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
+      // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

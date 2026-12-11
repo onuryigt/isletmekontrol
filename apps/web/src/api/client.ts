@@ -82,6 +82,21 @@ export interface ApiOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** `attachment; filename="rapor.csv"` başlığından dosya adını çıkarır. */
+export function filenameFrom(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      /* düz ada düş */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : null;
+}
+
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export function createApi(opts: ApiOptions) {
@@ -113,7 +128,29 @@ export function createApi(opts: ApiOptions) {
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
+  /** Dosya indirir (CSV, JSON). Ad, sunucunun Content-Disposition başlığından alınır. */
+  async function download(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
+    const headers: Record<string, string> = {};
+    const token = opts.getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const accountId = opts.getAccountId();
+    if (accountId) headers['X-Account-Id'] = accountId;
+    let res: Response;
+    try {
+      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'GET', headers });
+    } catch {
+      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+    }
+    if (!res.ok) {
+      const err = await toApiError(res);
+      if (res.status === 401 && token) opts.onUnauthorized?.();
+      throw err;
+    }
+    return { blob: await res.blob(), filename: filenameFrom(res.headers.get('Content-Disposition')) ?? fallbackName };
+  }
+
   return {
+    download,
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean }) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),

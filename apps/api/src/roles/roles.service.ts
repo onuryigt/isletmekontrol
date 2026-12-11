@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 
 import { Access } from '../access/access';
 import { getPermission, isScopeAllowed, PERMISSIONS } from '../access/permissions';
+import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { CreateRoleDto, RolePermissionDto, UpdateRoleDto } from './dto';
 
@@ -46,6 +47,7 @@ export class RolesService {
       await tx.rolePermission.createMany({
         data: dto.permissions.map((p) => ({ accountId: access.accountId, roleId: role.id, permission: p.permission, scope: p.scope })),
       });
+      await audit(tx, access, { action: 'role.created', entityType: 'Role', entityId: role.id, meta: { name: role.name, permissions: dto.permissions } });
       return tx.role.findUnique({ where: { id: role.id }, include: { permissions: true } });
     });
   }
@@ -71,6 +73,12 @@ export class RolesService {
           data: dto.permissions.map((p) => ({ accountId: access.accountId, roleId: id, permission: p.permission, scope: p.scope })),
         });
       }
+      await audit(tx, access, {
+        action: 'role.updated',
+        entityType: 'Role',
+        entityId: id,
+        meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions } : {}) },
+      });
       return tx.role.findUnique({ where: { id }, include: { permissions: true } });
     });
   }
@@ -84,6 +92,7 @@ export class RolesService {
         throw new ConflictException('Bu role atanmış kişiler var. Önce başka role taşıyın.');
       }
       await tx.role.delete({ where: { id } });
+      await audit(tx, access, { action: 'role.deleted', entityType: 'Role', entityId: id, meta: { name: role.name } });
       return { deleted: true };
     });
   }

@@ -71,6 +71,12 @@ model Account {
   /// Doluysa bu hesaba deneme verilmedi (aynı telefon, vergi numarası ya da
   /// kullanıcı daha önce deneme kullandı). Hesap abone olunca açılır.
   trialDeniedReason TrialDeniedReason? @map("trial_denied_reason")
+  /// Hesap sahibi kapatma istedi. Bu andan itibaren hesap salt okunurdur.
+  closureRequestedAt   DateTime? @map("closure_requested_at")
+  closureRequestedById String?   @map("closure_requested_by_id") @db.Uuid
+  /// Bu andan sonra hesap ve bütün verileri kalıcı olarak silinir. Sahip o
+  /// zamana kadar kapatmayı geri alabilir.
+  deletionScheduledFor DateTime? @map("deletion_scheduled_for")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
 
@@ -88,6 +94,8 @@ model Account {
   subscription    Subscription?
   billingProfile  BillingProfile?
   payments        Payment[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
 
   @@map("accounts")
 }
@@ -203,6 +211,7 @@ model Membership {
   attendance    AttendanceRecord[]
   assignedTasks Task[]
   leaveRequests LeaveRequest[]
+  notifications Notification[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -572,4 +581,55 @@ model TrialClaim {
 
   @@unique([kind, valueHash])
   @@map("trial_claims")
+}
+
+// ---------------------------------------------------------------------------
+// 5. aşama: bildirimler ve işlem kaydı
+// ---------------------------------------------------------------------------
+
+/// Uygulama içi bildirim. Alıcı bir üyeliktir (kişinin o hesaptaki kaydı).
+model Notification {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  /// Alıcı üyelik.
+  membershipId String    @map("membership_id") @db.Uuid
+  /// Olay türü: LEAVE_REQUESTED, LEAVE_DECIDED, TASK_ASSIGNED, TASK_COMPLETED,
+  /// SHIFT_ASSIGNED, SHIFT_CHANGED, SHIFT_CANCELLED, INVITATION_ACCEPTED ...
+  kind         String
+  title        String
+  body         String?
+  /// Arayüzde tıklanınca gidilecek yol (ör. /panel/izinler).
+  link         String?
+  entityType   String?   @map("entity_type")
+  entityId     String?   @map("entity_id") @db.Uuid
+  readAt       DateTime? @map("read_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId, createdAt])
+  @@map("notifications")
+}
+
+/// Hassas işlemlerin kaydı (KVKK ve güvenlik). Uygulama rolü bu tabloya
+/// yalnızca ekleyebilir ve okuyabilir; güncelleyemez, silemez.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  /// İşlemi yapan kişi (kişi silinse de kimlik kalır).
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String?  @map("entity_type")
+  entityId    String?  @map("entity_id")
+  meta        Json     @default("{}")
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("audit_logs")
 }

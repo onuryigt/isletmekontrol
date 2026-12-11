@@ -1,0 +1,58 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+import { notificationTarget } from './NotificationBell';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+const items = [
+  { id: 'n1', kind: 'LEAVE_REQUESTED', title: 'Mehmet izin istedi', body: '12–14 Aralık', link: null, entityType: 'LEAVE', entityId: 'l1', read: false, createdAt: '2026-12-10T09:00:00Z' },
+  { id: 'n2', kind: 'TASK_ASSIGNED', title: 'Yeni görev: Kasa sayımı', body: null, link: null, entityType: 'TASK', entityId: 't1', read: true, createdAt: '2026-12-09T09:00:00Z' },
+];
+
+describe('bildirimler', () => {
+  it('bildirim türüne göre doğru ekranı açar', () => {
+    expect(notificationTarget({ kind: 'LEAVE_REQUESTED', entityType: 'LEAVE' }, 'panel')).toBe('/panel/izinler');
+    expect(notificationTarget({ kind: 'LEAVE_APPROVED', entityType: 'LEAVE' }, 'panel')).toBe('/m/izin');
+    expect(notificationTarget({ kind: 'SHIFT_CHANGED', entityType: 'SHIFT' }, 'staff')).toBe('/m/vardiya');
+    expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
+    expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');
+  });
+
+  it('panelde okunmamış sayısını gösterir, dokununca okundu sayar ve ilgili ekrana gider', async () => {
+    const { api } = renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /notifications/unread-count': { unread: 1 },
+        'GET /notifications': { unread: 1, items },
+        'POST /notifications/n1/read': { id: 'n1', read: true },
+        'GET /leaves': [],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
+    const list = await screen.findByRole('list', { name: 'Bildirim listesi' });
+    expect(within(list).getByText('Kasa sayımı', { exact: false })).toBeInTheDocument();
+    await userEvent.click(within(list).getByText('Mehmet izin istedi'));
+    await waitFor(() => expect(api.find('POST', '/notifications/n1/read')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/izinler'));
+  });
+
+  it('tümünü okundu sayar', async () => {
+    const { api } = renderApp('/m', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /notifications/unread-count': { unread: 1 },
+        'GET /notifications': { unread: 1, items },
+        'POST /notifications/read-all': { updated: 1 },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tümünü okundu say' }));
+    await waitFor(() => expect(api.find('POST', '/notifications/read-all')).toHaveLength(1));
+  });
+});

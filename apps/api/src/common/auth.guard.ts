@@ -77,6 +77,7 @@ export class AuthGuard implements CanActivate {
 
 function readOnlyMessage(reason?: string) {
   if (reason === 'TRIAL_ENDED') return 'Deneme süresi bitti; hesap salt okunur. Hesap sahibi abonelik başlatınca devam edebilirsiniz.';
+  if (reason === 'CLOSING') return 'Hesap kapatılıyor; silinene kadar salt okunur. Hesap sahibi kapatma talebini geri alabilir.';
   if (reason === 'SUBSCRIPTION_ENDED') return 'Abonelik sona erdi; hesap salt okunur. Hesap sahibi aboneliği yenileyince devam edebilirsiniz.';
   return 'Hesap salt okunur durumda.';
 }

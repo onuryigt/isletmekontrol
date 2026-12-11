@@ -12,7 +12,9 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
  * nesneye gider (ör. `MemoryMailSender`).
  */
-export async function createTestApp(opts: { mail?: unknown; payments?: unknown } = {}): Promise<INestApplication> {
+export async function createTestApp(
+  opts: { mail?: unknown; payments?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[] } = {},
+): Promise<INestApplication> {
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
@@ -21,11 +23,18 @@ export async function createTestApp(opts: { mail?: unknown; payments?: unknown }
   const { configureApp } = await import('../src/bootstrap');
   const { MAIL_SENDER, MemoryMailSender } = await import('../src/mail/mail');
   const { PAYMENT_PROVIDER, FakePaymentProvider } = await import('../src/billing/payment-provider');
+  const { RATE_LIMITER, NoopRateLimiter } = await import('../src/common/rate-limit');
+  const { NOTIFICATION_CHANNELS } = await import('../src/notifications/channels');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAIL_SENDER)
     .useValue(opts.mail ?? new MemoryMailSender())
     .overrideProvider(PAYMENT_PROVIDER)
     .useValue(opts.payments ?? new FakePaymentProvider())
+    // Testler aynı adresten çok sayıda kayıt ve giriş yapar: sınır yalnızca kendi testinde açılır.
+    .overrideProvider(RATE_LIMITER)
+    .useValue(opts.rateLimiter ?? new NoopRateLimiter())
+    .overrideProvider(NOTIFICATION_CHANNELS)
+    .useValue(opts.notificationChannels ?? [])
     .compile();
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();

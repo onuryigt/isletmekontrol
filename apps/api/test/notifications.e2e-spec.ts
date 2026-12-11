@@ -1,0 +1,145 @@
+/**
+ * Uygulama içi bildirimler: hangi olayda kime gider, okundu işaretleme,
+ * hesaplar arası ayrım ve dış kanallara (e-posta, SMS…) teslim.
+ */
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+
+import { MemoryChannel } from '../src/notifications/channels';
+import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+
+const DAY = 86_400_000;
+const at = (days: number, hour: number) => {
+  const d = new Date(Date.now() + days * DAY);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d.toISOString();
+};
+const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+/** Teslim işlem kaydedildikten sonra yapılır: bir sonraki döngüyü bekle. */
+const flush = () => new Promise((r) => setTimeout(r, 50));
+
+interface Person {
+  token: string;
+  email: string;
+  membershipId: string;
+}
+
+describe('bildirimler', () => {
+  let app: INestApplication;
+  const channel = new MemoryChannel();
+  let A: SignedUp;
+  let B: SignedUp;
+  let kadikoyId: string;
+  let s1: Person;
+  let s2: Person;
+  let mgr: Person;
+
+  const api = (p: { token: string }, account = A) => as(app, p.token, account.accountId);
+  const kinds = async (p: { token: string }, account = A) =>
+    (await api(p, account).get('/notifications').expect(200)).body.items.map((n: any) => n.kind);
+
+  async function invite(roleName: string, units: object[]): Promise<Person> {
+    const roles = await api(A).get('/roles').expect(200);
+    const role = roles.body.find((r: any) => r.name === roleName);
+    const email = uniqueEmail('bildirim');
+    const inv = await api(A).post('/invitations').send({ email, roleId: role.id, units }).expect(201);
+    const acc = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token: inv.body.token, fullName: `${roleName} Kişi`, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    return { token: acc.body.accessToken, email, membershipId: acc.body.membershipId };
+  }
+
+  beforeAll(async () => {
+    app = await createTestApp({ notificationChannels: [channel] });
+    A = await signup(app, 'Bildirim Kafe');
+    B = await signup(app, 'Başka Hesap');
+    kadikoyId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
+    s1 = await invite('Personel', [{ branchId: A.branchId }]);
+    s2 = await invite('Personel', [{ branchId: kadikoyId }]);
+    mgr = await invite('Şube Müdürü', [{ branchId: A.branchId }]);
+  });
+  afterAll(() => app.close());
+
+  it('davet kabul edilince daveti gönderen bildirim alır', async () => {
+    const list = await api(A).get('/notifications').expect(200);
+    const accepted = list.body.items.filter((n: any) => n.kind === 'INVITATION_ACCEPTED');
+    expect(accepted).toHaveLength(3);
+    expect(accepted[0]).toMatchObject({ entityType: 'MEMBER', read: false });
+    expect(list.body.unread).toBeGreaterThanOrEqual(3);
+  });
+
+  it('vardiya yazılınca, değişince ve silinince personel bildirim alır', async () => {
+    const shift = await api(mgr)
+      .post('/shifts')
+      .send({ branchId: A.branchId, membershipId: s1.membershipId, startsAt: at(3, 9), endsAt: at(3, 17) })
+      .expect(201);
+    await api(mgr).patch(`/shifts/${shift.body.id}`).send({ startsAt: at(3, 10), endsAt: at(3, 18) }).expect(200);
+    await api(mgr).delete(`/shifts/${shift.body.id}`).expect(200);
+    expect(await kinds(s1)).toEqual(expect.arrayContaining(['SHIFT_ASSIGNED', 'SHIFT_CHANGED', 'SHIFT_CANCELLED']));
+    // Vardiyayı yazan kendine bildirim almaz; başka şubedeki personel hiç almaz.
+    expect(await kinds(mgr)).not.toContain('SHIFT_ASSIGNED');
+    expect(await kinds(s2)).toEqual([]);
+  });
+
+  it('izin talebi onaylayabilecek kişilere, karar talep sahibine gider', async () => {
+    const leave = await api(s1).post('/leaves').send({ type: 'ANNUAL', startDate: dayOf(10), endDate: dayOf(11) }).expect(201);
+    // Merkez müdürü ve hesap sahibi s1'i kapsar.
+    expect(await kinds(mgr)).toContain('LEAVE_REQUESTED');
+    expect(await kinds(A)).toContain('LEAVE_REQUESTED');
+    // s2'nin talebi Merkez müdürüne gitmez.
+    await api(s2).post('/leaves').send({ type: 'SICK', startDate: dayOf(12), endDate: dayOf(12) }).expect(201);
+    const mgrLeave = (await api(mgr).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'LEAVE_REQUESTED');
+    expect(mgrLeave).toHaveLength(1);
+    expect(mgrLeave[0]).toMatchObject({ entityType: 'LEAVE', entityId: leave.body.id });
+
+    await api(mgr).post(`/leaves/${leave.body.id}/decide`).send({ decision: 'APPROVED' }).expect(201);
+    const s1List = (await api(s1).get('/notifications').expect(200)).body.items;
+    expect(s1List.find((n: any) => n.kind === 'LEAVE_APPROVED')).toMatchObject({ entityId: leave.body.id, title: 'İzin talebiniz onaylandı' });
+  });
+
+  it('görev atanınca kişiye, tamamlanınca görevi açana gider', async () => {
+    const task = await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Kasa sayımı', assigneeId: s1.membershipId }).expect(201);
+    expect(await kinds(s1)).toContain('TASK_ASSIGNED');
+    await api(s1).post(`/tasks/${task.body.id}/complete`).send({ done: true }).expect(201);
+    const mgrList = (await api(mgr).get('/notifications').expect(200)).body.items;
+    expect(mgrList.find((n: any) => n.kind === 'TASK_COMPLETED')).toMatchObject({ entityId: task.body.id });
+  });
+
+  it('okundu işaretleme ve okunmamış sayısı', async () => {
+    const before = await api(s1).get('/notifications/unread-count').expect(200);
+    expect(before.body.unread).toBeGreaterThan(1);
+    const list = await api(s1).get('/notifications?unread=true').expect(200);
+    const first = list.body.items[0];
+    await api(s1).post(`/notifications/${first.id}/read`).expect(200);
+    const after = await api(s1).get('/notifications/unread-count').expect(200);
+    expect(after.body.unread).toBe(before.body.unread - 1);
+    // Başkasının bildirimi işaretlenemez.
+    await api(s2).post(`/notifications/${first.id}/read`).expect(404);
+    await api(s1).post('/notifications/read-all').expect(200);
+    expect((await api(s1).get('/notifications/unread-count').expect(200)).body.unread).toBe(0);
+    expect((await api(s1).get('/notifications?unread=true').expect(200)).body.items).toEqual([]);
+  });
+
+  it('başka hesabın bildirimi görünmez ve işaretlenemez', async () => {
+    const mine = (await api(A).get('/notifications').expect(200)).body.items;
+    expect((await api(B, B).get('/notifications').expect(200)).body.items).toEqual([]);
+    await api(B, B).post(`/notifications/${mine[0].id}/read`).expect(404);
+  });
+
+  it('dış kanal bağlıysa bildirim işlem kaydedildikten sonra oraya da gider', async () => {
+    channel.sent.length = 0;
+    await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Vitrin', assigneeId: s1.membershipId }).expect(201);
+    await flush();
+    expect(channel.sent).toHaveLength(1);
+    expect(channel.sent[0]).toMatchObject({ kind: 'TASK_ASSIGNED', membershipId: s1.membershipId, recipient: { email: s1.email } });
+  });
+
+  it('işlem geri alınırsa dış kanala bir şey gitmez', async () => {
+    channel.sent.length = 0;
+    // Geçersiz atanan: görev açılmaz, bildirim de gitmez.
+    await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Hatalı', assigneeId: s2.membershipId }).expect(400);
+    await flush();
+    expect(channel.sent).toEqual([]);
+  });
+});

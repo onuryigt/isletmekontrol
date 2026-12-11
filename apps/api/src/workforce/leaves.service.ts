@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { formatDayRange, LEAVE_TYPE_LABEL } from '../notifications/format';
+import { NotificationsService } from '../notifications/notifications.service';
+import { membersCoveringPerson } from '../notifications/recipients';
 import { DAY, daysInclusive, parseDay } from './dates';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
 import { activeBranches, coversPerson, expandUnits } from './workplace';
@@ -52,7 +56,10 @@ function leaveView(l: LeaveRow) {
  */
 @Injectable()
 export class LeavesService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async mine(access: Access) {
     return this.db.run(access, async (tx) => {
@@ -97,6 +104,16 @@ export class LeavesService {
           note: dto.note || null,
         },
         include: LEAVE_INCLUDE,
+      });
+      const approvers = await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', access.membershipId);
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'LEAVE_REQUESTED',
+        title: `${leave.membership.user.fullName} izin istedi`,
+        body: `${LEAVE_TYPE_LABEL[leave.type] ?? 'İzin'} · ${formatDayRange(start, end)} (${daysInclusive(start, end)} gün)`,
+        entityType: 'LEAVE',
+        entityId: leave.id,
+        recipients: approvers,
+        exclude: access.membershipId,
       });
       return leaveView(leave);
     });
@@ -191,6 +208,22 @@ export class LeavesService {
           decisionNote: dto.note || null,
         },
         include: LEAVE_INCLUDE,
+      });
+      const approved = dto.decision === 'APPROVED';
+      await this.notifications.notify(tx, access.accountId, {
+        kind: approved ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
+        title: approved ? 'İzin talebiniz onaylandı' : 'İzin talebiniz reddedildi',
+        body: `${LEAVE_TYPE_LABEL[updated.type] ?? 'İzin'} · ${formatDayRange(updated.startDate, updated.endDate)}${dto.note ? ` · Not: ${dto.note}` : ''}`,
+        entityType: 'LEAVE',
+        entityId: updated.id,
+        recipients: [updated.membershipId],
+        exclude: access.membershipId,
+      });
+      await audit(tx, access, {
+        action: 'leave.decided',
+        entityType: 'LeaveRequest',
+        entityId: updated.id,
+        meta: { decision: dto.decision, person: updated.membership.user.fullName },
       });
       return leaveView(updated);
     });

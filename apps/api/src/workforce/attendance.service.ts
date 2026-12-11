@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { DAY, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, UpdateAttendanceDto } from './dto';
@@ -257,6 +258,12 @@ export class AttendanceService {
         },
         include: RECORD_INCLUDE,
       });
+      await audit(tx, access, {
+        action: 'attendance.created',
+        entityType: 'AttendanceRecord',
+        entityId: record.id,
+        meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt },
+      });
       return recordView(record);
     });
   }
@@ -282,6 +289,16 @@ export class AttendanceService {
         },
         include: RECORD_INCLUDE,
       });
+      await audit(tx, access, {
+        action: 'attendance.updated',
+        entityType: 'AttendanceRecord',
+        entityId: id,
+        meta: {
+          membershipId: current.membershipId,
+          before: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt },
+          after: { clockInAt: inAt, clockOutAt: outAt },
+        },
+      });
       return recordView(record);
     });
   }
@@ -293,6 +310,12 @@ export class AttendanceService {
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
       this.assertNotOwn(access, current.membershipId);
       await tx.attendanceRecord.delete({ where: { id } });
+      await audit(tx, access, {
+        action: 'attendance.deleted',
+        entityType: 'AttendanceRecord',
+        entityId: id,
+        meta: { membershipId: current.membershipId, clockInAt: current.clockInAt, clockOutAt: current.clockOutAt },
+      });
       return { deleted: true };
     });
   }

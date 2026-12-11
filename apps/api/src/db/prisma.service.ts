@@ -74,12 +74,20 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
-    const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId };
-    return dbContextStorage.run(frozen, () =>
+    const afterCommit: (() => unknown)[] = [];
+    const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId, afterCommit };
+    const result = await dbContextStorage.run(frozen, () =>
       this.client.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true)`;
         return fn(tx as Tx);
       }),
     );
+    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
+    for (const job of afterCommit) {
+      void Promise.resolve()
+        .then(job)
+        .catch((e) => this.logger.error(`İşlem sonrası iş çalışmadı: ${(e as Error).message}`));
+    }
+    return result;
   }
 }

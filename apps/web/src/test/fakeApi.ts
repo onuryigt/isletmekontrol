@@ -106,5 +106,6 @@ export function signedInRoutes(access: MyAccess): Record<string, Route> {
     'GET /invitations': [],
     'GET /roles': [],
     'GET /permissions': [],
+    'GET /notifications/unread-count': { unread: 0 },
   };
 }

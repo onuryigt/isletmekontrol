@@ -1,0 +1,139 @@
+/**
+ * Basit istek sınırı (kaba kuvvet ve kötüye kullanım için).
+ *
+ * Uçlar `@RateLimit(...)` ile işaretlenir; her kural bir anahtar (IP,
+ * e-posta, kullanıcı) ve bir zaman penceresi başına en fazla deneme sayısı
+ * verir. Varsayılan sayaç bellekte tutulur: tek sunucu için yeterli. Birden
+ * fazla sunucu çalışınca `RateLimiter` arayüzünü paylaşılan bir depoyla
+ * (ör. Redis) uygulayan bir sınıf bağlanmalı.
+ *
+ * `RATE_LIMIT_ENABLED=false` ile kapatılır (yalnızca geliştirme için).
+ */
+import { CanActivate, ExecutionContext, HttpException, HttpStatus, Inject, Injectable, SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { createHash } from 'node:crypto';
+
+export const RATE_LIMIT_KEY = 'rateLimit:rules';
+export const RATE_LIMITER = Symbol('RATE_LIMITER');
+
+export type RateKey = 'ip' | 'email' | 'user';
+
+export interface RateRule {
+  /** Sayaç adı: aynı adı kullanan uçlar aynı sayacı paylaşır. */
+  name: string;
+  limit: number;
+  windowSec: number;
+  by: RateKey[];
+}
+
+export const RateLimit = (...rules: RateRule[]) => SetMetadata(RATE_LIMIT_KEY, rules);
+
+export interface RateLimiter {
+  /** Bir deneme sayar. İzin yoksa kaç saniye sonra yeniden denenebileceğini döner. */
+  hit(key: string, limit: number, windowMs: number, now?: number): { allowed: boolean; retryAfterSec: number };
+}
+
+export class MemoryRateLimiter implements RateLimiter {
+  private readonly buckets = new Map<string, { count: number; resetAt: number }>();
+
+  hit(key: string, limit: number, windowMs: number, now = Date.now()) {
+    let b = this.buckets.get(key);
+    if (!b || b.resetAt <= now) {
+      if (this.buckets.size > 50_000) this.sweep(now);
+      b = { count: 0, resetAt: now + windowMs };
+      this.buckets.set(key, b);
+    }
+    b.count += 1;
+    if (b.count > limit) return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((b.resetAt - now) / 1000)) };
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  private sweep(now: number) {
+    for (const [k, b] of this.buckets) if (b.resetAt <= now) this.buckets.delete(k);
+  }
+}
+
+export class NoopRateLimiter implements RateLimiter {
+  hit() {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+}
+
+export function rateLimiterFromEnv(env: NodeJS.ProcessEnv = process.env): RateLimiter {
+  return env.RATE_LIMIT_ENABLED === 'false' ? new NoopRateLimiter() : new MemoryRateLimiter();
+}
+
+/** Kişisel veri sayaç anahtarında açık durmasın. */
+const digest = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 24);
+
+type Req = { ip?: string; body?: Record<string, unknown>; userId?: string };
+
+/** Bir kural için sayaç anahtarı. Gerekli parça yoksa (ör. e-posta gönderilmemiş) kural atlanır. */
+export function ruleKey(rule: RateRule, req: Req): string | null {
+  const parts: string[] = [rule.name];
+  for (const k of rule.by) {
+    if (k === 'ip') parts.push(`ip:${req.ip ?? 'unknown'}`);
+    if (k === 'email') {
+      const e = req.body?.email;
+      if (typeof e !== 'string' || !e.trim()) return null;
+      parts.push(`e:${digest(e.trim().toLocaleLowerCase('tr'))}`);
+    }
+    if (k === 'user') {
+      if (!req.userId) return null;
+      parts.push(`u:${req.userId}`);
+    }
+  }
+  return parts.join('|');
+}
+
+@Injectable()
+export class RateLimitGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(RATE_LIMITER) private readonly limiter: RateLimiter,
+  ) {}
+
+  canActivate(ctx: ExecutionContext): boolean {
+    const rules = this.reflector.getAllAndOverride<RateRule[] | undefined>(RATE_LIMIT_KEY, [ctx.getHandler(), ctx.getClass()]);
+    if (!rules?.length) return true;
+    const http = ctx.switchToHttp();
+    const req = http.getRequest<Req>();
+    let wait = 0;
+    for (const rule of rules) {
+      const key = ruleKey(rule, req);
+      if (!key) continue;
+      const r = this.limiter.hit(key, rule.limit, rule.windowSec * 1000);
+      if (!r.allowed) wait = Math.max(wait, r.retryAfterSec);
+    }
+    if (wait > 0) {
+      http.getResponse<{ setHeader: (k: string, v: string) => void }>().setHeader('Retry-After', String(wait));
+      const minutes = Math.ceil(wait / 60);
+      throw new HttpException(
+        { statusCode: 429, message: `Çok fazla deneme yapıldı. ${minutes} dakika sonra yeniden deneyin.`, retryAfterSec: wait },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    return true;
+  }
+}
+
+const MIN = 60;
+const HOUR = 3600;
+
+/** Uçların kuralları tek yerde. */
+export const LIMITS = {
+  signup: [{ name: 'signup', limit: 10, windowSec: HOUR, by: ['ip'] }],
+  login: [
+    { name: 'login-ip', limit: 50, windowSec: 15 * MIN, by: ['ip'] },
+    { name: 'login', limit: 10, windowSec: 15 * MIN, by: ['ip', 'email'] },
+  ],
+  passwordForgot: [
+    { name: 'forgot-ip', limit: 20, windowSec: HOUR, by: ['ip'] },
+    { name: 'forgot', limit: 5, windowSec: HOUR, by: ['ip', 'email'] },
+  ],
+  passwordReset: [{ name: 'reset', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
+  invitationPreview: [{ name: 'invite-preview', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
+  invitationAccept: [{ name: 'invite-accept', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Parola soran hassas işlemler (hesap kapatma, kişisel hesabı silme). */
+  passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
+} satisfies Record<string, RateRule[]>;

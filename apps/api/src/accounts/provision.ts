@@ -4,6 +4,7 @@
  * açılmış işlemin içinde olmalı (satır düzeyi güvenlik yeni hesabın
  * kimliğini bekler).
  */
+import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import { ROLE_TEMPLATES } from '../access/role-templates';
 
@@ -53,5 +54,6 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
   const membership = await tx.membership.create({
     data: { accountId, userId: input.ownerUserId, roleId: ownerRoleId },
   });
+  await audit(tx, { accountId: input.accountId, userId: input.ownerUserId }, { action: 'account.created', entityType: 'Account', entityId: input.accountId });
   return { account, business, branch, membership };
 }

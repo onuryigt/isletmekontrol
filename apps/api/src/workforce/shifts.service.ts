@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { formatShiftRange } from '../notifications/format';
+import { NotificationsService } from '../notifications/notifications.service';
 import { DAY, dayIn, parseRange } from './dates';
 import { CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
 import { assertCoversBranch, branchFilter, branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
@@ -41,7 +43,10 @@ export function shiftView(s: ShiftRow) {
 /** Vardiya planı. Planlama SHIFT_MANAGE, görüntüleme SHIFT_VIEW ister. */
 @Injectable()
 export class ShiftsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async list(access: Access, q: ShiftQueryDto) {
     const now = Date.now();
@@ -112,6 +117,15 @@ export class ShiftsService {
         },
         include: SHIFT_INCLUDE,
       });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'SHIFT_ASSIGNED',
+        title: 'Yeni vardiya',
+        body: `${formatShiftRange(start, end, branchTimeZone(branch))} · ${branch.name}`,
+        entityType: 'SHIFT',
+        entityId: shift.id,
+        recipients: [shift.membershipId],
+        exclude: access.membershipId,
+      });
       return shiftView(shift);
     });
   }
@@ -136,16 +150,59 @@ export class ShiftsService {
         data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null },
         include: SHIFT_INCLUDE,
       });
+      const tz = branchTimeZone(branch);
+      const timeChanged = start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
+      if (membershipId !== current.membershipId) {
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'SHIFT_CANCELLED',
+          title: 'Vardiyanız kaldırıldı',
+          body: `${formatShiftRange(current.startsAt, current.endsAt, tz)} · ${branch.name}`,
+          entityType: 'SHIFT',
+          entityId: shift.id,
+          recipients: [current.membershipId],
+          exclude: access.membershipId,
+        });
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'SHIFT_ASSIGNED',
+          title: 'Yeni vardiya',
+          body: `${formatShiftRange(start, end, tz)} · ${branch.name}`,
+          entityType: 'SHIFT',
+          entityId: shift.id,
+          recipients: [membershipId],
+          exclude: access.membershipId,
+        });
+      } else if (timeChanged) {
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'SHIFT_CHANGED',
+          title: 'Vardiyanız değişti',
+          body: `Yeni: ${formatShiftRange(start, end, tz)} (önce ${formatShiftRange(current.startsAt, current.endsAt, tz)}) · ${branch.name}`,
+          entityType: 'SHIFT',
+          entityId: shift.id,
+          recipients: [membershipId],
+          exclude: access.membershipId,
+        });
+      }
       return shiftView(shift);
     });
   }
 
   async remove(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const current = await tx.shift.findUnique({ where: { id }, include: { branch: true } });
+      const current = await tx.shift.findUnique({ where: { id }, include: { branch: { include: { business: { select: { timezone: true } } } } } });
       if (!current) throw new NotFoundException('Vardiya bulunamadı.');
       assertCoversBranch(access, 'SHIFT_MANAGE', current.branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
       await tx.shift.delete({ where: { id } });
+      if (current.endsAt.getTime() > Date.now()) {
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'SHIFT_CANCELLED',
+          title: 'Vardiyanız kaldırıldı',
+          body: `${formatShiftRange(current.startsAt, current.endsAt, branchTimeZone(current.branch))} · ${current.branch.name}`,
+          entityType: 'SHIFT',
+          entityId: null,
+          recipients: [current.membershipId],
+          exclude: access.membershipId,
+        });
+      }
       return { deleted: true };
     });
   }
