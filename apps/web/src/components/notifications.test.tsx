@@ -20,6 +20,11 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'SHIFT_CHANGED', entityType: 'SHIFT' }, 'staff')).toBe('/m/vardiya');
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');
+    const target = { kind: 'SALES_TARGET_MISSED', entityType: 'BRANCH', link: '/panel?gun=2026-12-10&sube=33333333-3333-4333-8333-333333333333' };
+    expect(notificationTarget(target, 'panel')).toBe(target.link);
+    expect(notificationTarget(target, 'staff')).toBeNull();
+    expect(notificationTarget({ ...target, link: 'https://kotu.example/panel' }, 'panel')).toBe('/panel');
+    expect(notificationTarget({ ...target, link: null }, 'panel')).toBe('/panel');
   });
 
   it('panelde okunmamış sayısını gösterir, dokununca okundu sayar ve ilgili ekrana gider', async () => {

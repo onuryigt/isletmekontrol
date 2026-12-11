@@ -24,6 +24,7 @@ import { PeoplePage } from './pages/panel/PeoplePage';
 import { ReportsPage } from './pages/panel/ReportsPage';
 import { RolesPage } from './pages/panel/RolesPage';
 import { SalesPage } from './pages/panel/SalesPage';
+import { LaborCostPage } from './pages/panel/LaborCostPage';
 import { SalesSourcesPage } from './pages/panel/SalesSourcesPage';
 import { ShiftPlanPage } from './pages/panel/ShiftPlanPage';
 import { TasksPanelPage } from './pages/panel/TasksPanelPage';
@@ -136,6 +137,7 @@ export function AppRoutes() {
         <Route path="izinler" element={<LeavesPanelPage />} />
         <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
         <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
+        <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
         <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
         <Route path="gizlilik" element={<PrivacyPage />} />
         <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

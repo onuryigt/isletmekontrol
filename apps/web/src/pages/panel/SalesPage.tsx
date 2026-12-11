@@ -31,6 +31,7 @@ import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { SalesTargets } from './SalesTargets';
 
 export type SalesTab = 'branches' | 'businesses' | 'days' | 'hours' | 'payments' | 'products' | 'categories' | 'cancellations';
 
@@ -215,6 +216,7 @@ export function SalesPage() {
           {tab === 'cancellations' && <Cancellations filters={filters} />}
         </>
       )}
+      <SalesTargets />
     </>
   );
 }
