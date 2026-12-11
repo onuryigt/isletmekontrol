@@ -28,6 +28,11 @@ Yapılanlar:
   giriş, işyeri seçimi, konumla giriş-çıkış, vardiya, görev, izin, bildirim
   listesi; sunucuda telefon kaydı ve Expo push kanalı (sağlayıcıya bağlı
   değil). Mağazaya yükleme için gerekenler `docs/asama-6.md` içinde.
+- **7. aşama:** kasa satışları (markaya bağlı değil): CSV/Excel yükleme
+  (sütun eşlemesi kaynakta saklanır, aynı fiş iki kez alınmaz, geri alma),
+  şubeye özel kasa anahtarıyla satış gönderme ucu, satış raporları (şube,
+  işletme, gün, saat, ödeme tipi, ürün, iptal/iade, dönem karşılaştırma, CSV)
+  (`docs/asama-7.md`).
 
 ## Yapı
 
@@ -156,4 +161,4 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `GET /me/export`, `POST /me/delete` | Kişisel veri dökümü, kullanıcı hesabını silme |
 | `GET /account/export`, `GET/POST /account/closure`, `POST /account/closure/cancel`, `GET /account/audit-logs` | Sahip: hesap verisi, kapatma talebi, işlem kayıtları |
 
-Tasarım kararları için `docs/asama-1.md` … `docs/asama-6.md` dosyalarına bakın.
+Tasarım kararları için `docs/asama-1.md` … `docs/asama-7.md` dosyalarına bakın.

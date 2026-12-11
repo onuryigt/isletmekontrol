@@ -436,3 +436,142 @@ export interface AuditPage {
   items: AuditItem[];
   nextBefore: string | null;
 }
+
+// ---- Satış verisi ----
+
+export type SalesSourceKind = 'FILE' | 'API';
+export type SaleType = 'SALE' | 'RETURN';
+export type SaleStatus = 'COMPLETED' | 'CANCELLED';
+
+export interface SalesMappingDto {
+  rowMode: 'RECEIPT' | 'ITEM';
+  columns: Record<string, string>;
+  dateOrder: 'DMY' | 'MDY' | 'YMD';
+  decimalSeparator: ',' | '.';
+}
+
+export interface SalesApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  branchId: string;
+  branchName: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface SalesSource {
+  id: string;
+  name: string;
+  kind: SalesSourceKind;
+  businessId: string;
+  businessName: string;
+  branchId: string | null;
+  branchName: string | null;
+  mapping: SalesMappingDto | null;
+  salesCount: number;
+  lastImport: { createdAt: string; createdCount: number; fileName: string } | null;
+  apiKeys: SalesApiKey[];
+  createdAt: string;
+}
+
+export interface SalesImportSummary {
+  rowCount: number;
+  receiptCount: number;
+  newCount: number;
+  duplicateCount: number;
+  errorCount: number;
+  errors: { row: number; message: string }[];
+  firstSoldAt: string | null;
+  lastSoldAt: string | null;
+  /** Kuruş. */
+  netTotal: number;
+  cancelledCount: number;
+  returnCount: number;
+}
+
+export interface SalesPreview extends SalesImportSummary {
+  mapping: SalesMappingDto;
+  sample: {
+    row: number;
+    externalId: string;
+    branchName: string;
+    soldAt: string;
+    type: SaleType;
+    status: SaleStatus;
+    total: number;
+    itemCount: number;
+    payment: string | null;
+    paymentMethod: string | null;
+    duplicate: boolean;
+  }[];
+}
+
+export interface SalesImportResult extends SalesImportSummary {
+  importId: string;
+  createdCount: number;
+}
+
+export interface SalesImportRecord {
+  id: string;
+  fileName: string;
+  rowCount: number;
+  createdCount: number;
+  duplicateCount: number;
+  errorCount: number;
+  undoneAt: string | null;
+  createdAt: string;
+}
+
+/** Tutarlar kuruş. */
+export interface SalesTotals {
+  gross: number;
+  returns: number;
+  net: number;
+  receipts: number;
+  avgBasket: number;
+  discount: number;
+  cancelledCount: number;
+  cancelledTotal: number;
+  returnCount: number;
+}
+
+export interface SalesUnitRow extends SalesTotals {
+  previousNet: number | null;
+  change: number | null;
+}
+
+export interface SalesSummary {
+  period: { from: string; to: string; timeZone: string };
+  totals: SalesTotals;
+  compare: {
+    kind: 'previous' | 'lastYear';
+    from: string;
+    to: string;
+    totals: SalesTotals;
+    change: { net: number | null; gross: number | null; receipts: number | null; avgBasket: number | null };
+  } | null;
+  branches: (SalesUnitRow & { branchId: string; branchName: string; businessId: string; businessName: string })[];
+  businesses: (SalesUnitRow & { businessId: string; businessName: string })[];
+  days: { day: string; net: number; receipts: number }[];
+  hours: { hour: number; net: number; receipts: number }[];
+  payments: { method: string; label: string; amount: number; count: number; share: number }[];
+  products: { name: string; code: string | null; category: string | null; quantity: number; revenue: number; receipts: number }[];
+  categories: { category: string; quantity: number; revenue: number }[];
+}
+
+export interface SaleListRow {
+  id: string;
+  externalId: string;
+  receiptNo: string | null;
+  branchId: string;
+  branchName: string;
+  soldAt: string;
+  type: SaleType;
+  status: SaleStatus;
+  total: number;
+  discountTotal: number;
+  cancelledAt: string | null;
+  itemCount: number;
+  payments: { method: string; label: string; amount: number }[];
+}
