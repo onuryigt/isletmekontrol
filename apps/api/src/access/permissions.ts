@@ -57,6 +57,9 @@ export const PERMISSIONS = [
   // Satış (kasa verisi)
   { key: 'SALES_VIEW', label: 'Satışları ve ciro raporlarını gör', group: 'Satış', scopes: ABR },
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },
+  // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
+  { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
+  { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

@@ -575,3 +575,83 @@ export interface SaleListRow {
   itemCount: number;
   payments: { method: string; label: string; amount: number }[];
 }
+
+// ---- Genel bakış: günlük satış ve personel maliyeti ----
+
+/** Bir günün satış özeti. Tutarlar kuruş. */
+export interface DayFigures {
+  net: number;
+  gross: number;
+  returns: number;
+  receipts: number;
+  avgBasket: number;
+  cancelledCount: number;
+}
+
+export interface DaySales {
+  day: DayFigures;
+  previousDay: DayFigures;
+  lastWeek: DayFigures;
+  /** Bugün seçiliyse: önceki günlerin şu anki saate kadarki kısmı. */
+  previousDaySameTime: DayFigures | null;
+  lastWeekSameTime: DayFigures | null;
+}
+
+/** Bir günün personel maliyeti. ratio: maliyetin net ciroya oranı (%), ciro görülemiyorsa null. */
+export interface DayLabor {
+  cost: number;
+  minutes: number;
+  plannedCost: number;
+  plannedMinutes: number;
+  openRecords: number;
+  ratio: number | null;
+}
+
+export interface UnitRef {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+}
+
+export interface DailyOverview {
+  day: string;
+  previousDay: string;
+  lastWeekDay: string;
+  timeZone: string;
+  isToday: boolean;
+  asOf: string;
+  sales: { lastSaleAt: string | null; total: DaySales; branches: (UnitRef & DaySales)[] } | null;
+  labor: {
+    total: { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor };
+    branches: (UnitRef & { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor })[];
+    missingRates: { membershipId: string; personName: string }[];
+  } | null;
+}
+
+export type PayType = 'HOURLY' | 'MONTHLY';
+
+/** Bir ücret kaydı. amount ve hourlyCost kuruş; effectiveFrom "YYYY-MM-DD". */
+export interface PayRate {
+  id: string;
+  membershipId: string;
+  payType: PayType;
+  amount: number;
+  monthlyHours: number;
+  hourlyCost: number;
+  effectiveFrom: string;
+  createdAt: string;
+}
+
+export interface CurrentPayRate {
+  membershipId: string;
+  personName: string;
+  current: PayRate | null;
+  upcoming: PayRate | null;
+}
+
+export interface PayRateHistory {
+  membershipId: string;
+  personName: string;
+  rates: PayRate[];
+}

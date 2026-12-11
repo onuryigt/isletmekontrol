@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/common';
 import { accountStatusText, can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { DailyOverview } from './DailyOverview';
 
 function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; value: number | string; to?: string }) {
   return (
@@ -79,6 +80,7 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader title={`Merhaba ${firstName}`} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
+      {(can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW')) && <DailyOverview />}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
@@ -123,9 +125,6 @@ export function OverviewPage() {
           </CardContent>
         </Card>
       )}
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 3 }}>
-        Vardiya, giriş-çıkış, izin ve görev ekranları sonraki aşamada bu panele eklenecek.
-      </Typography>
     </>
   );
 }
