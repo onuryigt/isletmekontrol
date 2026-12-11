@@ -2,9 +2,11 @@
  * Bildirim kategorileri ve kişisel tercihler (saf mantık).
  *
  * Her bildirim türü (`kind`) bir kategoriye girer. Kişi her kategori için
- * iki şey seçer: uygulama içinde görünsün mü, telefona gönderilsin mi.
- * Uygulama içi kapalıysa bildirim hiç oluşturulmaz, telefona da gitmez.
- * Hesap kategorisi (davet, hesap kapanışı, abonelik) kapatılamaz.
+ * üç şey seçer: uygulama içinde görünsün mü, telefona gönderilsin mi,
+ * e-postayla gönderilsin mi. Uygulama içi kapalıysa bildirim hiç
+ * oluşturulmaz, telefona ve e-postaya da gitmez. Telefon varsayılan açık,
+ * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
+ * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
 export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
 
@@ -34,6 +36,8 @@ export function categoryOf(kind: string): NotificationCategory {
 export interface StoredPreference {
   mutedInApp: string[];
   mutedPush: string[];
+  /** Eski kayıtlarda olmayabilir: yoksa e-posta kapalı sayılır. */
+  emailOn?: string[] | null;
 }
 
 export function inAppOn(pref: StoredPreference | null | undefined, cat: NotificationCategory): boolean {
@@ -46,13 +50,29 @@ export function pushOn(pref: StoredPreference | null | undefined, cat: Notificat
   return inAppOn(pref, cat) && !pref.mutedPush.includes(cat);
 }
 
+export function emailOn(pref: StoredPreference | null | undefined, cat: NotificationCategory): boolean {
+  if (cat === 'ACCOUNT') return true;
+  if (!pref) return false;
+  return inAppOn(pref, cat) && (pref.emailOn ?? []).includes(cat);
+}
+
 export const wantsInApp = (pref: StoredPreference | null | undefined, kind: string) => inAppOn(pref, categoryOf(kind));
 export const wantsPush = (pref: StoredPreference | null | undefined, kind: string) => pushOn(pref, categoryOf(kind));
+export const wantsEmail = (pref: StoredPreference | null | undefined, kind: string) => emailOn(pref, categoryOf(kind));
+
+export interface CategoryChoice {
+  code: string;
+  inApp: boolean;
+  push: boolean;
+  /** Gönderilmezse önceki seçim korunur (eski uygulama sürümleri göndermez). */
+  email?: boolean;
+}
 
 /** Kullanıcının gönderdiği seçimleri saklanacak listelere çevirir. Kilitli kategori her zaman açık. */
-export function toStored(choices: { code: string; inApp: boolean; push: boolean }[], previous?: StoredPreference | null): StoredPreference {
+export function toStored(choices: CategoryChoice[], previous?: StoredPreference | null): { mutedInApp: string[]; mutedPush: string[]; emailOn: string[] } {
   const mutedInApp = new Set(previous?.mutedInApp ?? []);
   const mutedPush = new Set(previous?.mutedPush ?? []);
+  const email = new Set(previous?.emailOn ?? []);
   for (const c of choices) {
     const def = CATEGORIES.find((x) => x.code === c.code);
     if (!def || def.locked) continue;
@@ -60,6 +80,8 @@ export function toStored(choices: { code: string; inApp: boolean; push: boolean 
     else mutedInApp.add(c.code);
     if (c.push) mutedPush.delete(c.code);
     else mutedPush.add(c.code);
+    if (c.email === true) email.add(c.code);
+    else if (c.email === false) email.delete(c.code);
   }
-  return { mutedInApp: [...mutedInApp].sort(), mutedPush: [...mutedPush].sort() };
+  return { mutedInApp: [...mutedInApp].sort(), mutedPush: [...mutedPush].sort(), emailOn: [...email].sort() };
 }

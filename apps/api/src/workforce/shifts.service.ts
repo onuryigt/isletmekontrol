@@ -123,6 +123,7 @@ export class ShiftsService {
         body: `${formatShiftRange(start, end, branchTimeZone(branch))} · ${branch.name}`,
         entityType: 'SHIFT',
         entityId: shift.id,
+        branchId: branch.id,
         recipients: [shift.membershipId],
         exclude: access.membershipId,
       });
@@ -159,6 +160,7 @@ export class ShiftsService {
           body: `${formatShiftRange(current.startsAt, current.endsAt, tz)} · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: shift.id,
+          branchId: branch.id,
           recipients: [current.membershipId],
           exclude: access.membershipId,
         });
@@ -168,6 +170,7 @@ export class ShiftsService {
           body: `${formatShiftRange(start, end, tz)} · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: shift.id,
+          branchId: branch.id,
           recipients: [membershipId],
           exclude: access.membershipId,
         });
@@ -178,6 +181,7 @@ export class ShiftsService {
           body: `Yeni: ${formatShiftRange(start, end, tz)} (önce ${formatShiftRange(current.startsAt, current.endsAt, tz)}) · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: shift.id,
+          branchId: branch.id,
           recipients: [membershipId],
           exclude: access.membershipId,
         });
@@ -199,6 +203,7 @@ export class ShiftsService {
           body: `${formatShiftRange(current.startsAt, current.endsAt, branchTimeZone(current.branch))} · ${current.branch.name}`,
           entityType: 'SHIFT',
           entityId: null,
+          branchId: current.branchId,
           recipients: [current.membershipId],
           exclude: access.membershipId,
         });

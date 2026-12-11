@@ -36,6 +36,7 @@ export const AUDIT_ACTIONS = {
   'branch.updated': 'Şube bilgileri değişti',
   'branch.archived': 'Şube arşivlendi',
   'branch.restored': 'Şube arşivden çıkarıldı',
+  'branch.quiet_hours_set': 'Şubenin sessiz saatleri değişti',
   'attendance.created': 'Mesai kaydı elle eklendi',
   'attendance.updated': 'Mesai kaydı düzeltildi',
   'attendance.deleted': 'Mesai kaydı silindi',

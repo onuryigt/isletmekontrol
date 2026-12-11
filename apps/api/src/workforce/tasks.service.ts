@@ -221,6 +221,7 @@ export class TasksService {
           body: `${by?.user.fullName ?? 'Bir kişi'} · ${updated.branch.name}`,
           entityType: 'TASK',
           entityId: updated.id,
+          branchId: updated.branchId,
           recipients: [creator?.id],
           exclude: access.membershipId,
         });
@@ -241,6 +242,7 @@ export class TasksService {
       body: `${task.branch.name}${due}`,
       entityType: 'TASK',
       entityId: task.id,
+      branchId: task.branchId,
       recipients: [task.assigneeId],
       exclude: access.membershipId,
     });

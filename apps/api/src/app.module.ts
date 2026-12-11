@@ -29,6 +29,7 @@ import { AuditService } from './audit/audit.service';
 import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
+import { NotificationOutboxScheduler } from './notifications/outbox.scheduler';
 import type { MailSender } from './mail/mail';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
@@ -82,6 +83,7 @@ function jwtSecret() {
     RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
     NotificationsService,
+    NotificationOutboxScheduler,
     AuditService,
     ReportsService,
     SalesSourcesService,

@@ -447,10 +447,24 @@ export interface NotificationCategoryPref {
   locked: boolean;
   inApp: boolean;
   push: boolean;
+  email: boolean;
+}
+
+export type QuietMode = 'DIGEST' | 'SKIP';
+
+/** Kişinin sessiz saatleri; başlangıç bitişten büyükse aralık gece yarısını geçer. */
+export interface QuietHours {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timeZone: string;
+  mode: QuietMode;
 }
 
 export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
   devices: number;
   pushEnabled: boolean;
+  emailEnabled: boolean;
+  quietHours: QuietHours;
 }

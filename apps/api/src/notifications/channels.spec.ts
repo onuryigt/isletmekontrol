@@ -1,5 +1,5 @@
 import { MemoryMailSender } from '../mail/mail';
-import { channelsFromEnv, EmailChannel, NotConfiguredChannel, PushChannel } from './channels';
+import { channelsFromEnv, digestBody, digestTitle, EmailChannel, NotConfiguredChannel, PushChannel } from './channels';
 import { ExpoPushSender, EXPO_PUSH_URL, isExpoPushToken, MemoryPushSender, NonePushSender, pushSenderFromEnv } from './push';
 import { formatDayRange } from './format';
 
@@ -28,6 +28,31 @@ describe('bildirim kanalları', () => {
       devices: [],
     });
     expect(mail.sent[0]).toMatchObject({ to: 'ayse@ornek.test', subject: 'Size görev verildi' });
+  });
+
+  it('e-posta kanalı özeti tek e-posta olarak gönderir', async () => {
+    const mail = new MemoryMailSender();
+    await new EmailChannel(mail).deliverDigest({
+      accountId: 'a',
+      membershipId: 'm',
+      timeZone: 'Europe/Istanbul',
+      items: [
+        { kind: 'TASK_ASSIGNED', title: 'Görev 1', body: null, link: null, createdAt: new Date('2026-12-11T22:00:00Z') },
+        { kind: 'SHIFT_CHANGED', title: 'Vardiya', body: null, link: null, createdAt: new Date('2026-12-11T23:00:00Z') },
+      ],
+      recipient: { fullName: 'Ayşe', email: 'ayse@ornek.test', phone: null },
+      devices: [],
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].subject).toBe('Sessiz saatlerde 2 bildirim geldi');
+    expect(mail.sent[0].html).toContain('Görev 1');
+  });
+
+  it('özetin kısa metni son bildirimleri sayar', () => {
+    const items = ['A', 'B', 'C', 'D', 'E'].map((title) => ({ kind: 'X', title, body: null, link: null, createdAt: new Date() }));
+    expect(digestTitle(5)).toBe('Sessiz saatlerde 5 bildirim');
+    expect(digestBody(items)).toBe('E · D · C ve 2 bildirim daha');
+    expect(digestBody(items.slice(0, 2))).toBe('B · A');
   });
 
   it('gün aralığı Türkçe yazılır', () => {

@@ -1,11 +1,27 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { closedWindow, formatHm, OpenHours, parseHm } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { NOTIFICATION_CHANNELS, NotificationChannel, PushChannel } from './channels';
-import { CATEGORIES, inAppOn, pushOn, StoredPreference, toStored, wantsInApp, wantsPush } from './preferences';
+import { isValidTimeZone } from '../reports/period';
+import { DigestItem, NOTIFICATION_CHANNELS, NotificationChannel, OutgoingNotification, PushChannel } from './channels';
+import {
+  CATEGORIES,
+  CategoryChoice,
+  emailOn,
+  inAppOn,
+  pushOn,
+  StoredPreference,
+  toStored,
+  wantsEmail,
+  wantsInApp,
+  wantsPush,
+} from './preferences';
 import { isExpoPushToken } from './push';
+import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
 export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH';
@@ -21,7 +37,44 @@ export interface NewNotification {
   recipients: (string | null | undefined)[];
   /** Genelde işlemi yapan kişi: kendi yaptığı şey için bildirim almaz. */
   exclude?: string | null;
+  /** Bildirim bir şubeyle ilgiliyse: şubenin sessiz saatleri de uygulanır. */
+  branchId?: string | null;
 }
+
+/** Kişinin sessiz saatleri (API biçimi: saatler "22:00"). */
+export interface QuietHoursInput {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timeZone: string;
+  mode: QuietModeCode;
+}
+
+export interface PreferencesInput {
+  categories?: CategoryChoice[];
+  quietHours?: QuietHoursInput;
+}
+
+interface Payload {
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  branchId: string | null;
+}
+
+interface OutboxRow {
+  id: string;
+  membershipId: string;
+  branchId: string | null;
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  createdAt: Date;
+}
+
+const DEFAULT_TZ = 'Europe/Istanbul';
 
 export interface NotificationListQuery {
   unread?: boolean;
@@ -37,10 +90,17 @@ const MAX_BODY = 500;
  * işleminin içinde çalışır: işlem geri alınırsa bildirim de oluşmaz. Dış
  * kanallara (e-posta, push, SMS) gönderim işlem kaydedildikten sonra yapılır
  * ve hata verse bile asıl işlemi etkilemez.
+ *
+ * Sessiz saatler (kişinin ya da bildirimin ilgili olduğu şubenin) yalnızca
+ * dış kanalları etkiler: o aralıkta gelen bildirim `notification_outbox`
+ * tablosunda bekletilir ve aralık bitince `releaseDue` ile toplu gönderilir
+ * (kip "atla" ise hiç gönderilmez).
  */
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger('Notifications');
+  /** Şimdiki an; testler sessiz saatleri denemek için değiştirir. */
+  now: () => Date = () => new Date();
 
   constructor(
     private readonly db: PrismaService,
@@ -74,37 +134,167 @@ export class NotificationsService {
       })),
     });
     if (this.channels.length) {
-      onCommit(() => this.deliver(accountId, recipients, { kind: n.kind, title, body, link: n.link ?? null }));
+      const payload: Payload = { kind: n.kind, title, body, link: n.link ?? null, branchId: n.branchId ?? null };
+      onCommit(() => this.deliver(accountId, recipients, payload));
     }
     return recipients.length;
   }
 
-  private async deliver(
-    accountId: string,
-    membershipIds: string[],
-    n: { kind: string; title: string; body: string | null; link: string | null },
-  ) {
-    const people = await this.db.run({ accountId }, (tx) =>
-      tx.membership.findMany({
-        where: { id: { in: membershipIds }, status: 'ACTIVE' },
-        select: {
-          id: true,
-          user: { select: { fullName: true, email: true, phone: true } },
-          pushDevices: { select: { token: true, platform: true } },
-          notificationPref: { select: { mutedInApp: true, mutedPush: true } },
-        },
-      }),
-    );
+  /** Kişiye bu bildirim için açık olan dış kanallar. */
+  private channelsFor(pref: StoredPreference | null | undefined, kind: string, devices: number): NotificationChannel[] {
+    return this.channels.filter((ch) => {
+      if (ch.name === 'push') return devices > 0 && wantsPush(pref, kind);
+      if (ch.name === 'email') return wantsEmail(pref, kind);
+      return true;
+    });
+  }
+
+  private people(tx: Tx, membershipIds: string[]) {
+    return tx.membership.findMany({
+      where: { id: { in: membershipIds }, status: 'ACTIVE' },
+      select: {
+        id: true,
+        user: { select: { fullName: true, email: true, phone: true } },
+        pushDevices: { select: { token: true, platform: true } },
+        notificationPref: true,
+      },
+    });
+  }
+
+  /** Şubenin sessiz aralığı (şubenin saat diliminde). Ayar yoksa null. */
+  private async branchQuietWindow(tx: Tx, branchId: string): Promise<QuietWindow | null> {
+    const b = await tx.branch.findUnique({
+      where: { id: branchId },
+      select: {
+        timezone: true,
+        business: { select: { timezone: true } },
+        quietHours: true,
+        salesTarget: { select: { openHour: true, closeHour: true } },
+      },
+    });
+    if (!b?.quietHours) return null;
+    return branchWindow(b.quietHours, b.salesTarget ?? null, b.timezone ?? b.business.timezone);
+  }
+
+  private async send(ch: NotificationChannel, n: OutgoingNotification) {
+    try {
+      await ch.deliver(n);
+    } catch (e) {
+      this.logger.error(`${ch.name} kanalına bildirim gönderilemedi: ${(e as Error).message}`);
+    }
+  }
+
+  private async deliver(accountId: string, membershipIds: string[], n: Payload) {
+    const now = this.now();
+    const { people, branchQuiet } = await this.db.run({ accountId }, async (tx) => ({
+      people: await this.people(tx, membershipIds),
+      branchQuiet: n.branchId ? await this.branchQuietWindow(tx, n.branchId) : null,
+    }));
+    const held: Prisma.NotificationOutboxCreateManyInput[] = [];
     for (const p of people) {
+      const channels = this.channelsFor(p.notificationPref, n.kind, p.pushDevices.length);
+      if (!channels.length) continue;
+      const decision = quietDecision(now, [personalWindow(p.notificationPref), branchQuiet]);
+      if (decision.quiet) {
+        if (decision.mode === 'DIGEST') {
+          held.push({ accountId, membershipId: p.id, branchId: n.branchId, kind: n.kind, title: n.title, body: n.body, link: n.link, releaseAt: decision.releaseAt, createdAt: now });
+        }
+        continue;
+      }
+      const { branchId: _b, ...content } = n;
+      for (const ch of channels) {
+        await this.send(ch, { accountId, membershipId: p.id, ...content, recipient: p.user, devices: p.pushDevices });
+      }
+    }
+    if (held.length) await this.db.run({ accountId }, (tx) => tx.notificationOutbox.createMany({ data: held }));
+  }
+
+  /**
+   * Sessiz saati biten bekleyen bildirimleri gönderir. Zamanlayıcı ve
+   * testler çağırır. Kişi başına tek bildirim bekliyorsa olduğu gibi,
+   * birden fazlaysa özet olarak gider. Hâlâ sessiz saatteyse (ayar
+   * değişmişse) yeniden bekletilir; 48 saatten eskiler gönderilmez.
+   */
+  async releaseDue(now = this.now()) {
+    const accounts = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ id: string }[]>(
+        Prisma.sql`SELECT notification_outbox_due_account_ids AS id FROM notification_outbox_due_account_ids(${now.toISOString()}::timestamp)`,
+      ),
+    );
+    const total = { accounts: accounts.length, people: 0, delivered: 0, held: 0, dropped: 0 };
+    for (const { id } of accounts) {
+      try {
+        const r = await this.releaseAccount(id, now);
+        total.people += r.people;
+        total.delivered += r.delivered;
+        total.held += r.held;
+        total.dropped += r.dropped;
+      } catch (e) {
+        this.logger.error(`Bekleyen bildirimler gönderilemedi (${id}): ${(e as Error).message}`);
+      }
+    }
+    return total;
+  }
+
+  private async releaseAccount(accountId: string, now: Date) {
+    // Satırlar alınırken silinir: iki sunucu aynı anda çalışsa da bir kez gider.
+    const { rows, people, branchWindows } = await this.db.run({ accountId }, async (tx) => {
+      const rows = await tx.$queryRaw<OutboxRow[]>(Prisma.sql`
+        DELETE FROM "notification_outbox" WHERE "release_at" <= ${now.toISOString()}::timestamp
+        RETURNING "id", "membership_id" AS "membershipId", "branch_id" AS "branchId", "kind", "title", "body", "link", "created_at" AS "createdAt"`);
+      const people = rows.length ? await this.people(tx, [...new Set(rows.map((r) => r.membershipId))]) : [];
+      const branchWindows = new Map<string, QuietWindow | null>();
+      for (const b of new Set(rows.map((r) => r.branchId).filter((x): x is string => !!x))) {
+        branchWindows.set(b, await this.branchQuietWindow(tx, b));
+      }
+      return { rows, people, branchWindows };
+    });
+    const result = { people: 0, delivered: 0, held: 0, dropped: 0 };
+    const again: Prisma.NotificationOutboxCreateManyInput[] = [];
+    const tooOld = now.getTime() - OUTBOX_MAX_AGE_MS;
+    for (const p of people) {
+      const personal = personalWindow(p.notificationPref);
+      const ready: DigestItem[] = [];
+      for (const r of rows.filter((x) => x.membershipId === p.id).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+        if (r.createdAt.getTime() < tooOld) {
+          result.dropped++;
+          continue;
+        }
+        const decision = quietDecision(now, [personal, r.branchId ? (branchWindows.get(r.branchId) ?? null) : null]);
+        if (decision.quiet) {
+          if (decision.mode === 'SKIP') result.dropped++;
+          else {
+            result.held++;
+            again.push({ accountId, membershipId: p.id, branchId: r.branchId, kind: r.kind, title: r.title, body: r.body, link: r.link, releaseAt: decision.releaseAt, createdAt: r.createdAt });
+          }
+          continue;
+        }
+        ready.push({ kind: r.kind, title: r.title, body: r.body, link: r.link, createdAt: r.createdAt });
+      }
+      if (!ready.length) continue;
+      result.people++;
+      result.delivered += ready.length;
+      const timeZone = p.notificationPref?.quietTimeZone ?? DEFAULT_TZ;
       for (const ch of this.channels) {
-        if (ch.name === 'push' && !wantsPush(p.notificationPref, n.kind)) continue;
-        try {
-          await ch.deliver({ accountId, membershipId: p.id, ...n, recipient: p.user, devices: p.pushDevices });
-        } catch (e) {
-          this.logger.error(`${ch.name} kanalına bildirim gönderilemedi: ${(e as Error).message}`);
+        const items = ready.filter((i) => this.channelsFor(p.notificationPref, i.kind, p.pushDevices.length).includes(ch));
+        if (!items.length) continue;
+        const base = { accountId, membershipId: p.id, recipient: p.user, devices: p.pushDevices };
+        if (items.length > 1 && ch.deliverDigest) {
+          try {
+            await ch.deliverDigest({ ...base, items, timeZone });
+          } catch (e) {
+            this.logger.error(`${ch.name} kanalına bildirim özeti gönderilemedi: ${(e as Error).message}`);
+          }
+        } else {
+          for (const i of items) await this.send(ch, { ...base, kind: i.kind, title: i.title, body: i.body, link: i.link });
         }
       }
     }
+    // Kişi artık hesapta değilse bekleyenleri de gitmez.
+    const known = new Set(people.map((p) => p.id));
+    result.dropped += rows.filter((r) => !known.has(r.membershipId)).length;
+    if (again.length) await this.db.run({ accountId }, (tx) => tx.notificationOutbox.createMany({ data: again }));
+    return result;
   }
 
   async list(access: Access, q: NotificationListQuery) {
@@ -195,14 +385,16 @@ export class NotificationsService {
     });
   }
 
-  async setPreferences(access: Access, choices: { code: string; inApp: boolean; push: boolean }[]) {
+  async setPreferences(access: Access, input: PreferencesInput) {
+    const choices = input.categories ?? [];
     const known = new Set(CATEGORIES.map((c) => c.code as string));
     const unknown = choices.find((c) => !known.has(c.code));
     if (unknown) throw new BadRequestException(`Bilinmeyen bildirim kategorisi: ${unknown.code}`);
+    const quiet = input.quietHours ? parseQuietHours(input.quietHours) : undefined;
     return this.db.run(access, async (tx) => {
       const key = { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } };
       const previous = await tx.notificationPreference.findUnique({ where: key });
-      const stored = toStored(choices, previous);
+      const stored = { ...toStored(choices, previous), ...(quiet ?? {}) };
       const row = await tx.notificationPreference.upsert({
         where: key,
         create: { accountId: access.accountId, membershipId: access.membershipId, ...stored },
@@ -213,7 +405,11 @@ export class NotificationsService {
     });
   }
 
-  private preferencesView(access: Access, pref: StoredPreference | null, devices: number) {
+  private preferencesView(
+    access: Access,
+    pref: (StoredPreference & { quietEnabled: boolean; quietStart: number; quietEnd: number; quietTimeZone: string; quietMode: QuietModeCode }) | null,
+    devices: number,
+  ) {
     const pushChannel = this.channels.find((c) => c.name === 'push');
     return {
       categories: CATEGORIES.filter((c) => !c.permission || access.has(c.permission)).map((c) => ({
@@ -223,15 +419,124 @@ export class NotificationsService {
         locked: !!c.locked,
         inApp: inAppOn(pref, c.code),
         push: pushOn(pref, c.code),
+        email: emailOn(pref, c.code),
       })),
       /** Bu kişinin bildirim alacak kayıtlı telefonu sayısı. */
       devices,
       /** Sunucuda telefon bildirimi kanalı açık mı (PUSH_DRIVER seçilmiş mi). */
       pushEnabled: !!pushChannel && pushChannel instanceof PushChannel && pushChannel.sender.driver !== 'none',
+      /** Sunucuda e-posta bildirim kanalı açık mı. */
+      emailEnabled: this.channels.some((c) => c.name === 'email'),
+      quietHours: {
+        enabled: pref?.quietEnabled ?? false,
+        start: formatHm(pref?.quietStart ?? 1320),
+        end: formatHm(pref?.quietEnd ?? 480),
+        timeZone: pref?.quietTimeZone ?? DEFAULT_TZ,
+        mode: pref?.quietMode ?? 'DIGEST',
+      },
     };
+  }
+
+  /** Şubenin sessiz saatleri ve (varsa) ciro hedefindeki çalışma saatleri. */
+  async getBranchQuietHours(access: Access, branchId: string) {
+    return this.db.run(access, async (tx) => {
+      const b = await this.quietBranch(tx, access, branchId);
+      return branchQuietView(b);
+    });
+  }
+
+  async setBranchQuietHours(access: Access, branchId: string, input: BranchQuietHoursInput) {
+    const start = parseHm(input.start);
+    const end = parseHm(input.end);
+    if (start === null || end === null) throw new BadRequestException('Saat SS:DD biçiminde olmalı (ör. 23:00).');
+    if (!input.useOpenHours && start === end) throw new BadRequestException('Başlangıç ve bitiş saati aynı olamaz.');
+    if (!QUIET_MODES.includes(input.mode)) throw new BadRequestException('Kip geçersiz.');
+    return this.db.run(access, async (tx) => {
+      await this.quietBranch(tx, access, branchId);
+      const data = {
+        enabled: input.enabled,
+        useOpenHours: input.useOpenHours,
+        // Çalışma saatleri seçiliyken aynı saat girilebilir; kayıt kuralı için ayrı tutulur.
+        start,
+        end: start === end ? (end + 60) % 1440 : end,
+        mode: input.mode,
+        updatedById: access.userId,
+      };
+      await tx.branchQuietHours.upsert({
+        where: { accountId_branchId: { accountId: access.accountId, branchId } },
+        create: { accountId: access.accountId, branchId, ...data },
+        update: data,
+      });
+      await audit(tx, access, {
+        action: 'branch.quiet_hours_set',
+        entityType: 'BRANCH',
+        entityId: branchId,
+        meta: { enabled: data.enabled, useOpenHours: data.useOpenHours, start: input.start, end: input.end, mode: data.mode },
+      });
+      return branchQuietView(await this.quietBranch(tx, access, branchId));
+    });
+  }
+
+  private async quietBranch(tx: Tx, access: Access, branchId: string) {
+    const b = await tx.branch.findUnique({
+      where: { id: branchId },
+      include: {
+        business: { select: { timezone: true } },
+        quietHours: true,
+        salesTarget: { select: { openHour: true, closeHour: true } },
+      },
+    });
+    if (!b || b.archivedAt) throw new NotFoundException('Şube bulunamadı.');
+    if (!access.coversBranch('BRANCH_UPDATE', { id: b.id, businessId: b.businessId })) {
+      throw new ForbiddenException('Bu şubenin ayarlarını değiştiremezsiniz.');
+    }
+    return b;
   }
 
   private async removeTokens(accountId: string, tokens: string[]) {
     await this.db.run({ accountId }, (tx) => tx.pushDevice.deleteMany({ where: { token: { in: tokens } } }));
   }
+}
+
+export interface BranchQuietHoursInput {
+  enabled: boolean;
+  useOpenHours: boolean;
+  start: string;
+  end: string;
+  mode: QuietModeCode;
+}
+
+function parseQuietHours(q: QuietHoursInput) {
+  const start = parseHm(q.start);
+  const end = parseHm(q.end);
+  if (start === null || end === null) throw new BadRequestException('Saat SS:DD biçiminde olmalı (ör. 22:00).');
+  if (start === end) throw new BadRequestException('Sessiz saatlerin başlangıcı ve bitişi aynı olamaz.');
+  if (!isValidTimeZone(q.timeZone)) throw new BadRequestException('Saat dilimi geçersiz.');
+  if (!QUIET_MODES.includes(q.mode)) throw new BadRequestException('Kip geçersiz.');
+  return { quietEnabled: q.enabled, quietStart: start, quietEnd: end, quietTimeZone: q.timeZone, quietMode: q.mode };
+}
+
+function branchQuietView(b: {
+  id: string;
+  timezone: string | null;
+  business: { timezone: string };
+  quietHours: { enabled: boolean; useOpenHours: boolean; start: number; end: number; mode: QuietModeCode } | null;
+  salesTarget: OpenHours | null;
+}) {
+  const q = b.quietHours;
+  const hours = b.salesTarget;
+  const closed = hours ? closedWindow(hours) : null;
+  return {
+    branchId: b.id,
+    timeZone: b.timezone ?? b.business.timezone,
+    enabled: q?.enabled ?? false,
+    useOpenHours: q?.useOpenHours ?? false,
+    start: formatHm(q?.start ?? 1380),
+    end: formatHm(q?.end ?? 480),
+    mode: q?.mode ?? 'DIGEST',
+    /** Ciro hedefinde girilen çalışma saatleri (yoksa null). */
+    openHours: hours ? { open: formatHm(hours.openHour * 60), close: formatHm(hours.closeHour * 60), crossesMidnight: hours.closeHour < hours.openHour } : null,
+    /** "Çalışma saatleri dışı" seçilince geçerli olacak sessiz aralık. */
+    closedWindow: closed ? { start: formatHm(closed.start), end: formatHm(closed.end) } : null,
+  };
 }

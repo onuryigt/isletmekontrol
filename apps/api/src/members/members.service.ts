@@ -2,13 +2,18 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
+import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
+import { invitationMail } from '../mail/templates';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 
@@ -22,7 +27,12 @@ interface ResolvedUnit {
 
 @Injectable()
 export class MembersService {
-  constructor(private readonly db: PrismaService) {}
+  private readonly logger = new Logger('Members');
+
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(MAIL_SENDER) private readonly mail: MailSender,
+  ) {}
 
   /** Birimleri doğrular ve şubelerin işletmesini bulur. */
   private async resolveUnits(tx: Tx, units: UnitDto[]): Promise<ResolvedUnit[]> {
@@ -225,12 +235,30 @@ export class MembersService {
         entityId: inv.id,
         meta: { email: inv.email, role: role.name },
       });
-      // Jeton yalnızca burada bir kez döner; e-posta/SMS gönderimi sonraki adım.
+      // Jeton yalnızca burada bir kez döner: davet eden bağlantıyı kendisi de paylaşabilir.
+      const token = buildInvitationToken(access.accountId, inv.id, secret);
+      const [account, inviter] = await Promise.all([
+        tx.account.findUnique({ where: { id: access.accountId }, select: { name: true } }),
+        access.userId ? tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } }) : null,
+      ]);
+      const mail = invitationMail({
+        accountName: account?.name ?? '',
+        inviterName: inviter?.fullName ?? null,
+        roleName: role.name,
+        link: `${appUrl()}/davet#${token}`,
+        expiresAt: inv.expiresAt,
+      });
+      // E-posta yalnızca davet kaydedildikten sonra gider; hata daveti bozmaz.
+      onCommit(() =>
+        this.mail.send({ to: inv.email, ...mail }).catch((e) => this.logger.error(`Davet e-postası gönderilemedi: ${String(e)}`)),
+      );
       return {
         id: inv.id,
         email: inv.email,
         expiresAt: inv.expiresAt,
-        token: buildInvitationToken(access.accountId, inv.id, secret),
+        token,
+        /** Gerçek bir e-posta servisiyle gönderildi mi (değilse bağlantı elle paylaşılmalı). */
+        emailed: sendsRealMail(this.mail),
       };
     });
   }

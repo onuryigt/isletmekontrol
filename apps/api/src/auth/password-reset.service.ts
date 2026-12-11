@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common'
 
 import { PrismaService } from '../db/prisma.service';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
+import { passwordResetMail } from '../mail/templates';
 import { hashPassword } from './password';
 import { buildResetToken, newResetSecret, parseResetToken, secretMatches } from './reset-token';
 
@@ -42,14 +43,7 @@ export class PasswordResetService {
       const link = `${appUrl()}/sifre-yenile#${issued.token}`;
       // Yanıt süresi e-postanın kayıtlı olup olmadığını ele vermesin diye beklenmez.
       void this.mail
-        .send({
-          to: issued.user.email,
-          subject: 'Parola sıfırlama',
-          text:
-            `Merhaba ${issued.user.fullName},\n\n` +
-            `Parolanızı sıfırlamak için bu bağlantıyı açın (1 saat geçerli):\n${link}\n\n` +
-            'Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz; parolanız değişmez.',
-        })
+        .send({ to: issued.user.email, ...passwordResetMail({ name: issued.user.fullName, link }) })
         .catch((e) => this.logger.error(`Parola sıfırlama e-postası gönderilemedi: ${String(e)}`));
     }
     return { ok: true };

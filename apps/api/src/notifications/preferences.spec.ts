@@ -1,4 +1,4 @@
-import { categoryOf, toStored, wantsInApp, wantsPush } from './preferences';
+import { categoryOf, toStored, wantsEmail, wantsInApp, wantsPush } from './preferences';
 
 describe('bildirim tercihleri', () => {
   it('türler kategorilere ayrılır', () => {
@@ -20,7 +20,7 @@ describe('bildirim tercihleri', () => {
       { code: 'TASKS', inApp: true, push: false },
       { code: 'ACCOUNT', inApp: false, push: false },
     ]);
-    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: ['TASKS'] });
+    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: ['TASKS'], emailOn: [] });
     expect(wantsInApp(p, 'SALES_TARGET_MISSED')).toBe(false);
     expect(wantsPush(p, 'SALES_TARGET_MISSED')).toBe(false);
     expect(wantsInApp(p, 'TASK_ASSIGNED')).toBe(true);
@@ -30,6 +30,23 @@ describe('bildirim tercihleri', () => {
 
   it('gönderilmeyen kategoriler önceki seçimini korur', () => {
     const p = toStored([{ code: 'SHIFTS', inApp: true, push: true }], { mutedInApp: ['SALES'], mutedPush: ['SHIFTS'] });
-    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: [] });
+    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: [], emailOn: [] });
+  });
+
+  it('e-posta varsayılan kapalı, hesap bildirimleri her zaman e-postayla gider', () => {
+    expect(wantsEmail(null, 'TASK_ASSIGNED')).toBe(false);
+    expect(wantsEmail(null, 'INVITATION_ACCEPTED')).toBe(true);
+    const p = toStored([{ code: 'SALES', inApp: true, push: false, email: true }]);
+    expect(p.emailOn).toEqual(['SALES']);
+    expect(wantsEmail(p, 'SALES_NO_ACTIVITY')).toBe(true);
+    expect(wantsEmail(p, 'SHIFT_CHANGED')).toBe(false);
+  });
+
+  it('e-posta seçimi gönderilmezse korunur; uygulama içi kapalıysa e-posta da gitmez', () => {
+    const prev = { mutedInApp: [], mutedPush: [], emailOn: ['TASKS'] };
+    expect(toStored([{ code: 'TASKS', inApp: true, push: true }], prev).emailOn).toEqual(['TASKS']);
+    expect(toStored([{ code: 'TASKS', inApp: true, push: true, email: false }], prev).emailOn).toEqual([]);
+    const off = toStored([{ code: 'TASKS', inApp: false, push: true }], prev);
+    expect(wantsEmail(off, 'TASK_ASSIGNED')).toBe(false);
   });
 });

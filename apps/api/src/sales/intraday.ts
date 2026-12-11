@@ -6,39 +6,36 @@
  * satışlarından çıkarılır (ör. son 4 cumartesi). Yeterli geçmiş yoksa açılış
  * ile kapanış arasında eşit dağıldığı varsayılır.
  *
- * Saatler şubenin kendi saat dilimindedir; `minuteOfDay` gece yarısından
- * itibaren dakikadır (0-1439).
+ * Saatler şubenin kendi saat dilimindedir. `minuteOfDay` şubenin iş
+ * gününün başından itibaren dakikadır: gece yarısını geçen şubede (ör.
+ * 18:00–02:00) 1440'ı geçebilir (bkz. common/clock.ts).
  */
+import { OpenHours, openSpan } from '../common/clock';
+
+export type { OpenHours };
 
 /** Saatlik geçmişin kullanılabilmesi için satış olmuş en az gün sayısı. */
 export const MIN_PROFILE_DAYS = 2;
 /** Geçmişten bakılan hafta sayısı. */
 export const PROFILE_WEEKS = 4;
 
-export interface OpenHours {
-  openHour: number;
-  /** 1-24, açılıştan sonra. */
-  closeHour: number;
-}
-
 /**
  * O ana kadar günün cirosunun yüzde kaçının yapılmış olması beklenir (0-1).
- * `hourly`: 24 değer, her saatte geçmiş günlerin toplam net cirosu.
+ * `hourly`: iş gününün her saati için (0-47) geçmiş günlerin toplam net cirosu.
  * `profileDays`: geçmişte satış olmuş gün sayısı.
  */
 export function expectedShare(hours: OpenHours, minuteOfDay: number, hourly: number[] | null, profileDays: number): number {
-  const open = hours.openHour * 60;
-  const close = hours.closeHour * 60;
+  const { open, close } = openSpan(hours);
   if (minuteOfDay <= open) return 0;
   if (minuteOfDay >= close) return 1;
-  const inHours = (h: number) => h >= hours.openHour && h < hours.closeHour;
+  const inHours = (h: number) => h * 60 >= open && h * 60 < close;
   const weights = hourly && profileDays >= MIN_PROFILE_DAYS ? hourly.map((v, h) => (inHours(h) ? Math.max(0, v) : 0)) : null;
   const total = weights ? weights.reduce((a, b) => a + b, 0) : 0;
   if (!weights || total <= 0) return (minuteOfDay - open) / (close - open);
   const hour = Math.floor(minuteOfDay / 60);
   let done = 0;
-  for (let h = 0; h < hour; h++) done += weights[h];
-  done += weights[hour] * ((minuteOfDay % 60) / 60);
+  for (let h = 0; h < hour; h++) done += weights[h] ?? 0;
+  done += (weights[hour] ?? 0) * ((minuteOfDay % 60) / 60);
   return Math.min(1, done / total);
 }
 
@@ -64,15 +61,14 @@ export function isBehind(input: { net: number; receipts: number; expected: numbe
 export function noSalesGap(input: {
   hours: OpenHours;
   minuteOfDay: number;
-  /** Bugünkü son satışın dakikası (şube saatiyle) ya da null. */
+  /** Bu iş günündeki son satışın dakikası (iş gününün başından) ya da null. */
   lastSaleMinute: number | null;
   /** Son satışın anı; anahtar için. */
   lastSaleAt: Date | null;
   limitMinutes: number;
 }): { silentMinutes: number; since: 'open' | 'sale'; ref: string } | null {
   if (input.limitMinutes <= 0) return null;
-  const open = input.hours.openHour * 60;
-  const close = input.hours.closeHour * 60;
+  const { open, close } = openSpan(input.hours);
   if (input.minuteOfDay < open || input.minuteOfDay >= close) return null;
   const sale = input.lastSaleMinute !== null && input.lastSaleMinute >= open ? input.lastSaleMinute : null;
   const from = sale ?? open;
