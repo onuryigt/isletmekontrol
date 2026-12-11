@@ -25,6 +25,17 @@ import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { MAIL_SENDER, mailSenderFromEnv } from './mail/mail';
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
+import { AuditService } from './audit/audit.service';
+import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
+import { NotificationsController } from './notifications/notifications.controller';
+import { NotificationsService } from './notifications/notifications.service';
+import type { MailSender } from './mail/mail';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
+import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
+import { PrivacyService } from './privacy/privacy.service';
+import { PurgeScheduler } from './privacy/purge.scheduler';
+import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -44,7 +55,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -57,11 +68,20 @@ function jwtSecret() {
     BillingService,
     RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
+    NotificationsService,
+    AuditService,
+    ReportsService,
+    PrivacyService,
+    PurgeScheduler,
+    { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
     { provide: PHONE_VERIFIER, useFactory: () => phoneVerifierFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },
+    // Kimlik kontrolünden sonra: kullanıcıya bağlı kurallar için kimlik bilinir.
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: RATE_LIMITER, useFactory: () => rateLimiterFromEnv() },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
   ],
 })

@@ -19,6 +19,11 @@ Yapılanlar:
   abonelik ekranı) ve taslak kullanım koşulları / KVKK aydınlatma metni.
   Ücretsiz deneme telefon, vergi numarası ve kişi başına bir kez verilir
   (`docs/deneme-siniri.md`).
+- **5. aşama:** uygulama içi bildirimler (e-posta/SMS/web push için
+  takılabilir sürücüler), yönetici raporları ve CSV, KVKK araçları (kişisel
+  veri dökümü, kullanıcı silme, bekleme süreli hesap kapatma), değiştirilemez
+  işlem kaydı, giriş uçlarında istek sınırı, yedekleme betiği
+  (`docs/asama-5.md`, `docs/yedekleme.md`).
 
 ## Yapı
 
@@ -33,14 +38,20 @@ apps/api          NestJS 11 + Prisma 6 + PostgreSQL 16 API
   src/members     üyeler ve davetler
   src/billing     fiyat, deneme, şube sınırı, abonelik, ödeme sağlayıcısı
   src/legal       yasal metin sürümleri ve onay kaydı
+  src/notifications uygulama içi bildirimler ve gönderim kanalları
+  src/reports     yönetici raporları ve CSV
+  src/privacy     veri dökümü, kullanıcı silme, hesap kapatma
+  src/audit       değiştirilemez işlem kaydı
   test/           gerçek veritabanıyla çalışan uçtan uca testler
 apps/web          React 19 + Vite + MUI 7 web arayüzü
   src/pages/auth  giriş, kayıt, davet kabulü, hesap seçimi
   src/pages/panel V2 yönetim paneli (/panel)
   src/pages/staff V1 personel mobil görünümü (/m)
   src/pages/legal taslak yasal metinler ve kayıt onay kutuları
+  src/pages/privacy verilerim, hesap kapatma, işlem kayıtları
   public/         PWA dosyaları: manifest, simgeler, hizmet çalışanı
 docs/             tasarım notları
+scripts/backup.sh veritabanı yedeği (pg_dump), bkz. docs/yedekleme.md
 ```
 
 İleride `apps/mobile` (Expo) bu yapıya eklenecek.
@@ -89,6 +100,9 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
   yönlendirmeli ödeme ve webhook, yalnızca sahibin erişimi, yasal onay kaydı
 - deneme sınırı: aynı telefonun farklı yazımları, aynı kişinin ikinci hesabı,
   kullanılmış vergi numarası, denemesiz hesabın abone olunca açılması
+- bildirim, rapor ve gizlilik: alıcıların doğru seçilmesi, rapor kapsamı ve
+  CSV, işlem kaydının değiştirilemezliği, hesap kapatma ve silme sonrasında
+  hesaba ait satır kalmaması, kullanıcı silme, istek sınırı
 
 ## API
 
@@ -126,5 +140,9 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `PUT /billing/profile`, `POST /billing/checkout` | Fatura bilgisi ve abone olma (sahip; salt okunurda da açık) |
 | `POST /billing/branches`, `POST /billing/period`, `POST /billing/cancel`, `POST /billing/resume` | Şube sayısı, dönem, iptal (sahip) |
 | `POST /billing/webhooks/:provider` | Ödeme sağlayıcısının imzalı bildirimi |
+| `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/:id/read`, `POST /notifications/read-all` | Kişinin kendi bildirimleri |
+| `GET /reports/attendance`, `/punctuality`, `/leaves`, `/tasks` | Yönetici raporları (`format=csv` ile indirme) |
+| `GET /me/export`, `POST /me/delete` | Kişisel veri dökümü, kullanıcı hesabını silme |
+| `GET /account/export`, `GET/POST /account/closure`, `POST /account/closure/cancel`, `GET /account/audit-logs` | Sahip: hesap verisi, kapatma talebi, işlem kayıtları |
 
-Tasarım kararları için `docs/asama-1.md` … `docs/asama-4.md` dosyalarına bakın.
+Tasarım kararları için `docs/asama-1.md` … `docs/asama-5.md` dosyalarına bakın.

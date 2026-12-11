@@ -10,10 +10,35 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface DbContext {
   userId?: string;
   accountId?: string;
+  /** İşlem başarıyla bitince çalışacak işler (bkz. `onCommit`). İçeride doldurulur. */
+  afterCommit?: (() => unknown)[];
 }
 
 export const dbContextStorage = new AsyncLocalStorage<DbContext>();
 
 export function currentDbContext(): DbContext | undefined {
   return dbContextStorage.getStore();
+}
+
+/**
+ * İşlem (transaction) başarıyla kaydedilince çalıştırılacak iş. Bildirimi
+ * dış kanala (e-posta, push) göndermek gibi, işlem geri alınırsa yapılmaması
+ * gereken işler için. İşlem dışında çağrılırsa hemen çalışır.
+ */
+export function onCommit(fn: () => unknown) {
+  const ctx = dbContextStorage.getStore();
+  if (ctx?.afterCommit) ctx.afterCommit.push(fn);
+  else void Promise.resolve().then(fn);
+}
+
+/** İsteğin kaynağı: işlem kaydına yazılır. */
+export interface RequestMeta {
+  ip?: string;
+  userAgent?: string;
+}
+
+export const requestMetaStorage = new AsyncLocalStorage<RequestMeta>();
+
+export function currentRequestMeta(): RequestMeta {
+  return requestMetaStorage.getStore() ?? {};
 }

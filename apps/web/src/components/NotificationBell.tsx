@@ -1,0 +1,164 @@
+import NotificationsIcon from '@mui/icons-material/NotificationsNone';
+import {
+  Badge,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Popover,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import type { NotificationItem, NotificationList } from '../api/types';
+import { fmtDateTime } from '../lib/format';
+import { useSession } from '../lib/session';
+import { ErrorAlert } from './common';
+
+export type BellVariant = 'panel' | 'staff';
+
+/**
+ * Bildirime dokununca açılacak ekran. Kişinin kendisiyle ilgili olanlar (vardiyası,
+ * kendisine verilen görev, izninin sonucu) personel ekranına; yöneticiyi
+ * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
+ */
+export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kind'>, variant: BellVariant): string | null {
+  const personal: Record<string, string> = {
+    LEAVE_APPROVED: '/m/izin',
+    LEAVE_REJECTED: '/m/izin',
+    TASK_ASSIGNED: '/m/gorevler',
+    SHIFT_ASSIGNED: '/m/vardiya',
+    SHIFT_CHANGED: '/m/vardiya',
+    SHIFT_CANCELLED: '/m/vardiya',
+  };
+  const managerial: Record<string, string> = {
+    LEAVE_REQUESTED: '/panel/izinler',
+    TASK_COMPLETED: '/panel/gorevler',
+    INVITATION_ACCEPTED: '/panel/kisiler',
+  };
+  if (personal[n.kind]) return personal[n.kind];
+  if (managerial[n.kind]) return variant === 'panel' ? managerial[n.kind] : null;
+  if (n.entityType === 'ACCOUNT') return variant === 'panel' ? '/panel/gizlilik' : '/m/verilerim';
+  return null;
+}
+
+const REFRESH_MS = 60_000;
+
+/** Üst çubuktaki zil: okunmamış sayısı, son bildirimler, okundu işaretleme. */
+export function NotificationBell({ variant, color }: { variant: BellVariant; color?: 'inherit' | 'default' }) {
+  const { api, accountId } = useSession();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+
+  const count = useQuery({
+    queryKey: ['notifications-count', accountId],
+    queryFn: () => api.get<{ unread: number }>('/notifications/unread-count'),
+    enabled: !!accountId,
+    refetchInterval: REFRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+  const list = useQuery({
+    queryKey: ['notifications', accountId],
+    queryFn: () => api.get<NotificationList>('/notifications?limit=20'),
+    enabled: !!accountId && !!anchor,
+  });
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['notifications-count'] }),
+      qc.invalidateQueries({ queryKey: ['notifications'] }),
+    ]);
+  const markOne = useMutation({ mutationFn: (id: string) => api.post(`/notifications/${id}/read`), onSuccess: refresh });
+  const markAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh });
+
+  const unread = list.data?.unread ?? count.data?.unread ?? 0;
+  const items = list.data?.items ?? [];
+
+  function open(n: NotificationItem) {
+    if (!n.read) markOne.mutate(n.id);
+    const to = notificationTarget(n, variant);
+    setAnchor(null);
+    if (to) navigate(to);
+  }
+
+  return (
+    <>
+      <IconButton
+        color={color ?? 'default'}
+        aria-label={unread ? `Bildirimler, ${unread} okunmamış` : 'Bildirimler'}
+        onClick={(e) => setAnchor(e.currentTarget)}
+      >
+        <Badge badgeContent={unread} color="error" max={99}>
+          <NotificationsIcon />
+        </Badge>
+      </IconButton>
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { width: 360, maxWidth: 'calc(100vw - 24px)' } } }}
+      >
+        <Stack direction="row" alignItems="center" sx={{ px: 2, py: 1.5 }}>
+          <Typography fontWeight={700} sx={{ flex: 1 }}>
+            Bildirimler
+          </Typography>
+          {unread > 0 && (
+            <Button size="small" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
+              Tümünü okundu say
+            </Button>
+          )}
+        </Stack>
+        <Divider />
+        <Box sx={{ px: 2 }}>
+          <ErrorAlert error={list.error ?? markAll.error} />
+        </Box>
+        {list.isPending ? (
+          <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
+            <CircularProgress size={24} aria-label="Yükleniyor" />
+          </Box>
+        ) : items.length === 0 ? (
+          <Typography color="text.secondary" sx={{ px: 2, py: 4, textAlign: 'center' }}>
+            Henüz bildirim yok.
+          </Typography>
+        ) : (
+          <List dense sx={{ maxHeight: 420, overflow: 'auto', py: 0 }} aria-label="Bildirim listesi">
+            {items.map((n) => (
+              <ListItemButton
+                key={n.id}
+                onClick={() => open(n)}
+                sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}
+              >
+                {!n.read && <Box component="span" aria-label="Okunmadı" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main', mt: 1, mr: 1, flexShrink: 0 }} />}
+                <ListItemText
+                  primary={n.title}
+                  primaryTypographyProps={{ fontWeight: n.read ? 400 : 600 }}
+                  secondary={
+                    <>
+                      {n.body && (
+                        <Typography variant="body2" component="span" display="block" color="text.secondary">
+                          {n.body}
+                        </Typography>
+                      )}
+                      <Typography variant="caption" component="span" color="text.secondary">
+                        {fmtDateTime(n.createdAt)}
+                      </Typography>
+                    </>
+                  }
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        )}
+      </Popover>
+    </>
+  );
+}

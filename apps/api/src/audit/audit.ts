@@ -1,0 +1,80 @@
+/**
+ * İşlem kaydı (audit log): kim, ne zaman, hangi hassas işlemi yaptı.
+ *
+ * Kayıt, işlemin kendisiyle aynı veritabanı işlemi (transaction) içinde
+ * yazılır: işlem geri alınırsa kayıt da oluşmaz, kayıt yazılamazsa işlem de
+ * olmaz. Uygulama rolü bu tabloyu güncelleyemez ve silemez
+ * (scripts/apply-app-role.js).
+ *
+ * `meta` alanına parola, jeton, kart bilgisi gibi gizli değerler YAZILMAZ;
+ * yalnızca neyin değiştiğini anlatan kısa bilgiler (eski/yeni rol adı gibi).
+ */
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
+
+/** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
+export const AUDIT_ACTIONS = {
+  'account.created': 'Hesap açıldı',
+  'account.updated': 'Hesap bilgileri değişti',
+  'account.exported': 'Hesap verileri dışa aktarıldı',
+  'account.closure_requested': 'Hesap kapatma istendi',
+  'account.closure_cancelled': 'Hesap kapatma geri alındı',
+  'member.joined': 'Kişi davetle katıldı',
+  'member.updated': 'Kişinin rolü veya birimleri değişti',
+  'member.removed': 'Kişi hesaptan çıkarıldı',
+  'member.self_deleted': 'Kişi kendi hesabını sildi',
+  'invitation.created': 'Davet gönderildi',
+  'invitation.revoked': 'Davet iptal edildi',
+  'role.created': 'Rol eklendi',
+  'role.updated': 'Rol değişti',
+  'role.deleted': 'Rol silindi',
+  'business.created': 'İşletme eklendi',
+  'business.updated': 'İşletme bilgileri değişti',
+  'branch.created': 'Şube eklendi',
+  'branch.updated': 'Şube bilgileri değişti',
+  'branch.archived': 'Şube arşivlendi',
+  'branch.restored': 'Şube arşivden çıkarıldı',
+  'attendance.created': 'Mesai kaydı elle eklendi',
+  'attendance.updated': 'Mesai kaydı düzeltildi',
+  'attendance.deleted': 'Mesai kaydı silindi',
+  'leave.decided': 'İzin talebi sonuçlandı',
+  'billing.profile_updated': 'Fatura bilgileri değişti',
+  'billing.subscribed': 'Abonelik başlatıldı',
+  'billing.branches_changed': 'Abonelik şube sayısı değişti',
+  'billing.period_changed': 'Abonelik dönemi değişti',
+  'billing.cancelled': 'Abonelik iptal edildi',
+  'billing.resumed': 'Abonelik iptali geri alındı',
+  'report.exported': 'Rapor indirildi',
+} as const;
+
+export type AuditAction = keyof typeof AUDIT_ACTIONS;
+
+export interface AuditActor {
+  accountId: string;
+  userId?: string | null;
+}
+
+export interface AuditEntry {
+  action: AuditAction;
+  entityType?: string;
+  entityId?: string | null;
+  meta?: Record<string, unknown>;
+}
+
+export async function audit(tx: Tx, actor: AuditActor, entry: AuditEntry) {
+  const req = currentRequestMeta();
+  await tx.auditLog.create({
+    data: {
+      accountId: actor.accountId,
+      actorUserId: actor.userId ?? null,
+      action: entry.action,
+      entityType: entry.entityType ?? null,
+      entityId: entry.entityId ?? null,
+      meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
+      ip: req.ip ?? null,
+      userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
+    },
+  });
+}

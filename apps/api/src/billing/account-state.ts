@@ -8,6 +8,7 @@
  *  - TRIAL: deneme bitiş anı geçtiyse READ_ONLY (TRIAL_ENDED). Hesaba hiç
  *    deneme verilmediyse (aynı telefon/vergi numarası daha önce deneme
  *    kullandı) TRIAL_NOT_AVAILABLE.
+ *  - Kapatma talebi varsa (silme tarihi atanmış) READ_ONLY (CLOSING).
  *  - ACTIVE: ücretli erişim bitiş anı (`accessEndsAt`) geçtiyse READ_ONLY
  *    (SUBSCRIPTION_ENDED).
  *
@@ -16,7 +17,7 @@
  */
 export type StoredStatus = 'TRIAL' | 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
 
-export type InactiveReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL';
+export type InactiveReason = 'TRIAL_ENDED' | 'TRIAL_NOT_AVAILABLE' | 'SUBSCRIPTION_ENDED' | 'MANUAL' | 'CLOSING';
 
 export interface AccountState {
   status: StoredStatus;
@@ -25,9 +26,19 @@ export interface AccountState {
 }
 
 export function effectiveAccountState(
-  account: { status: StoredStatus | string; trialEndsAt: Date | null; accessEndsAt?: Date | null; trialDeniedReason?: string | null },
+  account: {
+    status: StoredStatus | string;
+    trialEndsAt: Date | null;
+    accessEndsAt?: Date | null;
+    trialDeniedReason?: string | null;
+    deletionScheduledFor?: Date | null;
+  },
   now: Date = new Date(),
 ): AccountState {
+  // Kapatma talebi verilmiş hesap, silinene kadar salt okunur (askıda olan askıda kalır).
+  if (account.deletionScheduledFor && account.status !== 'SUSPENDED') {
+    return { status: 'READ_ONLY', reason: 'CLOSING' };
+  }
   switch (account.status) {
     case 'SUSPENDED':
       return { status: 'SUSPENDED', reason: 'MANUAL' };

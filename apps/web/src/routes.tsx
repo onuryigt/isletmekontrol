@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
-import { homePath, isManager, isOwner } from './lib/permissions';
+import { can, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
@@ -21,9 +21,11 @@ import { LeavesPanelPage } from './pages/panel/LeavesPanelPage';
 import { OverviewPage } from './pages/panel/OverviewPage';
 import { PanelLayout } from './pages/panel/PanelLayout';
 import { PeoplePage } from './pages/panel/PeoplePage';
+import { ReportsPage } from './pages/panel/ReportsPage';
 import { RolesPage } from './pages/panel/RolesPage';
 import { ShiftPlanPage } from './pages/panel/ShiftPlanPage';
 import { TasksPanelPage } from './pages/panel/TasksPanelPage';
+import { MyDataPage, PrivacyPage } from './pages/privacy/PrivacyPage';
 import { MyAttendancePage } from './pages/staff/MyAttendancePage';
 import { MyLeavePage } from './pages/staff/MyLeavePage';
 import { MyShiftsPage } from './pages/staff/MyShiftsPage';
@@ -86,6 +88,14 @@ function OwnerOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Yetkisi olmayan menüde görmez; bağlantıyla gelirse panele döner. */
+function RequirePermission({ permission, children }: { permission: PermissionKey; children: ReactNode }) {
+  const access = useAccess();
+  if (access.isPending) return <Loading />;
+  if (!can(access.data, permission)) return <Navigate to="/panel" replace />;
+  return <>{children}</>;
+}
+
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
   if (token) return <Navigate to="/" replace />;
@@ -122,6 +132,8 @@ export function AppRoutes() {
         <Route path="giris-cikis" element={<AttendancePanelPage />} />
         <Route path="gorevler" element={<TasksPanelPage />} />
         <Route path="izinler" element={<LeavesPanelPage />} />
+        <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
+        <Route path="gizlilik" element={<PrivacyPage />} />
         <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
       </Route>
       <Route path="/m" element={<Staff><StaffHome /></Staff>} />
@@ -129,6 +141,7 @@ export function AppRoutes() {
       <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
       <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
       <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
+      <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
       <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

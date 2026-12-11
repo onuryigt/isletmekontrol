@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
@@ -138,10 +139,24 @@ export class MembersService {
           });
         }
       }
-      return tx.membership.findUnique({
+      const after = await tx.membership.findUnique({
         where: { id: target.id },
-        include: { role: { select: { id: true, name: true } }, units: { select: { businessId: true, branchId: true } } },
+        include: { role: { select: { id: true, name: true } }, units: { select: { businessId: true, branchId: true } }, user: { select: { email: true } } },
       });
+      await audit(tx, access, {
+        action: 'member.updated',
+        entityType: 'Membership',
+        entityId: target.id,
+        meta: {
+          email: after?.user.email,
+          ...(dto.roleId && dto.roleId !== target.roleId ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
+          ...(dto.status && dto.status !== target.status ? { statusFrom: target.status, statusTo: dto.status } : {}),
+          ...(newUnits ? { unitsChanged: true } : {}),
+        },
+      });
+      if (!after) return after;
+      const { user: _user, ...rest } = after;
+      return rest;
     });
   }
 
@@ -158,7 +173,14 @@ export class MembersService {
       } else if (!this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units))) {
         throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
       }
+      const person = await tx.user.findUnique({ where: { id: target.userId }, select: { email: true } });
       await tx.membership.delete({ where: { id: target.id } });
+      await audit(tx, access, {
+        action: 'member.removed',
+        entityType: 'Membership',
+        entityId: target.id,
+        meta: { email: person?.email, role: target.role.name },
+      });
       return { deleted: true };
     });
   }
@@ -197,6 +219,12 @@ export class MembersService {
           expiresAt: new Date(Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000),
         },
       });
+      await audit(tx, access, {
+        action: 'invitation.created',
+        entityType: 'Invitation',
+        entityId: inv.id,
+        meta: { email: inv.email, role: role.name },
+      });
       // Jeton yalnızca burada bir kez döner; e-posta/SMS gönderimi sonraki adım.
       return {
         id: inv.id,
@@ -226,6 +254,7 @@ export class MembersService {
         throw new ForbiddenException('Bu daveti iptal etme yetkiniz yok.');
       }
       await tx.invitation.update({ where: { id }, data: { revokedAt: new Date() } });
+      await audit(tx, access, { action: 'invitation.revoked', entityType: 'Invitation', entityId: id, meta: { email: inv.email } });
       return { revoked: true };
     });
   }

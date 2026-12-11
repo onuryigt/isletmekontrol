@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import type { AuditAction } from '../audit/audit';
+import { AuditService } from '../audit/audit.service';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public } from '../common/decorators';
 import { legalInfo } from '../legal/legal';
 import { BillingService } from './billing.service';
@@ -13,7 +15,10 @@ import { BillingProfileDto, ChangeBranchesDto, ChangePeriodDto, CheckoutDto, Quo
  */
 @Controller()
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Public()
   @Get('billing/plans')
@@ -43,7 +48,7 @@ export class BillingController {
   @AllowWhenReadOnly()
   @Put('billing/profile')
   saveProfile(@CurrentAccess() access: Access, @Body() dto: BillingProfileDto) {
-    return this.billing.saveProfile(access, dto);
+    return this.logged(access, 'billing.profile_updated', this.billing.saveProfile(access, dto), { partyType: dto.partyType });
   }
 
   @OwnerOnly()
@@ -51,35 +56,35 @@ export class BillingController {
   @HttpCode(200)
   @Post('billing/checkout')
   checkout(@CurrentAccess() access: Access, @Body() dto: CheckoutDto) {
-    return this.billing.checkout(access, dto.branches, dto.period);
+    return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period), { branches: dto.branches, period: dto.period });
   }
 
   @OwnerOnly()
   @HttpCode(200)
   @Post('billing/branches')
   changeBranches(@CurrentAccess() access: Access, @Body() dto: ChangeBranchesDto) {
-    return this.billing.changeBranches(access, dto.branches);
+    return this.logged(access, 'billing.branches_changed', this.billing.changeBranches(access, dto.branches), { branches: dto.branches });
   }
 
   @OwnerOnly()
   @HttpCode(200)
   @Post('billing/period')
   changePeriod(@CurrentAccess() access: Access, @Body() dto: ChangePeriodDto) {
-    return this.billing.changePeriod(access, dto.period);
+    return this.logged(access, 'billing.period_changed', this.billing.changePeriod(access, dto.period), { period: dto.period });
   }
 
   @OwnerOnly()
   @HttpCode(200)
   @Post('billing/cancel')
   cancel(@CurrentAccess() access: Access) {
-    return this.billing.cancel(access);
+    return this.logged(access, 'billing.cancelled', this.billing.cancel(access));
   }
 
   @OwnerOnly()
   @HttpCode(200)
   @Post('billing/resume')
   resume(@CurrentAccess() access: Access) {
-    return this.billing.resume(access);
+    return this.logged(access, 'billing.resumed', this.billing.resume(access));
   }
 
   /** Ödeme sağlayıcısının bildirimi. Kimlik yerine sağlayıcının imzası doğrulanır. */
@@ -92,5 +97,12 @@ export class BillingController {
     @Body() body: unknown,
   ) {
     return this.billing.handleEvent(provider, headers, body);
+  }
+
+  /** Abonelik işlemi başarılı olursa işlem kaydına yazar (ödeme sağlayıcısıyla konuştuğu için ayrı işlem). */
+  private async logged<T>(access: Access, action: AuditAction, work: Promise<T>, meta?: Record<string, unknown>): Promise<T> {
+    const result = await work;
+    await this.audit.record(access, { action, entityType: 'Account', entityId: access.accountId, meta });
+    return result;
   }
 }

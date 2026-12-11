@@ -6,6 +6,7 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
+import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
@@ -17,6 +18,7 @@ import { useInstallPrompt } from '../../lib/install';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
 
 interface StaffCard {
@@ -81,6 +83,7 @@ export function StaffHome() {
             <Typography fontWeight={700} sx={{ flex: 1 }}>
               {BRAND}
             </Typography>
+            <NotificationBell variant="staff" color="inherit" />
             {accounts.length > 1 && (
               <IconButton
                 color="inherit"
@@ -160,6 +163,9 @@ export function StaffHome() {
           {cards.length === 0 && !isManager(access) && (
             <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
           )}
+          <Button variant="text" color="inherit" startIcon={<PrivacyIcon />} onClick={() => navigate('/m/verilerim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
+            Verilerim ve hesabım
+          </Button>
           {install.kind && (
             <Card sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="center">

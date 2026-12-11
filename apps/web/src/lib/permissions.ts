@@ -78,6 +78,11 @@ export function isOwner(access: MyAccess | undefined | null): boolean {
 /** Salt okunur hesabın nedenini anlatan uyarı metni. */
 export function readOnlyText(reason: MyAccess['account']['statusReason'], owner: boolean): string {
   const fix = owner ? ' Abonelik sayfasından devam edebilirsiniz.' : ' Hesap sahibi aboneliği başlatınca devam edebilirsiniz.';
+  if (reason === 'CLOSING') {
+    return owner
+      ? 'Hesap kapatılıyor; silinene kadar salt okunur. Kapatma talebini Gizlilik sayfasından geri alabilirsiniz.'
+      : 'Hesap sahibi hesabı kapatma talebinde bulundu. Hesap silinene kadar yalnızca görüntüleyebilirsiniz.';
+  }
   if (reason === 'TRIAL_NOT_AVAILABLE') {
     return `Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı, bu yüzden hesap denemesiz açıldı. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
   }

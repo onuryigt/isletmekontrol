@@ -16,7 +16,9 @@ import { provisionAccount } from '../accounts/provision';
 import { effectiveAccountState } from '../billing/account-state';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
+import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { recordLegalAcceptance } from '../legal/legal';
 import { PHONE_VERIFIER, type PhoneVerifier } from '../trial/phone-verifier';
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
@@ -36,6 +38,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
     @Inject(PHONE_VERIFIER) private readonly phoneVerifier: PhoneVerifier,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -121,7 +124,7 @@ export class AuthService {
       const memberships = await tx.membership.findMany({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true } },
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true } },
           role: { select: { id: true, name: true, isOwner: true } },
         },
         orderBy: { createdAt: 'asc' },
@@ -142,7 +145,7 @@ export class AuthService {
     const { account, role } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
       }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
@@ -303,6 +306,22 @@ export class AuthService {
           });
         }
         await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } });
+        const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+        const inviter = await tx.membership.findFirst({ where: { userId: inv.invitedById, status: 'ACTIVE' }, select: { id: true } });
+        await this.notifications.notify(tx, accountId, {
+          kind: 'INVITATION_ACCEPTED',
+          title: `${joined?.fullName ?? inv.email} davetinizi kabul etti`,
+          body: inv.email,
+          entityType: 'MEMBER',
+          entityId: membership.id,
+          recipients: [inviter?.id],
+        });
+        await audit(tx, { accountId, userId }, {
+          action: 'member.joined',
+          entityType: 'Membership',
+          entityId: membership.id,
+          meta: { email: inv.email, invitationId: inv.id },
+        });
         const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, name: true } });
         return { account, membershipId: membership.id };
       });

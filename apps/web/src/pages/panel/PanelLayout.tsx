@@ -10,6 +10,8 @@ import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
+import PrivacyIcon from '@mui/icons-material/PrivacyTip';
+import ReportIcon from '@mui/icons-material/Assessment';
 import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
@@ -41,6 +43,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BRAND } from '../../config';
 import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
+import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
 
 const DRAWER = 248;
@@ -64,8 +67,10 @@ export const NAV: NavItem[] = [
   { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
   { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
   { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
+  { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
   { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
   { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
+  { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
 ];
 
 /** Denemenin bitmesine kaç gün kaldı (bitmişse 0). */
@@ -178,6 +183,7 @@ export function PanelLayout() {
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
+            <NotificationBell variant="panel" />
             <Tooltip title={user?.fullName ?? ''}>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">
                 <Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{initials(user?.fullName ?? '?')}</Avatar>
@@ -190,7 +196,13 @@ export function PanelLayout() {
             severity="warning"
             square
             action={
-              owner && access?.account.statusReason !== 'MANUAL' && !onBillingPage ? (
+              owner && access?.account.statusReason === 'CLOSING' ? (
+                location.pathname === '/panel/gizlilik' ? undefined : (
+                  <Button color="inherit" size="small" component={NavLink} to="/panel/gizlilik">
+                    Kapatmayı geri al
+                  </Button>
+                )
+              ) : owner && access?.account.statusReason !== 'MANUAL' && !onBillingPage ? (
                 <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
                   Aboneliğe git
                 </Button>

@@ -75,6 +75,14 @@ describe('hesap durumu', () => {
     expect(effectiveAccountState({ status: 'X', trialEndsAt: future }, now).status).toBe('SUSPENDED');
   });
 
+  it('kapatma talebi olan hesap salt okunur; askıdaki askıda kalır', () => {
+    expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: null, accessEndsAt: future, deletionScheduledFor: future }, now)).toEqual({
+      status: 'READ_ONLY',
+      reason: 'CLOSING',
+    });
+    expect(effectiveAccountState({ status: 'SUSPENDED', trialEndsAt: null, deletionScheduledFor: future }, now).status).toBe('SUSPENDED');
+  });
+
   it('iptalde ek süre yok', () => {
     const end = new Date('2027-02-01T00:00:00Z');
     expect(accessEndsAt(end, { graceDays: 3, canceled: false }).toISOString()).toBe('2027-02-04T00:00:00.000Z');

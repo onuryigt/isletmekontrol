@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { fakeApi, reply } from '../test/fakeApi';
-import { ApiError, createApi } from './client';
+import { ApiError, createApi, filenameFrom } from './client';
 
 describe('API istemcisi', () => {
   it('jetonu ve seçili hesabı başlıklara ekler, hesapsız isteklerde hesap göndermez', async () => {
@@ -37,5 +37,13 @@ describe('API istemcisi', () => {
   it('ağ hatasında anlaşılır mesaj verir', async () => {
     const client = createApi({ getToken: () => null, getAccountId: () => null, fetchImpl: (() => Promise.reject(new TypeError('x'))) as typeof fetch });
     await expect(client.get('/me')).rejects.toMatchObject({ status: 0, message: expect.stringContaining('Sunucuya ulaşılamadı') });
+  });
+});
+
+describe('dosya adı', () => {
+  it('Content-Disposition başlığından dosya adını çıkarır', () => {
+    expect(filenameFrom('attachment; filename="mesai_2026-12-01_2026-12-10.csv"')).toBe('mesai_2026-12-01_2026-12-10.csv');
+    expect(filenameFrom("attachment; filename*=UTF-8''g%C3%B6rev.csv")).toBe('görev.csv');
+    expect(filenameFrom(null)).toBeNull();
   });
 });

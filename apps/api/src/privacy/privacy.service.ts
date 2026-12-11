@@ -1,0 +1,405 @@
+/**
+ * KVKK araçları.
+ *
+ *  - Kişisel veri dışa aktarma: giriş yapmış herkes, bütün hesaplardaki
+ *    kendi kayıtlarını JSON olarak indirir.
+ *  - Hesap verisi dışa aktarma: hesap sahibi, hesabın bütün verisini indirir.
+ *  - Hesap kapatma: sahip, parolasını ve hesabın adını yazarak talep eder.
+ *    Hesap hemen salt okunur olur, abonelik dönem sonunda biter, veriler
+ *    `ACCOUNT_DELETION_GRACE_DAYS` (varsayılan 30) gün sonra kalıcı silinir.
+ *    Bu süre içinde talep geri alınabilir.
+ *  - Kişisel hesabı silme: kişi bilgileri anonimleştirilir, giriş kapanır.
+ *    İşyeri kayıtları (giriş-çıkış, vardiya, izin) işverenin yasal saklama
+ *    yükümlülüğü için kalır; kimlik bilgisi yerine "Silinmiş kullanıcı" görünür.
+ */
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { hashPassword, verifyPassword } from '../auth/password';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
+
+const DAY = 86_400_000;
+export const EXPORT_FORMAT_VERSION = 1;
+
+export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.ACCOUNT_DELETION_GRACE_DAYS ?? 30);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 30;
+}
+
+const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
+
+@Injectable()
+export class PrivacyService {
+  private readonly logger = new Logger('Privacy');
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Dışa aktarma
+  // ---------------------------------------------------------------------------
+
+  /** Kişinin bütün hesaplardaki kendi verisi. */
+  async exportMe(userId: string, now = new Date()) {
+    const { user, memberships } = await this.db.run({ userId }, async (tx) => ({
+      user: await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          fullName: true,
+          createdAt: true,
+          updatedAt: true,
+          passwordChangedAt: true,
+          legalAcceptances: { select: { document: true, version: true, acceptedAt: true, ip: true }, orderBy: { acceptedAt: 'asc' } },
+        },
+      }),
+      memberships: await tx.membership.findMany({ where: { userId }, select: { accountId: true } }),
+    }));
+    if (!user) throw new UnauthorizedException();
+    const accounts = [];
+    for (const { accountId } of memberships) {
+      accounts.push(
+        await this.db.run({ userId, accountId }, async (tx) => {
+          const m = await tx.membership.findFirst({
+            where: { userId },
+            include: {
+              account: { select: { id: true, name: true } },
+              role: { select: { name: true } },
+              units: { select: { business: { select: { name: true } }, branch: { select: { name: true } } } },
+            },
+          });
+          if (!m) return null;
+          const mid = m.id;
+          const [shifts, attendance, tasks, leaves, notifications] = await Promise.all([
+            tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
+            tx.attendanceRecord.findMany({
+              where: { membershipId: mid },
+              select: {
+                clockInAt: true,
+                clockOutAt: true,
+                clockInLat: true,
+                clockInLng: true,
+                clockInDistanceM: true,
+                clockOutLat: true,
+                clockOutLng: true,
+                clockOutDistanceM: true,
+                source: true,
+                note: true,
+                branch: { select: { name: true } },
+              },
+              orderBy: { clockInAt: 'asc' },
+            }),
+            tx.task.findMany({
+              where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }] },
+              select: { title: true, description: true, status: true, dueAt: true, completedAt: true, createdAt: true, branch: { select: { name: true } } },
+              orderBy: { createdAt: 'asc' },
+            }),
+            tx.leaveRequest.findMany({
+              where: { membershipId: mid },
+              select: { type: true, startDate: true, endDate: true, note: true, status: true, decidedAt: true, decisionNote: true, createdAt: true },
+              orderBy: { startDate: 'asc' },
+            }),
+            tx.notification.findMany({
+              where: { membershipId: mid },
+              select: { kind: true, title: true, body: true, readAt: true, createdAt: true },
+              orderBy: { createdAt: 'asc' },
+            }),
+          ]);
+          return {
+            account: m.account,
+            role: m.role.name,
+            status: m.status,
+            joinedAt: m.createdAt,
+            workplaces: m.units.map((u) => u.branch?.name ?? u.business?.name ?? ''),
+            shifts: shifts.map(({ branch, ...s }) => ({ ...s, branch: branch.name })),
+            attendance: attendance.map(({ branch, ...a }) => ({ ...a, branch: branch.name })),
+            tasks: tasks.map(({ branch, ...t }) => ({ ...t, branch: branch.name })),
+            leaveRequests: leaves,
+            notifications,
+          };
+        }),
+      );
+    }
+    return {
+      format: 'isletme-kisisel-veri',
+      version: EXPORT_FORMAT_VERSION,
+      exportedAt: now,
+      user,
+      accounts: accounts.filter((a) => a !== null),
+    };
+  }
+
+  /** Hesabın bütün verisi (hesap sahibi). Gizli değerler (parola, bağlantı anahtarları) çıkarılır. */
+  async exportAccount(access: Access, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const account = await tx.account.findUniqueOrThrow({
+        where: { id: access.accountId },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          trialEndsAt: true,
+          accessEndsAt: true,
+          closureRequestedAt: true,
+          deletionScheduledFor: true,
+          createdAt: true,
+        },
+      });
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs] =
+        await Promise.all([
+          tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.role.findMany({ include: { permissions: { select: { permission: true, scope: true } } }, orderBy: { createdAt: 'asc' } }),
+          tx.membership.findMany({
+            include: {
+              user: { select: { fullName: true, email: true, phone: true } },
+              role: { select: { name: true } },
+              units: { select: { businessId: true, branchId: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          }),
+          tx.invitation.findMany({
+            select: { id: true, email: true, roleId: true, units: true, invitedById: true, expiresAt: true, acceptedAt: true, revokedAt: true, createdAt: true },
+          }),
+          tx.shift.findMany({ orderBy: { startsAt: 'asc' } }),
+          tx.attendanceRecord.findMany({ orderBy: { clockInAt: 'asc' } }),
+          tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
+          tx.subscription.findUnique({
+            where: { accountId: access.accountId },
+            select: {
+              status: true,
+              period: true,
+              branchLimit: true,
+              currentPeriodStart: true,
+              currentPeriodEnd: true,
+              cancelAtPeriodEnd: true,
+              canceledAt: true,
+              provider: true,
+              paymentMethodLabel: true,
+              createdAt: true,
+            },
+          }),
+          tx.billingProfile.findUnique({ where: { accountId: access.accountId } }),
+          tx.payment.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.auditLog.findMany({ orderBy: { createdAt: 'asc' }, take: 20_000 }),
+        ]);
+      await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
+      return {
+        format: 'isletme-hesap-verisi',
+        version: EXPORT_FORMAT_VERSION,
+        exportedAt: now,
+        account,
+        businesses,
+        branches,
+        roles,
+        members: members.map((m) => ({
+          id: m.id,
+          userId: m.userId,
+          fullName: m.user.fullName,
+          email: m.user.email,
+          phone: m.user.phone,
+          role: m.role.name,
+          roleId: m.roleId,
+          status: m.status,
+          units: m.units,
+          createdAt: m.createdAt,
+        })),
+        invitations,
+        shifts,
+        attendance,
+        tasks,
+        leaveRequests: leaves,
+        subscription,
+        billingProfile,
+        payments: payments.map(({ providerRef: _ref, ...p }) => p),
+        auditLogs,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hesap kapatma
+  // ---------------------------------------------------------------------------
+
+  async closureStatus(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const a = await tx.account.findUniqueOrThrow({
+        where: { id: access.accountId },
+        select: { closureRequestedAt: true, closureRequestedById: true, deletionScheduledFor: true },
+      });
+      const by = a.closureRequestedById
+        ? await tx.membership.findFirst({ where: { userId: a.closureRequestedById }, select: { user: { select: { fullName: true } } } })
+        : null;
+      return {
+        requested: !!a.deletionScheduledFor,
+        requestedAt: a.closureRequestedAt,
+        requestedBy: by?.user.fullName ?? null,
+        deletionScheduledFor: a.deletionScheduledFor,
+        graceDays: deletionGraceDays(),
+      };
+    });
+  }
+
+  async requestClosure(access: Access, dto: CloseAccountDto, now = new Date()) {
+    await this.assertPassword(access.userId, dto.password);
+    const result = await this.db.run(access, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`);
+      const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
+      if (account.deletionScheduledFor) throw new ConflictException('Hesap için kapatma talebi zaten var.');
+      if (!sameName(account.name, dto.confirmName)) throw new BadRequestException('Hesap adı eşleşmiyor.');
+      const deletionScheduledFor = new Date(now.getTime() + deletionGraceDays() * DAY);
+      await tx.account.update({
+        where: { id: access.accountId },
+        data: { closureRequestedAt: now, closureRequestedById: access.userId, deletionScheduledFor },
+      });
+      // Abonelik dönem sonunda biter; yenileme yapılmaz.
+      const sub = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
+      let subscriptionCanceled = false;
+      if (sub && !sub.cancelAtPeriodEnd) {
+        await tx.subscription.update({
+          where: { accountId: access.accountId },
+          data: { cancelAtPeriodEnd: true, canceledAt: now, status: 'CANCELED' },
+        });
+        await tx.account.update({ where: { id: access.accountId }, data: { accessEndsAt: sub.currentPeriodEnd } });
+        subscriptionCanceled = true;
+      }
+      await audit(
+        tx,
+        { accountId: access.accountId, userId: access.userId },
+        { action: 'account.closure_requested', entityType: 'ACCOUNT', entityId: access.accountId, meta: { deletionScheduledFor: deletionScheduledFor.toISOString(), subscriptionCanceled } },
+      );
+      const others = await tx.membership.findMany({ where: { status: 'ACTIVE', id: { not: access.membershipId } }, select: { id: true } });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'ACCOUNT_CLOSING',
+        title: `${account.name} hesabı kapatılıyor`,
+        body: `Hesap salt okunur oldu. Veriler ${deletionScheduledFor.toISOString().slice(0, 10)} tarihinde silinecek; kendi verinizi Gizlilik sayfasından indirebilirsiniz.`,
+        entityType: 'ACCOUNT',
+        entityId: access.accountId,
+        recipients: others.map((o) => o.id),
+      });
+      return { deletionScheduledFor, subscriptionCanceled };
+    });
+    return { requested: true, ...result, graceDays: deletionGraceDays() };
+  }
+
+  async cancelClosure(access: Access) {
+    return this.db.run(access, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`);
+      const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
+      if (!account.deletionScheduledFor) throw new ConflictException('Bekleyen bir kapatma talebi yok.');
+      await tx.account.update({
+        where: { id: access.accountId },
+        data: { closureRequestedAt: null, closureRequestedById: null, deletionScheduledFor: null },
+      });
+      await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.closure_cancelled', entityType: 'ACCOUNT', entityId: access.accountId });
+      const others = await tx.membership.findMany({ where: { status: 'ACTIVE', id: { not: access.membershipId } }, select: { id: true } });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'ACCOUNT_CLOSING_CANCELLED',
+        title: `${account.name} hesabının kapatılması geri alındı`,
+        entityType: 'ACCOUNT',
+        entityId: access.accountId,
+        recipients: others.map((o) => o.id),
+      });
+      return { requested: false };
+    });
+  }
+
+  /** Silme günü gelmiş hesapları kalıcı siler. Zamanlayıcı çağırır. */
+  async purgeDueAccounts(now = new Date()) {
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ id: string }[]>(
+        Prisma.sql`SELECT account_deletion_due_ids AS id FROM account_deletion_due_ids(${now.toISOString()}::timestamp)`,
+      ),
+    );
+    const purged: string[] = [];
+    for (const { id } of rows) {
+      try {
+        const done = await this.db.run({ accountId: id }, async (tx) => {
+          await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${id}::uuid FOR UPDATE`);
+          const a = await tx.account.findUnique({ where: { id }, select: { deletionScheduledFor: true } });
+          // Son anda geri alınmış olabilir.
+          if (!a?.deletionScheduledFor || a.deletionScheduledFor > now) return false;
+          // Üyelikler role kısıtlı bağlı: önce onlar, sonra hesap (geri kalan her şey zincirleme silinir).
+          await tx.membership.deleteMany({});
+          await tx.account.delete({ where: { id } });
+          return true;
+        });
+        if (done) purged.push(id);
+      } catch (e) {
+        this.logger.error(`Hesap silinemedi (${id}): ${(e as Error).message}`);
+      }
+    }
+    if (purged.length) this.logger.log(`${purged.length} hesap kalıcı olarak silindi.`);
+    return purged;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kişisel hesabı silme (anonimleştirme)
+  // ---------------------------------------------------------------------------
+
+  async deleteMe(userId: string, dto: DeleteMeDto, now = new Date()) {
+    await this.assertPassword(userId, dto.password);
+    const memberships = await this.db.run({ userId }, (tx) =>
+      tx.membership.findMany({ where: { userId }, select: { accountId: true, status: true, role: { select: { isOwner: true } } } }),
+    );
+    // Sahibi olduğu etkin bir hesap varsa önce o hesap kapatılmalı ya da sahiplik devredilmeli.
+    for (const m of memberships.filter((x) => x.status === 'ACTIVE' && x.role.isOwner)) {
+      const closing = await this.db.run({ userId, accountId: m.accountId }, async (tx) => {
+        const a = await tx.account.findUnique({ where: { id: m.accountId }, select: { deletionScheduledFor: true } });
+        const otherOwners = await tx.membership.count({ where: { status: 'ACTIVE', userId: { not: userId }, role: { isOwner: true } } });
+        return !!a?.deletionScheduledFor || otherOwners > 0;
+      });
+      if (!closing) {
+        throw new ForbiddenException('Sahibi olduğunuz bir hesap var. Önce hesabı kapatın ya da sahipliği başka birine verin.');
+      }
+    }
+    for (const m of memberships) {
+      await this.db.run({ userId, accountId: m.accountId }, async (tx) => {
+        const own = await tx.membership.findFirst({ where: { userId }, select: { id: true, status: true } });
+        if (!own) return;
+        if (own.status === 'ACTIVE') await tx.membership.update({ where: { id: own.id }, data: { status: 'DISABLED' } });
+        await tx.notification.deleteMany({ where: { membershipId: own.id } });
+        await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
+      });
+    }
+    await this.db.run({ userId }, async (tx) => {
+      await tx.passwordResetToken.deleteMany({ where: { userId } });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          fullName: 'Silinmiş kullanıcı',
+          email: `silindi+${userId}@invalid.local`,
+          phone: null,
+          passwordHash: await hashPassword(randomBytes(32).toString('hex')),
+          // Var olan oturumlar geçersiz olur (jeton zamanı saniye hassasiyetinde: aynı saniyede verilenler de).
+          passwordChangedAt: new Date(now.getTime() + 1000),
+        },
+      });
+    });
+    return { deleted: true };
+  }
+
+  private async assertPassword(userId: string, password: string) {
+    const user = await this.db.run({ userId }, (tx) => tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true } }));
+    if (!user) throw new NotFoundException('Kullanıcı bulunamadı.');
+    if (!(await verifyPassword(password, user.passwordHash))) throw new BadRequestException('Parola yanlış.');
+  }
+}

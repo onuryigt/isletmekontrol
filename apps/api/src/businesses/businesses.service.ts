@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { Access } from '../access/access';
 import { assertBranchCapacity, BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
+import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
 
@@ -42,7 +43,11 @@ export class BusinessesService {
   async createBusiness(access: Access, dto: CreateBusinessDto) {
     // BUSINESS_CREATE yalnızca hesap kapsamında verilebilir.
     if (access.scopeOf('BUSINESS_CREATE') !== 'ACCOUNT') throw new ForbiddenException();
-    return this.db.run(access, (tx) => tx.business.create({ data: { ...dto, accountId: access.accountId } }));
+    return this.db.run(access, async (tx) => {
+      const b = await tx.business.create({ data: { ...dto, accountId: access.accountId } });
+      await audit(tx, access, { action: 'business.created', entityType: 'Business', entityId: b.id, meta: { name: b.name } });
+      return b;
+    });
   }
 
   async updateBusiness(access: Access, id: string, dto: UpdateBusinessDto) {
@@ -50,7 +55,11 @@ export class BusinessesService {
     if (!access.coversBusiness('BUSINESS_UPDATE', id)) {
       throw new ForbiddenException('Bu işletmeyi düzenleme yetkiniz yok.');
     }
-    return this.db.run(access, (tx) => tx.business.update({ where: { id }, data: { ...dto } }));
+    return this.db.run(access, async (tx) => {
+      const b = await tx.business.update({ where: { id }, data: { ...dto } });
+      await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: id, meta: { fields: Object.keys(dto) } });
+      return b;
+    });
   }
 
   async listBranches(access: Access, businessId?: string, archived = false) {
@@ -84,7 +93,9 @@ export class BusinessesService {
     }
     return this.db.run(access, async (tx) => {
       await assertBranchCapacity(tx, access.accountId, this.pricing);
-      return tx.branch.create({ data: { ...dto, accountId: access.accountId } });
+      const b = await tx.branch.create({ data: { ...dto, accountId: access.accountId } });
+      await audit(tx, access, { action: 'branch.created', entityType: 'Branch', entityId: b.id, meta: { name: b.name } });
+      return b;
     });
   }
 
@@ -93,7 +104,11 @@ export class BusinessesService {
     if (!access.coversBranch('BRANCH_UPDATE', branch)) {
       throw new ForbiddenException('Bu şubeyi düzenleme yetkiniz yok.');
     }
-    return this.db.run(access, (tx) => tx.branch.update({ where: { id }, data: { ...dto } }));
+    return this.db.run(access, async (tx) => {
+      const b = await tx.branch.update({ where: { id }, data: { ...dto } });
+      await audit(tx, access, { action: 'branch.updated', entityType: 'Branch', entityId: id, meta: { fields: Object.keys(dto) } });
+      return b;
+    });
   }
 
   /**
@@ -110,7 +125,9 @@ export class BusinessesService {
       await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`;
       const active = await tx.branch.count({ where: { archivedAt: null } });
       if (active <= 1) throw new ConflictException('Hesabın son etkin şubesi arşivlenemez.');
-      return tx.branch.update({ where: { id }, data: { archivedAt: new Date() } });
+      const b = await tx.branch.update({ where: { id }, data: { archivedAt: new Date() } });
+      await audit(tx, access, { action: 'branch.archived', entityType: 'Branch', entityId: id, meta: { name: b.name } });
+      return b;
     });
   }
 
@@ -123,7 +140,9 @@ export class BusinessesService {
     if (!branch.archivedAt) return branch;
     return this.db.run(access, async (tx) => {
       await assertBranchCapacity(tx, access.accountId, this.pricing);
-      return tx.branch.update({ where: { id }, data: { archivedAt: null } });
+      const b = await tx.branch.update({ where: { id }, data: { archivedAt: null } });
+      await audit(tx, access, { action: 'branch.restored', entityType: 'Branch', entityId: id, meta: { name: b.name } });
+      return b;
     });
   }
 }
