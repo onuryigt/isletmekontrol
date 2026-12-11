@@ -11,6 +11,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptIcon from '@mui/icons-material/ReceiptLong';
+import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import ReportIcon from '@mui/icons-material/Assessment';
@@ -71,6 +72,7 @@ export const NAV: NavItem[] = [
   { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
   { to: '/panel/satislar', label: 'Satışlar', icon: <ReceiptIcon />, permission: 'SALES_VIEW' },
   { to: '/panel/satis-kaynaklari', label: 'Satış kaynakları', icon: <PointOfSaleIcon />, permission: 'SALES_MANAGE' },
+  { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
   { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
   { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
   { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },

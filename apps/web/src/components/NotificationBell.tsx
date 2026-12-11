@@ -29,7 +29,12 @@ export type BellVariant = 'panel' | 'staff';
  * kendisine verilen görev, izninin sonucu) personel ekranına; yöneticiyi
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
-export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kind'>, variant: BellVariant): string | null {
+export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null }, variant: BellVariant): string | null {
+  // Ciro hedefi: sunucu genel bakışın gününü ve şubesini bağlantıya yazar.
+  if (n.kind === 'SALES_TARGET_MISSED') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
+  }
   const personal: Record<string, string> = {
     LEAVE_APPROVED: '/m/izin',
     LEAVE_REJECTED: '/m/izin',

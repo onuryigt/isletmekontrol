@@ -1,4 +1,5 @@
 import { IsIn, IsInt, IsNumber, IsOptional, Matches, Max, Min } from 'class-validator';
+import { ReportQueryDto } from '../reports/reports.dto';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -10,4 +11,10 @@ export class SetPayRateDto {
   @IsOptional() @IsInt() @Min(1) @Max(744) monthlyHours?: number;
   /** Ücretin geçerli olduğu ilk gün (YYYY-AA-GG). Verilmezse bugün. */
   @IsOptional() @Matches(DAY_RE, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) effectiveFrom?: string;
+}
+
+export class LaborReportQueryDto extends ReportQueryDto {
+  @IsOptional() @IsIn(['week', 'month']) groupBy?: 'week' | 'month';
+  /** CSV satırları: şube ya da kişi. */
+  @IsOptional() @IsIn(['branch', 'person']) by?: 'branch' | 'person';
 }

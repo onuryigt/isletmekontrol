@@ -80,30 +80,32 @@ model Account {
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
-  businesses      Business[]
-  branches        Branch[]
-  memberships     Membership[]
-  membershipUnits MembershipUnit[]
-  roles           Role[]
-  rolePermissions RolePermission[]
-  invitations     Invitation[]
-  shifts          Shift[]
-  attendance      AttendanceRecord[]
-  tasks           Task[]
-  leaveRequests   LeaveRequest[]
-  subscription    Subscription?
-  billingProfile  BillingProfile?
-  payments        Payment[]
-  notifications   Notification[]
-  pushDevices     PushDevice[]
-  auditLogs       AuditLog[]
-  salesSources    SalesSource[]
-  salesApiKeys    SalesApiKey[]
-  salesImports    SalesImport[]
-  sales           Sale[]
-  saleItems       SaleItem[]
-  salePayments    SalePayment[]
-  payRates        MemberPayRate[]
+  businesses         Business[]
+  branches           Branch[]
+  memberships        Membership[]
+  membershipUnits    MembershipUnit[]
+  roles              Role[]
+  rolePermissions    RolePermission[]
+  invitations        Invitation[]
+  shifts             Shift[]
+  attendance         AttendanceRecord[]
+  tasks              Task[]
+  leaveRequests      LeaveRequest[]
+  subscription       Subscription?
+  billingProfile     BillingProfile?
+  payments           Payment[]
+  notifications      Notification[]
+  pushDevices        PushDevice[]
+  auditLogs          AuditLog[]
+  salesSources       SalesSource[]
+  salesApiKeys       SalesApiKey[]
+  salesImports       SalesImport[]
+  sales              Sale[]
+  saleItems          SaleItem[]
+  salePayments       SalePayment[]
+  payRates           MemberPayRate[]
+  salesTargets       BranchSalesTarget[]
+  salesTargetResults BranchSalesTargetResult[]
 
   @@map("accounts")
 }
@@ -149,16 +151,18 @@ model Branch {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account            Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
-  business   Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  units        MembershipUnit[]
-  shifts       Shift[]
-  attendance   AttendanceRecord[]
-  tasks        Task[]
-  salesSources SalesSource[]
-  salesApiKeys SalesApiKey[]
-  sales        Sale[]
+  business           Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  units              MembershipUnit[]
+  shifts             Shift[]
+  attendance         AttendanceRecord[]
+  tasks              Task[]
+  salesSources       SalesSource[]
+  salesApiKeys       SalesApiKey[]
+  sales              Sale[]
+  salesTarget        BranchSalesTarget?
+  salesTargetResults BranchSalesTargetResult[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -893,4 +897,57 @@ model MemberPayRate {
   @@unique([accountId, membershipId, effectiveFrom])
   @@index([accountId])
   @@map("member_pay_rates")
+}
+
+/// Şube ciro hedefi. Haftanın her günü için ayrı tutar (pazartesi..pazar).
+model BranchSalesTarget {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  branchId          String   @map("branch_id") @db.Uuid
+  /// Kuruş, 7 değer (pazartesi..pazar). 0: o gün hedef yok.
+  dailyAmounts      Int[]    @map("daily_amounts")
+  /// Hedefin altında kalınca bildirim gönderilsin mi.
+  alertEnabled      Boolean  @default(true) @map("alert_enabled")
+  /// Net ciro hedefin yüzde kaçının altındaysa bildirim (1-100).
+  alertThresholdPct Int      @default(100) @map("alert_threshold_pct")
+  /// Dünün kontrol edildiği saat (şubenin saatiyle, 0-23).
+  checkHour         Int      @default(9) @map("check_hour")
+  updatedById       String?  @map("updated_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId])
+  @@index([accountId])
+  @@map("branch_sales_targets")
+}
+
+enum SalesTargetStatus {
+  MET
+  MISSED
+  NO_DATA
+}
+
+/// Bir günün hedef kontrolü (aynı gün iki kez bildirim gitmesin diye de tutulur).
+model BranchSalesTargetResult {
+  id            String            @id @default(uuid()) @db.Uuid
+  accountId     String            @map("account_id") @db.Uuid
+  branchId      String            @map("branch_id") @db.Uuid
+  day           DateTime          @db.Date
+  /// Kuruş.
+  target        Int
+  net           Int
+  receipts      Int
+  status        SalesTargetStatus
+  notifiedCount Int               @default(0) @map("notified_count")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, day])
+  @@index([accountId])
+  @@map("branch_sales_target_results")
 }

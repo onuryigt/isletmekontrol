@@ -1,4 +1,4 @@
-import { costRatio, hourlyCost, laborFor, PayRateIn, RateBook } from './cost';
+import { BranchDayWindow, costRatio, hourlyCost, laborByPersonDay, laborFor, PayRateIn, RateBook } from './cost';
 
 const d = (s: string) => new Date(s);
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -63,5 +63,65 @@ describe('personel maliyeti', () => {
     expect(costRatio(10_000, -5)).toBeNull();
     expect(costRatio(180_000, 650_000)).toBe(27.7);
     expect(costRatio(0, 100)).toBe(0);
+  });
+});
+
+describe('şube, gün ve kişi kırılımında maliyet', () => {
+  const book = new RateBook([
+    { membershipId: 'a', payType: 'HOURLY', amount: 15_000, monthlyHours: 225, effectiveFrom: day('2026-01-01') },
+    { membershipId: 'a', payType: 'HOURLY', amount: 20_000, monthlyHours: 225, effectiveFrom: day('2026-12-10') },
+  ]);
+  /** İstanbul (UTC+3) günleri. */
+  const win = (branchId: string, key: string): BranchDayWindow => {
+    const dd = day(key);
+    return { branchId, key, day: dd, start: new Date(dd.getTime() - 3 * 3_600_000), end: new Date(dd.getTime() + 21 * 3_600_000) };
+  };
+  const windows = ['2026-12-08', '2026-12-09', '2026-12-10'].flatMap((k) => [win('x', k), win('y', k)]);
+  const now = d('2026-12-11T12:00:00Z');
+
+  it('gece yarısını geçen mesai iki güne, her gün o günün ücretiyle bölünür', () => {
+    const { rows, missingRate } = laborByPersonDay(
+      windows,
+      // İstanbul 9 Aralık 22:00 – 10 Aralık 02:00
+      [{ membershipId: 'a', branchId: 'x', clockInAt: d('2026-12-09T19:00:00Z'), clockOutAt: d('2026-12-09T23:00:00Z') }],
+      [],
+      book,
+      now,
+    );
+    expect(missingRate).toEqual([]);
+    const by = Object.fromEntries(rows.map((r) => [r.day, r]));
+    expect(by['2026-12-09']).toMatchObject({ branchId: 'x', membershipId: 'a', minutes: 120, cost: 2 * 15_000 });
+    expect(by['2026-12-10']).toMatchObject({ minutes: 120, cost: 2 * 20_000 });
+  });
+
+  it('kayıt yalnızca kendi şubesine sayılır; ücreti olmayan ayrılır; planlanan ayrı', () => {
+    const { rows, missingRate } = laborByPersonDay(
+      windows,
+      [
+        { membershipId: 'a', branchId: 'y', clockInAt: d('2026-12-08T07:00:00Z'), clockOutAt: d('2026-12-08T10:00:00Z') },
+        { membershipId: 'b', branchId: 'x', clockInAt: d('2026-12-08T07:00:00Z'), clockOutAt: d('2026-12-08T08:00:00Z') },
+        // Pencere dışındaki şube
+        { membershipId: 'a', branchId: 'z', clockInAt: d('2026-12-08T07:00:00Z'), clockOutAt: d('2026-12-08T08:00:00Z') },
+      ],
+      [{ membershipId: 'a', branchId: 'y', startsAt: d('2026-12-08T06:00:00Z'), endsAt: d('2026-12-08T14:00:00Z') }],
+      book,
+      now,
+    );
+    expect(missingRate).toEqual(['b']);
+    const a = rows.find((r) => r.membershipId === 'a')!;
+    expect(a).toMatchObject({ branchId: 'y', day: '2026-12-08', minutes: 180, cost: 3 * 15_000, plannedMinutes: 480, plannedCost: 8 * 15_000 });
+    expect(rows.find((r) => r.membershipId === 'b')).toMatchObject({ branchId: 'x', minutes: 60, cost: 0 });
+    expect(rows.some((r) => r.branchId === 'z')).toBe(false);
+  });
+
+  it('açık kayıt şu ana kadar sayılır', () => {
+    const { rows } = laborByPersonDay(
+      [win('x', '2026-12-11')],
+      [{ membershipId: 'a', branchId: 'x', clockInAt: d('2026-12-11T10:00:00Z'), clockOutAt: null }],
+      [],
+      book,
+      now,
+    );
+    expect(rows[0]).toMatchObject({ minutes: 120, cost: 2 * 20_000 });
   });
 });

@@ -12,6 +12,7 @@ import {
   CardContent,
   Chip,
   Grid,
+  LinearProgress,
   Stack,
   Table,
   TableBody,
@@ -24,7 +25,7 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { DailyOverview as Overview, DayFigures } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
@@ -126,6 +127,7 @@ function BranchTable({ o }: { o: Overview }) {
   const labor = new Map((o.labor?.branches ?? []).map((b) => [b.id, b]));
   const ref = (id: string) => sales.get(id) ?? labor.get(id)!;
   const prevKey = o.isToday && o.sales?.total.previousDaySameTime ? 'previousDaySameTime' : 'previousDay';
+  const targets = new Map((o.target?.branches ?? []).map((t) => [t.branchId, t]));
   return (
     <TableContainer component={Card} sx={{ mt: 2 }}>
       <Table size="small" aria-label="Şubelere göre">
@@ -135,6 +137,7 @@ function BranchTable({ o }: { o: Overview }) {
             {o.sales && <TableCell align="right">Net ciro</TableCell>}
             {o.sales && <TableCell align="right">Fiş</TableCell>}
             {o.sales && <TableCell align="right">{o.isToday ? 'Düne göre (bu saate kadar)' : 'Önceki güne göre'}</TableCell>}
+            {targets.size > 0 && <TableCell align="right">Hedefe göre</TableCell>}
             {o.labor && <TableCell align="right">Personel maliyeti</TableCell>}
             {o.labor && o.sales && <TableCell align="right">Oran</TableCell>}
           </TableRow>
@@ -151,6 +154,7 @@ function BranchTable({ o }: { o: Overview }) {
                 {o.sales && <TableCell align="right">{s ? fmtMoney(s.day.net) : '–'}</TableCell>}
                 {o.sales && <TableCell align="right">{s ? s.day.receipts : '–'}</TableCell>}
                 {o.sales && <TableCell align="right">{s && prev ? fmtChange(pctChange(s.day.net, prev.net)) : '–'}</TableCell>}
+                {targets.size > 0 && <TableCell align="right">{targets.has(id) ? `%${targets.get(id)!.achievement.toLocaleString('tr-TR')}` : '–'}</TableCell>}
                 {o.labor && <TableCell align="right">{l ? fmtMoney(l.day.cost) : '–'}</TableCell>}
                 {o.labor && o.sales && <TableCell align="right">{l ? fmtRatio(l.day.ratio) : '–'}</TableCell>}
               </TableRow>
@@ -159,6 +163,37 @@ function BranchTable({ o }: { o: Overview }) {
         </TableBody>
       </Table>
     </TableContainer>
+  );
+}
+
+/** Seçilen günün ciro hedefi ve ne kadarının tutturulduğu. */
+function TargetBar({ target, label, branchCount }: { target: NonNullable<Overview['target']>; label: string; branchCount: number }) {
+  const met = target.achievement >= 100;
+  return (
+    <Card sx={{ mt: 2 }} aria-label="Ciro hedefi">
+      <CardContent>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+          <Typography variant="body2" color="text.secondary">
+            {label}
+          </Typography>
+          <Typography variant="body2">
+            {fmtMoney(target.net)} / {fmtMoney(target.target)} · <b>%{target.achievement.toLocaleString('tr-TR')}</b>
+          </Typography>
+        </Stack>
+        <LinearProgress
+          variant="determinate"
+          value={Math.max(0, Math.min(100, target.achievement))}
+          color={met ? 'success' : 'primary'}
+          sx={{ mt: 1, height: 8, borderRadius: 4 }}
+          aria-label={`Hedefin yüzde ${target.achievement}'i`}
+        />
+        {target.branches.length < branchCount && (
+          <Typography variant="caption" color="text.secondary">
+            Yalnızca hedefi olan {target.branches.length} şubenin cirosu sayıldı.
+          </Typography>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -191,8 +226,10 @@ export function DailyOverview() {
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
-  const [day, setDay] = useState('');
-  const [branchId, setBranchId] = useState('');
+  // Bildirimden gelinirse gün ve şube bağlantıda: /panel?gun=2026-12-10&sube=…
+  const [params] = useSearchParams();
+  const [day, setDay] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('gun') ?? '') ? params.get('gun')! : ''));
+  const [branchId, setBranchId] = useState(() => (/^[0-9a-f-]{36}$/i.test(params.get('sube') ?? '') ? params.get('sube')! : ''));
   const q = useOverview(day, branchId);
   const o = q.data;
 
@@ -269,6 +306,7 @@ export function DailyOverview() {
                 {n}
               </Alert>
             ))}
+          {o.target && <TargetBar target={o.target} label={o.isToday ? 'Bugünün hedefi' : `${fmtDate(o.day)} hedefi`} branchCount={o.sales?.branches.length ?? 0} />}
           <BranchTable o={o} />
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
             Tutarlar KDV dahil, iadeler düşülmüş; günler {o.timeZone} saatine göre.

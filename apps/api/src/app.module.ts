@@ -39,6 +39,11 @@ import { OverviewController } from './overview/overview.controller';
 import { OverviewService } from './overview/overview.service';
 import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
+import { LaborReportController } from './payroll/labor-report.controller';
+import { LaborReportService } from './payroll/labor-report.service';
+import { SalesTargetsController } from './sales/targets.controller';
+import { SalesTargetScheduler } from './sales/targets.scheduler';
+import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
@@ -63,7 +68,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, OverviewController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -82,6 +87,9 @@ function jwtSecret() {
     SalesSourcesService,
     SalesReportsService,
     PayrollService,
+    LaborReportService,
+    SalesTargetsService,
+    SalesTargetScheduler,
     OverviewService,
     SalesIngestService,
     PrivacyService,

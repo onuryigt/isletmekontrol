@@ -627,6 +627,13 @@ export interface DailyOverview {
     branches: (UnitRef & { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor })[];
     missingRates: { membershipId: string; personName: string }[];
   } | null;
+  /** Seçilen günün ciro hedefi (hedefi olan şubeler); hedef yoksa null. */
+  target?: {
+    target: number;
+    net: number;
+    achievement: number;
+    branches: { branchId: string; target: number; net: number; achievement: number }[];
+  } | null;
 }
 
 export type PayType = 'HOURLY' | 'MONTHLY';
@@ -654,4 +661,62 @@ export interface PayRateHistory {
   membershipId: string;
   personName: string;
   rates: PayRate[];
+}
+
+/** Personel maliyeti raporunun bir hücresi. Tutarlar kuruş. */
+export interface LaborCell {
+  cost: number;
+  minutes: number;
+  plannedCost: number;
+  plannedMinutes: number;
+  /** Net ciro; ciroyu görme yetkisi yoksa null. */
+  net: number | null;
+  /** Maliyet / net ciro (%). */
+  ratio: number | null;
+}
+
+export interface LaborCostReport {
+  from: string;
+  to: string;
+  groupBy: 'week' | 'month';
+  timeZone: string;
+  asOf: string;
+  salesVisible: boolean;
+  branches: (UnitRef & LaborCell & { salesVisible: boolean })[];
+  total: LaborCell;
+  periods: { key: string; label: string; from: string; to: string; total: LaborCell; branches: ({ id: string } & LaborCell)[] }[];
+  people: {
+    membershipId: string;
+    personName: string;
+    branchIds: string[];
+    cost: number;
+    minutes: number;
+    plannedCost: number;
+    plannedMinutes: number;
+    periods: ({ key: string } & LaborCell)[];
+  }[];
+  hiddenPeople: number;
+  missingRates: { membershipId: string; personName: string }[];
+}
+
+export type SalesTargetStatus = 'MET' | 'MISSED' | 'NO_DATA';
+
+/** Şube ciro hedefi. dailyAmounts pazartesi..pazar, kuruş; 0 o gün hedef yok. */
+export interface SalesTarget {
+  dailyAmounts: number[];
+  alertEnabled: boolean;
+  alertThresholdPct: number;
+  checkHour: number;
+  updatedAt: string;
+}
+
+export interface BranchSalesTarget {
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  timeZone: string;
+  canManage: boolean;
+  target: SalesTarget | null;
+  recent: { day: string; target: number; net: number; status: SalesTargetStatus; achievement: number }[];
 }

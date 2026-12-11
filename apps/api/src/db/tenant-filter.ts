@@ -39,6 +39,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   SaleItem: 'accountId',
   SalePayment: 'accountId',
   MemberPayRate: 'accountId',
+  BranchSalesTarget: 'accountId',
+  BranchSalesTargetResult: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

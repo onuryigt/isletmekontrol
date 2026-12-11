@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -111,4 +112,23 @@ export class PushSaleDto {
 
 export class PushSalesDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => PushSaleDto) sales!: PushSaleDto[];
+}
+
+export class SetSalesTargetDto {
+  /**
+   * Haftanın her günü için hedef net ciro (TL, KDV dahil), pazartesiden
+   * pazara 7 değer. 0: o gün hedef yok (ör. kapalı gün).
+   */
+  @IsArray()
+  @ArrayMinSize(7)
+  @ArrayMaxSize(7)
+  @IsNumber({ maxDecimalPlaces: 2 }, { each: true })
+  @Min(0, { each: true })
+  @Max(100_000_000, { each: true })
+  dailyAmounts!: number[];
+  @IsOptional() @IsBoolean() alertEnabled?: boolean;
+  /** Net ciro hedefin yüzde kaçının altında kalırsa bildirim gitsin (1-100, varsayılan 100). */
+  @IsOptional() @IsInt() @Min(1) @Max(100) alertThresholdPct?: number;
+  /** Dünün kontrol edileceği saat, şubenin saatiyle (0-23, varsayılan 9). */
+  @IsOptional() @IsInt() @Min(0) @Max(23) checkHour?: number;
 }

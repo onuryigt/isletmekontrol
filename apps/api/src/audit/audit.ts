@@ -56,6 +56,8 @@ export const AUDIT_ACTIONS = {
   'sales.import_undone': 'Satış içe aktarımı geri alındı',
   'payroll.rate_set': 'Personel ücreti girildi veya değişti',
   'payroll.rate_deleted': 'Personel ücreti kaydı silindi',
+  'sales.target_set': 'Şube ciro hedefi girildi veya değişti',
+  'sales.target_deleted': 'Şube ciro hedefi kaldırıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -168,7 +168,7 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs, payRates] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs, payRates, salesTargets] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
@@ -207,6 +207,7 @@ export class PrivacyService {
           tx.payment.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.auditLog.findMany({ orderBy: { createdAt: 'asc' }, take: 20_000 }),
           tx.memberPayRate.findMany({ orderBy: [{ membershipId: 'asc' }, { effectiveFrom: 'asc' }] }),
+          tx.branchSalesTarget.findMany({ orderBy: { createdAt: 'asc' } }),
         ]);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
@@ -235,6 +236,7 @@ export class PrivacyService {
         tasks,
         leaveRequests: leaves,
         payRates,
+        salesTargets,
         subscription,
         billingProfile,
         payments: payments.map(({ providerRef: _ref, ...p }) => p),
