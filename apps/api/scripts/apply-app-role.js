@@ -1,0 +1,50 @@
+/**
+ * Migration sonrası, uygulamanın çalışırken kullandığı veritabanı rolüne
+ * tablo yetkilerini verir.
+ *
+ * Neden ayrı rol: migration'ları çalıştıran rol tabloların sahibidir ve
+ * genelde süper kullanıcıdır; süper kullanıcılar satır düzeyi güvenliğe
+ * takılmaz. Uygulama bu yüzden yetkisi kısıtlı ayrı bir rolle bağlanır.
+ *
+ * Rolün kendisi ortam kurulurken bir kez oluşturulur:
+ *   CREATE ROLE isletme_app LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+ *
+ * Kullanım: DATABASE_URL=<sahip rol> APP_DB_ROLE=isletme_app node scripts/apply-app-role.js
+ */
+const { PrismaClient } = require('@prisma/client');
+
+async function applyAppRole(databaseUrl, role) {
+  if (!/^[a-z_][a-z0-9_]*$/.test(role)) {
+    throw new Error(`Geçersiz rol adı: ${role}`);
+  }
+  const db = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    const r = `"${role}"`;
+    const statements = [
+      `GRANT USAGE ON SCHEMA public TO ${r}`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${r}`,
+      `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
+      `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
+    ];
+    for (const sql of statements) await db.$executeRawUnsafe(sql);
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+module.exports = { applyAppRole };
+
+if (require.main === module) {
+  const url = process.env.DATABASE_URL;
+  const role = process.env.APP_DB_ROLE || 'isletme_app';
+  if (!url) {
+    console.error('DATABASE_URL gerekli');
+    process.exit(1);
+  }
+  applyAppRole(url, role)
+    .then(() => console.log(`Yetkiler verildi: ${role}`))
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    });
+}

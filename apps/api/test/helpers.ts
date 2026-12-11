@@ -1,0 +1,69 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import request from 'supertest';
+
+export function testEnv(): { ownerUrl: string; appUrl: string } {
+  return JSON.parse(readFileSync(join(__dirname, '..', '.pgtest', 'env.json'), 'utf8'));
+}
+
+export async function createTestApp(): Promise<INestApplication> {
+  const { appUrl } = testEnv();
+  process.env.APP_DATABASE_URL = appUrl;
+  process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
+  // Modüller ortam değişkenleri ayarlandıktan sonra yüklenmeli.
+  const { AppModule } = await import('../src/app.module');
+  const { configureApp } = await import('../src/bootstrap');
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = configureApp(moduleRef.createNestApplication());
+  await app.init();
+  return app;
+}
+
+let counter = 0;
+export function uniqueEmail(prefix = 'kisi') {
+  counter += 1;
+  return `${prefix}.${Date.now()}.${counter}@ornek.test`;
+}
+
+export interface SignedUp {
+  token: string;
+  accountId: string;
+  businessId: string;
+  branchId: string;
+  userId: string;
+  email: string;
+}
+
+export async function signup(app: INestApplication, businessName = 'Deneme Kafe'): Promise<SignedUp> {
+  const email = uniqueEmail('sahip');
+  const res = await request(app.getHttpServer())
+    .post('/auth/signup')
+    .send({ fullName: 'Hesap Sahibi', email, password: 'parola-12345', businessName })
+    .expect(201);
+  return {
+    token: res.body.accessToken,
+    accountId: res.body.account.id,
+    businessId: res.body.business.id,
+    branchId: res.body.branch.id,
+    userId: res.body.user.id,
+    email,
+  };
+}
+
+/** Bir hesap adına istek: jeton ve hesap başlığı hazır. */
+export function as(app: INestApplication, token: string, accountId?: string) {
+  const server = app.getHttpServer();
+  const wrap = (r: request.Test) => {
+    r.set('Authorization', `Bearer ${token}`);
+    if (accountId) r.set('X-Account-Id', accountId);
+    return r;
+  };
+  return {
+    get: (url: string) => wrap(request(server).get(url)),
+    post: (url: string) => wrap(request(server).post(url)),
+    patch: (url: string) => wrap(request(server).patch(url)),
+    delete: (url: string) => wrap(request(server).delete(url)),
+  };
+}

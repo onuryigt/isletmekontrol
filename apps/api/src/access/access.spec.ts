@@ -1,0 +1,105 @@
+import { Access, AccessInput } from './access';
+
+const base: AccessInput = {
+  userId: 'u',
+  accountId: 'acc',
+  membershipId: 'm',
+  roleId: 'r',
+  isOwner: false,
+  permissions: [],
+  unitBusinessIds: [],
+  unitBranches: [],
+};
+
+const make = (over: Partial<AccessInput>) => new Access({ ...base, ...over });
+
+describe('Access', () => {
+  it('varsayılan kapalı: rolde olmayan izin yok', () => {
+    const a = make({});
+    expect(a.has('BRANCH_VIEW')).toBe(false);
+    expect(a.coversBusiness('BUSINESS_VIEW', 'b1')).toBe(false);
+    expect(a.branchWhere('BRANCH_VIEW')).toBeNull();
+    expect(a.visibleBusinessIds('BUSINESS_VIEW')).toBeNull();
+  });
+
+  it('hesap kapsamı her şeyi kapsar', () => {
+    const a = make({ permissions: [{ permission: 'BRANCH_UPDATE', scope: 'ACCOUNT' }] });
+    expect(a.coversBranch('BRANCH_UPDATE', { id: 'x', businessId: 'y' })).toBe(true);
+    expect(a.branchWhere('BRANCH_UPDATE')).toEqual({});
+  });
+
+  it('işletme kapsamı yalnızca üyenin işletmelerini kapsar', () => {
+    const a = make({
+      permissions: [{ permission: 'BRANCH_UPDATE', scope: 'BUSINESS' }],
+      unitBusinessIds: ['b1'],
+    });
+    expect(a.coversBranch('BRANCH_UPDATE', { id: 's1', businessId: 'b1' })).toBe(true);
+    expect(a.coversBranch('BRANCH_UPDATE', { id: 's2', businessId: 'b2' })).toBe(false);
+    expect(a.coversBusiness('BRANCH_UPDATE', 'b1')).toBe(true);
+  });
+
+  it('şubeye bağlı biri işletme kapsamında o şubenin işletmesini kapsar', () => {
+    const a = make({
+      permissions: [{ permission: 'MEMBER_VIEW', scope: 'BUSINESS' }],
+      unitBranches: [{ branchId: 's1', businessId: 'b1' }],
+    });
+    expect(a.coversBranch('MEMBER_VIEW', { id: 's9', businessId: 'b1' })).toBe(true);
+  });
+
+  it('şube kapsamı yalnızca üyenin şubelerini kapsar, işletmenin tamamını kapsamaz', () => {
+    const a = make({
+      permissions: [{ permission: 'BRANCH_UPDATE', scope: 'BRANCH' }],
+      unitBranches: [{ branchId: 's1', businessId: 'b1' }],
+    });
+    expect(a.coversBranch('BRANCH_UPDATE', { id: 's1', businessId: 'b1' })).toBe(true);
+    expect(a.coversBranch('BRANCH_UPDATE', { id: 's2', businessId: 'b1' })).toBe(false);
+    expect(a.coversBusiness('BRANCH_UPDATE', 'b1')).toBe(false);
+  });
+
+  it('kendi kaydı kapsamı hiçbir birimi kapsamaz', () => {
+    const a = make({
+      permissions: [{ permission: 'ATTENDANCE_VIEW', scope: 'OWN' }],
+      unitBranches: [{ branchId: 's1', businessId: 'b1' }],
+    });
+    expect(a.has('ATTENDANCE_VIEW')).toBe(true);
+    expect(a.coversBranch('ATTENDANCE_VIEW', { id: 's1', businessId: 'b1' })).toBe(false);
+  });
+
+  it('dar kapsamda kişi çalıştığı işletmeleri görür', () => {
+    const a = make({
+      permissions: [{ permission: 'BUSINESS_VIEW', scope: 'BRANCH' }],
+      unitBranches: [{ branchId: 's1', businessId: 'b1' }],
+    });
+    expect(a.visibleBusinessIds('BUSINESS_VIEW')).toEqual(['b1']);
+  });
+
+  it('aynı izin iki kez gelirse geniş kapsam geçerli', () => {
+    const a = make({
+      permissions: [
+        { permission: 'MEMBER_VIEW', scope: 'BRANCH' },
+        { permission: 'MEMBER_VIEW', scope: 'BUSINESS' },
+      ],
+    });
+    expect(a.scopeOf('MEMBER_VIEW')).toBe('BUSINESS');
+  });
+
+  describe('canGrant (yetki yükseltme koruması)', () => {
+    const manager = make({
+      permissions: [
+        { permission: 'MEMBER_VIEW', scope: 'BRANCH' },
+        { permission: 'SHIFT_VIEW', scope: 'BRANCH' },
+      ],
+    });
+    it('sahip olunan izni aynı veya dar kapsamla verebilir', () => {
+      expect(manager.canGrant([{ permission: 'SHIFT_VIEW', scope: 'OWN' }])).toBe(true);
+      expect(manager.canGrant([{ permission: 'SHIFT_VIEW', scope: 'BRANCH' }])).toBe(true);
+    });
+    it('daha geniş kapsam veya sahip olunmayan izin veremez', () => {
+      expect(manager.canGrant([{ permission: 'SHIFT_VIEW', scope: 'BUSINESS' }])).toBe(false);
+      expect(manager.canGrant([{ permission: 'ROLE_MANAGE', scope: 'ACCOUNT' }])).toBe(false);
+    });
+    it('hesap sahibi her şeyi verebilir', () => {
+      expect(make({ isOwner: true }).canGrant([{ permission: 'ROLE_MANAGE', scope: 'ACCOUNT' }])).toBe(true);
+    });
+  });
+});

@@ -1,0 +1,11 @@
+{
+  "name": "isletme-saas",
+  "private": true,
+  "description": "Çok hesaplı, çok işletmeli ve çok şubeli işletme yönetim ürünü (çalışma adı)",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "test": "npm test -w apps/api",
+    "build": "npm run build -w apps/api"
+  },
+  "engines": { "node": ">=20" }
+}

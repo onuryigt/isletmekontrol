@@ -1,0 +1,94 @@
+/**
+ * Yeni hesaba kayıtta gelen hazır roller. Müşteri bunları düzenleyebilir
+ * (Hesap Sahibi hariç) ve kendi rollerini ekleyebilir.
+ */
+import { PermissionScope } from '@prisma/client';
+
+import { PERMISSIONS, PermissionKey } from './permissions';
+
+export interface RoleTemplate {
+  key: string;
+  name: string;
+  description: string;
+  isOwner?: boolean;
+  permissions: [PermissionKey, PermissionScope][];
+}
+
+/** İzni, izin verilen en geniş kapsamla verir (en fazla `max`). */
+function widest(max: PermissionScope, keys: PermissionKey[]): [PermissionKey, PermissionScope][] {
+  const order: PermissionScope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
+  const start = order.indexOf(max);
+  return keys.map((key) => {
+    const def = PERMISSIONS.find((p) => p.key === key)!;
+    const scopes = def.scopes as readonly PermissionScope[];
+    const scope = order.slice(start).find((s) => scopes.includes(s));
+    if (!scope) throw new Error(`${key} için ${max} veya daha dar kapsam yok`);
+    return [key, scope];
+  });
+}
+
+export const ROLE_TEMPLATES: RoleTemplate[] = [
+  {
+    key: 'OWNER',
+    name: 'Hesap Sahibi',
+    description: 'Hesaptaki her şeye erişir. Düzenlenemez.',
+    isOwner: true,
+    permissions: PERMISSIONS.map((p) => [p.key, p.scopes[0]] as [PermissionKey, PermissionScope]),
+  },
+  {
+    key: 'BUSINESS_MANAGER',
+    name: 'İşletme Yöneticisi',
+    description: 'Bağlı olduğu işletmeleri ve şubelerini yönetir.',
+    permissions: [
+      ['ROLE_VIEW', 'ACCOUNT'],
+      ...widest('BUSINESS', [
+        'BUSINESS_VIEW', 'BUSINESS_UPDATE', 'BRANCH_VIEW', 'BRANCH_CREATE', 'BRANCH_UPDATE',
+        'MEMBER_VIEW', 'MEMBER_MANAGE', 'SHIFT_VIEW', 'SHIFT_MANAGE', 'ATTENDANCE_VIEW',
+        'ATTENDANCE_MANAGE', 'LEAVE_APPROVE', 'TASK_VIEW', 'TASK_MANAGE', 'REPORT_VIEW',
+      ]),
+      ['ATTENDANCE_SELF', 'OWN'],
+      ['LEAVE_REQUEST', 'OWN'],
+    ],
+  },
+  {
+    key: 'BRANCH_MANAGER',
+    name: 'Şube Müdürü',
+    description: 'Bağlı olduğu şubeleri yönetir.',
+    permissions: [
+      ...widest('BRANCH', [
+        'BUSINESS_VIEW', 'BRANCH_VIEW', 'BRANCH_UPDATE', 'MEMBER_VIEW', 'MEMBER_MANAGE',
+        'SHIFT_VIEW', 'SHIFT_MANAGE', 'ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'LEAVE_APPROVE',
+        'TASK_VIEW', 'TASK_MANAGE', 'REPORT_VIEW',
+      ]),
+      ['ATTENDANCE_SELF', 'OWN'],
+      ['LEAVE_REQUEST', 'OWN'],
+    ],
+  },
+  {
+    key: 'SHIFT_LEAD',
+    name: 'Vardiya Sorumlusu',
+    description: 'Şubedeki vardiyayı ve görevleri takip eder.',
+    permissions: [
+      ...widest('BRANCH', [
+        'BUSINESS_VIEW', 'BRANCH_VIEW', 'MEMBER_VIEW', 'SHIFT_VIEW', 'ATTENDANCE_VIEW',
+        'TASK_VIEW', 'TASK_MANAGE',
+      ]),
+      ['ATTENDANCE_SELF', 'OWN'],
+      ['LEAVE_REQUEST', 'OWN'],
+    ],
+  },
+  {
+    key: 'STAFF',
+    name: 'Personel',
+    description: 'Kendi vardiyasını, görevlerini ve mesaisini görür.',
+    permissions: [
+      ['BUSINESS_VIEW', 'BRANCH'],
+      ['BRANCH_VIEW', 'BRANCH'],
+      ['SHIFT_VIEW', 'OWN'],
+      ['ATTENDANCE_SELF', 'OWN'],
+      ['ATTENDANCE_VIEW', 'OWN'],
+      ['LEAVE_REQUEST', 'OWN'],
+      ['TASK_VIEW', 'OWN'],
+    ],
+  },
+];

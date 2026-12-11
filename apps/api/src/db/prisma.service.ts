@@ -1,0 +1,85 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma, PrismaClient } from '@prisma/client';
+
+import { currentDbContext, DbContext, dbContextStorage } from './request-context';
+import { applyTenantFilter } from './tenant-filter';
+
+function buildClient(url?: string) {
+  const base = new PrismaClient(url ? { datasourceUrl: url } : undefined);
+  const extended = base.$extends({
+    name: 'tenant-filter',
+    query: {
+      $allModels: {
+        async $allOperations({ model, operation, args, query }) {
+          return query(applyTenantFilter(model, operation, args as any, currentDbContext()) as any);
+        },
+      },
+    },
+  });
+  return { base, extended };
+}
+
+type Extended = ReturnType<typeof buildClient>['extended'];
+/** Bir `run` çağrısının içinde kullanılan işlem istemcisi. */
+export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>;
+
+/**
+ * Veritabanına tek giriş noktası.
+ *
+ * Her iş `run(ctx, tx => ...)` içinde yapılır: işlem açılır, oturumdaki
+ * hesap ve kullanıcı PostgreSQL'e bildirilir (satır düzeyi güvenlik bunları
+ * okur) ve sorgulara otomatik hesap filtresi eklenir.
+ */
+@Injectable()
+export class PrismaService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PrismaService.name);
+  private readonly base: PrismaClient;
+  private readonly client: Extended;
+
+  constructor() {
+    const { base, extended } = buildClient(process.env.APP_DATABASE_URL);
+    this.base = base;
+    this.client = extended;
+  }
+
+  async onModuleInit() {
+    await this.base.$connect();
+    await this.assertRowLevelSecurityEnforced();
+  }
+
+  async onModuleDestroy() {
+    await this.base.$disconnect();
+  }
+
+  /**
+   * Uygulamanın bağlandığı rol satır düzeyi güvenliği atlayabiliyorsa
+   * (süper kullanıcı veya BYPASSRLS) açılmayı reddeder. Böyle bir rolle
+   * hesaplar arası ayrım yalnızca uygulama koduna kalırdı.
+   */
+  async assertRowLevelSecurityEnforced() {
+    const rows = await this.base.$queryRaw<{ rolsuper: boolean; rolbypassrls: boolean }[]>(
+      Prisma.sql`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
+    );
+    const role = rows[0];
+    if (role && (role.rolsuper || role.rolbypassrls)) {
+      if (process.env.ALLOW_RLS_BYPASS_ROLE === 'true') {
+        this.logger.warn('Veritabanı rolü satır düzeyi güvenliği atlıyor (izin verildi).');
+        return;
+      }
+      throw new Error(
+        'APP_DATABASE_URL süper kullanıcı veya BYPASSRLS yetkili bir rolle bağlanıyor. ' +
+          'Uygulama kısıtlı bir rolle çalışmalı (bkz. scripts/apply-app-role.js).',
+      );
+    }
+  }
+
+  async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId };
+    return dbContextStorage.run(frozen, () =>
+      this.client.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true)`;
+        return fn(tx as Tx);
+      }),
+    );
+  }
+}

@@ -1,0 +1,55 @@
+/**
+ * Yeni bir hesabı kurar: hesap, ilk işletme, ilk şube, hazır roller ve
+ * hesap sahibinin üyeliği. Çağıran, `run({ userId, accountId })` ile
+ * açılmış işlemin içinde olmalı (satır düzeyi güvenlik yeni hesabın
+ * kimliğini bekler).
+ */
+import type { Tx } from '../db/prisma.service';
+import { ROLE_TEMPLATES } from '../access/role-templates';
+
+export const TRIAL_DAYS = 14;
+
+export interface ProvisionInput {
+  accountId: string;
+  ownerUserId: string;
+  accountName: string;
+  businessName: string;
+  sector?: string;
+  branchName?: string;
+  now?: Date;
+}
+
+export async function provisionAccount(tx: Tx, input: ProvisionInput) {
+  const now = input.now ?? new Date();
+  const account = await tx.account.create({
+    data: {
+      id: input.accountId,
+      name: input.accountName,
+      status: 'TRIAL',
+      trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
+    },
+  });
+  const accountId = input.accountId;
+  const business = await tx.business.create({
+    data: { accountId, name: input.businessName, sector: input.sector },
+  });
+  const branch = await tx.branch.create({
+    data: { accountId, businessId: business.id, name: input.branchName ?? 'Merkez' },
+  });
+
+  let ownerRoleId = '';
+  for (const t of ROLE_TEMPLATES) {
+    const role = await tx.role.create({
+      data: { accountId, name: t.name, description: t.description, templateKey: t.key, isOwner: !!t.isOwner },
+    });
+    await tx.rolePermission.createMany({
+      data: t.permissions.map(([permission, scope]) => ({ accountId, roleId: role.id, permission, scope })),
+    });
+    if (t.isOwner) ownerRoleId = role.id;
+  }
+
+  const membership = await tx.membership.create({
+    data: { accountId, userId: input.ownerUserId, roleId: ownerRoleId },
+  });
+  return { account, business, branch, membership };
+}

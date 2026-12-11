@@ -1,0 +1,70 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { BusinessesService } from './businesses.service';
+import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
+
+@Controller()
+export class BusinessesController {
+  constructor(private readonly service: BusinessesService) {}
+
+  @RequirePermission('BUSINESS_VIEW')
+  @Get('businesses')
+  list(@CurrentAccess() access: Access) {
+    return this.service.listBusinesses(access);
+  }
+
+  @RequirePermission('BUSINESS_VIEW')
+  @Get('businesses/:id')
+  get(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.getBusiness(access, id);
+  }
+
+  @RequirePermission('BUSINESS_CREATE')
+  @Post('businesses')
+  create(@CurrentAccess() access: Access, @Body() dto: CreateBusinessDto) {
+    return this.service.createBusiness(access, dto);
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @Patch('businesses/:id')
+  update(
+    @CurrentAccess() access: Access,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateBusinessDto,
+  ) {
+    return this.service.updateBusiness(access, id, dto);
+  }
+
+  @RequirePermission('BRANCH_VIEW')
+  @Get('branches')
+  listBranches(
+    @CurrentAccess() access: Access,
+    @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
+  ) {
+    return this.service.listBranches(access, businessId);
+  }
+
+  @RequirePermission('BRANCH_VIEW')
+  @Get('branches/:id')
+  getBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.getBranch(access, id);
+  }
+
+  @RequirePermission('BRANCH_CREATE')
+  @Post('branches')
+  createBranch(@CurrentAccess() access: Access, @Body() dto: CreateBranchDto) {
+    return this.service.createBranch(access, dto);
+  }
+
+  @RequirePermission('BRANCH_UPDATE')
+  @Patch('branches/:id')
+  updateBranch(
+    @CurrentAccess() access: Access,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateBranchDto,
+  ) {
+    return this.service.updateBranch(access, id, dto);
+  }
+}

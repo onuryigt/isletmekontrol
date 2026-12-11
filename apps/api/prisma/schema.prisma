@@ -1,0 +1,228 @@
+// Veri modeli: Hesap → İşletme → Şube, kullanıcılar üyelikle bağlanır.
+//
+// Kural: Bir müşteriye ait her tablo `account_id` taşır ve PostgreSQL satır
+// düzeyi güvenliği (RLS) altındadır. Tek istisna `users` tablosudur: kişi
+// kimliği hesaplar arası ortaktır (bir muhasebeci iki ayrı hesaba üye
+// olabilir) ve yalnızca kimlik servisi tarafından okunur.
+//
+// RLS politikaları ilk migration'ın sonunda elle yazılmıştır. Yeni bir
+// müşteri tablosu eklenirken `account_id` sütunu ve politika eklenmezse
+// test/rls-coverage.e2e-spec.ts kırılır.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("APP_DATABASE_URL")
+  directUrl = env("DATABASE_URL")
+}
+
+enum AccountStatus {
+  TRIAL
+  ACTIVE
+  READ_ONLY
+  SUSPENDED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// İzin kapsamı: hesabın tamamı, üyenin işletme(ler)i, üyenin şube(ler)i
+/// ya da yalnızca kişinin kendi kayıtları.
+enum PermissionScope {
+  ACCOUNT
+  BUSINESS
+  BRANCH
+  OWN
+}
+
+/// Kişi kimliği. Hesaplar arası ortak, RLS dışında.
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  phone        String?  @unique
+  fullName     String   @map("full_name")
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  memberships Membership[]
+
+  @@map("users")
+}
+
+/// Hesap (abone): ürünü satın alan taraf. Plan ve şube sayısı burada sayılır.
+model Account {
+  id          String        @id @default(uuid()) @db.Uuid
+  name        String
+  status      AccountStatus @default(TRIAL)
+  trialEndsAt DateTime?     @map("trial_ends_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  businesses      Business[]
+  branches        Branch[]
+  memberships     Membership[]
+  membershipUnits MembershipUnit[]
+  roles           Role[]
+  rolePermissions RolePermission[]
+  invitations     Invitation[]
+
+  @@map("accounts")
+}
+
+/// İşletme: hesabın altındaki marka veya şirket.
+model Business {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  name       String
+  legalName  String?  @map("legal_name")
+  taxNumber  String?  @map("tax_number")
+  taxOffice  String?  @map("tax_office")
+  sector     String?
+  timezone   String   @default("Europe/Istanbul")
+  currency   String   @default("TRY")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branches Branch[]
+  units    MembershipUnit[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("businesses")
+}
+
+/// Şube: işletmenin fiziksel noktası.
+model Branch {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  name            String
+  address         String?
+  latitude        Float?
+  longitude       Float?
+  geofenceRadiusM Int?      @map("geofence_radius_m")
+  timezone        String?
+  archivedAt      DateTime? @map("archived_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
+  business Business         @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  units    MembershipUnit[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("branches")
+}
+
+/// Rol: her hesabın kendi rolleri. Kayıtta hazır şablonlar gelir.
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  name        String
+  description String?
+  /// Şablondan geldiyse şablon anahtarı (OWNER, BUSINESS_MANAGER...).
+  templateKey String?  @map("template_key")
+  /// Hesap sahibi rolü: düzenlenemez, silinemez.
+  isOwner     Boolean  @default(false) @map("is_owner")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  permissions RolePermission[]
+  memberships Membership[]
+  invitations Invitation[]
+
+  @@unique([accountId, name])
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("roles")
+}
+
+/// Rolün bir izni ve o iznin kapsamı.
+model RolePermission {
+  id         String          @id @default(uuid()) @db.Uuid
+  accountId  String          @map("account_id") @db.Uuid
+  roleId     String          @map("role_id") @db.Uuid
+  permission String
+  scope      PermissionScope
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([roleId, permission])
+  @@index([accountId])
+  @@map("role_permissions")
+}
+
+/// Üyelik: kullanıcı ile hesap arasındaki bağ. Rolü ve birimleri taşır.
+model Membership {
+  id        String           @id @default(uuid()) @db.Uuid
+  accountId String           @map("account_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  roleId    String           @map("role_id") @db.Uuid
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role    Role             @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
+  units   MembershipUnit[]
+
+  @@unique([accountId, userId])
+  @@unique([accountId, id])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// Üyenin bağlı olduğu işletme veya şube. Tam olarak biri dolu olur.
+model MembershipUnit {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  membershipId String  @map("membership_id") @db.Uuid
+  businessId   String? @map("business_id") @db.Uuid
+  branchId     String? @map("branch_id") @db.Uuid
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  business   Business?  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch     Branch?    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId])
+  @@map("membership_units")
+}
+
+/// Davet: personel bağlantıyla hesaba katılır. Bağlantıdaki gizli değerin
+/// yalnızca özeti saklanır.
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  email       String
+  roleId      String    @map("role_id") @db.Uuid
+  /// Davetle verilecek birimler: [{ businessId } | { branchId }]
+  units       Json      @default("[]")
+  secretHash  String    @map("secret_hash")
+  invitedById String    @map("invited_by_id") @db.Uuid
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("invitations")
+}

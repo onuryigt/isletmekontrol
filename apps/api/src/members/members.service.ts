@@ -1,0 +1,232 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
+import { buildInvitationToken, newInvitationSecret } from './invitation-token';
+
+export const INVITATION_TTL_DAYS = 7;
+
+interface ResolvedUnit {
+  businessId: string | null;
+  branchId: string | null;
+  branchBusinessId?: string;
+}
+
+@Injectable()
+export class MembersService {
+  constructor(private readonly db: PrismaService) {}
+
+  /** Birimleri doğrular ve şubelerin işletmesini bulur. */
+  private async resolveUnits(tx: Tx, units: UnitDto[]): Promise<ResolvedUnit[]> {
+    const out: ResolvedUnit[] = [];
+    for (const u of units) {
+      if (!!u.businessId === !!u.branchId) {
+        throw new BadRequestException('Her birim ya bir işletme ya da bir şube olmalı.');
+      }
+      if (u.branchId) {
+        const branch = await tx.branch.findUnique({ where: { id: u.branchId } });
+        if (!branch) throw new BadRequestException('Şube bulunamadı.');
+        out.push({ businessId: null, branchId: branch.id, branchBusinessId: branch.businessId });
+      } else {
+        const business = await tx.business.findUnique({ where: { id: u.businessId! } });
+        if (!business) throw new BadRequestException('İşletme bulunamadı.');
+        out.push({ businessId: business.id, branchId: null });
+      }
+    }
+    return out;
+  }
+
+  private unitsCovered(access: Access, permission: string, units: ResolvedUnit[]) {
+    if (access.scopeOf(permission) === 'ACCOUNT') return true;
+    if (units.length === 0) return false;
+    return units.every((u) => access.coversUnit(permission, u, u.branchBusinessId));
+  }
+
+  private toResolved(units: { businessId: string | null; branchId: string | null; branch: { businessId: string } | null }[]) {
+    return units.map((u) => ({
+      businessId: u.businessId,
+      branchId: u.branchId,
+      branchBusinessId: u.branch?.businessId,
+    }));
+  }
+
+  async list(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const members = await tx.membership.findMany({
+        include: {
+          user: { select: { id: true, fullName: true, email: true, phone: true } },
+          role: { select: { id: true, name: true, isOwner: true } },
+          units: { include: { branch: { select: { businessId: true } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      return members
+        .filter((m) => {
+          if (m.userId === access.userId) return true;
+          if (access.scopeOf('MEMBER_VIEW') === 'ACCOUNT') return true;
+          return this.toResolved(m.units).some((u) =>
+            access.coversUnit('MEMBER_VIEW', u, u.branchBusinessId),
+          );
+        })
+        .map((m) => ({
+          id: m.id,
+          status: m.status,
+          user: m.user,
+          role: m.role,
+          units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
+        }));
+    });
+  }
+
+  async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
+    return this.db.run(access, async (tx) => {
+      const target = await tx.membership.findUnique({
+        where: { id: membershipId },
+        include: { role: true, units: { include: { branch: { select: { businessId: true } } } } },
+      });
+      if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      if (target.id === access.membershipId && !access.isOwner) {
+        throw new ForbiddenException('Kendi rolünüzü veya şubenizi değiştiremezsiniz.');
+      }
+      if (target.role.isOwner && !access.isOwner) {
+        throw new ForbiddenException('Hesap sahibini yalnızca hesap sahibi değiştirebilir.');
+      }
+      if (!this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units))) {
+        throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
+      }
+
+      if (dto.roleId && dto.roleId !== target.roleId) {
+        const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
+        if (!role) throw new BadRequestException('Rol bulunamadı.');
+        if (role.isOwner && !access.isOwner) {
+          throw new ForbiddenException('Hesap Sahibi rolünü yalnızca hesap sahibi verebilir.');
+        }
+        if (!access.canGrant(role.permissions)) {
+          throw new ForbiddenException('Kendi yetkinizden geniş bir rol veremezsiniz.');
+        }
+      }
+
+      let newUnits: ResolvedUnit[] | undefined;
+      if (dto.units) {
+        newUnits = await this.resolveUnits(tx, dto.units);
+        if (!this.unitsCovered(access, 'MEMBER_MANAGE', newUnits)) {
+          throw new ForbiddenException('Kişiyi yetkiniz dışındaki bir birime atayamazsınız.');
+        }
+      }
+
+      const losesOwner =
+        target.role.isOwner &&
+        ((dto.roleId && dto.roleId !== target.roleId) || dto.status === 'DISABLED');
+      if (losesOwner) await this.assertAnotherOwner(tx, target.id);
+
+      await tx.membership.update({
+        where: { id: target.id },
+        data: { roleId: dto.roleId, status: dto.status },
+      });
+      if (newUnits) {
+        await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
+        if (newUnits.length) {
+          await tx.membershipUnit.createMany({
+            data: newUnits.map((u) => ({ accountId: access.accountId, membershipId: target.id, businessId: u.businessId, branchId: u.branchId })),
+          });
+        }
+      }
+      return tx.membership.findUnique({
+        where: { id: target.id },
+        include: { role: { select: { id: true, name: true } }, units: { select: { businessId: true, branchId: true } } },
+      });
+    });
+  }
+
+  async remove(access: Access, membershipId: string) {
+    return this.db.run(access, async (tx) => {
+      const target = await tx.membership.findUnique({
+        where: { id: membershipId },
+        include: { role: true, units: { include: { branch: { select: { businessId: true } } } } },
+      });
+      if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      if (target.role.isOwner) {
+        if (!access.isOwner) throw new ForbiddenException('Hesap sahibini yalnızca hesap sahibi çıkarabilir.');
+        await this.assertAnotherOwner(tx, target.id);
+      } else if (!this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units))) {
+        throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
+      }
+      await tx.membership.delete({ where: { id: target.id } });
+      return { deleted: true };
+    });
+  }
+
+  private async assertAnotherOwner(tx: Tx, exceptMembershipId: string) {
+    const others = await tx.membership.count({
+      where: { id: { not: exceptMembershipId }, status: 'ACTIVE', role: { isOwner: true } },
+    });
+    if (others === 0) throw new ConflictException('Hesapta en az bir hesap sahibi kalmalı.');
+  }
+
+  async invite(access: Access, dto: CreateInvitationDto) {
+    return this.db.run(access, async (tx) => {
+      const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
+      if (!role) throw new BadRequestException('Rol bulunamadı.');
+      if (role.isOwner) throw new ForbiddenException('Hesap Sahibi rolüyle davet gönderilemez.');
+      if (!access.canGrant(role.permissions)) {
+        throw new ForbiddenException('Kendi yetkinizden geniş bir rolle davet gönderemezsiniz.');
+      }
+      const units = await this.resolveUnits(tx, dto.units);
+      if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
+        throw new ForbiddenException('Yetkiniz dışındaki bir birime davet gönderemezsiniz.');
+      }
+      const existingMember = await tx.membership.findFirst({ where: { user: { email: dto.email } } });
+      if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');
+
+      const { secret, secretHash } = newInvitationSecret();
+      const inv = await tx.invitation.create({
+        data: {
+          accountId: access.accountId,
+          email: dto.email,
+          roleId: role.id,
+          units: units.map((u) => (u.branchId ? { branchId: u.branchId } : { businessId: u.businessId })),
+          secretHash,
+          invitedById: access.userId,
+          expiresAt: new Date(Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000),
+        },
+      });
+      // Jeton yalnızca burada bir kez döner; e-posta/SMS gönderimi sonraki adım.
+      return {
+        id: inv.id,
+        email: inv.email,
+        expiresAt: inv.expiresAt,
+        token: buildInvitationToken(access.accountId, inv.id, secret),
+      };
+    });
+  }
+
+  listInvitations(access: Access) {
+    return this.db.run(access, (tx) =>
+      tx.invitation.findMany({
+        where: { acceptedAt: null, revokedAt: null },
+        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+  }
+
+  async revokeInvitation(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const inv = await tx.invitation.findUnique({ where: { id } });
+      if (!inv || inv.acceptedAt || inv.revokedAt) throw new NotFoundException('Davet bulunamadı.');
+      const units = await this.resolveUnits(tx, inv.units as UnitDto[]);
+      if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
+        throw new ForbiddenException('Bu daveti iptal etme yetkiniz yok.');
+      }
+      await tx.invitation.update({ where: { id }, data: { revokedAt: new Date() } });
+      return { revoked: true };
+    });
+  }
+}

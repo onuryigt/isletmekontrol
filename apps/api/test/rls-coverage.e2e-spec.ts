@@ -1,0 +1,56 @@
+/**
+ * Güvenlik ağı: yeni bir tablo eklenip hesap ayrımı unutulursa bu test
+ * kırılır. Her tablo ya `account_id` taşır ve satır düzeyi güvenlik altında
+ * olur, ya da bilinçli istisna listesindedir.
+ */
+import { Prisma } from '@prisma/client';
+import { Client } from 'pg';
+
+import { TENANT_MODELS } from '../src/db/tenant-filter';
+import { testEnv } from './helpers';
+
+/** Hesaba ait olmayan, bilinçli istisnalar. */
+const GLOBAL_TABLES = new Set(['users', '_prisma_migrations']);
+const GLOBAL_MODELS = new Set(['User']);
+
+describe('hesap ayrımı kapsamı', () => {
+  let db: Client;
+  beforeAll(async () => {
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+  });
+  afterAll(() => db.end());
+
+  it('istisna dışındaki her tablo account_id taşır, RLS açık ve zorunlu, politikası var', async () => {
+    const { rows } = await db.query(`
+      SELECT c.relname AS table,
+             c.relrowsecurity AS rls,
+             c.relforcerowsecurity AS forced,
+             EXISTS (SELECT 1 FROM information_schema.columns col
+                     WHERE col.table_schema = 'public' AND col.table_name = c.relname
+                       AND col.column_name = 'account_id') AS has_account_id,
+             (SELECT count(*)::int FROM pg_policies p WHERE p.tablename = c.relname) AS policies
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r'
+      ORDER BY c.relname`);
+    const problems: string[] = [];
+    for (const r of rows) {
+      if (GLOBAL_TABLES.has(r.table)) continue;
+      const keyed = r.has_account_id || r.table === 'accounts';
+      if (!keyed) problems.push(`${r.table}: account_id yok`);
+      if (!r.rls || !r.forced) problems.push(`${r.table}: satır düzeyi güvenlik açık/zorunlu değil`);
+      if (r.policies === 0) problems.push(`${r.table}: politika yok`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('otomatik filtre her hesaba ait modeli tanıyor', () => {
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    const missing = models.filter((m) => !GLOBAL_MODELS.has(m) && !TENANT_MODELS[m]);
+    expect(missing).toEqual([]);
+    for (const m of Prisma.dmmf.datamodel.models) {
+      if (GLOBAL_MODELS.has(m.name) || m.name === 'Account') continue;
+      expect([m.name, m.fields.some((f) => f.name === 'accountId')]).toEqual([m.name, true]);
+    }
+  });
+});
