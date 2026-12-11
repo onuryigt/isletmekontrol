@@ -136,4 +136,6 @@ export const LIMITS = {
   invitationAccept: [{ name: 'invite-accept', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
   /** Parola soran hassas işlemler (hesap kapatma, kişisel hesabı silme). */
   passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
+  /** Kasa bağlantısı: kasa programları sık gönderir, sınır kötüye kullanıma karşı. */
+  salesPush: [{ name: 'sales-push', limit: 600, windowSec: 15 * MIN, by: ['ip'] }],
 } satisfies Record<string, RateRule[]>;

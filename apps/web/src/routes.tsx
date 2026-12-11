@@ -23,6 +23,8 @@ import { PanelLayout } from './pages/panel/PanelLayout';
 import { PeoplePage } from './pages/panel/PeoplePage';
 import { ReportsPage } from './pages/panel/ReportsPage';
 import { RolesPage } from './pages/panel/RolesPage';
+import { SalesPage } from './pages/panel/SalesPage';
+import { SalesSourcesPage } from './pages/panel/SalesSourcesPage';
 import { ShiftPlanPage } from './pages/panel/ShiftPlanPage';
 import { TasksPanelPage } from './pages/panel/TasksPanelPage';
 import { MyDataPage, PrivacyPage } from './pages/privacy/PrivacyPage';
@@ -133,6 +135,8 @@ export function AppRoutes() {
         <Route path="gorevler" element={<TasksPanelPage />} />
         <Route path="izinler" element={<LeavesPanelPage />} />
         <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
+        <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
+        <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
         <Route path="gizlilik" element={<PrivacyPage />} />
         <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
       </Route>

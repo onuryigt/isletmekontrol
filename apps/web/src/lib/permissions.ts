@@ -21,7 +21,9 @@ export type PermissionKey =
   | 'LEAVE_APPROVE'
   | 'TASK_VIEW'
   | 'TASK_MANAGE'
-  | 'REPORT_VIEW';
+  | 'REPORT_VIEW'
+  | 'SALES_VIEW'
+  | 'SALES_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -57,6 +59,8 @@ const MANAGEMENT: PermissionKey[] = [
   'ATTENDANCE_MANAGE',
   'LEAVE_APPROVE',
   'TASK_MANAGE',
+  'SALES_VIEW',
+  'SALES_MANAGE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

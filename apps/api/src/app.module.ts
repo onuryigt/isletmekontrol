@@ -32,6 +32,10 @@ import { NotificationsService } from './notifications/notifications.service';
 import type { MailSender } from './mail/mail';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
+import { SalesIngestController, SalesIngestService } from './sales/ingest';
+import { SalesController, SalesSourcesController } from './sales/sales.controller';
+import { SalesReportsService } from './sales/sales-reports.service';
+import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
@@ -55,7 +59,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -71,6 +75,9 @@ function jwtSecret() {
     NotificationsService,
     AuditService,
     ReportsService,
+    SalesSourcesService,
+    SalesReportsService,
+    SalesIngestService,
     PrivacyService,
     PurgeScheduler,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
