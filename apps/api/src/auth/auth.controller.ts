@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 
-import { CurrentUserId, Public, UserOnly } from '../common/decorators';
+import { Access } from '../access/access';
+import { CurrentAccess, CurrentUserId, Public, UserOnly } from '../common/decorators';
 import { AuthService } from './auth.service';
 import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
 
@@ -32,10 +33,27 @@ export class AuthController {
     return this.auth.me(userId);
   }
 
+  /**
+   * Seçili hesapta kişinin rolü, izinleri ve bağlı olduğu birimler. İzin
+   * istemez: hesabın aktif üyesi olmak yeter. Arayüz menüleri buna göre çizer;
+   * asıl yetki kontrolü yine her uçta yapılır.
+   */
+  @Get('me/access')
+  myAccess(@CurrentAccess() access: Access) {
+    return this.auth.myAccess(access);
+  }
+
   @UserOnly()
   @Post('accounts')
   createAccount(@CurrentUserId() userId: string, @Body() dto: CreateAccountDto) {
     return this.auth.createAccount(userId, dto);
+  }
+
+  /** Davet sayfası için: hangi hesaba, hangi e-postayla, hangi rolle. */
+  @Public()
+  @Get('invitations/preview')
+  preview(@Query('token') token: string) {
+    return this.auth.previewInvitation(token ?? '');
   }
 
   /** Giriş yapmadan da çağrılabilir; jeton varsa o kullanıcıyla katılır. */

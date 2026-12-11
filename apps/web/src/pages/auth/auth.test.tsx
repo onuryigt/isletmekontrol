@@ -1,0 +1,120 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { accountSummary, ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess, user } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { readInviteToken } from './AcceptInvitePage';
+import { validateSignup } from './SignupPage';
+
+async function login(email = 'ayse@ornek.com', password = 'gizli-parola') {
+  await userEvent.type(screen.getByLabelText(/E-posta/), email);
+  await userEvent.type(screen.getByLabelText(/Parola/), password);
+  await userEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+}
+
+describe('giriş', () => {
+  it('oturum yoksa panel giriş ekranına yönlenir', async () => {
+    renderApp('/panel', { routes: {} });
+    expect(await screen.findByRole('button', { name: 'Giriş yap' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/giris');
+  });
+
+  it('hesap sahibi giriş yapınca yönetim paneline gider', async () => {
+    const access = ownerAccess();
+    const { api } = renderApp('/giris', {
+      routes: { ...signedInRoutes(access), 'POST /auth/login': { accessToken: 'tok', user, accounts: [accountSummary(access)] } },
+    });
+    await login();
+    expect(await screen.findByRole('heading', { name: 'Merhaba Ayşe' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/panel');
+    expect(api.find('POST', '/auth/login')[0].body).toEqual({ email: 'ayse@ornek.com', password: 'gizli-parola' });
+    expect(api.find('GET', '/me/access')[0].headers['X-Account-Id']).toBe(ACCOUNT_ID);
+    expect(localStorage.getItem('ik.token')).toBe('tok');
+  });
+
+  it('personel giriş yapınca mobil görünüme gider', async () => {
+    const access = staffAccess();
+    renderApp('/giris', {
+      routes: { ...signedInRoutes(access), 'POST /auth/login': { accessToken: 'tok', user, accounts: [accountSummary(access)] } },
+    });
+    await login();
+    expect(await screen.findByRole('region', { name: 'Giriş - çıkış' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/m');
+  });
+
+  it('birden çok hesabı olan kişiye hesap seçtirir', async () => {
+    const a = accountSummary(ownerAccess());
+    const b = { ...a, id: '99999999-9999-4999-8999-999999999999', name: 'İkinci Hesap' };
+    renderApp('/giris', {
+      routes: { 'GET /me': { user, accounts: [a, b] }, 'POST /auth/login': { accessToken: 'tok', user, accounts: [a, b] } },
+    });
+    await login();
+    expect(await screen.findByText('İkinci Hesap')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/hesaplar');
+  });
+
+  it('hatalı parolada mesaj gösterir', async () => {
+    renderApp('/giris', { routes: { 'POST /auth/login': reply(401, { message: 'E-posta veya parola hatalı.' }) } });
+    await login();
+    expect(await screen.findByText('E-posta veya parola hatalı.')).toBeInTheDocument();
+  });
+});
+
+describe('kayıt', () => {
+  it('formu doğrular', () => {
+    const ok = { fullName: 'Ayşe Yılmaz', email: 'a@b.co', password: '12345678', businessName: 'Kafe', phone: '' };
+    expect(validateSignup(ok)).toEqual({});
+    expect(Object.keys(validateSignup({ ...ok, email: 'yok', password: '123', phone: 'abc' })).sort()).toEqual(['email', 'password', 'phone']);
+  });
+
+  it('kayıt olan kişi yönetim paneline düşer', async () => {
+    const access = ownerAccess();
+    const { api } = renderApp('/kayit', {
+      routes: {
+        ...signedInRoutes(access),
+        'POST /auth/signup': {
+          accessToken: 'yeni',
+          user,
+          account: access.account,
+          business: { id: 'b', name: 'Yılmaz Kafe' },
+          branch: { id: 's', name: 'Merkez' },
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText('Ad soyad'), 'Ayşe Yılmaz');
+    await userEvent.type(screen.getByLabelText(/^E-posta/), 'ayse@ornek.com');
+    await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
+    await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Kafe');
+    await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel'));
+    expect(api.find('POST', '/auth/signup')[0].body).toMatchObject({ fullName: 'Ayşe Yılmaz', email: 'ayse@ornek.com', businessName: 'Yılmaz Kafe' });
+  });
+});
+
+describe('davet', () => {
+  it('jetonu bağlantının # kısmından veya ?t= parametresinden okur', () => {
+    expect(readInviteToken('#a.b.c', '')).toBe('a.b.c');
+    expect(readInviteToken('', '?t=a.b.c')).toBe('a.b.c');
+    expect(readInviteToken('', '')).toBe('');
+  });
+
+  it('yeni kişi adını ve parolasını yazıp ekibe katılır', async () => {
+    const access = staffAccess();
+    const token = `${ACCOUNT_ID}.inv.secret`;
+    const { api } = renderApp(`/davet#${token}`, {
+      routes: {
+        ...signedInRoutes(access),
+        'GET /invitations/preview': { accountName: 'Yılmaz Gıda', email: 'mehmet@ornek.com', roleName: 'Personel', expiresAt: '2026-12-18T00:00:00Z', hasUser: false },
+        'POST /invitations/accept': { accessToken: 'davetli', accountId: ACCOUNT_ID },
+      },
+    });
+    expect(await screen.findByText(/Yılmaz Gıda/)).toBeInTheDocument();
+    expect(api.find('GET', '/invitations/preview')[0].query.get('token')).toBe(token);
+    await userEvent.type(screen.getByLabelText('Ad soyad'), 'Mehmet Kaya');
+    await userEvent.type(screen.getByLabelText('Parola belirleyin'), 'parola-123');
+    await userEvent.click(screen.getByRole('button', { name: 'Katıl' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/m'));
+    expect(api.find('POST', '/invitations/accept')[0].body).toMatchObject({ token, fullName: 'Mehmet Kaya', password: 'parola-123' });
+  });
+});

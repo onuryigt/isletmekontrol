@@ -1,0 +1,165 @@
+import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { FormEvent, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+import type { InvitationPreview } from '../../api/types';
+import { ErrorAlert, Loading } from '../../components/common';
+import { useSession } from '../../lib/session';
+import { AuthShell } from './AuthShell';
+
+/**
+ * Davet bağlantısı: /davet#<jeton>. Jeton adres çubuğunun # kısmında durur,
+ * böylece sunucu günlüklerine ve başka sitelere (Referer) gitmez.
+ */
+export function readInviteToken(hash: string, search: string): string {
+  const fromHash = decodeURIComponent(hash.replace(/^#/, '')).trim();
+  if (fromHash) return fromHash;
+  return new URLSearchParams(search).get('t')?.trim() ?? '';
+}
+
+export function AcceptInvitePage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { api, token: session, user, login, logout, adoptToken, refreshMe, selectAccount } = useSession();
+  const inviteToken = readInviteToken(location.hash, location.search);
+  const accountId = inviteToken.split('.')[0];
+
+  const preview = useQuery({
+    queryKey: ['invite-preview', inviteToken],
+    queryFn: () => api.get<InvitationPreview>(`/invitations/preview?token=${encodeURIComponent(inviteToken)}`, { account: false }),
+    enabled: !!inviteToken,
+    retry: false,
+  });
+
+  const [fullName, setFullName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  const acceptAsNew = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password }, { account: false });
+      await adoptToken(res.accessToken, accountId);
+      navigate('/', { replace: true });
+    });
+  };
+
+  const acceptAsMe = () =>
+    void run(async () => {
+      await api.post('/invitations/accept', { token: inviteToken }, { account: false });
+      await refreshMe();
+      selectAccount(accountId);
+      navigate('/', { replace: true });
+    });
+
+  const loginThenStay = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await login(preview.data!.email, password);
+      setPassword('');
+      setBusy(false);
+    });
+  };
+
+  if (!inviteToken) {
+    return (
+      <AuthShell title="Davet bağlantısı eksik">
+        <Alert severity="warning">Bağlantının tamamını açtığınızdan emin olun ya da sizi davet eden kişiden yeni bir bağlantı isteyin.</Alert>
+      </AuthShell>
+    );
+  }
+  if (preview.isPending) return <Loading />;
+  if (preview.isError) {
+    return (
+      <AuthShell title="Davet geçersiz">
+        <Alert severity="warning">Bu davet bulunamadı, kullanılmış ya da süresi dolmuş. Sizi davet eden kişiden yeni bir bağlantı isteyin.</Alert>
+      </AuthShell>
+    );
+  }
+
+  const p = preview.data;
+  const intro = (
+    <Typography color="text.secondary" sx={{ mb: 2 }}>
+      <strong>{p.accountName}</strong> sizi <strong>{p.roleName}</strong> olarak ekibine davet etti. Davet <strong>{p.email}</strong> adresine gönderildi.
+    </Typography>
+  );
+
+  if (session && !user) return <Loading />;
+  if (session && user) {
+    const sameEmail = user.email.toLowerCase() === p.email.toLowerCase();
+    return (
+      <AuthShell title="Daveti kabul edin">
+        {intro}
+        <ErrorAlert error={error} />
+        {sameEmail ? (
+          <Button variant="contained" size="large" fullWidth onClick={acceptAsMe} disabled={busy}>
+            Daveti kabul et
+          </Button>
+        ) : (
+          <Stack spacing={2}>
+            <Alert severity="warning">
+              Şu an {user.email} ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.
+            </Alert>
+            <Button variant="outlined" onClick={logout}>
+              Çıkış yap ve devam et
+            </Button>
+          </Stack>
+        )}
+      </AuthShell>
+    );
+  }
+
+  if (p.hasUser) {
+    return (
+      <AuthShell title="Giriş yapıp katılın">
+        {intro}
+        <form onSubmit={loginThenStay} noValidate>
+          <ErrorAlert error={error} />
+          <Stack spacing={2}>
+            <TextField label="E-posta" value={p.email} disabled />
+            <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <Button type="submit" variant="contained" size="large" disabled={busy || !password}>
+              Giriş yap
+            </Button>
+          </Stack>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell title="Ekibe katılın">
+      {intro}
+      <form onSubmit={acceptAsNew} noValidate>
+        <ErrorAlert error={error} />
+        <Stack spacing={2}>
+          <TextField label="Ad soyad" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
+          <TextField
+            label="Parola belirleyin"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            helperText="En az 8 karakter."
+          />
+          <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8}>
+            Katıl
+          </Button>
+        </Stack>
+      </form>
+    </AuthShell>
+  );
+}

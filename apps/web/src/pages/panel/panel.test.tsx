@@ -1,0 +1,123 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { PermissionDef, Role } from '../../api/types';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes, staffAccess, STAFF_ROLE } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { branchBody, parseCoord, validateBranch } from './BranchesPage';
+import { businessBody } from './BusinessesPage';
+import { inviteLink } from './PeoplePage';
+import { scopeOptions } from './RolesPage';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+const staffRole: Role = {
+  id: STAFF_ROLE,
+  name: 'Personel',
+  description: 'Kendi vardiyasını, görevlerini ve mesaisini görür.',
+  isOwner: false,
+  templateKey: 'STAFF',
+  permissions: [{ permission: 'SHIFT_VIEW', scope: 'OWN' }],
+  _count: { memberships: 0 },
+};
+
+describe('yönetim paneli', () => {
+  it('menüde yalnızca yetkili olunan bölümler görünür', async () => {
+    const access = ownerAccess();
+    delete access.permissions.ROLE_VIEW;
+    access.role.isOwner = false;
+    renderApp('/panel', { ...signedIn, routes: signedInRoutes(access) });
+    // Dar ekranda menü çekmecesi düğmeyle açılır.
+    await userEvent.click(await screen.findByRole('button', { name: 'Menüyü aç' }));
+    const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
+    expect(within(nav).getByText('Kişiler')).toBeInTheDocument();
+    expect(within(nav).queryByText('Roller ve izinler')).not.toBeInTheDocument();
+  });
+
+  it('yönetim yetkisi olmayan personel panele giremez, mobil görünüme gider', async () => {
+    renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(staffAccess()) });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/m'));
+  });
+
+  it('yeni işletme ekler', async () => {
+    const { api } = renderApp('/panel/isletmeler', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'POST /businesses': { id: 'yeni' } },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'İşletme ekle' }));
+    await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Pastane');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/businesses')).toHaveLength(1));
+    expect(api.find('POST', '/businesses')[0].body).toEqual({ name: 'Yılmaz Pastane', currency: 'TRY' });
+    expect(api.find('POST', '/businesses')[0].headers['X-Account-Id']).toBe(ACCOUNT_ID);
+  });
+
+  it('işletme ve şube formlarındaki boş alanları düzenlemede temizler, eklemede göndermez', () => {
+    const f = { name: ' Kafe ', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY' };
+    expect(businessBody(f, false)).toEqual({ name: 'Kafe', legalName: undefined, taxNumber: undefined, taxOffice: undefined, sector: undefined, currency: 'TRY' });
+    expect(businessBody(f, true).legalName).toBeNull();
+  });
+
+  it('şube konumunu doğrular', () => {
+    expect(parseCoord('40,99')).toBe(40.99);
+    expect(parseCoord('')).toBeNull();
+    expect(parseCoord('abc')).toBe('invalid');
+    const base = { businessId: 'b', name: 'Moda', address: '', latitude: '', longitude: '', geofenceRadiusM: '100' };
+    expect(validateBranch(base)).toEqual({});
+    expect(validateBranch({ ...base, latitude: '40.9' }).longitude).toBeDefined();
+    expect(validateBranch({ ...base, latitude: '95', longitude: '29' }).latitude).toBeDefined();
+    expect(validateBranch({ ...base, geofenceRadiusM: '5' }).geofenceRadiusM).toBeDefined();
+    expect(branchBody({ ...base, latitude: '40.98', longitude: '29.03' }, false)).toMatchObject({ businessId: 'b', latitude: 40.98, longitude: 29.03, geofenceRadiusM: 100 });
+  });
+
+  it('kişi davet eder ve paylaşılacak bağlantıyı gösterir', async () => {
+    const { api } = renderApp('/panel/kisiler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /roles': [staffRole],
+        'POST /invitations': { id: 'i1', email: 'mehmet@ornek.com', expiresAt: '2026-12-18T00:00:00Z', token: `${ACCOUNT_ID}.i1.gizli` },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kişi davet et' }));
+    await userEvent.type(screen.getByLabelText('E-posta'), 'mehmet@ornek.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Davet oluştur' }));
+    const link = await screen.findByLabelText('Davet bağlantısı');
+    expect(link).toHaveValue(`${window.location.origin}/davet#${ACCOUNT_ID}.i1.gizli`);
+    expect(api.find('POST', '/invitations')[0].body).toEqual({ email: 'mehmet@ornek.com', roleId: STAFF_ROLE, units: [{ branchId: BRANCH_ID }] });
+  });
+
+  it('davet bağlantısı jetonu sunucuya gitmeyen # kısmında taşır', () => {
+    expect(inviteLink('a.b.c', 'https://ornek.app')).toBe('https://ornek.app/davet#a.b.c');
+  });
+});
+
+describe('roller', () => {
+  const def: PermissionDef = { key: 'MEMBER_MANAGE', label: 'Kişileri yönet', group: 'Ekip', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH'] };
+
+  it('hesap sahibi bütün kapsamları seçebilir', () => {
+    expect(scopeOptions(def, ownerAccess())).toEqual(['ACCOUNT', 'BUSINESS', 'BRANCH']);
+  });
+
+  it('yönetici kendi kapsamından geniş izin veremez, sahip olmadığı izni hiç veremez', () => {
+    const manager = staffAccess();
+    manager.permissions.MEMBER_MANAGE = 'BUSINESS';
+    expect(scopeOptions(def, manager)).toEqual(['BUSINESS', 'BRANCH']);
+    delete manager.permissions.MEMBER_MANAGE;
+    expect(scopeOptions(def, manager)).toEqual([]);
+  });
+
+  it('yeni rol oluşturur', async () => {
+    const { api } = renderApp('/panel/roller', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /roles': [staffRole], 'GET /permissions': [def], 'POST /roles': { id: 'r' } },
+    });
+    expect(await screen.findByText('Personel')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Yeni rol' }));
+    await userEvent.type(screen.getByLabelText('Rol adı'), 'Kasiyer');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/roles')).toHaveLength(1));
+    expect(api.find('POST', '/roles')[0].body).toEqual({ name: 'Kasiyer', permissions: [] });
+  });
+});

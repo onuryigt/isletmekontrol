@@ -1,0 +1,34 @@
+import { CssBaseline, ThemeProvider } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { ApiError } from './api/client';
+import { SessionProvider } from './lib/session';
+import { AppRoutes } from './routes';
+import { theme } from './theme';
+
+export function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+}
+
+/** Uygulama kökü. Testler `fetchImpl` ve kendi yönlendiricisiyle çağırır. */
+export function App({ fetchImpl, queryClient }: { fetchImpl?: typeof fetch; queryClient?: QueryClient }) {
+  const [qc] = useState(() => queryClient ?? makeQueryClient());
+  return (
+    <QueryClientProvider client={qc}>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <SessionProvider fetchImpl={fetchImpl}>
+          <AppRoutes />
+        </SessionProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}

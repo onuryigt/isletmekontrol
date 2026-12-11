@@ -1,0 +1,182 @@
+/**
+ * Oturum: jeton, kişi, üye olunan hesaplar ve seçili hesap.
+ *
+ * Jeton ve seçili hesap localStorage'da tutulur ki sayfa yenilenince ve
+ * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Jeton süresi
+ * dolduğunda (401) oturum kapanır ve giriş ekranı açılır.
+ */
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+
+import { Api, createApi } from '../api/client';
+import type { AccountSummary, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
+
+const TOKEN_KEY = 'ik.token';
+const ACCOUNT_KEY = 'ik.account';
+
+interface SessionValue {
+  api: Api;
+  token: string | null;
+  user: User | null;
+  accounts: AccountSummary[];
+  accountId: string | null;
+  /** /me yükleniyor mu (sayfa yenilendikten sonra ilk açılış). */
+  loading: boolean;
+  login(email: string, password: string): Promise<LoginResponse>;
+  signup(body: Record<string, unknown>): Promise<SignupResponse>;
+  /** Davetle yeni kullanıcı olunca dönen jetonla oturum açar. */
+  adoptToken(token: string, accountId?: string): Promise<void>;
+  logout(): void;
+  selectAccount(id: string | null): void;
+  refreshMe(): Promise<void>;
+}
+
+const SessionContext = createContext<SessionValue | null>(null);
+
+function read(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Gizli sekme vb.: yalnızca bellekte kalır.
+  }
+}
+
+export function SessionProvider({ children, fetchImpl }: { children: ReactNode; fetchImpl?: typeof fetch }) {
+  const qc = useQueryClient();
+  const [token, setToken] = useState<string | null>(() => read(TOKEN_KEY));
+  const [accountId, setAccountId] = useState<string | null>(() => read(ACCOUNT_KEY));
+  const tokenRef = useRef(token);
+  const accountRef = useRef(accountId);
+  tokenRef.current = token;
+  accountRef.current = accountId;
+
+  const logout = useCallback(() => {
+    write(TOKEN_KEY, null);
+    write(ACCOUNT_KEY, null);
+    tokenRef.current = null;
+    accountRef.current = null;
+    setToken(null);
+    setAccountId(null);
+    qc.clear();
+  }, [qc]);
+
+  const api = useMemo(
+    () =>
+      createApi({
+        getToken: () => tokenRef.current,
+        getAccountId: () => accountRef.current,
+        onUnauthorized: logout,
+        fetchImpl,
+      }),
+    [logout, fetchImpl],
+  );
+
+  const me = useQuery({
+    queryKey: ['me', token],
+    queryFn: () => api.get<{ user: User; accounts: AccountSummary[] }>('/me', { account: false }),
+    enabled: !!token,
+    staleTime: 60_000,
+  });
+
+  const accounts = me.data?.accounts ?? [];
+  // Seçili hesap artık üyesi olunan hesaplardan biri değilse bırakılır.
+  const validAccountId = accountId && (!me.data || accounts.some((a) => a.id === accountId)) ? accountId : null;
+
+  const selectAccount = useCallback(
+    (id: string | null) => {
+      write(ACCOUNT_KEY, id);
+      accountRef.current = id;
+      setAccountId(id);
+      // Hesaba bağlı bütün veriler yeniden yüklensin.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+    },
+    [qc],
+  );
+
+  const setSession = useCallback(
+    (newToken: string, newAccountId: string | null) => {
+      write(TOKEN_KEY, newToken);
+      write(ACCOUNT_KEY, newAccountId);
+      tokenRef.current = newToken;
+      accountRef.current = newAccountId;
+      qc.clear();
+      setToken(newToken);
+      setAccountId(newAccountId);
+    },
+    [qc],
+  );
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const res = await api.post<LoginResponse>('/auth/login', { email, password }, { account: false });
+      const only = res.accounts.length === 1 ? res.accounts[0].id : null;
+      const previous = read(ACCOUNT_KEY);
+      const keep = previous && res.accounts.some((a) => a.id === previous) ? previous : only;
+      qc.setQueryData(['me', res.accessToken], { user: res.user, accounts: res.accounts });
+      setSession(res.accessToken, keep);
+      return res;
+    },
+    [api, qc, setSession],
+  );
+
+  const signup = useCallback(
+    async (body: Record<string, unknown>) => {
+      const res = await api.post<SignupResponse>('/auth/signup', body, { account: false });
+      setSession(res.accessToken, res.account.id);
+      return res;
+    },
+    [api, setSession],
+  );
+
+  const adoptToken = useCallback(
+    async (newToken: string, newAccountId?: string) => {
+      setSession(newToken, newAccountId ?? null);
+    },
+    [setSession],
+  );
+
+  const refreshMe = useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ['me'] });
+  }, [qc]);
+
+  const value: SessionValue = {
+    api,
+    token,
+    user: me.data?.user ?? null,
+    accounts,
+    accountId: validAccountId,
+    loading: !!token && me.isPending,
+    login,
+    signup,
+    adoptToken,
+    logout,
+    selectAccount,
+    refreshMe,
+  };
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): SessionValue {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error('useSession, SessionProvider içinde kullanılmalı.');
+  return ctx;
+}
+
+/** Seçili hesaptaki rol ve izinler. */
+export function useAccess() {
+  const { api, accountId, token } = useSession();
+  return useQuery({
+    queryKey: ['access', accountId],
+    queryFn: () => api.get<MyAccess>('/me/access'),
+    enabled: !!token && !!accountId,
+    staleTime: 60_000,
+  });
+}

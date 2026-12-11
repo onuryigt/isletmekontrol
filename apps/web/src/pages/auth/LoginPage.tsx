@@ -1,0 +1,50 @@
+import { Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { FormEvent, useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
+
+import { ErrorAlert } from '../../components/common';
+import { useSession } from '../../lib/session';
+import { AuthShell } from './AuthShell';
+
+export function LoginPage() {
+  const { login } = useSession();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await login(email.trim(), password);
+      navigate(res.accounts.length === 1 ? '/' : '/hesaplar', { replace: true });
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthShell title="Giriş yap" subtitle="İşletmenize ve ekibinize kaldığınız yerden devam edin.">
+      <form onSubmit={submit} noValidate>
+        <ErrorAlert error={error} />
+        <Stack spacing={2}>
+          <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Button type="submit" variant="contained" size="large" disabled={busy || !email || !password}>
+            Giriş yap
+          </Button>
+        </Stack>
+      </form>
+      <Typography sx={{ mt: 3 }} color="text.secondary" textAlign="center">
+        Hesabınız yok mu?{' '}
+        <Link component={RouterLink} to="/kayit">
+          Ücretsiz deneyin
+        </Link>
+      </Typography>
+    </AuthShell>
+  );
+}

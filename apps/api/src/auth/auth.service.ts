@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { Access } from '../access/access';
 import { provisionAccount } from '../accounts/provision';
 import { PrismaService } from '../db/prisma.service';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
@@ -108,6 +109,61 @@ export class AuthService {
     );
     if (!user) throw new UnauthorizedException();
     return { user, accounts: await this.listAccounts(userId) };
+  }
+
+  async myAccess(access: Access) {
+    const { account, role } = await this.db.run(access, async (tx) => ({
+      account: await tx.account.findUnique({
+        where: { id: access.accountId },
+        select: { id: true, name: true, status: true, trialEndsAt: true },
+      }),
+      role: await tx.role.findUnique({
+        where: { id: access.roleId },
+        select: { id: true, name: true, isOwner: true },
+      }),
+    }));
+    return {
+      account,
+      role,
+      membershipId: access.membershipId,
+      permissions: access.permissionMap(),
+      units: access.directUnits(),
+    };
+  }
+
+  /**
+   * Davet jetonunu kabul etmeden önce gösterir. Geçersiz, kullanılmış,
+   * iptal edilmiş veya süresi dolmuş davetler için aynı 404 döner.
+   */
+  async previewInvitation(token: string) {
+    const parsed = parseInvitationToken(token);
+    const notFound = new NotFoundException('Davet bulunamadı veya süresi doldu.');
+    if (!parsed) throw notFound;
+    const { accountId, invitationId, secret } = parsed;
+    const found = await this.db.run({ accountId }, async (tx) => {
+      const inv = await tx.invitation.findUnique({ where: { id: invitationId } });
+      if (
+        !inv ||
+        inv.acceptedAt ||
+        inv.revokedAt ||
+        inv.expiresAt.getTime() < Date.now() ||
+        !secretMatches(secret, inv.secretHash)
+      ) {
+        return null;
+      }
+      const account = await tx.account.findUnique({ where: { id: accountId }, select: { name: true } });
+      const role = await tx.role.findUnique({ where: { id: inv.roleId }, select: { name: true } });
+      const existing = await tx.user.findUnique({ where: { email: inv.email }, select: { id: true } });
+      return {
+        accountName: account?.name ?? '',
+        email: inv.email,
+        roleName: role?.name ?? '',
+        expiresAt: inv.expiresAt,
+        hasUser: !!existing,
+      };
+    });
+    if (!found) throw notFound;
+    return found;
   }
 
   /** Giriş yapmış bir kişi (örneğin davetle gelen personel) kendi hesabını açar. */

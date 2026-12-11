@@ -1,0 +1,230 @@
+import AccountTreeIcon from '@mui/icons-material/AccountTree';
+import BadgeIcon from '@mui/icons-material/Badge';
+import DashboardIcon from '@mui/icons-material/SpaceDashboard';
+import GroupIcon from '@mui/icons-material/Group';
+import LogoutIcon from '@mui/icons-material/Logout';
+import MenuIcon from '@mui/icons-material/Menu';
+import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
+import StoreIcon from '@mui/icons-material/Storefront';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
+import {
+  Alert,
+  AppBar,
+  Avatar,
+  Box,
+  Button,
+  Divider,
+  Drawer,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Stack,
+  Toolbar,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { ReactNode, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+
+import { BRAND } from '../../config';
+import { accountStatusText, can, PermissionKey } from '../../lib/permissions';
+import { useAccess, useSession } from '../../lib/session';
+import { Logo } from '../auth/AuthShell';
+
+const DRAWER = 248;
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  /** Menüde görünmesi için gereken izin. Yoksa herkese açık. */
+  permission?: PermissionKey;
+}
+
+export const NAV: NavItem[] = [
+  { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
+  { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
+  { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
+  { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
+  { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
+];
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toLocaleUpperCase('tr'))
+    .join('');
+}
+
+export function PanelLayout() {
+  const theme = useTheme();
+  const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  const [open, setOpen] = useState(false);
+  const { data: access } = useAccess();
+  const { user, accounts, selectAccount, logout } = useSession();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
+  const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
+
+  const items = NAV.filter((n) => !n.permission || can(access, n.permission));
+  const status = access?.account.status;
+
+  const drawer = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 2 }}>
+        <Logo size={32} />
+        <Typography fontWeight={700}>{BRAND}</Typography>
+      </Stack>
+      <Box sx={{ px: 1.5, pb: 1 }}>
+        <Button
+          fullWidth
+          variant="outlined"
+          color="inherit"
+          endIcon={<UnfoldMoreIcon />}
+          onClick={(e) => setAccountMenu(e.currentTarget)}
+          sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left' }}
+          aria-label="Hesap değiştir"
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap>
+              {access?.account.name}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap component="div">
+              {access?.role.name}
+            </Typography>
+          </Box>
+        </Button>
+      </Box>
+      <List component="nav" sx={{ px: 1, flex: 1 }} aria-label="Ana menü">
+        {items.map((n) => (
+          <ListItemButton
+            key={n.to}
+            component={NavLink}
+            to={n.to}
+            end={n.to === '/panel'}
+            onClick={() => setOpen(false)}
+            sx={{
+              borderRadius: 2,
+              mb: 0.5,
+              '&.active': { bgcolor: 'primary.main', color: 'primary.contrastText', '& .MuiListItemIcon-root': { color: 'inherit' } },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 40 }}>{n.icon}</ListItemIcon>
+            <ListItemText primary={n.label} />
+          </ListItemButton>
+        ))}
+      </List>
+      <Divider />
+      <List sx={{ px: 1 }}>
+        <ListItemButton sx={{ borderRadius: 2 }} onClick={() => navigate('/m')}>
+          <ListItemIcon sx={{ minWidth: 40 }}>
+            <PhoneIphoneIcon />
+          </ListItemIcon>
+          <ListItemText primary="Mobil görünüm" secondary="Personel ekranı" />
+        </ListItemButton>
+      </List>
+    </Box>
+  );
+
+  return (
+    <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
+      <Drawer
+        variant={desktop ? 'permanent' : 'temporary'}
+        open={desktop || open}
+        onClose={() => setOpen(false)}
+        sx={{ width: { md: DRAWER }, flexShrink: 0, '& .MuiDrawer-paper': { width: DRAWER, boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
+      >
+        {drawer}
+      </Drawer>
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <AppBar position="sticky" sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+          <Toolbar>
+            {!desktop && (
+              <IconButton edge="start" onClick={() => setOpen(true)} aria-label="Menüyü aç" sx={{ mr: 1 }}>
+                <MenuIcon />
+              </IconButton>
+            )}
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
+              {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
+            </Typography>
+            <Tooltip title={user?.fullName ?? ''}>
+              <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">
+                <Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{initials(user?.fullName ?? '?')}</Avatar>
+              </IconButton>
+            </Tooltip>
+          </Toolbar>
+        </AppBar>
+        {status === 'READ_ONLY' && (
+          <Alert severity="warning" square>
+            Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.
+          </Alert>
+        )}
+        <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
+          <Outlet />
+        </Box>
+      </Box>
+
+      <Menu anchorEl={accountMenu} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
+        {accounts.map((a) => (
+          <MenuItem
+            key={a.id}
+            selected={a.id === access?.account.id}
+            onClick={() => {
+              setAccountMenu(null);
+              if (a.id !== access?.account.id) {
+                selectAccount(a.id);
+                navigate('/', { replace: true });
+              }
+            }}
+          >
+            <ListItemText primary={a.name} secondary={a.role.name} />
+          </MenuItem>
+        ))}
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setAccountMenu(null);
+            selectAccount(null);
+            navigate('/hesaplar');
+          }}
+        >
+          <ListItemIcon>
+            <SwapHorizIcon fontSize="small" />
+          </ListItemIcon>
+          Bütün hesaplar
+        </MenuItem>
+      </Menu>
+      <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        <Box sx={{ px: 2, py: 1 }}>
+          <Typography fontWeight={600}>{user?.fullName}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {user?.email}
+          </Typography>
+        </Box>
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setUserMenu(null);
+            logout();
+            navigate('/giris', { replace: true });
+          }}
+        >
+          <ListItemIcon>
+            <LogoutIcon fontSize="small" />
+          </ListItemIcon>
+          Çıkış yap
+        </MenuItem>
+      </Menu>
+    </Box>
+  );
+}
