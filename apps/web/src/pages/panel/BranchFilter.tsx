@@ -1,0 +1,36 @@
+import { MenuItem, TextField } from '@mui/material';
+
+import type { Branch, Business } from '../../api/types';
+
+/** Şube seçimi; işletme birden fazlaysa adın önüne işletmeyi yazar. */
+export function BranchSelect(props: {
+  branches: Branch[];
+  businesses: Business[];
+  value: string;
+  onChange(id: string): void;
+  allLabel?: string;
+  label?: string;
+  required?: boolean;
+  fullWidth?: boolean;
+}) {
+  const multi = new Set(props.branches.map((b) => b.businessId)).size > 1;
+  const name = (b: Branch) => (multi ? `${props.businesses.find((x) => x.id === b.businessId)?.name ?? ''} · ${b.name}` : b.name);
+  return (
+    <TextField
+      select
+      label={props.label ?? 'Şube'}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value)}
+      required={props.required}
+      fullWidth={props.fullWidth}
+      sx={props.fullWidth ? undefined : { minWidth: 220 }}
+    >
+      {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
+      {props.branches.map((b) => (
+        <MenuItem key={b.id} value={b.id}>
+          {name(b)}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}

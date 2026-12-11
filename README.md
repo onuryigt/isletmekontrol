@@ -76,7 +76,7 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
   roller, yetki yükseltme engeli, şube müdürü ve personel kapsamı, davet,
   salt okunur ve askıdaki hesap
 
-## API (1. aşama)
+## API
 
 İstekler `Authorization: Bearer <jeton>` ve hesap seçimi için
 `X-Account-Id: <hesap kimliği>` başlığıyla gelir.
@@ -96,5 +96,14 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 | `POST /invitations/accept` | Daveti yeni kullanıcı olarak veya giriş yapmış kişi olarak kabul |
 | `GET /me/access` | Seçili hesaptaki rol, izinler ve atanan birimler (arayüz menüleri için) |
 | `GET /invitations/preview?token=` | Davet ekranı için hesap adı, e-posta ve rol (oturum gerekmez) |
+| `POST /auth/password/forgot` | Parola yenileme bağlantısı ister (her zaman aynı yanıt) |
+| `POST /auth/password/reset` | Bağlantıdaki anahtarla yeni parola; eski oturumlar kapanır |
+| `GET/POST/PATCH/DELETE /shifts` | Vardiya planı (çakışma ve onaylı izin kontrolüyle) |
+| `GET /attendance/me`, `POST /attendance/clock-in`, `POST /attendance/clock-out` | Personelin kendi giriş-çıkışı (şube konum çemberi) |
+| `GET/POST/PATCH/DELETE /attendance` | Yöneticinin giriş-çıkış listesi ve düzeltmeleri |
+| `GET/POST/PATCH/DELETE /tasks`, `POST /tasks/:id/complete`, `POST /tasks/:id/checklist/:i` | Görevler ve kontrol listeleri |
+| `GET /leaves/mine`, `POST /leaves`, `POST /leaves/:id/cancel` | Personelin izin talepleri |
+| `GET /leaves`, `POST /leaves/:id/decide` | İzin onayı ve reddi |
+| `GET /branches/:id/staff` | Şubede çalışan kişiler (vardiya ve görev atamak için) |
 
-Tasarım kararları için `docs/asama-1.md` ve `docs/asama-2.md` dosyalarına bakın.
+Tasarım kararları için `docs/asama-1.md`, `docs/asama-2.md` ve `docs/asama-3.md` dosyalarına bakın.

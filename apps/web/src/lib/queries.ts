@@ -1,13 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { Branch, Business, Invitation, Member, PermissionDef, Role } from '../api/types';
+import type {
+  AttendanceMe,
+  AttendanceRecord,
+  Branch,
+  Business,
+  Invitation,
+  Leave,
+  Member,
+  PermissionDef,
+  Role,
+  Shift,
+  StaffPerson,
+  Task,
+} from '../api/types';
 import { useSession } from './session';
 
 /** Hesaba bağlı sorgular: anahtarda hesap kimliği var, hesap değişince yeniden yüklenir. */
-function useAccountQuery<T>(name: string, path: string, enabled = true) {
+function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
   const { api, accountId } = useSession();
   return useQuery({
-    queryKey: [name, accountId],
+    queryKey: [name, accountId, ...extraKey],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
   });
@@ -19,6 +32,28 @@ export const useMembers = (enabled = true) => useAccountQuery<Member[]>('members
 export const useInvitations = (enabled = true) => useAccountQuery<Invitation[]>('invitations', '/invitations', enabled);
 export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled);
 export const usePermissionCatalog = (enabled = true) => useAccountQuery<PermissionDef[]>('permissions', '/permissions', enabled);
+
+function qs(params: Record<string, string | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+export type RangeParams = { from?: string; to?: string; branchId?: string; membershipId?: string };
+
+export const useAttendanceMe = (enabled = true) => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me', enabled);
+export const useShifts = (params: RangeParams, enabled = true) =>
+  useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
+export const useAttendance = (params: RangeParams, enabled = true) =>
+  useAccountQuery<AttendanceRecord[]>('attendance', `/attendance${qs(params)}`, enabled, [params]);
+export const useTasks = (params: { status?: 'OPEN' | 'DONE'; branchId?: string } = {}, enabled = true) =>
+  useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, enabled, [params]);
+export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);
+export const useLeaves = (status?: string, enabled = true) =>
+  useAccountQuery<Leave[]>('leaves', `/leaves${qs({ status })}`, enabled, [status]);
+export const useBranchStaff = (branchId: string | undefined, enabled = true) =>
+  useAccountQuery<StaffPerson[]>('branch-staff', `/branches/${branchId}/staff`, !!branchId && enabled, [branchId]);
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {

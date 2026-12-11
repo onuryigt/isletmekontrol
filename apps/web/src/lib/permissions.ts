@@ -55,6 +55,10 @@ const MANAGEMENT: PermissionKey[] = [
   'BRANCH_UPDATE',
   'MEMBER_VIEW',
   'MEMBER_MANAGE',
+  'SHIFT_MANAGE',
+  'ATTENDANCE_MANAGE',
+  'LEAVE_APPROVE',
+  'TASK_MANAGE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

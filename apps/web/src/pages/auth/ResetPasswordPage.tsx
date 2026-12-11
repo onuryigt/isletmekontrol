@@ -1,0 +1,104 @@
+import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { FormEvent, useState } from 'react';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
+
+import { ErrorAlert } from '../../components/common';
+import { useSession } from '../../lib/session';
+import { AuthShell } from './AuthShell';
+
+/** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
+export function ResetPasswordPage() {
+  const { api, token: signedIn, logout } = useSession();
+  const location = useLocation();
+  const resetToken = decodeURIComponent(location.hash.replace(/^#/, ''));
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const tooShort = password.length < 8;
+  const mismatch = password !== repeat;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setTouched(true);
+    if (tooShort || mismatch) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/auth/password/reset', { token: resetToken, password }, { account: false });
+      if (signedIn) logout();
+      setDone(true);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!resetToken) {
+    return (
+      <AuthShell title="Parolayı yenile">
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın ya da yeni bir bağlantı isteyin.
+        </Alert>
+        <Button component={RouterLink} to="/sifremi-unuttum" variant="contained">
+          Yeni bağlantı iste
+        </Button>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell title="Yeni parola belirleyin" subtitle="Yeni parolanız en az 8 karakter olmalı.">
+      {done ? (
+        <>
+          <Alert severity="success" sx={{ mb: 2 }}>
+            Parolanız değişti. Diğer cihazlardaki oturumlar kapatıldı.
+          </Alert>
+          <Button component={RouterLink} to="/giris" variant="contained" fullWidth>
+            Giriş yap
+          </Button>
+        </>
+      ) : (
+        <form onSubmit={submit} noValidate>
+          <ErrorAlert error={error} />
+          <Stack spacing={2}>
+            <TextField
+              label="Yeni parola"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={touched && tooShort}
+              helperText={touched && tooShort ? 'Parola en az 8 karakter olmalı.' : ' '}
+              required
+              autoFocus
+            />
+            <TextField
+              label="Yeni parola (tekrar)"
+              type="password"
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value)}
+              error={touched && mismatch}
+              helperText={touched && mismatch ? 'İki parola aynı değil.' : ' '}
+              required
+            />
+            <Button type="submit" variant="contained" size="large" disabled={busy}>
+              Parolayı değiştir
+            </Button>
+          </Stack>
+        </form>
+      )}
+      {!done && (
+        <Typography sx={{ mt: 3 }} textAlign="center">
+          <Link component={RouterLink} to="/sifremi-unuttum">
+            Yeni bağlantı iste
+          </Link>
+        </Typography>
+      )}
+    </AuthShell>
+  );
+}

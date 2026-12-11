@@ -30,6 +30,10 @@ const FIELD_LABELS: Record<string, string> = {
   accountName: 'Hesap adı',
   branchName: 'Şube adı',
   name: 'Ad',
+  title: 'Başlık',
+  description: 'Açıklama',
+  note: 'Not',
+  token: 'Bağlantı',
 };
 
 export function humanizeValidation(msg: string): string {

@@ -1,5 +1,9 @@
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import BadgeIcon from '@mui/icons-material/Badge';
+import BeachIcon from '@mui/icons-material/BeachAccess';
+import CalendarIcon from '@mui/icons-material/CalendarMonth';
+import ChecklistIcon from '@mui/icons-material/Checklist';
+import ClockIcon from '@mui/icons-material/AccessTime';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -53,6 +57,10 @@ export const NAV: NavItem[] = [
   { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
   { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
   { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
+  { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
+  { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
+  { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
+  { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
   { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
 ];
 

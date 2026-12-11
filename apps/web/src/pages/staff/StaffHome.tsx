@@ -7,7 +7,7 @@ import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
-import { Alert, Box, Button, Card, CardActionArea, Chip, Container, IconButton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -26,14 +26,16 @@ interface StaffCard {
   icon: ReactNode;
   color: string;
   permission: PermissionKey;
+  /** Kartın açtığı ekran. */
+  to: string;
 }
 
 /** Personelin ana ekranındaki kartlar. Her kart, kişinin rolünde ilgili izin varsa görünür. */
 export const STAFF_CARDS: StaffCard[] = [
-  { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, color: '#2e9d6a', permission: 'ATTENDANCE_SELF' },
-  { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, color: '#4f5bd5', permission: 'SHIFT_VIEW' },
-  { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, color: '#d9822b', permission: 'TASK_VIEW' },
-  { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, color: '#c2417b', permission: 'LEAVE_REQUEST' },
+  { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, color: '#2e9d6a', permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
+  { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, color: '#4f5bd5', permission: 'SHIFT_VIEW', to: '/m/vardiya' },
+  { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, color: '#d9822b', permission: 'TASK_VIEW', to: '/m/gorevler' },
+  { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, color: '#c2417b', permission: 'LEAVE_REQUEST', to: '/m/izin' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {
@@ -142,15 +144,16 @@ export function StaffHome() {
           )}
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
-              <Card key={c.key} component="section" aria-label={c.title} sx={{ p: 2, minHeight: 150, display: 'flex', flexDirection: 'column' }}>
-                <IconBox color={c.color}>{c.icon}</IconBox>
-                <Typography fontWeight={600} sx={{ mt: 1.5 }}>
-                  {c.title}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-                  {c.text}
-                </Typography>
-                <Chip size="small" label="Yakında" sx={{ alignSelf: 'flex-start', mt: 1 }} />
+              <Card key={c.key} component="section" aria-label={c.title}>
+                <CardActionArea onClick={() => navigate(c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                  <IconBox color={c.color}>{c.icon}</IconBox>
+                  <Typography fontWeight={600} sx={{ mt: 1.5 }}>
+                    {c.title}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {c.text}
+                  </Typography>
+                </CardActionArea>
               </Card>
             ))}
           </Box>

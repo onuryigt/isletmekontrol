@@ -7,14 +7,24 @@ import { homePath, isManager } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { SignupPage } from './pages/auth/SignupPage';
+import { AttendancePanelPage } from './pages/panel/AttendancePanelPage';
 import { BranchesPage } from './pages/panel/BranchesPage';
 import { BusinessesPage } from './pages/panel/BusinessesPage';
+import { LeavesPanelPage } from './pages/panel/LeavesPanelPage';
 import { OverviewPage } from './pages/panel/OverviewPage';
 import { PanelLayout } from './pages/panel/PanelLayout';
 import { PeoplePage } from './pages/panel/PeoplePage';
 import { RolesPage } from './pages/panel/RolesPage';
+import { ShiftPlanPage } from './pages/panel/ShiftPlanPage';
+import { TasksPanelPage } from './pages/panel/TasksPanelPage';
+import { MyAttendancePage } from './pages/staff/MyAttendancePage';
+import { MyLeavePage } from './pages/staff/MyLeavePage';
+import { MyShiftsPage } from './pages/staff/MyShiftsPage';
+import { MyTasksPage } from './pages/staff/MyTasksPage';
 import { StaffHome } from './pages/staff/StaffHome';
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -56,6 +66,15 @@ function Home() {
   return <Navigate to={homePath(access.data)} replace />;
 }
 
+/** Personel ekranı: oturum ve seçili hesap gerekir. */
+function Staff({ children }: { children: ReactNode }) {
+  return (
+    <RequireAuth>
+      <RequireAccount>{children}</RequireAccount>
+    </RequireAuth>
+  );
+}
+
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
   if (token) return <Navigate to="/" replace />;
@@ -67,6 +86,8 @@ export function AppRoutes() {
     <Routes>
       <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
       <Route path="/kayit" element={<GuestOnly><SignupPage /></GuestOnly>} />
+      <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+      <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
       <Route path="/davet" element={<AcceptInvitePage />} />
       <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
       <Route
@@ -84,17 +105,16 @@ export function AppRoutes() {
         <Route path="subeler" element={<BranchesPage />} />
         <Route path="kisiler" element={<PeoplePage />} />
         <Route path="roller" element={<RolesPage />} />
+        <Route path="vardiya" element={<ShiftPlanPage />} />
+        <Route path="giris-cikis" element={<AttendancePanelPage />} />
+        <Route path="gorevler" element={<TasksPanelPage />} />
+        <Route path="izinler" element={<LeavesPanelPage />} />
       </Route>
-      <Route
-        path="/m"
-        element={
-          <RequireAuth>
-            <RequireAccount>
-              <StaffHome />
-            </RequireAccount>
-          </RequireAuth>
-        }
-      />
+      <Route path="/m" element={<Staff><StaffHome /></Staff>} />
+      <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
+      <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
+      <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
+      <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
       <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
