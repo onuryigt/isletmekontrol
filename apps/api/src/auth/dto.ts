@@ -33,3 +33,12 @@ export class AcceptInvitationDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) fullName?: string;
   @IsOptional() @IsString() @MinLength(8) @MaxLength(200) password?: string;
 }
+
+export class ForgotPasswordDto {
+  @Transform(lower) @IsEmail() @MaxLength(254) email: string;
+}
+
+export class ResetPasswordDto {
+  @IsString() @MaxLength(100) token: string;
+  @IsString() @MinLength(8) @MaxLength(200) password: string;
+}

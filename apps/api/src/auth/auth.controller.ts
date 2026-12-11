@@ -1,17 +1,19 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, CurrentUserId, Public, UserOnly } from '../common/decorators';
+import { TokenVerifier } from '../common/token-verifier';
 import { AuthService } from './auth.service';
-import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
+import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto } from './dto';
+import { PasswordResetService } from './password-reset.service';
 
 @Controller()
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
-    private readonly jwt: JwtService,
+    private readonly tokens: TokenVerifier,
+    private readonly passwordReset: PasswordResetService,
   ) {}
 
   @Public()
@@ -61,13 +63,23 @@ export class AuthController {
   @HttpCode(200)
   @Post('invitations/accept')
   async accept(@Body() dto: AcceptInvitationDto, @Req() req: Request) {
-    let userId: string | undefined;
     const header = req.headers.authorization;
-    if (header?.startsWith('Bearer ')) {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(header.slice(7)).catch(() => null);
-      userId = payload?.sub;
-      if (!userId) throw new UnauthorizedException();
-    }
+    const userId = header ? await this.tokens.verifyBearer(header) : undefined;
     return this.auth.acceptInvitation(dto, userId);
+  }
+
+  /** Her zaman aynı yanıt döner; e-postanın kayıtlı olup olmadığı belli olmaz. */
+  @Public()
+  @HttpCode(200)
+  @Post('auth/password/forgot')
+  forgot(@Body() dto: ForgotPasswordDto) {
+    return this.passwordReset.requestReset(dto.email);
+  }
+
+  @Public()
+  @HttpCode(200)
+  @Post('auth/password/reset')
+  reset(@Body() dto: ResetPasswordDto) {
+    return this.passwordReset.reset(dto.token, dto.password);
   }
 }

@@ -1,0 +1,26 @@
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { AppBar, Box, Container, IconButton, Toolbar, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+/** Personel (V1) alt ekranlarının ortak kabuğu: geri düğmesi ve başlık. */
+export function StaffShell({ title, children }: { title: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }}>
+      <AppBar position="sticky" sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider', pt: 'env(safe-area-inset-top)' }}>
+        <Toolbar>
+          <IconButton edge="start" aria-label="Ana ekrana dön" onClick={() => navigate('/m')} sx={{ mr: 1 }}>
+            <ArrowBackIcon />
+          </IconButton>
+          <Typography variant="h6" component="h1" fontWeight={700}>
+            {title}
+          </Typography>
+        </Toolbar>
+      </AppBar>
+      <Container maxWidth="sm" sx={{ pt: 2 }}>
+        {children}
+      </Container>
+    </Box>
+  );
+}

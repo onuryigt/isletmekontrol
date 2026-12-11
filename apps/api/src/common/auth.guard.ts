@@ -11,13 +11,12 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 
 import { AccessService } from '../access/access.service';
 import { PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY } from './decorators';
+import { TokenVerifier } from './token-verifier';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -26,7 +25,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly jwt: JwtService,
+    private readonly tokens: TokenVerifier,
     private readonly accessService: AccessService,
   ) {}
 
@@ -35,7 +34,7 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets)) return true;
 
     const req = context.switchToHttp().getRequest();
-    const userId = await this.verifyBearer(req.headers['authorization']);
+    const userId = await this.tokens.verifyBearer(req.headers['authorization']);
     req.userId = userId;
 
     if (this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets)) return true;
@@ -60,18 +59,5 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     }
     return true;
-  }
-
-  private async verifyBearer(header: unknown): Promise<string> {
-    if (typeof header !== 'string' || !header.startsWith('Bearer ')) {
-      throw new UnauthorizedException();
-    }
-    try {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(header.slice(7));
-      if (!payload?.sub || !UUID.test(payload.sub)) throw new Error('sub');
-      return payload.sub;
-    } catch {
-      throw new UnauthorizedException();
-    }
   }
 }

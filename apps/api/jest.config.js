@@ -5,6 +5,9 @@ const base = {
   testEnvironment: 'node',
 };
 module.exports = {
+  // db testlerinin ilk dosyası uygulamayı derleyip ayağa kaldırır ve parola
+  // özetler; CI makinesinde bu 5 saniyelik varsayılanı aşabiliyor.
+  testTimeout: 30_000,
   projects: [
     { ...base, displayName: 'unit', rootDir: 'src', testRegex: '.*\\.spec\\.ts$' },
     {

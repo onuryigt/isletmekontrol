@@ -34,6 +34,9 @@ export function LoginPage() {
         <Stack spacing={2}>
           <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end' }}>
+            Parolamı unuttum
+          </Link>
           <Button type="submit" variant="contained" size="large" disabled={busy || !email || !password}>
             Giriş yap
           </Button>

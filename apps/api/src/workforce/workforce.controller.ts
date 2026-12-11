@@ -1,0 +1,204 @@
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { AttendanceService } from './attendance.service';
+import {
+  AttendanceQueryDto,
+  ClockInDto,
+  CreateAttendanceDto,
+  CreateLeaveDto,
+  CreateShiftDto,
+  CreateTaskDto,
+  DecideLeaveDto,
+  LeaveQueryDto,
+  PositionDto,
+  ShiftQueryDto,
+  TaskDoneDto,
+  TaskQueryDto,
+  UpdateAttendanceDto,
+  UpdateShiftDto,
+  UpdateTaskDto,
+} from './dto';
+import { LeavesService } from './leaves.service';
+import { ShiftsService } from './shifts.service';
+import { StaffService } from './staff.service';
+import { TasksService } from './tasks.service';
+
+const Id = () => Param('id', ParseUUIDPipe);
+
+@Controller('shifts')
+export class ShiftsController {
+  constructor(private readonly service: ShiftsService) {}
+
+  @RequirePermission('SHIFT_VIEW')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: ShiftQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateShiftDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateShiftDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remove(access, id);
+  }
+}
+
+@Controller('attendance')
+export class AttendanceController {
+  constructor(private readonly service: AttendanceService) {}
+
+  @RequirePermission('ATTENDANCE_SELF')
+  @Get('me')
+  me(@CurrentAccess() access: Access) {
+    return this.service.me(access);
+  }
+
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('clock-in')
+  clockIn(@CurrentAccess() access: Access, @Body() dto: ClockInDto) {
+    return this.service.clockIn(access, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('clock-out')
+  clockOut(@CurrentAccess() access: Access, @Body() dto: PositionDto) {
+    return this.service.clockOut(access, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateAttendanceDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateAttendanceDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remove(access, id);
+  }
+}
+
+@Controller('tasks')
+export class TasksController {
+  constructor(private readonly service: TasksService) {}
+
+  @RequirePermission('TASK_VIEW')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: TaskQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateTaskDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateTaskDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remove(access, id);
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/complete')
+  complete(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TaskDoneDto) {
+    return this.service.setDone(access, id, dto.done);
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/checklist/:index')
+  checklist(
+    @CurrentAccess() access: Access,
+    @Id() id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Body() dto: TaskDoneDto,
+  ) {
+    return this.service.setChecklistItem(access, id, index, dto.done);
+  }
+}
+
+@Controller('leaves')
+export class LeavesController {
+  constructor(private readonly service: LeavesService) {}
+
+  @RequirePermission('LEAVE_REQUEST')
+  @Get('mine')
+  mine(@CurrentAccess() access: Access) {
+    return this.service.mine(access);
+  }
+
+  @RequirePermission('LEAVE_REQUEST')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateLeaveDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('LEAVE_REQUEST')
+  @Post(':id/cancel')
+  cancel(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.cancel(access, id);
+  }
+
+  @RequirePermission('LEAVE_APPROVE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: LeaveQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('LEAVE_APPROVE')
+  @Post(':id/decide')
+  decide(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecideLeaveDto) {
+    return this.service.decide(access, id, dto);
+  }
+}
+
+@Controller('branches')
+export class BranchStaffController {
+  constructor(private readonly service: StaffService) {}
+
+  @Get(':id/staff')
+  staff(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.branchStaff(access, id);
+  }
+}
+
+export const WORKFORCE_CONTROLLERS = [
+  ShiftsController,
+  AttendanceController,
+  TasksController,
+  LeavesController,
+  BranchStaffController,
+];
+export const WORKFORCE_PROVIDERS = [ShiftsService, AttendanceService, TasksService, LeavesService, StaffService];

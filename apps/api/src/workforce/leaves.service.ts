@@ -1,0 +1,198 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { PrismaService } from '../db/prisma.service';
+import { DAY, daysInclusive, parseDay } from './dates';
+import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
+import { activeBranches, coversPerson, expandUnits } from './workplace';
+
+const MAX_LEAVE_DAYS = 90;
+/** Geriye dönük talep sınırı (gün). Unutulmuş raporlu günler için. */
+const MAX_BACKDATE_DAYS = 30;
+
+const LEAVE_INCLUDE = { membership: { select: { user: { select: { fullName: true } } } } } as const;
+
+type LeaveRow = {
+  id: string;
+  membershipId: string;
+  type: string;
+  startDate: Date;
+  endDate: Date;
+  note: string | null;
+  status: string;
+  decidedAt: Date | null;
+  decisionNote: string | null;
+  createdAt: Date;
+  membership: { user: { fullName: string } };
+};
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+
+function leaveView(l: LeaveRow) {
+  return {
+    id: l.id,
+    membershipId: l.membershipId,
+    personName: l.membership.user.fullName,
+    type: l.type,
+    startDate: day(l.startDate),
+    endDate: day(l.endDate),
+    days: daysInclusive(l.startDate, l.endDate),
+    note: l.note,
+    status: l.status,
+    decidedAt: l.decidedAt,
+    decisionNote: l.decisionNote,
+    createdAt: l.createdAt,
+  };
+}
+
+/**
+ * İzin talepleri. Personel kendi talebini açar ve bekleyen talebini geri
+ * çeker; onay yetkisi (LEAVE_APPROVE) olan, kapsadığı kişilerin taleplerini
+ * onaylar ya da reddeder. Kimse kendi talebini onaylayamaz (hesap sahibi hariç).
+ */
+@Injectable()
+export class LeavesService {
+  constructor(private readonly db: PrismaService) {}
+
+  async mine(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.leaveRequest.findMany({
+        where: { membershipId: access.membershipId },
+        include: LEAVE_INCLUDE,
+        orderBy: { startDate: 'desc' },
+        take: 50,
+      });
+      return rows.map(leaveView);
+    });
+  }
+
+  async create(access: Access, dto: CreateLeaveDto) {
+    const start = parseDay(dto.startDate);
+    const end = parseDay(dto.endDate);
+    if (!start || !end) throw new BadRequestException('Tarih geçersiz.');
+    if (end < start) throw new BadRequestException('İznin bitişi başlangıcından önce olamaz.');
+    if (daysInclusive(start, end) > MAX_LEAVE_DAYS) {
+      throw new BadRequestException(`Bir talep en fazla ${MAX_LEAVE_DAYS} gün olabilir.`);
+    }
+    if (start.getTime() < Date.now() - MAX_BACKDATE_DAYS * DAY) {
+      throw new BadRequestException(`En fazla ${MAX_BACKDATE_DAYS} gün geriye dönük izin istenebilir.`);
+    }
+    return this.db.run(access, async (tx) => {
+      const overlap = await tx.leaveRequest.findFirst({
+        where: {
+          membershipId: access.membershipId,
+          status: { in: ['PENDING', 'APPROVED'] },
+          startDate: { lte: end },
+          endDate: { gte: start },
+        },
+      });
+      if (overlap) throw new ConflictException('Bu tarihlerde zaten bir izin talebiniz var.');
+      const leave = await tx.leaveRequest.create({
+        data: {
+          accountId: access.accountId,
+          membershipId: access.membershipId,
+          type: dto.type,
+          startDate: start,
+          endDate: end,
+          note: dto.note || null,
+        },
+        include: LEAVE_INCLUDE,
+      });
+      return leaveView(leave);
+    });
+  }
+
+  async cancel(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const leave = await tx.leaveRequest.findUnique({ where: { id } });
+      if (!leave || leave.membershipId !== access.membershipId) throw new NotFoundException('Talep bulunamadı.');
+      if (leave.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen talep geri çekilebilir.');
+      const updated = await tx.leaveRequest.update({
+        where: { id },
+        data: { status: 'CANCELLED' },
+        include: LEAVE_INCLUDE,
+      });
+      return leaveView(updated);
+    });
+  }
+
+  /** Onaylayanın kapsadığı kişilerin talepleri. Bekleyenlerde vardiya çakışması sayısı da gelir. */
+  async list(access: Access, q: LeaveQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const where = q.status
+        ? { status: q.status as 'PENDING' }
+        : {
+            OR: [
+              { status: 'PENDING' as const },
+              { endDate: { gte: new Date(Date.now() - 60 * DAY) } },
+            ],
+          };
+      const rows = await tx.leaveRequest.findMany({
+        where,
+        include: LEAVE_INCLUDE,
+        orderBy: [{ startDate: 'asc' }],
+        take: 1000,
+      });
+      const ids = [...new Set(rows.map((r) => r.membershipId))];
+      const units = await tx.membershipUnit.findMany({
+        where: { membershipId: { in: ids } },
+        select: { membershipId: true, businessId: true, branchId: true },
+      });
+      const branches = await activeBranches(tx);
+      const covered = new Set(
+        ids.filter((id) =>
+          coversPerson(access, 'LEAVE_APPROVE', expandUnits(units.filter((u) => u.membershipId === id), branches)),
+        ),
+      );
+      const visible = rows.filter((r) => covered.has(r.membershipId));
+      const result = [];
+      for (const r of visible) {
+        let shiftConflicts = 0;
+        if (r.status === 'PENDING') {
+          shiftConflicts = await tx.shift.count({
+            where: {
+              membershipId: r.membershipId,
+              startsAt: { lt: new Date(r.endDate.getTime() + DAY) },
+              endsAt: { gt: r.startDate },
+            },
+          });
+        }
+        result.push({
+          ...leaveView(r),
+          shiftConflicts,
+          canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
+        });
+      }
+      return result;
+    });
+  }
+
+  async decide(access: Access, id: string, dto: DecideLeaveDto) {
+    return this.db.run(access, async (tx) => {
+      const leave = await tx.leaveRequest.findUnique({ where: { id } });
+      if (!leave) throw new NotFoundException('Talep bulunamadı.');
+      const units = await tx.membershipUnit.findMany({
+        where: { membershipId: leave.membershipId },
+        select: { businessId: true, branchId: true },
+      });
+      if (!coversPerson(access, 'LEAVE_APPROVE', expandUnits(units, await activeBranches(tx)))) {
+        throw new NotFoundException('Talep bulunamadı.');
+      }
+      if (leave.membershipId === access.membershipId && !access.isOwner) {
+        throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
+      }
+      if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      const updated = await tx.leaveRequest.update({
+        where: { id },
+        data: {
+          status: dto.decision,
+          decidedById: access.userId,
+          decidedAt: new Date(),
+          decisionNote: dto.note || null,
+        },
+        include: LEAVE_INCLUDE,
+      });
+      return leaveView(updated);
+    });
+  }
+}

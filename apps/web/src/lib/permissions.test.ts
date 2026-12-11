@@ -10,6 +10,9 @@ describe('yetkiye göre yönlendirme', () => {
     const lead = staffAccess();
     lead.permissions.MEMBER_VIEW = 'BRANCH';
     expect(isManager(lead)).toBe(true);
+    const shiftLead = staffAccess();
+    shiftLead.permissions.TASK_MANAGE = 'BRANCH';
+    expect(isManager(shiftLead)).toBe(true);
   });
 
   it('hesap durumunu açıklar', () => {

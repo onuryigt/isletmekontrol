@@ -22,6 +22,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Membership: 'accountId',
   MembershipUnit: 'accountId',
   Invitation: 'accountId',
+  Shift: 'accountId',
+  AttendanceRecord: 'accountId',
+  Task: 'accountId',
+  LeaveRequest: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
