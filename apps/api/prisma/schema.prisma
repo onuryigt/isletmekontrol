@@ -103,6 +103,7 @@ model Account {
   sales           Sale[]
   saleItems       SaleItem[]
   salePayments    SalePayment[]
+  payRates        MemberPayRate[]
 
   @@map("accounts")
 }
@@ -225,6 +226,7 @@ model Membership {
   leaveRequests LeaveRequest[]
   notifications Notification[]
   pushDevices   PushDevice[]
+  payRates      MemberPayRate[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -856,4 +858,39 @@ model SalePayment {
   @@index([accountId])
   @@index([saleId])
   @@map("sale_payments")
+}
+
+// ---------------------------------------------------------------------------
+// 8. aşama: personel ücreti (maliyet hesabı için)
+// ---------------------------------------------------------------------------
+
+enum PayType {
+  HOURLY
+  MONTHLY
+}
+
+/// Bir kişinin işverene saatlik ya da aylık maliyeti. Geçmişe dönük
+/// hesaplar doğru kalsın diye ücret değişince yeni satır eklenir; bir günde
+/// geçerli ücret, `effective_from` o güne eşit ya da önce olan en yeni
+/// satırdır. Ücreti yalnızca PAYROLL_VIEW / PAYROLL_MANAGE izni olan görür.
+model MemberPayRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  payType       PayType  @map("pay_type")
+  /// Kuruş. Saatlikte bir saatin, aylıkta bir ayın işverene toplam maliyeti.
+  amount        Int
+  /// Aylık ücreti saate çevirmek için ayda çalışılan saat (varsayılan 225).
+  monthlyHours  Int      @default(225) @map("monthly_hours")
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, membershipId, effectiveFrom])
+  @@index([accountId])
+  @@map("member_pay_rates")
 }

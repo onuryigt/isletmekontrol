@@ -1,6 +1,7 @@
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
+import PaymentsIcon from '@mui/icons-material/PaymentsOutlined';
 import PersonAddIcon from '@mui/icons-material/PersonAddAlt1';
 import ShareIcon from '@mui/icons-material/Share';
 import {
@@ -29,14 +30,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 
-import type { CreatedInvitation, Invitation, Member, Role, Unit } from '../../api/types';
+import type { CreatedInvitation, CurrentPayRate, Invitation, Member, Role, Unit } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { fmtDate } from '../../lib/format';
 import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
 import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useRoles } from '../../lib/queries';
-import { useAccess } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+import { rateText, WageDialog } from './WageDialog';
 
 export function inviteLink(token: string, origin = window.location.origin) {
   return `${origin}/davet#${token}`;
@@ -63,6 +67,15 @@ export function PeoplePage() {
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [wage, setWage] = useState<Member | null>(null);
+  const { api, accountId } = useSession();
+  const canPay = can(access, 'PAYROLL_VIEW');
+  const rates = useQuery({
+    queryKey: ['payroll', accountId, 'current'],
+    queryFn: () => api.get<CurrentPayRate[]>('/payroll/rates'),
+    enabled: !!accountId && canPay,
+  });
+  const rateOf = new Map((rates.data ?? []).map((r) => [r.membershipId, r]));
   const remove = useAccountMutation<string>((api, id) => api.delete(`/members/${id}`), ['members']);
 
   const label = (u: Unit) => unitLabel(u, businesses.data, branches.data);
@@ -97,19 +110,29 @@ export function PeoplePage() {
               {members.data!.map((m, i) => {
                 const self = m.id === access?.membershipId;
                 const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
+                const pay = rateOf.get(m.id);
                 return (
                   <ListItem
                     key={m.id}
                     divider={i < members.data!.length - 1}
                     secondaryAction={
-                      editable && (
+                      (editable || pay) && (
                         <Stack direction="row">
-                          <Tooltip title="Düzenle">
-                            <IconButton onClick={() => setEditing(m)} aria-label={`${m.user.fullName} düzenle`}>
-                              <EditIcon />
-                            </IconButton>
-                          </Tooltip>
-                          {!self && (
+                          {pay && (
+                            <Tooltip title="Ücret">
+                              <IconButton onClick={() => setWage(m)} aria-label={`${m.user.fullName} ücreti`}>
+                                <PaymentsIcon />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {editable && (
+                            <Tooltip title="Düzenle">
+                              <IconButton onClick={() => setEditing(m)} aria-label={`${m.user.fullName} düzenle`}>
+                                <EditIcon />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {editable && !self && (
                             <Tooltip title="Hesaptan çıkar">
                               <IconButton onClick={() => setRemoving(m)} aria-label={`${m.user.fullName} çıkar`}>
                                 <DeleteIcon />
@@ -119,7 +142,7 @@ export function PeoplePage() {
                         </Stack>
                       )
                     }
-                    sx={{ pr: editable ? 14 : 2 }}
+                    sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)) }}
                   >
                     <ListItemAvatar>
                       <Avatar sx={{ bgcolor: m.status === 'ACTIVE' ? 'primary.main' : 'grey.400' }}>{initials(m.user.fullName)}</Avatar>
@@ -138,6 +161,13 @@ export function PeoplePage() {
                           <br />
                           <strong>{m.role.name}</strong>
                           {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
+                          {pay && (
+                            <>
+                              <br />
+                              {pay.current ? rateText(pay.current) : 'Ücret girilmemiş'}
+                              {pay.upcoming && ` · ${fmtDate(pay.upcoming.effectiveFrom)} gününden yeni ücret`}
+                            </>
+                          )}
                         </>
                       }
                       secondaryTypographyProps={{ component: 'div' }}
@@ -151,6 +181,7 @@ export function PeoplePage() {
       {tab === 1 && canManage && <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={roles.data ?? []} label={label} />}
 
       {inviting && <InviteDialog roles={roles.data ?? []} onClose={() => setInviting(false)} />}
+      {wage && <WageDialog membershipId={wage.id} personName={wage.user.fullName} onClose={() => setWage(null)} />}
       {editing && <MemberDialog member={editing} roles={roles.data ?? []} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!removing}

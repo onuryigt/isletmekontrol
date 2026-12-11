@@ -54,6 +54,8 @@ export const AUDIT_ACTIONS = {
   'sales.api_key_revoked': 'Kasa bağlantı anahtarı iptal edildi',
   'sales.imported': 'Satış dosyası içe aktarıldı',
   'sales.import_undone': 'Satış içe aktarımı geri alındı',
+  'payroll.rate_set': 'Personel ücreti girildi veya değişti',
+  'payroll.rate_deleted': 'Personel ücreti kaydı silindi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

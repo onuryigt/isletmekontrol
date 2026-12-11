@@ -1,0 +1,331 @@
+/**
+ * Genel bakış: günlük satış kartları ve personel maliyetinin ciroya oranı.
+ *
+ * Üç gün karşılaştırılır: seçilen gün (varsayılan bugün), bir önceki gün ve
+ * geçen haftanın aynı günü. Seçilen gün bugünse önceki günler için "aynı
+ * saate kadar" rakamları da verilir; yarım günü tam günle kıyaslamamak için.
+ *
+ * Yetki:
+ *  - Satış rakamları SALES_VIEW kapsamındaki şubelerden gelir.
+ *  - Personel maliyeti PAYROLL_VIEW kapsamındaki şubelerden gelir.
+ *  - Oran yalnızca iki izinle birden görülen şubelerde hesaplanır; böylece
+ *    ciroyu göremeyen maliyet oranından ciroyu, ücreti göremeyen oranından
+ *    maliyeti çıkaramaz (oran, iki izni de olmayana hiç gösterilmez).
+ *  - İkisi de yoksa 403.
+ * Her şube kendi saat dilimindeki günle hesaplanır. Arşivlenmiş şubeler dahil
+ * edilmez.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
+import { dayStartIn } from '../reports/period';
+import { dayIn, parseDay } from '../workforce/dates';
+
+const DAY = 86_400_000;
+const DEFAULT_TZ = 'Europe/Istanbul';
+
+export interface OverviewQuery {
+  day?: string;
+  businessId?: string;
+  branchId?: string;
+}
+
+interface OvBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+  timezone: string;
+}
+
+export const DAY_KEYS = ['day', 'previousDay', 'lastWeek'] as const;
+export type DayKey = (typeof DAY_KEYS)[number];
+const SAME_TIME_KEYS = ['previousDaySameTime', 'lastWeekSameTime'] as const;
+type SameTimeKey = (typeof SAME_TIME_KEYS)[number];
+type WindowKey = DayKey | SameTimeKey;
+
+export interface SalesFigures {
+  net: number;
+  gross: number;
+  returns: number;
+  receipts: number;
+  avgBasket: number;
+  cancelledCount: number;
+}
+
+export type LaborDay = Omit<LaborFigures, 'missingRate'> & {
+  /** Personel maliyeti / net ciro (%), yalnızca ciro da görülebiliyorsa. */
+  ratio: number | null;
+};
+
+const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const emptySales = (): SalesFigures => ({ net: 0, gross: 0, returns: 0, receipts: 0, avgBasket: 0, cancelledCount: 0 });
+
+function addSales(a: SalesFigures, b: SalesFigures): SalesFigures {
+  const gross = a.gross + b.gross;
+  const receipts = a.receipts + b.receipts;
+  return {
+    net: a.net + b.net,
+    gross,
+    returns: a.returns + b.returns,
+    receipts,
+    avgBasket: receipts ? Math.round(gross / receipts) : 0,
+    cancelledCount: a.cancelledCount + b.cancelledCount,
+  };
+}
+
+@Injectable()
+export class OverviewService {
+  constructor(private readonly db: PrismaService) {}
+
+  /**
+   * İzinle kapsanan, filtreye uyan aktif şubeler. Filtre bu izinle
+   * kapsanmıyorsa null (o bölüm gösterilmez).
+   */
+  private async branches(tx: Tx, access: Access, permission: string, q: OverviewQuery): Promise<OvBranch[] | null> {
+    const where = access.branchWhere(permission);
+    if (!where) return null;
+    const rows = await tx.branch.findMany({
+      where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
+      include: { business: { select: { name: true, timezone: true } } },
+      orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
+    });
+    let list: OvBranch[] = rows.map((b) => ({
+      id: b.id,
+      name: b.name,
+      businessId: b.businessId,
+      businessName: b.business.name,
+      timezone: b.timezone ?? b.business.timezone,
+    }));
+    if (q.businessId) {
+      list = list.filter((b) => b.businessId === q.businessId);
+      if (!list.length && !access.coversBusiness(permission, q.businessId)) return null;
+    }
+    if (q.branchId) {
+      list = list.filter((b) => b.id === q.branchId);
+      if (!list.length) return null;
+    }
+    return list;
+  }
+
+  async daily(access: Access, q: OverviewQuery, now = new Date()) {
+    const canSales = access.has('SALES_VIEW');
+    const canPay = access.has('PAYROLL_VIEW');
+    if (!canSales && !canPay) throw new ForbiddenException('Satış ya da personel maliyeti görme yetkiniz yok.');
+    return this.db.run(access, async (tx) => {
+      if (q.businessId) {
+        const b = await tx.business.findUnique({ where: { id: q.businessId }, select: { id: true } });
+        if (!b) throw new NotFoundException('İşletme bulunamadı.');
+      }
+      if (q.branchId) {
+        const b = await tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true } });
+        if (!b) throw new NotFoundException('Şube bulunamadı.');
+      }
+      const salesBranches = canSales ? await this.branches(tx, access, 'SALES_VIEW', q) : null;
+      const payBranches = canPay ? await this.branches(tx, access, 'PAYROLL_VIEW', q) : null;
+      if (!salesBranches && !payBranches) throw new ForbiddenException('Bu işletme ya da şubeyi göremezsiniz.');
+
+      const timeZone = (salesBranches?.[0] ?? payBranches?.[0])?.timezone ?? DEFAULT_TZ;
+      const todayStr = dayIn(now, timeZone);
+      const dayStr = q.day ?? todayStr;
+      const dayDate = parseDay(dayStr);
+      if (!dayDate) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
+      if (dayStr > todayStr) throw new BadRequestException('Gelecekteki bir gün seçilemez.');
+      const isToday = dayStr === todayStr;
+      const dates: Record<DayKey, Date> = {
+        day: dayDate,
+        previousDay: new Date(dayDate.getTime() - DAY),
+        lastWeek: new Date(dayDate.getTime() - 7 * DAY),
+      };
+      const windowsOf = (b: OvBranch) => {
+        const w = {} as Record<WindowKey, { start: Date; end: Date; day: Date } | undefined>;
+        for (const k of DAY_KEYS) {
+          w[k] = { start: dayStartIn(dates[k], b.timezone), end: dayStartIn(new Date(dates[k].getTime() + DAY), b.timezone), day: dates[k] };
+        }
+        if (isToday) {
+          const elapsed = Math.max(0, now.getTime() - w.day!.start.getTime());
+          w.previousDaySameTime = { start: w.previousDay!.start, end: new Date(w.previousDay!.start.getTime() + elapsed), day: dates.previousDay };
+          w.lastWeekSameTime = { start: w.lastWeek!.start, end: new Date(w.lastWeek!.start.getTime() + elapsed), day: dates.lastWeek };
+        }
+        return w;
+      };
+
+      const sales = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
+      const labor = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales) : null;
+
+      return {
+        day: dayStr,
+        previousDay: dates.previousDay.toISOString().slice(0, 10),
+        lastWeekDay: dates.lastWeek.toISOString().slice(0, 10),
+        timeZone,
+        isToday,
+        asOf: now.toISOString(),
+        sales,
+        labor,
+      };
+    });
+  }
+
+  private async sales(
+    tx: Tx,
+    branches: OvBranch[],
+    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date }>>,
+    isToday: boolean,
+  ) {
+    const keys: WindowKey[] = isToday ? [...DAY_KEYS, ...SAME_TIME_KEYS] : [...DAY_KEYS];
+    const values: Prisma.Sql[] = [];
+    for (const b of branches) {
+      const w = windowsOf(b);
+      for (const k of keys) {
+        const x = w[k]!;
+        values.push(
+          Prisma.sql`(${b.id}::uuid, ${k}::text, (${x.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${x.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`,
+        );
+      }
+    }
+    const byBranch = new Map<string, Record<string, SalesFigures>>();
+    let lastSaleAt: Date | null = null;
+    if (values.length) {
+      const rows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
+        SELECT w.branch_id, w.k,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
+          COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
+          COUNT(s.id) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we
+        GROUP BY 1, 2`);
+      for (const r of rows) {
+        const gross = num(r.gross);
+        const returns = num(r.returns);
+        const receipts = num(r.receipts);
+        const fig: SalesFigures = { net: gross - returns, gross, returns, receipts, avgBasket: receipts ? Math.round(gross / receipts) : 0, cancelledCount: num(r.cancelled) };
+        const id = String(r.branch_id);
+        const m = byBranch.get(id) ?? {};
+        m[String(r.k)] = fig;
+        byBranch.set(id, m);
+      }
+      const last = await tx.sale.aggregate({ where: { branchId: { in: branches.map((b) => b.id) } }, _max: { soldAt: true } });
+      lastSaleAt = last._max.soldAt ?? null;
+    }
+    type Row = Record<DayKey, SalesFigures> & Partial<Record<SameTimeKey, SalesFigures>>;
+    const pick = (id: string): Row => {
+      const m = byBranch.get(id) ?? {};
+      const out = {} as Row;
+      for (const k of keys) out[k] = m[k] ?? emptySales();
+      return out;
+    };
+    const branchRows = branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, ...pick(b.id) }));
+    const total = {} as Row;
+    for (const k of keys) total[k] = branchRows.reduce((a, r) => addSales(a, r[k]!), emptySales());
+    return {
+      lastSaleAt: lastSaleAt ? lastSaleAt.toISOString() : null,
+      total: { ...total, previousDaySameTime: total.previousDaySameTime ?? null, lastWeekSameTime: total.lastWeekSameTime ?? null },
+      branches: branchRows.map((r) => ({ ...r, previousDaySameTime: r.previousDaySameTime ?? null, lastWeekSameTime: r.lastWeekSameTime ?? null })),
+    };
+  }
+
+  private async labor(
+    tx: Tx,
+    branches: OvBranch[],
+    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date; day: Date }>>,
+    now: Date,
+    sales: Awaited<ReturnType<OverviewService['sales']>> | null,
+  ) {
+    const ids = branches.map((b) => b.id);
+    const wins = new Map(branches.map((b) => [b.id, windowsOf(b)]));
+    let from = Infinity;
+    let to = -Infinity;
+    for (const w of wins.values()) {
+      for (const k of DAY_KEYS) {
+        from = Math.min(from, w[k]!.start.getTime());
+        to = Math.max(to, w[k]!.end.getTime());
+      }
+    }
+    const lo = new Date(from);
+    const hi = new Date(to);
+    const [records, shifts] = ids.length
+      ? await Promise.all([
+          tx.attendanceRecord.findMany({
+            where: { branchId: { in: ids }, clockInAt: { lt: hi }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: lo } }] },
+            select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
+          }),
+          tx.shift.findMany({
+            where: { branchId: { in: ids }, startsAt: { lt: hi }, endsAt: { gt: lo } },
+            select: { membershipId: true, branchId: true, startsAt: true, endsAt: true },
+          }),
+        ])
+      : [[], []];
+    const people = [...new Set([...records.map((r) => r.membershipId), ...shifts.map((s) => s.membershipId)])];
+    const rates = people.length
+      ? await tx.memberPayRate.findMany({
+          where: { membershipId: { in: people } },
+          select: { membershipId: true, payType: true, amount: true, monthlyHours: true, effectiveFrom: true },
+        })
+      : [];
+    const book = new RateBook(rates);
+    const salesOf = new Map((sales?.branches ?? []).map((b) => [b.id, b]));
+    const missing = new Set<string>();
+
+    const empty = (): LaborDay => ({ cost: 0, minutes: 0, plannedCost: 0, plannedMinutes: 0, openRecords: 0, ratio: null });
+    const branchRows = branches.map((b) => {
+      const w = wins.get(b.id)!;
+      const recs = records.filter((r) => r.branchId === b.id);
+      const shs = shifts.filter((s) => s.branchId === b.id);
+      const row = { id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName } as {
+        id: string;
+        name: string;
+        businessId: string;
+        businessName: string;
+      } & Record<DayKey, LaborDay>;
+      for (const k of DAY_KEYS) {
+        const fig = laborFor(w[k]!, recs, shs, book, now);
+        fig.missingRate.forEach((m) => missing.add(m));
+        const s = salesOf.get(b.id);
+        row[k] = {
+          cost: fig.cost,
+          minutes: fig.minutes,
+          plannedCost: fig.plannedCost,
+          plannedMinutes: fig.plannedMinutes,
+          openRecords: fig.openRecords,
+          ratio: s ? costRatio(fig.cost, s[k].net) : null,
+        };
+      }
+      return row;
+    });
+    const total = {} as Record<DayKey, LaborDay>;
+    for (const k of DAY_KEYS) {
+      const t = empty();
+      let ratioCost = 0;
+      let ratioNet = 0;
+      for (const r of branchRows) {
+        const f = r[k];
+        t.cost += f.cost;
+        t.minutes += f.minutes;
+        t.plannedCost += f.plannedCost;
+        t.plannedMinutes += f.plannedMinutes;
+        t.openRecords += f.openRecords;
+        const s = salesOf.get(r.id);
+        if (s) {
+          ratioCost += f.cost;
+          ratioNet += s[k].net;
+        }
+      }
+      t.ratio = sales ? costRatio(ratioCost, ratioNet) : null;
+      total[k] = t;
+    }
+    const names = missing.size
+      ? await tx.membership.findMany({ where: { id: { in: [...missing] } }, select: { id: true, user: { select: { fullName: true } } } })
+      : [];
+    return {
+      total,
+      branches: branchRows,
+      missingRates: names
+        .map((m) => ({ membershipId: m.id, personName: m.user.fullName }))
+        .sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
+    };
+  }
+}

@@ -35,6 +35,10 @@ import { ReportsService } from './reports/reports.service';
 import { SalesIngestController, SalesIngestService } from './sales/ingest';
 import { SalesController, SalesSourcesController } from './sales/sales.controller';
 import { SalesReportsService } from './sales/sales-reports.service';
+import { OverviewController } from './overview/overview.controller';
+import { OverviewService } from './overview/overview.service';
+import { PayrollController } from './payroll/payroll.controller';
+import { PayrollService } from './payroll/payroll.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
@@ -59,7 +63,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, OverviewController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -77,6 +81,8 @@ function jwtSecret() {
     ReportsService,
     SalesSourcesService,
     SalesReportsService,
+    PayrollService,
+    OverviewService,
     SalesIngestService,
     PrivacyService,
     PurgeScheduler,
