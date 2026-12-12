@@ -32,11 +32,15 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { Grid as MuiGrid } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 
 import type { Timesheet, TimesheetCell, TimesheetRow, TimesheetSettings, TimesheetSettingsView } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { StatTile } from '../../components/ui';
+import { useDs } from '../../design/ds';
+import type { DesignTokens } from '../../design/tokens';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, LEAVE_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -105,11 +109,12 @@ export function cellText(c: TimesheetCell): string {
   }
 }
 
-function cellColor(c: TimesheetCell): string | undefined {
-  if (c.status === 'ABSENT') return 'error.light';
-  if (c.status === 'LEAVE') return 'info.light';
-  if (c.overtimeMinutes > 0 || c.restDayWorkMinutes > 0 || c.holidayWorkMinutes > 0) return 'warning.light';
-  if (c.status === 'HOLIDAY' || c.status === 'REST') return 'action.hover';
+/** Hücre zemini tasarım tokenlarından: yumuşak tonlar, metin her zaman okunur kalır. */
+function cellColor(c: TimesheetCell, ds: DesignTokens): string | undefined {
+  if (c.status === 'ABSENT') return ds.critSoft;
+  if (c.status === 'LEAVE') return ds.accentSoft;
+  if (c.overtimeMinutes > 0 || c.restDayWorkMinutes > 0 || c.holidayWorkMinutes > 0) return ds.warnSoft;
+  if (c.status === 'HOLIDAY' || c.status === 'REST') return ds.surface2;
   return undefined;
 }
 
@@ -222,6 +227,7 @@ export function TimesheetPage() {
             <EmptyState title="Bu dönemde kimse yok" text="Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı." />
           ) : (
             <>
+              <MonthTiles data={data} />
               <Grid data={data} />
               <Legend />
               <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>
@@ -240,6 +246,7 @@ export function TimesheetPage() {
 const sticky = { position: 'sticky' as const, left: 0, zIndex: 2, bgcolor: 'background.paper', minWidth: 160 };
 
 function Grid({ data }: { data: Timesheet }) {
+  const ds = useDs();
   return (
     <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>
       <Table size="small" stickyHeader aria-label="Puantaj tablosu">
@@ -267,7 +274,7 @@ function Grid({ data }: { data: Timesheet }) {
               <TableCell sx={sticky}>{r.personName}</TableCell>
               {r.cells.map((c) => (
                 <Tooltip key={c.day} title={cellTitle(c)}>
-                  <TableCell align="center" sx={{ px: 0.5, bgcolor: cellColor(c), fontWeight: c.overtimeMinutes > 0 ? 600 : undefined }}>
+                  <TableCell align="center" sx={{ px: 0.5, bgcolor: cellColor(c, ds), fontWeight: c.overtimeMinutes > 0 ? 600 : undefined, fontVariantNumeric: 'tabular-nums' }}>
                     {cellText(c)}
                     {c.open ? '*' : ''}
                   </TableCell>
@@ -283,11 +290,42 @@ function Grid({ data }: { data: Timesheet }) {
   );
 }
 
+/** Ayın özeti: puantajı açan kişinin ilk sorduğu dört rakam. */
+function MonthTiles({ data }: { data: Timesheet }) {
+  const t = data.totals;
+  const open = data.rows.reduce((a, r) => a + r.cells.filter((c) => c.open).length, 0);
+  const extra = t.overtimeMinutes + t.restDayWorkMinutes + t.holidayWorkMinutes;
+  return (
+    <MuiGrid container spacing={2} sx={{ mb: 2 }}>
+      <MuiGrid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Net çalışma" value={`${hoursText(t.netMinutes)} saat`} note={`${t.people} kişi, ${t.workedDays} gün`} />
+      </MuiGrid>
+      <MuiGrid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Fazla mesai ve tatil çalışması"
+          value={`${hoursText(extra)} saat`}
+          note={extra ? `fazla mesai ${hm(t.overtimeMinutes)} · hafta tatili ${hm(t.restDayWorkMinutes)} · resmi tatil ${hm(t.holidayWorkMinutes)}` : 'yok'}
+        />
+      </MuiGrid>
+      <MuiGrid size={{ xs: 6, md: 3 }}>
+        <StatTile label="İzin ve devamsızlık" value={`${t.leaveDays + t.absentDays} gün`} note={`${t.leaveDays} gün izin · ${t.absentDays} gün devamsız`} />
+      </MuiGrid>
+      <MuiGrid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Çıkışı yapılmamış"
+          value={`${open} kayıt`}
+          note={open ? 'bordrodan önce Giriş-çıkış ekranında düzeltin' : 'bütün kayıtlar kapanmış'}
+        />
+      </MuiGrid>
+    </MuiGrid>
+  );
+}
+
 function Legend() {
   return (
     <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
       7:30 net çalışma (ücretsiz molalar düşülmüş) · İ izinli · D devamsız (planlı vardiyasına gelmedi) · HT hafta tatili · RT resmi tatil · * çıkışı yapılmamış kayıt.
-      Sarı hücrelerde fazla mesai, hafta tatilinde ya da resmi tatilde çalışma var.
+      Sarı tonlu hücrelerde fazla mesai, hafta tatilinde ya da resmi tatilde çalışma var.
     </Typography>
   );
 }

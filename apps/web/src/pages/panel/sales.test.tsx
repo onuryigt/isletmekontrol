@@ -20,7 +20,7 @@ function summary(): SalesSummary {
     compare: { kind: 'previous', from: '2026-10-13', to: '2026-11-11', totals: totals(1_000_000, 90), change: { net: 25, gross: 25.5, receipts: 11.1, avgBasket: 12.5 } },
     branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', ...totals(1_250_000, 100), previousNet: 1_000_000, change: 25 }],
     businesses: [{ businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', ...totals(1_250_000, 100), previousNet: 1_000_000, change: 25 }],
-    days: [{ day: '2026-12-11', net: 50_000, receipts: 4 }],
+    days: [{ day: '2026-12-10', net: 30_000, receipts: 3 }, { day: '2026-12-11', net: 50_000, receipts: 4 }],
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, net: hour === 9 ? 30_000 : 0, receipts: hour === 9 ? 3 : 0 })),
     payments: [{ method: 'CARD', label: 'Kart', amount: 1_000_000, count: 80, share: 80 }],
     products: [{ name: 'Latte', code: null, category: 'Kahve', quantity: 120, revenue: 900_000, receipts: 90 }],
@@ -84,6 +84,10 @@ describe('satışlar sayfası', () => {
     expect(await screen.findByText('Net ciro')).toBeInTheDocument();
     expect(screen.getAllByText(/12\.500,00/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('+%25').length).toBeGreaterThan(0);
+    expect(screen.getByRole('region', { name: 'Net ciro' })).toHaveTextContent('önceki döneme göre');
+    expect(screen.getByText('Günlere göre net ciro')).toBeInTheDocument();
+    await userEvent.hover(screen.getByTestId('bar-2026-12-11'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('₺500,00 · 4 fiş');
     expect(screen.getByRole('cell', { name: 'Kadıköy' })).toBeInTheDocument();
     expect(api.find('GET', '/sales/summary')[0].query.get('compare')).toBe('previous');
 

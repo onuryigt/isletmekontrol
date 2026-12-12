@@ -47,3 +47,12 @@ gizlenir.
 - Web: `overview.test.tsx` 16 test (hedef durumu, grafik aralığı, dikkat
   cümleleri, tooltip ve tablo, boş liste, 9 şubede tablo, geçmiş gün,
   yetkisiz yönetici). Bütün web: 292 test geçti, derleme temiz.
+
+## C3b — Personel ekranları
+
+- **Giriş-çıkış:** üstte dört kutucuk (şu an içeride, molada, çıkış yapmamış, aralıktaki net çalışma). Durumlar renk değil rozet + metin: İçeride, Molada, Uzun mola, Çıkış yok. 14 saatten uzun açık kayıt "çıkış yapılmamış" sayılır (`isForgotten`).
+- **Puantaj:** ay özeti dört kutucukta; hücre renkleri tasarım belirteçlerinden (kritik/vurgu/dikkat yumuşak tonları), MUI hazır renkleri yok.
+- **Gün sonu sayım:** kutucuklar + rozetler (Tutarlı, N kalemde fark, Geçersiz); fark renkleri belirteçlerden.
+- **Satışlar:** KPI'lar `StatTile`, değişim yönü iyi/kötü tonunda; birden fazla gün varsa "Günlere göre net ciro" çubuk grafiği (yeni `BarChart`, üzerine gelince tutar ve fiş sayısı).
+- **Vardiya planı:** vardiyalar sol şeritli bloklar (müsaitlik uyarısı kritik şerit + simge, açık talep dikkat şeridi), bugünün sütunu işaretli (`aria-current="date"`), altta "Günlük toplam" satırı (kişi · saat).
+- **Kişiler:** avatar renkleri belirteçlerden, "Pasif" rozeti.

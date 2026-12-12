@@ -35,6 +35,8 @@ import { FormEvent, useState } from 'react';
 
 import type { CreatedInvitation, CurrentPayRate, Invitation, Member, Role, Unit } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { StatusBadge } from '../../components/ui';
+import { dsOf } from '../../design/ds';
 import { fmtDate } from '../../lib/format';
 import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
@@ -145,14 +147,14 @@ export function PeoplePage() {
                     sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)) }}
                   >
                     <ListItemAvatar>
-                      <Avatar sx={{ bgcolor: m.status === 'ACTIVE' ? 'primary.main' : 'grey.400' }}>{initials(m.user.fullName)}</Avatar>
+                      <Avatar sx={(t) => ({ bgcolor: m.status === 'ACTIVE' ? dsOf(t).accentSoft : dsOf(t).surface2, color: m.status === 'ACTIVE' ? dsOf(t).accent : dsOf(t).ink3, fontSize: 14, fontWeight: 600 })}>{initials(m.user.fullName)}</Avatar>
                     </ListItemAvatar>
                     <ListItemText
                       primary={
                         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                           <span>{m.user.fullName}</span>
                           {self && <Chip size="small" label="Siz" />}
-                          {m.status === 'DISABLED' && <Chip size="small" color="warning" label="Pasif" />}
+                          {m.status === 'DISABLED' && <StatusBadge status="locked" label="Pasif" />}
                         </Stack>
                       }
                       secondary={

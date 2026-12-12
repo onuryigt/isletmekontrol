@@ -4,11 +4,12 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ViewWeekIcon from '@mui/icons-material/ViewWeek';
 import WarningIcon from '@mui/icons-material/WarningAmber';
 import {
+  ButtonBase,
+  TableFooter,
   Alert,
   Box,
   Button,
   Card,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -34,6 +35,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { BranchAvailability, Shift, StaffPerson } from '../../api/types';
 import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { dsOf } from '../../design/ds';
 import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
 import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -62,12 +64,64 @@ function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
     <Tooltip title={detail}>
       <Box sx={{ lineHeight: 1.2 }}>
         {day.slots.map((x) => (
-          <Typography key={x.id} variant="caption" component="div" color={x.kind === 'AVAILABLE' ? 'success.main' : 'error.main'} fontWeight={600}>
+          <Typography key={x.id} variant="caption" component="div" sx={(t) => ({ color: x.kind === 'AVAILABLE' ? dsOf(t).good : dsOf(t).crit })} fontWeight={600}>
             {x.kind === 'AVAILABLE' ? `${x.start}–${x.end}` : isWholeDay(x) ? 'Uygun değil' : `✕ ${x.start}–${x.end}`}
           </Typography>
         ))}
       </Box>
     </Tooltip>
+  );
+}
+
+/** "7,5 sa" */
+const fmtHours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('tr-TR')} sa`;
+
+/**
+ * Plandaki vardiya bloğu: saat aralığı ve süre, solda ince bir şerit.
+ * Müsaitlik uyarısı kritik, açık talep dikkat tonunda; renk tek başına
+ * anlam taşımaz (uyarıda ikon, ipucunda açıklama).
+ */
+function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'warn' | 'crit'; onClick?: () => void }) {
+  const hours = (new Date(shift.endsAt).getTime() - new Date(shift.startsAt).getTime()) / 3_600_000;
+  const label = `${timeOf(shift.startsAt)}–${timeOf(shift.endsAt)}`;
+  return (
+    <ButtonBase
+      onClick={onClick}
+      disabled={!onClick}
+      aria-label={onClick ? `${shift.personName} ${label} vardiyasını düzenle` : undefined}
+      sx={(t) => {
+        const ds = dsOf(t);
+        const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
+        return {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          width: '100%',
+          minWidth: 96,
+          px: 1,
+          py: 0.5,
+          borderRadius: 1.5,
+          border: `1px solid ${ds.line}`,
+          borderLeft: `3px solid ${stripe}`,
+          bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.surface,
+          color: ds.ink,
+          textAlign: 'left',
+          '&:hover': { borderColor: ds.line2, borderLeftColor: stripe },
+          '&.Mui-disabled': { color: ds.ink },
+          '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: 1 },
+        };
+      }}
+    >
+      {tone === 'crit' && <WarningIcon aria-label="Müsaitlik uyarısı" sx={{ fontSize: 14 }} />}
+      <Box component="span" sx={{ lineHeight: 1.2 }}>
+        <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+          {label}
+        </Box>
+        <Box component="span" sx={{ display: 'block', fontSize: 11, color: 'text.secondary' }}>
+          {fmtHours(hours)}
+        </Box>
+      </Box>
+    </ButtonBase>
   );
 }
 
@@ -120,6 +174,15 @@ export function ShiftPlanPage() {
 
   const cell = (membershipId: string, day: Date) =>
     (shifts.data ?? []).filter((s) => s.membershipId === membershipId && dayKey(new Date(s.startsAt)) === dayKey(day));
+  const todayKey = dayKey(new Date());
+  const dayTotals = (day: Date) => {
+    const list = (shifts.data ?? []).filter((s) => dayKey(new Date(s.startsAt)) === dayKey(day));
+    return {
+      count: list.length,
+      people: new Set(list.map((s) => s.membershipId)).size,
+      hours: list.reduce((sum, s) => sum + (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000, 0),
+    };
+  };
   const totalHours = (membershipId: string) =>
     (shifts.data ?? [])
       .filter((s) => s.membershipId === membershipId)
@@ -192,7 +255,12 @@ export function ShiftPlanPage() {
               <TableRow>
                 <TableCell sx={{ minWidth: 160 }}>Kişi</TableCell>
                 {days.map((d) => (
-                  <TableCell key={d.toISOString()} align="center" sx={{ minWidth: 110, fontWeight: dayKey(d) === dayKey(new Date()) ? 700 : 500 }}>
+                  <TableCell
+                    key={d.toISOString()}
+                    align="center"
+                    aria-current={dayKey(d) === todayKey ? 'date' : undefined}
+                    sx={(t) => ({ minWidth: 110, ...(dayKey(d) === todayKey ? { color: dsOf(t).ink, fontWeight: 600, boxShadow: `inset 0 -2px 0 ${dsOf(t).ink}` } : {}) })}
+                  >
                     {fmtDay(d)}
                   </TableCell>
                 ))}
@@ -210,21 +278,20 @@ export function ShiftPlanPage() {
                     </Typography>
                   </TableCell>
                   {days.map((d) => (
-                    <TableCell key={d.toISOString()} align="center" sx={{ verticalAlign: 'top' }}>
+                    <TableCell key={d.toISOString()} align="center" sx={(t) => ({ verticalAlign: 'top', bgcolor: dayKey(d) === todayKey ? dsOf(t).surface2 : undefined })}>
                       <Stack spacing={0.5} alignItems="center">
                         {canManage && showAvailability && availability.data && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
                         {cell(p.membershipId, d).map((s) => {
                           const warn = availabilityWarning(s.availability);
                           return (
                             <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? 'Bu vardiya için açık talep var' : null].filter(Boolean).join(' · ')}>
-                              <Chip
-                                size="small"
-                                color={warn ? 'error' : openShiftIds.has(s.id) ? 'warning' : 'primary'}
-                                variant="outlined"
-                                icon={warn ? <WarningIcon aria-label="Müsaitlik uyarısı" /> : undefined}
-                                label={`${timeOf(s.startsAt)}–${timeOf(s.endsAt)}`}
-                                onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
-                              />
+                              <span>
+                                <ShiftBlock
+                                  tone={warn ? 'crit' : openShiftIds.has(s.id) ? 'warn' : 'plain'}
+                                  shift={s}
+                                  onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
+                                />
+                              </span>
                             </Tooltip>
                           );
                         })}
@@ -244,6 +311,19 @@ export function ShiftPlanPage() {
                 </TableRow>
               ))}
             </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell>Günlük toplam</TableCell>
+                {days.map((d) => {
+                  const t = dayTotals(d);
+                  return (
+                    <TableCell key={d.toISOString()} align="center">
+                      {t.count ? `${t.people} kişi · ${fmtHours(t.hours)}` : '–'}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            </TableFooter>
           </Table>
         </TableContainer>
       )}

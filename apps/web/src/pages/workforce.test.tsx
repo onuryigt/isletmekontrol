@@ -262,6 +262,22 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     expect(dayKey(new Date(body.startsAt))).toBe(dayKey(monday));
   });
 
+  it('plandaki vardiyayı blok olarak, gün toplamını altta gösterir', async () => {
+    const monday = startOfWeek(new Date());
+    const at = (h: number) => { const d = new Date(monday); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    renderApp('/panel/vardiya', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /shifts': [{ id: 's9', branchId: BRANCH_ID, branchName: 'Merkez', membershipId: 'm-2', personName: 'Can Demir', startsAt: at(9), endsAt: at(17), note: null }],
+        [`GET /branches/${BRANCH_ID}/staff`]: staffPeople,
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Can Demir 09:00–17:00 vardiyasını düzenle' })).toBeInTheDocument();
+    const footer = screen.getByText('Günlük toplam').closest('tr')!;
+    expect(within(footer).getByText('1 kişi · 8 sa')).toBeInTheDocument();
+  });
+
   it('giriş-çıkış listesinde içeridekileri ve süreleri gösterir', async () => {
     const inAt = new Date();
     inAt.setHours(9, 0, 0, 0);
@@ -276,9 +292,23 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     const table = await screen.findByRole('table', { name: 'Giriş-çıkış kayıtları' });
     expect(within(table).getByText('İçeride')).toBeInTheDocument();
     expect(within(table).getByText('Elle girildi')).toBeInTheDocument();
-    expect(screen.getByText('Ayşe Yılmaz', { selector: 'strong' })).toBeInTheDocument();
+    const insideNow = screen.getByRole('region', { name: 'Şu an içeride' });
+    expect(insideNow).toHaveTextContent('1 kişi');
+    expect(insideNow).toHaveTextContent('Ayşe Yılmaz');
+    expect(screen.getByRole('region', { name: 'Bu aralıkta net çalışma' })).toHaveTextContent('8 sa 30 dk');
     const totals = screen.getByRole('table', { name: 'Kişi bazında toplam' });
     expect(within(totals).getByText('8 sa 30 dk')).toBeInTheDocument();
+  });
+
+  it('14 saatten uzun açık kaydı unutulmuş çıkış olarak işaretler', async () => {
+    const old = record({ id: 'a9', membershipId: 'm-9', personName: 'Deniz Ak', clockInAt: new Date(Date.now() - 20 * 3_600_000).toISOString() });
+    renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [record(), old] } });
+    const table = await screen.findByRole('table', { name: 'Giriş-çıkış kayıtları' });
+    expect(within(table).getByText('Çıkış yok')).toBeInTheDocument();
+    expect(within(table).getByText('İçeride')).toBeInTheDocument();
+    const tile = screen.getByRole('region', { name: 'Çıkış yapmamış' });
+    expect(tile).toHaveTextContent('1 kayıt');
+    expect(tile).toHaveTextContent('Deniz Ak');
   });
 
   it('yönetici kendi kaydını düzeltemez, sahibi düzeltebilir', async () => {
