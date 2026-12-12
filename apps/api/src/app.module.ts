@@ -22,6 +22,11 @@ import { EmailVerificationService } from './auth/email-verification.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
+import { PlatformAuthService } from './platform/platform-auth.service';
+import { PlatformController, PlatformViewController } from './platform/platform.controller';
+import { PlatformService } from './platform/platform.service';
+import { PlatformTokens } from './platform/platform-tokens';
+import { PlatformViewService } from './platform/view.service';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { TokenVerifier } from './common/token-verifier';
 import { PrismaService } from './db/prisma.service';
@@ -78,7 +83,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -107,6 +112,10 @@ function jwtSecret() {
     PrivacyService,
     OnboardingService,
     PurgeScheduler,
+    PlatformTokens,
+    PlatformAuthService,
+    PlatformService,
+    PlatformViewService,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },

@@ -1,0 +1,66 @@
+/**
+ * Platform işlem kaydı: yöneticinin yaptığı her şey (görüntülemeler dahil).
+ *
+ * Kayıt işlemle aynı veritabanı işleminde yazılır. Uygulama rolü bu tabloyu
+ * güncelleyemez ve silemez; satır düzeyi güvenlik yalnızca yöneticinin
+ * kendi adına kayıt eklemesine izin verir.
+ */
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
+
+export const PLATFORM_ACTIONS = {
+  'session.started': 'Yönetici oturumu açıldı (2FA)',
+  'session.denied': 'Yönetici oturumu reddedildi (yanlış kod)',
+  '2fa.setup_started': '2FA kurulumu başlatıldı',
+  '2fa.enabled': '2FA açıldı',
+  'overview.viewed': 'Özet görüntülendi',
+  'accounts.listed': 'Hesap listesi görüntülendi',
+  'account.viewed': 'Hesap ayrıntısı görüntülendi',
+  'payments.listed': 'Ödemeler görüntülendi',
+  'invoices.listed': 'Faturalar görüntülendi',
+  'notices.listed': 'E-posta hataları görüntülendi',
+  'audit.listed': 'Platform işlem kaydı görüntülendi',
+  'account.trial_extended': 'Deneme süresi uzatıldı',
+  'account.suspended': 'Hesap askıya alındı',
+  'account.restored': 'Hesap askıdan çıkarıldı',
+  'notice.resent': 'E-posta yeniden gönderime alındı',
+  'invoice.retried': 'Fatura yeniden denemeye alındı',
+  'invoice.marked_issued': 'Fatura elle kesildi olarak işaretlendi',
+  'view.started': 'Salt okunur görüntüleme başladı',
+  'view.ended': 'Salt okunur görüntüleme bitti',
+  'view.request': 'Görüntüleme sırasında sayfa açıldı',
+  // Sunucudaki scripts/platform-admin.js komutları
+  'cli.admin_added': 'Sunucudan yönetici eklendi',
+  'cli.admin_removed': 'Sunucudan yönetici kaldırıldı',
+  'cli.2fa_reset': 'Sunucudan 2FA sıfırlandı',
+} as const;
+
+export type PlatformAction = keyof typeof PLATFORM_ACTIONS;
+
+export interface PlatformAuditEntry {
+  action: PlatformAction;
+  accountId?: string | null;
+  targetType?: string;
+  targetId?: string | null;
+  reason?: string | null;
+  meta?: Record<string, unknown>;
+}
+
+export async function platformAudit(tx: Tx, actorUserId: string, entry: PlatformAuditEntry) {
+  const req = currentRequestMeta();
+  await tx.platformAuditLog.create({
+    data: {
+      actorUserId,
+      action: entry.action,
+      accountId: entry.accountId ?? null,
+      targetType: entry.targetType ?? null,
+      targetId: entry.targetId ?? null,
+      reason: entry.reason ?? null,
+      meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
+      ip: req.ip ?? null,
+      userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
+    },
+  });
+}

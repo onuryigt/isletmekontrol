@@ -39,6 +39,18 @@ const MyAttendancePage = lazy(() => import('./pages/staff/MyAttendancePage').the
 const MyLeavePage = lazy(() => import('./pages/staff/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
 const MyShiftsPage = lazy(() => import('./pages/staff/MyShiftsPage').then((m) => ({ default: m.MyShiftsPage })));
 const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
+const PlatformAccountPage = lazy(() => import('./pages/platform/PlatformAccountPage').then((m) => ({ default: m.PlatformAccountPage })));
+const PlatformGate = lazy(() => import('./pages/platform/PlatformGate').then((m) => ({ default: m.PlatformGate })));
+const PlatformLayout = lazy(() => import('./pages/platform/PlatformLayout').then((m) => ({ default: m.PlatformLayout })));
+const platformPage = <K extends 'PlatformOverviewPage' | 'PlatformAccountsPage' | 'PlatformPaymentsPage' | 'PlatformInvoicesPage' | 'PlatformNoticesPage' | 'PlatformAuditPage'>(name: K) =>
+  lazy(() => import('./pages/platform/PlatformPages').then((m) => ({ default: m[name] })));
+const PlatformOverviewPage = platformPage('PlatformOverviewPage');
+const PlatformAccountsPage = platformPage('PlatformAccountsPage');
+const PlatformPaymentsPage = platformPage('PlatformPaymentsPage');
+const PlatformInvoicesPage = platformPage('PlatformInvoicesPage');
+const PlatformNoticesPage = platformPage('PlatformNoticesPage');
+const PlatformAuditPage = platformPage('PlatformAuditPage');
+const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -116,6 +128,13 @@ function RequirePermission({ permission, children }: { permission: PermissionKey
   return <>{children}</>;
 }
 
+/** Görüntüleme sekmesinde yönetici paneli açılmaz (jeton yalnızca o hesabı salt okunur gösterir). */
+function NotInView({ children }: { children: ReactNode }) {
+  const { view } = useSession();
+  if (view) return <Navigate to="/panel" replace />;
+  return <>{children}</>;
+}
+
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
   if (token) return <Navigate to="/" replace />;
@@ -162,6 +181,27 @@ export function AppRoutes() {
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
         </Route>
+        <Route
+          path="/yonetim"
+          element={
+            <RequireAuth>
+              <NotInView>
+                <PlatformGate>
+                  <PlatformLayout />
+                </PlatformGate>
+              </NotInView>
+            </RequireAuth>
+          }
+        >
+          <Route index element={<PlatformOverviewPage />} />
+          <Route path="hesaplar" element={<PlatformAccountsPage />} />
+          <Route path="hesaplar/:id" element={<PlatformAccountPage />} />
+          <Route path="odemeler" element={<PlatformPaymentsPage />} />
+          <Route path="faturalar" element={<PlatformInvoicesPage />} />
+          <Route path="epostalar" element={<PlatformNoticesPage />} />
+          <Route path="kayit" element={<PlatformAuditPage />} />
+        </Route>
+        <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
         <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />

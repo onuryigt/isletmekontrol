@@ -57,6 +57,14 @@ Yapılanlar:
   (1 TL doğrulama ve iade), ödeme alınamayınca elle tekrar deneme, fatura
   kancası, hesap silinince kayıtlı kartın silinmesi. Anahtarlar girilene
   kadar kapalı (`docs/asama-16.md`).
+- **17. aşama:** abonelik e-postaları (makbuz, ödeme alınamadı, deneme
+  bitiyor, salt okunur oldu, kart süresi) ve e-Arşiv/e-Fatura kaydı
+  (`docs/asama-17.md`, `docs/e-arsiv-entegrator.md`).
+- **18. aşama:** yönetici paneli (`/yonetim`): bütün hesaplar, abonelikler,
+  başarısız ödemeler, elle bakılacak faturalar, gönderilemeyen e-postalar;
+  deneme uzatma, askıya alma, yeniden deneme ve süreli, kayıtlı, salt okunur
+  hesap görüntüleme. Yönetici yalnızca sunucuda betikle eklenir, iki adımlı
+  doğrulama zorunlu (`docs/asama-18.md`).
 
 ## Yapı
 

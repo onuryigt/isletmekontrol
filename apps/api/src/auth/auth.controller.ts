@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, CurrentUserId, Public, RequireVerifiedEmail, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
+import { AllowInPlatformView, CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
 import { AuthService } from './auth.service';
 import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto, VerifyEmailCodeDto, VerifyEmailLinkDto } from './dto';
 import { EmailVerificationService } from './email-verification.service';
@@ -35,9 +36,17 @@ export class AuthController {
   }
 
   @UserOnly()
+  @AllowInPlatformView()
   @Get('me')
-  me(@CurrentUserId() userId: string) {
-    return this.auth.me(userId);
+  async me(@CurrentUserId() userId: string, @CurrentPlatformView() view?: PlatformViewContext) {
+    const out = await this.auth.me(userId);
+    if (!view) return out;
+    // Salt okunur görüntüleme: yalnızca görüntülenen hesap görünür.
+    return {
+      ...out,
+      accounts: out.accounts.filter((a: { id: string }) => a.id === view.accountId),
+      platformView: { sessionId: view.sessionId, accountId: view.accountId, expiresAt: view.expiresAt },
+    };
   }
 
   /**

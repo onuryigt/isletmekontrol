@@ -1,0 +1,70 @@
+import { Transform, Type } from 'class-transformer';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export const ACCOUNT_FILTERS = ['all', 'trial', 'trial_ended', 'active', 'past_due', 'read_only', 'suspended', 'closing'] as const;
+export const INVOICE_FILTERS = ['attention', 'retrying', 'all'] as const;
+export const NOTICE_FILTERS = ['failed', 'retrying', 'all'] as const;
+export const PAYMENT_FILTERS = ['failed', 'succeeded', 'pending', 'all'] as const;
+
+export class PageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class AccountsQuery extends PageQuery {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(120) q?: string;
+  @IsOptional() @IsIn(ACCOUNT_FILTERS) filter?: (typeof ACCOUNT_FILTERS)[number];
+}
+
+export class InvoicesQuery extends PageQuery {
+  @IsOptional() @IsIn(INVOICE_FILTERS) filter?: (typeof INVOICE_FILTERS)[number];
+}
+
+export class NoticesQuery extends PageQuery {
+  @IsOptional() @IsIn(NOTICE_FILTERS) filter?: (typeof NOTICE_FILTERS)[number];
+}
+
+export class PaymentsQuery extends PageQuery {
+  @IsOptional() @IsIn(PAYMENT_FILTERS) status?: (typeof PAYMENT_FILTERS)[number];
+}
+
+export class PlatformAuditQuery {
+  @IsOptional() @IsUUID() accountId?: string;
+  @IsOptional() @IsString() @MaxLength(60) action?: string;
+  @IsOptional() @IsDateString() before?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+/** Her destek işleminde neden yazılır (işlem kaydına girer). */
+export class ReasonDto {
+  @Transform(trim) @IsString() @Length(5, 500) reason: string;
+}
+
+export class ExtendTrialDto extends ReasonDto {
+  @IsInt() @Min(1) @Max(30) days: number;
+}
+
+export class MarkInvoiceIssuedDto extends ReasonDto {
+  /** GİB fatura numarası: 3 harf/rakam + 13 rakam (ör. ABC2026000000001). */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z0-9]{3}\d{13}$/, { message: 'Fatura numarası 3 harf/rakam ve 13 rakamdan oluşmalı (ör. ABC2026000000001).' })
+  number: string;
+  @IsIn(['E_ARSIV', 'E_FATURA']) documentType: 'E_ARSIV' | 'E_FATURA';
+  @IsOptional() @IsDateString() issuedAt?: string;
+}
+
+export class StartViewDto extends ReasonDto {
+  @IsOptional() @IsInt() @Min(5) @Max(60) minutes?: number;
+}
+
+export class PasswordDto {
+  @IsString() @Length(1, 200) password: string;
+}
+
+export class CodeDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\s/g, '') : value))
+  @Matches(/^\d{6}$/, { message: 'Kod 6 haneli olmalı.' })
+  code: string;
+}

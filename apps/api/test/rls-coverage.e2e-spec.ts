@@ -12,6 +12,12 @@ import { testEnv } from './helpers';
 /** Hesaba ait olmayan, bilinçli istisnalar. */
 const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'email_verifications', 'legal_acceptances', 'trial_claims', '_prisma_migrations']);
 const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification', 'LegalAcceptance', 'TrialClaim']);
+/**
+ * Platform yöneticisi tabloları (18. aşama): hesaba ait değiller ama yine de
+ * RLS altında; politikaları platform yöneticisi olmayı ister.
+ */
+const PLATFORM_TABLES = new Set(['platform_admins', 'platform_audit_logs', 'platform_view_sessions']);
+const PLATFORM_MODELS = new Set(['PlatformAdmin', 'PlatformAuditLog', 'PlatformViewSession']);
 
 describe('hesap ayrımı kapsamı', () => {
   let db: Client;
@@ -36,7 +42,7 @@ describe('hesap ayrımı kapsamı', () => {
     const problems: string[] = [];
     for (const r of rows) {
       if (GLOBAL_TABLES.has(r.table)) continue;
-      const keyed = r.has_account_id || r.table === 'accounts';
+      const keyed = r.has_account_id || r.table === 'accounts' || PLATFORM_TABLES.has(r.table);
       if (!keyed) problems.push(`${r.table}: account_id yok`);
       if (!r.rls || !r.forced) problems.push(`${r.table}: satır düzeyi güvenlik açık/zorunlu değil`);
       if (r.policies === 0) problems.push(`${r.table}: politika yok`);
@@ -46,10 +52,12 @@ describe('hesap ayrımı kapsamı', () => {
 
   it('otomatik filtre her hesaba ait modeli tanıyor', () => {
     const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
-    const missing = models.filter((m) => !GLOBAL_MODELS.has(m) && !TENANT_MODELS[m]);
+    const missing = models.filter((m) => !GLOBAL_MODELS.has(m) && !PLATFORM_MODELS.has(m) && !TENANT_MODELS[m]);
     expect(missing).toEqual([]);
+    // Platform modelleri hesap filtresine girmemeli (hesaplar arası okunurlar; RLS korur).
+    expect([...PLATFORM_MODELS].filter((m) => TENANT_MODELS[m])).toEqual([]);
     for (const m of Prisma.dmmf.datamodel.models) {
-      if (GLOBAL_MODELS.has(m.name) || m.name === 'Account') continue;
+      if (GLOBAL_MODELS.has(m.name) || PLATFORM_MODELS.has(m.name) || m.name === 'Account') continue;
       expect([m.name, m.fields.some((f) => f.name === 'accountId')]).toEqual([m.name, true]);
     }
   });

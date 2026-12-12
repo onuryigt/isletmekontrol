@@ -16,6 +16,11 @@ import {
 import { Reflector } from '@nestjs/core';
 
 import { AccessService } from '../access/access.service';
+import { requestMetaStorage } from '../db/request-context';
+import { ALLOW_IN_VIEW_KEY, PLATFORM_KEY, PlatformRule, VIEW_END_KEY } from '../platform/decorators';
+import { PlatformAuthService } from '../platform/platform-auth.service';
+import { PlatformTokens, ViewClaims } from '../platform/platform-tokens';
+import { PlatformViewService } from '../platform/view.service';
 import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
 
@@ -28,6 +33,9 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly tokens: TokenVerifier,
     private readonly accessService: AccessService,
+    private readonly platformTokens: PlatformTokens,
+    private readonly platformAuth: PlatformAuthService,
+    private readonly platformViews: PlatformViewService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -35,6 +43,11 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets)) return true;
 
     const req = context.switchToHttp().getRequest();
+
+    // Platform destek ekibinin salt okunur görüntüleme jetonu.
+    const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
+    if (view) return this.viewRequest(req, view, targets);
+
     const { userId, emailVerified } = await this.tokens.verify(req.headers['authorization']);
     req.userId = userId;
     req.emailVerified = emailVerified;
@@ -45,6 +58,13 @@ export class AuthGuard implements CanActivate {
         code: 'EMAIL_NOT_VERIFIED',
         message: 'Bu işlem için önce e-posta adresinizi doğrulayın.',
       });
+    }
+
+    // Platform yöneticisi uçları: hesap seçilmez, yöneticilik ve 2FA oturumu denetlenir.
+    const platformRule = this.reflector.getAllAndOverride<PlatformRule | undefined>(PLATFORM_KEY, targets);
+    if (platformRule) {
+      req.platform = await this.platformAuth.authorize(userId, req.headers['x-platform-session'], platformRule);
+      return true;
     }
 
     if (this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets)) return true;
@@ -81,6 +101,49 @@ export class AuthGuard implements CanActivate {
     if (required && !loaded.access.has(required)) {
       throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     }
+    return true;
+  }
+
+  /**
+   * Salt okunur görüntüleme isteği: yalnızca okuma, dışa aktarma yok, platform
+   * uçları yok. Oturum her istekte veritabanından denetlenir ve istek kayda
+   * geçer; ardından isteğin bütün veritabanı işlemleri READ ONLY açılır.
+   */
+  private async viewRequest(req: any, claims: ViewClaims, targets: Parameters<Reflector['getAllAndOverride']>[1]): Promise<boolean> {
+    const deny = (message: string) => new ForbiddenException({ statusCode: 403, code: 'PLATFORM_VIEW_READ_ONLY', message });
+    if (this.reflector.getAllAndOverride<PlatformRule | undefined>(PLATFORM_KEY, targets)) {
+      throw deny('Görüntüleme sırasında yönetici uçları kullanılamaz.');
+    }
+    const path = String(req.path ?? req.url ?? '');
+    if (this.reflector.getAllAndOverride<boolean>(VIEW_END_KEY, targets)) {
+      // Görüntülemeyi bitirme: yalnızca oturumu kapatır, hesaba yazmaz.
+      req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
+      return true;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw deny('Salt okunur görüntüleme: değişiklik yapılamaz.');
+    if (/\/export(\/|$)/.test(path) || String(req.query?.format ?? '').toLowerCase() === 'csv') {
+      throw deny('Salt okunur görüntüleme: dışa aktarma ve indirme kapalı.');
+    }
+    const userOnly = !!this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets);
+    if (userOnly && !this.reflector.getAllAndOverride<boolean>(ALLOW_IN_VIEW_KEY, targets)) {
+      throw deny('Bu sayfa görüntüleme sırasında açılmaz.');
+    }
+
+    const meta = requestMetaStorage.getStore();
+    // İstek bağlamı yoksa salt okunur işlem garanti edilemez: reddet.
+    if (!meta) throw deny('Görüntüleme şu an kullanılamıyor.');
+    req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
+    req.userId = claims.sub;
+    req.emailVerified = true;
+    // Bundan sonra bu istekteki bütün veritabanı işlemleri salt okunur.
+    meta.readOnly = true;
+    if (userOnly) return true;
+
+    const loaded = await this.accessService.load(claims.sub, claims.acc);
+    if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
+    req.access = loaded.access;
+    const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
+    if (required && !loaded.access.has(required)) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     return true;
   }
 }

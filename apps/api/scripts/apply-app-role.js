@@ -34,6 +34,19 @@ async function applyAppRole(databaseUrl, role) {
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,
+      // Platform yöneticileri (18. aşama). Uygulama yönetici ekleyemez,
+      // silemez, rolünü değiştiremez; yalnızca kişinin kendi 2FA alanlarını
+      // günceller. Yöneticiler scripts/platform-admin.js ile (sahip rolüyle) eklenir.
+      `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_view_session_check(uuid) TO ${r}`,
+      `REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "platform_admins" FROM ${r}`,
+      `GRANT UPDATE ("totp_secret", "totp_pending_secret", "totp_enabled_at", "totp_last_step", "last_session_at", "updated_at") ON TABLE "platform_admins" TO ${r}`,
+      // Platform işlem kaydı da yalnızca eklenir.
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "platform_audit_logs" FROM ${r}`,
+      `REVOKE DELETE, TRUNCATE ON TABLE "platform_view_sessions" FROM ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

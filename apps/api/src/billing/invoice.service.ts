@@ -101,6 +101,34 @@ export class InvoiceService implements InvoiceIssuer {
     return { due: due.length, issued };
   }
 
+  /** Entegratör bağlı mı (destek paneli "yeniden dene" düğmesi için). */
+  get providerEnabled(): boolean {
+    return this.provider.enabled;
+  }
+
+  /**
+   * Destek ekibinin elle tetiklediği yeni deneme: deneme sayacı sıfırlanır ve
+   * fatura hemen kesilmeye çalışılır. Entegratör bağlı değilse yapılamaz
+   * (fatura elle kesilip panelden "kesildi" olarak işaretlenir).
+   * Sonuç: 'issued' kesildi, 'failed' yine kesilemedi, 'busy' şu an başka bir
+   * deneme sürüyor, 'not_retryable' fatura zaten kesilmiş.
+   */
+  async retryNow(accountId: string, invoiceId: string, now = new Date()): Promise<'issued' | 'failed' | 'busy' | 'not_retryable'> {
+    const reset = await this.db.run({ accountId }, async (tx) => {
+      const row = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { status: true, nextAttemptAt: true } });
+      if (!row || row.status === 'ISSUED') return 'not_retryable' as const;
+      // Kiralanmış (şu an denenen) fatura: dokunma.
+      if (row.status === 'PENDING' && row.nextAttemptAt && row.nextAttemptAt.getTime() > now.getTime()) return 'busy' as const;
+      await tx.invoice.update({
+        where: { id: invoiceId },
+        data: { status: 'FAILED', attempts: 0, nextAttemptAt: now, provider: this.provider.key },
+      });
+      return 'ok' as const;
+    });
+    if (reset !== 'ok') return reset;
+    return (await this.attempt(accountId, invoiceId, now)) ? 'issued' : 'failed';
+  }
+
   /** Bir faturayı keser. Kesildiyse true. */
   private async attempt(accountId: string, invoiceId: string, now: Date): Promise<boolean> {
     // Kiralama: aynı anda başka bir sunucu aynı faturayı denemesin.

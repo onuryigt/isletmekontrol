@@ -47,7 +47,7 @@ export function configureApp(app: INestApplication) {
     .map((o) => o.trim())
     .filter(Boolean);
   if (origins.length) {
-    app.enableCors({ origin: origins, allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id'] });
+    app.enableCors({ origin: origins, allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session'] });
   }
   return app;
 }

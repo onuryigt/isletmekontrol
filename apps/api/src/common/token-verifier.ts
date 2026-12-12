@@ -23,8 +23,9 @@ export class TokenVerifier {
   /** Jetonu doğrular; kişinin e-postasını doğrulayıp doğrulamadığını da döner. */
   async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean }> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new UnauthorizedException();
-    const payload = await this.jwt.verifyAsync<{ sub: string; iat?: number }>(header.slice(7)).catch(() => null);
-    if (!payload?.sub || !UUID.test(payload.sub)) throw new UnauthorizedException();
+    const payload = await this.jwt.verifyAsync<{ sub: string; iat?: number; typ?: string }>(header.slice(7)).catch(() => null);
+    // Türü olan jeton (platform/görüntüleme) normal oturum yerine geçmez.
+    if (!payload?.sub || !UUID.test(payload.sub) || payload.typ !== undefined) throw new UnauthorizedException();
     const user = await this.db.run({ userId: payload.sub }, (tx) =>
       tx.user.findUnique({ where: { id: payload.sub }, select: { passwordChangedAt: true, emailVerifiedAt: true } }),
     );

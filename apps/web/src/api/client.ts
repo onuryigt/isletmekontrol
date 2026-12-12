@@ -99,9 +99,16 @@ export function filenameFrom(header: string | null): string | null {
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
+export interface RequestInitExtra {
+  /** false: `X-Account-Id` gönderilmez (hesap seçmeyen uçlar). */
+  account?: boolean;
+  /** Ek başlıklar (ör. yönetici oturumu `X-Platform-Session`). */
+  headers?: Record<string, string>;
+}
+
 export function createApi(opts: ApiOptions) {
-  async function request<T>(method: Method, path: string, body?: unknown, init?: { account?: boolean }): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  async function request<T>(method: Method, path: string, body?: unknown, init?: RequestInitExtra): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json', ...(init?.headers ?? {}) };
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const accountId = init?.account === false ? null : opts.getAccountId();
@@ -120,7 +127,8 @@ export function createApi(opts: ApiOptions) {
     }
     if (!res.ok) {
       const err = await toApiError(res);
-      if (res.status === 401 && token) opts.onUnauthorized?.();
+      // Yönetici oturumunun (2FA) süresi dolması kişinin oturumunu kapatmaz.
+      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
       throw err;
     }
     if (res.status === 204) return undefined as T;
@@ -151,8 +159,8 @@ export function createApi(opts: ApiOptions) {
 
   return {
     download,
-    get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
-    post: <T>(path: string, body?: unknown, init?: { account?: boolean }) => request<T>('POST', path, body ?? {}, init),
+    get: <T>(path: string, init?: RequestInitExtra) => request<T>('GET', path, undefined, init),
+    post: <T>(path: string, body?: unknown, init?: RequestInitExtra) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
     patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
     delete: <T>(path: string) => request<T>('DELETE', path),

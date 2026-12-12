@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from './api/client';
+import { PlatformViewBanner } from './components/PlatformViewBanner';
 import { SessionProvider } from './lib/session';
 import { AppRoutes } from './routes';
 import { theme } from './theme';
@@ -27,6 +28,7 @@ export function App({ fetchImpl, queryClient }: { fetchImpl?: typeof fetch; quer
         <CssBaseline />
         <SessionProvider fetchImpl={fetchImpl}>
           <AppRoutes />
+          <PlatformViewBanner />
         </SessionProvider>
       </ThemeProvider>
     </QueryClientProvider>
