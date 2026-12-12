@@ -127,7 +127,18 @@ export interface AccountModule {
   key: string;
   label: string;
   description: string;
+  /** Çalışıyor mu (açık ve hesabın hakkı var). */
   enabled: boolean;
+  /** Hesap sahibi açmış mı (abonelikte yoksa saklı ama çalışmaz). */
+  switchedOn?: boolean;
+  /** Hesabın bu modüle hakkı var mı (satın alındı ya da denemede). */
+  available?: boolean;
+  /** Hakkın kaynağı: SUBSCRIPTION satın alındı, TRIAL deneme, ACCOUNT aboneliksiz hesap. */
+  basis?: 'SUBSCRIPTION' | 'TRIAL' | 'ACCOUNT' | null;
+  purchased?: boolean;
+  requires?: string[];
+  /** Şube başına aylık ücret (KDV hariç, kuruş). */
+  monthlyPerBranchKurus?: number;
   defaultEnabled: boolean;
   updatedAt: string | null;
 }
@@ -612,10 +623,22 @@ export interface StaffPerson {
 
 export type BillingPeriod = 'MONTHLY' | 'YEARLY';
 
+export interface QuoteModuleLine {
+  key: string;
+  perBranchMonthlyKurus: number;
+  monthlyNetKurus: number;
+}
+
 export interface Quote {
   branches: number;
   period: BillingPeriod;
+  /** Fiyata dahil modüller. */
+  modules?: string[];
   perBranchMonthlyKurus: number;
+  /** Aylık temel ücret (modüller hariç). */
+  baseMonthlyNetKurus?: number;
+  moduleLines?: QuoteModuleLine[];
+  /** Aylık toplam (temel + modüller). */
   monthlyNetKurus: number;
   netKurus: number;
   taxKurus: number;
@@ -634,6 +657,16 @@ export interface Plans {
   yearlyFreeMonths: number;
   maxBranches: number;
   tiers: { fromBranch: number; toBranch: number | null; monthlyPerBranchKurus: number }[];
+  /** İsteğe bağlı modüller ve şube başına aylık ücretleri. */
+  modules?: PlanModule[];
+}
+
+export interface PlanModule {
+  key: string;
+  label: string;
+  description: string;
+  requires: string[];
+  monthlyPerBranchKurus: number;
 }
 
 export interface BillingProfile {
@@ -656,6 +689,7 @@ export interface Payment {
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
   period: BillingPeriod;
   branchCount: number;
+  modules?: string[];
   netKurus: number;
   taxKurus: number;
   totalKurus: number;
@@ -694,6 +728,10 @@ export interface BillingOverview {
     branchLimit: number;
     nextBranchLimit: number | null;
     nextPeriod: BillingPeriod | null;
+    /** Satın alınmış modüller. */
+    modules?: string[];
+    /** Yenilemede geçerli olacak modül listesi (çıkarma planlandıysa). */
+    nextModules?: string[] | null;
     currentPeriodStart: string;
     currentPeriodEnd: string;
     cancelAtPeriodEnd: boolean;

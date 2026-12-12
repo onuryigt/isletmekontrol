@@ -31,6 +31,7 @@ import {
   PaymentProvider,
   PaymentsDisabledError,
 } from './payment-provider';
+import { getModule, isModuleKey, MODULES, ModuleKey, normalizeModuleSelection } from '../modules/modules';
 import { addPeriod, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 
 const DAY = 86_400_000;
@@ -51,6 +52,31 @@ type FinishOutcome = { ok: true; kind: PaymentKindKey; newly: boolean } | { ok: 
 type PaymentKindKey = 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
 /** Sağlayıcının kendi sayfasında ödenen (bildirimle ya da dönüşle sonuçlanan) ödeme türleri. */
 const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE'];
+
+/** Abonelikte kayıtlı modüller (bilinmeyen eski anahtarlar atlanır). */
+function storedModules(keys: readonly string[]): ModuleKey[] {
+  return keys.filter(isModuleKey);
+}
+
+/** Yenilemede geçerli olacak modüller. */
+function renewalModules(sub: { modules: string[]; nextModules: string[]; nextModulesSet: boolean }): ModuleKey[] {
+  return storedModules(sub.nextModulesSet ? sub.nextModules : sub.modules);
+}
+
+function moduleNames(keys: readonly string[]): string {
+  return keys.map((k) => getModule(k)?.label ?? k).join(', ');
+}
+
+/** Satın alınan modülleri hesapta açar (satın alınca kendiliğinden çalışsın). */
+async function switchOnModules(tx: Tx, accountId: string, keys: readonly ModuleKey[], userId: string | null) {
+  for (const module of keys) {
+    await tx.accountModule.upsert({
+      where: { accountId_module: { accountId, module } },
+      create: { accountId, module, enabled: true, updatedById: userId },
+      update: { enabled: true },
+    });
+  }
+}
 
 function paymentRequired(message: string, extra: Record<string, unknown> = {}) {
   return new HttpException({ statusCode: HttpStatus.PAYMENT_REQUIRED, message, ...extra }, HttpStatus.PAYMENT_REQUIRED);
@@ -93,12 +119,25 @@ export class BillingService {
         { fromBranch: c.multiBranchUpTo + 1, toBranch: null, monthlyPerBranchKurus: c.extraBranchMonthlyKurus },
       ],
       examples: [1, 3, 10].map((n) => ({ monthly: quote(c, n, 'MONTHLY'), yearly: quote(c, n, 'YEARLY') })),
+      modules: MODULES.map((m) => ({
+        key: m.key,
+        label: m.label,
+        description: m.description,
+        requires: [...m.requires],
+        monthlyPerBranchKurus: c.modulePricesKurus[m.key],
+      })),
     };
   }
 
-  quote(branches: number, period: BillingPeriodKey) {
+  quote(branches: number, period: BillingPeriodKey, modules: readonly string[] = []) {
     this.assertBranchRange(branches);
-    return quote(this.pricing, branches, period);
+    return quote(this.pricing, branches, period, this.assertModules(modules));
+  }
+
+  private assertModules(modules: readonly string[]): ModuleKey[] {
+    const r = normalizeModuleSelection(modules);
+    if (!r.ok) throw new BadRequestException(r.message);
+    return r.modules;
   }
 
   private assertBranchRange(branches: number) {
@@ -126,6 +165,7 @@ export class BillingService {
               this.pricing,
               Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1),
               subscription.nextPeriod ?? subscription.period,
+              renewalModules(subscription),
             )
           : null;
       return {
@@ -140,6 +180,8 @@ export class BillingService {
           branchLimit: subscription.branchLimit,
           nextBranchLimit: subscription.nextBranchLimit,
           nextPeriod: subscription.nextPeriod,
+          modules: storedModules(subscription.modules),
+          nextModules: subscription.nextModulesSet ? storedModules(subscription.nextModules) : null,
           currentPeriodStart: subscription.currentPeriodStart,
           currentPeriodEnd: subscription.currentPeriodEnd,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
@@ -155,6 +197,7 @@ export class BillingService {
           status: p.status,
           period: p.period,
           branchCount: p.branchCount,
+          modules: storedModules(p.modules),
           netKurus: p.netKurus,
           taxKurus: p.taxKurus,
           totalKurus: p.totalKurus,
@@ -225,8 +268,9 @@ export class BillingService {
    * ediyorsa ücretli dönem deneme bitince başlar (kalan deneme günleri
    * kaybolmaz).
    */
-  async checkout(access: Access, branches: number, period: BillingPeriodKey, now = new Date()) {
+  async checkout(access: Access, branches: number, period: BillingPeriodKey, now = new Date(), moduleKeys: readonly string[] = []) {
     this.assertBranchRange(branches);
+    const modules = this.assertModules(moduleKeys);
     if (!this.provider.enabled) throw new ServiceUnavailableException('Ödeme altyapısı henüz bağlanmadı.');
 
     const prepared = await this.db.run(access, async (tx) => {
@@ -253,7 +297,7 @@ export class BillingService {
           ? account.trialEndsAt
           : now;
       const end = addPeriod(start, period);
-      const q = quote(this.pricing, branches, period);
+      const q = quote(this.pricing, branches, period, modules);
       const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true } });
       const id = randomUUID();
       await tx.payment.create({
@@ -266,6 +310,7 @@ export class BillingService {
           providerRef: `pending:${id}`,
           period,
           branchCount: branches,
+          modules,
           netKurus: q.netKurus,
           taxKurus: q.taxKurus,
           totalKurus: q.totalKurus,
@@ -278,7 +323,7 @@ export class BillingService {
     });
 
     const res = await this.runCheckout(access.accountId, prepared.paymentId, {
-      description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
+      description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}${modules.length ? ` + ${moduleNames(modules)}` : ''}`,
       totalKurus: prepared.total,
       buyer: prepared.buyer,
       paymentMethodRef: prepared.methodRef,
@@ -493,6 +538,7 @@ export class BillingService {
             status: 'ACTIVE',
             period: payment.period,
             branchLimit: payment.branchCount,
+            modules: storedModules(payment.modules),
             currentPeriodStart: start,
             currentPeriodEnd: end,
             provider: payment.provider,
@@ -506,6 +552,9 @@ export class BillingService {
             branchLimit: payment.branchCount,
             nextBranchLimit: null,
             nextPeriod: null,
+            modules: storedModules(payment.modules),
+            nextModules: [],
+            nextModulesSet: false,
             currentPeriodStart: start,
             currentPeriodEnd: end,
             cancelAtPeriodEnd: false,
@@ -525,6 +574,7 @@ export class BillingService {
           where: { id: accountId },
           data: { status: 'ACTIVE', accessEndsAt: accessEndsAt(end, { graceDays: this.pricing.graceDays, canceled: false }) },
         });
+        await switchOnModules(tx, accountId, storedModules(payment.modules), payment.createdById);
       }
       return { ok: true as const, kind, newly: true };
     });
@@ -687,9 +737,12 @@ export class BillingService {
         await tx.subscription.update({ where: { accountId: access.accountId }, data: { nextBranchLimit: next } });
         return { done: true as const, scheduled: next !== null };
       }
+      const current = storedModules(subscription.modules);
       const net = upgradeNetKurus(this.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: branches,
+        fromModules: current,
+        toModules: current,
         period: subscription.period,
         periodStart: subscription.currentPeriodStart,
         periodEnd: subscription.currentPeriodEnd,
@@ -714,6 +767,7 @@ export class BillingService {
           providerRef: `pending:${id}`,
           period: subscription.period,
           branchCount: branches,
+          modules: current,
           netKurus: net,
           taxKurus: tax,
           totalKurus: net + tax,
@@ -757,6 +811,117 @@ export class BillingService {
     if (!ok) throw paymentRequired(result.ok ? '' : result.reason, { code: 'PAYMENT_FAILED' });
     await this.afterSuccess(access.accountId, prep.paymentId, { immediate: true });
     return { status: 'UPDATED' as const, chargedKurus: prep.total };
+  }
+
+  /**
+   * Abonelikteki modülleri değiştirir. Eklenen modül hemen açılır ve
+   * dönemin kalanı için farkı kayıtlı ödeme yönteminden çekilir. Çıkarılan
+   * modül dönem sonuna kadar çalışır, bir sonraki yenilemede düşer.
+   * Ekleme ve çıkarma birlikte istenirse önce ekleme yapılır, çıkarma
+   * yenilemeye planlanır.
+   */
+  async changeModules(access: Access, moduleKeys: readonly string[], now = new Date()) {
+    const target = this.assertModules(moduleKeys);
+    const prep = await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      const current = storedModules(subscription.modules);
+      const added = target.filter((m) => !current.includes(m));
+      const removed = current.filter((m) => !target.includes(m));
+      // Bu dönem geçerli liste: mevcut + eklenenler. Çıkarılanlar yenilemeye kalır.
+      const nowModules = MODULES.map((m) => m.key).filter((k) => current.includes(k) || added.includes(k));
+      const schedule = {
+        nextModules: removed.length ? target : [],
+        nextModulesSet: removed.length > 0,
+      };
+      if (!added.length) {
+        await tx.subscription.update({ where: { accountId: access.accountId }, data: schedule });
+        return { done: true as const, scheduled: removed.length > 0, removed, added };
+      }
+      const net = upgradeNetKurus(this.pricing, {
+        fromBranches: subscription.branchLimit,
+        toBranches: subscription.branchLimit,
+        fromModules: current,
+        toModules: nowModules,
+        period: subscription.period,
+        periodStart: subscription.currentPeriodStart,
+        periodEnd: subscription.currentPeriodEnd,
+        now,
+      });
+      if (net === 0) {
+        await tx.subscription.update({ where: { accountId: access.accountId }, data: { modules: nowModules, ...schedule } });
+        await switchOnModules(tx, access.accountId, added, access.userId);
+        return { done: true as const, scheduled: removed.length > 0, removed, added };
+      }
+      if (!subscription.paymentMethodRef) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
+      const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
+      if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
+      const pending = await tx.payment.findFirst({
+        where: { status: 'PENDING', createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
+      });
+      if (pending) throw new ConflictException('Tamamlanmamış bir ödeme var. Birkaç dakika sonra tekrar deneyin.');
+      const tax = vatOf(this.pricing, net);
+      const id = randomUUID();
+      await tx.payment.create({
+        data: {
+          id,
+          accountId: access.accountId,
+          kind: 'UPGRADE',
+          status: 'PENDING',
+          provider: this.provider.key,
+          providerRef: `pending:${id}`,
+          period: subscription.period,
+          branchCount: subscription.branchLimit,
+          modules: nowModules,
+          netKurus: net,
+          taxKurus: tax,
+          totalKurus: net + tax,
+          periodStart: now,
+          periodEnd: subscription.currentPeriodEnd,
+          createdById: access.userId,
+        },
+      });
+      return {
+        done: false as const,
+        paymentId: id,
+        total: net + tax,
+        methodRef: subscription.paymentMethodRef,
+        buyer: toBuyer(profile),
+        nowModules,
+        schedule,
+        removed,
+        added,
+      };
+    });
+    if (prep.done) {
+      return { status: prep.scheduled && !prep.added.length ? ('SCHEDULED' as const) : ('UPDATED' as const), added: prep.added, removedAtRenewal: prep.removed };
+    }
+
+    const result = await this.chargeSafely(prep.methodRef, {
+      accountId: access.accountId,
+      reference: prep.paymentId,
+      description: `Modül ekleme: ${moduleNames(prep.added)}`,
+      totalKurus: prep.total,
+      currency: 'TRY',
+      buyer: prep.buyer,
+    });
+    const ok = await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      if (!result.ok) {
+        await tx.payment.update({
+          where: { id: prep.paymentId },
+          data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason },
+        });
+        return false;
+      }
+      await tx.payment.update({ where: { id: prep.paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef } });
+      await tx.subscription.update({ where: { accountId: access.accountId }, data: { modules: prep.nowModules, ...prep.schedule } });
+      await switchOnModules(tx, access.accountId, prep.added, access.userId);
+      return true;
+    });
+    if (!ok) throw paymentRequired(result.ok ? '' : result.reason, { code: 'PAYMENT_FAILED' });
+    await this.afterSuccess(access.accountId, prep.paymentId, { immediate: true });
+    return { status: 'UPDATED' as const, chargedKurus: prep.total, added: prep.added, removedAtRenewal: prep.removed };
   }
 
   /** Dönem (aylık/yıllık) değişikliği bir sonraki yenilemede geçerli olur. */
@@ -849,7 +1014,8 @@ export class BillingService {
       const active = await countActiveBranches(tx);
       const branches = Math.max(sub.nextBranchLimit ?? sub.branchLimit, active, 1);
       const period = sub.nextPeriod ?? sub.period;
-      const q = quote(this.pricing, branches, period);
+      const modules = renewalModules(sub);
+      const q = quote(this.pricing, branches, period, modules);
       const start = sub.currentPeriodEnd;
       const end = addPeriod(start, period);
       const id = randomUUID();
@@ -863,6 +1029,7 @@ export class BillingService {
           providerRef: `pending:${id}`,
           period,
           branchCount: branches,
+          modules,
           netKurus: q.netKurus,
           taxKurus: q.taxKurus,
           totalKurus: q.totalKurus,
@@ -870,7 +1037,7 @@ export class BillingService {
           periodEnd: end,
         },
       });
-      return { id, q, start, end, branches, period, methodRef: sub.paymentMethodRef, profile, previousStatus: sub.status };
+      return { id, q, start, end, branches, period, modules, methodRef: sub.paymentMethodRef, profile, previousStatus: sub.status };
     });
     if (!prep) return 'SKIPPED';
 
@@ -879,7 +1046,7 @@ export class BillingService {
         ? await this.chargeSafely(prep.methodRef, {
             accountId,
             reference: prep.id,
-            description: `Abonelik yenileme: ${prep.branches} şube, ${prep.period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
+            description: `Abonelik yenileme: ${prep.branches} şube, ${prep.period === 'MONTHLY' ? 'aylık' : 'yıllık'}${prep.modules.length ? ` + ${moduleNames(prep.modules)}` : ''}`,
             totalKurus: prep.q.totalKurus,
             currency: 'TRY',
             buyer: toBuyer(prep.profile),
@@ -921,6 +1088,9 @@ export class BillingService {
           branchLimit: prep.branches,
           nextBranchLimit: null,
           nextPeriod: null,
+          modules: prep.modules,
+          nextModules: [],
+          nextModulesSet: false,
           currentPeriodStart: prep.start,
           currentPeriodEnd: prep.end,
           lastRenewalAttemptAt: null,

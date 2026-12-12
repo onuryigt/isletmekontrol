@@ -198,7 +198,7 @@ describe('abonelik ekranı', () => {
     expect(within(dialog).getByText(/Test ödemesi: para çekilmez/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Öde ve başlat' }));
     await waitFor(() => expect(api.find('POST', '/billing/checkout')).toHaveLength(1));
-    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 3, period: 'YEARLY' });
+    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 3, period: 'YEARLY', modules: [] });
   }, 20_000);
 
   it('ödeme altyapısı bağlı değilse abone olma düğmesi kapalıdır', async () => {

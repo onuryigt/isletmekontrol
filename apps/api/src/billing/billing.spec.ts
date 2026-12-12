@@ -48,6 +48,31 @@ describe('fiyat', () => {
     expect(upgradeNetKurus(P, { ...args, now: periodEnd })).toBe(0);
     expect(upgradeNetKurus(P, { ...args, toBranches: 1, now: periodStart })).toBe(0);
   });
+
+  it('modüller şube başına eklenir; yıllıkta da 10 ay', () => {
+    const q = quote(P, 2, 'YEARLY', ['BONUS', 'SALES']);
+    expect(q.modules).toEqual(['SALES', 'BONUS']);
+    expect(q.baseMonthlyNetKurus).toBe(158_000);
+    expect(q.monthlyNetKurus).toBe(158_000 + 2 * 29_000 + 2 * 19_000);
+    expect(q.netKurus).toBe(q.monthlyNetKurus * 10);
+    expect(q.perBranchMonthlyKurus).toBe(79_000 + 29_000 + 19_000);
+    expect(quote(P, 1, 'MONTHLY').moduleLines).toEqual([]);
+  });
+
+  it('dönem ortasında modül ekleme farkı kalan süreye göre; çıkarma ücretsiz', () => {
+    const base = { fromBranches: 2, toBranches: 2, period: 'MONTHLY' as const, periodStart: new Date('2027-01-01T00:00:00Z'), periodEnd: new Date('2027-01-31T00:00:00Z') };
+    expect(upgradeNetKurus(P, { ...base, fromModules: ['SALES'], toModules: ['SALES', 'BONUS'], now: new Date('2027-01-16T00:00:00Z') })).toBe(19_000);
+    expect(upgradeNetKurus(P, { ...base, fromModules: ['SALES', 'BONUS'], toModules: ['SALES'], now: base.periodStart })).toBe(0);
+    // Şube artarken modüller de yeni şube için ücretlenir.
+    expect(upgradeNetKurus(P, { ...base, toBranches: 3, fromModules: ['SALES'], toModules: ['SALES'], now: base.periodStart })).toBe(79_000 + 29_000);
+  });
+
+  it('modül fiyatı ortam değişkeniyle tek tek değişir; bilinmeyen modül ve hatalı değer reddedilir', () => {
+    const c = pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":34900}}' });
+    expect(c.modulePricesKurus).toEqual({ SALES: 34_900, BONUS: 19_000, POS_HUB: 39_000 });
+    expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"STOK":1}}' })).toThrow(/bilinmeyen modül/);
+    expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":-5}}' })).toThrow();
+  });
 });
 
 describe('hesap durumu', () => {

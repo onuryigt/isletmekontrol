@@ -66,6 +66,7 @@ export const AUDIT_ACTIONS = {
   'billing.subscribed': 'Abonelik başlatıldı',
   'billing.branches_changed': 'Abonelik şube sayısı değişti',
   'billing.period_changed': 'Abonelik dönemi değişti',
+  'billing.modules_changed': 'Abonelikteki modüller değişti',
   'billing.cancelled': 'Abonelik iptal edildi',
   'billing.resumed': 'Abonelik iptali geri alındı',
   'billing.card_update_started': 'Kart değiştirme başlatıldı',

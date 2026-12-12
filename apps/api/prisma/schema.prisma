@@ -1035,6 +1035,11 @@ model Subscription {
   /// Bir sonraki yenilemede geçerli olacak değişiklikler (azaltma, dönem değişikliği).
   nextBranchLimit        Int?               @map("next_branch_limit")
   nextPeriod             BillingPeriod?     @map("next_period")
+  /// Satın alınmış modüller (src/modules/modules.ts). Şube başına aylık ücretlidir.
+  modules                String[]           @default([])
+  /// Bir sonraki yenilemede geçerli olacak modül listesi (modül çıkarma). `nextModulesSet` false ise yok sayılır.
+  nextModules            String[]           @default([]) @map("next_modules")
+  nextModulesSet         Boolean            @default(false) @map("next_modules_set")
   currentPeriodStart     DateTime           @map("current_period_start")
   currentPeriodEnd       DateTime           @map("current_period_end")
   cancelAtPeriodEnd      Boolean            @default(false) @map("cancel_at_period_end")
@@ -1090,7 +1095,7 @@ enum PaymentKind {
   NEW
   /// Dönem yenileme.
   RENEWAL
-  /// Dönem içinde şube artırma farkı.
+  /// Dönem içinde şube artırma ya da modül ekleme farkı.
   UPGRADE
   /// Kart değiştirme: küçük bir doğrulama tutarı çekilir ve hemen iade edilir.
   CARD_UPDATE
@@ -1113,6 +1118,8 @@ model Payment {
   providerRef   String        @map("provider_ref")
   period        BillingPeriod
   branchCount   Int           @map("branch_count")
+  /// Bu ödemenin kapsadığı modüller (ödeme sonrası abonelikteki modül listesi).
+  modules       String[]      @default([])
   netKurus      Int           @map("net_kurus")
   taxKurus      Int           @map("tax_kurus")
   totalKurus    Int           @map("total_kurus")

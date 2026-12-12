@@ -7,7 +7,13 @@
  * aşağıdaki alanlardan değişecek olanlar JSON olarak verilir, örneğin:
  *   BILLING_PRICING_JSON='{"singleBranchMonthlyKurus":109000,"trialDays":30}'
  * Değerler açılışta doğrulanır; hatalıysa uygulama başlamaz.
+ *
+ * Temel ücret (şube başına) personel yönetiminin tamamını kapsar. İsteğe
+ * bağlı modüller (satış, prim, kasa bağlantısı) ayrıca, şube başına aylık
+ * ücretle satılır: `modulePricesKurus`, ör.
+ *   BILLING_PRICING_JSON='{"modulePricesKurus":{"SALES":34900}}'
  */
+import { MODULE_KEYS, ModuleKey } from '../modules/modules';
 
 export type BillingPeriodKey = 'MONTHLY' | 'YEARLY';
 
@@ -32,6 +38,8 @@ export interface PricingConfig {
   graceDays: number;
   /** Bir hesabın satın alabileceği en fazla şube (yanlış girişe karşı). */
   maxBranches: number;
+  /** İsteğe bağlı modüllerin şube başına aylık ücreti (KDV hariç). */
+  modulePricesKurus: Record<ModuleKey, number>;
 }
 
 export const DEFAULT_PRICING: PricingConfig = {
@@ -46,6 +54,8 @@ export const DEFAULT_PRICING: PricingConfig = {
   trialBranchLimit: 5,
   graceDays: 3,
   maxBranches: 500,
+  // Öneri: kesin fiyatlar belirlenince BILLING_PRICING_JSON ile değişir.
+  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000 },
 };
 
 const INT_FIELDS: (keyof PricingConfig)[] = [
@@ -74,6 +84,16 @@ export function validatePricing(c: PricingConfig): PricingConfig {
   if (c.trialBranchLimit < 1 || c.maxBranches < 1) {
     throw new Error('Fiyat ayarı hatalı: şube sınırları en az 1 olmalı.');
   }
+  const mp = c.modulePricesKurus as Record<string, unknown>;
+  if (!mp || typeof mp !== 'object' || Array.isArray(mp)) throw new Error('Fiyat ayarı hatalı: modulePricesKurus bir nesne olmalı.');
+  const unknownModules = Object.keys(mp).filter((k) => !(MODULE_KEYS as string[]).includes(k));
+  if (unknownModules.length) throw new Error(`Fiyat ayarı hatalı: bilinmeyen modül ${unknownModules.join(', ')}.`);
+  for (const k of MODULE_KEYS) {
+    const v = mp[k];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+      throw new Error(`Fiyat ayarı hatalı: modulePricesKurus.${k} sıfır ya da pozitif bir tam sayı olmalı.`);
+    }
+  }
   return c;
 }
 
@@ -91,10 +111,16 @@ export function pricingFromEnv(env: NodeJS.ProcessEnv = process.env): PricingCon
   }
   const unknownKeys = Object.keys(parsed).filter((k) => !(k in DEFAULT_PRICING));
   if (unknownKeys.length) throw new Error(`BILLING_PRICING_JSON bilinmeyen alan: ${unknownKeys.join(', ')}`);
-  return validatePricing({ ...DEFAULT_PRICING, ...(parsed as Partial<PricingConfig>) });
+  const p = parsed as Partial<PricingConfig>;
+  return validatePricing({
+    ...DEFAULT_PRICING,
+    ...p,
+    // Modül fiyatlarında yalnızca verilenler değişir.
+    modulePricesKurus: { ...DEFAULT_PRICING.modulePricesKurus, ...(p.modulePricesKurus ?? {}) },
+  });
 }
 
-/** KDV hariç aylık ücret. */
+/** KDV hariç aylık temel ücret (modüller hariç). */
 export function monthlyNetKurus(c: PricingConfig, branches: number): number {
   if (!Number.isInteger(branches) || branches < 1) throw new RangeError('Şube sayısı en az 1 olmalı.');
   if (branches === 1) return c.singleBranchMonthlyKurus;
@@ -110,11 +136,32 @@ export function vatOf(c: PricingConfig, netKurus: number): number {
   return Math.round((netKurus * c.vatPercent) / 100);
 }
 
+/** Bir modülün aylık ücreti (şube başı × şube sayısı). */
+export function moduleMonthlyNetKurus(c: PricingConfig, module: ModuleKey, branches: number): number {
+  return c.modulePricesKurus[module] * branches;
+}
+
+/** KDV hariç aylık toplam: temel ücret + seçili modüller. */
+export function totalMonthlyNetKurus(c: PricingConfig, branches: number, modules: readonly ModuleKey[] = []): number {
+  return monthlyNetKurus(c, branches) + modules.reduce((sum, m) => sum + moduleMonthlyNetKurus(c, m, branches), 0);
+}
+
+export interface QuoteModuleLine {
+  key: ModuleKey;
+  perBranchMonthlyKurus: number;
+  monthlyNetKurus: number;
+}
+
 export interface Quote {
   branches: number;
   period: BillingPeriodKey;
-  /** Şube başına düşen aylık ortalama (gösterim için). */
+  modules: ModuleKey[];
+  /** Şube başına düşen aylık ortalama (gösterim için, modüller dahil). */
   perBranchMonthlyKurus: number;
+  /** Aylık temel ücret (modüller hariç). */
+  baseMonthlyNetKurus: number;
+  moduleLines: QuoteModuleLine[];
+  /** Aylık toplam (temel + modüller). */
   monthlyNetKurus: number;
   netKurus: number;
   taxKurus: number;
@@ -125,14 +172,23 @@ export interface Quote {
   currency: 'TRY';
 }
 
-export function quote(c: PricingConfig, branches: number, period: BillingPeriodKey): Quote {
-  const monthly = monthlyNetKurus(c, branches);
+export function quote(c: PricingConfig, branches: number, period: BillingPeriodKey, modules: readonly ModuleKey[] = []): Quote {
+  const ordered = MODULE_KEYS.filter((k) => modules.includes(k));
+  const base = monthlyNetKurus(c, branches);
+  const monthly = totalMonthlyNetKurus(c, branches, ordered);
   const net = monthly * periodMonths(c, period);
   const tax = vatOf(c, net);
   return {
     branches,
     period,
+    modules: ordered,
     perBranchMonthlyKurus: Math.round(monthly / branches),
+    baseMonthlyNetKurus: base,
+    moduleLines: ordered.map((key) => ({
+      key,
+      perBranchMonthlyKurus: c.modulePricesKurus[key],
+      monthlyNetKurus: moduleMonthlyNetKurus(c, key, branches),
+    })),
     monthlyNetKurus: monthly,
     netKurus: net,
     taxKurus: tax,
@@ -156,16 +212,28 @@ export function addPeriod(start: Date, period: BillingPeriodKey): Date {
 }
 
 /**
- * Dönem ortasında şube artırmanın farkı: yeni ve eski dönem ücretinin farkı,
- * dönemin kalan kısmı oranında (KDV hariç, kuruşa yuvarlanır).
+ * Dönem ortasında şube artırmanın ya da modül eklemenin farkı: yeni ve eski
+ * dönem ücretinin farkı, dönemin kalan kısmı oranında (KDV hariç, kuruşa
+ * yuvarlanır). Ücret düşüyorsa 0 (azaltma yenilemede geçerli olur).
  */
 export function upgradeNetKurus(
   c: PricingConfig,
-  args: { fromBranches: number; toBranches: number; period: BillingPeriodKey; periodStart: Date; periodEnd: Date; now: Date },
+  args: {
+    fromBranches: number;
+    toBranches: number;
+    fromModules?: readonly ModuleKey[];
+    toModules?: readonly ModuleKey[];
+    period: BillingPeriodKey;
+    periodStart: Date;
+    periodEnd: Date;
+    now: Date;
+  },
 ): number {
-  if (args.toBranches <= args.fromBranches) return 0;
   const months = periodMonths(c, args.period);
-  const diff = (monthlyNetKurus(c, args.toBranches) - monthlyNetKurus(c, args.fromBranches)) * months;
+  const diff =
+    (totalMonthlyNetKurus(c, args.toBranches, args.toModules ?? []) - totalMonthlyNetKurus(c, args.fromBranches, args.fromModules ?? [])) *
+    months;
+  if (diff <= 0) return 0;
   const total = args.periodEnd.getTime() - args.periodStart.getTime();
   const left = Math.max(0, args.periodEnd.getTime() - Math.max(args.now.getTime(), args.periodStart.getTime()));
   if (total <= 0) return 0;
