@@ -37,6 +37,7 @@ import {
   UpdateKioskDto,
   CreateAttendanceDto,
   CreateLeaveDto,
+  CheckShiftDto,
   CreateShiftDto,
   CreateShiftRequestDto,
   CreateTaskDto,
@@ -80,6 +81,14 @@ export class ShiftsController {
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: ShiftQueryDto) {
     return this.service.list(access, q);
+  }
+
+  /** Yazmadan önce çakışma ve uyarı önizlemesi; bir şey kaydetmez (36. aşama). */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('check')
+  @HttpCode(200)
+  check(@CurrentAccess() access: Access, @Body() dto: CheckShiftDto) {
+    return this.service.check(access, dto);
   }
 
   @RequirePermission('SHIFT_MANAGE')

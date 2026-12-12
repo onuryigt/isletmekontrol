@@ -7,6 +7,8 @@ export class ApiError extends Error {
     message: string,
     /** API'nin verdiği makine kodu (ör. `BRANCH_LIMIT`, `ACCOUNT_READ_ONLY`). */
     readonly code?: string,
+    /** Yanıt gövdesinin tamamı (ör. `SHIFT_CONFLICT` yanıtındaki `issues`); JSON değilse yok. */
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -62,8 +64,10 @@ export function humanizeValidation(msg: string): string {
 export async function toApiError(res: Response): Promise<ApiError> {
   let message = FALLBACK[res.status] ?? (res.status >= 500 ? FALLBACK[500] : 'Bir sorun oluştu. Lütfen tekrar deneyin.');
   let code: string | undefined;
+  let details: unknown;
   try {
     const body = await res.json();
+    details = body;
     if (typeof body?.code === 'string') code = body.code;
     const raw = body?.message;
     if (res.status === 400 && Array.isArray(raw) && raw.length) {
@@ -77,7 +81,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) {
     message = FALLBACK[401];
   }
-  return new ApiError(res.status, message, code);
+  return new ApiError(res.status, message, code, details);
 }
 
 export interface ApiOptions {

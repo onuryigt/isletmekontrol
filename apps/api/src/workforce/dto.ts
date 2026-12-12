@@ -42,6 +42,18 @@ export class CreateShiftDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
   /** Kişi o saatlerde uygun olmadığını bildirmişse yine de yaz (25. aşama). */
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
+  /** Bütün uyarıları (kısa dinlenme, haftalık sınır, müsaitlik) görüp onayladım (36. aşama). */
+  @IsOptional() @IsBoolean() allowWarnings?: boolean;
+}
+
+/** Vardiyayı yazmadan önce çakışma ve uyarı önizlemesi (36. aşama). */
+export class CheckShiftDto {
+  @IsUUID() branchId: string;
+  @IsUUID() membershipId: string;
+  @IsISO8601() startsAt: string;
+  @IsISO8601() endsAt: string;
+  /** Düzenlenen vardiya: kendisiyle çakışma sayılmaz. */
+  @IsOptional() @IsUUID() exceptShiftId?: string;
 }
 
 export class UpdateShiftDto {
@@ -50,6 +62,7 @@ export class UpdateShiftDto {
   @IsOptional() @IsISO8601() endsAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
+  @IsOptional() @IsBoolean() allowWarnings?: boolean;
 }
 
 // ---- Giriş-çıkış ----

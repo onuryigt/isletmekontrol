@@ -226,6 +226,48 @@ export interface Shift {
   note: string | null;
   /** Yöneticiye: kişinin bildirdiği müsaitliğe göre bu vardiya (25. aşama). */
   availability?: AvailabilityCheck;
+  /** Yalnız kaydetme yanıtında: onaylanarak yazılan uyarılar (36. aşama). */
+  warnings?: ShiftIssue[];
+}
+
+// ---- Vardiya çakışma ve uyarıları (36. aşama) ----
+
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY';
+
+/** Bir vardiya yazılırken çıkan engel (BLOCK) ya da onayla geçilen uyarı (WARN). */
+export interface ShiftIssue {
+  kind: ShiftIssueKind;
+  severity: 'BLOCK' | 'WARN';
+  message: string;
+  /** OVERLAP ve REST: ilgili öteki vardiya. */
+  shift?: { id: string; branchId: string; branchName: string; startsAt: string; endsAt: string };
+  /** LEAVE: onaylı izin günleri. */
+  leave?: { id: string; startDate: string; endDate: string };
+  restMinutes?: number;
+  requiredRestMinutes?: number;
+  plannedMinutes?: number;
+  limitMinutes?: number;
+}
+
+/** O saatte engeli olmayan, aynı şubede çalışan kişi. */
+export interface ShiftAlternative {
+  membershipId: string;
+  personName: string;
+  roleName: string;
+  /** O haftaki planlı süresi (dakika). */
+  weekMinutes: number;
+  warnings: ShiftIssue[];
+}
+
+/** `POST /shifts/check`: vardiyayı yazmadan önce önizleme. */
+export interface ShiftCheck {
+  ok: boolean;
+  blocked: boolean;
+  needsConfirmation: boolean;
+  issues: ShiftIssue[];
+  /** Bu vardiya hariç, kişinin o haftaki planlı süresi (dakika). */
+  weekMinutes: number;
+  alternatives: ShiftAlternative[];
 }
 
 // ---- Müsaitlik ve açık vardiyalar (25. aşama) ----

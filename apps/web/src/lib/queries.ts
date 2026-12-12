@@ -19,6 +19,7 @@ import type {
   PermissionDef,
   Role,
   Shift,
+  ShiftCheck,
   ShiftRequest,
   ShiftRequestOptions,
   ShiftTemplate,
@@ -127,6 +128,31 @@ export const useMyBonus = (enabled = true) => useAccountQuery<MyBonus>('bonus-mi
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
+
+export interface ShiftCheckInput {
+  branchId: string;
+  membershipId: string;
+  startsAt: string;
+  endsAt: string;
+  exceptShiftId?: string;
+}
+
+/**
+ * Vardiya yazılmadan önce çakışma ve uyarı önizlemesi (36. aşama). Bir şey
+ * kaydetmez. Yanıt gelmezse (eski sunucu, bağlantı) form eskisi gibi çalışır:
+ * sunucu kaydederken yine denetler.
+ */
+export function useShiftCheck(input: ShiftCheckInput | null) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['shift-check', accountId, input],
+    queryFn: () => api.post<ShiftCheck>('/shifts/check', input),
+    enabled: !!accountId && !!input,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {

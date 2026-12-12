@@ -34,12 +34,25 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { BranchAvailability, Shift, StaffPerson } from '../../api/types';
 import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
+import { ShiftAlternatives, ShiftIssueBox, ShiftWarningDialog } from '../../components/ShiftIssues';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dsOf } from '../../design/ds';
 import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
 import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranchAvailability, useBranches, useBranchStaff, useBusinesses, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
+import {
+  type ShiftCheckInput,
+  useAccountMutation,
+  useBranchAvailability,
+  useBranches,
+  useBranchStaff,
+  useBusinesses,
+  useShiftCheck,
+  useShiftRequestsToDecide,
+  useShifts,
+} from '../../lib/queries';
+import { blockingIssues, hoursText, shiftBlockConflict, shiftWarningConflict, type ShownIssue, warningIssues } from '../../lib/shiftIssues';
+import { useDebounced } from '../../lib/useDebounced';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
@@ -369,20 +382,54 @@ function ShiftDialog({
   const remove = useAccountMutation((api, id: string) => api.delete(`/shifts/${id}`), ['shifts', 'attendance-me']);
   // Kişi bu saatlerde uygun olmadığını bildirmişse sunucu onay ister; "Yine de ata" aynı isteği onayla yineler.
   const [confirm, setConfirm] = useState<{ body: object; message: string } | null>(null);
+  // Sunucu başka bir uyarıyla (kısa dinlenme, haftalık süre) geri çevirirse: "Yine de kaydet".
+  const [warnConfirm, setWarnConfirm] = useState<{ body: object; issues: ShownIssue[] } | null>(null);
+
+  // Yazarken önizleme (36. aşama): çakışma ve uyarılar kaydetmeden önce görünür.
+  const times = useMemo(() => {
+    if (!day || !start || !end) return null;
+    const t = shiftTimes(day, start, end);
+    return Number.isNaN(t.startsAt.getTime()) || Number.isNaN(t.endsAt.getTime()) ? null : t;
+  }, [day, start, end]);
+  const checkInput = useMemo<ShiftCheckInput | null>(
+    () =>
+      membershipId && times
+        ? { branchId, membershipId, startsAt: times.startsAt.toISOString(), endsAt: times.endsAt.toISOString(), ...(s ? { exceptShiftId: s.id } : {}) }
+        : null,
+    [branchId, membershipId, times, s],
+  );
+  const settledInput = useDebounced(checkInput);
+  const check = useShiftCheck(settledInput);
+  // Yanıt yalnız formdaki güncel değerlere aitse gösterilir.
+  const result = settledInput === checkInput && check.data ? check.data : null;
+  const blocks = result ? blockingIssues(result.issues) : [];
+  const warns = result ? warningIssues(result.issues) : [];
+  const blocked = blocks.length > 0;
+  // Yalnız not değişiyorsa sunucu uyarıları yeniden sormaz.
+  const planChanged =
+    !s || membershipId !== s.membershipId || !times || times.startsAt.getTime() !== new Date(s.startsAt).getTime() || times.endsAt.getTime() !== new Date(s.endsAt).getTime();
+  const confirmInline = warns.length > 0 && planChanged && !blocked;
+  const alternatives = (result?.alternatives ?? []).filter((a) => people.some((p) => p.membershipId === a.membershipId));
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const { startsAt, endsAt } = shiftTimes(day, start, end);
     const base = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() || (s ? null : undefined) };
-    const body = s ? base : { ...base, branchId };
+    // Uyarılar formda göründüyse "Yine de kaydet" onay sayılır.
+    const body = { ...(s ? base : { ...base, branchId }), ...(confirmInline ? { allowWarnings: true } : {}) };
     save.mutate(body, {
       onSuccess: onClose,
       onError: (err) => {
         const message = availabilityConflict(err);
+        const issues = shiftWarningConflict(err);
         if (message) setConfirm({ body, message });
+        else if (issues) setWarnConfirm({ body, issues });
       },
     });
   }
+
+  const handled = (err: unknown) => !!availabilityConflict(err) || !!shiftWarningConflict(err);
+  const raceBlocks = !blocked ? shiftBlockConflict(save.error) : null;
 
   const dayAvailability = availabilityOf?.(membershipId, day);
 
@@ -392,7 +439,7 @@ function ShiftDialog({
       <form onSubmit={submit} noValidate>
         <DialogTitle>{s ? 'Vardiyayı düzenle' : 'Vardiya ekle'}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={(availabilityConflict(save.error) ? null : save.error) ?? remove.error} />
+          <ErrorAlert error={(handled(save.error) || raceBlocks ? null : save.error) ?? remove.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {people.map((p) => (
@@ -415,6 +462,25 @@ function ShiftDialog({
               />
             </Stack>
             <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. açılış, kasa" />
+            <ShiftIssueBox tone="block" title="Bu vardiya yazılamaz" issues={blocked ? blocks : (raceBlocks ?? [])} />
+            {!blocked && <ShiftIssueBox tone="warn" title={planChanged ? 'Kaydetmeden önce bakın' : 'Bu vardiyadaki uyarılar'} issues={warns} />}
+            {(blocked || confirmInline) && (
+              <ShiftAlternatives
+                title={blocked ? 'Bu saatte uygun olanlar' : 'Bunun yerine verebileceğiniz kişiler'}
+                people={alternatives}
+                onPick={setMember}
+              />
+            )}
+            {blocked && !alternatives.length && (
+              <Typography variant="body2" color="text.secondary">
+                Bu saatte uygun başka kişi görünmüyor. Saati değiştirebilir ya da açık vardiya olarak yayınlayabilirsiniz.
+              </Typography>
+            )}
+            {result && !blocked && times && (
+              <Typography variant="body2" color="text.secondary">
+                Bu vardiyayla haftalık plan: {hoursText(result.weekMinutes + Math.round((times.endsAt.getTime() - times.startsAt.getTime()) / 60_000))}
+              </Typography>
+            )}
             {availabilityOf && (
               <Typography variant="body2" color="text.secondary">
                 {dayAvailability?.slots.length
@@ -435,15 +501,15 @@ function ShiftDialog({
             </Box>
           )}
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || !membershipId || !day || !start || !end}>
-            Kaydet
+          <Button type="submit" variant="contained" disabled={save.isPending || blocked || !membershipId || !day || !start || !end}>
+            {confirmInline ? 'Yine de kaydet' : 'Kaydet'}
           </Button>
         </DialogActions>
       </form>
       <AvailabilityConfirmDialog
         message={confirm?.message ?? null}
         busy={save.isPending}
-        error={confirm && save.error && !availabilityConflict(save.error) ? save.error : undefined}
+        error={confirm && save.error && !handled(save.error) ? save.error : undefined}
         onClose={() => setConfirm(null)}
         onConfirm={() =>
           confirm &&
@@ -452,6 +518,24 @@ function ShiftDialog({
             {
               onSuccess: () => {
                 setConfirm(null);
+                onClose();
+              },
+            },
+          )
+        }
+      />
+      <ShiftWarningDialog
+        issues={warnConfirm?.issues ?? null}
+        busy={save.isPending}
+        error={warnConfirm && save.error && !handled(save.error) ? save.error : undefined}
+        onClose={() => setWarnConfirm(null)}
+        onConfirm={() =>
+          warnConfirm &&
+          save.mutate(
+            { ...warnConfirm.body, allowWarnings: true },
+            {
+              onSuccess: () => {
+                setWarnConfirm(null);
                 onClose();
               },
             },
