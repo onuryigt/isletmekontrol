@@ -11,6 +11,7 @@
  *  - son çıkış bitişten `graceMinutes` dakikadan fazla önceyse: ERKEN ÇIKIŞ
  */
 import { breakMinutesWithin, type BreakIn } from '../workforce/breaks';
+import { countedEnd } from '../workforce/open-record';
 
 export const EARLY_WINDOW_MS = 3 * 3_600_000;
 
@@ -83,11 +84,11 @@ export function evaluateShift(
 
 /**
  * Bir kaydın verilen aralık içinde kalan net çalışma süresi (dakika). Açık
- * kayıt `now`a kadar sayılır. Kaydın ücretsiz molaları (29. aşama) düşülür.
+ * kayıt `now`a kadar sayılır; çıkışı unutulmuş kayıt (14 saat) sayılmaz. Kaydın ücretsiz molaları (29. aşama) düşülür.
  */
 export function workedMinutesWithin(r: RecordIn, start: Date, end: Date, now: Date): number {
   const s = Math.max(r.clockInAt.getTime(), start.getTime());
-  const e = Math.min((r.clockOutAt ?? now).getTime(), end.getTime());
+  const e = Math.min(countedEnd(r, now).getTime(), end.getTime());
   if (e <= s) return 0;
   const gross = Math.round((e - s) / 60_000);
   if (!r.breaks?.length) return gross;
@@ -99,7 +100,7 @@ export function workedMinutesWithin(r: RecordIn, start: Date, end: Date, now: Da
 export function unpaidBreakMinutesWithin(r: RecordIn, start: Date, end: Date, now: Date): number {
   if (!r.breaks?.length) return 0;
   const s = Math.max(r.clockInAt.getTime(), start.getTime());
-  const e = Math.min((r.clockOutAt ?? now).getTime(), end.getTime());
+  const e = Math.min(countedEnd(r, now).getTime(), end.getTime());
   if (e <= s) return 0;
   return breakMinutesWithin(r.breaks, new Date(s), new Date(e), now, { onlyUnpaid: true });
 }

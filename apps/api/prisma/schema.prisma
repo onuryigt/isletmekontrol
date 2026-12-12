@@ -780,6 +780,9 @@ model AttendanceRecord {
   /// QR ile yapıldıysa hangi kiosk (bilgi amaçlı; kiosk silinmez, iptal edilir).
   clockInKioskId    String?           @map("clock_in_kiosk_id") @db.Uuid
   clockOutKioskId   String?           @map("clock_out_kiosk_id") @db.Uuid
+  /// Çıkış unutuldu (cila 4): kayıt 14 saati geçince yeni girişte ya da çıkışta
+  /// sistem kapattı; süresi sıfır sayılır, yönetici saat girince false olur.
+  clockOutMissing   Boolean           @default(false) @map("clock_out_missing")
   note              String?
   editedById        String?           @map("edited_by_id") @db.Uuid
   createdAt         DateTime          @default(now()) @map("created_at")

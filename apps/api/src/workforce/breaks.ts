@@ -6,6 +6,8 @@
  * Açık mola `now`a kadar sürüyor sayılır.
  */
 
+import { countedEnd, isMissingClockOutRecord } from './open-record';
+
 /** Türü olmayan (genel) mola ve sınırı girilmemiş tür için uzun mola sınırı. */
 export const DEFAULT_BREAK_LIMIT_MINUTES = 30;
 /** Bir mola en fazla bu kadar sürebilir (yönetici düzeltmesinde). */
@@ -74,13 +76,13 @@ export function breakMinutesWithin(
 export function recordDurations(
   r: { clockInAt: Date; clockOutAt: Date | null; breaks?: readonly BreakIn[] },
   now: Date,
-): { grossMinutes: number; breakMinutes: number; unpaidBreakMinutes: number; netMinutes: number } {
-  const end = r.clockOutAt ?? now;
+): { grossMinutes: number; breakMinutes: number; unpaidBreakMinutes: number; netMinutes: number; missingClockOut: boolean } {
+  const end = countedEnd(r, now);
   const gross = end > r.clockInAt ? Math.round((end.getTime() - r.clockInAt.getTime()) / 60_000) : 0;
   const breaks = r.breaks ?? [];
   const all = breakMinutesWithin(breaks, r.clockInAt, end, now);
   const unpaid = breakMinutesWithin(breaks, r.clockInAt, end, now, { onlyUnpaid: true });
-  return { grossMinutes: gross, breakMinutes: all, unpaidBreakMinutes: unpaid, netMinutes: Math.max(0, gross - unpaid) };
+  return { grossMinutes: gross, breakMinutes: all, unpaidBreakMinutes: unpaid, netMinutes: Math.max(0, gross - unpaid), missingClockOut: isMissingClockOutRecord(r, now) };
 }
 
 /**

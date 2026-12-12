@@ -1,3 +1,7 @@
+import { MISSING_CLOCK_OUT_HOURS } from '../workforce/open-record';
+
+export { MISSING_CLOCK_OUT_HOURS };
+
 /**
  * "Dikkat isteyenler" akışı (saf mantık): genel bakışta yöneticinin bugün
  * bakması gereken işler. Her satır ne olduğunu, hangi şubede olduğunu ve tek
@@ -44,8 +48,6 @@ export interface AttentionItem {
 
 /** Akışta en fazla bu kadar satır döner; geri kalanı sayı olarak. */
 export const ATTENTION_LIMIT = 8;
-/** Bu kadar saattir açık giriş kaydı "çıkış unutulmuş olabilir" sayılır. */
-export const MISSING_CLOCK_OUT_HOURS = 14;
 /** Bu kadar saat içinde başlayacak açık vardiyalar gösterilir. */
 export const OPEN_SHIFT_HORIZON_HOURS = 48;
 /** Bir haftadan eski açık kayıtlar akışı doldurmasın; Giriş-çıkış ekranında zaten görünür. */
