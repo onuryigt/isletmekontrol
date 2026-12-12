@@ -8,6 +8,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { BillingService } from '../src/billing/billing.service';
+import { INVOICE_ISSUER, LogInvoiceIssuer } from '../src/billing/invoice-issuer';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniquePhone, uniqueVkn } from './helpers';
 
@@ -25,12 +26,14 @@ describe('abonelik', () => {
   let app: INestApplication;
   let payments: FakePaymentProvider;
   let billing: BillingService;
+  let invoices: LogInvoiceIssuer;
   let db: Client;
 
   beforeAll(async () => {
     payments = new FakePaymentProvider('succeed', 'test-bildirim-sirri');
     app = await createTestApp({ payments });
     billing = app.get(BillingService);
+    invoices = app.get(INVOICE_ISSUER);
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
   });
@@ -197,7 +200,11 @@ describe('abonelik', () => {
       const o = await api(u).get('/billing').expect(200);
       expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'MONTHLY', branchLimit: 2, paymentMethodLabel: 'Test kartı •••• 4242' });
       expect(o.body.branches).toEqual({ active: 2, limit: 2 });
-      expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true });
+      expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true, cardUpdate: true, cardCheckKurus: 100 });
+      // Başarılı ödeme için fatura kancası çalışır; reddedilen için çalışmaz.
+      const inv = invoices.issued.filter((i) => i.accountId === u.accountId);
+      expect(inv.map((i) => [i.kind, i.totalKurus])).toEqual([['NEW', 189_600]]);
+      expect(inv[0].buyer).toMatchObject({ name: 'Ad Soyad', taxId: '10000000146' });
       expect(o.body.payments.map((p: any) => [p.kind, p.status, p.totalKurus])).toEqual([
         ['NEW', 'SUCCEEDED', 189_600],
         ['NEW', 'FAILED', 189_600],
@@ -236,6 +243,7 @@ describe('abonelik', () => {
       let o = await api(u).get('/billing').expect(200);
       expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'YEARLY', branchLimit: 2, nextBranchLimit: null, nextPeriod: null });
       expect(o.body.payments[0]).toMatchObject({ kind: 'RENEWAL', status: 'SUCCEEDED', totalKurus: 1_896_000 });
+      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW', 'UPGRADE', 'RENEWAL']);
 
       // Bir sonraki yenileme reddedilir.
       await db.query(
@@ -310,6 +318,101 @@ describe('abonelik', () => {
       expect(o.body.account.status).toBe('ACTIVE');
       expect(o.body.payments).toHaveLength(1);
       expect(o.body.payments[0].status).toBe('SUCCEEDED');
+    });
+  });
+  describe('kart değiştirme ve elle tekrar deneme', () => {
+    async function subscribed() {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      return u;
+    }
+
+    it('kart doğrulama tutarı çekilir, kart değişir, tutar iade edilir; faturası kesilmez', async () => {
+      const u = await subscribed();
+      const before = (await api(u).get('/billing').expect(200)).body.subscription.paymentMethodLabel;
+      expect(before).toBeTruthy();
+      const res = await api(u).post('/billing/card').expect(200);
+      expect(res.body.status).toBe('UPDATED');
+      const o = await api(u).get('/billing').expect(200);
+      expect(o.body.payments[0]).toMatchObject({ kind: 'CARD_UPDATE', status: 'SUCCEEDED', totalKurus: 100 });
+      expect(o.body.payments[0].refundedAt).toBeTruthy();
+      const ref = await db.query(`SELECT provider_ref FROM payments WHERE account_id = $1 AND kind = 'CARD_UPDATE'`, [u.accountId]);
+      expect(payments.cancels).toContain(ref.rows[0].provider_ref);
+      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW']);
+      const audit = await db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'billing.card%'`, [u.accountId]);
+      expect(audit.rows).toHaveLength(1);
+    });
+
+    it('ödeme sayfasından dönüş sonucu doğrular ve abonelik sayfasına yönlendirir', async () => {
+      const u = await subscribed();
+      payments.nextOutcomes.push('redirect');
+      const res = await api(u).post('/billing/card').expect(200);
+      expect(res.body.status).toBe('REDIRECT');
+      const providerRef = new URL(res.body.redirectUrl).searchParams.get('test_odeme');
+      // Bekleyen ödeme varken ikinci kart değişikliği başlamaz.
+      await api(u).post('/billing/card').expect(409);
+
+      const body = { accountId: u.accountId, providerRef, ok: true, signature: 'test-bildirim-sirri' };
+      const wrong = await request(server()).post('/billing/return/fake').type('form').send({ ...body, signature: 'yanlis' }).expect(303);
+      expect(wrong.headers.location).toMatch(/\/panel\/abonelik\?odeme=hata$/);
+      const pending = await request(server()).post('/billing/return/fake').send({ pending: true, signature: 'test-bildirim-sirri' }).expect(303);
+      expect(pending.headers.location).toMatch(/odeme=bekliyor$/);
+      await request(server()).post('/billing/return/baska').send(body).expect(404);
+
+      const ok = await request(server()).post('/billing/return/fake').send(body).expect(303);
+      expect(ok.headers.location).toMatch(/\/panel\/abonelik\?odeme=basarili&islem=kart$/);
+      // Aynı dönüş ya da bildirim ikinci kez gelirse bir şey değişmez.
+      await request(server()).post('/billing/return/fake').send(body).expect(303);
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'test-bildirim-sirri').send(body).expect(200);
+      const rows = await db.query(
+        `SELECT status, refunded_at FROM payments WHERE account_id = $1 AND kind = 'CARD_UPDATE'`,
+        [u.accountId],
+      );
+      expect(rows.rows).toHaveLength(1);
+      expect(rows.rows[0].status).toBe('SUCCEEDED');
+      expect(rows.rows[0].refunded_at).toBeTruthy();
+      expect(payments.cancels.filter((r) => r === providerRef)).toHaveLength(1);
+    });
+
+    it('ödeme alınamayınca sahip yeni kartla ya da elle hemen tekrar deneyebilir', async () => {
+      const u = await subscribed();
+      await api(u).post('/billing/retry').expect(409); // bekleyen yenileme yok
+      await db.query(
+        `UPDATE subscriptions SET current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 hour' WHERE account_id = $1`,
+        [u.accountId],
+      );
+      payments.nextOutcomes.push('fail');
+      expect(await billing.renewAccount(u.accountId)).toBe('FAILED');
+      // Hemen elle denenemez (bir dakika beklenir).
+      await api(u).post('/billing/retry').expect(409);
+      await db.query(`UPDATE subscriptions SET last_renewal_attempt_at = now() - interval '2 minutes' WHERE account_id = $1`, [u.accountId]);
+      payments.nextOutcomes.push('fail');
+      const failed = await api(u).post('/billing/retry').expect(402);
+      expect(failed.body.message).toBe('Test ödemesi reddedildi.');
+
+      // Kart değişince bekleyen yenileme hemen denenir.
+      await db.query(`UPDATE subscriptions SET last_renewal_attempt_at = now() - interval '2 minutes' WHERE account_id = $1`, [u.accountId]);
+      await api(u).post('/billing/card').expect(200);
+      const o = await api(u).get('/billing').expect(200);
+      expect(o.body.subscription.status).toBe('ACTIVE');
+      expect(o.body.payments.map((p: any) => [p.kind, p.status])).toEqual([
+        ['RENEWAL', 'SUCCEEDED'],
+        ['CARD_UPDATE', 'SUCCEEDED'],
+        ['RENEWAL', 'FAILED'],
+        ['RENEWAL', 'FAILED'],
+        ['NEW', 'SUCCEEDED'],
+      ]);
+      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW', 'RENEWAL']);
+    });
+
+    it('kart değiştirme yalnızca ücretli abonelikte ve hesap sahibine açık', async () => {
+      const u = await signup(app);
+      await api(u).post('/billing/card').expect(409);
+      await api(u).post('/billing/retry').expect(409);
+      const staff = await invite(u, 'BUSINESS_MANAGER');
+      await as(app, staff.token, u.accountId).post('/billing/card').expect(403);
     });
   });
 });

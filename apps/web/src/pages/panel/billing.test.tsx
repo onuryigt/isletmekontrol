@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BillingOverview, BillingProfile, MyAccess, Quote } from '../../api/types';
 import { ACCOUNT_ID, branch, BRANCH_ID, ownerAccess, reply, signedInRoutes, type FakeRequest } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { isValidTckn, profileBody, statusLine, validateProfile } from './BillingPage';
+import { isValidTckn, profileBody, returnMessage, statusLine, validateProfile } from './BillingPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -262,6 +262,70 @@ describe('abonelik ekranı', () => {
     expect(within(dialog).getByText(/Verileriniz silinmez/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'İptal et' }));
     await waitFor(() => expect(api.find('POST', '/billing/cancel')).toHaveLength(1));
+  });
+
+  it('ödeme sayfasından dönünce sonucu bildirir ve adresi temizler', async () => {
+    renderApp('/panel/abonelik?odeme=basarili&islem=kart', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': activeOverview(), 'GET /billing/quote': quoteRoute },
+    });
+    expect(await screen.findByText('Kartınız değişti. Doğrulama için çekilen tutar iade edildi.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel\/abonelik$/));
+    expect(returnMessage('basarili', null)?.text).toMatch(/Aboneliğiniz başladı/);
+    expect(returnMessage('basarisiz', null)?.severity).toBe('error');
+    expect(returnMessage('bekliyor', null)?.severity).toBe('info');
+    expect(returnMessage('baska', null)).toBeNull();
+  });
+
+  it('kartı değiştirmek için ödeme sayfasına yönlendirir', async () => {
+    const o = activeOverview();
+    o.provider = { key: 'iyzico', enabled: true, testMode: false, cardUpdate: true, cardCheckKurus: 100 };
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    try {
+      const { api } = renderApp('/panel/abonelik', {
+        ...signedIn,
+        routes: {
+          ...signedInRoutes(ownerAccess()),
+          'GET /billing': o,
+          'GET /billing/quote': quoteRoute,
+          'POST /billing/card': { status: 'REDIRECT', redirectUrl: 'https://odeme.ornek/sayfa' },
+        },
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Kartı değiştir' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/1,00 çekilir ve hemen iade edilir/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://odeme.ornek/sayfa'));
+      expect(api.find('POST', '/billing/card')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ödeme alınamayınca hemen tekrar denetir; kart değiştirilemeyen sağlayıcıda düğme yok', async () => {
+    const o = activeOverview();
+    o.subscription!.status = 'PAST_DUE';
+    o.payments = [
+      { ...o.payments[0], id: 'p2', kind: 'RENEWAL', status: 'FAILED', failureReason: 'Kart limiti yetersiz' },
+      { ...o.payments[0], id: 'p3', kind: 'CARD_UPDATE', status: 'SUCCEEDED', totalKurus: 100, refundedAt: '2026-12-02T00:00:00Z' },
+      ...o.payments,
+    ];
+    const { api } = renderApp('/panel/abonelik', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /billing': o,
+        'GET /billing/quote': quoteRoute,
+        'POST /billing/retry': reply(402, { code: 'PAYMENT_FAILED', message: 'Kart limiti yetersiz' }),
+      },
+    });
+    expect(await screen.findByText(/kartı değiştirebilir ya da hemen tekrar deneyebilirsiniz/)).toBeInTheDocument();
+    expect(screen.getByText('Kart doğrulama (iade edildi)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kartı değiştir' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Şimdi tekrar dene' }));
+    await waitFor(() => expect(api.find('POST', '/billing/retry')).toHaveLength(1));
+    expect(await screen.findAllByText('Kart limiti yetersiz')).toHaveLength(2);
   });
 
   it('hesap durumunu sade bir cümleyle anlatır', () => {

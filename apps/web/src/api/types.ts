@@ -327,7 +327,8 @@ export interface BillingProfile {
 
 export interface Payment {
   id: string;
-  kind: 'NEW' | 'RENEWAL' | 'UPGRADE';
+  /** CARD_UPDATE: kart değiştirirken çekilip hemen iade edilen doğrulama tutarı. */
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
   period: BillingPeriod;
   branchCount: number;
@@ -338,6 +339,7 @@ export interface Payment {
   periodStart: string;
   periodEnd: string;
   failureReason: string | null;
+  refundedAt?: string | null;
   createdAt: string;
 }
 
@@ -367,7 +369,15 @@ export interface BillingOverview {
   branches: { active: number; limit: number | null };
   profile: BillingProfile | null;
   payments: Payment[];
-  provider: { key: string; enabled: boolean; testMode: boolean };
+  provider: {
+    key: string;
+    enabled: boolean;
+    testMode: boolean;
+    /** Kayıtlı kart değiştirilebilir mi (ödeme sağlayıcısına bağlı). */
+    cardUpdate?: boolean;
+    /** Kart değiştirirken çekilip hemen iade edilen tutar (kuruş). */
+    cardCheckKurus?: number | null;
+  };
 }
 
 // ---- Bildirimler ----

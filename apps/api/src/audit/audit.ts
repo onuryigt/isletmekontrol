@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS = {
   'billing.period_changed': 'Abonelik dönemi değişti',
   'billing.cancelled': 'Abonelik iptal edildi',
   'billing.resumed': 'Abonelik iptali geri alındı',
+  'billing.card_update_started': 'Kart değiştirme başlatıldı',
+  'billing.renewal_retried': 'Yenileme ödemesi elle denendi',
   'report.exported': 'Rapor indirildi',
   'sales.source_created': 'Satış kaynağı eklendi',
   'sales.source_updated': 'Satış kaynağı değişti',

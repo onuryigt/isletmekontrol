@@ -52,6 +52,11 @@ Yapılanlar:
   hesaplayıcı (`/fiyatlar`, tutarlar API'deki fiyat ayarından), seçilen planın
   kayıttan abonelik ekranına taşınması, sayfa başlıkları, `robots.txt` ve site
   haritası; panel ekranları ayrı dosyalarda yükleniyor (`docs/asama-15.md`).
+- **16. aşama:** iyzico ödeme sağlayıcısı (ödeme sayfası, kayıtlı karttan
+  yenileme, imzalı bildirim, zaman aşımında sonucu sorma), kart değiştirme
+  (1 TL doğrulama ve iade), ödeme alınamayınca elle tekrar deneme, fatura
+  kancası, hesap silinince kayıtlı kartın silinmesi. Anahtarlar girilene
+  kadar kapalı (`docs/asama-16.md`).
 
 ## Yapı
 

@@ -16,6 +16,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -27,6 +28,7 @@ import { randomBytes } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
+import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
@@ -48,6 +50,7 @@ export class PrivacyService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -366,12 +369,21 @@ export class PrivacyService {
           const a = await tx.account.findUnique({ where: { id }, select: { deletionScheduledFor: true } });
           // Son anda geri alınmış olabilir.
           if (!a?.deletionScheduledFor || a.deletionScheduledFor > now) return false;
+          const sub = await tx.subscription.findUnique({ where: { accountId: id }, select: { paymentMethodRef: true, provider: true } });
           // Üyelikler role kısıtlı bağlı: önce onlar, sonra hesap (geri kalan her şey zincirleme silinir).
           await tx.membership.deleteMany({});
           await tx.account.delete({ where: { id } });
-          return true;
+          return { card: sub?.provider === this.payments.key ? sub.paymentMethodRef : null };
         });
-        if (done) purged.push(id);
+        if (done) {
+          purged.push(id);
+          // Sağlayıcıda saklanan kart da silinir (hata olursa hesap yine silinmiş sayılır).
+          if (done.card && this.payments.deletePaymentMethod) {
+            await this.payments.deletePaymentMethod(done.card).catch((e) => {
+              this.logger.error(`Silinen hesabın kayıtlı kartı sağlayıcıdan silinemedi (${id}): ${(e as Error).message}`);
+            });
+          }
+        }
       } catch (e) {
         this.logger.error(`Hesap silinemedi (${id}): ${(e as Error).message}`);
       }
