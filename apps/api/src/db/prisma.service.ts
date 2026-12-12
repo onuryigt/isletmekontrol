@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 
-import { currentDbContext, DbContext, dbContextStorage } from './request-context';
+import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage } from './request-context';
 import { applyTenantFilter } from './tenant-filter';
 
 function buildClient(url?: string) {
@@ -87,6 +87,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId, afterCommit };
     const result = await dbContextStorage.run(frozen, () =>
       this.client.$transaction(async (tx) => {
+        // Salt okunur görüntüleme isteği: ilk komut olarak işlemi salt okunur yap.
+        if (currentRequestMeta().readOnly) await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
         await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true)`;
         return fn(tx as Tx);
       }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined),

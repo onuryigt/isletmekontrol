@@ -40,6 +40,12 @@ export interface RequestMeta {
   method?: string;
   /** Sorgu dizesi olmadan yol (kişisel veri ya da anahtar taşıyabilir). */
   path?: string;
+  /**
+   * Platform destek ekibinin salt okunur görüntüleme isteği: bu istekteki
+   * bütün veritabanı işlemleri `READ ONLY` açılır (yazma veritabanında da
+   * reddedilir). Kimlik kapısı (AuthGuard) koyar.
+   */
+  readOnly?: boolean;
 }
 
 export const requestMetaStorage = new AsyncLocalStorage<RequestMeta>();

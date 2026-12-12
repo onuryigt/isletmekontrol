@@ -142,4 +142,6 @@ export const LIMITS = {
   passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Kasa bağlantısı: kasa programları sık gönderir, sınır kötüye kullanıma karşı. */
   salesPush: [{ name: 'sales-push', limit: 600, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Platform yöneticisinin 2FA kodu ve parola onayı: kaba kuvvete karşı. */
+  platformCode: [{ name: 'platform-code', limit: 10, windowSec: 15 * MIN, by: ['ip', 'user'] }],
 } satisfies Record<string, RateRule[]>;

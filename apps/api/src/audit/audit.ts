@@ -63,6 +63,15 @@ export const AUDIT_ACTIONS = {
   'sales.target_deleted': 'Şube ciro hedefi kaldırıldı',
   'onboarding.step_completed': 'Kurulum adımı tamamlandı',
   'onboarding.step_skipped': 'Kurulum adımı atlandı',
+  // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
+  'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
+  'platform.suspended': 'Destek ekibi hesabı askıya aldı',
+  'platform.restored': 'Destek ekibi hesabı yeniden açtı',
+  'platform.view_started': 'Destek ekibi hesabı salt okunur görüntülemeye başladı',
+  'platform.view_ended': 'Destek ekibi salt okunur görüntülemeyi bitirdi',
+  'platform.invoice_retried': 'Destek ekibi faturayı yeniden denedi',
+  'platform.invoice_marked_issued': 'Destek ekibi faturayı elle kesildi olarak işaretledi',
+  'platform.notice_resent': 'Destek ekibi abonelik e-postasını yeniden gönderdi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

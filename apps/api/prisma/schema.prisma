@@ -56,6 +56,7 @@ model User {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   memberships         Membership[]
+  platformAdmin       PlatformAdmin?
   passwordResetTokens PasswordResetToken[]
   emailVerifications  EmailVerification[]
   legalAcceptances    LegalAcceptance[]
@@ -81,6 +82,10 @@ model Account {
   /// Bu andan sonra hesap ve bütün verileri kalıcı olarak silinir. Sahip o
   /// zamana kadar kapatmayı geri alabilir.
   deletionScheduledFor DateTime?          @map("deletion_scheduled_for")
+  /// Platform yöneticisi hesabı askıya aldığında. Yalnızca platform panelinde görünür.
+  suspendedAt          DateTime?          @map("suspended_at")
+  /// Askıya alma nedeni (iç not, müşteriye gösterilmez).
+  suspendedReason      String?            @map("suspended_reason")
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
@@ -1237,4 +1242,72 @@ model BillingNotice {
   @@unique([accountId, kind, dedupeKey])
   @@index([releaseAt])
   @@map("billing_notices")
+}
+
+// --- 18. aşama: süper yönetici (platform işletmecisi) ---
+// Bu tablolar hesaba ait değildir; satır düzeyi güvenlik politikaları
+// platform yöneticisi olmayı ister (migration 20261225000000_platform_admin).
+
+enum PlatformRole {
+  /// Tam yetki: askıya alma ve geri açma dahil.
+  ADMIN
+  /// Destek: görüntüleme, deneme uzatma, e-posta/fatura tekrar deneme, salt okunur görüntüleme.
+  SUPPORT
+}
+
+/// Platform yöneticisi. Yalnızca `scripts/platform-admin.js` ile eklenir.
+model PlatformAdmin {
+  id                String       @id @default(uuid()) @db.Uuid
+  userId            String       @unique @map("user_id") @db.Uuid
+  role              PlatformRole @default(SUPPORT)
+  /// TOTP anahtarı, şifreli.
+  totpSecret        String?      @map("totp_secret")
+  /// Onaylanmamış kurulumdaki anahtar, şifreli.
+  totpPendingSecret String?      @map("totp_pending_secret")
+  totpEnabledAt     DateTime?    @map("totp_enabled_at")
+  /// Son kabul edilen kodun zaman adımı (aynı kod iki kez kullanılamaz).
+  totpLastStep      BigInt?      @map("totp_last_step")
+  lastSessionAt     DateTime?    @map("last_session_at")
+  disabledAt        DateTime?    @map("disabled_at")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("platform_admins")
+}
+
+/// Platform yöneticilerinin her işlemi. Yalnızca eklenir; hesap silinse de kalır.
+model PlatformAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  accountId   String?  @map("account_id") @db.Uuid
+  targetType  String?  @map("target_type")
+  targetId    String?  @map("target_id")
+  reason      String?
+  meta        Json     @default("{}")
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([accountId, createdAt])
+  @@map("platform_audit_logs")
+}
+
+/// Bir hesabın sahibinin gözünden salt okunur, süreli görüntüleme oturumu.
+model PlatformViewSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  adminUserId  String    @map("admin_user_id") @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  viewedUserId String    @map("viewed_user_id") @db.Uuid
+  reason       String
+  startedAt    DateTime  @default(now()) @map("started_at")
+  expiresAt    DateTime  @map("expires_at")
+  endedAt      DateTime? @map("ended_at")
+
+  @@index([accountId])
+  @@index([adminUserId])
+  @@map("platform_view_sessions")
 }

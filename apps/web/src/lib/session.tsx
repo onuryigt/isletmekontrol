@@ -13,6 +13,40 @@ import type { AccountSummary, LoginResponse, MyAccess, SignupResponse, User } fr
 
 const TOKEN_KEY = 'ik.token';
 const ACCOUNT_KEY = 'ik.account';
+/** Destek ekibinin salt okunur görüntüleme oturumu: yalnızca o sekmede (sessionStorage). */
+export const VIEW_KEY = 'ik.view';
+
+export interface PlatformViewState {
+  token: string;
+  accountId: string;
+  accountName: string;
+  expiresAt: string;
+  sessionId: string;
+}
+
+/** Bu sekmede açık, süresi dolmamış görüntüleme. */
+export function readView(now = Date.now()): PlatformViewState | null {
+  try {
+    const raw = sessionStorage.getItem(VIEW_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as PlatformViewState;
+    if (!v?.token || !v.accountId || new Date(v.expiresAt).getTime() <= now) {
+      sessionStorage.removeItem(VIEW_KEY);
+      return null;
+    }
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+export function clearView() {
+  try {
+    sessionStorage.removeItem(VIEW_KEY);
+  } catch {
+    // yok say
+  }
+}
 
 interface SessionValue {
   api: Api;
@@ -29,6 +63,10 @@ interface SessionValue {
   logout(): void;
   selectAccount(id: string | null): void;
   refreshMe(): Promise<void>;
+  /** Destek ekibinin salt okunur görüntülemesi açıksa bilgisi. */
+  view: PlatformViewState | null;
+  /** Görüntülemeyi bitirir ve yönetici paneline döner. */
+  endView(): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -51,14 +89,24 @@ function write(key: string, value: string | null) {
 
 export function SessionProvider({ children, fetchImpl }: { children: ReactNode; fetchImpl?: typeof fetch }) {
   const qc = useQueryClient();
-  const [token, setToken] = useState<string | null>(() => read(TOKEN_KEY));
-  const [accountId, setAccountId] = useState<string | null>(() => read(ACCOUNT_KEY));
+  // Görüntüleme sekmesinde kişinin kendi oturumu yerine görüntüleme jetonu kullanılır
+  // ve kişinin kayıtlı oturumuna (localStorage) hiç yazılmaz.
+  const [view] = useState<PlatformViewState | null>(() => readView());
+  const [token, setToken] = useState<string | null>(() => (view ? view.token : read(TOKEN_KEY)));
+  const [accountId, setAccountId] = useState<string | null>(() => (view ? view.accountId : read(ACCOUNT_KEY)));
   const tokenRef = useRef(token);
   const accountRef = useRef(accountId);
   tokenRef.current = token;
   accountRef.current = accountId;
 
+  const leaveView = useCallback(() => {
+    clearView();
+    qc.clear();
+    window.location.assign('/yonetim');
+  }, [qc]);
+
   const logout = useCallback(() => {
+    if (view) return leaveView();
     write(TOKEN_KEY, null);
     write(ACCOUNT_KEY, null);
     tokenRef.current = null;
@@ -66,7 +114,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     setToken(null);
     setAccountId(null);
     qc.clear();
-  }, [qc]);
+  }, [qc, view, leaveView]);
 
   const api = useMemo(
     () =>
@@ -92,13 +140,14 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const selectAccount = useCallback(
     (id: string | null) => {
+      if (view) return; // Görüntülemede yalnızca görüntülenen hesap vardır.
       write(ACCOUNT_KEY, id);
       accountRef.current = id;
       setAccountId(id);
       // Hesaba bağlı bütün veriler yeniden yüklensin.
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
     },
-    [qc],
+    [qc, view],
   );
 
   const setSession = useCallback(
@@ -147,6 +196,15 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     await qc.invalidateQueries({ queryKey: ['me'] });
   }, [qc]);
 
+  const endView = useCallback(async () => {
+    try {
+      await api.post('/platform-view/end', {});
+    } catch {
+      // Süresi zaten dolmuş olabilir.
+    }
+    leaveView();
+  }, [api, leaveView]);
+
   const value: SessionValue = {
     api,
     token,
@@ -160,6 +218,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     logout,
     selectAccount,
     refreshMe,
+    view,
+    endView,
   };
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

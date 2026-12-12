@@ -42,18 +42,34 @@ export class AuditService {
         ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } })
         : [];
       const byId = new Map(actors.map((a) => [a.id, a]));
-      const items = rows.map((r) => ({
-        id: r.id,
-        action: r.action,
-        label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
-        entityType: r.entityType,
-        entityId: r.entityId,
-        meta: r.meta,
-        actor: r.actorUserId ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: 'Silinmiş kişi', email: null }) : null,
-        ip: r.ip,
-        createdAt: r.createdAt,
-      }));
+      const items = rows.map((r) => {
+        const platform = isPlatformEntry(r.meta);
+        const actor = platform
+          ? PLATFORM_ACTOR
+          : r.actorUserId
+            ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: 'Silinmiş kişi', email: null })
+            : null;
+        return {
+          id: r.id,
+          action: r.action,
+          label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
+          entityType: r.entityType,
+          entityId: r.entityId,
+          meta: r.meta,
+          actor,
+          // Destek ekibinin adresi müşteriye gösterilmez.
+          ip: platform ? null : r.ip,
+          createdAt: r.createdAt,
+        };
+      });
       return { items, nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null };
     });
   }
+}
+
+/** Platform destek ekibinin işlemleri hesap kaydında kişi adı olmadan görünür. */
+const PLATFORM_ACTOR = { id: null, fullName: 'Destek ekibi', email: null };
+
+function isPlatformEntry(meta: unknown): boolean {
+  return !!meta && typeof meta === 'object' && (meta as Record<string, unknown>).platform === true;
 }

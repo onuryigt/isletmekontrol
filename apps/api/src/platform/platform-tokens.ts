@@ -1,0 +1,73 @@
+/**
+ * Platform jetonları: yönetici oturumu (2FA'dan sonra) ve salt okunur
+ * görüntüleme oturumu.
+ *
+ * Normal oturum jetonundan farklı, `JWT_SECRET`'tan türetilen ayrı bir
+ * anahtarla imzalanır. Bu yüzden bir platform jetonu normal oturum jetonu
+ * yerine geçemez (ya da tersi); jeton türü (`typ`) de ayrıca denetlenir.
+ */
+import { Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { hkdfSync } from 'node:crypto';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PlatformSessionClaims {
+  sub: string;
+  typ: 'platform';
+  iat?: number;
+}
+
+export interface ViewClaims {
+  sub: string;
+  typ: 'view';
+  /** Görüntüleme oturumunun kimliği. */
+  vid: string;
+  /** Görüntülenen hesap. */
+  acc: string;
+}
+
+/** Yönetici oturumunun süresi (dakika). Varsayılan 120, en çok 720. */
+export function platformSessionMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.PLATFORM_SESSION_MINUTES ?? 120);
+  return Number.isFinite(n) && n >= 5 ? Math.min(Math.floor(n), 720) : 120;
+}
+
+/** Görüntüleme oturumunun en uzun süresi (dakika). */
+export const VIEW_MAX_MINUTES = 60;
+export const VIEW_DEFAULT_MINUTES = 30;
+
+function derivedSecret(): string {
+  const base = process.env.JWT_SECRET;
+  if (!base || base.length < 32) throw new Error('JWT_SECRET en az 32 karakter olmalı.');
+  return Buffer.from(hkdfSync('sha256', base, 'isletme-platform', 'platform-token', 32)).toString('base64');
+}
+
+@Injectable()
+export class PlatformTokens {
+  constructor(private readonly jwt: JwtService) {}
+
+  signSession(userId: string): Promise<string> {
+    return this.jwt.signAsync({ sub: userId, typ: 'platform' }, { secret: derivedSecret(), expiresIn: platformSessionMinutes() * 60 });
+  }
+
+  async verifySession(token: unknown): Promise<PlatformSessionClaims | null> {
+    if (typeof token !== 'string' || !token) return null;
+    const p = await this.jwt.verifyAsync<PlatformSessionClaims>(token, { secret: derivedSecret() }).catch(() => null);
+    if (!p || p.typ !== 'platform' || !UUID.test(p.sub)) return null;
+    return p;
+  }
+
+  signView(claims: Omit<ViewClaims, 'typ'>, expiresAt: Date, now = new Date()): Promise<string> {
+    const seconds = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+    return this.jwt.signAsync({ ...claims, typ: 'view' }, { secret: derivedSecret(), expiresIn: seconds });
+  }
+
+  /** `Authorization: Bearer ...` başlığındaki jeton bir görüntüleme jetonuysa içeriği. */
+  async verifyViewHeader(header: unknown): Promise<ViewClaims | null> {
+    if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+    const p = await this.jwt.verifyAsync<ViewClaims>(header.slice(7), { secret: derivedSecret() }).catch(() => null);
+    if (!p || p.typ !== 'view' || !UUID.test(p.sub) || !UUID.test(p.vid) || !UUID.test(p.acc)) return null;
+    return p;
+  }
+}
