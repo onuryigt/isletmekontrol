@@ -1,0 +1,37 @@
+# İsteğe bağlı: kayıt (günlük) toplama. Sunucudaki bütün kapsayıcıların
+# günlüklerini Grafana Alloy ile bir Loki adresine gönderir (Grafana Cloud'un
+# ücretsiz katmanı ya da kendi Loki'niz). Günlükler yine sunucuda da kalır.
+#
+# Açmak için deploy/.env içine:
+#   EK_COMPOSE=docker-compose.kayit.yml
+#   LOKI_URL=https://logs-prod-XXX.grafana.net/loki/api/v1/push
+#   LOKI_USER=123456          # Grafana Cloud'da kullanıcı no; kendi Loki'nizde boş
+#   LOKI_PASSWORD=glc_...     # Grafana Cloud erişim anahtarı; kendi Loki'nizde boş
+# Ayrıntılar: docs/otomatik-yayin.md ("Kayıt toplama")
+services:
+  kayit:
+    image: grafana/alloy:v1.5.1
+    restart: unless-stopped
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+    environment:
+      LOKI_URL: ${LOKI_URL:?LOKI_URL gerekli (kayıt toplama açık)}
+      LOKI_USER: ${LOKI_USER:-}
+      LOKI_PASSWORD: ${LOKI_PASSWORD:-}
+      ORTAM: ${APP_ENVIRONMENT:-production}
+    volumes:
+      - ./kayit/config.alloy:/etc/alloy/config.alloy:ro
+      # Yalnızca okuma: kapsayıcıları bulmak ve günlüklerini okumak için.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - kayit_data:/var/lib/alloy/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  kayit_data:

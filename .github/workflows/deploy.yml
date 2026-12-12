@@ -1,0 +1,142 @@
+name: Yayın
+# Ana dalda CI başarıyla bitince o commit'i üretim sunucusuna yayınlar.
+# Sunucu ayarlanmadıysa (DEPLOY_HOST, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS)
+# hiçbir şey yapmaz, yalnızca özet sayfasına not düşer.
+# Kurulum ve elle yayın / geri alma: docs/otomatik-yayin.md
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      islem:
+        description: "yayinla: seçilen commit'i yayınla, geri-al: bir önceki sürüme dön"
+        type: choice
+        options: [yayinla, geri-al]
+        default: yayinla
+      ref:
+        description: Yayınlanacak dal, etiket ya da commit (yalnızca yayinla)
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  ayar:
+    # Otomatik tetikte yalnızca ana dala yapılan push'un başarılı CI'ı yayınlanır.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    outputs:
+      hazir: ${{ steps.denetim.outputs.hazir }}
+    steps:
+      - id: denetim
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          USER_NAME: ${{ vars.DEPLOY_USER }}
+          PORT: ${{ vars.DEPLOY_PORT }}
+          DIZIN: ${{ vars.DEPLOY_PATH }}
+          AUTO: ${{ vars.DEPLOY_AUTO }}
+          KEY_SET: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          KNOWN_SET: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          eksik=()
+          [[ -n "$HOST" ]] || eksik+=("DEPLOY_HOST (değişken)")
+          [[ "$KEY_SET" == true ]] || eksik+=("DEPLOY_SSH_KEY (gizli)")
+          [[ "$KNOWN_SET" == true ]] || eksik+=("DEPLOY_KNOWN_HOSTS (gizli)")
+          if (( ${#eksik[@]} )); then
+            {
+              echo "### Yayın atlandı: sunucu ayarlanmadı"
+              echo "Eksik: ${eksik[*]}. Kurulum: docs/otomatik-yayin.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "hazir=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT" == workflow_run && "$AUTO" == false ]]; then
+            echo "### Otomatik yayın kapalı (DEPLOY_AUTO=false); elle yayınlanabilir" >> "$GITHUB_STEP_SUMMARY"
+            echo "hazir=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Değerler komut satırına girdiği için yalnızca güvenli karakterler.
+          [[ "$HOST" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "::error::DEPLOY_HOST geçersiz"; exit 1; }
+          [[ -z "$USER_NAME" || "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "::error::DEPLOY_USER geçersiz"; exit 1; }
+          [[ -z "$PORT" || "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::DEPLOY_PORT geçersiz"; exit 1; }
+          [[ -z "$DIZIN" || "$DIZIN" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "::error::DEPLOY_PATH geçersiz"; exit 1; }
+          echo "hazir=true" >> "$GITHUB_OUTPUT"
+
+  yayin:
+    needs: ayar
+    if: needs.ayar.outputs.hazir == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Yayınlar sırayla: biri sürerken gelen yenisi bekler, iptal edilmez.
+    concurrency:
+      group: uretim-yayini
+      cancel-in-progress: false
+    env:
+      HOST: ${{ vars.DEPLOY_HOST }}
+      USER_NAME: ${{ vars.DEPLOY_USER || 'deploy' }}
+      PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      DIZIN: ${{ vars.DEPLOY_PATH || '/opt/isletme' }}
+      SITE_URL: ${{ vars.DEPLOY_URL }}
+      ISLEM: ${{ inputs.islem || 'yayinla' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.ref || 'main' }}
+
+      - name: Commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: SSH anahtarı
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/yayin
+          chmod 600 ~/.ssh/yayin
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+
+      - name: Sunucuda yayınla
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          opts=(-i ~/.ssh/yayin -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30)
+          f="/tmp/isletme-yayin-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.sh"
+          scp "${opts[@]}" -P "$PORT" deploy/deploy.sh "$USER_NAME@$HOST:$f"
+          arg=""
+          if [[ "$ISLEM" == yayinla ]]; then arg="$SHA"; fi
+          ssh "${opts[@]}" -p "$PORT" "$USER_NAME@$HOST" \
+            "ISLETME_DIZIN='$DIZIN' bash '$f' $ISLEM $arg; c=\$?; rm -f '$f'; exit \$c"
+
+      - name: Dışarıdan sağlık denetimi
+        if: env.SITE_URL != ''
+        run: |
+          for _ in $(seq 1 20); do
+            if curl -fsS --max-time 10 "${SITE_URL%/}/api/health/ready" >/dev/null; then
+              echo "site yanıt veriyor: $SITE_URL"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::$SITE_URL/api/health/ready yanıt vermedi"
+          exit 1
+
+      - name: Özet
+        if: always()
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          SONUC: ${{ job.status }}
+        run: |
+          {
+            echo "### Yayın: $ISLEM ($SONUC)"
+            if [[ "$ISLEM" == yayinla ]]; then echo "Commit: \`${SHA:0:12}\`"; fi
+            echo "Sunucu: $HOST"
+          } >> "$GITHUB_STEP_SUMMARY"

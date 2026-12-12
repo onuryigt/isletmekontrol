@@ -45,6 +45,9 @@ Yapılanlar:
   günlük yedek servisi (şifreleme ve sunucu dışı kopya ayardan), geri yükleme
   denemesi ve CI'da uçtan uca kurulum + felaket provası. Sunucu ve alan adı
   adımları `docs/canliya-cikis.md` içinde (`docs/asama-13.md`).
+- **14. aşama:** ana daldan sunucuya otomatik yayın (açılmazsa kendiliğinden
+  geri dönüş), API/web/mobil hata takibi (Sentry biçimi), JSON günlük ve
+  isteğe bağlı Loki'ye kayıt toplama (`docs/otomatik-yayin.md`, `docs/asama-14.md`).
 
 ## Yapı
 

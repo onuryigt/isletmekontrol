@@ -83,6 +83,15 @@ done
 ok "güvenlik başlıkları"
 [[ "$("${C[@]}" https://localhost/api/health)" == '{"status":"ok"}' ]] || fail "/api/health"
 ok "API sağlık ucu /api altında"
+"${C[@]}" -D "$WORK/h.txt" -o /dev/null https://localhost/api/health
+grep -qiE '^x-request-id: [0-9a-f-]{36}' "$WORK/h.txt" || fail "istek no (X-Request-Id) yanıtta yok"
+ok "istek no API yanıtında"
+cfg="$("${C[@]}" https://localhost/runtime-config.js)"
+grep -q 'window.__APP_ERROR_DSN__="";' <<<"$cfg" || fail "runtime-config.js beklenmedik: $cfg"
+grep -q 'window.__APP_RELEASE__=' <<<"$cfg" || fail "runtime-config.js sürüm yok"
+ok "web çalışma ayarları (hata takibi kapalı)"
+dc logs --no-color api | grep -q '"context":"Bootstrap"' || fail "API günlüğü JSON değil"
+ok "API günlüğü JSON"
 
 echo "3) Kayıt ve giriş"
 EMAIL="deneme.$(date +%s)@example.com"
