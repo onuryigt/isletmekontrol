@@ -55,6 +55,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AvailabilitySlot: 'accountId',
   OpenShift: 'accountId',
   OpenShiftApplication: 'accountId',
+  ShiftTemplate: 'accountId',
+  ShiftTemplateSlot: 'accountId',
   AccountModule: 'accountId',
   BreakType: 'accountId',
   AttendanceBreak: 'accountId',

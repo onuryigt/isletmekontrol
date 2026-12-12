@@ -10,6 +10,11 @@ import { AvailabilityService } from './availability.service';
 import { BreaksService } from './breaks.service';
 import {
   ApplyOpenShiftDto,
+  ApplyShiftTemplateDto,
+  CreateShiftTemplateDto,
+  ShiftTemplateFromWeekDto,
+  ShiftTemplateQueryDto,
+  UpdateShiftTemplateDto,
   BranchAvailabilityQueryDto,
   CreateOpenShiftDto,
   DateSlotDto,
@@ -57,6 +62,7 @@ import { LeavesService } from './leaves.service';
 import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
+import { ShiftTemplatesService } from './shift-templates.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
 import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
@@ -235,6 +241,59 @@ export class OpenShiftsController {
   @Post(':id/cancel')
   cancel(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.cancel(access, id);
+  }
+}
+
+/**
+ * Vardiya şablonları (32. aşama): yönetici haftalık şablon kaydeder ve bir
+ * haftaya uygular. Hepsi SHIFT_MANAGE ister.
+ */
+@Controller('shift-templates')
+export class ShiftTemplatesController {
+  constructor(private readonly service: ShiftTemplatesService) {}
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: ShiftTemplateQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateShiftTemplateDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('from-week')
+  fromWeek(@CurrentAccess() access: Access, @Body() dto: ShiftTemplateFromWeekDto) {
+    return this.service.fromWeek(access, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateShiftTemplateDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remove(access, id);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/preview')
+  @HttpCode(200)
+  preview(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApplyShiftTemplateDto) {
+    return this.service.preview(access, id, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/apply')
+  @HttpCode(200)
+  apply(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApplyShiftTemplateDto) {
+    return this.service.apply(access, id, dto);
   }
 }
 
@@ -597,6 +656,7 @@ export const WORKFORCE_CONTROLLERS = [
   ShiftRequestsController,
   AvailabilityController,
   OpenShiftsController,
+  ShiftTemplatesController,
   AttendanceController,
   BreakTypesController,
   TasksController,
@@ -611,6 +671,7 @@ export const WORKFORCE_PROVIDERS = [
   ShiftRequestsService,
   AvailabilityService,
   OpenShiftsService,
+  ShiftTemplatesService,
   AttendanceService,
   BreaksService,
   TasksService,

@@ -1,0 +1,668 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { zonedInstant } from '../common/clock';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { formatShiftRange } from '../notifications/format';
+import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses } from '../notifications/recipients';
+import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
+import { loadSlots, needsConfirmation } from './availability.service';
+import { DAY, parseDay } from './dates';
+import { ApplyShiftTemplateDto, CreateShiftTemplateDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
+import {
+  expandTemplate,
+  isMonday,
+  MAX_WEEKS_AHEAD,
+  mondayOf,
+  normalizeSlots,
+  SlotError,
+  SlotInput,
+  slotsFromShifts,
+  TemplateSlot,
+} from './shift-template';
+import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
+
+/** Bir şubede en fazla bu kadar şablon. */
+const MAX_TEMPLATES_PER_BRANCH = 20;
+
+const BRANCH_SELECT = {
+  id: true,
+  name: true,
+  businessId: true,
+  timezone: true,
+  archivedAt: true,
+  business: { select: { name: true, timezone: true, archivedAt: true } },
+} as const;
+
+const INCLUDE = {
+  branch: { select: BRANCH_SELECT },
+  slots: {
+    include: { membership: { select: { id: true, status: true, user: { select: { fullName: true } } } } },
+    orderBy: { position: 'asc' as const },
+  },
+} as const;
+
+type TemplateRow = Prisma.ShiftTemplateGetPayload<{ include: typeof INCLUDE }>;
+
+const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+
+function slotRows(t: TemplateRow): TemplateSlot[] {
+  return t.slots.map((s) => ({
+    weekday: s.weekday,
+    startMinute: s.startMinute,
+    endMinute: s.endMinute,
+    headcount: s.headcount,
+    label: s.label,
+    membershipId: s.membershipId,
+  }));
+}
+
+function badSlots(fn: () => TemplateSlot[]): TemplateSlot[] {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof SlotError) throw new BadRequestException(e.message);
+    throw e;
+  }
+}
+
+/** Önizleme/uygulama kalemi: şablonun bir kişilik satırı ve bu haftaya ne olacağı. */
+export interface PlanItem {
+  day: string;
+  weekday: number;
+  startsAt: Date;
+  endsAt: Date;
+  label: string | null;
+  membershipId: string | null;
+  personName: string | null;
+  /** SHIFT: kişiye vardiya yazılır. OPEN: açık vardiya yayınlanır. SKIP: bir şey yapılmaz. */
+  action: 'SHIFT' | 'OPEN' | 'SKIP';
+  /** Kişili satır açık vardiyaya döndüyse ya da atlandıysa nedeni. */
+  reason: string | null;
+  availability: AvailabilityCheck | null;
+}
+
+export interface PlanExisting {
+  id: string;
+  membershipId: string;
+  personName: string;
+  startsAt: Date;
+  endsAt: Date;
+  note: string | null;
+  action: 'KEEP' | 'REMOVE';
+  /** Temizleyip yeniden kurarken neden korunduğu. */
+  protectedReason: string | null;
+}
+
+export interface PlanOpen {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  note: string | null;
+  applicantCount: number;
+  action: 'KEEP' | 'CANCEL';
+}
+
+export interface TemplatePlan {
+  templateId: string;
+  templateName: string;
+  branchId: string;
+  branchName: string;
+  weekStart: string;
+  mode: 'ADD' | 'REPLACE';
+  items: PlanItem[];
+  existing: PlanExisting[];
+  existingOpen: PlanOpen[];
+  counts: { shifts: number; openShifts: number; skipped: number; removed: number; kept: number; cancelledOpen: number; warnings: number };
+  /** Uygun olmadığını bildiren birine vardiya yazılacaksa true: uygulamak için onay gerekir. */
+  needsConfirmation: boolean;
+}
+
+type ExistingShift = {
+  id: string;
+  membershipId: string;
+  startsAt: Date;
+  endsAt: Date;
+  note: string | null;
+  membership: { user: { fullName: string } };
+  openShift: { id: string } | null;
+  changeRequests: { status: string }[];
+  swapRequests: { status: string }[];
+};
+
+const ACTIVE_REQUEST = ['PENDING_PEER', 'PENDING'];
+
+/**
+ * Vardiya şablonları (32. aşama). Yönetici (SHIFT_MANAGE) bir şube için bir
+ * ya da birkaç haftalık şablon kaydeder ve bir haftaya uygular. Kişili
+ * satırlar o kişiye vardiya olarak yazılır, kişisiz satırlar açık vardiya
+ * (25. aşama) olarak yayınlanır. Çakışma ve müsaitlik kuralları vardiya
+ * planındakiyle aynıdır.
+ */
+@Injectable()
+export class ShiftTemplatesService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Şablonlar
+  // ---------------------------------------------------------------------------
+
+  private view(access: Access, t: TemplateRow) {
+    const slots = t.slots.map((s) => ({
+      id: s.id,
+      weekday: s.weekday,
+      start: formatClock(s.startMinute),
+      end: formatClock(s.endMinute),
+      overnight: s.endMinute <= s.startMinute,
+      headcount: s.headcount,
+      label: s.label,
+      membershipId: s.membershipId,
+      personName: s.membership?.user.fullName ?? null,
+      personActive: s.membership ? s.membership.status === 'ACTIVE' : null,
+    }));
+    const minutes = t.slots.reduce((sum, s) => sum + s.headcount * (s.endMinute > s.startMinute ? s.endMinute - s.startMinute : s.endMinute + 1440 - s.startMinute), 0);
+    return {
+      id: t.id,
+      branchId: t.branchId,
+      branchName: t.branch.name,
+      name: t.name,
+      note: t.note,
+      slots,
+      shiftCount: t.slots.reduce((n, s) => n + s.headcount, 0),
+      openCount: t.slots.filter((s) => !s.membershipId).reduce((n, s) => n + s.headcount, 0),
+      totalHours: Math.round((minutes / 60) * 10) / 10,
+      lastAppliedWeek: day(t.lastAppliedWeek),
+      lastAppliedAt: t.lastAppliedAt,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      canManage: access.coversBranch('SHIFT_MANAGE', { id: t.branchId, businessId: t.branch.businessId }),
+    };
+  }
+
+  async list(access: Access, q: ShiftTemplateQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const vis = await visibility(tx, access, 'SHIFT_MANAGE');
+      if (vis.kind !== 'branches') return [];
+      const rows = await tx.shiftTemplate.findMany({
+        where: { AND: [branchFilter(vis) ?? {}, q.branchId ? { branchId: q.branchId } : {}] },
+        include: INCLUDE,
+        orderBy: [{ name: 'asc' }],
+        take: 500,
+      });
+      return rows.map((r) => this.view(access, r));
+    });
+  }
+
+  private async one(tx: Tx, access: Access, id: string): Promise<TemplateRow> {
+    const t = await tx.shiftTemplate.findUnique({ where: { id }, include: INCLUDE });
+    if (!t || !access.coversBranch('SHIFT_MANAGE', { id: t.branchId, businessId: t.branch.businessId })) {
+      throw new NotFoundException('Vardiya şablonu bulunamadı.');
+    }
+    return t;
+  }
+
+  /** Kişili satırlardaki kişiler aktif olmalı ve şubede çalışmalı. */
+  private async assertPeople(tx: Tx, slots: TemplateSlot[], branchId: string) {
+    const ids = [...new Set(slots.map((s) => s.membershipId).filter((x): x is string => !!x))];
+    if (!ids.length) return;
+    const staff = await this.branchStaff(tx, branchId);
+    const members = await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, user: { select: { fullName: true } } } });
+    for (const id of ids) {
+      const m = members.find((x) => x.id === id);
+      if (!m || m.status !== 'ACTIVE') throw new BadRequestException('Şablondaki kişilerden biri bulunamadı.');
+      if (!staff.has(id)) throw new BadRequestException(`${m.user.fullName} bu şubede çalışmıyor.`);
+    }
+  }
+
+  /** Şubede çalışan aktif kişiler (üyelik kimlikleri). */
+  private async branchStaff(tx: Tx, branchId: string): Promise<Set<string>> {
+    const branches = await activeBranches(tx);
+    const members = await tx.membership.findMany({ where: { status: 'ACTIVE' }, select: { id: true, units: { select: { businessId: true, branchId: true } } } });
+    return new Set(members.filter((m) => expandUnits(m.units, branches).branches.some((b) => b.id === branchId)).map((m) => m.id));
+  }
+
+  private slotData(accountId: string, slots: TemplateSlot[]) {
+    return slots.map((s, position) => ({
+      accountId,
+      weekday: s.weekday,
+      startMinute: s.startMinute,
+      endMinute: s.endMinute,
+      headcount: s.headcount,
+      label: s.label,
+      membershipId: s.membershipId,
+      position,
+    }));
+  }
+
+  private async assertNameFree(tx: Tx, branchId: string, name: string, exceptId?: string) {
+    const clash = await tx.shiftTemplate.findFirst({ where: { branchId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) } });
+    if (clash) throw new ConflictException('Bu şubede aynı adla bir şablon var.');
+  }
+
+  private async createRow(tx: Tx, access: Access, branchId: string, name: string, note: string | null, slots: TemplateSlot[]) {
+    await this.assertNameFree(tx, branchId, name);
+    const count = await tx.shiftTemplate.count({ where: { branchId } });
+    if (count >= MAX_TEMPLATES_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_TEMPLATES_PER_BRANCH} şablon olabilir.`);
+    const created = await tx.shiftTemplate.create({
+      data: {
+        accountId: access.accountId,
+        branchId,
+        name,
+        note,
+        createdById: access.userId,
+      },
+    });
+    if (slots.length) await tx.shiftTemplateSlot.createMany({ data: this.slotData(access.accountId, slots).map((s) => ({ ...s, templateId: created.id })) });
+    const t = await tx.shiftTemplate.findUniqueOrThrow({ where: { id: created.id }, include: INCLUDE });
+    await audit(tx, access, {
+      action: 'shift_template.created',
+      entityType: 'ShiftTemplate',
+      entityId: t.id,
+      meta: { name, branchId, slots: slots.length },
+    });
+    return t;
+  }
+
+  async create(access: Access, dto: CreateShiftTemplateDto) {
+    const slots = badSlots(() => normalizeSlots(dto.slots as SlotInput[]));
+    return this.db.run(access, async (tx) => {
+      const branch = await loadBranch(tx, dto.branchId, { active: true });
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      await this.assertPeople(tx, slots, branch.id);
+      const t = await this.createRow(tx, access, branch.id, dto.name, dto.note || null, slots);
+      return this.view(access, t);
+    });
+  }
+
+  async update(access: Access, id: string, dto: UpdateShiftTemplateDto) {
+    const slots = dto.slots ? badSlots(() => normalizeSlots(dto.slots as SlotInput[])) : null;
+    return this.db.run(access, async (tx) => {
+      const current = await this.one(tx, access, id);
+      if (dto.name !== undefined && dto.name !== current.name) await this.assertNameFree(tx, current.branchId, dto.name, id);
+      if (slots) {
+        // Değişmeyen kişileri yeniden denetleme: şablon eski bir kişiyle kalabilir, uygulanırken açık vardiyaya döner.
+        const known = new Set(current.slots.map((s) => s.membershipId).filter(Boolean));
+        await this.assertPeople(tx, slots.filter((s) => s.membershipId && !known.has(s.membershipId)), current.branchId);
+        await tx.shiftTemplateSlot.deleteMany({ where: { templateId: id } });
+        await tx.shiftTemplateSlot.createMany({ data: this.slotData(access.accountId, slots).map((s) => ({ ...s, templateId: id })) });
+      }
+      const t = await tx.shiftTemplate.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          note: dto.note === undefined ? undefined : dto.note || null,
+          // Satırlar ayrı tabloda; şablonun güncellenme anı yine değişsin.
+          updatedAt: new Date(),
+        },
+        include: INCLUDE,
+      });
+      await audit(tx, access, {
+        action: 'shift_template.updated',
+        entityType: 'ShiftTemplate',
+        entityId: id,
+        meta: { name: t.name, ...(slots ? { slots: slots.length } : {}) },
+      });
+      return this.view(access, t);
+    });
+  }
+
+  async remove(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const t = await this.one(tx, access, id);
+      await tx.shiftTemplate.delete({ where: { id } });
+      await audit(tx, access, { action: 'shift_template.deleted', entityType: 'ShiftTemplate', entityId: id, meta: { name: t.name } });
+      return { deleted: true };
+    });
+  }
+
+  /** Planlanmış bir haftayı şablon olarak kaydeder. */
+  async fromWeek(access: Access, dto: ShiftTemplateFromWeekDto) {
+    if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
+    return this.db.run(access, async (tx) => {
+      const branch = await loadBranch(tx, dto.branchId, { active: true });
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      const tz = branchTimeZone(branch);
+      const shifts = await tx.shift.findMany({
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.weekStart, 0, tz), lt: zonedInstant(addDays(dto.weekStart, 7), 0, tz) } },
+        orderBy: { startsAt: 'asc' },
+      });
+      const staff = await this.branchStaff(tx, branch.id);
+      const slots = slotsFromShifts(
+        shifts.filter((s) => staff.has(s.membershipId)),
+        dto.weekStart,
+        tz,
+        localParts,
+      );
+      if (!slots.length) throw new BadRequestException('Bu haftada şablona alınacak vardiya yok.');
+      const t = await this.createRow(tx, access, branch.id, dto.name, null, slots.slice(0, 200));
+      return this.view(access, t);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bir haftaya uygulama
+  // ---------------------------------------------------------------------------
+
+  async preview(access: Access, id: string, dto: ApplyShiftTemplateDto, now = new Date()) {
+    return this.db.run(access, async (tx) => (await this.buildPlan(tx, access, id, dto, now)).plan);
+  }
+
+  async apply(access: Access, id: string, dto: ApplyShiftTemplateDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now);
+      if (plan.needsConfirmation && !dto.allowUnavailable) {
+        const first = plan.items.find((i) => i.action === 'SHIFT' && i.availability && needsConfirmation(i.availability));
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'AVAILABILITY',
+          message:
+            plan.counts.warnings === 1
+              ? (first?.availability?.message ?? 'Bir kişi bu saatlerde uygun olmadığını bildirdi.')
+              : `${plan.counts.warnings} vardiyada kişi uygun olmadığını bildirdi. ${first?.availability?.message ?? ''}`.trim(),
+          availability: first?.availability ?? null,
+          plan,
+        });
+      }
+      const branch = template.branch;
+      const removeIds = plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.id);
+      if (removeIds.length) await tx.shift.deleteMany({ where: { id: { in: removeIds } } });
+      const cancelIds = plan.existingOpen.filter((o) => o.action === 'CANCEL').map((o) => o.id);
+      if (cancelIds.length) {
+        await tx.openShift.updateMany({ where: { id: { in: cancelIds }, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: now } });
+        // Başvurusu olmayanlar kaldırılıyor; geri çekilmiş başvurular varsa sonuçlansın.
+        await tx.openShiftApplication.updateMany({ where: { openShiftId: { in: cancelIds }, status: 'APPLIED' }, data: { status: 'NOT_SELECTED', decidedAt: now } });
+      }
+      const shiftItems = plan.items.filter((i) => i.action === 'SHIFT');
+      if (shiftItems.length) {
+        await tx.shift.createMany({
+          data: shiftItems.map((i) => ({
+            accountId: access.accountId,
+            branchId: branch.id,
+            membershipId: i.membershipId!,
+            startsAt: i.startsAt,
+            endsAt: i.endsAt,
+            note: i.label,
+            createdById: access.userId,
+          })),
+        });
+      }
+      const openItems = plan.items.filter((i) => i.action === 'OPEN');
+      if (openItems.length) {
+        await tx.openShift.createMany({
+          data: openItems.map((i) => ({
+            accountId: access.accountId,
+            branchId: branch.id,
+            startsAt: i.startsAt,
+            endsAt: i.endsAt,
+            note: i.label,
+            createdById: access.userId,
+          })),
+        });
+      }
+      await tx.shiftTemplate.update({ where: { id: template.id }, data: { lastAppliedWeek: new Date(`${plan.weekStart}T00:00:00.000Z`), lastAppliedAt: now } });
+      await this.notifyApplied(tx, access, plan, branch, timeZone);
+      await audit(tx, access, {
+        action: 'shift_template.applied',
+        entityType: 'ShiftTemplate',
+        entityId: template.id,
+        meta: { name: template.name, branch: branch.name, weekStart: plan.weekStart, mode: plan.mode, ...plan.counts },
+      });
+      return { applied: true, ...plan };
+    });
+  }
+
+  private async notifyApplied(tx: Tx, access: Access, plan: TemplatePlan, branch: { id: string; name: string }, tz: string) {
+    const [, mm, dd] = plan.weekStart.split('-');
+    const weekText = `${Number(dd)}.${mm} haftası`;
+    const added = new Map<string, PlanItem[]>();
+    for (const i of plan.items) if (i.action === 'SHIFT') added.set(i.membershipId!, [...(added.get(i.membershipId!) ?? []), i]);
+    const removed = new Map<string, PlanExisting[]>();
+    for (const e of plan.existing) if (e.action === 'REMOVE' && e.endsAt.getTime() > Date.now()) removed.set(e.membershipId, [...(removed.get(e.membershipId) ?? []), e]);
+    for (const [membershipId, list] of removed) {
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'SHIFT_CANCELLED',
+        title: list.length === 1 ? 'Vardiyanız kaldırıldı' : `${list.length} vardiyanız kaldırıldı`,
+        body: `${list.map((e) => formatShiftRange(e.startsAt, e.endsAt, tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
+        entityType: 'SHIFT',
+        entityId: null,
+        branchId: branch.id,
+        recipients: [membershipId],
+        exclude: access.membershipId,
+      });
+    }
+    for (const [membershipId, list] of added) {
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'SHIFT_ASSIGNED',
+        title: list.length === 1 ? 'Yeni vardiya' : `${list.length} yeni vardiya`,
+        body: `${list.map((i) => formatShiftRange(i.startsAt, i.endsAt, tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
+        entityType: 'SHIFT',
+        entityId: null,
+        branchId: branch.id,
+        recipients: [membershipId],
+        exclude: access.membershipId,
+      });
+    }
+    const opens = plan.items.filter((i) => i.action === 'OPEN');
+    if (opens.length) {
+      const staff = await this.openShiftAudience(tx, access.accountId, branch.id);
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'SHIFT_OPEN_POSTED',
+        title: opens.length === 1 ? 'Açık vardiya: başvurabilirsiniz' : `${opens.length} açık vardiya: başvurabilirsiniz`,
+        body: `${opens.length === 1 ? formatShiftRange(opens[0].startsAt, opens[0].endsAt, tz) : weekText} · ${branch.name}`,
+        entityType: 'OPEN_SHIFT',
+        entityId: null,
+        branchId: branch.id,
+        recipients: staff,
+        exclude: access.membershipId,
+      });
+    }
+  }
+
+  /** Şubede vardiya görebilen herkes (açık vardiya duyurusu için). */
+  private async openShiftAudience(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
+    const branches = await activeBranches(tx);
+    const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
+    const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
+    for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
+    const accesses = await memberAccesses(tx, accountId);
+    return accesses
+      .filter((a) => a.scopeOf('SHIFT_VIEW'))
+      .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
+      .map((a) => a.membershipId);
+  }
+
+  /**
+   * Şablonun verilen haftaya uygulanınca ne olacağını hesaplar; hiçbir şey
+   * yazmaz. Uygulama aynı hesabı aynı işlem içinde yeniden yapar.
+   */
+  private async buildPlan(tx: Tx, access: Access, id: string, dto: ApplyShiftTemplateDto, now: Date) {
+    if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
+    const template = await this.one(tx, access, id);
+    if (template.branch.archivedAt || template.branch.business.archivedAt) throw new BadRequestException('Bu şube arşivlenmiş.');
+    const branch = template.branch;
+    const tz = branchTimeZone(branch);
+    const thisMonday = mondayOf(localParts(now, tz).day);
+    if (dto.weekStart < thisMonday) throw new BadRequestException('Şablon geçmiş bir haftaya uygulanamaz.');
+    if (dto.weekStart > addDays(thisMonday, 7 * MAX_WEEKS_AHEAD)) {
+      throw new BadRequestException(`Şablon en fazla ${MAX_WEEKS_AHEAD} hafta sonrasına uygulanabilir.`);
+    }
+    if (!template.slots.length) throw new BadRequestException('Şablonda hiç satır yok.');
+
+    const weekFrom = zonedInstant(dto.weekStart, 0, tz);
+    const weekTo = zonedInstant(addDays(dto.weekStart, 7), 0, tz);
+    const keep = new Set(dto.keepShiftIds ?? []);
+
+    // 1) Haftanın mevcut vardiyaları: üzerine eklerken hepsi kalır; temizlerken korunanlar dışındakiler silinir.
+    const existingRows = (await tx.shift.findMany({
+      where: { branchId: branch.id, startsAt: { gte: weekFrom, lt: weekTo } },
+      include: {
+        membership: { select: { user: { select: { fullName: true } } } },
+        openShift: { select: { id: true } },
+        changeRequests: { select: { status: true } },
+        swapRequests: { select: { status: true } },
+      },
+      orderBy: { startsAt: 'asc' },
+    })) as ExistingShift[];
+    const planned = expandTemplate(slotRows(template), dto.weekStart, tz);
+    const sameTimes = (a: { startsAt: Date; endsAt: Date }, b: { startsAt: Date; endsAt: Date }) =>
+      a.startsAt.getTime() === b.startsAt.getTime() && a.endsAt.getTime() === b.endsAt.getTime();
+    const existing: PlanExisting[] = existingRows.map((s) => {
+      let reason = protectedReason(s, now, keep);
+      // Şablonda birebir aynısı olan vardiya silinip yeniden yazılmaz; kişiye boşuna bildirim gitmez.
+      if (!reason && planned.some((p) => p.membershipId === s.membershipId && sameTimes(p, s))) reason = 'Şablondaki vardiyayla aynı.';
+      return {
+        id: s.id,
+        membershipId: s.membershipId,
+        personName: s.membership.user.fullName,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        note: s.note,
+        action: dto.mode === 'REPLACE' && !reason ? 'REMOVE' : 'KEEP',
+        protectedReason: dto.mode === 'REPLACE' ? reason : null,
+      };
+    });
+    const removing = new Set(existing.filter((e) => e.action === 'REMOVE').map((e) => e.id));
+
+    // 2) Haftanın yayındaki açık vardiyaları. Şablondaki aynı saatli açık
+    // vardiyalar yeniden açılmaz; temizlerken eşi olmayan, başvurusu
+    // olmayan ileri tarihliler kaldırılır (aşağıda, kalemlerden sonra).
+    const openRows = await tx.openShift.findMany({
+      where: { branchId: branch.id, status: 'OPEN', startsAt: { gte: weekFrom, lt: weekTo } },
+      include: { applications: { select: { status: true } } },
+      orderBy: { startsAt: 'asc' },
+    });
+    const existingOpen: PlanOpen[] = openRows.map((o) => ({
+      id: o.id,
+      startsAt: o.startsAt,
+      endsAt: o.endsAt,
+      note: o.note,
+      applicantCount: o.applications.filter((a) => a.status === 'APPLIED').length,
+      action: 'KEEP',
+    }));
+
+    // 3) Şablon kalemleri.
+    const people = [...new Set(planned.map((p) => p.membershipId).filter((x): x is string => !!x))];
+    const staff = people.length ? await this.branchStaff(tx, branch.id) : new Set<string>();
+    const names = new Map(template.slots.filter((s) => s.membership).map((s) => [s.membershipId!, s.membership!.user.fullName]));
+    // Kişilerin bu hafta çevresindeki bütün vardiyaları (her şubede), silinecekler hariç.
+    const busy = people.length
+      ? (
+          await tx.shift.findMany({
+            where: { membershipId: { in: people }, startsAt: { lt: new Date(weekTo.getTime() + DAY) }, endsAt: { gt: new Date(weekFrom.getTime() - DAY) } },
+            select: { id: true, membershipId: true, startsAt: true, endsAt: true },
+          })
+        ).filter((s) => !removing.has(s.id))
+      : [];
+    const leaves = people.length
+      ? await tx.leaveRequest.findMany({
+          where: {
+            membershipId: { in: people },
+            status: 'APPROVED',
+            startDate: { lte: new Date(`${addDays(dto.weekStart, 7)}T00:00:00.000Z`) },
+            endDate: { gte: new Date(`${addDays(dto.weekStart, -1)}T00:00:00.000Z`) },
+          },
+          select: { membershipId: true, startDate: true, endDate: true },
+        })
+      : [];
+    const slots = await loadSlots(tx, people, addDays(dto.weekStart, -1), addDays(dto.weekStart, 8));
+    const openPool = existingOpen.map((o) => ({ ref: o, used: false }));
+    const takenByPlan: { membershipId: string; startsAt: Date; endsAt: Date }[] = [];
+
+    const items: PlanItem[] = [];
+    for (const p of planned) {
+      const base = { day: p.day, weekday: p.weekday, startsAt: p.startsAt, endsAt: p.endsAt, label: p.label };
+      const person = p.membershipId ? (names.get(p.membershipId) ?? 'Kişi') : null;
+      if (p.startsAt.getTime() <= now.getTime()) {
+        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: 'Saati geçti.', availability: null });
+        continue;
+      }
+      let reason: string | null = null;
+      if (p.membershipId) {
+        const who = person!;
+        if (!staff.has(p.membershipId)) {
+          reason = `${who} artık bu şubede çalışmıyor; açık vardiya olarak yayınlanır.`;
+        } else {
+          const same = busy.find((s) => s.membershipId === p.membershipId && sameTimes(s, p));
+          if (same) {
+            items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SKIP', reason: 'Bu vardiya zaten planda.', availability: null });
+            continue;
+          }
+          const overlap =
+            busy.some((s) => s.membershipId === p.membershipId && s.startsAt < p.endsAt && s.endsAt > p.startsAt) ||
+            takenByPlan.some((s) => s.membershipId === p.membershipId && s.startsAt < p.endsAt && s.endsAt > p.startsAt);
+          const firstDay = localParts(p.startsAt, tz).day;
+          const lastDay = localParts(new Date(p.endsAt.getTime() - 1), tz).day;
+          const onLeave = leaves.some((l) => l.membershipId === p.membershipId && day(l.startDate)! <= lastDay && day(l.endDate)! >= firstDay);
+          if (overlap) reason = `${who}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.`;
+          else if (onLeave) reason = `${who} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.`;
+        }
+        if (!reason) {
+          const availability = checkAvailability(slots.get(p.membershipId) ?? [], p.startsAt, p.endsAt, tz, who);
+          takenByPlan.push({ membershipId: p.membershipId, startsAt: p.startsAt, endsAt: p.endsAt });
+          items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SHIFT', reason: null, availability });
+          continue;
+        }
+      }
+      // Kişisiz satır (ya da kişiye yazılamayan satır): aynı saatteki yayında bir açık vardiya varsa yenisi açılmaz.
+      const match = openPool.find((o) => !o.used && sameTimes(o.ref, p));
+      if (match) {
+        match.used = true;
+        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: 'Bu saatte yayında bir açık vardiya zaten var.', availability: null });
+        continue;
+      }
+      items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'OPEN', reason, availability: null });
+    }
+
+    if (dto.mode === 'REPLACE') {
+      for (const o of openPool) {
+        if (!o.used && o.ref.applicantCount === 0 && o.ref.startsAt.getTime() > now.getTime()) o.ref.action = 'CANCEL';
+      }
+    }
+
+    const warnings = items.filter((i) => i.action === 'SHIFT' && i.availability && needsConfirmation(i.availability)).length;
+    const plan: TemplatePlan = {
+      templateId: template.id,
+      templateName: template.name,
+      branchId: branch.id,
+      branchName: branch.name,
+      weekStart: dto.weekStart,
+      mode: dto.mode,
+      items,
+      existing,
+      existingOpen,
+      counts: {
+        shifts: items.filter((i) => i.action === 'SHIFT').length,
+        openShifts: items.filter((i) => i.action === 'OPEN').length,
+        skipped: items.filter((i) => i.action === 'SKIP').length,
+        removed: existing.filter((e) => e.action === 'REMOVE').length,
+        kept: existing.filter((e) => e.action === 'KEEP').length,
+        cancelledOpen: existingOpen.filter((o) => o.action === 'CANCEL').length,
+        warnings,
+      },
+      needsConfirmation: warnings > 0,
+    };
+    return { plan, template, timeZone: tz };
+  }
+}
+
+/** Temizleyip yeniden kurarken bir vardiyanın neden silinmeyeceği (silinecekse null). */
+export function protectedReason(
+  s: Pick<ExistingShift, 'id' | 'startsAt' | 'openShift' | 'changeRequests' | 'swapRequests'>,
+  now: Date,
+  keep: Set<string>,
+): string | null {
+  if (s.startsAt.getTime() <= now.getTime()) return 'Başladı ya da geçti.';
+  if (s.openShift) return 'Açık vardiyadan verildi.';
+  const requests = [...s.changeRequests, ...s.swapRequests];
+  if (requests.some((r) => ACTIVE_REQUEST.includes(r.status))) return 'Bekleyen bir talep var.';
+  if (requests.some((r) => r.status === 'APPROVED')) return 'Onaylı bir talepten geldi.';
+  if (keep.has(s.id)) return 'Korunmasını seçtiniz.';
+  return null;
+}
+

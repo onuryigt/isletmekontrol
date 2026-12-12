@@ -105,6 +105,8 @@ model Account {
   shiftRequests      ShiftChangeRequest[]
   availabilitySlots  AvailabilitySlot[]
   openShifts         OpenShift[]
+  shiftTemplates     ShiftTemplate[]
+  shiftTemplateSlots ShiftTemplateSlot[]
   openShiftApps      OpenShiftApplication[]
   attendance         AttendanceRecord[]
   kioskDevices       KioskDevice[]
@@ -197,6 +199,7 @@ model Branch {
   shiftRequests      ShiftChangeRequest[]      @relation("ShiftRequestBranch")
   shiftRequestsIn    ShiftChangeRequest[]      @relation("ShiftRequestTargetBranch")
   openShifts         OpenShift[]
+  shiftTemplates     ShiftTemplate[]
   attendance         AttendanceRecord[]
   kioskDevices       KioskDevice[]
   tasks              Task[]
@@ -275,6 +278,7 @@ model Membership {
   availabilitySlots    AvailabilitySlot[]
   openShiftApps        OpenShiftApplication[]
   openShiftsFilled     OpenShift[]             @relation("OpenShiftFilledBy")
+  shiftTemplateSlots   ShiftTemplateSlot[]
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
   restDays             MemberRestDay[]
@@ -632,6 +636,63 @@ model OpenShiftApplication {
   @@index([accountId])
   @@index([membershipId, status])
   @@map("open_shift_applications")
+}
+
+// ---------------------------------------------------------------------------
+// 32. aşama: vardiya şablonları
+// ---------------------------------------------------------------------------
+
+/// Şubenin haftalık vardiya şablonu ("Normal hafta", "Yoğun hafta"). Yönetici
+/// bir haftaya uygulayınca o haftanın vardiyaları ve açık vardiyaları oluşur.
+model ShiftTemplate {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  name            String
+  note            String?
+  createdById     String    @map("created_by_id") @db.Uuid
+  /// Son uygulandığı hafta (Pazartesi) ve an.
+  lastAppliedWeek DateTime? @map("last_applied_week") @db.Date
+  lastAppliedAt   DateTime? @map("last_applied_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  slots   ShiftTemplateSlot[]
+
+  @@unique([branchId, name])
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("shift_templates")
+}
+
+/// Şablonun bir satırı: haftanın hangi günü, hangi saatlerde, kaç kişi.
+/// Kişi belirtilmişse vardiya ona yazılır; belirtilmemişse her kişi için
+/// bir açık vardiya yayınlanır.
+model ShiftTemplateSlot {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  templateId   String  @map("template_id") @db.Uuid
+  /// 1 (Pazartesi) – 7 (Pazar).
+  weekday      Int
+  /// Şubenin yerel saatiyle günün başından dakika. Bitiş başlangıçtan
+  /// küçük ya da eşitse vardiya ertesi gün biter.
+  startMinute  Int     @map("start_minute")
+  endMinute    Int     @map("end_minute")
+  headcount    Int     @default(1)
+  /// Görev/pozisyon adı (örn. "Garson", "Kasa"). Vardiya notuna yazılır.
+  label        String?
+  membershipId String? @map("membership_id") @db.Uuid
+  position     Int     @default(0)
+
+  account    Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  template   ShiftTemplate @relation(fields: [accountId, templateId], references: [accountId, id], onDelete: Cascade)
+  membership Membership?   @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: NoAction)
+
+  @@index([accountId])
+  @@index([templateId])
+  @@map("shift_template_slots")
 }
 
 enum AttendanceSource {

@@ -290,6 +290,7 @@ export class PrivacyService {
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
       const holidays = await tx.businessHoliday.findMany({ orderBy: [{ businessId: 'asc' }, { date: 'asc' }] });
       const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
+      const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -320,6 +321,7 @@ export class PrivacyService {
         timesheetSettings,
         holidays,
         memberRestDays,
+        shiftTemplates,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

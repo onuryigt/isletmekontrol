@@ -1266,3 +1266,80 @@ export interface TimesheetSettingsView {
   holidays: { id: string; date: string; name: string }[];
   restDays: { membershipId: string; personName: string; restDay: number }[];
 }
+
+// ---- Vardiya şablonları (32. aşama) ----
+
+export interface ShiftTemplateSlot {
+  id: string;
+  /** 1 = Pazartesi … 7 = Pazar */
+  weekday: number;
+  start: string;
+  end: string;
+  overnight: boolean;
+  headcount: number;
+  label: string | null;
+  membershipId: string | null;
+  personName: string | null;
+  /** Kişi hâlâ aktif mi (kişisiz satırda null). */
+  personActive: boolean | null;
+}
+
+export interface ShiftTemplate {
+  id: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  note: string | null;
+  slots: ShiftTemplateSlot[];
+  shiftCount: number;
+  openCount: number;
+  totalHours: number;
+  lastAppliedWeek: string | null;
+  lastAppliedAt: string | null;
+  canManage: boolean;
+}
+
+export interface ShiftTemplateSlotInput {
+  weekday: number;
+  start: string;
+  end: string;
+  headcount?: number;
+  label?: string;
+  membershipId?: string;
+}
+
+export type ShiftTemplateMode = 'ADD' | 'REPLACE';
+
+export interface ShiftTemplatePlan {
+  templateId: string;
+  templateName: string;
+  branchId: string;
+  branchName: string;
+  weekStart: string;
+  mode: ShiftTemplateMode;
+  items: {
+    day: string;
+    weekday: number;
+    startsAt: string;
+    endsAt: string;
+    label: string | null;
+    membershipId: string | null;
+    personName: string | null;
+    action: 'SHIFT' | 'OPEN' | 'SKIP';
+    reason: string | null;
+    availability: AvailabilityCheck | null;
+  }[];
+  existing: {
+    id: string;
+    membershipId: string;
+    personName: string;
+    startsAt: string;
+    endsAt: string;
+    note: string | null;
+    action: 'KEEP' | 'REMOVE';
+    protectedReason: string | null;
+  }[];
+  existingOpen: { id: string; startsAt: string; endsAt: string; note: string | null; applicantCount: number; action: 'KEEP' | 'CANCEL' }[];
+  counts: { shifts: number; openShifts: number; skipped: number; removed: number; kept: number; cancelledOpen: number; warnings: number };
+  needsConfirmation: boolean;
+}

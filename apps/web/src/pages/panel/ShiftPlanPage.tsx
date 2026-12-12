@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ViewWeekIcon from '@mui/icons-material/ViewWeek';
 import WarningIcon from '@mui/icons-material/WarningAmber';
 import {
   Alert,
@@ -28,7 +29,7 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { BranchAvailability, Shift, StaffPerson } from '../../api/types';
 import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
@@ -40,6 +41,7 @@ import { useAccountMutation, useBranchAvailability, useBranches, useBranchStaff,
 import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
 
 type Editing = { shift?: Shift; day: string; membershipId: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
@@ -78,6 +80,17 @@ export function ShiftPlanPage() {
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
   const [showAvailability, setShowAvailability] = useState(true);
+  // Şablonlar sayfasındaki "Bir haftaya uygula" buraya ?sablon=<id> ile gelir.
+  const [search, setSearch] = useSearchParams();
+  const [applying, setApplying] = useState<{ templateId?: string } | null>(() => (search.get('sablon') ? { templateId: search.get('sablon')! } : null));
+  const [savingWeek, setSavingWeek] = useState(false);
+  const closeApply = () => {
+    setApplying(null);
+    if (search.has('sablon')) {
+      search.delete('sablon');
+      setSearch(search, { replace: true });
+    }
+  };
 
   useEffect(() => {
     if (!branchId && branches.data?.length) setBranchId(branches.data[0].id);
@@ -134,6 +147,16 @@ export function ShiftPlanPage() {
         </Stack>
         {canManage && (
           <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
+        )}
+        {canManage && branchId && (
+          <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' } }}>
+            <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
+              Şablondan oluştur
+            </Button>
+            <Button onClick={() => setSavingWeek(true)} disabled={!shifts.data?.length}>
+              Haftayı şablon yap
+            </Button>
+          </Stack>
         )}
       </Stack>
       {waiting > 0 && (
@@ -223,6 +246,8 @@ export function ShiftPlanPage() {
           </Table>
         </TableContainer>
       )}
+      {applying && branchId && <ApplyTemplateDialog branchId={branchId} weekStart={dayKey(week)} initialTemplateId={applying.templateId} onClose={closeApply} />}
+      {savingWeek && branchId && <SaveWeekAsTemplateDialog branchId={branchId} weekStart={dayKey(week)} onClose={() => setSavingWeek(false)} />}
       {editing && (
         <ShiftDialog
           editing={editing}
