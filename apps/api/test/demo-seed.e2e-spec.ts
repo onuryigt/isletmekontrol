@@ -1,0 +1,95 @@
+import { INestApplication } from '@nestjs/common';
+import { AddressInfo } from 'node:net';
+
+import { PrismaService } from '../src/db/prisma.service';
+import { DEMO_OWNER_EMAIL, DEMO_PASSWORD } from '../src/demo/demo-data';
+import { demoInternals, runDemoSeed } from '../src/demo/demo-seed';
+import { as, createTestApp } from './helpers';
+
+/**
+ * Demo verisi: panelin ana ekranlarının dolu döndüğü, ikinci çalıştırmanın
+ * hiçbir şey yapmadığı ve sıfırlamanın baştan kurduğu denenir. Testte veri
+ * küçük tutulur (10 gün, düşük fiş sayısı).
+ */
+describe('Demo verisi', () => {
+  let app: INestApplication;
+  let baseUrl: string;
+  let db: PrismaService;
+  // Uçlar gerçek saati kullanır (ör. sayım yalnızca bugün/dün): demo da gerçek saatle kurulur.
+  const now = new Date();
+  const today = demoInternals.localDay(now);
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    await app.listen(0, '127.0.0.1');
+    baseUrl = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+    db = app.get(PrismaService);
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  let token = '';
+  let accountId = '';
+
+  it('hesabı kurar ve ekranlar dolu döner', async () => {
+    const lines: string[] = [];
+    const res = await runDemoSeed({ baseUrl, db, now, days: 10, scale: 0.15, log: (l) => lines.push(l) });
+    expect(res.created).toBe(true);
+    expect(res.counts['kişi']).toBe(19);
+    expect(res.counts['şube']).toBe(3);
+    expect(res.counts['fiş']).toBeGreaterThan(150);
+    expect(res.counts['garson eşleme']).toBeGreaterThanOrEqual(12);
+
+    const login = await as(app, '').post('/auth/login').send({ email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }).expect(200);
+    token = login.body.accessToken;
+    accountId = res.accountId;
+    const api = as(app, token, accountId);
+
+    const members = await api.get('/members').expect(200);
+    expect(members.body.length ?? members.body.items?.length).toBeGreaterThanOrEqual(20);
+
+    const overview = await api.get('/overview/today').expect(200);
+    expect(JSON.stringify(overview.body).length).toBeGreaterThan(500);
+
+    const from = demoInternals.addDays(today, -7);
+    const to = demoInternals.addDays(today, 1);
+    const summary = await api.get(`/sales/summary?from=${from}&to=${today}`).expect(200);
+    expect(JSON.stringify(summary.body)).toMatch(/\d{4,}/);
+
+    const attendance = await api.get(`/attendance?from=${from}T00:00:00Z&to=${to}T00:00:00Z`).expect(200);
+    expect(attendance.body.length).toBeGreaterThan(40);
+
+    const counts = await api.get(`/counts?from=${from}&to=${today}`).expect(200);
+    expect(JSON.stringify(counts.body)).toContain('Kasa (nakit)');
+
+    const tasks = await api.get('/tasks').expect(200);
+    expect((tasks.body.items ?? tasks.body).length).toBeGreaterThan(5);
+
+    const plans = await api.get('/bonus/plans').expect(200);
+    expect(plans.body.length).toBe(2);
+    const results = await api.get(`/bonus/plans/${plans.body[0].id}/results?day=${demoInternals.addDays(today, -1)}`).expect(200);
+    expect(JSON.stringify(results.body).length).toBeGreaterThan(200);
+
+    // Kasa (Z) karşılaştırması: geçmiş günler dolu.
+    const closes = await api.get(`/pos-hub/day-closes?from=${from}&to=${today}`).expect(200);
+    expect(closes.body.groups.length).toBeGreaterThan(10);
+    // Her şubede tutmayan birer gün (kasada eksik fiş) var.
+    expect(closes.body.groups.filter((g: any) => g.status !== 'OK').length).toBeGreaterThanOrEqual(3);
+  }, 600_000);
+
+  it('ikinci çalıştırma hesaba dokunmaz', async () => {
+    const res = await runDemoSeed({ baseUrl, db, now, days: 10, scale: 0.15 });
+    expect(res.created).toBe(false);
+    await as(app, token, accountId).get('/members').expect(200);
+  }, 60_000);
+
+  it('sıfırlama eski hesabı silip baştan kurar', async () => {
+    const res = await runDemoSeed({ baseUrl, db, now, days: 3, scale: 0.05, reset: true });
+    expect(res.created).toBe(true);
+    expect(res.accountId).not.toBe(accountId);
+    const login = await as(app, '').post('/auth/login').send({ email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }).expect(200);
+    expect(login.body.accessToken).toBeTruthy();
+  }, 600_000);
+});

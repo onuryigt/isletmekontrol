@@ -258,6 +258,14 @@ describe('personel işlevleri', () => {
       expect(reopened.body.status).toBe('OPEN');
     });
 
+    it('hesap sahibi bütün şubelerin görevlerini görür (atanmamış ve başkasına atanmış)', async () => {
+      // Önceden hesap genelinde yetkili kişiye yalnızca kendine atananlar dönüyordu.
+      const kadikoyTask = await api(A).post('/tasks').send({ branchId: kadikoyId, title: 'Vitrin düzeni' }).expect(201);
+      const ids = (await api(A).get('/tasks').expect(200)).body.map((t: any) => t.id);
+      expect(ids).toEqual(expect.arrayContaining([openTaskId, mgrTaskId, kadikoyTask.body.id]));
+      await api(A).delete(`/tasks/${kadikoyTask.body.id}`).expect(200);
+    });
+
     it('başka hesap görevi göremez ve değiştiremez', async () => {
       await api(B, B).patch(`/tasks/${openTaskId}`).send({ title: 'Başka' }).expect(404);
       await api(B, B).post(`/tasks/${openTaskId}/complete`).send({ done: true }).expect(404);
