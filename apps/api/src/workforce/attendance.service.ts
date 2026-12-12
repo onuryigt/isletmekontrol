@@ -4,8 +4,9 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { DAY, parseRange } from './dates';
-import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, UpdateAttendanceDto } from './dto';
+import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
+import { extractQrToken, qrKeyFromEnv, verifyQr } from './kiosk-qr';
 import { shiftView } from './shifts.service';
 import {
   assertCoversBranch,
@@ -21,6 +22,18 @@ const MAX_RECORD_HOURS = 24;
 const MAX_RANGE_DAYS = 62;
 /** Yöneticinin girdiği saatler için saat farkı payı. */
 const FUTURE_SLACK_MS = 5 * 60_000;
+/**
+ * Kamera aynı kodu art arda okuyabilir: "otomatik" modda bu süre içinde
+ * yapılan ikinci okutma, az önceki girişi çıkışa (ya da tersine) çevirmez.
+ */
+export const QR_DOUBLE_SCAN_MS = 60_000;
+
+function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message: string) {
+  const body = { statusCode: status === 'bad' ? 400 : status === 'forbidden' ? 403 : 409, code, message };
+  if (status === 'bad') return new BadRequestException(body);
+  if (status === 'forbidden') return new ForbiddenException(body);
+  return new ConflictException(body);
+}
 
 const RECORD_INCLUDE = {
   membership: { select: { user: { select: { fullName: true } } } },
@@ -36,6 +49,8 @@ type RecordRow = {
   clockInDistanceM: number | null;
   clockOutDistanceM: number | null;
   source: 'SELF' | 'MANAGER';
+  clockInMethod: 'APP' | 'QR';
+  clockOutMethod: 'APP' | 'QR' | null;
   note: string | null;
   editedById: string | null;
   membership: { user: { fullName: string } };
@@ -54,6 +69,8 @@ function recordView(r: RecordRow) {
     clockInDistanceM: r.clockInDistanceM,
     clockOutDistanceM: r.clockOutDistanceM,
     source: r.source,
+    clockInMethod: r.clockInMethod,
+    clockOutMethod: r.clockOutMethod,
     note: r.note,
     edited: r.editedById !== null,
   };
@@ -66,6 +83,8 @@ function recordView(r: RecordRow) {
  */
 @Injectable()
 export class AttendanceService {
+  private qrKey: Buffer | null = null;
+
   constructor(private readonly db: PrismaService) {}
 
   /** Personelin giriş-çıkış ekranı için her şey tek istekte. */
@@ -163,10 +182,97 @@ export class AttendanceService {
           clockOutLat: dto.latitude ?? null,
           clockOutLng: dto.longitude ?? null,
           clockOutDistanceM: distanceToBranch(open.branch, dto),
+          clockOutMethod: 'APP',
         },
         include: RECORD_INCLUDE,
       });
       return recordView(record);
+    });
+  }
+
+  /**
+   * QR ile giriş-çıkış (28. aşama). Kod şubedeki kioskun ekranından
+   * okunur; imzası ve zaman penceresi geçerliyse kişinin o anda o şubede
+   * olduğu kabul edilir, konum çemberi ayrıca istenmez (konum gelirse
+   * kaydedilir). Kod başka hesabın ya da kişinin çalışmadığı şubenin
+   * kioskuna aitse reddedilir.
+   */
+  async qr(access: Access, dto: QrScanDto) {
+    const token = extractQrToken(dto.token);
+    if (!token) throw qrError('bad', 'QR_INVALID', 'Bu bir giriş-çıkış QR kodu değil.');
+    this.qrKey ??= qrKeyFromEnv();
+    const v = verifyQr(this.qrKey, token, Date.now());
+    if (!v.ok && v.reason === 'EXPIRED') throw qrError('bad', 'QR_EXPIRED', 'QR kodun süresi doldu. Ekrandaki güncel kodu okutun.');
+    if (!v.ok) throw qrError('bad', 'QR_INVALID', 'QR kod geçersiz.');
+    const action = dto.action ?? 'auto';
+
+    return this.db.run(access, async (tx) => {
+      // Başka hesabın kioskü RLS yüzünden hiç görünmez.
+      const device = await tx.kioskDevice.findUnique({ where: { id: v.deviceId } });
+      if (!device) throw qrError('forbidden', 'QR_OTHER_ACCOUNT', 'Bu QR kod sizin işletmenize ait değil.');
+      if (device.revokedAt || !device.tokenHash) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kiosk artık kullanılmıyor. Yöneticinize haber verin.');
+      const wp = await workplacesOf(tx, access.membershipId);
+      const branch = wp.branches.find((b) => b.id === device.branchId);
+      if (!branch) {
+        const exists = await tx.branch.findUnique({ where: { id: device.branchId }, select: { name: true, archivedAt: true } });
+        if (!exists || exists.archivedAt) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kioskün şubesi kapatılmış.');
+        throw qrError('forbidden', 'QR_OTHER_BRANCH', `${exists.name} şubesinde çalışmıyorsunuz; bu QR ile giriş yapamazsınız.`);
+      }
+
+      const now = new Date();
+      const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
+      const position = {
+        lat: dto.latitude ?? null,
+        lng: dto.longitude ?? null,
+      };
+
+      if (open) {
+        if (action === 'in') throw qrError('conflict', 'ALREADY_IN', 'Zaten giriş yaptınız. Önce çıkış yapın.');
+        if (open.branchId !== branch.id) {
+          throw qrError('conflict', 'OPEN_ELSEWHERE', `Açık girişiniz ${open.branch.name} şubesinde. Önce oradan çıkış yapın ya da yöneticinize düzelttirin.`);
+        }
+        if (action === 'auto' && now.getTime() - open.clockInAt.getTime() < QR_DOUBLE_SCAN_MS) {
+          throw qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.');
+        }
+        const record = await tx.attendanceRecord.update({
+          where: { id: open.id },
+          data: {
+            clockOutAt: now,
+            clockOutLat: position.lat,
+            clockOutLng: position.lng,
+            clockOutDistanceM: distanceToBranch(open.branch, dto),
+            clockOutMethod: 'QR',
+            clockOutKioskId: device.id,
+          },
+          include: RECORD_INCLUDE,
+        });
+        return { action: 'out' as const, record: recordView(record) };
+      }
+
+      if (action === 'out') throw qrError('conflict', 'NOT_IN', 'Açık bir girişiniz yok.');
+      if (action === 'auto') {
+        const last = await tx.attendanceRecord.findFirst({
+          where: { membershipId: access.membershipId, clockOutAt: { gt: new Date(now.getTime() - QR_DOUBLE_SCAN_MS) } },
+          orderBy: { clockOutAt: 'desc' },
+        });
+        if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.');
+      }
+      const record = await tx.attendanceRecord.create({
+        data: {
+          accountId: access.accountId,
+          branchId: branch.id,
+          membershipId: access.membershipId,
+          clockInAt: now,
+          clockInLat: position.lat,
+          clockInLng: position.lng,
+          clockInDistanceM: distanceToBranch(branch, dto),
+          source: 'SELF',
+          clockInMethod: 'QR',
+          clockInKioskId: device.id,
+        },
+        include: RECORD_INCLUDE,
+      });
+      return { action: 'in' as const, record: recordView(record) };
     });
   }
 
