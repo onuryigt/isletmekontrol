@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -22,6 +23,7 @@ const LOCATION_DENIED = 'Konum izni verilmedi. Telefonun Ayarlar bölümünden b
 const LOCATION_FAILED = 'Konumunuz alınamadı. Açık alanda ya da konum servisi açıkken tekrar deneyin.';
 
 export function AttendanceScreen() {
+  const router = useRouter();
   const me = useAttendanceMe();
   const now = useNow();
   const [branchId, setBranchId] = useState('');
@@ -144,6 +146,11 @@ export function AttendanceScreen() {
             <Button large tone="success" title="Giriş yap" onPress={() => void doClockIn()} disabled={busy || branches.length === 0} loading={clockIn.isPending} />
           )}
           {locating ? <Text style={{ color: colors.muted, marginTop: space(1) }}>Konumunuz alınıyor…</Text> : null}
+          {branches.length > 0 ? (
+            <View style={{ marginTop: space(2), alignSelf: 'stretch' }}>
+              <Button tone="plain" title={open ? "Kiosk QR'ı ile çıkış" : "Kiosk QR'ı ile giriş"} onPress={() => router.push('/qr-okut')} disabled={busy} />
+            </View>
+          ) : null}
         </View>
       </Card>
 

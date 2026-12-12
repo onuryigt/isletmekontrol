@@ -334,8 +334,16 @@ export interface AttendanceRecord {
   clockInDistanceM: number | null;
   clockOutDistanceM: number | null;
   source: 'SELF' | 'MANAGER';
+  /** Uygulamadan mı, kiosk QR'ından mı yapıldı. */
+  clockInMethod?: 'APP' | 'QR';
+  clockOutMethod?: 'APP' | 'QR' | null;
   note: string | null;
   edited: boolean;
+}
+
+export interface QrScanResult {
+  action: 'in' | 'out';
+  record: AttendanceRecord;
 }
 
 export interface WorkBranch {

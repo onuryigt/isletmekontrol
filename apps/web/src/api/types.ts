@@ -395,8 +395,52 @@ export interface AttendanceRecord {
   clockInDistanceM: number | null;
   clockOutDistanceM: number | null;
   source: 'SELF' | 'MANAGER';
+  /** Personelin kendi kaydında nasıl giriş/çıkış yaptığı: uygulamadan ya da kiosk QR'ından. */
+  clockInMethod?: 'APP' | 'QR';
+  clockOutMethod?: 'APP' | 'QR' | null;
   note: string | null;
   edited: boolean;
+}
+
+export type KioskStatus = 'NOT_PAIRED' | 'PAIRING' | 'PAIRED' | 'REVOKED';
+
+/** Şubeye bağlı kiosk cihazı (girişte dönen QR'ı gösteren tablet/ekran). */
+export interface KioskDevice {
+  id: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  status: KioskStatus;
+  tokenPrefix: string | null;
+  pairingExpiresAt: string | null;
+  pairedAt: string | null;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+/** Yeni kiosk veya yeni eşleştirme kodu: kod yalnızca bu yanıtta görünür. */
+export interface KioskPairing {
+  kiosk: KioskDevice;
+  pairingCode: string;
+  pairingExpiresAt: string;
+}
+
+/** Kiosk ekranının her yenilemede aldığı QR. */
+export interface KioskQr {
+  kiosk: { id: string; name: string; branchName: string; businessName: string; timezone: string };
+  token: string;
+  url: string;
+  svg: string;
+  serverTime: string;
+  refreshAt: string;
+  expiresAt: string;
+}
+
+export interface QrScanResult {
+  action: 'in' | 'out';
+  record: AttendanceRecord;
 }
 
 export interface WorkBranch {

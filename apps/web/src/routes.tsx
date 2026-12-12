@@ -20,6 +20,9 @@ import { PricingPage } from './pages/site/PricingPage';
 
 // Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
 const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
+const KiosksPage = lazy(() => import('./pages/panel/KiosksPage').then((m) => ({ default: m.KiosksPage })));
+const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ default: m.KioskPage })));
+const QrScanPage = lazy(() => import('./pages/staff/QrScanPage').then((m) => ({ default: m.QrScanPage })));
 const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => ({ default: m.BillingPage })));
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
@@ -200,6 +203,7 @@ export function AppRoutes() {
           <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
           <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
+          <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
@@ -233,6 +237,8 @@ export function AppRoutes() {
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
+        <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
+        <Route path="/kiosk" element={<KioskPage />} />
         <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
         <Route path="/m/vardiya/talep" element={<Staff><ShiftRequestPage /></Staff>} />
         <Route path="/m/musaitlik" element={<Staff><MyAvailabilityPage /></Staff>} />

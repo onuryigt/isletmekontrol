@@ -1,8 +1,10 @@
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import { Alert, Box, Button, Card, CardContent, Divider, List, ListItem, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import type { AttendanceRecord } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
@@ -125,6 +127,13 @@ export function MyAttendancePage() {
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                 Konumunuz alınıyor…
               </Typography>
+            )}
+            {branches.length > 0 && (
+              <Box sx={{ mt: 2 }}>
+                <Button component={RouterLink} to="/m/qr" startIcon={<QrCodeScannerIcon />} disabled={busy}>
+                  Kiosk QR'ı ile {open ? 'çıkış' : 'giriş'}
+                </Button>
+              </Box>
             )}
           </Box>
         </CardContent>

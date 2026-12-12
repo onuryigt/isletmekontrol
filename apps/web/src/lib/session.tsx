@@ -67,6 +67,8 @@ interface SessionValue {
   view: PlatformViewState | null;
   /** Görüntülemeyi bitirir ve yönetici paneline döner. */
   endView(): Promise<void>;
+  /** Oturumsuz uçlar (kiosk) kendi istemcilerini kurarken aynı fetch'i kullansın (testlerde sahte API). */
+  fetchImpl?: typeof fetch;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -220,6 +222,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     refreshMe,
     view,
     endView,
+    fetchImpl,
   };
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

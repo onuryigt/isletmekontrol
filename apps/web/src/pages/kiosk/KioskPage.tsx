@@ -1,0 +1,200 @@
+import FullscreenIcon from '@mui/icons-material/Fullscreen';
+import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { ApiError, createApi } from '../../api/client';
+import type { KioskQr } from '../../api/types';
+import { errorText } from '../../components/common';
+import { BRAND } from '../../config';
+import { fmtLongDay, timeOf } from '../../lib/format';
+import { useSession } from '../../lib/session';
+
+/** Kiosk cihaz anahtarı bu tarayıcıda saklanır; kişinin oturumundan ayrıdır. */
+export const KIOSK_TOKEN_KEY = 'ik.kiosk';
+
+function readToken() {
+  try {
+    return localStorage.getItem(KIOSK_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeToken(v: string | null) {
+  try {
+    if (v) localStorage.setItem(KIOSK_TOKEN_KEY, v);
+    else localStorage.removeItem(KIOSK_TOKEN_KEY);
+  } catch {
+    /* gizli sekme: yalnızca bellekte */
+  }
+}
+
+interface PairResponse {
+  deviceToken: string;
+  kiosk: { id: string; name: string; branchName: string; businessName: string };
+}
+
+/**
+ * Şubedeki tablet/ekran için tam ekran kiosk. Cihaz bir kez yönetici panelinden
+ * alınan kodla eşleştirilir; sonra yalnızca her 20 saniyede değişen QR gösterilir.
+ */
+export function KioskPage() {
+  const { fetchImpl } = useSession();
+  const [token, setToken] = useState<string | null>(() => readToken());
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const api = useMemo(() => createApi({ getToken: () => tokenRef.current, getAccountId: () => null, fetchImpl }), [fetchImpl]);
+
+  const unpair = useCallback(() => {
+    writeToken(null);
+    setToken(null);
+  }, []);
+
+  if (!token) {
+    return (
+      <PairForm
+        onPair={async (code) => {
+          const res = await api.post<PairResponse>('/kiosk/pair', { code }, { account: false });
+          writeToken(res.deviceToken);
+          setToken(res.deviceToken);
+        }}
+      />
+    );
+  }
+  return <QrScreen get={() => api.get<KioskQr>('/kiosk/qr', { account: false })} onUnpaired={unpair} />;
+}
+
+function PairForm({ onPair }: { onPair(code: string): Promise<void> }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onPair(code.trim());
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+  return (
+    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3, bgcolor: 'background.default' }}>
+      <Box component="form" onSubmit={submit} noValidate sx={{ width: '100%', maxWidth: 420 }}>
+        <Typography variant="h4" component="h1" fontWeight={700} gutterBottom>
+          Kiosk kurulumu
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 3 }}>
+          {BRAND} yönetim panelinde Giriş-çıkış › Kiosk ve QR bölümünden kiosk ekleyin ve verilen kodu buraya girin. Bu cihaz bundan sonra yalnızca o şubenin giriş QR'ını gösterir.
+        </Typography>
+        {!!error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {errorText(error)}
+          </Alert>
+        )}
+        <Stack spacing={2}>
+          <TextField
+            label="Eşleştirme kodu"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            autoFocus
+            autoComplete="off"
+            placeholder="ABCD-2345"
+            slotProps={{ htmlInput: { style: { fontFamily: 'monospace', fontSize: 24, letterSpacing: 3 }, maxLength: 20 } }}
+          />
+          <Button type="submit" variant="contained" size="large" disabled={busy || code.replace(/[^A-Za-z0-9]/g, '').length < 8}>
+            Eşleştir
+          </Button>
+        </Stack>
+      </Box>
+    </Box>
+  );
+}
+
+function useClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): void }) {
+  const [qr, setQr] = useState<KioskQr | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const now = useClock();
+  const getRef = useRef(get);
+  getRef.current = get;
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    async function load() {
+      try {
+        const next = await getRef.current();
+        if (stopped) return;
+        setQr(next);
+        setError(null);
+        // Sunucu saatine göre bir sonraki yenileme; cihaz saati yanlış olsa da doğru çalışır.
+        const wait = new Date(next.refreshAt).getTime() - new Date(next.serverTime).getTime();
+        timer = setTimeout(() => void load(), Math.min(Math.max(wait + 300, 2_000), 30_000));
+      } catch (err) {
+        if (stopped) return;
+        if (err instanceof ApiError && err.status === 401) {
+          onUnpaired();
+          return;
+        }
+        setQr(null);
+        setError(err);
+        timer = setTimeout(() => void load(), err instanceof ApiError && err.status === 403 ? 60_000 : 10_000);
+      }
+    }
+    void load();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [onUnpaired]);
+
+  const fullscreen = () => {
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const src = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : null;
+
+  return (
+    <Box sx={{ minHeight: '100dvh', bgcolor: '#fff', color: '#111', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 3, position: 'relative' }}>
+      <Button size="small" startIcon={<FullscreenIcon />} onClick={fullscreen} sx={{ position: 'absolute', top: 12, right: 12 }}>
+        Tam ekran
+      </Button>
+      {qr && (
+        <Typography variant="h5" component="h1" fontWeight={700} textAlign="center">
+          {qr.kiosk.businessName} · {qr.kiosk.branchName}
+        </Typography>
+      )}
+      <Typography sx={{ fontSize: 56, fontWeight: 700, lineHeight: 1.2 }} aria-label="Saat">
+        {timeOf(now)}
+      </Typography>
+      <Typography color="text.secondary" sx={{ mb: 2 }}>
+        {fmtLongDay(now)}
+      </Typography>
+      {src ? (
+        <>
+          <Box component="img" src={src} alt="Giriş-çıkış QR kodu" sx={{ width: 'min(70vmin, 520px)', height: 'min(70vmin, 520px)', imageRendering: 'pixelated' }} />
+          <Typography variant="h6" sx={{ mt: 2 }} textAlign="center">
+            Giriş ya da çıkış için telefonunuzla okutun
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Kod her 20 saniyede yenilenir.
+          </Typography>
+        </>
+      ) : error ? (
+        <Alert severity="warning" sx={{ maxWidth: 480 }}>
+          {errorText(error)} Bağlantı düzelince QR kendiliğinden görünür.
+        </Alert>
+      ) : (
+        <Typography color="text.secondary">QR hazırlanıyor…</Typography>
+      )}
+    </Box>
+  );
+}

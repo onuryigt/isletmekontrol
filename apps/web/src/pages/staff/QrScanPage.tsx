@@ -1,0 +1,184 @@
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
+import { Alert, Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
+
+import { ApiError } from '../../api/client';
+import type { QrScanResult } from '../../api/types';
+import { errorText } from '../../components/common';
+import { timeOf } from '../../lib/format';
+import { extractQrToken, makeQrReader, QR_ERROR_TEXT } from '../../lib/qr';
+import { useAccountMutation } from '../../lib/queries';
+import { StaffShell } from './StaffShell';
+
+function scanErrorText(err: unknown): string {
+  if (err instanceof ApiError && err.code && QR_ERROR_TEXT[err.code] && /^(Bilgileri|Bu işlem|Bu kayıt)/.test(err.message)) {
+    return QR_ERROR_TEXT[err.code];
+  }
+  return errorText(err);
+}
+
+/**
+ * Kiosk QR'ı ile giriş-çıkış. Telefonun kamerasıyla okutulan bağlantı bu sayfayı
+ * `#jeton` ile açar ve kayıt hemen gönderilir; sayfa içinden de kamera açılabilir.
+ * Açık kayıt varsa çıkış, yoksa giriş yapılır (karar sunucuda).
+ */
+export function QrScanPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [result, setResult] = useState<QrScanResult | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const sent = useRef<string | null>(null);
+  const scan = useAccountMutation((api, body: object) => api.post<QrScanResult>('/attendance/qr', body), ['attendance-me', 'attendance']);
+
+  const submit = useCallback(
+    (text: string) => {
+      const token = extractQrToken(text);
+      if (!token) {
+        setLocalError(QR_ERROR_TEXT.QR_INVALID);
+        return;
+      }
+      if (sent.current === token) return;
+      sent.current = token;
+      setLocalError(null);
+      setResult(null);
+      scan.reset();
+      // Şube doğrulaması jetonla yapılır (QR yalnızca o şubenin kioskunda görünür); konum istenmez.
+      scan.mutate({ token }, { onSuccess: (r) => setResult(r) });
+    },
+    [scan],
+  );
+
+  // Kamera uygulamasından gelen bağlantı: jetonu adresten alıp hemen gönder, sonra adresten sil.
+  useEffect(() => {
+    if (location.hash.length > 1) {
+      const text = location.hash.slice(1);
+      navigate(location.pathname, { replace: true });
+      submit(text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <StaffShell title="QR ile giriş-çıkış" back="/m/giris-cikis">
+      <Card>
+        <CardContent sx={{ textAlign: 'center', py: 3 }}>
+          {result ? (
+            <Stack spacing={1.5} alignItems="center">
+              <CheckCircleIcon color="success" sx={{ fontSize: 64 }} />
+              <Typography variant="h5" component="p" fontWeight={700}>
+                {result.action === 'in' ? 'Giriş yapıldı' : 'Çıkış yapıldı'}
+              </Typography>
+              <Typography color="text.secondary">
+                {result.record.branchName} · {timeOf(result.action === 'in' ? result.record.clockInAt : result.record.clockOutAt ?? result.record.clockInAt)}
+              </Typography>
+              <Button component={RouterLink} to="/m/giris-cikis" variant="contained">
+                Tamam
+              </Button>
+            </Stack>
+          ) : scan.isPending ? (
+            <Typography>Kaydediliyor…</Typography>
+          ) : (
+            <>
+              {(localError || scan.error) && (
+                <Alert severity="error" sx={{ mb: 2, textAlign: 'left' }}>
+                  {localError ?? scanErrorText(scan.error)}
+                </Alert>
+              )}
+              {scanning ? (
+                <Scanner
+                  onText={(t) => {
+                    setScanning(false);
+                    sent.current = null;
+                    submit(t);
+                  }}
+                  onError={(m) => {
+                    setScanning(false);
+                    setLocalError(m);
+                  }}
+                  onCancel={() => setScanning(false)}
+                />
+              ) : (
+                <Stack spacing={2} alignItems="center">
+                  <QrCodeScannerIcon sx={{ fontSize: 64 }} color="primary" />
+                  <Typography color="text.secondary">
+                    Şubedeki kiosk ekranında görünen QR'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır.
+                  </Typography>
+                  <Button size="large" variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => setScanning(true)}>
+                    Kamerayı aç
+                  </Button>
+                  <Typography variant="body2" color="text.secondary">
+                    Telefonunuzun kendi kamerasıyla da okutabilirsiniz; açılan bağlantı sizi buraya getirir.
+                  </Typography>
+                </Stack>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </StaffShell>
+  );
+}
+
+function Scanner({ onText, onError, onCancel }: { onText(t: string): void; onError(m: string): void; onCancel(): void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    async function start() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        onError('Bu tarayıcı kamerayı açamıyor. Telefonunuzun kamera uygulamasıyla okutun.');
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      } catch {
+        onError('Kameraya izin verilmedi. Tarayıcı ayarlarından kamera iznini açın ya da telefonunuzun kamerasıyla okutun.');
+        return;
+      }
+      if (stopped || !videoRef.current) return;
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play().catch(() => undefined);
+      const read = await makeQrReader();
+      const tick = async () => {
+        if (stopped || done.current || !videoRef.current || !canvasRef.current) return;
+        try {
+          const text = await read(videoRef.current, canvasRef.current);
+          if (text && extractQrToken(text)) {
+            done.current = true;
+            onText(text);
+            return;
+          }
+        } catch {
+          /* bir kare okunamadı: devam */
+        }
+        timer = setTimeout(() => void tick(), 250);
+      };
+      void tick();
+    }
+    void start();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Stack spacing={2} alignItems="center">
+      <Box sx={{ width: '100%', maxWidth: 360, aspectRatio: '1', bgcolor: 'black', borderRadius: 2, overflow: 'hidden' }}>
+        <video ref={videoRef} muted playsInline aria-label="Kamera görüntüsü" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </Box>
+      <canvas ref={canvasRef} hidden />
+      <Typography color="text.secondary">QR'ı çerçevenin içine getirin.</Typography>
+      <Button onClick={onCancel}>Vazgeç</Button>
+    </Stack>
+  );
+}

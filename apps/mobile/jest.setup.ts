@@ -33,6 +33,28 @@ jest.mock('expo-notifications', () => ({
 
 jest.mock('expo-device', () => ({ isDevice: true }));
 
+// Kamera: testler `__camera.permission` ile izni ayarlar, `__camera.scan(veri)` ile okutma taklit eder.
+jest.mock('expo-camera', () => {
+  const React = require('react');
+  const state: { permission: { granted: boolean; canAskAgain: boolean; status: string } | null; onScan: ((e: { data: string }) => void) | null } = {
+    permission: { granted: true, canAskAgain: true, status: 'granted' },
+    onScan: null,
+  };
+  const requestPermission = jest.fn(async () => state.permission);
+  return {
+    __camera: {
+      state,
+      requestPermission,
+      scan: (data: string) => state.onScan?.({ data }),
+    },
+    useCameraPermissions: () => [state.permission, requestPermission, requestPermission],
+    CameraView: (props: { onBarcodeScanned?: (e: { data: string }) => void }) => {
+      state.onScan = props.onBarcodeScanned ?? null;
+      return React.createElement('View', { accessibilityLabel: 'Kamera görüntüsü' });
+    },
+  };
+});
+
 jest.mock('expo-router', () => {
   const router = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
   return {
@@ -47,6 +69,10 @@ jest.mock('expo-router', () => {
 });
 
 beforeEach(() => {
+  const cam = require('expo-camera').__camera;
+  cam.state.permission = { granted: true, canAskAgain: true, status: 'granted' };
+  cam.state.onScan = null;
+  cam.requestPermission.mockClear();
   (require('expo-secure-store').__store as Map<string, string>).clear();
   const r = require('expo-router').__router;
   r.push.mockClear();

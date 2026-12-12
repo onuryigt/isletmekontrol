@@ -10,7 +10,8 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.example.isletmekontrol",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Giriş ve çıkışınızı şubede olduğunuzu doğrulayarak kaydetmek için konumunuz kullanılır."
+        "NSLocationWhenInUseUsageDescription": "Giriş ve çıkışınızı şubede olduğunuzu doğrulayarak kaydetmek için konumunuz kullanılır.",
+        "NSCameraUsageDescription": "Şubedeki kiosk ekranında görünen QR kodunu okutarak giriş-çıkış yapmak için kamera kullanılır."
       }
     },
     "android": {
@@ -24,7 +25,8 @@
       "package": "com.example.isletmekontrol",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ]
     },
     "web": {
@@ -33,6 +35,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Şubedeki kiosk ekranında görünen QR kodunu okutarak giriş-çıkış yapmak için kamera kullanılır.",
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "expo-location",
         {
