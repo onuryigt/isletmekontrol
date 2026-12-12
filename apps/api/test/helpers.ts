@@ -14,7 +14,7 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
  * nesneye gider (ör. `MemoryMailSender`).
  */
 export async function createTestApp(
-  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[] } = {},
+  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
@@ -27,7 +27,10 @@ export async function createTestApp(
   const { RATE_LIMITER, NoopRateLimiter } = await import('../src/common/rate-limit');
   const { NOTIFICATION_CHANNELS } = await import('../src/notifications/channels');
   const { INVOICE_PROVIDER } = await import('../src/billing/invoice-provider');
+  const { SMS_SENDER, DisabledSmsSender } = await import('../src/phone/sms');
   let builder = Test.createTestingModule({ imports: [AppModule] });
+  // SMS verilmezse telefon doğrulaması kapalı (eski davranış): diğer testler kodsuz kayıt olur.
+  builder = builder.overrideProvider(SMS_SENDER).useValue(opts.sms ?? new DisabledSmsSender()) as typeof builder;
   // Fatura sağlayıcısı verilmezse ortamdaki sürücü ("log": kayıt açılır, elle kesilir) kalır.
   if (opts.invoices) builder = builder.overrideProvider(INVOICE_PROVIDER).useValue(opts.invoices) as typeof builder;
   const moduleRef = await builder

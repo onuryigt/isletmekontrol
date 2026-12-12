@@ -10,8 +10,8 @@ import { TENANT_MODELS } from '../src/db/tenant-filter';
 import { testEnv } from './helpers';
 
 /** Hesaba ait olmayan, bilinçli istisnalar. */
-const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'email_verifications', 'legal_acceptances', 'trial_claims', '_prisma_migrations']);
-const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification', 'LegalAcceptance', 'TrialClaim']);
+const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'email_verifications', 'legal_acceptances', 'trial_claims', 'phone_verifications', '_prisma_migrations']);
+const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification', 'LegalAcceptance', 'TrialClaim', 'PhoneVerification']);
 /**
  * Platform yöneticisi tabloları (18. aşama): hesaba ait değiller ama yine de
  * RLS altında; politikaları platform yöneticisi olmayı ister.

@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { Equals, IsBoolean, IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 const MUST_ACCEPT = 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.';
 
@@ -16,7 +16,7 @@ export class SignupDto {
   @IsString() @MinLength(8) @MaxLength(200) password: string;
   /** Zorunlu: ücretsiz deneme telefon numarası başına bir kez verilir. */
   @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone: string;
-  /** Telefon doğrulama kodu. SMS sağlayıcısı bağlanınca zorunlu olacak. */
+  /** SMS doğrulama kodu (`POST /auth/phone/code`). SMS doğrulaması açıkken zorunlu. */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(12) phoneCode?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) accountName?: string;
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
@@ -67,4 +67,21 @@ export class VerifyEmailCodeDto {
 
 export class VerifyEmailLinkDto {
   @IsString() @MaxLength(100) token: string;
+}
+
+/** Kayıt öncesi telefon doğrulama kodu isteği (giriş gerekmez). */
+export class SignupPhoneCodeDto {
+  @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone: string;
+}
+
+/** Giriş yapmış kişinin kod isteği: yeni hesap açarken ya da telefon değiştirirken. */
+export class MyPhoneCodeDto {
+  @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone: string;
+  @IsIn(['NEW_ACCOUNT', 'CHANGE']) purpose: 'NEW_ACCOUNT' | 'CHANGE';
+}
+
+export class ChangePhoneDto {
+  @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone: string;
+  /** SMS doğrulaması açıkken zorunlu (`POST /me/phone/code`, amaç CHANGE). */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(12) phoneCode?: string;
 }

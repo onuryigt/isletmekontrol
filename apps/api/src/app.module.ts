@@ -13,7 +13,8 @@ import { InvoiceService } from './billing/invoice.service';
 import { BillingNoticeService } from './billing/billing-notice.service';
 import { BillingJobsScheduler } from './billing/billing-jobs.scheduler';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
-import { PHONE_VERIFIER, phoneVerifierFromEnv } from './trial/phone-verifier';
+import { PhoneVerificationService } from './phone/phone-verification.service';
+import { SMS_SENDER, smsSenderFromEnv } from './phone/sms';
 import { pricingFromEnv } from './billing/pricing';
 import { RenewalScheduler } from './billing/renewal.scheduler';
 import { AuthService } from './auth/auth.service';
@@ -129,7 +130,8 @@ function jwtSecret() {
     { provide: INVOICE_ISSUER, useExisting: InvoiceService },
     BillingNoticeService,
     BillingJobsScheduler,
-    { provide: PHONE_VERIFIER, useFactory: () => phoneVerifierFromEnv() },
+    PhoneVerificationService,
+    { provide: SMS_SENDER, useFactory: () => smsSenderFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },
     // Kimlik kontrolünden sonra: kullanıcıya bağlı kurallar için kimlik bilinir.

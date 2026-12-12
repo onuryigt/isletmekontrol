@@ -1,5 +1,5 @@
 import { effectiveAccountState } from '../billing/account-state';
-import { NoPhoneVerifier, phoneVerifierFromEnv } from './phone-verifier';
+import { DisabledSmsSender, smsSenderFromEnv } from '../phone/sms';
 import { claimHash, normalizePhone, normalizeTaxId } from './trial';
 
 describe('deneme sınırı yardımcıları', () => {
@@ -27,11 +27,12 @@ describe('deneme sınırı yardımcıları', () => {
     expect(effectiveAccountState({ ...base, trialDeniedReason: null }, now)).toEqual({ status: 'READ_ONLY', reason: 'TRIAL_ENDED' });
   });
 
-  it('telefon doğrulama varsayılan olarak kapalı; bilinmeyen sürücü reddedilir', async () => {
-    const v = phoneVerifierFromEnv('none');
-    expect(v).toBeInstanceOf(NoPhoneVerifier);
+  it('telefon doğrulama varsayılan olarak kapalı; bilinmeyen sürücü reddedilir', () => {
+    const v = smsSenderFromEnv({});
+    expect(v).toBeInstanceOf(DisabledSmsSender);
     expect(v.enabled).toBe(false);
-    await expect(v.assertVerified('05321234567')).resolves.toBeUndefined();
-    expect(() => phoneVerifierFromEnv('sms')).toThrow(/PHONE_VERIFY_DRIVER/);
+    // 4. aşamadaki eski ad hâlâ okunur.
+    expect(smsSenderFromEnv({ PHONE_VERIFY_DRIVER: 'none' }).enabled).toBe(false);
+    expect(() => smsSenderFromEnv({ SMS_DRIVER: 'sms' })).toThrow(/SMS_DRIVER/);
   });
 });

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { Access } from '../access/access';
@@ -7,9 +7,22 @@ import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
 import { AllowInPlatformView, CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
 import { AuthService } from './auth.service';
-import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto, VerifyEmailCodeDto, VerifyEmailLinkDto } from './dto';
+import {
+  AcceptInvitationDto,
+  ChangePhoneDto,
+  CreateAccountDto,
+  ForgotPasswordDto,
+  LoginDto,
+  MyPhoneCodeDto,
+  ResetPasswordDto,
+  SignupDto,
+  SignupPhoneCodeDto,
+  VerifyEmailCodeDto,
+  VerifyEmailLinkDto,
+} from './dto';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
+import { PhoneVerificationService } from '../phone/phone-verification.service';
 
 @Controller()
 export class AuthController {
@@ -18,6 +31,7 @@ export class AuthController {
     private readonly tokens: TokenVerifier,
     private readonly passwordReset: PasswordResetService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly phones: PhoneVerificationService,
   ) {}
 
   @Public()
@@ -25,6 +39,39 @@ export class AuthController {
   @Post('auth/signup')
   signup(@Body() dto: SignupDto, @Req() req: Request) {
     return this.auth.signup(dto, req.ip);
+  }
+
+  /** Kayıt formu için: telefon doğrulaması açık mı, kod kaç hane, ne kadar geçerli. */
+  @Public()
+  @Get('auth/phone/config')
+  phoneConfig() {
+    return this.phones.config();
+  }
+
+  /** Kayıttan önce telefona doğrulama kodu gönderir. */
+  @Public()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.phoneCodeSend)
+  @Post('auth/phone/code')
+  signupPhoneCode(@Body() dto: SignupPhoneCodeDto, @Req() req: Request) {
+    return this.phones.requestCode({ phone: dto.phone, purpose: 'SIGNUP', ip: req.ip });
+  }
+
+  /** Giriş yapmış kişi: yeni hesap açmak ya da telefonunu değiştirmek için kod. */
+  @UserOnly()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.myPhoneCodeSend)
+  @Post('me/phone/code')
+  myPhoneCode(@CurrentUserId() userId: string, @Body() dto: MyPhoneCodeDto, @Req() req: Request) {
+    return this.phones.requestCode({ phone: dto.phone, purpose: dto.purpose, userId, ip: req.ip });
+  }
+
+  /** Telefon değişikliği (SMS doğrulaması açıksa yeni numaraya giden kodla). */
+  @UserOnly()
+  @RateLimit(...LIMITS.phoneChange)
+  @Put('me/phone')
+  changePhone(@CurrentUserId() userId: string, @Body() dto: ChangePhoneDto) {
+    return this.auth.changePhone(userId, dto);
   }
 
   @Public()
