@@ -70,6 +70,10 @@ Yapılanlar:
   sınırları; doğrulanmamış telefonla deneme başlamaz. Sağlayıcı arayüzün
   arkasında (Netgsm hazır); sağlayıcı seçilene kadar kapalı
   (`docs/asama-19.md`).
+- **20. aşama:** telefon uygulamasında (Expo) telefon doğrulaması: ilk
+  girişte bir kez "telefonunu doğrula" ekranı, Telefonum ekranı (kodla
+  numara değiştirme), yeniden gönderme sayacı ve hata mesajları. Doğrulama
+  kapalıyken uygulama eskisi gibi (`docs/asama-20.md`).
 
 ## Yapı
 
