@@ -1,11 +1,8 @@
-import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
-import GroupIcon from '@mui/icons-material/Group';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import StoreIcon from '@mui/icons-material/Storefront';
 import { Alert, Box, Button, Card, CardContent, Grid, IconButton, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from '@mui/material';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common';
@@ -13,33 +10,33 @@ import { MODULES_PATH, moduleOn } from '../../lib/modules';
 import { accountStatusText, can, isOwner } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { AttentionCard } from './AttentionList';
 import { DailyOverview } from './DailyOverview';
 import { SetupCard } from './SetupWizard';
 
-function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; value: number | string; to?: string }) {
+/** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
+function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
   return (
-    <Card sx={{ height: '100%' }}>
-      <CardContent>
-        <Stack direction="row" spacing={2} alignItems="center">
-          <Box sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: 'primary.main', color: 'primary.contrastText', display: 'grid', placeItems: 'center' }}>{icon}</Box>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="h5" component="div">
-              {value}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              {label}
-            </Typography>
-          </Box>
-          {to && (
-            <Button component={RouterLink} to={to} size="small">
-              Aç
-            </Button>
-          )}
-        </Stack>
-      </CardContent>
+    <Card sx={{ p: 2.25, height: '100%' }}>
+      <Stack direction="row" alignItems="center" spacing={2}>
+        <Box sx={{ flex: 1 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>{label}</Typography>
+          <Typography component="div" sx={(t) => ({ fontFamily: t.typography.h1.fontFamily, fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', mt: 0.5 })}>
+            {value}
+          </Typography>
+        </Box>
+        {to && (
+          <Button component={RouterLink} to={to} size="small" variant="outlined">
+            Yönet
+          </Button>
+        )}
+      </Stack>
     </Card>
   );
 }
+
+/** Dikkat listesine bir şey düşürebilen yetkiler. */
+const ATTENTION_PERMISSIONS = ['ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'COUNT_MANAGE', 'LEAVE_APPROVE'] as const;
 
 function readFlag(key: string) {
   try {
@@ -128,21 +125,29 @@ export function OverviewPage() {
           Kasanızdaki satışları, ciroyu ve hedefleri de burada görmek isterseniz Satış ve kasa modülünü açın. Kasanız uygun değilse kapalı kalabilir.
         </Alert>
       )}
-      {(can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW')) && <DailyOverview />}
+      {can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW') ? (
+        <DailyOverview />
+      ) : (
+        ATTENTION_PERMISSIONS.some((p) => can(access, p)) && (
+          <Box sx={{ mb: 3 }}>
+            <AttentionCard />
+          </Box>
+        )
+      )}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat icon={<StoreIcon />} label="İşletme" value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
+            <Stat label="İşletme" value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
           </Grid>
         )}
         {can(access, 'BRANCH_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat icon={<AccountTreeIcon />} label="Şube" value={branches.data?.length ?? '–'} to="/panel/subeler" />
+            <Stat label="Şube" value={branches.data?.length ?? '–'} to="/panel/subeler" />
           </Grid>
         )}
         {can(access, 'MEMBER_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat icon={<GroupIcon />} label="Kişi" value={members.data?.length ?? '–'} to="/panel/kisiler" />
+            <Stat label="Kişi" value={members.data?.length ?? '–'} to="/panel/kisiler" />
           </Grid>
         )}
       </Grid>
