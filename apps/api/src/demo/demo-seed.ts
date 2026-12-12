@@ -427,6 +427,8 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       startsAt: localInstant(s.day, s.start).toISOString(),
       endsAt: localInstant(s.day, s.end).toISOString(),
       allowUnavailable: true,
+      // Hafta değişiminde akşamdan sabaha geçen kişide dinlenme uyarısı çıkar (36. aşama); plan bilerek böyle.
+      allowWarnings: true,
     });
     shiftIds.set(s, created.id);
   }
