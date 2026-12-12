@@ -63,6 +63,8 @@ export const PERMISSIONS = [
   // Satış (kasa verisi)
   { key: 'SALES_VIEW', label: 'Satışları ve ciro raporlarını gör', group: 'Satış', scopes: ABR },
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },
+  // Kasa bağlantı merkezi (34. aşama, POS_HUB modülü): eşlemeler, Z raporu, kaynak durumu.
+  { key: 'POS_HUB_MANAGE', label: 'Kasa eşlemelerini ve gün sonu (Z) raporlarını yönet, kasa bağlantı durumunu gör', group: 'Satış', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },

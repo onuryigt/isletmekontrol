@@ -10,10 +10,12 @@
  *   ve yöneticinin elle verdiği puanlardan puan biriktirir; puan eşiklerine
  *   ulaşınca ödül hakkı (ör. "1 ücretsiz kahve") kazanır.
  *
- * Satış kime yazılır? Kasadan gelen satışta garson/personel bilgisi yok.
- * Bu yüzden iki yol var:
- * - **SHIFT (vardiyaya göre):** satış, satış anında o şubede mesaide olan
- *   (giriş yapmış, çıkış yapmamış) uygun kişilere eşit bölünür.
+ * Satış kime yazılır? İki yol var:
+ * - **SHIFT (satışı yapana):** kasa garsonu veriyor ve kasa bağlantı
+ *   merkezinde (34. aşama) garson bir personele eşlendiyse satış doğrudan o
+ *   kişiye yazılır; kalemleri farklı garsonlar girdiyse kalem tutarı oranında
+ *   bölünür. Garsonu bilinmeyen satış (ya da kısmı) satış anında o şubede
+ *   mesaide olan (giriş yapmış, çıkış yapmamış) uygun kişilere eşit bölünür.
  * - **BRANCH (şube hedefi):** şubenin toplamı o şubede çalışan her uygun
  *   kişinin değeri sayılır (takım hedefi).
  */
@@ -48,7 +50,7 @@ export const METRIC_LABEL: Record<BonusMetric, string> = {
 };
 
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
-  SHIFT: 'Satış anında mesaide olanlara bölünür',
+  SHIFT: 'Satışı yapana; garson bilinmiyorsa mesaidekilere bölünür',
   BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
 };
 
@@ -189,6 +191,10 @@ export interface SaleItemFact {
   name: string;
   code: string | null;
   quantity: number;
+  /** Kuruş (satır tutarı). Garsona göre bölmede kullanılır. */
+  total?: number;
+  /** Satırı giren garsonun eşlendiği personel (34. aşama). */
+  staffId?: string | null;
 }
 
 export interface SaleFact {
@@ -198,6 +204,10 @@ export interface SaleFact {
   /** Kuruş, pozitif. */
   total: number;
   items: SaleItemFact[];
+  /** Fişin garsonunun eşlendiği personel (34. aşama). */
+  staffId?: string | null;
+  /** false: fiş sayısına katılmaz (bir fişin ikinci garsona düşen parçası). */
+  receipt?: boolean;
 }
 
 export interface ShiftFact {
@@ -222,7 +232,7 @@ export function matcher(match: string[]): (i: SaleItemFact) => boolean {
 export function targetMeasure(metric: BonusMetric, productMatch: string[]): (s: SaleFact) => number {
   const sign = (s: SaleFact) => (s.type === 'RETURN' ? -1 : 1);
   if (metric === 'REVENUE') return (s) => sign(s) * s.total;
-  if (metric === 'RECEIPTS') return (s) => (s.type === 'SALE' ? 1 : 0);
+  if (metric === 'RECEIPTS') return (s) => (s.type === 'SALE' && s.receipt !== false ? 1 : 0);
   const m = matcher(productMatch);
   return (s) => sign(s) * s.items.filter(m).reduce((a, i) => a + i.quantity, 0);
 }
@@ -247,10 +257,39 @@ export interface AttributionResult {
 }
 
 /**
+ * Fişi garsonlarına göre parçalar (34. aşama). Garson bilgisi yoksa fişin
+ * kendisi tek parçadır (`staffId: null`). Kalemleri farklı garsonlar
+ * girdiyse her garsona kendi kalemleri ve fiş toplamından kalem tutarı
+ * oranında pay düşer; fiş sayısı yalnızca fişin garsonunun (ya da en büyük
+ * payın) parçasında sayılır.
+ */
+export function staffParts(s: SaleFact): { staffId: string | null; sale: SaleFact }[] {
+  const owner = (i: SaleItemFact) => i.staffId ?? s.staffId ?? null;
+  if (s.items.length === 0 || s.items.every((i) => owner(i) === (s.staffId ?? null))) return [{ staffId: s.staffId ?? null, sale: s }];
+  const groups = new Map<string | null, SaleItemFact[]>();
+  for (const i of s.items) groups.set(owner(i), [...(groups.get(owner(i)) ?? []), i]);
+  const lineTotal = (items: SaleItemFact[]) => items.reduce((a, i) => a + Math.max(i.total ?? 0, 0), 0);
+  const all = lineTotal(s.items);
+  const entries = [...groups.entries()];
+  const primary = groups.has(s.staffId ?? null) ? (s.staffId ?? null) : entries.sort((a, b) => lineTotal(b[1]) - lineTotal(a[1]))[0][0];
+  return [...groups.entries()].map(([staffId, items]) => ({
+    staffId,
+    sale: {
+      ...s,
+      items,
+      total: all > 0 ? (s.total * lineTotal(items)) / all : s.total * (items.length / s.items.length),
+      receipt: staffId === primary && s.receipt !== false,
+    },
+  }));
+}
+
+/**
  * Fişlerin katkısını kişilere yazar.
  *
- * - SHIFT: fiş, satış anında aynı şubede mesaide olan uygun kişilere eşit
- *   bölünür. Kimse yoksa "yazılamayan" sayılır.
+ * - SHIFT: garsonu personele eşlenmiş fiş (ya da kalemleri) doğrudan o
+ *   kişiye yazılır; kişi bu plana dahil değilse kimseye yazılmaz
+ *   ("yazılamayan"). Garsonu bilinmeyen kısım, satış anında aynı şubede
+ *   mesaide olan uygun kişilere eşit bölünür. Kimse yoksa "yazılamayan".
  * - BRANCH: fişin katkısı, o şubede çalışan her uygun kişiye tam yazılır.
  */
 export function attribute(
@@ -285,16 +324,25 @@ export function attribute(
       for (const id of members) add(id, v);
       continue;
     }
-    const t = s.soldAt.getTime();
-    const on = new Set(
-      (shiftsByBranch.get(s.branchId) ?? []).filter((sh) => sh.from.getTime() <= t && t < sh.to.getTime()).map((sh) => sh.membershipId),
-    );
-    if (on.size === 0) {
-      unattributed += v;
-      continue;
+    for (const part of staffParts(s)) {
+      const pv = part.sale === s ? v : measure(part.sale);
+      if (pv === 0) continue;
+      if (part.staffId) {
+        if (opts.eligible.has(part.staffId)) add(part.staffId, pv);
+        else unattributed += pv;
+        continue;
+      }
+      const t = s.soldAt.getTime();
+      const on = new Set(
+        (shiftsByBranch.get(s.branchId) ?? []).filter((sh) => sh.from.getTime() <= t && t < sh.to.getTime()).map((sh) => sh.membershipId),
+      );
+      if (on.size === 0) {
+        unattributed += pv;
+        continue;
+      }
+      const share = pv / on.size;
+      for (const id of on) add(id, share);
     }
-    const share = v / on.size;
-    for (const id of on) add(id, share);
   }
   return { byMember, unattributed, total };
 }

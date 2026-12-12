@@ -110,6 +110,12 @@ Yapılanlar:
   beklenen değeri ve farkı görmez; beklenen nakit = açılış + nakit satış −
   kasadan çıkan, ürünlerde önceki sayım + gelen (− satılan); payı aşan farkta
   yöneticiye bildirim; yönetici raporu ve iptal (`docs/asama-33.md`).
+- **34. aşama:** kasa bağlantı merkezi (varsayılan kapalı): müşteri kasasını
+  değiştirmeden satış alır; Kardo API'sinden düzenli çekme (anahtar şifreli),
+  kasadaki kategori/ürün/KDV/ödeme/garson adlarını bizdeki karşılığına eşleme
+  (garson eşlemesi prime yazılır), gün sonu Z raporuyla karşılaştırma ve
+  tutarı hatalı fişler, veri gecikmesi ve bağlantı hatası bildirimleri
+  (`docs/asama-34.md`).
 - **35. aşama:** prim ve hedef modülü (varsayılan kapalı): kademeli hedef
   primi (ciro, ürün adedi ya da fiş; kişi, pozisyon ya da şube bazlı) ve
   puan-ödül planları; satış mesaidekilere bölünür ya da şube toplamı sayılır;

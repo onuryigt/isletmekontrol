@@ -39,6 +39,14 @@ export const MODULES = [
     defaultEnabled: false,
     permissions: ['BONUS_SELF', 'BONUS_MANAGE'],
   },
+  {
+    key: 'POS_HUB',
+    label: 'Kasa bağlantı merkezi',
+    description:
+      'Kasanızı değiştirmeden satış verisini toplar: kasa firmasının API\'sinden düzenli çeker, kasadaki ürün, kategori, KDV ve ödeme adlarını sizin kategorilerinize eşler, garsonu personelinize bağlar (prim satışı yapana yazılır), gün sonu Z raporuyla tutmayan günleri ve tutarı hatalı fişleri işaretler, veri gelmeyen kasa için uyarır. Satış ve kasa modülü de açık olmalı. Kapatınca çekme durur, eşlemeler silinmez.',
+    defaultEnabled: false,
+    permissions: ['POS_HUB_MANAGE'],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];

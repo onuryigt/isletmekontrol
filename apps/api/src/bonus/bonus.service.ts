@@ -449,7 +449,7 @@ export class BonusService {
     let byMember = new Map<string, number>();
     let unattributed: number | null = null;
     if (needSales && !salesUnavailable && from < until) {
-      const sales = await this.loadSales(tx, scopeBranchIds, from, until, needItems);
+      const sales = await this.loadSales(tx, scopeBranchIds, from, until, needItems || p.attribution === 'SHIFT');
       const shifts = p.attribution === 'SHIFT' ? await this.loadShifts(tx, scopeBranchIds, from, until, now) : [];
       const branchMembers = new Map<string, string[]>();
       for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
@@ -533,7 +533,8 @@ export class BonusService {
         soldAt: true,
         type: true,
         total: true,
-        ...(items ? { items: { select: { name: true, productCode: true, quantity: true } } } : {}),
+        staffMembershipId: true,
+        ...(items ? { items: { select: { name: true, productCode: true, quantity: true, total: true, staffMembershipId: true } } } : {}),
       },
     });
     return rows.map((r) => ({
@@ -541,10 +542,15 @@ export class BonusService {
       soldAt: r.soldAt,
       type: r.type,
       total: r.total,
-      items: ((r as { items?: { name: string; productCode: string | null; quantity: Prisma.Decimal }[] }).items ?? []).map((i) => ({
+      staffId: r.staffMembershipId,
+      items: (
+        (r as { items?: { name: string; productCode: string | null; quantity: Prisma.Decimal; total: number; staffMembershipId: string | null }[] }).items ?? []
+      ).map((i) => ({
         name: i.name,
         code: i.productCode,
         quantity: Number(i.quantity),
+        total: i.total,
+        staffId: i.staffMembershipId,
       })),
     }));
   }

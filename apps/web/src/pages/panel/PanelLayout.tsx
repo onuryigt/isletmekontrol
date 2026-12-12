@@ -14,6 +14,7 @@ import ExtensionIcon from '@mui/icons-material/Extension';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
+import HubIcon from '@mui/icons-material/Hub';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptIcon from '@mui/icons-material/ReceiptLong';
 import PaymentsIcon from '@mui/icons-material/Payments';
@@ -116,6 +117,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel/satislar', label: 'Satışlar', icon: <ReceiptIcon />, permission: 'SALES_VIEW' },
       { to: '/panel/satis-kaynaklari', label: 'Satış kaynakları', icon: <PointOfSaleIcon />, permission: 'SALES_MANAGE' },
+      { to: '/panel/kasa-merkezi', label: 'Kasa bağlantı merkezi', icon: <HubIcon />, permission: 'POS_HUB_MANAGE' },
       { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
     ],
   },

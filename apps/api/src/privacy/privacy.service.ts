@@ -296,6 +296,9 @@ export class PrivacyService {
       const bonusPlans = await tx.bonusPlan.findMany({ orderBy: { createdAt: 'asc' } });
       const bonusPayouts = await tx.bonusPayout.findMany({ orderBy: { paidAt: 'asc' } });
       const bonusPointAdjustments = await tx.bonusPointAdjustment.findMany({ orderBy: { createdAt: 'asc' } });
+      const productCategories = await tx.productCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] });
+      const posMappings = await tx.posMapping.findMany({ orderBy: [{ sourceId: 'asc' }, { kind: 'asc' }, { externalKey: 'asc' }] });
+      const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -332,6 +335,9 @@ export class PrivacyService {
         bonusPlans,
         bonusPayouts,
         bonusPointAdjustments,
+        productCategories,
+        posMappings,
+        posDayCloses,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

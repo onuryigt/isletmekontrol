@@ -136,6 +136,9 @@ model Account {
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
   salesImports       SalesImport[]
+  productCategories  ProductCategory[]
+  posMappings        PosMapping[]
+  posDayCloses       PosDayClose[]
   sales              Sale[]
   saleItems          SaleItem[]
   salePayments       SalePayment[]
@@ -168,18 +171,20 @@ model Business {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account        Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branches       Branch[]
-  units          MembershipUnit[]
-  salesSources   SalesSource[]
-  sales          Sale[]
-  breakTypes     BreakType[]
-  timesheet      TimesheetSettings?
-  holidays       BusinessHoliday[]
-  restDays       MemberRestDay[]
-  countTemplates CountTemplate[]
-  countSessions  CountSession[]
-  bonusPlans     BonusPlan[]
+  account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branches          Branch[]
+  units             MembershipUnit[]
+  salesSources      SalesSource[]
+  sales             Sale[]
+  productCategories ProductCategory[]
+  posDayCloses      PosDayClose[]
+  breakTypes        BreakType[]
+  timesheet         TimesheetSettings?
+  holidays          BusinessHoliday[]
+  restDays          MemberRestDay[]
+  countTemplates    CountTemplate[]
+  countSessions     CountSession[]
+  bonusPlans        BonusPlan[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -217,6 +222,7 @@ model Branch {
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
   sales              Sale[]
+  posDayCloses       PosDayClose[]
   salesTarget        BranchSalesTarget?
   salesTargetResults BranchSalesTargetResult[]
   salesAlerts        BranchSalesAlert[]
@@ -306,6 +312,9 @@ model Membership {
   notificationPref     NotificationPreference?
   outbox               NotificationOutbox[]
   payRates             MemberPayRate[]
+  posMappings          PosMapping[]
+  staffSales           Sale[]
+  staffSaleItems       SaleItem[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -1255,6 +1264,8 @@ enum SalesSourceKind {
   FILE
   /// Kasa yazılımının API anahtarıyla gönderdiği satışlar.
   API
+  /// Kasa firmasının API'sinden bizim düzenli çektiğimiz satışlar (34. aşama).
+  PULL
 }
 
 enum SaleType {
@@ -1277,25 +1288,50 @@ enum SalePaymentMethod {
 
 /// Satış kaynağı: bir işletmenin bir kasa yazılımı ya da dosya biçimi.
 model SalesSource {
-  id         String          @id @default(uuid()) @db.Uuid
-  accountId  String          @map("account_id") @db.Uuid
-  businessId String          @map("business_id") @db.Uuid
+  id                 String          @id @default(uuid()) @db.Uuid
+  accountId          String          @map("account_id") @db.Uuid
+  businessId         String          @map("business_id") @db.Uuid
   /// Doluysa bütün satışlar bu şubeye yazılır; boşsa dosyadaki şube sütunu kullanılır.
-  branchId   String?         @map("branch_id") @db.Uuid
-  name       String
-  kind       SalesSourceKind
+  branchId           String?         @map("branch_id") @db.Uuid
+  name               String
+  kind               SalesSourceKind
   /// Dosya kaynağında sütun eşlemesi (bkz. src/sales/mapping.ts). Bir kez kaydedilir.
-  mapping    Json?
-  archivedAt DateTime?       @map("archived_at")
-  createdAt  DateTime        @default(now()) @map("created_at")
-  updatedAt  DateTime        @updatedAt @map("updated_at")
+  mapping            Json?
+  /// Çekme kaynağında kasa markası (bkz. src/pos-hub/adapters). FILE/API'de boş.
+  adapter            String?
+  /// Gizli olmayan bağlantı ayarları (ör. API adresi, kasa tarafındaki şube kimliği).
+  config             Json?
+  /// Şifreli bağlantı bilgisi (AES-256-GCM, POS_SECRET_KEY). Hiçbir uçta geri dönmez.
+  secretEnc          String?         @map("secret_enc")
+  /// Çekme durumu: kaldığı yer (imleç) ve son çekilen an.
+  syncState          Json?           @map("sync_state")
+  /// Çekme aralığı (dakika).
+  syncEveryMinutes   Int             @default(15) @map("sync_every_minutes")
+  nextSyncAt         DateTime?       @map("next_sync_at")
+  lastSyncAt         DateTime?       @map("last_sync_at")
+  lastSyncOkAt       DateTime?       @map("last_sync_ok_at")
+  lastSyncError      String?         @map("last_sync_error")
+  syncFailures       Int             @default(0) @map("sync_failures")
+  /// Bu kaynaktan son satış verisinin geldiği an (dosya, gönderim ya da çekme).
+  lastDataAt         DateTime?       @map("last_data_at")
+  /// Bu kadar dakika veri gelmezse uyarı. Boş: uyarı yok.
+  staleAfterMinutes  Int?            @map("stale_after_minutes")
+  /// Gecikme bildiriminin gittiği an; veri gelince sıfırlanır.
+  staleNotifiedAt    DateTime?       @map("stale_notified_at")
+  /// Z raporu ve fiş mutabakatında kabul edilen fark (kuruş).
+  reconcileTolerance Int             @default(100) @map("reconcile_tolerance")
+  archivedAt         DateTime?       @map("archived_at")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
 
-  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  branch   Branch?       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  apiKeys  SalesApiKey[]
-  imports  SalesImport[]
-  sales    Sale[]
+  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch    Branch?       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  apiKeys   SalesApiKey[]
+  imports   SalesImport[]
+  sales     Sale[]
+  mappings  PosMapping[]
+  dayCloses PosDayClose[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -1356,59 +1392,82 @@ model SalesImport {
 /// Satış fişi (adisyon). İade ayrı bir fiştir (type RETURN); iptal edilen
 /// fiş ciroya girmez ama iptal raporunda görünür.
 model Sale {
-  id            String     @id @default(uuid()) @db.Uuid
-  accountId     String     @map("account_id") @db.Uuid
-  businessId    String     @map("business_id") @db.Uuid
-  branchId      String     @map("branch_id") @db.Uuid
-  sourceId      String     @map("source_id") @db.Uuid
-  importId      String?    @map("import_id") @db.Uuid
+  id                String     @id @default(uuid()) @db.Uuid
+  accountId         String     @map("account_id") @db.Uuid
+  businessId        String     @map("business_id") @db.Uuid
+  branchId          String     @map("branch_id") @db.Uuid
+  sourceId          String     @map("source_id") @db.Uuid
+  importId          String?    @map("import_id") @db.Uuid
   /// Kaynağın kendi fiş kimliği. Aynı kaynakta tekildir (tekrar gönderim korunur).
-  externalId    String     @map("external_id")
-  receiptNo     String?    @map("receipt_no")
-  soldAt        DateTime   @map("sold_at")
-  type          SaleType   @default(SALE)
-  status        SaleStatus @default(COMPLETED)
+  externalId        String     @map("external_id")
+  receiptNo         String?    @map("receipt_no")
+  soldAt            DateTime   @map("sold_at")
+  type              SaleType   @default(SALE)
+  status            SaleStatus @default(COMPLETED)
   /// KDV dahil, indirim düşülmüş fiş toplamı (kuruş).
-  total         Int
-  discountTotal Int        @default(0) @map("discount_total")
-  taxTotal      Int?       @map("tax_total")
-  currency      String     @default("TRY")
-  cancelledAt   DateTime?  @map("cancelled_at")
-  createdAt     DateTime   @default(now()) @map("created_at")
-  updatedAt     DateTime   @updatedAt @map("updated_at")
+  total             Int
+  discountTotal     Int        @default(0) @map("discount_total")
+  taxTotal          Int?       @map("tax_total")
+  currency          String     @default("TRY")
+  cancelledAt       DateTime?  @map("cancelled_at")
+  /// Kasadaki garson/kasiyer: eşleme anahtarı (kimlik ya da "n:" + ad) ve adı (34. aşama).
+  staffRef          String?    @map("staff_ref")
+  staffName         String?    @map("staff_name")
+  /// Eşlemeden çözülen personel. Eşleme değişince yeniden yazılır.
+  staffMembershipId String?    @map("staff_membership_id") @db.Uuid
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
-  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  branch   Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  source   SalesSource   @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
-  import   SalesImport?  @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
-  items    SaleItem[]
-  payments SalePayment[]
+  staffMember Membership?   @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business    Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch      Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  source      SalesSource   @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  import      SalesImport?  @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
+  items       SaleItem[]
+  payments    SalePayment[]
 
   @@unique([accountId, id])
   @@unique([accountId, sourceId, externalId])
   @@index([accountId])
   @@index([branchId, soldAt])
   @@index([importId])
+  @@index([staffMembershipId])
   @@map("sales")
 }
 
 /// Fişteki ürün satırı.
 model SaleItem {
-  id          String  @id @default(uuid()) @db.Uuid
-  accountId   String  @map("account_id") @db.Uuid
-  saleId      String  @map("sale_id") @db.Uuid
-  name        String
-  category    String?
-  productCode String? @map("product_code")
-  quantity    Decimal @db.Decimal(12, 3)
+  id                String  @id @default(uuid()) @db.Uuid
+  accountId         String  @map("account_id") @db.Uuid
+  saleId            String  @map("sale_id") @db.Uuid
+  name              String
+  category          String?
+  productCode       String? @map("product_code")
+  quantity          Decimal @db.Decimal(12, 3)
   /// Birim fiyat (kuruş, KDV dahil).
-  unitPrice   Int     @map("unit_price")
+  unitPrice         Int     @map("unit_price")
   /// Satır toplamı (kuruş, KDV dahil, satır indirimi düşülmüş).
-  total       Int
+  total             Int
+  /// Eşleme anahtarları (34. aşama): kasadaki ürün, kategori ve KDV değerinin karşılaştırma
+  /// biçimi. Eşleme değişince satırlar bu anahtarlarla yeniden çözülür.
+  productKey        String? @map("product_key")
+  categoryKey       String? @map("category_key")
+  taxKey            String? @map("tax_key")
+  /// Kasadaki KDV bilgisi (ör. "%10", "KDV1") ve eşlemeden çözülen oran (on binde: 1000 = %10).
+  taxLabel          String? @map("tax_label")
+  taxRateBp         Int?    @map("tax_rate_bp")
+  /// Bizim kategorimiz (eşlemeden çözülür).
+  categoryId        String? @map("category_id") @db.Uuid
+  /// Satırı giren garson (kasa böyle veriyorsa): eşleme anahtarı, ad ve çözülen personel.
+  staffRef          String? @map("staff_ref")
+  staffName         String? @map("staff_name")
+  staffMembershipId String? @map("staff_membership_id") @db.Uuid
 
-  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale        Sale             @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+  ourCategory ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  staffMember Membership?      @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
   @@index([saleId])
@@ -1422,6 +1481,8 @@ model SalePayment {
   saleId    String            @map("sale_id") @db.Uuid
   method    SalePaymentMethod
   /// Kasadaki asıl adı (ör. "Multinet", "Yemeksepeti").
+  /// Eşleme anahtarı (34. aşama); eşleme değişince ödeme türü buna göre güncellenir.
+  labelKey  String?           @map("label_key")
   label     String?
   amount    Int
 
@@ -2207,4 +2268,121 @@ model BonusPointAdjustment {
   @@index([accountId])
   @@index([planId, businessDate])
   @@map("bonus_point_adjustments")
+}
+
+// ---------------------------------------------------------------------------
+// 34. aşama: kasa bağlantı merkezi (eşleme, Z raporu mutabakatı, tazelik)
+// ---------------------------------------------------------------------------
+
+/// İşletmenin kendi ürün kategorileri. Kasadan gelen ürün ve kategoriler bunlara eşlenir.
+model ProductCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account   Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business     @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  mappings  PosMapping[]
+  saleItems SaleItem[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("product_categories")
+}
+
+enum PosMappingKind {
+  /// Kasadaki ürün → bizim kategorimiz.
+  PRODUCT
+  /// Kasadaki kategori → bizim kategorimiz.
+  CATEGORY
+  /// Kasadaki KDV bilgisi → oran.
+  TAX
+  /// Kasadaki ödeme adı → ödeme türü.
+  PAYMENT
+  /// Kasadaki garson/kasiyer → personel.
+  STAFF
+}
+
+/// Bir kaynaktan görülen dış değer ve bizim tarafta neye karşılık geldiği.
+model PosMapping {
+  id            String             @id @default(uuid()) @db.Uuid
+  accountId     String             @map("account_id") @db.Uuid
+  sourceId      String             @map("source_id") @db.Uuid
+  kind          PosMappingKind
+  /// Karşılaştırma anahtarı (kimlik ya da küçük harfli ad).
+  externalKey   String             @map("external_key")
+  /// Kasada görünen ad.
+  externalLabel String             @map("external_label")
+  seenCount     Int                @default(0) @map("seen_count")
+  firstSeenAt   DateTime           @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime           @default(now()) @map("last_seen_at")
+  categoryId    String?            @map("category_id") @db.Uuid
+  taxRateBp     Int?               @map("tax_rate_bp")
+  paymentMethod SalePaymentMethod? @map("payment_method")
+  membershipId  String?            @map("membership_id") @db.Uuid
+  /// Eşleme gerekmez (ör. kasadaki deneme ürünü); uyarı vermez.
+  ignored       Boolean            @default(false)
+  /// Kuralla kendiliğinden çözüldü (ör. "Nakit" → CASH, "10" → %10). Kişi değiştirebilir.
+  auto          Boolean            @default(false)
+  updatedById   String?            @map("updated_by_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source     SalesSource      @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  category   ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  membership Membership?      @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceId, kind, externalKey])
+  @@index([accountId])
+  @@map("pos_mappings")
+}
+
+enum PosDayCloseOrigin {
+  /// Yönetici panelden girdi.
+  MANUAL
+  /// Kasa bağlantısı gönderdi.
+  PUSH
+  /// Kasa firmasının API'sinden çekildi.
+  PULL
+}
+
+/// Gün sonu (Z) raporu: kasanın o gün için verdiği toplam. Mutabakat okunurken hesaplanır.
+model PosDayClose {
+  id            String            @id @default(uuid()) @db.Uuid
+  accountId     String            @map("account_id") @db.Uuid
+  businessId    String            @map("business_id") @db.Uuid
+  branchId      String            @map("branch_id") @db.Uuid
+  /// Doluysa yalnızca bu kaynağın satışlarıyla karşılaştırılır.
+  sourceId      String?           @map("source_id") @db.Uuid
+  businessDate  DateTime          @map("business_date") @db.Date
+  zNo           String?           @map("z_no")
+  /// Net satış (iade düşülmüş, KDV dahil), kuruş.
+  total         Int
+  receiptCount  Int?              @map("receipt_count")
+  cashTotal     Int?              @map("cash_total")
+  cardTotal     Int?              @map("card_total")
+  origin        PosDayCloseOrigin
+  note          String?
+  enteredById   String?           @map("entered_by_id") @db.Uuid
+  enteredByName String?           @map("entered_by_name")
+  /// "Z tutmuyor" bildiriminin gittiği an.
+  notifiedAt    DateTime?         @map("notified_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  account  Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business     @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  source   SalesSource? @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, businessDate])
+  @@map("pos_day_closes")
 }

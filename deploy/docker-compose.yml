@@ -72,6 +72,9 @@ services:
       # Yenileme yalnızca gerçek ödeme sağlayıcısı bağlanınca açılmalı (ör. 60).
       BILLING_RENEWAL_INTERVAL_MINUTES: ${BILLING_RENEWAL_INTERVAL_MINUTES:-0}
       ACCOUNT_PURGE_INTERVAL_MINUTES: ${ACCOUNT_PURGE_INTERVAL_MINUTES:-60}
+      # Kasa bağlantı merkezi: çekme, gecikme ve Z uyarıları (docs/asama-34.md).
+      POS_HUB_INTERVAL_MINUTES: ${POS_HUB_INTERVAL_MINUTES:-5}
+      POS_SECRET_KEY: ${POS_SECRET_KEY:-}
       # Tekrarlı görevlerin günlük görevini açar (docs/asama-31.md).
       TASK_RECURRENCE_INTERVAL_MINUTES: ${TASK_RECURRENCE_INTERVAL_MINUTES:-15}
       # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.

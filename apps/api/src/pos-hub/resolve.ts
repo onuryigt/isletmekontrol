@@ -1,0 +1,168 @@
+/**
+ * Kasa eşlemelerinin uygulanması (34. aşama).
+ *
+ * Satır yazılırken kasadaki değerlerin anahtarı (ürün, kategori, KDV, ödeme,
+ * garson) satıra yazılır. Buradaki iki adım:
+ *
+ * 1. Keşif: kaynakta görülen her yeni değer `pos_mappings`'e eklenir ve
+ *    açık kurallarla kendiliğinden çözülür ("Nakit" → nakit, "%10" → %10,
+ *    bizim kategoriyle aynı adlı kategori). Garson kendiliğinden bağlanmaz:
+ *    ad benzerliği yalnızca öneri olarak gösterilir (yanlış kişiye prim
+ *    yazılmasın).
+ * 2. Çözüm: eşlemeler satırlara yazılır (kategori, KDV oranı, ödeme türü,
+ *    personel). Eşleme değişince aynı adım kaynağın bütün satırlarına
+ *    yeniden uygulanır; raporlar ve prim hep güncel eşlemeyi görür.
+ *
+ * Hepsi hesabın bağlamında, RLS altında çalışır.
+ */
+import { PosMappingKind, Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { normKey } from '../sales/parse';
+import { paymentMethodOf, taxRateFromLabel } from '../sales/normalized';
+
+export const MAPPING_KINDS: PosMappingKind[] = ['PRODUCT', 'CATEGORY', 'TAX', 'PAYMENT', 'STAFF'];
+
+interface Scope {
+  accountId: string;
+  sourceId: string;
+  /** Yalnızca bu satışlar; verilmezse kaynağın bütün satışları. */
+  saleIds?: string[];
+}
+
+function saleFilter(scope: Scope) {
+  return scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty;
+}
+
+interface DiscoveredRow {
+  id: string;
+  kind: PosMappingKind;
+  external_key: string;
+  external_label: string;
+  inserted: boolean;
+}
+
+/**
+ * Görülen değerleri eşleme tablosuna ekler. `full`: kaynağın tamamı yeniden
+ * sayılır (görülme sayısı baştan hesaplanır); değilse sayılar artar.
+ */
+export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = {}): Promise<number> {
+  if (scope.saleIds && scope.saleIds.length === 0) return 0;
+  const f = saleFilter(scope);
+  const k = (kind: PosMappingKind) => Prisma.sql`${kind}::"PosMappingKind"`;
+  const seen = opts.full
+    ? Prisma.sql`seen_count = EXCLUDED.seen_count`
+    : Prisma.sql`seen_count = pos_mappings.seen_count + EXCLUDED.seen_count`;
+  const rows = await tx.$queryRaw<DiscoveredRow[]>(Prisma.sql`
+    WITH found AS (
+      SELECT ${k('PRODUCT')} AS kind, si.product_key AS key, max(si.name) AS label, count(*)::int AS n
+        FROM sale_items si JOIN sales s ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.product_key IS NOT NULL ${f}
+        GROUP BY si.product_key
+      UNION ALL
+      SELECT ${k('CATEGORY')}, si.category_key, max(si.category), count(*)::int
+        FROM sale_items si JOIN sales s ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.category_key IS NOT NULL ${f}
+        GROUP BY si.category_key
+      UNION ALL
+      SELECT ${k('TAX')}, si.tax_key, max(COALESCE(si.tax_label, si.tax_key)), count(*)::int
+        FROM sale_items si JOIN sales s ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.tax_key IS NOT NULL ${f}
+        GROUP BY si.tax_key
+      UNION ALL
+      SELECT ${k('PAYMENT')}, sp.label_key, max(COALESCE(sp.label, sp.method::text)), count(*)::int
+        FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND sp.label_key IS NOT NULL ${f}
+        GROUP BY sp.label_key
+      UNION ALL
+      SELECT ${k('STAFF')}, x.key, max(x.label), count(DISTINCT x.sale_id)::int FROM (
+        SELECT s.id AS sale_id, s.staff_ref AS key, COALESCE(s.staff_name, s.staff_ref) AS label
+          FROM sales s WHERE s.source_id = ${scope.sourceId}::uuid AND s.staff_ref IS NOT NULL ${f}
+        UNION ALL
+        SELECT s.id, si.staff_ref, COALESCE(si.staff_name, si.staff_ref)
+          FROM sale_items si JOIN sales s ON s.id = si.sale_id
+          WHERE s.source_id = ${scope.sourceId}::uuid AND si.staff_ref IS NOT NULL ${f}
+      ) x GROUP BY x.key
+    )
+    INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, updated_at)
+    SELECT gen_random_uuid(), ${scope.accountId}::uuid, ${scope.sourceId}::uuid, kind, key, left(COALESCE(NULLIF(btrim(label), ''), key), 200), n, now()
+      FROM found
+    ON CONFLICT (source_id, kind, external_key) DO UPDATE SET ${seen}, last_seen_at = now()
+    RETURNING id, kind, external_key, external_label, (xmax = 0) AS inserted
+  `);
+  const fresh = rows.filter((r) => r.inserted);
+  if (fresh.length) await applyAutoRules(tx, scope.sourceId, fresh);
+  return fresh.length;
+}
+
+/** Yeni görülen değerlere açık kuralları uygular. */
+async function applyAutoRules(tx: Tx, sourceId: string, fresh: DiscoveredRow[]) {
+  const needsCategories = fresh.some((r) => r.kind === 'CATEGORY');
+  let categories = new Map<string, string>();
+  if (needsCategories) {
+    const source = await tx.salesSource.findUnique({ where: { id: sourceId }, select: { businessId: true } });
+    const list = source
+      ? await tx.productCategory.findMany({ where: { businessId: source.businessId, archivedAt: null }, select: { id: true, name: true } })
+      : [];
+    categories = new Map(list.map((c) => [normKey(c.name), c.id]));
+  }
+  for (const r of fresh) {
+    let data: Prisma.PosMappingUpdateInput | null = null;
+    if (r.kind === 'PAYMENT') {
+      const m = paymentMethodOf(r.external_label);
+      if (m !== 'OTHER') data = { paymentMethod: m, auto: true };
+    } else if (r.kind === 'TAX') {
+      const rate = taxRateFromLabel(r.external_label) ?? taxRateFromLabel(r.external_key);
+      if (rate !== null) data = { taxRateBp: rate, auto: true };
+    } else if (r.kind === 'CATEGORY') {
+      const id = categories.get(r.external_key);
+      if (id) data = { category: { connect: { id } }, auto: true };
+    }
+    if (data) await tx.posMapping.update({ where: { id: r.id }, data });
+  }
+}
+
+/**
+ * Eşlemeleri satırlara yazar. `kinds` verilirse yalnızca o türlerin
+ * etkilediği sütunlar güncellenir (eşleme değişikliğinde gereksiz yazma olmasın).
+ */
+export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MAPPING_KINDS): Promise<void> {
+  if (scope.saleIds && scope.saleIds.length === 0) return;
+  const f = saleFilter(scope);
+  const want = new Set(kinds);
+  const lookup = (kind: PosMappingKind, col: Prisma.Sql, keyExpr: Prisma.Sql) =>
+    Prisma.sql`(SELECT m.${col} FROM pos_mappings m WHERE m.source_id = s.source_id AND m.kind = ${kind}::"PosMappingKind" AND m.external_key = ${keyExpr} AND NOT m.ignored)`;
+  const raw = Prisma.raw;
+
+  const itemSets: Prisma.Sql[] = [];
+  if (want.has('PRODUCT') || want.has('CATEGORY')) {
+    itemSets.push(Prisma.sql`category_id = COALESCE(${lookup('PRODUCT', raw('category_id'), raw('si.product_key'))}, ${lookup('CATEGORY', raw('category_id'), raw('si.category_key'))})`);
+  }
+  if (want.has('TAX')) itemSets.push(Prisma.sql`tax_rate_bp = COALESCE(${lookup('TAX', raw('tax_rate_bp'), raw('si.tax_key'))}, si.tax_rate_bp)`);
+  if (want.has('STAFF')) itemSets.push(Prisma.sql`staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('si.staff_ref'))}`);
+  if (itemSets.length) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE sale_items si SET ${Prisma.join(itemSets, ', ')}
+      FROM sales s WHERE s.id = si.sale_id AND s.source_id = ${scope.sourceId}::uuid ${f}`);
+  }
+  if (want.has('STAFF')) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE sales s SET staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('s.staff_ref'))}
+      WHERE s.source_id = ${scope.sourceId}::uuid ${f}`);
+  }
+  if (want.has('PAYMENT')) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE sale_payments sp SET method = COALESCE(${lookup('PAYMENT', raw('payment_method'), raw('sp.label_key'))}, sp.method)
+      FROM sales s WHERE s.id = sp.sale_id AND s.source_id = ${scope.sourceId}::uuid ${f}`);
+  }
+}
+
+/** Yeni yazılan satışlar için: keşif + çözüm. */
+export async function afterWrite(tx: Tx, scope: Scope): Promise<void> {
+  if (scope.saleIds && scope.saleIds.length === 0) return;
+  await discover(tx, scope);
+  await resolve(tx, scope);
+  // Tazelik: bu kaynaktan veri geldi; gecikme uyarısı yeniden kurulabilir.
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE sales_sources SET last_data_at = now(), stale_notified_at = NULL WHERE id = ${scope.sourceId}::uuid`);
+}
