@@ -49,11 +49,15 @@ model User {
   passwordHash      String    @map("password_hash")
   /// Parola en son ne zaman değişti. Bundan önce verilmiş oturum jetonları geçersizdir.
   passwordChangedAt DateTime? @map("password_changed_at")
+  /// E-posta adresinin sahibi olduğunu doğruladığı an. Boşsa davet gönderemez,
+  /// abonelik başlatamaz, yeni hesap açamaz ve bildirim e-postası almaz.
+  emailVerifiedAt   DateTime? @map("email_verified_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   memberships         Membership[]
   passwordResetTokens PasswordResetToken[]
+  emailVerifications  EmailVerification[]
   legalAcceptances    LegalAcceptance[]
 
   @@map("users")
@@ -110,6 +114,7 @@ model Account {
   salesAlerts        BranchSalesAlert[]
   branchQuietHours   BranchQuietHours[]
   notificationOutbox NotificationOutbox[]
+  onboarding         AccountOnboarding?
 
   @@map("accounts")
 }
@@ -301,6 +306,27 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// E-posta doğrulama: tek kayıtta 6 haneli kod ve bağlantı jetonu. Yalnızca
+/// özetler saklanır. Yeni kod istenince önceki kayıtlar kullanılmış sayılır.
+model EmailVerification {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// Kodun gönderildiği adres; kişinin e-postası değişirse kod geçmez.
+  email      String
+  secretHash String    @map("secret_hash")
+  codeHash   String    @map("code_hash")
+  /// Yanlış kod denemesi. Sınır aşılınca kod kullanılamaz.
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("email_verifications")
 }
 
 // ---------------------------------------------------------------------------
@@ -1088,4 +1114,26 @@ model NotificationOutbox {
   @@index([releaseAt])
   @@index([membershipId])
   @@map("notification_outbox")
+}
+
+/// İlk kurulum sihirbazının ilerlemesi (hesap başına bir satır). Satır yoksa
+/// hiçbir adım yapılmamıştır. E-posta doğrulama adımı kullanıcıdan okunur.
+model AccountOnboarding {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @unique @map("account_id") @db.Uuid
+  /// Tamamlanan adımlar: BUSINESS, BRANCH, TEAM, SALES.
+  completed   String[]  @default([])
+  /// Atlanan adımlar (sonra yine yapılabilir).
+  skipped     String[]  @default([])
+  /// Satışların nasıl geleceği: FILE, API ya da LATER.
+  salesMethod String?   @map("sales_method")
+  /// Sahip kurulum kartını panelden kaldırdı.
+  dismissedAt DateTime? @map("dismissed_at")
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("account_onboarding")
 }

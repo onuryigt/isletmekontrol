@@ -2,11 +2,12 @@ import { Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/commo
 import type { Request } from 'express';
 
 import { Access } from '../access/access';
-import { CurrentAccess, CurrentUserId, Public, UserOnly } from '../common/decorators';
+import { CurrentAccess, CurrentUserId, Public, RequireVerifiedEmail, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
 import { AuthService } from './auth.service';
-import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto } from './dto';
+import { AcceptInvitationDto, CreateAccountDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, SignupDto, VerifyEmailCodeDto, VerifyEmailLinkDto } from './dto';
+import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
 
 @Controller()
@@ -15,6 +16,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly tokens: TokenVerifier,
     private readonly passwordReset: PasswordResetService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   @Public()
@@ -49,6 +51,7 @@ export class AuthController {
   }
 
   @UserOnly()
+  @RequireVerifiedEmail()
   @Post('accounts')
   createAccount(@CurrentUserId() userId: string, @Body() dto: CreateAccountDto) {
     return this.auth.createAccount(userId, dto);
@@ -80,6 +83,39 @@ export class AuthController {
   @Post('auth/password/forgot')
   forgot(@Body() dto: ForgotPasswordDto) {
     return this.passwordReset.requestReset(dto.email);
+  }
+
+  /** E-posta doğrulama durumu: doğrulandı mı, bekleyen kod, yeni kod için kalan süre. */
+  @UserOnly()
+  @Get('auth/email/verification')
+  verificationStatus(@CurrentUserId() userId: string) {
+    return this.emailVerification.status(userId);
+  }
+
+  /** Yeni doğrulama kodu gönderir (60 sn ara, saatte en fazla 5). */
+  @UserOnly()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.emailVerificationSend)
+  @Post('auth/email/verification')
+  sendVerification(@CurrentUserId() userId: string) {
+    return this.emailVerification.send(userId);
+  }
+
+  @UserOnly()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.emailVerificationCode)
+  @Post('auth/email/verify')
+  verifyEmailCode(@CurrentUserId() userId: string, @Body() dto: VerifyEmailCodeDto) {
+    return this.emailVerification.verifyCode(userId, dto.code);
+  }
+
+  /** E-postadaki bağlantı. Giriş gerekmez. */
+  @Public()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.emailVerificationLink)
+  @Post('auth/email/verify-link')
+  verifyEmailLink(@Body() dto: VerifyEmailLinkDto) {
+    return this.emailVerification.verifyLink(dto.token);
   }
 
   @Public()

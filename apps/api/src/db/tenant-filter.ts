@@ -45,6 +45,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   NotificationPreference: 'accountId',
   BranchQuietHours: 'accountId',
   NotificationOutbox: 'accountId',
+  AccountOnboarding: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

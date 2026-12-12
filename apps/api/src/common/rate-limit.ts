@@ -132,6 +132,10 @@ export const LIMITS = {
     { name: 'forgot', limit: 5, windowSec: HOUR, by: ['ip', 'email'] },
   ],
   passwordReset: [{ name: 'reset', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Asıl gönderim sınırı serviste (60 sn ara, saatte 5); bu kaba kuvvete karşı. */
+  emailVerificationSend: [{ name: 'verify-send', limit: 10, windowSec: HOUR, by: ['ip', 'user'] }],
+  emailVerificationCode: [{ name: 'verify-code', limit: 20, windowSec: 15 * MIN, by: ['ip', 'user'] }],
+  emailVerificationLink: [{ name: 'verify-link', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
   invitationPreview: [{ name: 'invite-preview', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
   invitationAccept: [{ name: 'invite-accept', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
   /** Parola soran hassas işlemler (hesap kapatma, kişisel hesabı silme). */

@@ -13,6 +13,7 @@ import { pricingFromEnv } from './billing/pricing';
 import { RenewalScheduler } from './billing/renewal.scheduler';
 import { AuthService } from './auth/auth.service';
 import { PasswordResetService } from './auth/password-reset.service';
+import { EmailVerificationService } from './auth/email-verification.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
@@ -48,6 +49,8 @@ import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
+import { OnboardingController } from './onboarding/onboarding.controller';
+import { OnboardingService } from './onboarding/onboarding.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
 
@@ -69,7 +72,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, ...WORKFORCE_CONTROLLERS],
+  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -79,6 +82,7 @@ function jwtSecret() {
     MembersService,
     TokenVerifier,
     PasswordResetService,
+    EmailVerificationService,
     BillingService,
     RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
@@ -95,6 +99,7 @@ function jwtSecret() {
     OverviewService,
     SalesIngestService,
     PrivacyService,
+    OnboardingService,
     PurgeScheduler,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },

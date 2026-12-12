@@ -7,6 +7,7 @@ export const USER_ONLY_KEY = 'auth:userOnly';
 export const PERMISSION_KEY = 'auth:permission';
 export const OWNER_ONLY_KEY = 'auth:ownerOnly';
 export const ALLOW_READ_ONLY_KEY = 'auth:allowWhenReadOnly';
+export const VERIFIED_EMAIL_KEY = 'auth:verifiedEmail';
 
 /** Kimlik istemeyen uç (kayıt, giriş). */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
@@ -29,6 +30,12 @@ export const OwnerOnly = () => SetMetadata(OWNER_ONLY_KEY, true);
  * uçları: deneme ya da abonelik bitince sahip ödeme yapabilmeli.
  */
 export const AllowWhenReadOnly = () => SetMetadata(ALLOW_READ_ONLY_KEY, true);
+
+/**
+ * Uç doğrulanmış e-posta ister: davet göndermek, abonelik başlatmak, yeni
+ * hesap açmak. Doğrulanmamışsa 403 `EMAIL_NOT_VERIFIED`.
+ */
+export const RequireVerifiedEmail = () => SetMetadata(VERIFIED_EMAIL_KEY, true);
 
 /** Hesap seçilmiş isteklerde üyenin yetkisi (`Access`). */
 export const CurrentAccess = createParamDecorator((_: unknown, ctx: ExecutionContext) => {

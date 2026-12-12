@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Client } from 'pg';
 import request from 'supertest';
 
 export function testEnv(): { ownerUrl: string; appUrl: string } {
@@ -66,12 +67,34 @@ export interface SignedUp {
   email: string;
 }
 
-export async function signup(app: INestApplication, businessName = 'Deneme Kafe', phone = uniquePhone()): Promise<SignedUp> {
+/** Kişinin e-postasını doğrulanmış sayar (testlerde postadaki kodu girmek yerine). */
+export async function markEmailVerified(userId: string, verified = true) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('UPDATE users SET email_verified_at = $2 WHERE id = $1', [userId, verified ? new Date() : null]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
+ * Kayıt olur. Testlerin çoğu davet, abonelik gibi doğrulanmış e-posta
+ * isteyen işler yaptığı için e-posta doğrulanmış sayılır; doğrulama
+ * akışını deneyen testler `{ verified: false }` verir.
+ */
+export async function signup(
+  app: INestApplication,
+  businessName = 'Deneme Kafe',
+  phone = uniquePhone(),
+  opts: { verified?: boolean } = {},
+): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
   const res = await request(app.getHttpServer())
     .post('/auth/signup')
     .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
+  if (opts.verified !== false) await markEmailVerified(res.body.user.id);
   return {
     token: res.body.accessToken,
     accountId: res.body.account.id,

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  OnboardingState,
   AttendanceMe,
   AttendanceRecord,
   Branch,
@@ -31,6 +32,7 @@ export const useBranches = (enabled = true) => useAccountQuery<Branch[]>('branch
 export const useMembers = (enabled = true) => useAccountQuery<Member[]>('members', '/members', enabled);
 export const useInvitations = (enabled = true) => useAccountQuery<Invitation[]>('invitations', '/invitations', enabled);
 export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled);
+export const useOnboarding = (enabled = true) => useAccountQuery<OnboardingState>('onboarding', '/onboarding', enabled);
 export const usePermissionCatalog = (enabled = true) => useAccountQuery<PermissionDef[]>('permissions', '/permissions', enabled);
 
 function qs(params: Record<string, string | undefined>) {

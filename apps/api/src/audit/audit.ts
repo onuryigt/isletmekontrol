@@ -59,6 +59,8 @@ export const AUDIT_ACTIONS = {
   'payroll.rate_deleted': 'Personel ücreti kaydı silindi',
   'sales.target_set': 'Şube ciro hedefi girildi veya değişti',
   'sales.target_deleted': 'Şube ciro hedefi kaldırıldı',
+  'onboarding.step_completed': 'Kurulum adımı tamamlandı',
+  'onboarding.step_skipped': 'Kurulum adımı atlandı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

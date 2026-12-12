@@ -8,10 +8,11 @@ import type { ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common';
-import { accountStatusText, can } from '../../lib/permissions';
+import { accountStatusText, can, isOwner } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { DailyOverview } from './DailyOverview';
+import { SetupCard } from './SetupWizard';
 
 function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; value: number | string; to?: string }) {
   return (
@@ -45,6 +46,8 @@ export function OverviewPage() {
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const members = useMembers(can(access, 'MEMBER_VIEW'));
   const firstName = user?.fullName.split(' ')[0] ?? '';
+  // Hesap sahibi kurulum kartını görür; diğer yöneticilere kısa başlangıç listesi.
+  const owner = !!access && isOwner(access);
 
   const steps = [
     {
@@ -75,11 +78,12 @@ export function OverviewPage() {
       to: '/panel/roller',
       show: can(access, 'ROLE_MANAGE'),
     },
-  ].filter((s) => s.show);
+  ].filter((s) => s.show && !owner);
 
   return (
     <>
       <PageHeader title={`Merhaba ${firstName}`} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
+      {owner && <SetupCard />}
       {(can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW')) && <DailyOverview />}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (

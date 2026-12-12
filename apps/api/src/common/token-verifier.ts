@@ -17,16 +17,21 @@ export class TokenVerifier {
   ) {}
 
   async verifyBearer(header: unknown): Promise<string> {
+    return (await this.verify(header)).userId;
+  }
+
+  /** Jetonu doğrular; kişinin e-postasını doğrulayıp doğrulamadığını da döner. */
+  async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean }> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new UnauthorizedException();
     const payload = await this.jwt.verifyAsync<{ sub: string; iat?: number }>(header.slice(7)).catch(() => null);
     if (!payload?.sub || !UUID.test(payload.sub)) throw new UnauthorizedException();
     const user = await this.db.run({ userId: payload.sub }, (tx) =>
-      tx.user.findUnique({ where: { id: payload.sub }, select: { passwordChangedAt: true } }),
+      tx.user.findUnique({ where: { id: payload.sub }, select: { passwordChangedAt: true, emailVerifiedAt: true } }),
     );
     if (!user) throw new UnauthorizedException();
     if (user.passwordChangedAt && (payload.iat ?? 0) < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
       throw new UnauthorizedException('Parolanız değişti, yeniden giriş yapın.');
     }
-    return payload.sub;
+    return { userId: payload.sub, emailVerified: !!user.emailVerifiedAt };
   }
 }
