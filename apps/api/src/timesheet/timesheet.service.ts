@@ -202,7 +202,8 @@ export class TimesheetService {
         let m = netByPerson.get(r.membershipId);
         if (!m) netByPerson.set(r.membershipId, (m = new Map()));
         m.set(d, (m.get(d) ?? 0) + recordDurations(r, now).netMinutes);
-        if (!r.clockOutAt) {
+        // Açık ya da çıkışı eksik kapatılmış kayıt: puantajda düzeltilmesi gereken gün.
+        if (!r.clockOutAt || r.clockOutMissing) {
           let o = openByPerson.get(r.membershipId);
           if (!o) openByPerson.set(r.membershipId, (o = new Set()));
           o.add(d);

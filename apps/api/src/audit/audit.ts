@@ -39,6 +39,7 @@ export const AUDIT_ACTIONS = {
   'branch.quiet_hours_set': 'Şubenin sessiz saatleri değişti',
   'attendance.created': 'Mesai kaydı elle eklendi',
   'attendance.updated': 'Mesai kaydı düzeltildi',
+  'attendance.clock_out_missing': 'Çıkışı yapılmamış mesai kaydı kapatıldı',
   'attendance.deleted': 'Mesai kaydı silindi',
   'kiosk.created': 'Giriş-çıkış kioskü eklendi',
   'kiosk.updated': 'Giriş-çıkış kioskünün adı değişti',

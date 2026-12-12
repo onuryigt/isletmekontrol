@@ -95,7 +95,9 @@ describe('vardiya ve giriş eşleştirme', () => {
   it('açık kayıt erken çıkış sayılmaz; çalışılan süre aralıkla sınırlanır', () => {
     const open = rec('2026-12-10T09:00:00Z', null);
     expect(evaluateShift(shift, [open], { graceMinutes: 5, now, onLeave: false }).earlyLeave).toBe(false);
-    expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-10T12:00:00Z'), now)).toBe(180);
+    expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-10T12:00:00Z'), d('2026-12-10T20:00:00Z'))).toBe(180);
+    // 14 saati geçen açık kayıt "çıkışı unutulmuş" sayılır: yönetici düzeltene kadar süre yazılmaz.
+    expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-10T12:00:00Z'), now)).toBe(0);
     expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-12T00:00:00Z'), d('2026-12-10T10:00:00Z'))).toBe(60);
   });
 });

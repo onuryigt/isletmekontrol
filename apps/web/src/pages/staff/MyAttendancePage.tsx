@@ -90,6 +90,12 @@ export function MyAttendancePage() {
             {timeOf(now)}
           </Typography>
           <Typography color="text.secondary">{fmtDay(now)}</Typography>
+          {me.data.missingClockOut && (
+            <Alert severity="warning" sx={{ mt: 2, textAlign: 'left' }}>
+              {fmtDay(me.data.missingClockOut.clockInAt)} {timeOf(me.data.missingClockOut.clockInAt)} girişinizin ({me.data.missingClockOut.branchName}) çıkışı yapılmamış.
+              Bu kaydın süresi sayılmıyor; çıkış saatini yöneticiniz girecek. Bugün için yeniden giriş yapabilirsiniz.
+            </Alert>
+          )}
           {open ? (
             <Alert severity="success" icon={false} sx={{ mt: 2, justifyContent: 'center' }}>
               {timeOf(open.clockInAt)} itibarıyla {open.branchName} şubesindesiniz · {fmtDuration(minutesBetween(open.clockInAt, now))}
@@ -215,10 +221,10 @@ export function MyAttendancePage() {
                 {i > 0 && <Divider component="li" />}
                 <ListItem>
                   <ListItemText
-                    primary={`${fmtDay(r.clockInAt)} · ${timeOf(r.clockInAt)} – ${r.clockOutAt ? timeOf(r.clockOutAt) : 'devam ediyor'}`}
+                    primary={`${fmtDay(r.clockInAt)} · ${timeOf(r.clockInAt)} – ${r.missingClockOut ? 'çıkış yapılmadı' : r.clockOutAt ? timeOf(r.clockOutAt) : 'devam ediyor'}`}
                     secondary={`${r.branchName}${r.breakMinutes ? ` · mola ${fmtDuration(r.breakMinutes)}` : ''}${r.edited ? ' · yönetici düzeltti' : ''}`}
                   />
-                  {r.clockOutAt && (
+                  {r.clockOutAt && !r.missingClockOut && (
                     <Typography variant="body2" title={r.unpaidBreakMinutes ? 'Ücretsiz molalar düşülmüş net süre' : undefined}>
                       {fmtDuration(r.netMinutes ?? minutesBetween(r.clockInAt, r.clockOutAt))}
                     </Typography>

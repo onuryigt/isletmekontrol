@@ -11,6 +11,7 @@
  */
 import { workedMinutesWithin } from '../reports/punctuality';
 import type { BreakIn } from '../workforce/breaks';
+import { countedEnd } from '../workforce/open-record';
 
 export type PayTypeIn = 'HOURLY' | 'MONTHLY';
 
@@ -199,7 +200,7 @@ export function laborByPersonDay(
   for (const r of records) {
     const list = byBranch.get(r.branchId);
     if (!list) continue;
-    const end = (r.clockOutAt ?? now).getTime();
+    const end = countedEnd(r, now).getTime();
     for (const w of overlapping(list, r.clockInAt.getTime(), end)) {
       const m = workedMinutesWithin(r, w.start, w.end, now);
       if (m <= 0) continue;

@@ -141,6 +141,18 @@ describe('personel: giriş-çıkış', () => {
     expect(await screen.findByText('Açık bir girişiniz yok.')).toBeInTheDocument();
   });
 
+  it('çıkışı unutulan kayıt için uyarır; giriş düğmesi yine açıktır', async () => {
+    renderApp('/m/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /attendance/me': attendanceMe({ open: null, missingClockOut: { clockInAt: new Date(Date.now() - 20 * 3_600_000).toISOString(), branchName: 'Kadıköy' } }),
+      },
+    });
+    expect(await screen.findByText(/girişinizin \(Kadıköy\) çıkışı yapılmamış/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+  });
+
   it('ana ekrandaki kart ilgili sayfayı açar', async () => {
     renderApp('/m', { ...signedIn, routes: { ...signedInRoutes(staffAccess()), 'GET /tasks': [] } });
     const card = await screen.findByRole('region', { name: 'Görevlerim' });
@@ -309,6 +321,19 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     const tile = screen.getByRole('region', { name: 'Çıkış yapmamış' });
     expect(tile).toHaveTextContent('1 kayıt');
     expect(tile).toHaveTextContent('Deniz Ak');
+  });
+
+  it('çıkışı yapılmamış kayıtta çıkış saati girilmeden kaydetmez', async () => {
+    const inAt = new Date(Date.now() - 30 * 3_600_000).toISOString();
+    const missing = record({ id: 'a9', membershipId: 'm-9', personName: 'Deniz Ak', clockInAt: inAt, clockOutAt: inAt, missingClockOut: true, netMinutes: 0 });
+    renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [missing] } });
+    const table = await screen.findByRole('table', { name: 'Giriş-çıkış kayıtları' });
+    expect(within(table).getByText('Çıkış yok')).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole('button', { name: 'Deniz Ak kaydını düzenle' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/süresi puantaja girmiyor/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Çıkış saatini girin.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
   });
 
   it('yönetici kendi kaydını düzeltemez, sahibi düzeltebilir', async () => {

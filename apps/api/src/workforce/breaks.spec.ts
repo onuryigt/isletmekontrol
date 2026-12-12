@@ -16,7 +16,7 @@ describe('mola hesapları', () => {
   };
 
   it('net süre = giriş-çıkış eksi ücretsiz molalar', () => {
-    expect(recordDurations(rec, now)).toEqual({ grossMinutes: 480, breakMinutes: 60, unpaidBreakMinutes: 45, netMinutes: 435 });
+    expect(recordDurations(rec, now)).toEqual({ grossMinutes: 480, breakMinutes: 60, unpaidBreakMinutes: 45, netMinutes: 435, missingClockOut: false });
     expect(workedMinutesWithin(rec, d('2026-12-10T00:00:00Z'), d('2026-12-11T00:00:00Z'), now)).toBe(435);
   });
 

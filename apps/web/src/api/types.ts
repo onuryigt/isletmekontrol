@@ -405,6 +405,8 @@ export interface AttendanceRecord {
   breakMinutes: number;
   unpaidBreakMinutes: number;
   netMinutes: number;
+  /** Cila 4: çıkış yapılmamış (14 saati geçmiş açık ya da bu yüzden sistemce kapatılmış); süre sayılmaz. */
+  missingClockOut?: boolean;
   breaks: AttendanceBreak[];
   openBreak: AttendanceBreak | null;
   longBreaks: number;
@@ -489,6 +491,8 @@ export interface KioskQr {
 export interface QrScanResult {
   action: 'in' | 'out';
   record: AttendanceRecord;
+  /** Okutmadan önce çıkışı unutulmuş eski kayıt kapatıldı (cila 4). */
+  closedMissingClockOut?: boolean;
 }
 
 export interface WorkBranch {
@@ -507,6 +511,8 @@ export interface AttendanceMe {
   branches: WorkBranch[];
   recent: AttendanceRecord[];
   upcomingShifts: Shift[];
+  /** Çıkışı unutulmuş açık kayıt; kişi "içeride" sayılmaz, yeni girişte kapatılır. */
+  missingClockOut?: { clockInAt: string; branchName: string } | null;
 }
 
 export interface ChecklistItem {

@@ -22,6 +22,7 @@ import {
   UpdateBreakTypeDto,
 } from './dto';
 import { assertCoversBranch, branchFilter, visibility } from './workplace';
+import { isForgottenOpen } from './open-record';
 
 const MAX_RANGE_DAYS = 62;
 /** Yöneticinin girdiği saatler için saat farkı payı. */
@@ -98,7 +99,7 @@ export class BreaksService {
         where: { membershipId: access.membershipId, clockOutAt: null },
         include: { branch: { select: { businessId: true } } },
       });
-      if (!open) throw new ConflictException('Mola için önce giriş yapın.');
+      if (!open || isForgottenOpen(open, new Date())) throw new ConflictException('Mola için önce giriş yapın.');
       const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
       if (running) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
       const type = dto.breakTypeId ? await this.usableType(tx, dto.breakTypeId, open.branch.businessId) : null;

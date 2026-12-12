@@ -9,6 +9,7 @@ import { DAY, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
 import { extractQrToken, qrKeyFromEnv, verifyQr } from './kiosk-qr';
+import { isForgottenOpen, MISSING_CLOCK_OUT_HOURS } from './open-record';
 import { shiftView } from './shifts.service';
 import {
   assertCoversBranch,
@@ -54,6 +55,7 @@ type RecordRow = {
   source: 'SELF' | 'MANAGER';
   clockInMethod: 'APP' | 'QR';
   clockOutMethod: 'APP' | 'QR' | null;
+  clockOutMissing: boolean;
   note: string | null;
   editedById: string | null;
   membership: { user: { fullName: string } };
@@ -102,10 +104,14 @@ export class AttendanceService {
   async me(access: Access) {
     return this.db.run(access, async (tx) => {
       const wp = await workplacesOf(tx, access.membershipId);
-      const open = await tx.attendanceRecord.findFirst({
+      const openRow = await tx.attendanceRecord.findFirst({
         where: { membershipId: access.membershipId, clockOutAt: null },
         include: RECORD_INCLUDE,
       });
+      // Çıkışı unutulmuş kayıt "içeride" sayılmaz: kişi yeniden giriş yapabilsin,
+      // eski kayıt girişte kapatılır ve yöneticiye düşer (cila 4).
+      const forgotten = openRow && isForgottenOpen(openRow, new Date()) ? openRow : null;
+      const open = forgotten ? null : openRow;
       const now = Date.now();
       const recent = await tx.attendanceRecord.findMany({
         where: { membershipId: access.membershipId, clockInAt: { gte: new Date(now - 14 * DAY) } },
@@ -136,6 +142,7 @@ export class AttendanceService {
         })),
         recent: recent.map(recordView),
         upcomingShifts: shifts.map((s) => shiftView(s)),
+        missingClockOut: forgotten ? { clockInAt: forgotten.clockInAt, branchName: forgotten.branch.name } : null,
       };
     });
   }
@@ -156,7 +163,7 @@ export class AttendanceService {
       const branch = wp.branches.find((b) => b.id === branchId)!;
 
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null } });
-      if (open) throw new ConflictException('Zaten giriş yaptınız. Önce çıkış yapın.');
+      if (open && !isForgottenOpen(open, new Date())) throw new ConflictException('Zaten giriş yaptınız. Önce çıkış yapın.');
 
       const geo = checkGeofence(branch, dto);
       if (!geo.ok && geo.reason === 'LOCATION_REQUIRED') {
@@ -167,19 +174,23 @@ export class AttendanceService {
           `Şubeye yaklaşık ${geo.distanceM} m uzaktasınız. Giriş için ${geo.radiusM} m içinde olmalısınız.`,
         );
       }
-      const record = await tx.attendanceRecord.create({
-        data: {
-          accountId: access.accountId,
-          branchId: branch.id,
-          membershipId: access.membershipId,
-          clockInAt: new Date(),
-          clockInLat: dto.latitude ?? null,
-          clockInLng: dto.longitude ?? null,
-          clockInDistanceM: geo.ok ? geo.distanceM : null,
-          source: 'SELF',
-        },
-        include: RECORD_INCLUDE,
-      });
+      if (open) await closeAsMissing(tx, access, open);
+      const record = await createOnce(() =>
+        tx.attendanceRecord.create({
+          data: {
+            accountId: access.accountId,
+            branchId: branch.id,
+            membershipId: access.membershipId,
+            clockInAt: new Date(),
+            clockInLat: dto.latitude ?? null,
+            clockInLng: dto.longitude ?? null,
+            clockInDistanceM: geo.ok ? geo.distanceM : null,
+            source: 'SELF',
+          },
+          include: RECORD_INCLUDE,
+        }),
+        () => new ConflictException('Zaten giriş yaptınız. Önce çıkış yapın.'),
+      );
       return recordView(record);
     });
   }
@@ -192,6 +203,8 @@ export class AttendanceService {
         include: { branch: true },
       });
       if (!open) throw new ConflictException('Açık bir girişiniz yok.');
+      // 14 saati geçmiş açık kayıt: çıkış saati bilinmiyor, süre sayılmaz.
+      if (isForgottenOpen(open, new Date())) return recordView(await closeAsMissing(tx, access, open));
       const clockOutAt = await endRunningBreak(tx, open.id, new Date());
       const record = await tx.attendanceRecord.update({
         where: { id: open.id },
@@ -238,7 +251,15 @@ export class AttendanceService {
       }
 
       const now = new Date();
-      const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
+      let open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
+      // Çıkışı unutulmuş eski kayıt: kapatılır (süre sayılmaz), okutma yeni giriş olur.
+      let closedMissing = false;
+      if (open && isForgottenOpen(open, now)) {
+        const closed = await closeAsMissing(tx, access, open);
+        if (action === 'out') return { action: 'out' as const, record: recordView(closed), closedMissingClockOut: true };
+        open = null;
+        closedMissing = true;
+      }
       const position = {
         lat: dto.latitude ?? null,
         lng: dto.longitude ?? null,
@@ -269,29 +290,33 @@ export class AttendanceService {
       }
 
       if (action === 'out') throw qrError('conflict', 'NOT_IN', 'Açık bir girişiniz yok.');
-      if (action === 'auto') {
+      if (action === 'auto' && !closedMissing) {
         const last = await tx.attendanceRecord.findFirst({
           where: { membershipId: access.membershipId, clockOutAt: { gt: new Date(now.getTime() - QR_DOUBLE_SCAN_MS) } },
           orderBy: { clockOutAt: 'desc' },
         });
         if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.');
       }
-      const record = await tx.attendanceRecord.create({
-        data: {
-          accountId: access.accountId,
-          branchId: branch.id,
-          membershipId: access.membershipId,
-          clockInAt: now,
-          clockInLat: position.lat,
-          clockInLng: position.lng,
-          clockInDistanceM: distanceToBranch(branch, dto),
-          source: 'SELF',
-          clockInMethod: 'QR',
-          clockInKioskId: device.id,
-        },
-        include: RECORD_INCLUDE,
-      });
-      return { action: 'in' as const, record: recordView(record) };
+      const record = await createOnce(
+        () =>
+          tx.attendanceRecord.create({
+            data: {
+              accountId: access.accountId,
+              branchId: branch.id,
+              membershipId: access.membershipId,
+              clockInAt: now,
+              clockInLat: position.lat,
+              clockInLng: position.lng,
+              clockInDistanceM: distanceToBranch(branch, dto),
+              source: 'SELF',
+              clockInMethod: 'QR',
+              clockInKioskId: device.id,
+            },
+            include: RECORD_INCLUDE,
+          }),
+        () => qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.'),
+      );
+      return { action: 'in' as const, record: recordView(record), ...(closedMissing ? { closedMissingClockOut: true } : {}) };
     });
   }
 
@@ -419,6 +444,8 @@ export class AttendanceService {
         data: {
           clockInAt: inAt,
           clockOutAt: outAt,
+          // Yönetici çıkış saatini girdiyse "çıkış eksik" işareti kalkar.
+          clockOutMissing: dto.clockOutAt !== undefined || dto.clockInAt !== undefined ? false : undefined,
           note: dto.note === undefined ? undefined : dto.note || null,
           editedById: access.userId,
         },
@@ -466,4 +493,39 @@ async function endRunningBreak(tx: Tx, recordId: string, now: Date): Promise<Dat
   const endedAt = endAfter(running.startedAt, now);
   await tx.attendanceBreak.update({ where: { id: running.id }, data: { endedAt } });
   return new Date(Math.max(now.getTime(), endedAt.getTime()));
+}
+
+/**
+ * Çıkışı unutulmuş açık kaydı kapatır (cila 4): çıkış saati bilinmediği için
+ * giriş anına eşitlenir, süre sıfır sayılır, açık mola silinir ve kayıt
+ * "çıkış eksik" işaretlenir. Yönetici saatleri girince işaret kalkar.
+ */
+async function closeAsMissing(tx: Tx, access: Access, open: { id: string; clockInAt: Date; membershipId: string }) {
+  await tx.attendanceBreak.deleteMany({ where: { attendanceRecordId: open.id } });
+  const record = await tx.attendanceRecord.update({
+    where: { id: open.id },
+    data: { clockOutAt: open.clockInAt, clockOutMissing: true },
+    include: RECORD_INCLUDE,
+  });
+  await audit(tx, access, {
+    action: 'attendance.clock_out_missing',
+    entityType: 'AttendanceRecord',
+    entityId: open.id,
+    meta: { membershipId: open.membershipId, clockInAt: open.clockInAt, afterHours: MISSING_CLOCK_OUT_HOURS },
+  });
+  return record;
+}
+
+/**
+ * Aynı anda gelen iki giriş isteğinden (çift dokunuş, çift QR okutma) ikincisi
+ * "kişi başına tek açık kayıt" benzersiz dizinine takılır; genel "kayıt zaten
+ * var" yerine kişiye anlamlı bir yanıt döner.
+ */
+async function createOnce<T>(create: () => Promise<T>, conflict: () => Error): Promise<T> {
+  try {
+    return await create();
+  } catch (e) {
+    if ((e as { code?: string }).code === 'P2002') throw conflict();
+    throw e;
+  }
 }

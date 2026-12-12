@@ -175,11 +175,16 @@ export class TodayService {
     const where = this.managerWhere(access, 'ATTENDANCE_MANAGE', q.branchId);
     if (!where) return [];
     const rows = await tx.attendanceRecord.findMany({
-      where: { clockOutAt: null, clockInAt: { gte: new Date(now.getTime() - MISSING_CLOCK_OUT_MAX_DAYS * 24 * HOUR), lte: now }, branch: where },
+      where: {
+        OR: [{ clockOutAt: null }, { clockOutMissing: true }],
+        clockInAt: { gte: new Date(now.getTime() - MISSING_CLOCK_OUT_MAX_DAYS * 24 * HOUR), lte: now },
+        branch: where,
+      },
       select: {
         id: true,
         branchId: true,
         clockInAt: true,
+        clockOutMissing: true,
         branch: { select: { name: true } },
         membership: { select: { user: { select: { fullName: true } } } },
         breaks: { where: { endedAt: null }, select: { id: true, startedAt: true, limitMinutes: true } },
@@ -188,7 +193,7 @@ export class TodayService {
     const out: AttentionItem[] = [];
     for (const r of rows) {
       const personName = r.membership.user.fullName;
-      if (isMissingClockOut(r.clockInAt, now)) {
+      if (r.clockOutMissing || isMissingClockOut(r.clockInAt, now)) {
         out.push({
           id: `clock-out:${r.id}`,
           kind: 'MISSING_CLOCK_OUT',

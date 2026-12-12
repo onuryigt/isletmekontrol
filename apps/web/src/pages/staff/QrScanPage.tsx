@@ -74,6 +74,11 @@ export function QrScanPage() {
               <Typography color="text.secondary">
                 {result.record.branchName} · {timeOf(result.action === 'in' ? result.record.clockInAt : result.record.clockOutAt ?? result.record.clockInAt)}
               </Typography>
+              {result.closedMissingClockOut && (
+                <Alert severity="warning" sx={{ textAlign: 'left' }}>
+                  Önceki girişinizin çıkışı yapılmamıştı. O kaydın süresi sayılmıyor; çıkış saatini yöneticiniz girecek.
+                </Alert>
+              )}
               <Button component={RouterLink} to="/m/giris-cikis" variant="contained">
                 Tamam
               </Button>

@@ -4,6 +4,7 @@ import EditIcon from '@mui/icons-material/EditOutlined';
 import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import QrCodeIcon from '@mui/icons-material/QrCode2';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -59,18 +60,18 @@ export function AttendancePanelPage() {
   const records = useAttendance(params, !!from && !!to && to >= from);
   const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/${id}`), ['attendance']);
   const list = records.data ?? [];
-  const inside = list.filter((r) => !r.clockOutAt);
+  const now = new Date();
+  const inside = list.filter((r) => !r.clockOutAt && !isForgotten(r, now));
   const onBreak = inside.filter((r) => r.openBreak);
   const breakRecord = breaksOf ? list.find((r) => r.id === breaksOf) : undefined;
   const businessOf = (branchId: string) => branches.data?.find((b) => b.id === branchId)?.businessId;
   const editable = (r: AttendanceRecord) => canManage && (r.membershipId !== access?.membershipId || access?.role.isOwner);
 
-  const now = new Date();
-  const forgotten = inside.filter((r) => isForgotten(r, now));
+  const forgotten = list.filter((r) => isForgotten(r, now));
   const totals = useMemo(() => {
     const m = new Map<string, { name: string; minutes: number; count: number }>();
     for (const r of records.data ?? []) {
-      if (!r.clockOutAt) continue;
+      if (!r.clockOutAt || r.missingClockOut) continue;
       const t = m.get(r.membershipId) ?? { name: r.personName, minutes: 0, count: 0 };
       // Net süre: ücretsiz molalar düşülür.
       t.minutes += r.netMinutes;
@@ -118,7 +119,7 @@ export function AttendancePanelPage() {
             <StatTile
               label="Çıkış yapmamış"
               value={`${forgotten.length} kayıt`}
-              note={forgotten.length ? `${MISSING_OUT_HOURS} saatten uzun açık: ${names(forgotten)}` : `${MISSING_OUT_HOURS} saatten uzun açık kayıt yok`}
+              note={forgotten.length ? `Çıkış saati girilmeli: ${names(forgotten)}` : `${MISSING_OUT_HOURS} saatten uzun açık kayıt yok`}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
@@ -163,10 +164,10 @@ export function AttendancePanelPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {r.clockOutAt ? (
-                        timeOf(r.clockOutAt)
-                      ) : isForgotten(r, now) ? (
+                      {isForgotten(r, now) ? (
                         <StatusBadge status="behind" label="Çıkış yok" />
+                      ) : r.clockOutAt ? (
+                        timeOf(r.clockOutAt)
                       ) : (
                         <StatusBadge status="ontrack" label="İçeride" />
                       )}
@@ -178,7 +179,7 @@ export function AttendancePanelPage() {
                         {r.longBreaks > 0 && <StatusBadge status="behind" label="Uzun mola" />}
                       </Stack>
                     </TableCell>
-                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.clockOutAt ? fmtDuration(r.netMinutes) : ''}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
                         <Tooltip title={qrTitle(r)}>
@@ -261,6 +262,7 @@ export function AttendancePanelPage() {
 export const MISSING_OUT_HOURS = 14;
 
 export function isForgotten(r: AttendanceRecord, now: Date): boolean {
+  if (r.missingClockOut !== undefined) return r.missingClockOut;
   return !r.clockOutAt && now.getTime() - new Date(r.clockInAt).getTime() > MISSING_OUT_HOURS * 3_600_000;
 }
 
@@ -287,7 +289,9 @@ function RecordDialog(props: {
   const [membershipId, setMember] = useState(r?.membershipId ?? '');
   const [day, setDay] = useState(r ? dayKey(new Date(r.clockInAt)) : dayKey(new Date()));
   const [inTime, setIn] = useState(r ? timeOf(r.clockInAt) : '09:00');
-  const [outTime, setOut] = useState(r?.clockOutAt ? timeOf(r.clockOutAt) : r ? '' : '17:00');
+  // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
+  const missing = !!r?.missingClockOut;
+  const [outTime, setOut] = useState(r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
   const [note, setNote] = useState(r?.note ?? '');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
   const save = useAccountMutation(
@@ -312,6 +316,11 @@ function RecordDialog(props: {
         <DialogTitle>{r ? `${r.personName} · kaydı düzelt` : 'Giriş-çıkış kaydı ekle'}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? staff.error} />
+          {missing && (
+            <Alert severity="warning" sx={{ mb: 1 }}>
+              Bu kaydın çıkışı yapılmamış; süresi puantaja girmiyor. Çıkış saatini girip kaydedin.
+            </Alert>
+          )}
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!r && (
               <>
@@ -334,7 +343,8 @@ function RecordDialog(props: {
                 label="Çıkış"
                 value={outTime}
                 onChange={(e) => setOut(e.target.value)}
-                helperText={!outTime ? 'Boşsa içeride sayılır.' : outTime <= inTime ? 'Ertesi gün.' : ' '}
+                required={missing}
+                helperText={!outTime ? (missing ? 'Çıkış saatini girin.' : 'Boşsa içeride sayılır.') : outTime <= inTime ? 'Ertesi gün biter.' : ' '}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
@@ -343,7 +353,7 @@ function RecordDialog(props: {
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime}>
+          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime)}>
             Kaydet
           </Button>
         </DialogActions>

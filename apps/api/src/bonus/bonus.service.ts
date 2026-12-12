@@ -39,6 +39,7 @@ import {
   toTl,
 } from './bonus';
 import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQueryDto, CreateBonusPlanDto, MarkPaidDto, UpdateBonusPlanDto } from './bonus.dto';
+import { countedEnd } from '../workforce/open-record';
 
 type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true } }; branch: { select: { name: true } } } }>;
 
@@ -561,7 +562,7 @@ export class BonusService {
       where: { branchId: { in: branchIds }, clockInAt: { lt: to }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: from } }] },
       select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
     });
-    return rows.map((r) => ({ membershipId: r.membershipId, branchId: r.branchId, from: r.clockInAt, to: r.clockOutAt ?? now }));
+    return rows.map((r) => ({ membershipId: r.membershipId, branchId: r.branchId, from: r.clockInAt, to: countedEnd(r, now) }));
   }
 
   /** Dönemde kapsamdaki şubelerde kişinin tamamladığı görevler × görev puanı. */
