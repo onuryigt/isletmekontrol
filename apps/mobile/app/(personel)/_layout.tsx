@@ -28,6 +28,7 @@ function StaffStack() {
     >
       <Stack.Screen name="ana" options={{ headerShown: false }} />
       <Stack.Screen name="giris-cikis" options={{ title: 'Giriş - çıkış' }} />
+      <Stack.Screen name="qr-okut" options={{ title: 'QR ile giriş-çıkış' }} />
       <Stack.Screen name="vardiya" options={{ title: 'Vardiyam' }} />
       <Stack.Screen name="vardiya-talep" options={{ title: 'Değişiklik iste' }} />
       <Stack.Screen name="musaitlik" options={{ title: 'Müsaitliğim' }} />

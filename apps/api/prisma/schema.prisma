@@ -107,6 +107,7 @@ model Account {
   openShifts         OpenShift[]
   openShiftApps      OpenShiftApplication[]
   attendance         AttendanceRecord[]
+  kioskDevices       KioskDevice[]
   tasks              Task[]
   leaveRequests      LeaveRequest[]
   subscription       Subscription?
@@ -182,10 +183,11 @@ model Branch {
   business           Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   units              MembershipUnit[]
   shifts             Shift[]
-  shiftRequests      ShiftChangeRequest[] @relation("ShiftRequestBranch")
-  shiftRequestsIn    ShiftChangeRequest[] @relation("ShiftRequestTargetBranch")
+  shiftRequests      ShiftChangeRequest[]      @relation("ShiftRequestBranch")
+  shiftRequestsIn    ShiftChangeRequest[]      @relation("ShiftRequestTargetBranch")
   openShifts         OpenShift[]
   attendance         AttendanceRecord[]
+  kioskDevices       KioskDevice[]
   tasks              Task[]
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
@@ -622,25 +624,65 @@ enum AttendanceSource {
   MANAGER
 }
 
+/// Girişin/çıkışın nasıl yapıldığı (28. aşama): uygulamadaki düğme ya da şubedeki kioskun QR kodu.
+enum AttendanceMethod {
+  APP
+  QR
+}
+
+/// Şubede dönen QR kodu gösteren kiosk cihazı (tablet/ekran). Yönetici oluşturur,
+/// cihaz kısa ömürlü eşleştirme koduyla bir kez eşleşir ve uzun ömürlü cihaz
+/// anahtarı alır. Anahtar ve kod yalnızca SHA-256 özetiyle saklanır.
+model KioskDevice {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  name             String
+  /// Cihaz anahtarının ilk karakterleri (listede tanımak için); eşleşmeden önce boş.
+  tokenPrefix      String?   @map("token_prefix")
+  tokenHash        String?   @unique @map("token_hash")
+  pairingCodeHash  String?   @unique @map("pairing_code_hash")
+  pairingExpiresAt DateTime? @map("pairing_expires_at")
+  pairedAt         DateTime? @map("paired_at")
+  lastSeenAt       DateTime? @map("last_seen_at")
+  createdById      String?   @map("created_by_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("kiosk_devices")
+}
+
 /// Giriş-çıkış (mesai) kaydı. Kişi başına aynı anda en fazla bir açık kayıt olur.
 model AttendanceRecord {
-  id                String           @id @default(uuid()) @db.Uuid
-  accountId         String           @map("account_id") @db.Uuid
-  branchId          String           @map("branch_id") @db.Uuid
-  membershipId      String           @map("membership_id") @db.Uuid
-  clockInAt         DateTime         @map("clock_in_at")
-  clockOutAt        DateTime?        @map("clock_out_at")
-  clockInLat        Float?           @map("clock_in_lat")
-  clockInLng        Float?           @map("clock_in_lng")
-  clockInDistanceM  Int?             @map("clock_in_distance_m")
-  clockOutLat       Float?           @map("clock_out_lat")
-  clockOutLng       Float?           @map("clock_out_lng")
-  clockOutDistanceM Int?             @map("clock_out_distance_m")
-  source            AttendanceSource @default(SELF)
+  id                String            @id @default(uuid()) @db.Uuid
+  accountId         String            @map("account_id") @db.Uuid
+  branchId          String            @map("branch_id") @db.Uuid
+  membershipId      String            @map("membership_id") @db.Uuid
+  clockInAt         DateTime          @map("clock_in_at")
+  clockOutAt        DateTime?         @map("clock_out_at")
+  clockInLat        Float?            @map("clock_in_lat")
+  clockInLng        Float?            @map("clock_in_lng")
+  clockInDistanceM  Int?              @map("clock_in_distance_m")
+  clockOutLat       Float?            @map("clock_out_lat")
+  clockOutLng       Float?            @map("clock_out_lng")
+  clockOutDistanceM Int?              @map("clock_out_distance_m")
+  source            AttendanceSource  @default(SELF)
+  clockInMethod     AttendanceMethod  @default(APP) @map("clock_in_method")
+  clockOutMethod    AttendanceMethod? @map("clock_out_method")
+  /// QR ile yapıldıysa hangi kiosk (bilgi amaçlı; kiosk silinmez, iptal edilir).
+  clockInKioskId    String?           @map("clock_in_kiosk_id") @db.Uuid
+  clockOutKioskId   String?           @map("clock_out_kiosk_id") @db.Uuid
   note              String?
-  editedById        String?          @map("edited_by_id") @db.Uuid
-  createdAt         DateTime         @default(now()) @map("created_at")
-  updatedAt         DateTime         @updatedAt @map("updated_at")
+  editedById        String?           @map("edited_by_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)

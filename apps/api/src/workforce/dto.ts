@@ -64,6 +64,32 @@ export class ClockInDto extends PositionDto {
   @IsOptional() @IsUUID() branchId?: string;
 }
 
+// ---- QR ile giriş-çıkış ve kiosk (28. aşama) ----
+
+export class QrScanDto extends PositionDto {
+  /** QR'dan okunan metin: kodun kendisi ya da kodu taşıyan bağlantı. */
+  @IsString() @Length(10, 500) token: string;
+  /** Varsayılan `auto`: açık giriş varsa çıkış, yoksa giriş. */
+  @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
+}
+
+export class KioskQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class CreateKioskDto {
+  @IsUUID() branchId: string;
+  @Transform(trim) @IsString() @Length(1, 60) name: string;
+}
+
+export class UpdateKioskDto {
+  @Transform(trim) @IsString() @Length(1, 60) name: string;
+}
+
+export class PairKioskDto {
+  @IsString() @Length(4, 40) code: string;
+}
+
 export class AttendanceQueryDto {
   @IsOptional() @IsISO8601() from?: string;
   @IsOptional() @IsISO8601() to?: string;

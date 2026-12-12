@@ -35,6 +35,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AuditLog: 'accountId',
   SalesSource: 'accountId',
   SalesApiKey: 'accountId',
+  KioskDevice: 'accountId',
   SalesImport: 'accountId',
   Sale: 'accountId',
   SaleItem: 'accountId',

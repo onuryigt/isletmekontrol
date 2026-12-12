@@ -162,4 +162,10 @@ export const LIMITS = {
   phoneChange: [{ name: 'phone-change', limit: 10, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Platform yöneticisinin 2FA kodu ve parola onayı: kaba kuvvete karşı. */
   platformCode: [{ name: 'platform-code', limit: 10, windowSec: 15 * MIN, by: ['ip', 'user'] }],
+  /** Kiosk eşleştirme kodu (8 karakter): kaba kuvvete karşı sıkı. */
+  kioskPair: [{ name: 'kiosk-pair', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Kiosk her 20 sn'de yeni QR ister; aynı ağda birden çok kiosk olabilir. */
+  kioskQr: [{ name: 'kiosk-qr', limit: 900, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Personelin QR okutması: şubede herkes aynı ağdan gelir, sınır kişi başına. */
+  qrScan: [{ name: 'qr-scan', limit: 30, windowSec: 15 * MIN, by: ['ip', 'user'] }],
 } satisfies Record<string, RateRule[]>;

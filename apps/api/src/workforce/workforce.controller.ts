@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
+import { LIMITS, RateLimit } from '../common/rate-limit';
+import { KioskService } from './kiosk.service';
 import { AttendanceService } from './attendance.service';
 import { AvailabilityService } from './availability.service';
 import {
@@ -14,6 +16,11 @@ import {
   SelectOpenShiftDto,
   AttendanceQueryDto,
   ClockInDto,
+  CreateKioskDto,
+  KioskQueryDto,
+  PairKioskDto,
+  QrScanDto,
+  UpdateKioskDto,
   CreateAttendanceDto,
   CreateLeaveDto,
   CreateShiftDto,
@@ -237,6 +244,15 @@ export class AttendanceController {
     return this.service.clockOut(access, dto);
   }
 
+  /** Şubedeki kioskun QR kodu: açık giriş varsa çıkış, yoksa giriş (28. aşama). */
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('qr')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.qrScan)
+  qr(@CurrentAccess() access: Access, @Body() dto: QrScanDto) {
+    return this.service.qr(access, dto);
+  }
+
   @RequirePermission('ATTENDANCE_VIEW')
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
@@ -367,7 +383,66 @@ export class MyBranchesController {
   }
 }
 
+/** Yönetici: şubelerin giriş-çıkış kioskları. */
+@Controller('kiosks')
+export class KiosksController {
+  constructor(private readonly service: KioskService) {}
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: KioskQueryDto) {
+    return this.service.list(access, q.branchId);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateKioskDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateKioskDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Post(':id/pairing-code')
+  pairingCode(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.pairingCode(access, id);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Post(':id/revoke')
+  @HttpCode(200)
+  revoke(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.revoke(access, id);
+  }
+}
+
+/** Kiosk cihazı: oturum yok, eşleştirme kodu ya da cihaz anahtarıyla çalışır. */
+@Controller('kiosk')
+@Public()
+export class KioskDeviceController {
+  constructor(private readonly service: KioskService) {}
+
+  @Post('pair')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.kioskPair)
+  pair(@Body() dto: PairKioskDto) {
+    return this.service.pair(dto.code);
+  }
+
+  @Get('qr')
+  @RateLimit(...LIMITS.kioskQr)
+  qr(@Headers('authorization') authorization: string | undefined) {
+    return this.service.currentQr(authorization);
+  }
+}
+
 export const WORKFORCE_CONTROLLERS = [
+  KiosksController,
+  KioskDeviceController,
   ShiftsController,
   ShiftRequestsController,
   AvailabilityController,
@@ -378,4 +453,4 @@ export const WORKFORCE_CONTROLLERS = [
   BranchStaffController,
   MyBranchesController,
 ];
-export const WORKFORCE_PROVIDERS = [ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, TasksService, LeavesService, StaffService];
+export const WORKFORCE_PROVIDERS = [KioskService, ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, TasksService, LeavesService, StaffService];

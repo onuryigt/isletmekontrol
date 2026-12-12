@@ -9,6 +9,7 @@ import type {
   BranchAvailability,
   Business,
   Invitation,
+  KioskDevice,
   Leave,
   Member,
   MyAvailability,
@@ -57,6 +58,9 @@ export const useShifts = (params: RangeParams, enabled = true) =>
   useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
 export const useAttendance = (params: RangeParams, enabled = true) =>
   useAccountQuery<AttendanceRecord[]>('attendance', `/attendance${qs(params)}`, enabled, [params]);
+/** Şubelerin kiosk cihazları (dönen QR ekranı). Şube verilmezse yetkili olunan tüm şubeler. */
+export const useKiosks = (branchId?: string, enabled = true) =>
+  useAccountQuery<KioskDevice[]>('kiosks', branchId ? `/kiosks?branchId=${encodeURIComponent(branchId)}` : '/kiosks', enabled, [branchId ?? '']);
 export const useTasks = (params: { status?: 'OPEN' | 'DONE'; branchId?: string } = {}, enabled = true) =>
   useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, enabled, [params]);
 export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);

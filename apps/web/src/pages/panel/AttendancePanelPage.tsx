@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
+import QrCodeIcon from '@mui/icons-material/QrCode2';
 import {
   Box,
   Button,
@@ -24,6 +25,7 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import type { AttendanceRecord } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -73,9 +75,14 @@ export function AttendancePanelPage() {
         subtitle="Personelin telefondan yaptığı girişler. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz."
         action={
           canManage && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Kayıt ekle
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button variant="outlined" startIcon={<QrCodeIcon />} component={RouterLink} to="/panel/giris-cikis/kiosk">
+                Kiosk ve QR
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                Kayıt ekle
+              </Button>
+            </Stack>
           )
         }
       />
@@ -129,6 +136,11 @@ export function AttendancePanelPage() {
                     <TableCell>{r.clockOutAt ? timeOf(r.clockOutAt) : <Chip size="small" color="success" label="İçeride" />}</TableCell>
                     <TableCell>{r.clockOutAt ? fmtDuration(minutesBetween(r.clockInAt, r.clockOutAt)) : ''}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
+                        <Tooltip title={qrTitle(r)}>
+                          <Chip size="small" variant="outlined" label="QR" sx={{ mr: 1 }} />
+                        </Tooltip>
+                      )}
                       {(r.source === 'MANAGER' || r.edited) && (
                         <Tooltip title={r.note ?? ''}>
                           <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? 'Elle girildi' : 'Düzeltildi'} sx={{ mr: 1 }} />
@@ -194,6 +206,11 @@ export function AttendancePanelPage() {
       />
     </>
   );
+}
+
+function qrTitle(r: AttendanceRecord) {
+  if (r.clockInMethod === 'QR' && r.clockOutMethod === 'QR') return 'Giriş ve çıkış kiosk QR ile';
+  return r.clockInMethod === 'QR' ? 'Giriş kiosk QR ile' : 'Çıkış kiosk QR ile';
 }
 
 function RecordDialog(props: {
