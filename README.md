@@ -65,6 +65,11 @@ Yapılanlar:
   deneme uzatma, askıya alma, yeniden deneme ve süreli, kayıtlı, salt okunur
   hesap görüntüleme. Yönetici yalnızca sunucuda betikle eklenir, iki adımlı
   doğrulama zorunlu (`docs/asama-18.md`).
+- **19. aşama:** SMS ile telefon doğrulaması: kayıtta, yeni hesapta ve
+  telefon değişince tek kullanımlık kod; süre, deneme ve kötüye kullanım
+  sınırları; doğrulanmamış telefonla deneme başlamaz. Sağlayıcı arayüzün
+  arkasında (Netgsm hazır); sağlayıcı seçilene kadar kapalı
+  (`docs/asama-19.md`).
 
 ## Yapı
 

@@ -20,6 +20,14 @@ describe('istek sınırı', () => {
     expect(ruleKey({ name: 'x', limit: 1, windowSec: 1, by: ['user'] }, { ip: '1', userId: 'u1' })).toBe('x|u:u1');
   });
 
+  it('telefon anahtarı numaranın farklı yazımlarında aynıdır ve numarayı içermez', () => {
+    const rule = { name: 'p', limit: 1, windowSec: 1, by: ['ip', 'phone'] as ('ip' | 'phone')[] };
+    const a = ruleKey(rule, { ip: '1', body: { phone: '0532 123 45 67' } });
+    expect(a).toBe(ruleKey(rule, { ip: '1', body: { phone: '+90 532 123 45 67' } }));
+    expect(a).not.toContain('5321234567');
+    expect(ruleKey(rule, { ip: '1', body: {} })).toBeNull();
+  });
+
   it('ortam değişkeniyle kapatılabilir', () => {
     expect(rateLimiterFromEnv({ RATE_LIMIT_ENABLED: 'false' })).toBeInstanceOf(NoopRateLimiter);
     expect(rateLimiterFromEnv({})).toBeInstanceOf(MemoryRateLimiter);

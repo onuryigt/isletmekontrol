@@ -4,8 +4,9 @@ import { Button, Card, CardActionArea, Chip, Dialog, DialogActions, DialogConten
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import type { AccountStatus } from '../../api/types';
+import type { AccountStatus, PhoneCodeSent } from '../../api/types';
 import { EmptyState, ErrorAlert } from '../../components/common';
+import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
 
@@ -70,8 +71,13 @@ export function AccountPickerPage() {
 
 export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; onClose(): void; onCreated(id: string): void }) {
   const { api, refreshMe, user } = useSession();
-  const needsPhone = !user?.phone;
-  const [phone, setPhone] = useState('');
+  const phoneRequired = usePhoneVerificationRequired();
+  // SMS doğrulaması açıksa doğrulanmamış telefon yeniden kodla onaylanır.
+  const mustVerify = phoneRequired && !(user?.phone && user.phoneVerified);
+  const needsPhone = !user?.phone || mustVerify;
+  const [phone, setPhone] = useState(user?.phone ?? '');
+  const [phoneCode, setPhoneCode] = useState('');
+  const [touched, setTouched] = useState(false);
   const [accountName, setAccountName] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [branchName, setBranchName] = useState('');
@@ -80,6 +86,8 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setTouched(true);
+    if (mustVerify && !validPhoneCode(phoneCode)) return;
     setBusy(true);
     setError(null);
     try {
@@ -90,6 +98,7 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
           businessName: businessName.trim(),
           branchName: branchName.trim() || undefined,
           phone: needsPhone ? phone.trim() : undefined,
+          phoneCode: mustVerify ? phoneCode : undefined,
         },
         { account: false },
       );
@@ -115,6 +124,15 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
           <Stack spacing={2}>
             {needsPhone && (
               <TextField label="Cep telefonu" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            )}
+            {mustVerify && (
+              <PhoneCodeInput
+                phone={phone}
+                code={phoneCode}
+                onCode={setPhoneCode}
+                showError={touched}
+                send={() => api.post<PhoneCodeSent>('/me/phone/code', { phone: phone.trim(), purpose: 'NEW_ACCOUNT' }, { account: false })}
+              />
             )}
             <TextField label="Hesap (firma) adı" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
             <TextField label="İlk işletmenin adı" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />

@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 export const RATE_LIMIT_KEY = 'rateLimit:rules';
 export const RATE_LIMITER = Symbol('RATE_LIMITER');
 
-export type RateKey = 'ip' | 'email' | 'user';
+export type RateKey = 'ip' | 'email' | 'user' | 'phone';
 
 export interface RateRule {
   /** Sayaç adı: aynı adı kullanan uçlar aynı sayacı paylaşır. */
@@ -77,6 +77,16 @@ export function ruleKey(rule: RateRule, req: Req): string | null {
       const e = req.body?.email;
       if (typeof e !== 'string' || !e.trim()) return null;
       parts.push(`e:${digest(e.trim().toLocaleLowerCase('tr'))}`);
+    }
+    if (k === 'phone') {
+      const p = req.body?.phone;
+      if (typeof p !== 'string' || !p.trim()) return null;
+      // Aynı numaranın farklı yazımları aynı sayacı kullanır.
+      let d = p.replace(/\D/g, '');
+      if (d.startsWith('00')) d = d.slice(2);
+      if (d.length === 11 && d.startsWith('0')) d = `90${d.slice(1)}`;
+      else if (d.length === 10 && d.startsWith('5')) d = `90${d}`;
+      parts.push(`p:${digest(d)}`);
     }
     if (k === 'user') {
       if (!req.userId) return null;
@@ -142,6 +152,14 @@ export const LIMITS = {
   passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Kasa bağlantısı: kasa programları sık gönderir, sınır kötüye kullanıma karşı. */
   salesPush: [{ name: 'sales-push', limit: 600, windowSec: 15 * MIN, by: ['ip'] }],
+  /** SMS doğrulama kodu: asıl sınır serviste (numara, IP, kişi, günlük toplam); bu kaba kuvvete karşı. */
+  phoneCodeSend: [
+    { name: 'phone-code-ip', limit: 10, windowSec: HOUR, by: ['ip'] },
+    { name: 'phone-code', limit: 5, windowSec: HOUR, by: ['ip', 'phone'] },
+  ],
+  myPhoneCodeSend: [{ name: 'my-phone-code', limit: 10, windowSec: HOUR, by: ['ip', 'user'] }],
+  /** Telefon değişikliği (kod denemesi dahil). */
+  phoneChange: [{ name: 'phone-change', limit: 10, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Platform yöneticisinin 2FA kodu ve parola onayı: kaba kuvvete karşı. */
   platformCode: [{ name: 'platform-code', limit: 10, windowSec: 15 * MIN, by: ['ip', 'user'] }],
 } satisfies Record<string, RateRule[]>;

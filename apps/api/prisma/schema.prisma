@@ -52,6 +52,10 @@ model User {
   /// E-posta adresinin sahibi olduğunu doğruladığı an. Boşsa davet gönderemez,
   /// abonelik başlatamaz, yeni hesap açamaz ve bildirim e-postası almaz.
   emailVerifiedAt   DateTime? @map("email_verified_at")
+  /// Telefonun SMS koduyla doğrulandığı an. Boşsa telefon doğrulanmamıştır
+  /// (SMS doğrulaması kapalıyken ya da bu özellikten önce kaydedilmiş).
+  /// Doğrulama açıkken doğrulanmamış telefonla deneme başlatılamaz.
+  phoneVerifiedAt   DateTime? @map("phone_verified_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -59,6 +63,7 @@ model User {
   platformAdmin       PlatformAdmin?
   passwordResetTokens PasswordResetToken[]
   emailVerifications  EmailVerification[]
+  phoneVerifications  PhoneVerification[]
   legalAcceptances    LegalAcceptance[]
 
   @@map("users")
@@ -334,6 +339,47 @@ model EmailVerification {
 
   @@index([userId, createdAt])
   @@map("email_verifications")
+}
+
+/// Telefon doğrulama kodunun ne için istendiği.
+enum PhoneCodePurpose {
+  /// Kayıt (giriş yapılmamış).
+  SIGNUP
+  /// Giriş yapmış kişi yeni hesap açarken.
+  NEW_ACCOUNT
+  /// Giriş yapmış kişi telefonunu değiştirirken.
+  CHANGE
+}
+
+/// SMS ile gönderilen tek kullanımlık telefon doğrulama kodu. Kişiye ve
+/// numaraya aittir, hesaplar arası (RLS dışında). Telefon ve IP düz yazıyla
+/// değil özet olarak saklanır; 2 günden eski kayıtlar silinir.
+model PhoneVerification {
+  id         String           @id @default(uuid()) @db.Uuid
+  purpose    PhoneCodePurpose
+  /// Normalleştirilmiş telefonun özeti.
+  phoneHash  String           @map("phone_hash")
+  /// Giriş yapmış kişi için (yeni hesap, telefon değişikliği). Kayıtta boş.
+  userId     String?          @map("user_id") @db.Uuid
+  codeHash   String           @map("code_hash")
+  /// Yanlış kod denemesi. Sınır aşılınca kod kullanılamaz.
+  attempts   Int              @default(0)
+  expiresAt  DateTime         @map("expires_at")
+  /// Kod doğru yazıldığında. İşlem (kayıt vb.) başarısız olursa kod süresi
+  /// bitene kadar yeniden kullanılabilir.
+  verifiedAt DateTime?        @map("verified_at")
+  /// Kod tükendi: işlem tamamlandı, yeni kod istendi ya da deneme sınırı aşıldı.
+  usedAt     DateTime?        @map("used_at")
+  /// İsteyen IP adresinin özeti (kötüye kullanım sınırı için).
+  ipHash     String?          @map("ip_hash")
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([phoneHash, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([createdAt])
+  @@map("phone_verifications")
 }
 
 // ---------------------------------------------------------------------------

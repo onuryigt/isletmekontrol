@@ -28,7 +28,7 @@ export function useEmailVerificationStatus(enabled = true) {
 }
 
 /** Saniye sayacı: verilen saniyeden geriye sayar. */
-function useCountdown(seconds: number | undefined, stamp: unknown) {
+export function useCountdown(seconds: number | undefined, stamp: unknown) {
   const [left, setLeft] = useState(0);
   useEffect(() => {
     const until = Date.now() + (seconds ?? 0) * 1000;

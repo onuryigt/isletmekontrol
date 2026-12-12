@@ -66,6 +66,7 @@ export class PrivacyService {
           id: true,
           email: true,
           phone: true,
+          phoneVerifiedAt: true,
           fullName: true,
           createdAt: true,
           updatedAt: true,
@@ -430,12 +431,14 @@ export class PrivacyService {
     }
     await this.db.run({ userId }, async (tx) => {
       await tx.passwordResetToken.deleteMany({ where: { userId } });
+      await tx.phoneVerification.deleteMany({ where: { userId } });
       await tx.user.update({
         where: { id: userId },
         data: {
           fullName: 'Silinmiş kullanıcı',
           email: `silindi+${userId}@invalid.local`,
           phone: null,
+          phoneVerifiedAt: null,
           passwordHash: await hashPassword(randomBytes(32).toString('hex')),
           // Var olan oturumlar geçersiz olur (jeton zamanı saniye hassasiyetinde: aynı saniyede verilenler de).
           passwordChangedAt: new Date(now.getTime() + 1000),

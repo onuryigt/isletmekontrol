@@ -161,7 +161,7 @@ export function createApi(opts: ApiOptions) {
     download,
     get: <T>(path: string, init?: RequestInitExtra) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: RequestInitExtra) => request<T>('POST', path, body ?? {}, init),
-    put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+    put: <T>(path: string, body: unknown, init?: RequestInitExtra) => request<T>('PUT', path, body, init),
     patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
     delete: <T>(path: string) => request<T>('DELETE', path),
   };

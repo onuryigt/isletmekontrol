@@ -20,14 +20,14 @@ import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { recordLegalAcceptance } from '../legal/legal';
-import { PHONE_VERIFIER, type PhoneVerifier } from '../trial/phone-verifier';
+import { type CheckedPhone, PhoneVerificationService } from '../phone/phone-verification.service';
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
-import { AcceptInvitationDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
+import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
 import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 
-const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true } as const;
+const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true } as const;
 
 @Injectable()
 export class AuthService {
@@ -38,7 +38,7 @@ export class AuthService {
     private readonly db: PrismaService,
     private readonly jwt: JwtService,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
-    @Inject(PHONE_VERIFIER) private readonly phoneVerifier: PhoneVerifier,
+    private readonly phones: PhoneVerificationService,
     private readonly notifications: NotificationsService,
     private readonly emailVerification: EmailVerificationService,
   ) {}
@@ -63,17 +63,21 @@ export class AuthService {
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
   async signup(dto: SignupDto, ip?: string) {
-    await this.phoneVerifier.assertVerified(dto.phone, dto.phoneCode);
+    // SMS doğrulaması açıksa telefon kodla doğrulanmadan kayıt (ve deneme) olmaz.
+    const checked = this.phones.required ? await this.phones.check({ phone: dto.phone, code: dto.phoneCode, purpose: 'SIGNUP' }) : null;
     const passwordHash = await hashPassword(dto.password);
     const userId = randomUUID();
     const accountId = randomUUID();
     try {
       const result = await this.db.run({ userId, accountId }, async (tx) => {
+        const now = new Date();
+        if (checked) await this.phones.consume(tx, checked, now);
         const user = await tx.user.create({
           data: {
             id: userId,
             email: dto.email,
             phone: dto.phone,
+            phoneVerifiedAt: checked ? now : null,
             fullName: dto.fullName,
             passwordHash,
           },
@@ -206,13 +210,34 @@ export class AuthService {
   /** Giriş yapmış bir kişi (örneğin davetle gelen personel) kendi hesabını açar. */
   async createAccount(userId: string, dto: CreateAccountDto) {
     const accountId = randomUUID();
-    const me = await this.db.run({ userId }, (tx) => tx.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true } }));
-    const phone = me.phone ?? dto.phone;
+    const me = await this.db.run({ userId }, (tx) =>
+      tx.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true, phoneVerifiedAt: true } }),
+    );
+    // SMS doğrulaması açıkken deneme yalnızca doğrulanmış telefonla başlar:
+    // kayıtlı telefon doğrulanmamışsa (ya da hiç yoksa) önce kod istenir.
+    const mustVerify = this.phones.required && !(me.phone && me.phoneVerifiedAt);
+    const phone = mustVerify ? (dto.phone ?? me.phone) : (me.phone ?? dto.phone);
     if (!phone) throw new BadRequestException({ message: 'Yeni hesap açmak için telefon numaranız gerekli.', code: 'PHONE_REQUIRED' });
-    if (!me.phone) await this.phoneVerifier.assertVerified(phone, dto.phoneCode);
+    let checked: CheckedPhone | null = null;
+    if (mustVerify) {
+      if (!dto.phoneCode) {
+        throw new BadRequestException({
+          message: 'Yeni hesap açmak için telefonunuzu SMS koduyla doğrulamanız gerekiyor.',
+          code: 'PHONE_NOT_VERIFIED',
+          phone: me.phone,
+        });
+      }
+      checked = await this.phones.check({ phone, code: dto.phoneCode, purpose: 'NEW_ACCOUNT', userId });
+    }
     try {
       const result = await this.db.run({ userId, accountId }, async (tx) => {
-        if (!me.phone) await tx.user.update({ where: { id: userId }, data: { phone } });
+        if (checked) {
+          const now = new Date();
+          await this.phones.consume(tx, checked, now);
+          await tx.user.update({ where: { id: userId }, data: { phone, phoneVerifiedAt: now } });
+        } else if (!me.phone) {
+          await tx.user.update({ where: { id: userId }, data: { phone } });
+        }
         const provisioned = await provisionAccount(tx, {
           accountId,
           ownerUserId: userId,
@@ -226,6 +251,33 @@ export class AuthService {
         return { ...provisioned, account };
       });
       return this.createdAccountResponse(result);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Bu telefonla kayıtlı başka bir kullanıcı var.');
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Kişi telefonunu değiştirir. SMS doğrulaması açıksa yeni numaraya giden
+   * kod gerekir ve numara doğrulanmış olur; kapalıysa numara doğrulanmamış
+   * olarak kaydedilir. Ücretsiz deneme hakkı değişmez (eski numara da
+   * kullanılmış sayılmaya devam eder).
+   */
+  async changePhone(userId: string, dto: ChangePhoneDto) {
+    const checked = this.phones.required ? await this.phones.check({ phone: dto.phone, code: dto.phoneCode, purpose: 'CHANGE', userId }) : null;
+    try {
+      const user = await this.db.run({ userId }, async (tx) => {
+        const now = new Date();
+        if (checked) await this.phones.consume(tx, checked, now);
+        return tx.user.update({
+          where: { id: userId },
+          data: { phone: dto.phone, phoneVerifiedAt: checked ? now : null },
+          select: PUBLIC_USER,
+        });
+      });
+      return { user: publicUser(user) };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw new ConflictException('Bu telefonla kayıtlı başka bir kullanıcı var.');
@@ -348,8 +400,16 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null }) {
-  return { id: u.id, email: u.email, fullName: u.fullName, phone: u.phone, emailVerified: !!u.emailVerifiedAt, emailVerifiedAt: u.emailVerifiedAt };
+function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null }) {
+  return {
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    phone: u.phone,
+    emailVerified: !!u.emailVerifiedAt,
+    emailVerifiedAt: u.emailVerifiedAt,
+    phoneVerified: !!(u.phone && u.phoneVerifiedAt),
+  };
 }
 
 /** Yeni açılan hesabın yanıttaki hali: gerçek durumuyla (deneme verildi mi). */
