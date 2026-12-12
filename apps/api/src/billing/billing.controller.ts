@@ -7,7 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public, RequireVerifiedEmail } from '../common/decorators';
 import { legalInfo } from '../legal/legal';
 import { BillingService } from './billing.service';
-import { BillingProfileDto, ChangeBranchesDto, ChangePeriodDto, CheckoutDto, QuoteQuery } from './dto';
+import { BillingProfileDto, ChangeBranchesDto, ChangeModulesDto, ChangePeriodDto, CheckoutDto, QuoteQuery } from './dto';
 
 /**
  * Abonelik uçları. Fiyatlar ve yasal metin sürümleri herkese açık;
@@ -30,7 +30,7 @@ export class BillingController {
   @Public()
   @Get('billing/quote')
   quote(@Query() q: QuoteQuery) {
-    return this.billing.quote(q.branches, q.period);
+    return this.billing.quote(q.branches, q.period, q.modules ?? []);
   }
 
   @Public()
@@ -58,7 +58,20 @@ export class BillingController {
   @RequireVerifiedEmail()
   @Post('billing/checkout')
   checkout(@CurrentAccess() access: Access, @Body() dto: CheckoutDto) {
-    return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period), { branches: dto.branches, period: dto.period });
+    const modules = dto.modules ?? [];
+    return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period, undefined, modules), {
+      branches: dto.branches,
+      period: dto.period,
+      modules,
+    });
+  }
+
+  @OwnerOnly()
+  @HttpCode(200)
+  @RequireVerifiedEmail()
+  @Post('billing/modules')
+  changeModules(@CurrentAccess() access: Access, @Body() dto: ChangeModulesDto) {
+    return this.logged(access, 'billing.modules_changed', this.billing.changeModules(access, dto.modules), { modules: dto.modules });
   }
 
   @OwnerOnly()

@@ -8,6 +8,15 @@
  * döner, zamanlanmış işler o hesabı atlar. Veriler silinmez; modül yeniden
  * açılınca her şey kaldığı yerden görünür.
  *
+ * Modüller ücretlidir (şube başına aylık, src/billing/pricing.ts). Bir
+ * modülün çalışması için iki şey gerekir:
+ *  - hesabın o modüle HAKKI olmalı: ücretli abonelikte satın alınmış olmalı;
+ *    aboneliği olmayan hesapta (deneme, elle açılmış hesap) bütün modüller
+ *    denenebilir;
+ *  - hesap sahibi modülü AÇMIŞ olmalı (Ayarlar > Modüller).
+ * Satın alınmamış modül açılamaz; abonelikten çıkan modül kendiliğinden
+ * etkisiz olur (veriler silinmez).
+ *
  * Saf mantık: veritabanına dokunmaz.
  */
 import type { PermissionKey } from '../access/permissions';
@@ -20,6 +29,8 @@ export interface ModuleDef {
   defaultEnabled: boolean;
   /** Modül kapalıyken etkisiz kalan izinler. */
   permissions: readonly PermissionKey[];
+  /** Satın alınabilmesi için abonelikte bulunması gereken diğer modüller. */
+  requires: readonly string[];
 }
 
 export const MODULES = [
@@ -30,6 +41,7 @@ export const MODULES = [
       'Kasa satışlarını dosyayla ya da kasa bağlantısıyla içeri alır; satış raporları, günlük ciro kartları, şube ciro hedefleri, ciro uyarıları ve personel maliyetinin ciroya oranı. Kasanız uygunsa açın. Kapatınca satış verileri silinmez, yalnızca gizlenir; kasa bağlantıları satış göndermeyi durdurur.',
     defaultEnabled: false,
     permissions: ['SALES_VIEW', 'SALES_MANAGE'],
+    requires: [],
   },
   {
     key: 'BONUS',
@@ -38,6 +50,7 @@ export const MODULES = [
       'Personele kademeli satış hedefi primi ve puan-ödül sistemi. Prim satışa, vardiyaya ve tamamlanan görevlere göre hesaplanır; personel kendi primini ve hedef ilerlemesini görür, yönetici hakedişleri ödendi işaretler. Satışa bağlı hedefler için Satış ve kasa modülü de açık olmalı. Kapatınca planlar ve ödeme kayıtları silinmez.',
     defaultEnabled: false,
     permissions: ['BONUS_SELF', 'BONUS_MANAGE'],
+    requires: [],
   },
   {
     key: 'POS_HUB',
@@ -46,6 +59,7 @@ export const MODULES = [
       'Kasanızı değiştirmeden satış verisini toplar: kasa firmasının API\'sinden düzenli çeker, kasadaki ürün, kategori, KDV ve ödeme adlarını sizin kategorilerinize eşler, garsonu personelinize bağlar (prim satışı yapana yazılır), gün sonu Z raporuyla tutmayan günleri ve tutarı hatalı fişleri işaretler, veri gelmeyen kasa için uyarır. Satış ve kasa modülü de açık olmalı. Kapatınca çekme durur, eşlemeler silinmez.',
     defaultEnabled: false,
     permissions: ['POS_HUB_MANAGE'],
+    requires: ['SALES'],
   },
 ] as const satisfies readonly ModuleDef[];
 
@@ -78,4 +92,51 @@ export function moduleOfPermission(permission: string): ModuleKey | undefined {
 export function enabledModules(rows: { module: string; enabled: boolean }[]): ModuleKey[] {
   const saved = new Map(rows.map((r) => [r.module, r.enabled]));
   return MODULES.filter((m) => saved.get(m.key) ?? m.defaultEnabled).map((m) => m.key);
+}
+
+/** Modül hakkının kaynağı: abonelikte satın alınan ya da aboneliksiz hesapta (deneme) hepsi. */
+export type ModuleEntitlementBasis = 'SUBSCRIPTION' | 'TRIAL' | 'ACCOUNT';
+
+export interface ModuleEntitlement {
+  keys: ModuleKey[];
+  basis: ModuleEntitlementBasis;
+}
+
+/**
+ * Hesabın hangi modüllere hakkı var? Ücretli aboneliği olan hesapta yalnızca
+ * satın aldıkları; aboneliği olmayan hesapta (deneme, deneme sonrası salt
+ * okunur, platformun elle açtığı hesap) hepsi.
+ */
+export function entitledModules(accountStatus: string, subscription: { modules: string[] } | null): ModuleEntitlement {
+  if (subscription) {
+    const bought = new Set(subscription.modules);
+    return { keys: MODULE_KEYS.filter((k) => bought.has(k)), basis: 'SUBSCRIPTION' };
+  }
+  return { keys: [...MODULE_KEYS], basis: accountStatus === 'TRIAL' ? 'TRIAL' : 'ACCOUNT' };
+}
+
+/** Gerçekten çalışan modüller: hesap sahibinin açtığı VE hesabın hakkı olan. */
+export function activeModules(rows: { module: string; enabled: boolean }[], entitlement: ModuleEntitlement): ModuleKey[] {
+  const allowed = new Set(entitlement.keys);
+  return enabledModules(rows).filter((k) => allowed.has(k));
+}
+
+/**
+ * Satın alınacak modül listesini doğrular ve sıraya koyar. Bilinmeyen
+ * anahtar ya da eksik bağımlılık (ör. kasa bağlantı merkezi satış modülü
+ * olmadan) hata metni döner.
+ */
+export function normalizeModuleSelection(keys: readonly string[]): { ok: true; modules: ModuleKey[] } | { ok: false; message: string } {
+  const unknown = keys.filter((k) => !isModuleKey(k));
+  if (unknown.length) return { ok: false, message: `Bilinmeyen modül: ${unknown.join(', ')}` };
+  const set = new Set(keys);
+  for (const m of MODULES) {
+    if (!set.has(m.key)) continue;
+    const missing = m.requires.filter((r) => !set.has(r));
+    if (missing.length) {
+      const names = missing.map((r) => getModule(r)?.label ?? r).join(', ');
+      return { ok: false, message: `${m.label} modülü için ${names} modülü de gerekli.` };
+    }
+  }
+  return { ok: true, modules: MODULE_KEYS.filter((k) => set.has(k)) };
 }

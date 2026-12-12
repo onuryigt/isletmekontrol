@@ -27,14 +27,12 @@ import { Faq } from './LandingPage';
 import { freeMonthsText, lira, tierDetail, tierLabel, usePlans, usePublicQuote } from './pricing';
 import { Section, SiteLayout } from './SiteLayout';
 
-/** Her abonelikte açık olanlar (planlar arasında özellik farkı yok). */
+/** Temel pakette her abonelikte açık olanlar. Satış, prim ve kasa bağlantısı ayrı modüldür. */
 export const INCLUDED = [
   'Personel ve yönetici sayısına göre ek ücret yok',
-  'Vardiya, giriş-çıkış, görev ve izin',
-  'CSV, Excel ya da otomatik satış aktarımı',
-  'Günlük satış kartları ve satış raporları',
-  'Personel maliyeti ve ciro oranı',
-  'Şube hedefleri ve bildirimler',
+  'Vardiya, giriş-çıkış, mola, görev ve izin',
+  'Puantaj ve personel maliyeti',
+  'Bildirimler ve günlük özet',
   'Personel telefon uygulaması ve mobil web',
   'Rol ve yetki yönetimi',
   'Kişisel veri dökümü ve işlem kaydı',
@@ -52,7 +50,7 @@ export function PricingPage() {
 
   return (
     <SiteLayout>
-      <Section title="Fiyatlar" subtitle="Ücret, etkin şube sayısına göre aylık hesaplanır. Bütün özellikler her abonelikte açık; personel ve kullanıcı sayısı ücreti değiştirmez.">
+      <Section title="Fiyatlar" subtitle="Temel paket etkin şube sayısına göre aylık hesaplanır; ihtiyacınız olan modülleri üstüne eklersiniz. Personel ve kullanıcı sayısı ücreti değiştirmez.">
         {plans.isPending && <Loading label="Fiyatlar yükleniyor" />}
         {plans.isError && (
           <Box sx={{ maxWidth: 560, mx: 'auto' }}>
@@ -72,13 +70,19 @@ export function PricingPage() {
         )}
       </Section>
 
+      {!!p?.modules?.length && (
+        <Section id="moduller" title="Ek modüller" subtitle="İşletmenize gerekeni seçin, gerekmeyene ödemeyin. Modül ücreti şube başına aylıktır; denemede hepsi açık.">
+          <ModuleCards p={p} period={period} />
+        </Section>
+      )}
+
       {p && (
         <Section id="hesapla" title="Kaç şubeniz var?" subtitle="Şube sayısını seçin, ödeyeceğiniz tutarı KDV ile birlikte görün." tinted>
           <Calculator p={p} period={period} onPeriod={setPeriod} />
         </Section>
       )}
 
-      <Section id="dahil" title="Her abonelikte">
+      <Section id="dahil" title="Temel pakette">
         <Grid container spacing={1.5} sx={{ maxWidth: 880, mx: 'auto' }}>
           {INCLUDED.map((i) => (
             <Grid key={i} size={{ xs: 12, sm: 6 }}>
@@ -139,6 +143,42 @@ function TierCards({ p, period }: { p: Plans; period: BillingPeriod }) {
                 <Typography color="text.secondary" variant="body2">
                   şube başına aylık{period === 'YEARLY' ? ', yıllık ödemede' : ''} + KDV
                 </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        );
+      })}
+    </Grid>
+  );
+}
+
+function ModuleCards({ p, period }: { p: Plans; period: BillingPeriod }) {
+  const name = (key: string) => p.modules?.find((m) => m.key === key)?.label ?? key;
+  return (
+    <Grid container spacing={2.5} justifyContent="center">
+      {p.modules!.map((m) => {
+        const shown = period === 'YEARLY' ? yearlyMonthlyEquivalent(p, m.monthlyPerBranchKurus) : m.monthlyPerBranchKurus;
+        return (
+          <Grid key={m.key} size={{ xs: 12, sm: 6, md: 4 }}>
+            <Card sx={{ height: '100%', borderRadius: 3 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" component="h3">
+                  {m.label}
+                </Typography>
+                <Typography color="text.secondary" variant="body2" sx={{ minHeight: 60 }}>
+                  {m.description}
+                </Typography>
+                <Typography variant="h5" component="p" sx={{ mt: 2, fontWeight: 800 }}>
+                  + {lira(shown)}
+                </Typography>
+                <Typography color="text.secondary" variant="body2">
+                  şube başına aylık{period === 'YEARLY' ? ', yıllık ödemede' : ''} + KDV
+                </Typography>
+                {m.requires.length > 0 && (
+                  <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+                    {m.requires.map(name).join(', ')} modülüyle birlikte alınır.
+                  </Typography>
+                )}
               </CardContent>
             </Card>
           </Grid>

@@ -102,6 +102,23 @@ describe('fiyat sayfası', () => {
     expect(screen.getByText('₺658,33')).toBeInTheDocument();
   });
 
+  it('ek modülleri şube başı fiyatlarıyla ayrı gösterir', async () => {
+    const withModules = {
+      ...plans,
+      modules: [
+        { key: 'SALES', label: 'Satış ve kasa', description: 'Kasa satışlarını içeri alır.', requires: [], monthlyPerBranchKurus: 29_000 },
+        { key: 'POS_HUB', label: 'Kasa bağlantı merkezi', description: 'Dış kasadan satış çeker.', requires: ['SALES'], monthlyPerBranchKurus: 39_000 },
+      ],
+    };
+    renderApp('/fiyatlar', { routes: { ...publicRoutes, 'GET /billing/plans': withModules } });
+    expect(await screen.findByRole('heading', { name: 'Ek modüller' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kasa bağlantı merkezi' })).toBeInTheDocument();
+    expect(screen.getByText('+ ₺290')).toBeInTheDocument();
+    expect(screen.getByText('+ ₺390')).toBeInTheDocument();
+    expect(screen.getByText('Satış ve kasa modülüyle birlikte alınır.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Temel pakette' })).toBeInTheDocument();
+  });
+
   it('şube sayısına göre KDV dahil tutarı hesaplar ve seçimi kayda taşır', async () => {
     const { api } = renderApp('/fiyatlar', { routes: publicRoutes });
     const summary = await screen.findByTestId('quote-summary');

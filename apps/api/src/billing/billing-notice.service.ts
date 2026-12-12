@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService, Tx } from '../db/prisma.service';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
+import { getModule } from '../modules/modules';
 import {
   accessEndedMail,
   cardExpiringMail,
@@ -328,7 +329,9 @@ export class BillingNoticeService {
 }
 
 /** Ödeme kaydından makbuz/fatura açıklaması. */
-export function paymentDescription(p: { kind: string; branchCount: number; period: string }): string {
-  if (p.kind === 'UPGRADE') return `Şube artırma (${p.branchCount} şube)`;
-  return `Abonelik ${p.kind === 'RENEWAL' ? 'yenileme' : 'başlangıç'}: ${p.branchCount} şube, ${p.period === 'MONTHLY' ? 'aylık' : 'yıllık'}`;
+export function paymentDescription(p: { kind: string; branchCount: number; period: string; modules?: string[] }): string {
+  const mods = (p.modules ?? []).map((k) => getModule(k)?.label ?? k);
+  const withModules = mods.length ? ` + ${mods.join(', ')}` : '';
+  if (p.kind === 'UPGRADE') return `Abonelik farkı (${p.branchCount} şube${withModules})`;
+  return `Abonelik ${p.kind === 'RENEWAL' ? 'yenileme' : 'başlangıç'}: ${p.branchCount} şube, ${p.period === 'MONTHLY' ? 'aylık' : 'yıllık'}${withModules}`;
 }

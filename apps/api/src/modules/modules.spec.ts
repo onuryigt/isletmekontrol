@@ -1,6 +1,6 @@
 import { Access } from '../access/access';
 import { PERMISSIONS } from '../access/permissions';
-import { enabledModules, getModule, isModuleKey, MODULES, moduleOfPermission } from './modules';
+import { activeModules, enabledModules, entitledModules, getModule, isModuleKey, MODULES, moduleOfPermission, normalizeModuleSelection } from './modules';
 
 describe('modül kaydı', () => {
   it('satış ve kasa modülü varsayılan kapalı ve satış izinlerini kapsar', () => {
@@ -33,6 +33,30 @@ describe('modül kaydı', () => {
     expect(enabledModules([])).toEqual([]);
     expect(enabledModules([{ module: 'SALES', enabled: true }])).toEqual(['SALES']);
     expect(enabledModules([{ module: 'SALES', enabled: false }, { module: 'ESKI', enabled: true }])).toEqual([]);
+  });
+});
+
+describe('modül hakkı', () => {
+  it('aboneliği olmayan hesap hepsini dener; abonelikte yalnızca satın alınanlar', () => {
+    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB'], basis: 'TRIAL' });
+    expect(entitledModules('ACTIVE', null).basis).toBe('ACCOUNT');
+    expect(entitledModules('ACTIVE', { modules: ['BONUS', 'ESKI'] })).toEqual({ keys: ['BONUS'], basis: 'SUBSCRIPTION' });
+  });
+
+  it('çalışan modül: sahibin açtığı ve hakkı olan', () => {
+    const rows = [
+      { module: 'SALES', enabled: true },
+      { module: 'BONUS', enabled: true },
+    ];
+    expect(activeModules(rows, entitledModules('ACTIVE', { modules: ['SALES', 'POS_HUB'] }))).toEqual(['SALES']);
+    expect(activeModules(rows, entitledModules('TRIAL', null))).toEqual(['SALES', 'BONUS']);
+  });
+
+  it('seçim doğrulanır ve sıraya konur; bağımlılık eksikse hata', () => {
+    expect(normalizeModuleSelection(['POS_HUB', 'SALES', 'SALES'])).toEqual({ ok: true, modules: ['SALES', 'POS_HUB'] });
+    expect(normalizeModuleSelection(['POS_HUB'])).toMatchObject({ ok: false, message: expect.stringContaining('Satış ve kasa') });
+    expect(normalizeModuleSelection(['STOK'])).toMatchObject({ ok: false });
+    expect(normalizeModuleSelection([])).toEqual({ ok: true, modules: [] });
   });
 });
 

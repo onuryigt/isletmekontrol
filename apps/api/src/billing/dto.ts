@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyToUndefined = ({ value }: { value: unknown }) => {
@@ -10,14 +10,26 @@ const emptyToUndefined = ({ value }: { value: unknown }) => {
 
 const PERIODS = ['MONTHLY', 'YEARLY'] as const;
 
+/** Sorgu dizesinde virgülle ayrılmış modül listesi: `modules=SALES,BONUS`. */
+const csv = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.split(',').map((v) => v.trim()).filter(Boolean) : value;
+
 export class QuoteQuery {
   @Type(() => Number) @IsInt() @Min(1) @Max(10_000) branches: number;
   @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
+  @IsOptional() @Transform(csv) @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) modules?: string[];
 }
 
 export class CheckoutDto {
   @IsInt() @Min(1) @Max(10_000) branches: number;
   @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
+  /** Satın alınacak isteğe bağlı modüller. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) modules?: string[];
+}
+
+export class ChangeModulesDto {
+  /** Abonelikte olması istenen modüllerin TAMAMI (eklenenler hemen, çıkarılanlar yenilemede). */
+  @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) modules: string[];
 }
 
 export class ChangeBranchesDto {

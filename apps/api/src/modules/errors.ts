@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 
 import { getModule, ModuleKey } from './modules';
 
@@ -11,4 +11,18 @@ export function moduleDisabled(module: ModuleKey) {
     module,
     message: `${label} modülü kapalı. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.`,
   });
+}
+
+/** Satın alınmamış modülü açma isteği: 402 `MODULE_NOT_PURCHASED`. */
+export function moduleNotPurchased(module: ModuleKey) {
+  const label = getModule(module)?.label ?? module;
+  return new HttpException(
+    {
+      statusCode: HttpStatus.PAYMENT_REQUIRED,
+      code: 'MODULE_NOT_PURCHASED',
+      module,
+      message: `${label} modülü aboneliğinizde yok. Hesap sahibi Abonelik sayfasından ekleyebilir.`,
+    },
+    HttpStatus.PAYMENT_REQUIRED,
+  );
 }
