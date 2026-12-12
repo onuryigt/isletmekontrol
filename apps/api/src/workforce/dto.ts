@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsISO8601,
   IsLatitude,
   IsLongitude,
@@ -39,6 +40,8 @@ export class CreateShiftDto {
   @IsISO8601() startsAt: string;
   @IsISO8601() endsAt: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  /** Kişi o saatlerde uygun olmadığını bildirmişse yine de yaz (25. aşama). */
+  @IsOptional() @IsBoolean() allowUnavailable?: boolean;
 }
 
 export class UpdateShiftDto {
@@ -46,6 +49,7 @@ export class UpdateShiftDto {
   @IsOptional() @IsISO8601() startsAt?: string;
   @IsOptional() @IsISO8601() endsAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+  @IsOptional() @IsBoolean() allowUnavailable?: boolean;
 }
 
 // ---- Giriş-çıkış ----
@@ -173,4 +177,61 @@ export class ShiftRequestQueryDto {
 
 export class ShiftRequestOptionsQueryDto {
   @IsUUID() shiftId: string;
+}
+
+// ---- Müsaitlik (25. aşama) ----
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CLOCK_END = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+export class AvailabilityRangeDto {
+  /** "09:00" */
+  @Matches(CLOCK, { message: 'Başlangıç saati SS:DD biçiminde olmalı.' }) start: string;
+  /** "17:00"; günün sonu için "24:00". */
+  @Matches(CLOCK_END, { message: 'Bitiş saati SS:DD biçiminde olmalı.' }) end: string;
+  @IsIn(['AVAILABLE', 'UNAVAILABLE']) kind: 'AVAILABLE' | 'UNAVAILABLE';
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(120) note?: string;
+}
+
+export class WeeklySlotDto extends AvailabilityRangeDto {
+  /** 1 = Pazartesi … 7 = Pazar */
+  @IsInt() @Min(1) @Max(7) weekday: number;
+}
+
+export class ReplaceWeeklyAvailabilityDto {
+  @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => WeeklySlotDto) slots: WeeklySlotDto[];
+}
+
+export class DateSlotDto extends AvailabilityRangeDto {
+  @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) date: string;
+}
+
+export class BranchAvailabilityQueryDto {
+  @IsUUID() branchId: string;
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+}
+
+// ---- Açık vardiyalar (25. aşama) ----
+
+export class CreateOpenShiftDto {
+  @IsUUID() branchId: string;
+  @IsISO8601() startsAt: string;
+  @IsISO8601() endsAt: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+}
+
+export class OpenShiftQueryDto {
+  @IsOptional() @IsIn(['OPEN', 'DONE']) state?: 'OPEN' | 'DONE';
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class ApplyOpenShiftDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+}
+
+export class SelectOpenShiftDto {
+  @IsUUID() applicationId: string;
+  /** Seçilen kişi o saatlerde uygun olmadığını bildirmişse yine de seç. */
+  @IsOptional() @IsBoolean() allowUnavailable?: boolean;
 }

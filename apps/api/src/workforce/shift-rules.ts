@@ -21,9 +21,35 @@ export function parseShiftTimes(startsAt: string, endsAt: string) {
 }
 
 /**
- * Aynı kişinin çakışan vardiyası ya da onaylı izni varsa 409.
+ * Aynı kişinin çakışan vardiyası ya da onaylı izni varsa nedenini verir, yoksa null.
  * `exceptIds`: denetimde sayılmayacak vardiyalar (düzenlenen ya da takas edilenler).
  */
+export async function findShiftConflict(
+  tx: Tx,
+  membershipId: string,
+  start: Date,
+  end: Date,
+  timeZone: string,
+  exceptIds: string[] = [],
+  /** Metinde kişinin adı (verilmezse "Bu kişi"). */
+  person?: string,
+): Promise<string | null> {
+  const overlap = await tx.shift.findFirst({
+    where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
+  });
+  if (overlap) {
+    return person ? `${person}: aynı saatlerde başka bir vardiyası var.` : 'Bu kişinin aynı saatlerde başka bir vardiyası var.';
+  }
+  const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
+  const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
+  const leave = await tx.leaveRequest.findFirst({
+    where: { membershipId, status: 'APPROVED', startDate: { lte: lastDay }, endDate: { gte: firstDay } },
+  });
+  if (leave) return person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.';
+  return null;
+}
+
+/** Aynı kişinin çakışan vardiyası ya da onaylı izni varsa 409. */
 export async function assertNoShiftConflict(
   tx: Tx,
   membershipId: string,
@@ -31,19 +57,8 @@ export async function assertNoShiftConflict(
   end: Date,
   timeZone: string,
   exceptIds: string[] = [],
-  /** Hata metninde kişinin adı (verilmezse "Bu kişi"). */
   person?: string,
 ) {
-  const overlap = await tx.shift.findFirst({
-    where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
-  });
-  if (overlap) {
-    throw new ConflictException(person ? `${person}: aynı saatlerde başka bir vardiyası var.` : 'Bu kişinin aynı saatlerde başka bir vardiyası var.');
-  }
-  const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
-  const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
-  const leave = await tx.leaveRequest.findFirst({
-    where: { membershipId, status: 'APPROVED', startDate: { lte: lastDay }, endDate: { gte: firstDay } },
-  });
-  if (leave) throw new ConflictException(person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.');
+  const conflict = await findShiftConflict(tx, membershipId, start, end, timeZone, exceptIds, person);
+  if (conflict) throw new ConflictException(conflict);
 }

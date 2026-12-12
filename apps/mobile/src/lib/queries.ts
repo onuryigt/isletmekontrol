@@ -2,10 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
   AttendanceMe,
+  AvailableOpenShift,
   DailyOverview,
   Leave,
   LeaveStatus,
   ManagedBranch,
+  ManagedOpenShift,
+  MyAvailability,
   NotificationList,
   NotificationPreferences,
   Shift,
@@ -41,6 +44,11 @@ export const useMyShiftRequests = () => useAccountQuery<ShiftRequest[]>('shift-r
 /** Takas/devir için iş arkadaşları ve onların vardiyaları. */
 export const useShiftRequestOptions = (shiftId: string | undefined) =>
   useAccountQuery<ShiftRequestOptions>('shift-request-options', `/shift-requests/options${qs({ shiftId })}`, !!shiftId, [shiftId]);
+/** Kişinin haftalık ve tek seferlik müsaitliği. */
+export const useMyAvailability = () => useAccountQuery<MyAvailability>('availability-mine', '/availability/mine');
+/** Kişinin başvurabileceği açık vardiyalar ve başvurularının sonucu. */
+export const useAvailableOpenShifts = (enabled = true) =>
+  useAccountQuery<AvailableOpenShift[]>('open-shifts-available', '/open-shifts/available', enabled);
 export const useTasks = () => useAccountQuery<Task[]>('tasks', '/tasks');
 export const useMyLeaves = () => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine');
 export const useNotifications = () => useAccountQuery<NotificationList>('notifications', '/notifications?limit=50');
@@ -65,6 +73,10 @@ export const useDailyOverview = (params: { day?: string; branchId?: string }) =>
 /** Yönetici: kapsadığı şubelerin vardiya talepleri. */
 export const useShiftRequestsToDecide = (state: 'OPEN' | 'DONE', enabled = true) =>
   useAccountQuery<ShiftRequest[]>('shift-requests', `/shift-requests${qs({ state })}`, enabled, [state]);
+
+/** Yönetici: kapsadığı şubelerin açık vardiyaları ve başvuranlar. */
+export const useOpenShiftsToManage = (state: 'OPEN' | 'DONE', enabled = true) =>
+  useAccountQuery<ManagedOpenShift[]>('open-shifts', `/open-shifts${qs({ state })}`, enabled, [state]);
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {

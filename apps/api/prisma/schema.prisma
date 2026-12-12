@@ -103,6 +103,9 @@ model Account {
   invitations        Invitation[]
   shifts             Shift[]
   shiftRequests      ShiftChangeRequest[]
+  availabilitySlots  AvailabilitySlot[]
+  openShifts         OpenShift[]
+  openShiftApps      OpenShiftApplication[]
   attendance         AttendanceRecord[]
   tasks              Task[]
   leaveRequests      LeaveRequest[]
@@ -180,6 +183,7 @@ model Branch {
   shifts             Shift[]
   shiftRequests      ShiftChangeRequest[] @relation("ShiftRequestBranch")
   shiftRequestsIn    ShiftChangeRequest[] @relation("ShiftRequestTargetBranch")
+  openShifts         OpenShift[]
   attendance         AttendanceRecord[]
   tasks              Task[]
   salesSources       SalesSource[]
@@ -253,6 +257,9 @@ model Membership {
   shifts               Shift[]
   shiftRequestsMade    ShiftChangeRequest[]    @relation("ShiftRequestRequester")
   shiftRequestsOffered ShiftChangeRequest[]    @relation("ShiftRequestTarget")
+  availabilitySlots    AvailabilitySlot[]
+  openShiftApps        OpenShiftApplication[]
+  openShiftsFilled     OpenShift[]             @relation("OpenShiftFilledBy")
   attendance           AttendanceRecord[]
   assignedTasks        Task[]
   leaveRequests        LeaveRequest[]
@@ -410,6 +417,7 @@ model Shift {
 
   changeRequests ShiftChangeRequest[] @relation("ShiftRequestShift")
   swapRequests   ShiftChangeRequest[] @relation("ShiftRequestTargetShift")
+  openShift      OpenShift?           @relation("OpenShiftFilledShift")
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -497,6 +505,115 @@ model ShiftChangeRequest {
   @@index([targetBranchId, status])
   @@index([status, createdAt])
   @@map("shift_change_requests")
+}
+
+// ---------------------------------------------------------------------------
+// 25. aşama: personel müsaitliği ve açık vardiyalar
+// ---------------------------------------------------------------------------
+
+enum AvailabilityKind {
+  /// Bu saatlerde çalışabilirim.
+  AVAILABLE
+  /// Bu saatlerde çalışamam.
+  UNAVAILABLE
+}
+
+/// Personelin müsaitliği. Ya haftalık tekrarlayan (haftanın günü) ya da tek
+/// seferlik (tarih) olur; ikisi birden olmaz. Saatler şubenin yerel saatiyle
+/// dakika olarak tutulur (0–1440). Bir tarihte tek seferlik kayıt varsa o gün
+/// için haftalık kayıtların yerine geçer.
+model AvailabilitySlot {
+  id           String           @id @default(uuid()) @db.Uuid
+  accountId    String           @map("account_id") @db.Uuid
+  membershipId String           @map("membership_id") @db.Uuid
+  /// Haftalık kayıtta 1 (Pazartesi) – 7 (Pazar).
+  weekday      Int?
+  /// Tek seferlik kayıtta gün.
+  date         DateTime?        @db.Date
+  startMinute  Int              @map("start_minute")
+  endMinute    Int              @map("end_minute")
+  kind         AvailabilityKind
+  note         String?
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId, weekday])
+  @@index([membershipId, date])
+  @@map("availability_slots")
+}
+
+enum OpenShiftStatus {
+  /// Başvuruya açık.
+  OPEN
+  /// Yönetici bir başvuranı seçti; vardiya plana işlendi.
+  FILLED
+  /// Yönetici yayından kaldırdı.
+  CANCELLED
+}
+
+/// Yöneticinin yayınladığı, henüz kimseye verilmemiş vardiya. Şubede çalışan
+/// personel başvurur, yönetici birini seçer; seçimle gerçek vardiya oluşur.
+model OpenShift {
+  id                 String          @id @default(uuid()) @db.Uuid
+  accountId          String          @map("account_id") @db.Uuid
+  branchId           String          @map("branch_id") @db.Uuid
+  startsAt           DateTime        @map("starts_at")
+  endsAt             DateTime        @map("ends_at")
+  note               String?
+  status             OpenShiftStatus @default(OPEN)
+  createdById        String          @map("created_by_id") @db.Uuid
+  /// Seçimle oluşan vardiya ve seçilen kişi.
+  filledShiftId      String?         @unique @map("filled_shift_id") @db.Uuid
+  filledMembershipId String?         @map("filled_membership_id") @db.Uuid
+  filledAt           DateTime?       @map("filled_at")
+  cancelledAt        DateTime?       @map("cancelled_at")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  account      Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch       Branch                 @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  filledShift  Shift?                 @relation("OpenShiftFilledShift", fields: [filledShiftId], references: [id], onDelete: SetNull)
+  filledMember Membership?            @relation("OpenShiftFilledBy", fields: [filledMembershipId], references: [id], onDelete: SetNull)
+  applications OpenShiftApplication[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, status, startsAt])
+  @@map("open_shifts")
+}
+
+enum OpenShiftApplicationStatus {
+  APPLIED
+  SELECTED
+  /// Başka biri seçildi ya da vardiya yayından kaldırıldı.
+  NOT_SELECTED
+  WITHDRAWN
+}
+
+/// Açık vardiyaya başvuru. Kişi başına bir kayıt; geri çekip yeniden başvurabilir.
+model OpenShiftApplication {
+  id           String                     @id @default(uuid()) @db.Uuid
+  accountId    String                     @map("account_id") @db.Uuid
+  openShiftId  String                     @map("open_shift_id") @db.Uuid
+  membershipId String                     @map("membership_id") @db.Uuid
+  status       OpenShiftApplicationStatus @default(APPLIED)
+  note         String?
+  decidedAt    DateTime?                  @map("decided_at")
+  createdAt    DateTime                   @default(now()) @map("created_at")
+  updatedAt    DateTime                   @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  openShift  OpenShift  @relation(fields: [accountId, openShiftId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([openShiftId, membershipId])
+  @@index([accountId])
+  @@index([membershipId, status])
+  @@map("open_shift_applications")
 }
 
 enum AttendanceSource {

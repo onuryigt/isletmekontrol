@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import WarningIcon from '@mui/icons-material/WarningAmber';
 import {
   Alert,
   Box,
@@ -11,9 +12,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -27,16 +30,43 @@ import {
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import type { Shift, StaffPerson } from '../../api/types';
+import type { BranchAvailability, Shift, StaffPerson } from '../../api/types';
+import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
 import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
+import { useAccountMutation, useBranchAvailability, useBranches, useBranchStaff, useBusinesses, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
 type Editing = { shift?: Shift; day: string; membershipId: string };
+type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
+type AvailabilityLookup = (membershipId: string, day: string) => AvailabilityDay | undefined;
+
+/** Kişinin o günkü müsaitliği; ayrıntı ipucunda. Yeşil uygun saatler, kırmızı uygun olmadığı, gri bilgi yok. */
+function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
+  if (!day || day.slots.length === 0) {
+    return (
+      <Typography variant="caption" color="text.disabled" aria-label="Müsaitlik bilgisi yok">
+        –
+      </Typography>
+    );
+  }
+  const detail = `${day.source === 'DATE' ? 'Tek seferlik' : 'Haftalık'}: ${day.slots.map((x) => slotText(x) + (x.note ? ` (${x.note})` : '')).join(', ')}`;
+  return (
+    <Tooltip title={detail}>
+      <Box sx={{ lineHeight: 1.2 }}>
+        {day.slots.map((x) => (
+          <Typography key={x.id} variant="caption" component="div" color={x.kind === 'AVAILABLE' ? 'success.main' : 'error.main'} fontWeight={600}>
+            {x.kind === 'AVAILABLE' ? `${x.start}–${x.end}` : isWholeDay(x) ? 'Uygun değil' : `✕ ${x.start}–${x.end}`}
+          </Typography>
+        ))}
+      </Box>
+    </Tooltip>
+  );
+}
 
 export function ShiftPlanPage() {
   const { data: access } = useAccess();
@@ -47,6 +77,7 @@ export function ShiftPlanPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
+  const [showAvailability, setShowAvailability] = useState(true);
 
   useEffect(() => {
     if (!branchId && branches.data?.length) setBranchId(branches.data[0].id);
@@ -58,6 +89,11 @@ export function ShiftPlanPage() {
   const staff = useBranchStaff(branchId || undefined, canManage);
   const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
   const waiting = waitingCount(requests.data);
+  const availability = useBranchAvailability(branchId || undefined, dayKey(days[0]), dayKey(days[6]), canManage);
+  const availabilityOf: AvailabilityLookup = useMemo(() => {
+    const byPerson = new Map((availability.data?.people ?? []).map((p) => [p.membershipId, new Map(p.days.map((d) => [d.date, d]))]));
+    return (membershipId, day) => byPerson.get(membershipId)?.get(day);
+  }, [availability.data]);
   const openShiftIds = useMemo(() => new Set((requests.data ?? []).flatMap((r) => [r.shift.id, ...(r.targetShift ? [r.targetShift.id] : [])])), [requests.data]);
 
   const people: StaffPerson[] = useMemo(() => {
@@ -96,6 +132,9 @@ export function ShiftPlanPage() {
             Bu hafta
           </Button>
         </Stack>
+        {canManage && (
+          <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
+        )}
       </Stack>
       {waiting > 0 && (
         <Alert
@@ -111,6 +150,11 @@ export function ShiftPlanPage() {
         </Alert>
       )}
       <ErrorAlert error={branches.error ?? shifts.error ?? staff.error} />
+      {canManage && (availability.data?.people.length ?? 0) > 0 && !availability.data!.people.some((p) => p.hasWeekly) && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Bu şubede henüz kimse haftalık müsaitliğini girmedi. Personel telefonundaki "Müsaitliğim" ekranından girebilir.
+        </Typography>
+      )}
       {branches.isPending || (branchId && shifts.isPending) ? (
         <Loading />
       ) : !branchId ? (
@@ -144,17 +188,22 @@ export function ShiftPlanPage() {
                   {days.map((d) => (
                     <TableCell key={d.toISOString()} align="center" sx={{ verticalAlign: 'top' }}>
                       <Stack spacing={0.5} alignItems="center">
-                        {cell(p.membershipId, d).map((s) => (
-                          <Tooltip key={s.id} title={[s.note, openShiftIds.has(s.id) ? 'Bu vardiya için açık talep var' : null].filter(Boolean).join(' · ')}>
-                            <Chip
-                              size="small"
-                              color={openShiftIds.has(s.id) ? 'warning' : 'primary'}
-                              variant="outlined"
-                              label={`${timeOf(s.startsAt)}–${timeOf(s.endsAt)}`}
-                              onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
-                            />
-                          </Tooltip>
-                        ))}
+                        {canManage && showAvailability && availability.data && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
+                        {cell(p.membershipId, d).map((s) => {
+                          const warn = availabilityWarning(s.availability);
+                          return (
+                            <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? 'Bu vardiya için açık talep var' : null].filter(Boolean).join(' · ')}>
+                              <Chip
+                                size="small"
+                                color={warn ? 'error' : openShiftIds.has(s.id) ? 'warning' : 'primary'}
+                                variant="outlined"
+                                icon={warn ? <WarningIcon aria-label="Müsaitlik uyarısı" /> : undefined}
+                                label={`${timeOf(s.startsAt)}–${timeOf(s.endsAt)}`}
+                                onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
+                              />
+                            </Tooltip>
+                          );
+                        })}
                         {canManage && (
                           <IconButton
                             size="small"
@@ -174,12 +223,33 @@ export function ShiftPlanPage() {
           </Table>
         </TableContainer>
       )}
-      {editing && <ShiftDialog editing={editing} branchId={branchId} people={people} onClose={() => setEditing(null)} />}
+      {editing && (
+        <ShiftDialog
+          editing={editing}
+          branchId={branchId}
+          people={people}
+          availabilityOf={availability.data ? availabilityOf : undefined}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
 
-function ShiftDialog({ editing, branchId, people, onClose }: { editing: Editing; branchId: string; people: StaffPerson[]; onClose(): void }) {
+function ShiftDialog({
+  editing,
+  branchId,
+  people,
+  availabilityOf,
+  onClose,
+}: {
+  editing: Editing;
+  branchId: string;
+  people: StaffPerson[];
+  /** Plan haftasının müsaitlik bilgisi (yalnız o hafta içindeki günler için). */
+  availabilityOf?: AvailabilityLookup;
+  onClose(): void;
+}) {
   const s = editing.shift;
   const [membershipId, setMember] = useState(editing.membershipId);
   const [day, setDay] = useState(editing.day);
@@ -191,13 +261,24 @@ function ShiftDialog({ editing, branchId, people, onClose }: { editing: Editing;
     ['shifts', 'attendance-me'],
   );
   const remove = useAccountMutation((api, id: string) => api.delete(`/shifts/${id}`), ['shifts', 'attendance-me']);
+  // Kişi bu saatlerde uygun olmadığını bildirmişse sunucu onay ister; "Yine de ata" aynı isteği onayla yineler.
+  const [confirm, setConfirm] = useState<{ body: object; message: string } | null>(null);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const { startsAt, endsAt } = shiftTimes(day, start, end);
-    const body = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() || (s ? null : undefined) };
-    save.mutate(s ? body : { ...body, branchId }, { onSuccess: onClose });
+    const base = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() || (s ? null : undefined) };
+    const body = s ? base : { ...base, branchId };
+    save.mutate(body, {
+      onSuccess: onClose,
+      onError: (err) => {
+        const message = availabilityConflict(err);
+        if (message) setConfirm({ body, message });
+      },
+    });
   }
+
+  const dayAvailability = availabilityOf?.(membershipId, day);
 
   const overnight = start && end && end <= start;
   return (
@@ -205,7 +286,7 @@ function ShiftDialog({ editing, branchId, people, onClose }: { editing: Editing;
       <form onSubmit={submit} noValidate>
         <DialogTitle>{s ? 'Vardiyayı düzenle' : 'Vardiya ekle'}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={save.error ?? remove.error} />
+          <ErrorAlert error={(availabilityConflict(save.error) ? null : save.error) ?? remove.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {people.map((p) => (
@@ -228,6 +309,15 @@ function ShiftDialog({ editing, branchId, people, onClose }: { editing: Editing;
               />
             </Stack>
             <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. açılış, kasa" />
+            {availabilityOf && (
+              <Typography variant="body2" color="text.secondary">
+                {dayAvailability?.slots.length
+                  ? `Müsaitlik (${dayAvailability.source === 'DATE' ? 'tek seferlik' : 'haftalık'}): ${dayAvailability.slots.map(slotText).join(', ')}`
+                  : dayAvailability
+                    ? 'Bu kişi bu gün için müsaitlik bildirmedi.'
+                    : ''}
+              </Typography>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -244,6 +334,24 @@ function ShiftDialog({ editing, branchId, people, onClose }: { editing: Editing;
           </Button>
         </DialogActions>
       </form>
+      <AvailabilityConfirmDialog
+        message={confirm?.message ?? null}
+        busy={save.isPending}
+        error={confirm && save.error && !availabilityConflict(save.error) ? save.error : undefined}
+        onClose={() => setConfirm(null)}
+        onConfirm={() =>
+          confirm &&
+          save.mutate(
+            { ...confirm.body, allowUnavailable: true },
+            {
+              onSuccess: () => {
+                setConfirm(null);
+                onClose();
+              },
+            },
+          )
+        }
+      />
     </Dialog>
   );
 }

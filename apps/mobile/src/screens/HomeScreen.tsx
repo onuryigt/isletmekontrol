@@ -5,13 +5,14 @@ import type { MyAccess } from '../api/types';
 import { BRAND } from '../config';
 import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
 import { usePhoneConfig } from '../lib/phone';
-import { useLeavesToDecide, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
+import { waitingOpenShifts } from '../lib/availability';
+import { useLeavesToDecide, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
 import { colors, space } from '../ui/theme';
 
-export type StaffRoute = '/giris-cikis' | '/vardiya' | '/gorevler' | '/izin';
+export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin';
 
 interface StaffCard {
   key: string;
@@ -26,6 +27,8 @@ interface StaffCard {
 export const STAFF_CARDS: StaffCard[] = [
   { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', color: colors.attendance, permission: 'ATTENDANCE_SELF', to: '/giris-cikis' },
   { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', color: colors.shift, permission: 'SHIFT_VIEW', to: '/vardiya' },
+  { key: 'openShifts', title: 'Açık vardiyalar', text: 'Boş vardiyalara başvurun.', color: colors.info, permission: 'SHIFT_VIEW', to: '/acik-vardiyalar' },
+  { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', color: colors.accent, permission: 'SHIFT_VIEW', to: '/musaitlik' },
   { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', color: colors.tasks, permission: 'TASK_VIEW', to: '/gorevler' },
   { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', color: colors.leave, permission: 'LEAVE_REQUEST', to: '/izin' },
 ];
@@ -58,7 +61,10 @@ export function HomeScreen() {
   const pendingCount = pendingLeaves.data?.length ?? 0;
   const shiftRequests = useShiftRequestsToDecide('OPEN', canManage(access.data, 'SHIFT_MANAGE'));
   const pendingShiftCount = (shiftRequests.data ?? []).filter((r) => r.status === 'PENDING' && r.canDecide).length;
-  const badgeOf = (key: string) => (key === 'leaves' ? pendingCount : key === 'shifts' ? pendingShiftCount : 0);
+  const openShifts = useOpenShiftsToManage('OPEN', canManage(access.data, 'SHIFT_MANAGE'));
+  const waitingOpenShiftCount = waitingOpenShifts(openShifts.data ?? []);
+  const badgeOf = (key: string) =>
+    key === 'leaves' ? pendingCount : key === 'shifts' ? pendingShiftCount : key === 'openShifts' ? waitingOpenShiftCount : 0;
 
   return (
     <Screen
@@ -68,6 +74,7 @@ export function HomeScreen() {
         void unread.refetch();
         if (tools.some((t) => t.key === 'leaves')) void pendingLeaves.refetch();
         if (tools.some((t) => t.key === 'shifts')) void shiftRequests.refetch();
+        if (tools.some((t) => t.key === 'openShifts')) void openShifts.refetch();
       }}
     >
       <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: space(2.5), marginBottom: space(2) }}>

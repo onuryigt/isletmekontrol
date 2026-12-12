@@ -27,6 +27,15 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_EXPIRED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'staff')).toBe('/m/vardiya?talep=r1');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_EXPIRED_MANAGER', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'panel')).toBe('/panel/vardiya-talepleri?id=r1');
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
+    // Açık vardiyalar (25. aşama)
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_POSTED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'staff')).toBe('/m/acik-vardiyalar?id=o1');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_POSTED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'panel')).toBe('/m/acik-vardiyalar?id=o1');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_NOT_SELECTED', entityType: 'OPEN_SHIFT', entityId: 'o 2' }, 'staff')).toBe('/m/acik-vardiyalar?id=o%202');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_CANCELLED', entityType: 'OPEN_SHIFT', entityId: 'o3' }, 'staff')).toBe('/m/acik-vardiyalar?id=o3');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_CANCELLED', entityType: 'OPEN_SHIFT' }, 'staff')).toBe('/m/acik-vardiyalar');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_SELECTED', entityType: 'SHIFT', entityId: 's1' }, 'staff')).toBe('/m/vardiya');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_APPLIED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'panel')).toBe('/panel/acik-vardiyalar?id=o1');
+    expect(notificationTarget({ kind: 'SHIFT_OPEN_APPLIED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');
     const target = { kind: 'SALES_TARGET_MISSED', entityType: 'BRANCH', link: '/panel?gun=2026-12-10&sube=33333333-3333-4333-8333-333333333333' };
     expect(notificationTarget(target, 'panel')).toBe(target.link);

@@ -91,7 +91,7 @@ export class PrivacyService {
           });
           if (!m) return null;
           const mid = m.id;
-          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences] = await Promise.all([
+          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, openShiftApplications] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
               where: { membershipId: mid },
@@ -163,6 +163,22 @@ export class PrivacyService {
                 updatedAt: true,
               },
             }),
+            tx.availabilitySlot.findMany({
+              where: { membershipId: mid },
+              select: { weekday: true, date: true, startMinute: true, endMinute: true, kind: true, note: true, createdAt: true },
+              orderBy: [{ weekday: 'asc' }, { date: 'asc' }, { startMinute: 'asc' }],
+            }),
+            tx.openShiftApplication.findMany({
+              where: { membershipId: mid },
+              select: {
+                status: true,
+                note: true,
+                decidedAt: true,
+                createdAt: true,
+                openShift: { select: { startsAt: true, endsAt: true, branch: { select: { name: true } } } },
+              },
+              orderBy: { createdAt: 'asc' },
+            }),
           ]);
           return {
             account: m.account,
@@ -178,6 +194,13 @@ export class PrivacyService {
             notifications,
             payRates,
             notificationPreferences,
+            availability,
+            openShiftApplications: openShiftApplications.map(({ openShift, ...a }) => ({
+              ...a,
+              startsAt: openShift.startsAt,
+              endsAt: openShift.endsAt,
+              branch: openShift.branch.name,
+            })),
           };
         }),
       );
@@ -207,7 +230,7 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, availability, openShifts, openShiftApplications, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
@@ -228,6 +251,9 @@ export class PrivacyService {
           tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
           tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.availabilitySlot.findMany({ orderBy: [{ membershipId: 'asc' }, { createdAt: 'asc' }] }),
+          tx.openShift.findMany({ orderBy: { startsAt: 'asc' } }),
+          tx.openShiftApplication.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.subscription.findUnique({
             where: { accountId: access.accountId },
             select: {
@@ -282,6 +308,9 @@ export class PrivacyService {
         tasks,
         leaveRequests: leaves,
         shiftRequests,
+        availability,
+        openShifts,
+        openShiftApplications,
         payRates,
         salesTargets,
         salesAlerts,

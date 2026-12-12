@@ -6,7 +6,8 @@ import type { Shift, ShiftRequest } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useMyShiftRequests, useShifts } from '../../lib/queries';
+import { openShiftCount } from '../../lib/availability';
+import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useAvailableOpenShifts, useMyShiftRequests, useShifts } from '../../lib/queries';
 import { crossBranchText, expiryText, isOpen, requestSummary } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { StaffShell } from './StaffShell';
@@ -124,6 +125,8 @@ export function MyShiftsPage() {
   const params = useMemo(() => upcomingRange(), []);
   const shifts = useShifts(params);
   const requests = useMyShiftRequests(can(access, 'SHIFT_VIEW'));
+  const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
+  const openCount = openShiftCount(openShifts.data);
   const me = access?.membershipId;
   const today = dayKey(new Date());
 
@@ -142,6 +145,14 @@ export function MyShiftsPage() {
 
   return (
     <StaffShell title="Vardiyam">
+      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+        <Button variant="outlined" size="small" component={RouterLink} to="/m/acik-vardiyalar">
+          {openCount > 0 ? `Açık vardiyalar (${openCount})` : 'Açık vardiyalar'}
+        </Button>
+        <Button variant="outlined" size="small" component={RouterLink} to="/m/musaitlik">
+          Müsaitliğim
+        </Button>
+      </Stack>
       <ErrorAlert error={requests.error} />
       {focusMissing && (
         <Alert severity="info" sx={{ mb: 2 }}>

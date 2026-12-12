@@ -5,15 +5,19 @@ import type {
   AttendanceMe,
   AttendanceRecord,
   Branch,
+  BranchAvailability,
   Business,
   Invitation,
   Leave,
   Member,
+  MyAvailability,
+  OpenShift,
   PermissionDef,
   Role,
   Shift,
   ShiftRequest,
   ShiftRequestOptions,
+  StaffOpenShift,
   StaffPerson,
   Task,
 } from '../api/types';
@@ -68,6 +72,18 @@ export const useShiftRequestsToDecide = (state: 'OPEN' | 'DONE', enabled = true,
 
 /** Vardiya talebi kararı/yanıtı sonrası yenilenecek listeler. */
 export const SHIFT_REQUEST_INVALIDATE = ['shift-requests-mine', 'shift-requests', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
+
+// ---- Müsaitlik ve açık vardiyalar (25. aşama) ----
+export const useMyAvailability = (enabled = true) => useAccountQuery<MyAvailability>('availability-mine', '/availability/mine', enabled);
+/** Yönetici: şubedeki kişilerin günlük müsaitliği (`from`/`to` "YYYY-AA-GG", en fazla 31 gün). */
+export const useBranchAvailability = (branchId: string | undefined, from: string, to: string, enabled = true) =>
+  useAccountQuery<BranchAvailability>('availability', `/availability${qs({ branchId, from, to })}`, !!branchId && enabled, [branchId, from, to]);
+export const useOpenShifts = (state: 'OPEN' | 'DONE', enabled = true, branchId?: string) =>
+  useAccountQuery<OpenShift[]>('open-shifts', `/open-shifts${qs({ state, branchId })}`, enabled, [state, branchId]);
+export const useAvailableOpenShifts = (enabled = true) => useAccountQuery<StaffOpenShift[]>('open-shifts-available', '/open-shifts/available', enabled);
+
+/** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
+export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {

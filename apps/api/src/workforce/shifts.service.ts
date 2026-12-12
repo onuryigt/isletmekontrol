@@ -4,6 +4,8 @@ import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AvailabilityCheck, checkAvailability } from './availability';
+import { assertAvailabilityConfirmed, availabilityFor, loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
 import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
 import { CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
@@ -13,7 +15,7 @@ const MAX_RANGE_DAYS = 62;
 
 const SHIFT_INCLUDE = {
   membership: { select: { id: true, user: { select: { fullName: true } } } },
-  branch: { select: { id: true, name: true, businessId: true } },
+  branch: { select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } } },
 } as const;
 
 type ShiftRow = {
@@ -27,7 +29,7 @@ type ShiftRow = {
   branch: { name: string };
 };
 
-export function shiftView(s: ShiftRow) {
+export function shiftView(s: ShiftRow, availability?: AvailabilityCheck) {
   return {
     id: s.id,
     branchId: s.branchId,
@@ -37,6 +39,8 @@ export function shiftView(s: ShiftRow) {
     startsAt: s.startsAt,
     endsAt: s.endsAt,
     note: s.note,
+    /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
+    ...(availability ? { availability } : {}),
   };
 }
 
@@ -67,7 +71,13 @@ export class ShiftsService {
         orderBy: { startsAt: 'asc' },
         take: 2000,
       });
-      return rows.map(shiftView);
+      if (vis.kind === 'own' || !rows.length || !access.scopeOf('SHIFT_MANAGE')) return rows.map((r) => shiftView(r));
+      const fromDay = new Date(range.from.getTime() - DAY).toISOString().slice(0, 10);
+      const toDay = new Date(range.to.getTime() + DAY).toISOString().slice(0, 10);
+      const slots = await loadSlots(tx, [...new Set(rows.map((r) => r.membershipId))], fromDay, toDay);
+      return rows.map((r) =>
+        shiftView(r, checkAvailability(slots.get(r.membershipId) ?? [], r.startsAt, r.endsAt, branchTimeZone(r.branch), r.membership.user.fullName)),
+      );
     });
   }
 
@@ -76,11 +86,13 @@ export class ShiftsService {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
-      await loadActiveMember(tx, dto.membershipId);
+      const member = await loadActiveMember(tx, dto.membershipId);
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
       await assertNoShiftConflict(tx, dto.membershipId, start, end, branchTimeZone(branch));
+      const availability = await availabilityFor(tx, dto.membershipId, start, end, branchTimeZone(branch), member.user.fullName);
+      assertAvailabilityConfirmed(availability, dto.allowUnavailable);
       const shift = await tx.shift.create({
         data: {
           accountId: access.accountId,
@@ -103,7 +115,7 @@ export class ShiftsService {
         recipients: [shift.membershipId],
         exclude: access.membershipId,
       });
-      return shiftView(shift);
+      return shiftView(shift, availability);
     });
   }
 
@@ -122,6 +134,11 @@ export class ShiftsService {
       }
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
       await assertNoShiftConflict(tx, membershipId, start, end, branchTimeZone(branch), [id]);
+      const member = await loadActiveMember(tx, membershipId).catch(() => null);
+      const availability = await availabilityFor(tx, membershipId, start, end, branchTimeZone(branch), member?.user.fullName);
+      const planChanged =
+        membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
+      if (planChanged) assertAvailabilityConfirmed(availability, dto.allowUnavailable);
       const shift = await tx.shift.update({
         where: { id },
         data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null },
@@ -162,7 +179,7 @@ export class ShiftsService {
           exclude: access.membershipId,
         });
       }
-      return shiftView(shift);
+      return shiftView(shift, availability);
     });
   }
 

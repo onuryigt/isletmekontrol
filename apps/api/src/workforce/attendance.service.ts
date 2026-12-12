@@ -99,7 +99,7 @@ export class AttendanceService {
           radiusM: requiresLocation(b) ? b.geofenceRadiusM : null,
         })),
         recent: recent.map(recordView),
-        upcomingShifts: shifts.map(shiftView),
+        upcomingShifts: shifts.map((s) => shiftView(s)),
       };
     });
   }

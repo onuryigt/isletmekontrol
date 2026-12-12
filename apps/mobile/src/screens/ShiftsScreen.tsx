@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 
 import type { Shift, ShiftRequest } from '../api/types';
 import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../lib/format';
-import { useAccountMutation, useMyShiftRequests, useShifts } from '../lib/queries';
+import { useAccountMutation, useAvailableOpenShifts, useMyShiftRequests, useShifts } from '../lib/queries';
 import { crossBranchText, expiryText, isOpen, requestSummary } from '../lib/shiftRequests';
 import { Banner, Button, Card, Chip, Empty, ErrorBanner, Loading, SectionTitle } from '../ui/components';
 import { useAccess } from '../lib/session';
@@ -103,6 +103,9 @@ export function ShiftsScreen({ focusRequestId }: { focusRequestId?: string } = {
   const openByShift = new Map(all.filter((r) => r.direction === 'OUT' && isOpen(r)).map((r) => [r.shift.id, r]));
   const now = Date.now();
   const focusMissing = !!focusRequestId && requests.isSuccess && !all.some((r) => r.id === focusRequestId);
+  // Başvurulabilecek açık vardiya sayısı (hata olursa yalnız sayı gösterilmez).
+  const openShifts = useAvailableOpenShifts();
+  const applicable = (openShifts.data ?? []).filter((o) => o.canApply).length;
 
   return (
     <Screen
@@ -110,8 +113,17 @@ export function ShiftsScreen({ focusRequestId }: { focusRequestId?: string } = {
       onRefresh={() => {
         void shifts.refetch();
         void requests.refetch();
+        void openShifts.refetch();
       }}
     >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: space(0.5) }}>
+        <Button
+          tone="plain"
+          title={applicable ? `Açık vardiyalar (${applicable})` : 'Açık vardiyalar'}
+          onPress={() => router.push('/acik-vardiyalar')}
+        />
+        <Button tone="plain" title="Müsaitliğim" onPress={() => router.push('/musaitlik')} />
+      </View>
       <ErrorBanner error={requests.error} />
       {focusMissing ? <Banner tone="info">Bu talep artık listede yok; vardiya silinmiş olabilir.</Banner> : null}
       {incoming.length ? (

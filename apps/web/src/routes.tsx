@@ -40,6 +40,9 @@ const PrivacyPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) =>
 const MyAttendancePage = lazy(() => import('./pages/staff/MyAttendancePage').then((m) => ({ default: m.MyAttendancePage })));
 const MyLeavePage = lazy(() => import('./pages/staff/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
 const MyShiftsPage = lazy(() => import('./pages/staff/MyShiftsPage').then((m) => ({ default: m.MyShiftsPage })));
+const MyAvailabilityPage = lazy(() => import('./pages/staff/MyAvailabilityPage').then((m) => ({ default: m.MyAvailabilityPage })));
+const OpenShiftsPage = lazy(() => import('./pages/staff/OpenShiftsPage').then((m) => ({ default: m.OpenShiftsPage })));
+const OpenShiftsPanelPage = lazy(() => import('./pages/panel/OpenShiftsPanelPage').then((m) => ({ default: m.OpenShiftsPanelPage })));
 const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const PlatformAccountPage = lazy(() => import('./pages/platform/PlatformAccountPage').then((m) => ({ default: m.PlatformAccountPage })));
 const PlatformGate = lazy(() => import('./pages/platform/PlatformGate').then((m) => ({ default: m.PlatformGate })));
@@ -174,6 +177,7 @@ export function AppRoutes() {
           <Route path="roller" element={<RolesPage />} />
           <Route path="vardiya" element={<ShiftPlanPage />} />
           <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
+          <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />
@@ -209,6 +213,8 @@ export function AppRoutes() {
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
         <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
         <Route path="/m/vardiya/talep" element={<Staff><ShiftRequestPage /></Staff>} />
+        <Route path="/m/musaitlik" element={<Staff><MyAvailabilityPage /></Staff>} />
+        <Route path="/m/acik-vardiyalar" element={<Staff><OpenShiftsPage /></Staff>} />
         <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />

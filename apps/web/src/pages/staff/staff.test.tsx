@@ -7,11 +7,11 @@ import { visibleCards } from './StaffHome';
 
 describe('personel mobil görünümü (V1)', () => {
   it('kartlar rolün izinlerine göre gösterilir', () => {
-    expect(visibleCards(staffAccess()).map((c) => c.key)).toEqual(['attendance', 'shift', 'tasks', 'leave']);
+    expect(visibleCards(staffAccess()).map((c) => c.key)).toEqual(['attendance', 'shift', 'openShifts', 'availability', 'tasks', 'leave']);
     const access = staffAccess();
     delete access.permissions.TASK_VIEW;
     delete access.permissions.LEAVE_REQUEST;
-    expect(visibleCards(access).map((c) => c.key)).toEqual(['attendance', 'shift']);
+    expect(visibleCards(access).map((c) => c.key)).toEqual(['attendance', 'shift', 'openShifts', 'availability']);
   });
 
   it('personele selam, çalıştığı şube ve kartlarını gösterir', async () => {

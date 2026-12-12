@@ -11,7 +11,7 @@ import { colors, space } from '../../ui/theme';
 import { frame, SHIFT_STATUS_COLOR } from '../ShiftsScreen';
 import { ManagerOnly } from './ManagerOnly';
 
-type Tab = 'OPEN' | 'DONE';
+export type Tab = 'OPEN' | 'DONE';
 
 /** Bir talep: bekliyorsa onayla / (notla) reddet; değilse durumu. */
 function RequestCard({ request, highlighted }: { request: ShiftRequest; highlighted: boolean }) {
@@ -88,7 +88,7 @@ function RequestCard({ request, highlighted }: { request: ShiftRequest; highligh
   );
 }
 
-function Tabs({ value, onChange, waiting }: { value: Tab; onChange: (t: Tab) => void; waiting: number }) {
+export function Tabs({ value, onChange, waiting }: { value: Tab; onChange: (t: Tab) => void; waiting: number }) {
   const items: { key: Tab; label: string }[] = [
     { key: 'OPEN', label: waiting ? `Açık (${waiting})` : 'Açık' },
     { key: 'DONE', label: 'Sonuçlanan' },
