@@ -89,6 +89,11 @@ export const AUDIT_ACTIONS = {
   'onboarding.step_skipped': 'Kurulum adımı atlandı',
   'module.enabled': 'Modül açıldı',
   'module.disabled': 'Modül kapatıldı',
+  'count.submitted': 'Gün sonu sayımı girildi',
+  'count.voided': 'Gün sonu sayımı geçersiz sayıldı',
+  'count_template.created': 'Sayım şablonu oluşturuldu',
+  'count_template.updated': 'Sayım şablonu değişti',
+  'count_template.archived': 'Sayım şablonu kaldırıldı',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',

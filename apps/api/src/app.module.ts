@@ -45,6 +45,8 @@ import { NotificationOutboxScheduler } from './notifications/outbox.scheduler';
 import type { MailSender } from './mail/mail';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
+import { CountsController } from './counts/counts.controller';
+import { CountsService } from './counts/counts.service';
 import { TimesheetController } from './timesheet/timesheet.controller';
 import { TimesheetService } from './timesheet/timesheet.service';
 import { SalesIngestController, SalesIngestService } from './sales/ingest';
@@ -89,7 +91,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -108,6 +110,7 @@ function jwtSecret() {
     AuditService,
     ReportsService,
     TimesheetService,
+    CountsService,
     SalesSourcesService,
     SalesReportsService,
     PayrollService,

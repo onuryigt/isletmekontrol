@@ -12,7 +12,7 @@ import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
 import { colors, space } from '../ui/theme';
 
-export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin';
+export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin' | '/sayim';
 
 interface StaffCard {
   key: string;
@@ -31,6 +31,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', color: colors.accent, permission: 'SHIFT_VIEW', to: '/musaitlik' },
   { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', color: colors.tasks, permission: 'TASK_VIEW', to: '/gorevler' },
   { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', color: colors.leave, permission: 'LEAVE_REQUEST', to: '/izin' },
+  { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', color: colors.count, permission: 'COUNT_SUBMIT', to: '/sayim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {

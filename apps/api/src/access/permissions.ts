@@ -54,6 +54,9 @@ export const PERMISSIONS = [
   { key: 'TASK_VIEW', label: 'Görevleri gör', group: 'Görev', scopes: ALL },
   { key: 'TASK_MANAGE', label: 'Görev ve kontrol listesi yönet', group: 'Görev', scopes: ABR },
   { key: 'REPORT_VIEW', label: 'Raporları gör', group: 'Rapor', scopes: ABR },
+  // Gün sonu kör sayım (33. aşama). Sayan kişi beklenen değeri ve farkı görmez.
+  { key: 'COUNT_SUBMIT', label: 'Çalıştığı şubede gün sonu sayımı gir', group: 'Sayım', scopes: ['OWN'] },
+  { key: 'COUNT_MANAGE', label: 'Sayım şablonlarını yönet, sayım farklarını gör', group: 'Sayım', scopes: ABR },
   // Satış (kasa verisi)
   { key: 'SALES_VIEW', label: 'Satışları ve ciro raporlarını gör', group: 'Satış', scopes: ABR },
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },

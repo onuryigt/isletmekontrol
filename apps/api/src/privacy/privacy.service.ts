@@ -291,6 +291,8 @@ export class PrivacyService {
       const holidays = await tx.businessHoliday.findMany({ orderBy: [{ businessId: 'asc' }, { date: 'asc' }] });
       const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
       const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
+      const countTemplates = await tx.countTemplate.findMany({ include: { items: { orderBy: { sortOrder: 'asc' } } }, orderBy: { createdAt: 'asc' } });
+      const countSessions = await tx.countSession.findMany({ include: { entries: { orderBy: { sortOrder: 'asc' } } }, orderBy: { submittedAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -322,6 +324,8 @@ export class PrivacyService {
         holidays,
         memberRestDays,
         shiftTemplates,
+        countTemplates,
+        countSessions,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

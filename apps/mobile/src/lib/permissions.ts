@@ -25,7 +25,9 @@ export type PermissionKey =
   | 'REPORT_VIEW'
   | 'SALES_VIEW'
   | 'SALES_MANAGE'
-  | 'PAYROLL_VIEW';
+  | 'PAYROLL_VIEW'
+  | 'COUNT_SUBMIT'
+  | 'COUNT_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

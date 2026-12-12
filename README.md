@@ -105,6 +105,11 @@ Yapılanlar:
   vardiya, kişisizler açık vardiya olur; "üzerine ekle" ya da "temizleyip
   yeniden kur", başlamış/açık vardiyadan verilmiş/talepli vardiyalar korunur;
   planlanmış bir hafta şablon olarak kaydedilebilir (`docs/asama-32.md`).
+- **33. aşama:** gün sonu kör sayım: işletme ya da şube için sayım
+  şablonları (kasa ve ürünler); personel web ve telefondan saydığını girer,
+  beklenen değeri ve farkı görmez; beklenen nakit = açılış + nakit satış −
+  kasadan çıkan, ürünlerde önceki sayım + gelen (− satılan); payı aşan farkta
+  yöneticiye bildirim; yönetici raporu ve iptal (`docs/asama-33.md`).
 
 ## Yapı
 

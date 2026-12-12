@@ -26,6 +26,9 @@ import type {
   StaffPerson,
   Task,
   TaskRecurrence,
+  CountReport,
+  CountTemplate,
+  MyCounts,
 } from '../api/types';
 import { useSession } from './session';
 
@@ -104,6 +107,12 @@ export const useShiftTemplates = (branchId: string | undefined, enabled = true) 
   useAccountQuery<ShiftTemplate[]>('shift-templates', `/shift-templates${qs({ branchId })}`, !!branchId && enabled, [branchId]);
 /** Şablon uygulandıktan sonra yenilenecek listeler. */
 export const SHIFT_TEMPLATE_INVALIDATE = ['shift-templates', 'shifts', 'open-shifts', 'attendance-me', 'notifications', 'notifications-count'];
+
+// Gün sonu kör sayım (33. aşama).
+export const useMyCounts = (enabled = true) => useAccountQuery<MyCounts>('counts-mine', '/counts/my', enabled);
+export const useCountTemplates = (enabled = true) => useAccountQuery<CountTemplate[]>('count-templates', '/counts/templates', enabled);
+export const useCountReport = (params: { from?: string; to?: string; branchId?: string; flagged?: string; includeVoided?: string }, enabled = true) =>
+  useAccountQuery<CountReport>('counts', `/counts${qs(params)}`, enabled, [params]);
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
