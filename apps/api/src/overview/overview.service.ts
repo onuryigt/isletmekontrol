@@ -20,9 +20,12 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { businessClock, businessDayShift, zonedInstant } from '../common/clock';
 import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
-import { achievement, targetOn } from '../sales/targets';
+import { expectedShare, expectedSoFar } from '../sales/intraday';
+import { achievement, targetOn, weekdayIndex } from '../sales/targets';
+import { branchHourlyProfile } from '../sales/targets.service';
 import { dayIn, parseDay } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
 
@@ -157,7 +160,8 @@ export class OverviewService {
 
       const sales = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
       const labor = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales) : null;
-      const target = sales && salesBranches ? await this.targets(tx, salesBranches, dayDate, sales) : null;
+      const target = sales && salesBranches ? await this.targets(tx, salesBranches, dayDate, sales, isToday ? { now, dayStr } : null) : null;
+      const hourly = sales && salesBranches ? await this.hourly(tx, salesBranches, windowsOf, isToday ? now : null) : null;
 
       return {
         day: dayStr,
@@ -166,7 +170,7 @@ export class OverviewService {
         timeZone,
         isToday,
         asOf: now.toISOString(),
-        sales,
+        sales: sales ? { ...sales, hourly } : null,
         labor,
         target,
       };
@@ -176,18 +180,94 @@ export class OverviewService {
   /**
    * Seçilen günün ciro hedefleri (şube hedefi tanımlanmışsa). Toplam hedef
    * yalnızca hedefi olan şubelerin cirosuyla karşılaştırılır.
+   *
+   * Bugün seçiliyse her şube için "bu saate kadar beklenen" ciro da
+   * hesaplanır: günlük hedefin, şubenin son haftalardaki aynı günde bu saate
+   * kadar yaptığı payı (gün içi hedef uyarısıyla aynı hesap, bkz.
+   * sales/intraday.ts). Gece yarısını geçen şubede iş günü henüz
+   * başlamadıysa beklenen 0'dır.
    */
-  private async targets(tx: Tx, branches: OvBranch[], day: Date, sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>) {
-    const rows = await tx.branchSalesTarget.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, dailyAmounts: true } });
+  private async targets(
+    tx: Tx,
+    branches: OvBranch[],
+    day: Date,
+    sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>,
+    today: { now: Date; dayStr: string } | null,
+  ) {
+    const rows = await tx.branchSalesTarget.findMany({
+      where: { branchId: { in: branches.map((b) => b.id) } },
+      select: { branchId: true, dailyAmounts: true, openHour: true, closeHour: true },
+    });
     const net = new Map(sales.branches.map((b) => [b.id, b.day.net]));
-    const list = rows
-      .map((r) => ({ branchId: r.branchId, target: targetOn(r.dailyAmounts, day), net: net.get(r.branchId) ?? 0 }))
-      .filter((r): r is { branchId: string; target: number; net: number } => r.target !== null)
-      .map((r) => ({ ...r, achievement: achievement(r.net, r.target) }));
+    const tzOf = new Map(branches.map((b) => [b.id, b.timezone]));
+    const list: { branchId: string; target: number; net: number; achievement: number; expectedNow: number | null }[] = [];
+    for (const r of rows) {
+      const target = targetOn(r.dailyAmounts, day);
+      if (target === null) continue;
+      const n = net.get(r.branchId) ?? 0;
+      let expectedNow: number | null = null;
+      if (today) {
+        const tz = tzOf.get(r.branchId) ?? DEFAULT_TZ;
+        const hours = { openHour: r.openHour, closeHour: r.closeHour };
+        const local = businessClock(today.now, tz, hours);
+        if (local.day < today.dayStr) {
+          expectedNow = 0;
+        } else {
+          const shift = businessDayShift(hours);
+          const start = zonedInstant(local.day, shift, tz);
+          const profile = await branchHourlyProfile(tx, r.branchId, start, tz, weekdayIndex(day) + 1, shift);
+          expectedNow = expectedSoFar(target, expectedShare(hours, local.minute, profile.hourly, profile.days));
+        }
+      }
+      list.push({ branchId: r.branchId, target, net: n, achievement: achievement(n, target), expectedNow });
+    }
     if (!list.length) return null;
     const target = list.reduce((a, r) => a + r.target, 0);
     const n = list.reduce((a, r) => a + r.net, 0);
-    return { target, net: n, achievement: achievement(n, target), branches: list };
+    const expectedNow = today ? list.reduce((a, r) => a + (r.expectedNow ?? 0), 0) : null;
+    return { target, net: n, achievement: achievement(n, target), expectedNow, branches: list };
+  }
+
+  /**
+   * Saatlik net ciro: seçilen gün ve geçen haftanın aynı günü, günün
+   * başından itibaren saat (0-23; yaz saati geçişinde 25. saat son saate
+   * eklenir). Her şube kendi saat dilimindeki günle sayılır. Bugün
+   * seçiliyse `currentHour` şu anki saattir (grafikte henüz bitmemiş saat).
+   */
+  private async hourly(
+    tx: Tx,
+    branches: OvBranch[],
+    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date }>>,
+    now: Date | null,
+  ) {
+    const keys: DayKey[] = ['day', 'lastWeek'];
+    const out: Record<'day' | 'lastWeek', number[]> = { day: new Array<number>(24).fill(0), lastWeek: new Array<number>(24).fill(0) };
+    const values: Prisma.Sql[] = [];
+    let currentHour: number | null = null;
+    for (const b of branches) {
+      const w = windowsOf(b);
+      for (const k of keys) {
+        const x = w[k]!;
+        values.push(
+          Prisma.sql`(${b.id}::uuid, ${k}::text, (${x.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${x.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`,
+        );
+      }
+      if (now && currentHour === null) currentHour = Math.min(23, Math.max(0, Math.floor((now.getTime() - w.day!.start.getTime()) / 3_600_000)));
+    }
+    if (values.length) {
+      const rows = await tx.$queryRaw<{ k: string; h: number; net: number }[]>(Prisma.sql`
+        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
+        SELECT w.k, FLOOR(EXTRACT(EPOCH FROM (s.sold_at - w.ws)) / 3600)::int AS h,
+          SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        GROUP BY 1, 2`);
+      for (const r of rows) {
+        const series = out[r.k as 'day' | 'lastWeek'];
+        if (!series) continue;
+        series[Math.min(23, Math.max(0, Number(r.h)))] += Math.round(Number(r.net));
+      }
+    }
+    return { ...out, currentHour };
   }
 
   private async sales(

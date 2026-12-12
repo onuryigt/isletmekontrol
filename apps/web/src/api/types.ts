@@ -1016,7 +1016,7 @@ export interface DailyOverview {
   timeZone: string;
   isToday: boolean;
   asOf: string;
-  sales: { lastSaleAt: string | null; total: DaySales; branches: (UnitRef & DaySales)[] } | null;
+  sales: { lastSaleAt: string | null; total: DaySales; branches: (UnitRef & DaySales)[]; hourly?: HourlySales | null } | null;
   labor: {
     total: { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor };
     branches: (UnitRef & { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor })[];
@@ -1027,8 +1027,48 @@ export interface DailyOverview {
     target: number;
     net: number;
     achievement: number;
-    branches: { branchId: string; target: number; net: number; achievement: number }[];
+    /** Bugün seçiliyse bu saate kadar beklenen ciro (kuruş); geçmiş günde null. */
+    expectedNow?: number | null;
+    branches: { branchId: string; target: number; net: number; achievement: number; expectedNow?: number | null }[];
   } | null;
+}
+
+/** Saatlik net ciro (kuruş), günün başından itibaren 24 saat. */
+export interface HourlySales {
+  day: number[];
+  lastWeek: number[];
+  /** Bugün seçiliyse şu anki saat (henüz bitmemiş). */
+  currentHour: number | null;
+}
+
+export type AttentionSeverity = 'critical' | 'warning' | 'info';
+export type AttentionKind =
+  | 'COUNT_DIFF'
+  | 'SALES_BEHIND'
+  | 'NO_SALES'
+  | 'OPEN_SHIFT'
+  | 'MISSING_CLOCK_OUT'
+  | 'BREAK_OVER'
+  | 'SHIFT_REQUESTS'
+  | 'LEAVE_REQUESTS';
+
+/** "Dikkat isteyenler" satırı. Para alanları türüne göre: COUNT_DIFF TL, SALES_BEHIND kuruş. */
+export interface AttentionItem {
+  id: string;
+  kind: AttentionKind;
+  severity: AttentionSeverity;
+  branchId: string | null;
+  branchName: string | null;
+  at: string;
+  link: string;
+  data: Record<string, string | number | null>;
+}
+
+/** GET /overview/today */
+export interface TodayOverview {
+  asOf: string;
+  presence: { inside: number; onBreak: number } | null;
+  attention: { items: AttentionItem[]; total: number };
 }
 
 export type PayType = 'HOURLY' | 'MONTHLY';

@@ -1,0 +1,82 @@
+/**
+ * "Dikkat isteyenler" akışı (saf mantık): genel bakışta yöneticinin bugün
+ * bakması gereken işler. Her satır ne olduğunu, hangi şubede olduğunu ve tek
+ * dokunuşla nereye gidileceğini taşır; cümleyi arayüz kurar (para ve saat
+ * cihazın biçiminde yazılsın diye).
+ *
+ * Önem sırası: kritik (para: kasa açığı) > dikkat (bugün bakılmalı) >
+ * bilgi (onay bekleyen talepler). Aynı önemde yeni olan üstte.
+ */
+export type AttentionSeverity = 'critical' | 'warning' | 'info';
+
+export type AttentionKind =
+  /** Kör sayımda fark (nakit açık ya da kalem farkı). */
+  | 'COUNT_DIFF'
+  /** Gün içi ciro, bu saate kadar beklenenin gerisinde (gün içi uyarı). */
+  | 'SALES_BEHIND'
+  /** Açık saatte uzun süredir kasadan satış gelmiyor. */
+  | 'NO_SALES'
+  /** Yakında başlayacak, henüz kimseye verilmemiş açık vardiya. */
+  | 'OPEN_SHIFT'
+  /** Uzun süredir açık giriş kaydı: çıkış yapılmamış olabilir. */
+  | 'MISSING_CLOCK_OUT'
+  /** Mola süresini aşmış, hâlâ molada. */
+  | 'BREAK_OVER'
+  /** Kararınızı bekleyen vardiya değişikliği/takas talepleri. */
+  | 'SHIFT_REQUESTS'
+  /** Onay bekleyen izin talepleri. */
+  | 'LEAVE_REQUESTS';
+
+export interface AttentionItem {
+  /** Aynı satırın tekrar çizilmesinde anahtar. */
+  id: string;
+  kind: AttentionKind;
+  severity: AttentionSeverity;
+  branchId: string | null;
+  branchName: string | null;
+  /** Olayın anı (sıralama için). */
+  at: string;
+  /** Panelde gidilecek sayfa. */
+  link: string;
+  /** Cümle için sayılar ve adlar; alanlar türe göre değişir. */
+  data: Record<string, string | number | null>;
+}
+
+/** Akışta en fazla bu kadar satır döner; geri kalanı sayı olarak. */
+export const ATTENTION_LIMIT = 8;
+/** Bu kadar saattir açık giriş kaydı "çıkış unutulmuş olabilir" sayılır. */
+export const MISSING_CLOCK_OUT_HOURS = 14;
+/** Bu kadar saat içinde başlayacak açık vardiyalar gösterilir. */
+export const OPEN_SHIFT_HORIZON_HOURS = 48;
+/** Bir haftadan eski açık kayıtlar akışı doldurmasın; Giriş-çıkış ekranında zaten görünür. */
+export const MISSING_CLOCK_OUT_MAX_DAYS = 7;
+
+const RANK: Record<AttentionSeverity, number> = { critical: 0, warning: 1, info: 2 };
+
+export function sortAttention(items: AttentionItem[]): AttentionItem[] {
+  return [...items].sort((a, b) => RANK[a.severity] - RANK[b.severity] || b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+/** Sıralar ve keser: { items, total }. */
+export function limitAttention(items: AttentionItem[], limit = ATTENTION_LIMIT): { items: AttentionItem[]; total: number } {
+  const sorted = sortAttention(items);
+  return { items: sorted.slice(0, limit), total: sorted.length };
+}
+
+/** Sayım farkının önemi: nakit açığı kritik, diğer farklar dikkat. */
+export function countSeverity(cashDifference: number | null): AttentionSeverity {
+  return cashDifference !== null && cashDifference < 0 ? 'critical' : 'warning';
+}
+
+/** Açık giriş kaydı çıkışı unutulmuş sayılır mı. */
+export function isMissingClockOut(clockInAt: Date, now: Date): boolean {
+  const h = (now.getTime() - clockInAt.getTime()) / 3_600_000;
+  return h >= MISSING_CLOCK_OUT_HOURS && h <= MISSING_CLOCK_OUT_MAX_DAYS * 24;
+}
+
+/** Mola, sınırını aştı mı (sınır 0 ise sınırsız). Aşılan dakika ya da null. */
+export function breakOverMinutes(startedAt: Date, limitMinutes: number, now: Date): number | null {
+  if (limitMinutes <= 0) return null;
+  const over = Math.floor((now.getTime() - startedAt.getTime()) / 60_000) - limitMinutes;
+  return over > 0 ? over : null;
+}
