@@ -33,6 +33,24 @@ import { useSession } from '../../lib/session';
 
 const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
 export const tl = (kurus: number) => money.format(kurus / 100);
+/** "12/2030". */
+const monthYear = (iso: string) =>
+  new Date(iso).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', month: '2-digit', year: 'numeric' }).replace('.', '/');
+
+/** Kartın süresi 30 gün içinde mi doluyor. */
+const cardExpiresSoon = (iso: string) => {
+  const left = new Date(iso).getTime() - Date.now();
+  return left > 0 && left <= 30 * 86_400_000;
+};
+
+/** Ödemeler tablosundaki fatura sütunu. */
+function invoiceText(p: Payment): string {
+  const i = p.invoice;
+  if (!i) return '–';
+  if (i.status === 'ISSUED' && i.number) return `${i.documentType === 'E_FATURA' ? 'e-Fatura' : 'e-Arşiv'} ${i.number}`;
+  return 'Hazırlanıyor';
+}
+
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
 const PERIOD_LABEL: Record<BillingPeriod, string> = { MONTHLY: 'Aylık', YEARLY: 'Yıllık' };
@@ -192,7 +210,17 @@ function StatusCard({ o }: { o: BillingOverview }) {
         <Stack spacing={1}>
           <Row label="Etkin şube" value={o.branches.limit === null ? String(o.branches.active) : `${o.branches.active} / ${o.branches.limit}`} />
           {s && <Row label="Ödeme dönemi" value={PERIOD_LABEL[s.period]} />}
-          {s?.paymentMethodLabel && <Row label="Kayıtlı kart" value={s.paymentMethodLabel} />}
+          {s?.paymentMethodLabel && (
+            <Row
+              label="Kayıtlı kart"
+              value={s.paymentMethodExpiresAt ? `${s.paymentMethodLabel} (son kullanma ${monthYear(s.paymentMethodExpiresAt)})` : s.paymentMethodLabel}
+            />
+          )}
+          {s?.paymentMethodExpiresAt && !s.cancelAtPeriodEnd && cardExpiresSoon(s.paymentMethodExpiresAt) && (
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              Kayıtlı kartın süresi {monthYear(s.paymentMethodExpiresAt)} sonunda doluyor. Yenilemenin aksamaması için kartı değiştirebilirsiniz.
+            </Alert>
+          )}
           {o.renewal && s && (
             <Row label={`${day(s.currentPeriodEnd)} ödemesi`} value={`${tl(o.renewal.totalKurus)} (${o.renewal.branches} şube, ${PERIOD_LABEL[o.renewal.period].toLocaleLowerCase('tr')})`} />
           )}
@@ -647,6 +675,7 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                   <TableCell>Dönem</TableCell>
                   <TableCell align="right">Tutar (KDV dahil)</TableCell>
                   <TableCell>Durum</TableCell>
+                  <TableCell>Fatura</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -666,6 +695,7 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                     <TableCell>
                       <Chip size="small" label={PAYMENT_STATUS[p.status].label} color={PAYMENT_STATUS[p.status].color} />
                     </TableCell>
+                    <TableCell>{invoiceText(p)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

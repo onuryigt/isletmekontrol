@@ -57,6 +57,8 @@ export type ChargeResult =
       providerRef: string;
       paymentMethodRef?: string;
       paymentMethodLabel?: string;
+      /** Kaydedilen kartın son kullanma ayının son anı (sağlayıcı bildiriyorsa; iyzico bildirmez). */
+      paymentMethodExpiresAt?: Date;
     }
   | { ok: false; providerRef: string; reason: string };
 
@@ -147,6 +149,8 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly cancels: string[] = [];
   readonly deletedMethods: string[] = [];
   readonly cardCheckKurus = 100;
+  /** Kaydedilen test kartının son kullanma anı (testler değiştirir). */
+  cardExpiresAt: Date | null = cardExpiryEnd(12, 2030);
 
   constructor(
     private readonly defaultOutcome: FakeOutcome = 'succeed',
@@ -181,7 +185,15 @@ export class FakePaymentProvider implements PaymentProvider {
     return {
       ok: true,
       providerRef,
-      ...(newMethod ? { paymentMethodRef: `fake_pm_${randomUUID()}`, paymentMethodLabel: 'Test kartı •••• 4242' } : {}),
+      ...(newMethod ? this.newMethod() : {}),
+    };
+  }
+
+  private newMethod() {
+    return {
+      paymentMethodRef: `fake_pm_${randomUUID()}`,
+      paymentMethodLabel: 'Test kartı •••• 4242',
+      ...(this.cardExpiresAt ? { paymentMethodExpiresAt: this.cardExpiresAt } : {}),
     };
   }
 
@@ -198,7 +210,7 @@ export class FakePaymentProvider implements PaymentProvider {
     const b = body as Record<string, unknown>;
     if (typeof b.accountId !== 'string' || typeof b.providerRef !== 'string' || typeof b.ok !== 'boolean') return null;
     const result: ChargeResult = b.ok
-      ? { ok: true, providerRef: b.providerRef, paymentMethodRef: `fake_pm_${randomUUID()}`, paymentMethodLabel: 'Test kartı •••• 4242' }
+      ? { ok: true, providerRef: b.providerRef, ...this.newMethod() }
       : { ok: false, providerRef: b.providerRef, reason: typeof b.reason === 'string' ? b.reason.slice(0, 200) : 'Ödeme alınamadı.' };
     return { accountId: b.accountId, providerRef: b.providerRef, result };
   }
@@ -226,6 +238,12 @@ export class FakePaymentProvider implements PaymentProvider {
     this.deletedMethods.push(paymentMethodRef);
     return true;
   }
+}
+
+/** Kartın son kullanma ayının son anı (Türkiye saatiyle ayın son günü 23:59:59). */
+export function cardExpiryEnd(month: number, year: number): Date {
+  // Ayın son günü 23:59:59 (UTC+3) = ertesi ayın ilk günü 00:00 (UTC+3) - 1 sn.
+  return new Date(Date.UTC(year, month, 1, -3, 0, -1));
 }
 
 function safeEqual(a: string, b: string) {

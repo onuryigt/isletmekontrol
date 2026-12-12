@@ -14,7 +14,7 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
  * nesneye gider (ör. `MemoryMailSender`).
  */
 export async function createTestApp(
-  opts: { mail?: unknown; payments?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[] } = {},
+  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[] } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
@@ -26,7 +26,11 @@ export async function createTestApp(
   const { PAYMENT_PROVIDER, FakePaymentProvider } = await import('../src/billing/payment-provider');
   const { RATE_LIMITER, NoopRateLimiter } = await import('../src/common/rate-limit');
   const { NOTIFICATION_CHANNELS } = await import('../src/notifications/channels');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const { INVOICE_PROVIDER } = await import('../src/billing/invoice-provider');
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  // Fatura sağlayıcısı verilmezse ortamdaki sürücü ("log": kayıt açılır, elle kesilir) kalır.
+  if (opts.invoices) builder = builder.overrideProvider(INVOICE_PROVIDER).useValue(opts.invoices) as typeof builder;
+  const moduleRef = await builder
     .overrideProvider(MAIL_SENDER)
     .useValue(opts.mail ?? new MemoryMailSender())
     .overrideProvider(PAYMENT_PROVIDER)

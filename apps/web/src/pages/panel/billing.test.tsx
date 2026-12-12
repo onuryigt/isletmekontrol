@@ -100,6 +100,7 @@ function activeOverview(): BillingOverview {
         periodEnd: end,
         failureReason: null,
         createdAt: start,
+        invoice: { status: 'ISSUED', number: 'TST2026000000001', documentType: 'E_ARSIV', issuedAt: start },
       },
     ],
   });
@@ -246,6 +247,7 @@ describe('abonelik ekranı', () => {
     const payments = screen.getByRole('table', { name: 'Ödemeler' });
     expect(within(payments).getByText(/1\.896,00/)).toBeInTheDocument();
     expect(within(payments).getByText('Ödendi')).toBeInTheDocument();
+    expect(within(payments).getByText('e-Arşiv TST2026000000001')).toBeInTheDocument();
 
     const count = screen.getByLabelText('Şube sayısı');
     await userEvent.clear(count);
@@ -262,6 +264,17 @@ describe('abonelik ekranı', () => {
     expect(within(dialog).getByText(/Verileriniz silinmez/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'İptal et' }));
     await waitFor(() => expect(api.find('POST', '/billing/cancel')).toHaveLength(1));
+  });
+
+  it('kartın son kullanma tarihini gösterir, yaklaşınca uyarır; fatura kesilmemişse hazırlanıyor der', async () => {
+    const o = activeOverview();
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    o.subscription = { ...o.subscription!, paymentMethodExpiresAt: soon };
+    o.payments = [{ ...o.payments[0], invoice: { status: 'PENDING', number: null, documentType: null, issuedAt: null } }];
+    renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': o, 'GET /billing/quote': quoteRoute } });
+    expect(await screen.findByText(/Test kartı •••• 0000 \(son kullanma \d{2}\/\d{4}\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Kayıtlı kartın süresi .* sonunda doluyor/)).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Ödemeler' })).getByText('Hazırlanıyor')).toBeInTheDocument();
   });
 
   it('ödeme sayfasından dönünce sonucu bildirir ve adresi temizler', async () => {

@@ -341,6 +341,16 @@ export interface Payment {
   failureReason: string | null;
   refundedAt?: string | null;
   createdAt: string;
+  /** Başarılı ödemenin faturası (kart doğrulamasında yok). */
+  invoice?: PaymentInvoice | null;
+}
+
+export interface PaymentInvoice {
+  /** PENDING/FAILED: kesilmeyi bekliyor; MANUAL: entegratör bağlı değil, elle kesilecek. */
+  status: 'PENDING' | 'ISSUED' | 'FAILED' | 'MANUAL';
+  number: string | null;
+  documentType: 'E_ARSIV' | 'E_FATURA' | null;
+  issuedAt: string | null;
 }
 
 export interface BillingOverview {
@@ -364,6 +374,8 @@ export interface BillingOverview {
     currentPeriodEnd: string;
     cancelAtPeriodEnd: boolean;
     paymentMethodLabel: string | null;
+    /** Kayıtlı kartın son kullanma anı (sağlayıcı bildiriyorsa). */
+    paymentMethodExpiresAt?: string | null;
   };
   renewal: Quote | null;
   branches: { active: number; limit: number | null };

@@ -7,7 +7,11 @@ import { AuthController } from './auth/auth.controller';
 import { BillingController } from './billing/billing.controller';
 import { BillingService } from './billing/billing.service';
 import { BILLING_PRICING } from './billing/branch-limit';
-import { INVOICE_ISSUER, invoiceIssuerFromEnv } from './billing/invoice-issuer';
+import { INVOICE_ISSUER } from './billing/invoice-issuer';
+import { INVOICE_PROVIDER, INVOICE_SELLER, InvoiceProvider, invoiceProviderFromEnv, sellerFromEnv } from './billing/invoice-provider';
+import { InvoiceService } from './billing/invoice.service';
+import { BillingNoticeService } from './billing/billing-notice.service';
+import { BillingJobsScheduler } from './billing/billing-jobs.scheduler';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
 import { PHONE_VERIFIER, phoneVerifierFromEnv } from './trial/phone-verifier';
 import { pricingFromEnv } from './billing/pricing';
@@ -106,7 +110,16 @@ function jwtSecret() {
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
-    { provide: INVOICE_ISSUER, useFactory: () => invoiceIssuerFromEnv() },
+    { provide: INVOICE_PROVIDER, useFactory: () => invoiceProviderFromEnv() },
+    {
+      provide: INVOICE_SELLER,
+      useFactory: (p: InvoiceProvider) => sellerFromEnv(process.env, { required: p.enabled && !p.testMode }),
+      inject: [INVOICE_PROVIDER],
+    },
+    InvoiceService,
+    { provide: INVOICE_ISSUER, useExisting: InvoiceService },
+    BillingNoticeService,
+    BillingJobsScheduler,
     { provide: PHONE_VERIFIER, useFactory: () => phoneVerifierFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },
