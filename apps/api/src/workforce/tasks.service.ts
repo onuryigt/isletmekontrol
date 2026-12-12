@@ -140,7 +140,11 @@ export class TasksService {
                 { assigneeId: null, branchId: { in: wp.branches.map((b) => b.id) } },
               ],
             }
-          : { OR: [branchFilter(vis)!, { assigneeId: access.membershipId }] };
+          : vis.branchIds === 'ALL'
+            ? // Hesabın tamamı: süzgeç yok. (Prisma `OR` içindeki boş koşulu yok sayar;
+              // `{ OR: [{}, { assigneeId }] }` hesap sahibine yalnızca kendi görevlerini döndürüyordu.)
+              {}
+            : { OR: [branchFilter(vis)!, { assigneeId: access.membershipId }] };
       const status = q.status
         ? { status: q.status }
         : { OR: [{ status: 'OPEN' as const }, { status: 'DONE' as const, completedAt: { gte: new Date(Date.now() - 7 * DAY) } }] };
