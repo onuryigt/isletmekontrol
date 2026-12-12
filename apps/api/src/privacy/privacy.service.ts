@@ -292,7 +292,12 @@ export class PrivacyService {
       const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
       const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       const countTemplates = await tx.countTemplate.findMany({ include: { items: { orderBy: { sortOrder: 'asc' } } }, orderBy: { createdAt: 'asc' } });
-      const countSessions = await tx.countSession.findMany({ include: { entries: { orderBy: { sortOrder: 'asc' } } }, orderBy: { submittedAt: 'asc' } });
+      // Kalemler ayrı okunur: iç içe yükleme binlerce sayımda PostgreSQL'in yığın sınırını aşar.
+      const countSessionRows = await tx.countSession.findMany({ orderBy: { submittedAt: 'asc' } });
+      const countEntryRows = await tx.countEntry.findMany({ orderBy: [{ sessionId: 'asc' }, { sortOrder: 'asc' }] });
+      const entriesBySession = new Map<string, typeof countEntryRows>();
+      for (const e of countEntryRows) entriesBySession.set(e.sessionId, [...(entriesBySession.get(e.sessionId) ?? []), e]);
+      const countSessions = countSessionRows.map((cs) => ({ ...cs, entries: entriesBySession.get(cs.id) ?? [] }));
       const bonusPlans = await tx.bonusPlan.findMany({ orderBy: { createdAt: 'asc' } });
       const bonusPayouts = await tx.bonusPayout.findMany({ orderBy: { paidAt: 'asc' } });
       const bonusPointAdjustments = await tx.bonusPointAdjustment.findMany({ orderBy: { createdAt: 'asc' } });

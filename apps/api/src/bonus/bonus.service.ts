@@ -525,34 +525,40 @@ export class BonusService {
     };
   }
 
+  /**
+   * Dönemin tamamlanmış satışları (gerekirse kalemleriyle). Kalemler ayrı bir
+   * sorguyla, satışlara alt sorgu üzerinden bağlanarak okunur: Prisma'nın
+   * ilişki yüklemesi (hesap, fiş) çiftlerini tek tek listeler ve birkaç bin
+   * fişte PostgreSQL "stack depth limit exceeded" ile düşer.
+   */
   private async loadSales(tx: Tx, branchIds: string[], from: Date, to: Date, items: boolean): Promise<SaleFact[]> {
     if (branchIds.length === 0) return [];
-    const rows = await tx.sale.findMany({
-      where: { branchId: { in: branchIds }, soldAt: { gte: from, lt: to }, status: 'COMPLETED' },
-      select: {
-        branchId: true,
-        soldAt: true,
-        type: true,
-        total: true,
-        staffMembershipId: true,
-        ...(items ? { items: { select: { name: true, productCode: true, quantity: true, total: true, staffMembershipId: true } } } : {}),
-      },
-    });
+    const saleWhere: Prisma.SaleWhereInput = { branchId: { in: branchIds }, soldAt: { gte: from, lt: to }, status: 'COMPLETED' };
+    const [rows, itemRows] = await Promise.all([
+      tx.sale.findMany({
+        where: saleWhere,
+        select: { id: true, branchId: true, soldAt: true, type: true, total: true, staffMembershipId: true },
+      }),
+      items
+        ? tx.saleItem.findMany({
+            where: { sale: { is: saleWhere } },
+            select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const bySale = new Map<string, SaleFact['items']>();
+    for (const i of itemRows) {
+      const list = bySale.get(i.saleId) ?? [];
+      list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId });
+      bySale.set(i.saleId, list);
+    }
     return rows.map((r) => ({
       branchId: r.branchId,
       soldAt: r.soldAt,
       type: r.type,
       total: r.total,
       staffId: r.staffMembershipId,
-      items: (
-        (r as { items?: { name: string; productCode: string | null; quantity: Prisma.Decimal; total: number; staffMembershipId: string | null }[] }).items ?? []
-      ).map((i) => ({
-        name: i.name,
-        code: i.productCode,
-        quantity: Number(i.quantity),
-        total: i.total,
-        staffId: i.staffMembershipId,
-      })),
+      items: bySale.get(r.id) ?? [],
     }));
   }
 

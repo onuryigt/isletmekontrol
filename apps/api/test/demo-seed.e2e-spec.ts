@@ -2,8 +2,8 @@ import { INestApplication } from '@nestjs/common';
 import { AddressInfo } from 'node:net';
 
 import { PrismaService } from '../src/db/prisma.service';
-import { DEMO_OWNER_EMAIL, DEMO_PASSWORD } from '../src/demo/demo-data';
-import { demoInternals, runDemoSeed } from '../src/demo/demo-seed';
+import { DEMO_OWNER_EMAIL, DEMO_OWNER_PHONE, DEMO_PASSWORD } from '../src/demo/demo-data';
+import { demoInternals, demoState, removeDemo, runDemoSeed } from '../src/demo/demo-seed';
 import { as, createTestApp } from './helpers';
 
 /**
@@ -91,5 +91,22 @@ describe('Demo verisi', () => {
     expect(res.accountId).not.toBe(accountId);
     const login = await as(app, '').post('/auth/login').send({ email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }).expect(200);
     expect(login.body.accessToken).toBeTruthy();
+    expect((await demoState(db)).kind).toBe('complete');
+  }, 600_000);
+
+  it('yarıda kalan kurulumu algılar, silip baştan kurar', async () => {
+    await removeDemo(db);
+    expect((await demoState(db)).kind).toBe('none');
+    // Önceki kurulum hesabı açıp durmuş gibi: yalnızca kayıt var, bitti kaydı yok.
+    await as(app, '')
+      .post('/auth/signup')
+      .send({ fullName: 'Yarım Demo', email: DEMO_OWNER_EMAIL, phone: DEMO_OWNER_PHONE, password: DEMO_PASSWORD, businessName: 'Yarım', branchName: 'Merkez', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(201);
+    expect((await demoState(db)).kind).toBe('partial');
+    const lines: string[] = [];
+    const res = await runDemoSeed({ baseUrl, db, now, days: 3, scale: 0.05, log: (l) => lines.push(l) });
+    expect(res.created).toBe(true);
+    expect(lines.join('\n')).toMatch(/yarıda kalmış/);
+    expect(await demoState(db)).toEqual({ kind: 'complete', accountId: res.accountId });
   }, 600_000);
 });

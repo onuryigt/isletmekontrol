@@ -82,5 +82,6 @@ async function main() {
 
 main().catch((e) => {
   console.error(`Demo verisi kurulamadı: ${(e as Error).message}`);
+  console.error('Kurulum yarıda kaldı. Sorun giderilince komutu yeniden çalıştırın: yarım hesap kendiliğinden silinip baştan kurulur.');
   process.exit(1);
 });

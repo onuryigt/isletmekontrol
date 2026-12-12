@@ -1,0 +1,89 @@
+/**
+ * Gerçek hacimde rapor sorguları. Prisma'nın iç içe yüklemesi (hesap, fiş)
+ * çiftlerini tek tek listeler; birkaç bin fişte PostgreSQL "stack depth
+ * limit exceeded" ile düşüyordu (prim sonuçları ekranı, demo verisi).
+ * Burada 9.000 fiş ve 18.000 kalemle uçların çalıştığı denenir.
+ */
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+
+import { as, createTestApp, signup, SignedUp } from './helpers';
+
+const DAY = 86_400_000;
+const monday = (() => {
+  const d = new Date(Date.now() - 14 * DAY);
+  d.setUTCHours(0, 0, 0, 0);
+  return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY);
+})();
+const day = (n: number) => new Date(monday.getTime() + n * DAY).toISOString().slice(0, 10);
+
+describe('büyük hacim', () => {
+  let app: INestApplication;
+  let A: SignedUp;
+  const SALES = 9_000;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    A = await signup(app, 'Hacimli Kafe');
+    const api = as(app, A.token, A.accountId);
+    await api.put('/modules/SALES').send({ enabled: true }).expect(200);
+    await api.put('/modules/BONUS').send({ enabled: true }).expect(200);
+    const src = await api.post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201);
+    const key = await api.post(`/sales-sources/${src.body.id}/keys`).send({ branchId: A.branchId, name: 'Kasa 1' }).expect(201);
+    const batch = 500;
+    for (let b = 0; b < SALES / batch; b++) {
+      const sales = Array.from({ length: batch }, (_, i) => {
+        const n = b * batch + i;
+        // Haftaya yayılır: 7 gün × 08:00–22:00 arası.
+        const soldAt = new Date(monday.getTime() + (n % 7) * DAY + (5 + (n % 14)) * 3_600_000 + (n % 60) * 60_000).toISOString();
+        return {
+          externalId: `h${n}`,
+          soldAt,
+          total: 25_000,
+          items: [
+            { name: 'Latte', quantity: 2, unitPrice: 9_000 },
+            { name: 'Tost', quantity: 1, unitPrice: 7_000 },
+          ],
+        };
+      });
+      await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key.body.key}`).send({ sales }).expect(200);
+    }
+  }, 600_000);
+  afterAll(() => app.close());
+
+  it('prim sonuçları binlerce fiş ve kalemle hesaplanır', async () => {
+    const api = as(app, A.token, A.accountId);
+    const plan = await api
+      .post('/bonus/plans')
+      .send({
+        businessId: A.businessId,
+        branchId: A.branchId,
+        name: 'Latte puanı',
+        kind: 'POINTS',
+        period: 'WEEKLY',
+        attribution: 'BRANCH',
+        productPoints: [{ match: ['latte'], points: 1 }],
+        rewards: [{ points: 100, label: 'Kahve' }],
+      })
+      .expect(201);
+    const res = await api.get(`/bonus/plans/${plan.body.id}/results?day=${day(2)}`).expect(200);
+    const total = res.body.members.reduce((t: number, m: any) => t + (m.salesPoints ?? 0), 0) + (res.body.unattributed ?? 0);
+    // Her fişte 2 latte = 2 puan.
+    expect(Math.round(total)).toBe(SALES * 2);
+
+    const target = await api
+      .post('/bonus/plans')
+      .send({ businessId: A.businessId, branchId: A.branchId, name: 'Adet', kind: 'TARGET', period: 'WEEKLY', metric: 'QUANTITY', productMatch: ['tost'], attribution: 'BRANCH', tiers: [{ min: 1, rate: 1 }] })
+      .expect(201);
+    await api.get(`/bonus/plans/${target.body.id}/results?day=${day(2)}`).expect(200);
+  }, 120_000);
+
+  it('satış özetleri ve fiş listesi aynı hacimde çalışır', async () => {
+    const api = as(app, A.token, A.accountId);
+    const summary = await api.get(`/sales/summary?from=${day(0)}&to=${day(6)}`).expect(200);
+    expect(JSON.stringify(summary.body)).toMatch(/\d{4,}/);
+    const list = await api.get(`/sales?from=${day(0)}&to=${day(6)}&limit=50`);
+    expect(list.status).toBeLessThan(500);
+    await api.get(`/reports/labor-cost?from=${day(0)}&to=${day(6)}`).then((r) => expect(r.status).toBeLessThan(500));
+  }, 120_000);
+});
