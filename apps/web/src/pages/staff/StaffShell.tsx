@@ -3,11 +3,14 @@ import { AppBar, Box, Container, IconButton, Toolbar, Typography } from '@mui/ma
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { OfflineBanner } from '../../components/OfflineBanner';
+import { touchTargetsSx } from '../../design/touch';
+
 /** Personel (V1) alt ekranlarının ortak kabuğu: geri düğmesi ve başlık. */
 export function StaffShell({ title, children, back = '/m' }: { title: string; children: ReactNode; back?: string }) {
   const navigate = useNavigate();
   return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }}>
+    <Box sx={[{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }, touchTargetsSx as object]}>
       <AppBar position="sticky" sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider', pt: 'env(safe-area-inset-top)' }}>
         <Toolbar>
           <IconButton edge="start" aria-label={back === '/m' ? 'Ana ekrana dön' : 'Geri dön'} onClick={() => navigate(back)} sx={{ mr: 1 }}>
@@ -17,6 +20,7 @@ export function StaffShell({ title, children, back = '/m' }: { title: string; ch
             {title}
           </Typography>
         </Toolbar>
+        <OfflineBanner />
       </AppBar>
       <Container maxWidth="sm" sx={{ pt: 2 }}>
         {children}
