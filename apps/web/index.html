@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#4f5bd5" />
-    <meta name="description" content="İşletmelerinizi, şubelerinizi ve ekibinizi tek yerden yönetin." />
+    <!-- Ürün adı yer tutucu ("İşletme Kontrol"): ad kesinleşince bu dosyada, src/config.ts ve public/manifest.webmanifest içinde değişir. -->
+    <meta name="description" content="İşletmelerinizi ve şubelerinizi tek yerden yönetin: vardiya, giriş-çıkış, görev ve izin; her kasadan satış, günlük ciro ve personel maliyeti, hedefler ve uyarılar." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="İşletme Kontrol" />
+    <meta property="og:title" content="İşletme Kontrol: işletme ve şube yönetimi" />
+    <meta property="og:description" content="İşletmelerinizi, şubelerinizi ve ekibinizi tek ekrandan yönetin. Ücretsiz deneyin." />
+    <meta property="og:locale" content="tr_TR" />
+    <meta property="og:image" content="/icons/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -12,10 +20,18 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="İşletme Kontrol" />
-    <title>İşletme Kontrol</title>
+    <title>İşletme Kontrol: işletme ve şube yönetimi</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>İşletme Kontrol: işletme ve şube yönetimi</h1>
+      <p>
+        Birden çok işletme ve şubeyi tek hesaptan yönetin. Vardiya planı, konumla giriş-çıkış, görev ve izin; kasa markasından bağımsız satış
+        aktarımı (CSV, Excel ya da otomatik), günlük ciro, personel maliyeti ve şube hedefleri. Bu sayfa için JavaScript gerekir.
+      </p>
+      <p><a href="/fiyatlar">Fiyatlar</a> · <a href="/kayit">Ücretsiz deneyin</a> · <a href="/kullanim-kosullari">Kullanım Koşulları</a> · <a href="/kvkk">KVKK Aydınlatma Metni</a></p>
+    </noscript>
     <!-- Sunucunun çalışma ayarları (hata takibi adresi, sürüm): deploy/Caddyfile -->
     <script src="/runtime-config.js"></script>
     <script type="module" src="/src/main.tsx"></script>

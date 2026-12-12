@@ -26,6 +26,7 @@ import { FormEvent, useEffect, useState } from 'react';
 
 import type { BillingOverview, BillingPeriod, BillingProfile, Payment, Quote } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { readPlanIntent, savePlanIntent } from '../../lib/planIntent';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 
@@ -212,8 +213,10 @@ function PeriodToggle({ value, onChange }: { value: BillingPeriod; onChange(p: B
 
 function SubscribeCard({ o }: { o: BillingOverview }) {
   const min = Math.max(1, o.branches.active);
-  const [branches, setBranches] = useState(min);
-  const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
+  // Kayıttan önce fiyat sayfasında seçilen plan varsa onunla başlar.
+  const [intent] = useState(readPlanIntent);
+  const [branches, setBranches] = useState(Math.max(min, intent?.branches ?? min));
+  const [period, setPeriod] = useState<BillingPeriod>(intent?.period ?? 'MONTHLY');
   const [confirm, setConfirm] = useState(false);
   const quote = useQuote(branches, period);
   const checkout = useAccountMutation<{ branches: number; period: BillingPeriod }, { status: 'ACTIVE' | 'REDIRECT'; redirectUrl?: string }>(
@@ -229,6 +232,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
       {
         onSuccess: (res) => {
           setConfirm(false);
+          savePlanIntent(null);
           if (res.status === 'REDIRECT' && res.redirectUrl) window.location.assign(res.redirectUrl);
         },
       },

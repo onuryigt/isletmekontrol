@@ -1,5 +1,5 @@
 import { Alert, Box, Button } from '@mui/material';
-import type { ReactNode } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
@@ -14,27 +14,32 @@ import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
-import { AttendancePanelPage } from './pages/panel/AttendancePanelPage';
-import { BillingPage } from './pages/panel/BillingPage';
-import { BranchesPage } from './pages/panel/BranchesPage';
-import { BusinessesPage } from './pages/panel/BusinessesPage';
-import { LeavesPanelPage } from './pages/panel/LeavesPanelPage';
-import { OverviewPage } from './pages/panel/OverviewPage';
-import { PanelLayout } from './pages/panel/PanelLayout';
-import { PeoplePage } from './pages/panel/PeoplePage';
-import { ReportsPage } from './pages/panel/ReportsPage';
-import { RolesPage } from './pages/panel/RolesPage';
-import { SalesPage } from './pages/panel/SalesPage';
-import { LaborCostPage } from './pages/panel/LaborCostPage';
-import { SalesSourcesPage } from './pages/panel/SalesSourcesPage';
-import { ShiftPlanPage } from './pages/panel/ShiftPlanPage';
-import { TasksPanelPage } from './pages/panel/TasksPanelPage';
-import { MyDataPage, PrivacyPage } from './pages/privacy/PrivacyPage';
-import { MyAttendancePage } from './pages/staff/MyAttendancePage';
-import { MyLeavePage } from './pages/staff/MyLeavePage';
-import { MyShiftsPage } from './pages/staff/MyShiftsPage';
-import { MyTasksPage } from './pages/staff/MyTasksPage';
-import { StaffHome } from './pages/staff/StaffHome';
+import { LandingPage } from './pages/site/LandingPage';
+import { PricingPage } from './pages/site/PricingPage';
+
+// Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
+const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
+const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => ({ default: m.BillingPage })));
+const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
+const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
+const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
+const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
+const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
+const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ default: m.RolesPage })));
+const SalesPage = lazy(() => import('./pages/panel/SalesPage').then((m) => ({ default: m.SalesPage })));
+const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
+const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
+const ShiftPlanPage = lazy(() => import('./pages/panel/ShiftPlanPage').then((m) => ({ default: m.ShiftPlanPage })));
+const TasksPanelPage = lazy(() => import('./pages/panel/TasksPanelPage').then((m) => ({ default: m.TasksPanelPage })));
+const MyDataPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) => ({ default: m.MyDataPage })));
+const PrivacyPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const MyAttendancePage = lazy(() => import('./pages/staff/MyAttendancePage').then((m) => ({ default: m.MyAttendancePage })));
+const MyLeavePage = lazy(() => import('./pages/staff/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
+const MyShiftsPage = lazy(() => import('./pages/staff/MyShiftsPage').then((m) => ({ default: m.MyShiftsPage })));
+const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
+const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, loading } = useSession();
@@ -64,6 +69,17 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
   }
   if (manager && !isManager(access.data)) return <Navigate to="/m" replace />;
   return <>{children}</>;
+}
+
+/** Ziyaretçiye tanıtım sayfası; oturum açmış kullanıcıya kendi ana ekranı. */
+function Root() {
+  const { token } = useSession();
+  if (!token) return <LandingPage />;
+  return (
+    <RequireAuth>
+      <Home />
+    </RequireAuth>
+  );
 }
 
 function Home() {
@@ -108,50 +124,53 @@ function GuestOnly({ children }: { children: ReactNode }) {
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
-      <Route path="/kayit" element={<GuestOnly><SignupPage /></GuestOnly>} />
-      <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
-      <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
-      <Route path="/davet" element={<AcceptInvitePage />} />
-      <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
-      <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
-      <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
-      <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
-      <Route
-        path="/panel"
-        element={
-          <RequireAuth>
-            <RequireAccount manager>
-              <PanelLayout />
-            </RequireAccount>
-          </RequireAuth>
-        }
-      >
-        <Route index element={<OverviewPage />} />
-        <Route path="isletmeler" element={<BusinessesPage />} />
-        <Route path="subeler" element={<BranchesPage />} />
-        <Route path="kisiler" element={<PeoplePage />} />
-        <Route path="roller" element={<RolesPage />} />
-        <Route path="vardiya" element={<ShiftPlanPage />} />
-        <Route path="giris-cikis" element={<AttendancePanelPage />} />
-        <Route path="gorevler" element={<TasksPanelPage />} />
-        <Route path="izinler" element={<LeavesPanelPage />} />
-        <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
-        <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
-        <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
-        <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
-        <Route path="gizlilik" element={<PrivacyPage />} />
-        <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
-      </Route>
-      <Route path="/m" element={<Staff><StaffHome /></Staff>} />
-      <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
-      <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
-      <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
-      <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
-      <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
-      <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/fiyatlar" element={<PricingPage />} />
+        <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
+        <Route path="/kayit" element={<GuestOnly><SignupPage /></GuestOnly>} />
+        <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+        <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
+        <Route path="/davet" element={<AcceptInvitePage />} />
+        <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
+        <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
+        <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
+        <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
+        <Route
+          path="/panel"
+          element={
+            <RequireAuth>
+              <RequireAccount manager>
+                <PanelLayout />
+              </RequireAccount>
+            </RequireAuth>
+          }
+        >
+          <Route index element={<OverviewPage />} />
+          <Route path="isletmeler" element={<BusinessesPage />} />
+          <Route path="subeler" element={<BranchesPage />} />
+          <Route path="kisiler" element={<PeoplePage />} />
+          <Route path="roller" element={<RolesPage />} />
+          <Route path="vardiya" element={<ShiftPlanPage />} />
+          <Route path="giris-cikis" element={<AttendancePanelPage />} />
+          <Route path="gorevler" element={<TasksPanelPage />} />
+          <Route path="izinler" element={<LeavesPanelPage />} />
+          <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
+          <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
+          <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
+          <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
+          <Route path="gizlilik" element={<PrivacyPage />} />
+          <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
+        </Route>
+        <Route path="/m" element={<Staff><StaffHome /></Staff>} />
+        <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
+        <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
+        <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
+        <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
+        <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
+        <Route path="/" element={<Root />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

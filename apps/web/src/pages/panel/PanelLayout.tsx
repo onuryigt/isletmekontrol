@@ -40,12 +40,13 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { ReactNode, useState } from 'react';
+import { ReactNode, Suspense, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { BRAND } from '../../config';
 import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
+import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
@@ -234,7 +235,9 @@ export function PanelLayout() {
         )}
         <EmailVerifyBanner />
         <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
-          <Outlet />
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
         </Box>
       </Box>
 

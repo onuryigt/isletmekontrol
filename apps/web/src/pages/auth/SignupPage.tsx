@@ -1,8 +1,9 @@
 import { Alert, Button, Link, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
+import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
@@ -25,6 +26,9 @@ export function validateSignup(v: { fullName: string; email: string; password: s
 export function SignupPage() {
   const { signup } = useSession();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  // Fiyat sayfasından gelen seçim (?sube=3&donem=yillik): abonelik ekranında hazır gelir.
+  const [intent] = useState(() => planIntentFromSearch(search));
   const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '', branchName: '' });
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [touched, setTouched] = useState(false);
@@ -51,6 +55,7 @@ export function SignupPage() {
         branchName: v.branchName.trim() || undefined,
         ...consentBody(consent),
       });
+      savePlanIntent(intent);
       // Bu telefonla daha önce deneme kullanıldıysa hesap denemesiz (salt okunur) açılır;
       // panel bunu söyler ve sahibe "Aboneliğe git" düğmesini gösterir.
       navigate('/panel', { replace: true });
@@ -105,6 +110,12 @@ export function SignupPage() {
             </TextField>
             <TextField label="İlk şube adı" placeholder="Merkez" value={v.branchName} onChange={set('branchName')} />
           </Stack>
+          {intent && (
+            <Alert severity="success" variant="outlined">
+              Seçtiğiniz plan: {intent.branches} şube, {intent.period === 'YEARLY' ? 'yıllık' : 'aylık'} ödeme. Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır
+              gelir, isterseniz değiştirirsiniz.
+            </Alert>
+          )}
           <Alert severity="info" variant="outlined">
             Daha sonra yeni işletmeler, şubeler ve ekip arkadaşları ekleyebilirsiniz.
           </Alert>
@@ -118,6 +129,11 @@ export function SignupPage() {
         Zaten hesabınız var mı?{' '}
         <Link component={RouterLink} to="/giris">
           Giriş yapın
+        </Link>
+      </Typography>
+      <Typography sx={{ mt: 1 }} color="text.secondary" textAlign="center" variant="body2">
+        <Link component={RouterLink} to="/fiyatlar">
+          Fiyatları görün
         </Link>
       </Typography>
     </AuthShell>

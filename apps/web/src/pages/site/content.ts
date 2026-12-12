@@ -1,0 +1,110 @@
+/**
+ * Tanıtım sitesinin metinleri. Yalnızca ürünün bugün yaptıklarını anlatır;
+ * müşteri logosu, kullanıcı yorumu ya da doğru olmayan sayı yoktur.
+ * Ürün adı `config.ts` içindeki BRAND'den gelir. Fiyat, deneme süresi ve
+ * şube sınırı gibi sayılar API'den okunur, burada yazılmaz.
+ */
+
+export type FeatureIcon = 'branches' | 'staff' | 'sales' | 'cost' | 'target' | 'mobile' | 'roles' | 'privacy';
+
+export interface Feature {
+  icon: FeatureIcon;
+  title: string;
+  text: string;
+}
+
+export const FEATURES: Feature[] = [
+  {
+    icon: 'branches',
+    title: 'Birden çok işletme ve şube',
+    text: 'Tek hesapta istediğiniz kadar işletme ve şube açın. Her şubeyi ayrı görün ya da hepsini bir arada karşılaştırın.',
+  },
+  {
+    icon: 'staff',
+    title: 'Vardiya, giriş-çıkış, görev ve izin',
+    text: 'Vardiya planını hazırlayın, personel telefonundan konumla giriş-çıkış yapsın. Görev verin, izin taleplerini tek ekrandan onaylayın.',
+  },
+  {
+    icon: 'sales',
+    title: 'Her kasadan satış',
+    text: 'Kasa markasına bağlı değil: satışları CSV ya da Excel ile yükleyin veya şubeye özel anahtarla otomatik gönderin. Aynı fiş iki kez sayılmaz.',
+  },
+  {
+    icon: 'cost',
+    title: 'Günlük ciro ve personel maliyeti',
+    text: 'Bugünü dünle ve geçen haftanın aynı günüyle karşılaştırın. Personel maliyetinin ciroya oranını şube şube izleyin.',
+  },
+  {
+    icon: 'target',
+    title: 'Hedefler ve uyarılar',
+    text: 'Şubelere ciro hedefi koyun. Gün içinde hedefin gerisinde kalınca bildirim alın; sessiz saatlerde rahatsız edilmeyin.',
+  },
+  {
+    icon: 'mobile',
+    title: 'Personel için telefon',
+    text: 'Personel kendi vardiyasını, görevlerini ve izinlerini telefonundan görür. Uygulama indiremeyen için ana ekrana eklenen mobil web sürümü var.',
+  },
+  {
+    icon: 'roles',
+    title: 'Rol ve yetki',
+    text: 'Hazır roller ya da kendi rolleriniz. Kim hangi işletmeyi, şubeyi ve raporu görecek, siz belirlersiniz. Ücret bilgisini yalnızca yetkili görür.',
+  },
+  {
+    icon: 'privacy',
+    title: 'Verileriniz sizin',
+    text: 'Her hesabın verisi veritabanı düzeyinde ayrı tutulur. Kişisel veri dökümü, hesap silme ve işlem kaydı ürünün içinde.',
+  },
+];
+
+export const AUDIENCES: { title: string; text: string }[] = [
+  { title: 'Kafe ve restoranlar', text: 'Vardiyalı ekip, yoğun saatler ve günlük ciro takibi.' },
+  { title: 'Pastane, fırın ve market', text: 'Birden çok şube, erken açılış ve sabit görev listeleri.' },
+  { title: 'Mağaza zincirleri', text: 'Şubeleri aynı ölçüyle karşılaştırmak isteyen işletmeler.' },
+  { title: 'Hizmet işletmeleri', text: 'Kuaför, güzellik merkezi, spor salonu ve otel gibi personeli olan her işletme.' },
+];
+
+export const STEPS: { title: string; text: string }[] = [
+  { title: 'Hesabınızı açın', text: 'Birkaç dakikada kayıt olun. Kart bilgisi istemiyoruz.' },
+  { title: 'Şubelerinizi ve ekibinizi ekleyin', text: 'Kurulum sihirbazı işletme, şube ve ilk personel davetinde size eşlik eder.' },
+  { title: 'Satışlarınızı bağlayın', text: 'Kasanızdan aldığınız dosyayı yükleyin ya da otomatik gönderimi açın. Raporlar hemen dolmaya başlar.' },
+];
+
+export interface FaqItem {
+  q: string;
+  a: string;
+}
+
+/** Sıkça sorulanlar. Sayılar fiyat ayarından gelir. */
+export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent: number; yearlyFreeMonths: number } | undefined): FaqItem[] {
+  const trial = p ? `${p.trialDays} gün` : 'deneme süresi boyunca';
+  return [
+    {
+      q: 'Ücretsiz deneme nasıl işliyor?',
+      a: p
+        ? `Kayıt olduğunuzda ${p.trialDays} günlük deneme başlar ve bütün özellikler açıktır. Kart bilgisi istenmez. Denemede en fazla ${p.trialBranchLimit} şube açabilirsiniz.`
+        : 'Kayıt olduğunuzda ücretsiz deneme başlar ve bütün özellikler açıktır. Kart bilgisi istenmez.',
+    },
+    {
+      q: 'Deneme bitince ne olur?',
+      a: `Abone olmazsanız hesabınız salt okunur olur: verilerinizi görmeye devam edersiniz ama yeni kayıt giremezsiniz. Hiçbir veri silinmez; abone olunca kaldığınız yerden devam edersiniz. (${trial})`,
+    },
+    {
+      q: 'Hangi kasa sistemleriyle çalışıyor?',
+      a: 'Belirli bir markaya bağlı değil. Kasanızın verebildiği CSV ya da Excel dosyasını yüklersiniz; sütunları bir kez eşlersiniz. Kasanız ya da yazılımcınız isterse şubeye özel anahtarla satışları otomatik de gönderebilir.',
+    },
+    {
+      q: 'Personelim uygulama indirmek zorunda mı?',
+      a: 'Hayır. Personel telefon uygulamasını da kullanabilir, tarayıcıdan açıp ana ekrana eklenen mobil web sürümünü de. İkisinde de vardiya, giriş-çıkış, görev ve izin var.',
+    },
+    {
+      q: 'Fiyat nasıl hesaplanıyor?',
+      a: p
+        ? `Ücret etkin şube sayısına göre aylık hesaplanır; şube sayısı arttıkça şube başı ücret düşer. Fiyatlara KDV (%${p.vatPercent}) dahil değildir.${p.yearlyFreeMonths > 0 ? ` Yıllık ödemede ${p.yearlyFreeMonths} ay bedava.` : ''}`
+        : 'Ücret etkin şube sayısına göre aylık hesaplanır; şube sayısı arttıkça şube başı ücret düşer.',
+    },
+    {
+      q: 'Şube ekleyip çıkarabilir miyim? İptal edebilir miyim?',
+      a: 'Şube sayısını artırdığınızda yeni şube hemen açılır ve dönemin kalan günleri için fark alınır. Azaltma ve iptal dönem sonunda geçerli olur; dönem sonuna kadar kullanmaya devam edersiniz.',
+    },
+  ];
+}

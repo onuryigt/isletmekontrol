@@ -21,3 +21,6 @@ if (!window.matchMedia) {
       dispatchEvent: () => false,
     }) as MediaQueryList;
 }
+
+// jsdom'da kaydırma yok (tanıtım sayfası çapalara kaydırır)
+window.scrollTo = (() => undefined) as typeof window.scrollTo;
