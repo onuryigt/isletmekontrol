@@ -25,6 +25,8 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { SaleListRow, SalesSummary } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { BarChart } from '../../components/charts/BarChart';
+import { StatTile, type Trend } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { dsOf } from '../../design/ds';
 import { addDays, dayKey, fmtDate, fmtDateTime, fmtChange, fmtMoney } from '../../lib/format';
@@ -177,6 +179,21 @@ export function SalesPage() {
               )}
             </Alert>
           )}
+          {data.days.length > 1 && (
+            <Card sx={{ p: 2.5, mb: 2 }}>
+              <BarChart
+                title="Günlere göre net ciro"
+                axis={(v) => `₺${compactMoney.format(v / 100)}`}
+                points={data.days.map((d) => ({
+                  key: d.day,
+                  label: d.day.slice(8),
+                  value: d.net,
+                  title: fmtDate(d.day),
+                  detail: `${fmtMoney(d.net)} · ${d.receipts} fiş`,
+                }))}
+              />
+            </Card>
+          )}
           <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
             {TABS.map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} />
@@ -225,33 +242,22 @@ export function SalesPage() {
   );
 }
 
-function Kpi({ label, value, change, hint }: { label: string; value: string; change?: number | null; hint?: string }) {
-  return (
-    <Card sx={{ p: 2, height: '100%' }}>
-      <Typography variant="body2" color="text.secondary">
-        {label}
-      </Typography>
-      <Typography variant="h5" sx={{ mt: 0.5 }}>
-        {value}
-      </Typography>
-      {change !== undefined && (
-        <Typography variant="body2" sx={{ mt: 0.5, color: change === null ? 'text.secondary' : change >= 0 ? 'success.main' : 'error.main' }}>
-          {fmtChange(change)}
-        </Typography>
-      )}
-      {hint && (
-        <Typography variant="caption" color="text.secondary">
-          {hint}
-        </Typography>
-      )}
-    </Card>
-  );
+/** Karşılaştırma açıksa StatTile'ın fark yazısı ve rengi. */
+function changeProps(change: number | null | undefined, cmpNote: string): { change?: string; trend?: Trend } {
+  if (!cmpNote || change === undefined) return {};
+  return { change: fmtChange(change), trend: change === null ? 'neutral' : change >= 0 ? 'good' : 'bad' };
+}
+
+function changeNote(change: number | null | undefined, cmpNote: string, extra?: string): string | undefined {
+  const parts = [cmpNote && change !== undefined ? cmpNote : '', extra ?? ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
 }
 
 function Kpis({ data }: { data: SalesSummary }) {
   const t = data.totals;
   const c = data.compare;
   const cmpLabel = c ? `${c.kind === 'lastYear' ? 'Geçen yıl' : 'Önceki dönem'}: ${fmtDate(c.from)} – ${fmtDate(c.to)}` : undefined;
+  const cmpNote = c ? (c.kind === 'lastYear' ? 'geçen yıla göre' : 'önceki döneme göre') : '';
   return (
     <>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -260,16 +266,16 @@ function Kpis({ data }: { data: SalesSummary }) {
       </Typography>
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Kpi label="Net ciro" value={fmtMoney(t.net)} change={c ? c.change.net : undefined} hint={t.returns ? `İadeler ${fmtMoney(t.returns)}` : undefined} />
+          <StatTile label="Net ciro" value={fmtMoney(t.net)} {...changeProps(c?.change.net, cmpNote)} note={changeNote(c?.change.net, cmpNote, t.returns ? `iadeler ${fmtMoney(t.returns)}` : undefined)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Kpi label="Fiş sayısı" value={t.receipts.toLocaleString('tr-TR')} change={c ? c.change.receipts : undefined} />
+          <StatTile label="Fiş sayısı" value={t.receipts.toLocaleString('tr-TR')} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Kpi label="Ortalama sepet" value={fmtMoney(t.avgBasket)} change={c ? c.change.avgBasket : undefined} />
+          <StatTile label="Ortalama sepet" value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Kpi label="İptal" value={`${t.cancelledCount} fiş`} hint={t.cancelledCount ? fmtMoney(t.cancelledTotal) : undefined} />
+          <StatTile label="İptal" value={`${t.cancelledCount} fiş`} note={t.cancelledCount ? fmtMoney(t.cancelledTotal) : 'iptal yok'} />
         </Grid>
       </Grid>
     </>
@@ -309,7 +315,11 @@ function Row({ cells }: { cells: ReactNode[] }) {
 }
 
 function ChangeText({ value }: { value: number | null }) {
-  return <Box component="span" sx={{ color: value === null ? 'text.secondary' : value >= 0 ? 'success.main' : 'error.main' }}>{fmtChange(value)}</Box>;
+  return (
+    <Box component="span" sx={(t) => ({ fontWeight: 600, color: value === null ? 'text.secondary' : value >= 0 ? dsOf(t).good : dsOf(t).crit })}>
+      {fmtChange(value)}
+    </Box>
+  );
 }
 
 type UnitRow = { key: string; name: string; gross: number; returns: number; net: number; receipts: number; avgBasket: number; cancelledCount: number; previousNet: number | null; change: number | null };
@@ -336,6 +346,8 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
     </SimpleTable>
   );
 }
+
+const compactMoney = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
 
 function Bar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.max(0, Math.round((value / max) * 100)) : 0;

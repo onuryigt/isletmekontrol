@@ -12,6 +12,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Grid,
   IconButton,
   MenuItem,
   Stack,
@@ -30,6 +31,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { AttendanceRecord } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { StatTile, StatusBadge } from '../../components/ui';
 import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
@@ -63,6 +65,8 @@ export function AttendancePanelPage() {
   const businessOf = (branchId: string) => branches.data?.find((b) => b.id === branchId)?.businessId;
   const editable = (r: AttendanceRecord) => canManage && (r.membershipId !== access?.membershipId || access?.role.isOwner);
 
+  const now = new Date();
+  const forgotten = inside.filter((r) => isForgotten(r, now));
   const totals = useMemo(() => {
     const m = new Map<string, { name: string; minutes: number; count: number }>();
     for (const r of records.data ?? []) {
@@ -75,6 +79,7 @@ export function AttendancePanelPage() {
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   }, [records.data]);
+  const totalMinutes = totals.reduce((a, t) => a + t.minutes, 0);
 
   return (
     <>
@@ -101,15 +106,25 @@ export function AttendancePanelPage() {
         <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
-      {inside.length > 0 && (
-        <Typography sx={{ mb: 2 }}>
-          Şu an içeride: <strong>{inside.map((r) => r.personName).join(', ')}</strong>
-        </Typography>
-      )}
-      {onBreak.length > 0 && (
-        <Typography sx={{ mb: 2 }}>
-          Şu an molada: <strong>{onBreak.map((r) => r.personName).join(', ')}</strong>
-        </Typography>
+      {list.length > 0 && (
+        <Grid container spacing={2} sx={{ mb: 2.5 }}>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile label="Şu an içeride" value={`${inside.length} kişi`} note={names(inside) || 'kimse yok'} />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile label="Şu an molada" value={`${onBreak.length} kişi`} note={names(onBreak) || 'kimse yok'} />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label="Çıkış yapmamış"
+              value={`${forgotten.length} kayıt`}
+              note={forgotten.length ? `${MISSING_OUT_HOURS} saatten uzun açık: ${names(forgotten)}` : `${MISSING_OUT_HOURS} saatten uzun açık kayıt yok`}
+            />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile label="Bu aralıkta net çalışma" value={fmtDuration(totalMinutes)} note={`${totals.length} kişi, kapanmış kayıtlar`} />
+          </Grid>
+        </Grid>
       )}
       <ErrorAlert error={records.error ?? remove.error} />
       {records.isPending ? (
@@ -128,7 +143,7 @@ export function AttendancePanelPage() {
                   <TableCell>Giriş</TableCell>
                   <TableCell>Çıkış</TableCell>
                   <TableCell>Mola</TableCell>
-                  <TableCell>Net süre</TableCell>
+                  <TableCell align="right">Net süre</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -147,13 +162,23 @@ export function AttendancePanelPage() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>{r.clockOutAt ? timeOf(r.clockOutAt) : <Chip size="small" color="success" label="İçeride" />}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      {r.breakMinutes > 0 && fmtDuration(r.breakMinutes)}
-                      {r.openBreak && <Chip size="small" color="info" label="Molada" sx={{ ml: 1 }} />}
-                      {r.longBreaks > 0 && <Chip size="small" color="warning" label="Uzun mola" sx={{ ml: 1 }} />}
+                    <TableCell>
+                      {r.clockOutAt ? (
+                        timeOf(r.clockOutAt)
+                      ) : isForgotten(r, now) ? (
+                        <StatusBadge status="behind" label="Çıkış yok" />
+                      ) : (
+                        <StatusBadge status="ontrack" label="İçeride" />
+                      )}
                     </TableCell>
-                    <TableCell>{r.clockOutAt ? fmtDuration(r.netMinutes) : ''}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
+                        {r.openBreak && <StatusBadge status="info" label="Molada" />}
+                        {r.longBreaks > 0 && <StatusBadge status="behind" label="Uzun mola" />}
+                      </Stack>
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.clockOutAt ? fmtDuration(r.netMinutes) : ''}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
                         <Tooltip title={qrTitle(r)}>
@@ -230,6 +255,19 @@ export function AttendancePanelPage() {
       />
     </>
   );
+}
+
+/** Bu kadar saattir açık kayıt büyük ihtimalle unutulmuş çıkıştır (Genel bakıştaki uyarıyla aynı sınır). */
+export const MISSING_OUT_HOURS = 14;
+
+export function isForgotten(r: AttendanceRecord, now: Date): boolean {
+  return !r.clockOutAt && now.getTime() - new Date(r.clockInAt).getTime() > MISSING_OUT_HOURS * 3_600_000;
+}
+
+/** İlk üç ad, fazlası sayıyla: "Ali, Bora ve 2 kişi". */
+function names(rs: AttendanceRecord[]): string {
+  const list = rs.map((r) => r.personName);
+  return list.length > 3 ? `${list.slice(0, 3).join(', ')} ve ${list.length - 3} kişi` : list.join(', ');
 }
 
 function qrTitle(r: AttendanceRecord) {

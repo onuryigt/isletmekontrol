@@ -93,6 +93,9 @@ describe('puantaj', () => {
       routes: { ...signedInRoutes(ownerAccess()), 'GET /timesheet': sheet },
     });
     const grid = await screen.findByRole('table', { name: 'Puantaj tablosu' });
+    expect(screen.getByRole('region', { name: 'Net çalışma' })).toHaveTextContent('9,5 saat');
+    expect(screen.getByRole('region', { name: 'Fazla mesai ve tatil çalışması' })).toHaveTextContent('1,5 saat');
+    expect(screen.getByRole('region', { name: 'İzin ve devamsızlık' })).toHaveTextContent('1 gün izin · 1 gün devamsız');
     const row = within(grid).getByText('Mehmet Kaya').closest('tr')!;
     expect(within(row).getAllByText('9:30')).toHaveLength(2);
     expect(within(row).getByText('D')).toBeInTheDocument();

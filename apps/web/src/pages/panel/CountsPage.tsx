@@ -19,6 +19,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Grid,
   IconButton,
   MenuItem,
   Stack,
@@ -34,12 +35,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import type { Theme } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { CountEntryView, CountItemKind, CountSessionView, CountTemplate } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { StatTile, StatusBadge } from '../../components/ui';
+import { dsOf } from '../../design/ds';
 import {
   EXPECTATION_OPTIONS,
   fmtCountValue,
@@ -135,16 +139,34 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
         />
       ) : (
         <>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-            <Stat label="Sayım" value={String(data.totals.sessions)} />
-            <Stat label="Farklı çıkan sayım" value={String(data.totals.flaggedSessions)} tone={data.totals.flaggedSessions ? 'error' : undefined} />
-            <Stat label="Farklı kalem" value={String(data.totals.flaggedItems)} />
-            <Stat
-              label="Toplam nakit farkı"
-              value={fmtDifference('CASH', data.totals.cashDifference)}
-              tone={data.totals.cashDifference ? (data.totals.cashDifference < 0 ? 'error' : 'warning') : undefined}
-            />
-          </Stack>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Sayım" value={String(data.totals.sessions)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile
+                label="Farklı çıkan sayım"
+                value={String(data.totals.flaggedSessions)}
+                note={data.totals.flaggedSessions ? <StatusBadge status="critical" label="İncelenmeli" /> : 'hepsi tutarlı'}
+              />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Farklı kalem" value={String(data.totals.flaggedItems)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile
+                label="Toplam nakit farkı"
+                value={fmtDifference('CASH', data.totals.cashDifference)}
+                note={
+                  data.totals.cashDifference ? (
+                    <StatusBadge status={data.totals.cashDifference < 0 ? 'critical' : 'behind'} label={data.totals.cashDifference < 0 ? 'Kasa açığı' : 'Kasa fazlası'} />
+                  ) : (
+                    'fark yok'
+                  )
+                }
+              />
+            </Grid>
+          </Grid>
           <Card>
             <TableContainer>
               <Table size="small">
@@ -184,27 +206,13 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'error' | 'warning' }) {
-  return (
-    <Card sx={{ flex: 1 }}>
-      <CardContent>
-        <Typography variant="body2" color="text.secondary">
-          {label}
-        </Typography>
-        <Typography variant="h5" fontWeight={700} color={tone ? `${tone}.main` : undefined}>
-          {value}
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-}
-
-const diffColor = (d: number | null) => (d ? (d < 0 ? 'error.main' : 'warning.main') : undefined);
+/** Nakit farkının rengi: açık kritik, fazla dikkat; sıfır nötr. */
+const diffColor = (d: number | null) => (t: Theme) => (d ? (d < 0 ? dsOf(t).crit : dsOf(t).warn) : undefined);
 
 export function SessionChip({ s }: { s: Pick<CountSessionView, 'status' | 'summary'> }) {
-  if (s.status === 'VOIDED') return <Chip size="small" label="Geçersiz" />;
-  if (s.summary.flagged > 0) return <Chip size="small" color="error" label={`${s.summary.flagged} kalemde fark`} />;
-  return <Chip size="small" color="success" label="Tutarlı" />;
+  if (s.status === 'VOIDED') return <StatusBadge status="locked" label="Geçersiz" />;
+  if (s.summary.flagged > 0) return <StatusBadge status="critical" label={`${s.summary.flagged} kalemde fark`} />;
+  return <StatusBadge status="ahead" label="Tutarlı" />;
 }
 
 /** Beklenen değerin nasıl bulunduğu ya da neden bulunamadığı. */
