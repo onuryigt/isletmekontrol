@@ -225,10 +225,11 @@ export interface Shift {
 }
 
 export type ShiftRequestType = 'CHANGE' | 'SWAP' | 'HANDOVER';
-export type ShiftRequestStatus = 'PENDING_PEER' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'DECLINED' | 'CANCELLED';
+export type ShiftRequestStatus = 'PENDING_PEER' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
 
 export interface ShiftRef {
   id: string;
+  branchId?: string;
   startsAt: string;
   endsAt: string;
 }
@@ -253,6 +254,20 @@ export interface ShiftRequest {
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+  /** Şubeler arası takas/devir (24. aşama): iş arkadaşının şubesi; iki şube ayrı onaylar. */
+  crossBranch?: boolean;
+  targetBranchId?: string | null;
+  targetBranchName?: string | null;
+  sourceApprovedAt?: string | null;
+  targetApprovedAt?: string | null;
+  /** Onayı beklenen şubeler (yalnız yönetici onayı aşamasında). */
+  awaitingBranches?: { id: string; name: string }[];
+  /** Açık talep bu anda kendiliğinden kapanır (24. aşama). */
+  expiresAt?: string | null;
+  expiresReason?: 'SHIFT_STARTED' | 'PEER_TIMEOUT' | 'MANAGER_TIMEOUT' | null;
+  /** Kapanmış talep: nedeni. */
+  expiredReason?: string | null;
+  expiredReasonText?: string | null;
   /** /shift-requests/mine: kişinin açtığı (OUT) ya da ona gelen (IN). */
   direction?: 'OUT' | 'IN';
   canCancel?: boolean;
@@ -263,8 +278,12 @@ export interface ShiftRequest {
 }
 
 export interface ShiftRequestOptions {
-  colleagues: { membershipId: string; fullName: string }[];
-  shifts: { id: string; membershipId: string; personName: string; startsAt: string; endsAt: string }[];
+  /** Talep açılan vardiyanın şubesi. */
+  branchId?: string;
+  branchName?: string;
+  /** `otherBranch`: aynı işletmenin başka şubesinde çalışıyor; takas/devir iki şubenin onayını ister. */
+  colleagues: { membershipId: string; fullName: string; branchId?: string; branchName?: string; otherBranch?: boolean }[];
+  shifts: { id: string; membershipId: string; personName: string; startsAt: string; endsAt: string; branchId?: string; branchName?: string; otherBranch?: boolean }[];
 }
 
 export interface AttendanceRecord {

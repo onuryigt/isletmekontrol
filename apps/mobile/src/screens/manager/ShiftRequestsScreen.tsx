@@ -4,7 +4,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import type { ShiftRequest } from '../../api/types';
 import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL } from '../../lib/format';
 import { useAccountMutation, useShiftRequestsToDecide } from '../../lib/queries';
-import { requestSummary } from '../../lib/shiftRequests';
+import { crossBranchText, expiryText, requestSummary } from '../../lib/shiftRequests';
 import { Banner, Button, Card, Chip, Empty, ErrorBanner, Loading, styles } from '../../ui/components';
 import { Screen } from '../../ui/Screen';
 import { colors, space } from '../../ui/theme';
@@ -29,10 +29,13 @@ function RequestCard({ request, highlighted }: { request: ShiftRequest; highligh
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Text style={{ fontWeight: '700', color: colors.text, fontSize: 16, flex: 1 }}>
           {SHIFT_REQUEST_TYPE_LABEL[request.type]} · {request.branchName}
+          {request.crossBranch && request.targetBranchName ? ` ↔ ${request.targetBranchName}` : ''}
         </Text>
         <Chip label={s.label} color={SHIFT_STATUS_COLOR[s.color]} />
       </View>
       <Text style={{ color: colors.text, marginTop: 4 }}>{requestSummary(request, 'MANAGER')}</Text>
+      {crossBranchText(request) ? <Text style={{ color: colors.muted, marginTop: 2 }}>{crossBranchText(request)}</Text> : null}
+      {expiryText(request) ? <Text style={{ color: colors.muted, marginTop: 2 }}>{expiryText(request)}</Text> : null}
       {request.note ? <Text style={{ color: colors.muted, marginTop: space(0.5) }}>“{request.note}”</Text> : null}
       {request.decisionNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Karar notu: {request.decisionNote}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: space(0.5) }}>Talep: {fmtDateTime(request.createdAt)}</Text>
@@ -46,7 +49,11 @@ function RequestCard({ request, highlighted }: { request: ShiftRequest; highligh
       ) : null}
       <ErrorBanner error={decide.error} />
       {!pending ? null : !request.canDecide ? (
-        <Text style={{ color: colors.muted, marginTop: space(1) }}>Bu talebe siz karar veremezsiniz.</Text>
+        <Text style={{ color: colors.muted, marginTop: space(1) }}>
+          {request.crossBranch && (request.awaitingBranches ?? []).length === 1
+            ? `Bir şube onayladı; ${(request.awaitingBranches ?? [])[0].name} şubesinin onayı bekleniyor.`
+            : 'Bu talebe siz karar veremezsiniz.'}
+        </Text>
       ) : rejecting ? (
         <View style={{ marginTop: space(1) }}>
           <Text style={styles.label}>Ret nedeni (isteğe bağlı, personel görür)</Text>

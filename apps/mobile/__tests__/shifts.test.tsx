@@ -4,7 +4,7 @@ import type { MyAccess, ShiftRequest } from '../src/api/types';
 import { addDays, dayKey } from '../src/lib/format';
 import { managerTools } from '../src/lib/permissions';
 import { routeForNotification } from '../src/lib/push';
-import { changeTimes, isOpen, requestSummary } from '../src/lib/shiftRequests';
+import { changeTimes, crossBranchText, expiryText, isOpen, requestSummary } from '../src/lib/shiftRequests';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { ShiftRequestScreen } from '../src/screens/ShiftRequestScreen';
 import { ShiftsScreen } from '../src/screens/ShiftsScreen';
@@ -66,6 +66,8 @@ describe('vardiya talepleri: yardımcılar', () => {
     expect(routeForNotification('SHIFT_REQUEST_DECLINED', 'r1')).toBe('/vardiya?talep=r1');
     expect(routeForNotification('SHIFT_REQUEST_PENDING', 'r1')).toBe('/vardiya-talepleri?id=r1');
     expect(routeForNotification('SHIFT_REQUEST_PENDING', '../x')).toBe('/vardiya-talepleri');
+    expect(routeForNotification('SHIFT_REQUEST_EXPIRED', 'r1')).toBe('/vardiya?talep=r1');
+    expect(routeForNotification('SHIFT_REQUEST_EXPIRED_MANAGER', 'r1')).toBe('/vardiya-talepleri?id=r1');
   });
 
   it('vardiya planı yalnız vardiya yöneten role açılır', () => {
@@ -96,6 +98,15 @@ describe('vardiya talepleri: yardımcılar', () => {
     expect(requestSummary(change, 'MANAGER')).toMatch(/→ 10:00–18:00$/);
     expect(isOpen(request({ status: 'PENDING' }))).toBe(true);
     expect(isOpen(request({ status: 'DECLINED' }))).toBe(false);
+  });
+
+  it('şubeler arası durumu ve kendiliğinden kapanmayı yazar', () => {
+    const r = request({ status: 'PENDING', crossBranch: true, targetBranchId: 'b2', targetBranchName: 'Bornova', awaitingBranches: [{ id: 'b1', name: 'Merkez' }, { id: 'b2', name: 'Bornova' }] });
+    expect(crossBranchText(r)).toBe('Şubeler arası: Merkez ↔ Bornova · iki şubenin de onayı gerekiyor');
+    expect(crossBranchText(request())).toBeNull();
+    expect(expiryText({ ...r, expiresAt: at(3, 9), expiresReason: 'MANAGER_TIMEOUT' })).toMatch(/karar verilmezse kapanır\.$/);
+    expect(expiryText({ ...r, status: 'EXPIRED', expiredReasonText: '72 saat içinde yönetici kararı verilmedi' })).toBe('Kendiliğinden kapandı: 72 saat içinde yönetici kararı verilmedi.');
+    expect(isOpen(request({ status: 'EXPIRED' }))).toBe(false);
   });
 
   it('haftayı yedi güne böler', () => {
@@ -216,6 +227,32 @@ describe('değişiklik iste', () => {
     expect(f.calls.some((c) => c.path === '/shift-requests/options?shiftId=s1')).toBe(true);
   });
 
+  it('takasta başka şubenin vardiyasını şube adıyla gösterir ve iki onayı söyler', async () => {
+    await seedSession();
+    let body: unknown;
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /me/access': access(STAFF),
+      'GET /shifts': [shift()],
+      'GET /shift-requests/options': {
+        branchId: 'b1',
+        branchName: 'Merkez',
+        colleagues: [{ membershipId: 'm3', fullName: 'Deniz Ak', branchId: 'b2', branchName: 'Bornova', otherBranch: true }],
+        shifts: [{ id: 's3', membershipId: 'm3', personName: 'Deniz Ak', startsAt: at(3, 9), endsAt: at(3, 17), branchId: 'b2', branchName: 'Bornova', otherBranch: true }],
+      },
+      'POST /shift-requests': (c) => {
+        body = c.body;
+        return { body: request({ id: 'r7' }) };
+      },
+    });
+    await renderWithSession(<ShiftRequestScreen shiftId="s1" />, f.impl);
+    await fireEvent.press(await screen.findByLabelText('Takas'));
+    await fireEvent.press(await screen.findByLabelText(/^Deniz Ak · .* · Bornova$/));
+    expect(screen.getByText(/iki şubenin yöneticisi de onaylamalı/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Talebi gönder'));
+    await waitFor(() => expect(body).toEqual({ shiftId: 's1', type: 'SWAP', targetShiftId: 's3' }));
+  });
+
   it('başkasının vardiyası için form açmaz', async () => {
     await seedSession();
     const f = fakeFetch({ 'GET /me': me, 'GET /me/access': access(STAFF), 'GET /shifts': [shift({ membershipId: 'm2' })] });
@@ -247,6 +284,21 @@ describe('yönetici: vardiya talepleri', () => {
     expect(screen.getByText(/henüz yanıt vermedi/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Onayla'));
     await waitFor(() => expect(body).toEqual({ decision: 'APPROVED' }));
+  });
+
+  it('şubeler arası talepte bir şube onaylayınca diğerini beklediğini söyler', async () => {
+    await seedSession();
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /me/access': access(SHIFT_MANAGER),
+      'GET /shift-requests?state=OPEN': [
+        request({ status: 'PENDING', canDecide: false, crossBranch: true, targetBranchId: 'b2', targetBranchName: 'Bornova', awaitingBranches: [{ id: 'b2', name: 'Bornova' }] }),
+      ],
+    });
+    await renderWithSession(<ShiftRequestsScreen />, f.impl);
+    expect(await screen.findByText('Şubeler arası: Merkez ↔ Bornova · Bornova şubesinin onayı bekleniyor')).toBeTruthy();
+    expect(screen.getByText('Bir şube onayladı; Bornova şubesinin onayı bekleniyor.')).toBeTruthy();
+    expect(screen.queryByText('Onayla')).toBeNull();
   });
 
   it('uygulanamayacak talepte onayı kapatır, notla reddettirir', async () => {

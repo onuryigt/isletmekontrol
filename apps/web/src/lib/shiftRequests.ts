@@ -1,6 +1,6 @@
 /** Vardiya talepleri için ortak metinler ve saat denetimi (saf mantık). Telefon uygulamasındaki `apps/mobile/src/lib/shiftRequests.ts` ile aynı; birini değiştirirken ötekini de değiştirin. */
 import type { ShiftRequest } from '../api/types';
-import { dayKey, fmtShiftRange, shiftTimes, timeOf } from './format';
+import { dayKey, fmtDateTime, fmtShiftRange, shiftTimes, timeOf } from './format';
 
 export type Viewer = 'OUT' | 'IN' | 'MANAGER';
 
@@ -15,16 +15,42 @@ export function requestSummary(r: ShiftRequest, viewer: Viewer): string {
       return viewer === 'MANAGER' ? `${r.requesterName}: ${own} → ${to}` : `${own} → ${to}`;
     }
     case 'SWAP': {
-      const other = r.targetShift ? fmtShiftRange(r.targetShift) : '?';
-      if (viewer === 'OUT') return `Sizin ${own} ↔ ${r.targetName}: ${other}`;
-      if (viewer === 'IN') return `${r.requesterName}: ${own} ↔ Sizin ${other}`;
-      return `${r.requesterName}: ${own} ↔ ${r.targetName}: ${other}`;
+      // Şubeler arası takasta her vardiyanın şubesi yazılır.
+      const at = (name: string | null | undefined) => (r.crossBranch && name ? ` (${name})` : '');
+      const mineAt = `${own}${at(r.branchName)}`;
+      const other = `${r.targetShift ? fmtShiftRange(r.targetShift) : '?'}${at(r.targetBranchName)}`;
+      if (viewer === 'OUT') return `Sizin ${mineAt} ↔ ${r.targetName}: ${other}`;
+      if (viewer === 'IN') return `${r.requesterName}: ${mineAt} ↔ Sizin ${other}`;
+      return `${r.requesterName}: ${mineAt} ↔ ${r.targetName}: ${other}`;
     }
-    case 'HANDOVER':
-      if (viewer === 'OUT') return `${own} → ${r.targetName}`;
-      if (viewer === 'IN') return `${r.requesterName} · ${own} size geçer`;
+    case 'HANDOVER': {
+      const place = r.crossBranch ? ` (${r.branchName})` : '';
+      if (viewer === 'OUT') return `${own}${place} → ${r.targetName}`;
+      if (viewer === 'IN') return `${r.requesterName} · ${own}${place} size geçer`;
       return `${r.requesterName} → ${r.targetName} · ${own}`;
+    }
   }
+}
+
+/** Şubeler arası talep: "Merkez ↔ Kadıköy" ve hangi şubenin onayı beklendiği. Tek şubelik talepte null. */
+export function crossBranchText(r: ShiftRequest): string | null {
+  if (!r.crossBranch) return null;
+  const pair = `Şubeler arası: ${r.branchName} ↔ ${r.targetBranchName}`;
+  if (r.status !== 'PENDING') return pair;
+  const waiting = (r.awaitingBranches ?? []).map((b) => b.name);
+  if (waiting.length === 0) return pair;
+  if (waiting.length === 2) return `${pair} · iki şubenin de onayı gerekiyor`;
+  return `${pair} · ${waiting[0]} şubesinin onayı bekleniyor`;
+}
+
+/** Açık talep: ne zaman kendiliğinden kapanacağı; kapanmış talep: nedeni. */
+export function expiryText(r: ShiftRequest): string | null {
+  if (r.status === 'EXPIRED') return r.expiredReasonText ? `Kendiliğinden kapandı: ${r.expiredReasonText}.` : 'Kendiliğinden kapandı.';
+  if (!isOpen(r) || !r.expiresAt) return null;
+  const when = fmtDateTime(r.expiresAt);
+  if (r.expiresReason === 'SHIFT_STARTED') return `Vardiya başlayınca (${when}) sonuçlanmamışsa kapanır.`;
+  if (r.expiresReason === 'PEER_TIMEOUT') return `İş arkadaşı ${when} saatine kadar yanıt vermezse kapanır.`;
+  return `${when} saatine kadar karar verilmezse kapanır.`;
 }
 
 export const isOpen = (r: Pick<ShiftRequest, 'status'>) => r.status === 'PENDING' || r.status === 'PENDING_PEER';

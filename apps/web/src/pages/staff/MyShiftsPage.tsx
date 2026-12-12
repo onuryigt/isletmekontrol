@@ -7,7 +7,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useMyShiftRequests, useShifts } from '../../lib/queries';
-import { isOpen, requestSummary } from '../../lib/shiftRequests';
+import { crossBranchText, expiryText, isOpen, requestSummary } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { StaffShell } from './StaffShell';
 
@@ -38,8 +38,15 @@ function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highli
             “{request.note}”
           </Typography>
         )}
+        {expiryText(request) && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {expiryText(request)}
+          </Typography>
+        )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.
+          {request.crossBranch
+            ? 'Kabul ederseniz iki şubenin yöneticisinin onayına gider; ikisi de onaylayınca plan değişir.'
+            : 'Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.'}
         </Typography>
         <Box sx={{ mt: 1 }}>
           <ErrorAlert error={respond.error} />
@@ -74,6 +81,16 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
           <Chip size="small" color={s.color} label={s.label} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, viewer)}</Typography>
+        {crossBranchText(request) && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {crossBranchText(request)}
+          </Typography>
+        )}
+        {expiryText(request) && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {expiryText(request)}
+          </Typography>
+        )}
         {request.decisionNote && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             Yönetici notu: {request.decisionNote}

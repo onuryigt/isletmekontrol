@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 import type { Shift, ShiftRequest } from '../api/types';
 import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../lib/format';
 import { useAccountMutation, useMyShiftRequests, useShifts } from '../lib/queries';
-import { isOpen, requestSummary } from '../lib/shiftRequests';
+import { crossBranchText, expiryText, isOpen, requestSummary } from '../lib/shiftRequests';
 import { Banner, Button, Card, Chip, Empty, ErrorBanner, Loading, SectionTitle } from '../ui/components';
 import { useAccess } from '../lib/session';
 import { Screen } from '../ui/Screen';
@@ -38,8 +38,11 @@ function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highli
       </Text>
       <Text style={{ color: colors.text, marginTop: 2 }}>{requestSummary(request, 'IN')}</Text>
       {request.note ? <Text style={{ color: colors.muted, marginTop: space(0.5) }}>“{request.note}”</Text> : null}
+      {expiryText(request) ? <Text style={{ color: colors.muted, marginTop: 2 }}>{expiryText(request)}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: space(0.5) }}>
-        Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.
+        {request.crossBranch
+          ? 'Kabul ederseniz iki şubenin yöneticisinin onayına gider; ikisi de onaylayınca plan değişir.'
+          : 'Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.'}
       </Text>
       <ErrorBanner error={respond.error} />
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: space(1) }}>
@@ -65,6 +68,8 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
         <Chip label={s.label} color={SHIFT_STATUS_COLOR[s.color]} />
       </View>
       <Text style={{ color: colors.text, marginTop: 4 }}>{requestSummary(request, viewer)}</Text>
+      {crossBranchText(request) ? <Text style={{ color: colors.muted, marginTop: 2 }}>{crossBranchText(request)}</Text> : null}
+      {expiryText(request) ? <Text style={{ color: colors.muted, marginTop: 2 }}>{expiryText(request)}</Text> : null}
       {request.decisionNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Yönetici notu: {request.decisionNote}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Talep: {fmtDateTime(request.createdAt)}</Text>
       <ErrorBanner error={cancel.error} />
