@@ -1,9 +1,17 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AttendanceService } from './attendance.service';
+import { AvailabilityService } from './availability.service';
 import {
+  ApplyOpenShiftDto,
+  BranchAvailabilityQueryDto,
+  CreateOpenShiftDto,
+  DateSlotDto,
+  OpenShiftQueryDto,
+  ReplaceWeeklyAvailabilityDto,
+  SelectOpenShiftDto,
   AttendanceQueryDto,
   ClockInDto,
   CreateAttendanceDto,
@@ -27,6 +35,7 @@ import {
   UpdateTaskDto,
 } from './dto';
 import { LeavesService } from './leaves.service';
+import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { StaffService } from './staff.service';
@@ -112,6 +121,97 @@ export class ShiftRequestsController {
   @Post(':id/decide')
   decide(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecideShiftRequestDto) {
     return this.service.decide(access, id, dto);
+  }
+}
+
+/**
+ * Personel müsaitliği (25. aşama). Personel kendi haftalık ve tek seferlik
+ * müsaitliğini girer (SHIFT_VIEW); yönetici şubesindekilerin müsaitliğini
+ * vardiya planında görür (SHIFT_MANAGE).
+ */
+@Controller('availability')
+export class AvailabilityController {
+  constructor(private readonly service: AvailabilityService) {}
+
+  @RequirePermission('SHIFT_VIEW')
+  @Get('mine')
+  mine(@CurrentAccess() access: Access) {
+    return this.service.mine(access);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Put('mine/weekly')
+  replaceWeekly(@CurrentAccess() access: Access, @Body() dto: ReplaceWeeklyAvailabilityDto) {
+    return this.service.replaceWeekly(access, dto);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post('mine/dates')
+  addDate(@CurrentAccess() access: Access, @Body() dto: DateSlotDto) {
+    return this.service.addDate(access, dto);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Delete('mine/:id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.removeMine(access, id);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Get()
+  branch(@CurrentAccess() access: Access, @Query() q: BranchAvailabilityQueryDto) {
+    return this.service.branchView(access, q);
+  }
+}
+
+/**
+ * Açık vardiyalar (25. aşama): yönetici yayınlar ve seçer (SHIFT_MANAGE),
+ * personel başvurur (SHIFT_VIEW).
+ */
+@Controller('open-shifts')
+export class OpenShiftsController {
+  constructor(private readonly service: OpenShiftsService) {}
+
+  @RequirePermission('SHIFT_VIEW')
+  @Get('available')
+  available(@CurrentAccess() access: Access) {
+    return this.service.available(access);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post(':id/apply')
+  apply(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApplyOpenShiftDto) {
+    return this.service.apply(access, id, dto);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post(':id/withdraw')
+  withdraw(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.withdraw(access, id);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: OpenShiftQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateOpenShiftDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/select')
+  select(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SelectOpenShiftDto) {
+    return this.service.select(access, id, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/cancel')
+  cancel(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.cancel(access, id);
   }
 }
 
@@ -270,10 +370,12 @@ export class MyBranchesController {
 export const WORKFORCE_CONTROLLERS = [
   ShiftsController,
   ShiftRequestsController,
+  AvailabilityController,
+  OpenShiftsController,
   AttendanceController,
   TasksController,
   LeavesController,
   BranchStaffController,
   MyBranchesController,
 ];
-export const WORKFORCE_PROVIDERS = [ShiftsService, ShiftRequestsService, AttendanceService, TasksService, LeavesService, StaffService];
+export const WORKFORCE_PROVIDERS = [ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, TasksService, LeavesService, StaffService];

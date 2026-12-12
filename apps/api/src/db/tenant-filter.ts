@@ -49,6 +49,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Invoice: 'accountId',
   BillingNotice: 'accountId',
   AccountOnboarding: 'accountId',
+  AvailabilitySlot: 'accountId',
+  OpenShift: 'accountId',
+  OpenShiftApplication: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

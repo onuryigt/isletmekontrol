@@ -110,6 +110,7 @@ export function createApi(opts: ApiOptions) {
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown, init?: { account?: boolean }) => request<T>('PUT', path, body, init),
+    del: <T>(path: string, init?: { account?: boolean }) => request<T>('DELETE', path, undefined, init),
   };
 }
 

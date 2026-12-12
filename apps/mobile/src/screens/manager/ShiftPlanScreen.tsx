@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import type { Shift } from '../../api/types';
+import { availabilityWarning } from '../../lib/availability';
 import { addDays, dayKey, fmtDay, fmtLongDay, timeOf, startOfWeek } from '../../lib/format';
 import { useMyBranches, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
 import { Banner, Button, Card, Empty, ErrorBanner, Loading } from '../../ui/components';
@@ -64,11 +65,11 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
           <Banner tone="warning">{waiting} vardiya talebi onayınızı bekliyor.</Banner>
           <Button title="Talepleri aç" onPress={() => router.push('/vardiya-talepleri')} />
         </View>
-      ) : (
-        <View style={{ alignItems: 'flex-start', marginBottom: space(1) }}>
-          <Button tone="plain" title="Vardiya talepleri" onPress={() => router.push('/vardiya-talepleri')} />
-        </View>
-      )}
+      ) : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: space(1) }}>
+        {waiting > 0 ? null : <Button tone="plain" title="Vardiya talepleri" onPress={() => router.push('/vardiya-talepleri')} />}
+        <Button tone="plain" title="Açık vardiyalar" onPress={() => router.push('/acik-vardiya-onay')} />
+      </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space(1.5) }}>
         <Button tone="plain" title="‹ Önceki" onPress={() => setWeekStart((w) => addDays(w, -7))} />
         <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: '700' }}>
@@ -93,14 +94,24 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
               {d.shifts.length === 0 ? (
                 <Text style={{ color: colors.muted, marginTop: 4 }}>Vardiya yok</Text>
               ) : (
-                d.shifts.map((s) => (
-                  <View key={s.id} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-                    <Text style={{ color: colors.text, flex: 1 }}>{s.personName}</Text>
-                    <Text style={{ color: colors.text, fontWeight: '600' }}>
-                      {timeOf(s.startsAt)}–{timeOf(s.endsAt)}
-                    </Text>
-                  </View>
-                ))
+                d.shifts.map((s) => {
+                  const warning = availabilityWarning(s.availability);
+                  return (
+                    <View key={s.id} style={{ marginTop: 6 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <Text style={{ color: colors.text, flex: 1 }}>{s.personName}</Text>
+                        <Text style={{ color: colors.text, fontWeight: '600' }}>
+                          {timeOf(s.startsAt)}–{timeOf(s.endsAt)}
+                        </Text>
+                      </View>
+                      {warning ? (
+                        <Text accessibilityLabel={`${s.personName} müsaitlik uyarısı`} style={{ color: colors.warning, fontSize: 13, marginTop: 2 }}>
+                          Uyarı: {warning}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                })
               )}
             </Card>
           ))}

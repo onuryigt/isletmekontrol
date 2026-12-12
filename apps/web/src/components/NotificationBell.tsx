@@ -50,7 +50,17 @@ export function notificationTarget(
   if (['SHIFT_REQUEST_OFFERED', 'SHIFT_REQUEST_DECLINED', 'SHIFT_REQUEST_APPROVED', 'SHIFT_REQUEST_REJECTED', 'SHIFT_REQUEST_EXPIRED'].includes(n.kind)) {
     return requestId ? `/m/vardiya?talep=${requestId}` : '/m/vardiya';
   }
+  // Açık vardiyalar (25. aşama): ilgili vardiya öne alınır.
+  const openShiftId = n.entityType === 'OPEN_SHIFT' && n.entityId ? encodeURIComponent(n.entityId) : null;
+  if (n.kind === 'SHIFT_OPEN_APPLIED') {
+    if (variant !== 'panel') return null;
+    return openShiftId ? `/panel/acik-vardiyalar?id=${openShiftId}` : '/panel/acik-vardiyalar';
+  }
+  if (['SHIFT_OPEN_POSTED', 'SHIFT_OPEN_NOT_SELECTED', 'SHIFT_OPEN_CANCELLED'].includes(n.kind)) {
+    return openShiftId ? `/m/acik-vardiyalar?id=${openShiftId}` : '/m/acik-vardiyalar';
+  }
   const personal: Record<string, string> = {
+    SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',
     LEAVE_REJECTED: '/m/izin',
     TASK_ASSIGNED: '/m/gorevler',

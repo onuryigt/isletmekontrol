@@ -79,10 +79,10 @@ export function canManage(access: MyAccess | undefined | null, key: PermissionKe
   return !!scope && scope !== 'OWN';
 }
 
-export type ManagerRoute = '/izin-onay' | '/vardiya-plani' | '/ekip-gorevleri' | '/satis';
+export type ManagerRoute = '/izin-onay' | '/vardiya-plani' | '/acik-vardiya-onay' | '/ekip-gorevleri' | '/satis';
 
 export interface ManagerTool {
-  key: 'leaves' | 'shifts' | 'tasks' | 'sales';
+  key: 'leaves' | 'shifts' | 'openShifts' | 'tasks' | 'sales';
   title: string;
   text: string;
   permission: PermissionKey;
@@ -93,6 +93,7 @@ export interface ManagerTool {
 export const MANAGER_TOOLS: ManagerTool[] = [
   { key: 'leaves', title: 'İzin onayları', text: 'Bekleyen talepleri onaylayın ya da reddedin.', permission: 'LEAVE_APPROVE', to: '/izin-onay' },
   { key: 'shifts', title: 'Vardiya planı', text: 'Şubenin haftalık planı, takas ve değişiklik talepleri.', permission: 'SHIFT_MANAGE', to: '/vardiya-plani' },
+  { key: 'openShifts', title: 'Açık vardiya başvuruları', text: 'Açık vardiyaya başvuranlardan birini seçin.', permission: 'SHIFT_MANAGE', to: '/acik-vardiya-onay' },
   { key: 'tasks', title: 'Ekip görevleri', text: 'Personele görev verin, durumunu izleyin.', permission: 'TASK_MANAGE', to: '/ekip-gorevleri' },
   { key: 'sales', title: 'Günlük satış', text: 'Şube cirosu, dünle ve hedefle karşılaştırma.', permission: 'SALES_VIEW', to: '/satis' },
 ];

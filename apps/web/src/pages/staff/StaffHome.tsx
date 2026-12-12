@@ -4,6 +4,8 @@ import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
 import BeachAccessIcon from '@mui/icons-material/BeachAccess';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
@@ -15,8 +17,9 @@ import { useNavigate } from 'react-router-dom';
 import type { MyAccess } from '../../api/types';
 import { BRAND } from '../../config';
 import { useInstallPrompt } from '../../lib/install';
+import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
-import { useBranches, useBusinesses } from '../../lib/queries';
+import { useAvailableOpenShifts, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
@@ -36,6 +39,8 @@ interface StaffCard {
 export const STAFF_CARDS: StaffCard[] = [
   { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, color: '#2e9d6a', permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
   { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, color: '#4f5bd5', permission: 'SHIFT_VIEW', to: '/m/vardiya' },
+  { key: 'openShifts', title: 'Açık vardiyalar', text: 'Boş vardiyalara başvurun.', icon: <EventAvailableIcon />, color: '#00897b', permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
+  { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', icon: <EventBusyIcon />, color: '#6d4c41', permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
   { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, color: '#d9822b', permission: 'TASK_VIEW', to: '/m/gorevler' },
   { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, color: '#c2417b', permission: 'LEAVE_REQUEST', to: '/m/izin' },
 ];
@@ -60,6 +65,8 @@ export function StaffHome() {
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const install = useInstallPrompt();
   const cards = visibleCards(access);
+  const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
+  const openCount = openShiftCount(openShifts.data);
   const myBranches = (branches.data ?? []).filter((b) => access?.units.branchIds.includes(b.id));
   const workplace = myBranches.length
     ? myBranches.map((b) => `${businesses.data?.find((x) => x.id === b.businessId)?.name ?? ''} ${b.name}`.trim()).join(', ')
@@ -154,7 +161,7 @@ export function StaffHome() {
                     {c.title}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {c.text}
+                    {c.key === 'openShifts' && openCount > 0 ? `${openCount} vardiya başvuruya açık.` : c.text}
                   </Typography>
                 </CardActionArea>
               </Card>

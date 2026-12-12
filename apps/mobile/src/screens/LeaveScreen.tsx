@@ -20,7 +20,7 @@ export function shiftDay(day: string, n: number): string {
 }
 
 /** Tarih seçici yerine gün ileri/geri düğmeleri (ek paket gerektirmez). */
-function DayStepper({ label, value, onChange, min }: { label: string; value: string; onChange: (v: string) => void; min?: string }) {
+export function DayStepper({ label, value, onChange, min }: { label: string; value: string; onChange: (v: string) => void; min?: string }) {
   const canBack = !min || value > min;
   return (
     <View style={{ flex: 1 }}>

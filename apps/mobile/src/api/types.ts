@@ -173,6 +173,90 @@ export interface Shift {
   startsAt: string;
   endsAt: string;
   note: string | null;
+  /** Yalnız vardiya planlayan yöneticiye: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
+  availability?: AvailabilityCheck;
+}
+
+// ---- Müsaitlik ve açık vardiyalar (25. aşama) ----
+
+export type AvailabilityKind = 'AVAILABLE' | 'UNAVAILABLE';
+export type AvailabilityStatus = 'NONE' | 'OK' | 'OUTSIDE' | 'UNAVAILABLE';
+
+export interface AvailabilityCheck {
+  status: AvailabilityStatus;
+  message: string | null;
+}
+
+/** Haftalık (weekday dolu) ya da tek seferlik (date dolu) müsaitlik kaydı. */
+export interface AvailabilitySlot {
+  id: string;
+  /** 1 = Pazartesi … 7 = Pazar */
+  weekday: number | null;
+  /** "YYYY-MM-DD" */
+  date: string | null;
+  /** "09:00" */
+  start: string;
+  /** "17:00"; günün sonu "24:00" */
+  end: string;
+  kind: AvailabilityKind;
+  note: string | null;
+}
+
+export interface MyAvailability {
+  weekly: AvailabilitySlot[];
+  dates: AvailabilitySlot[];
+}
+
+export type OpenShiftStatus = 'OPEN' | 'FILLED' | 'CANCELLED';
+export type OpenShiftState = OpenShiftStatus | 'PAST';
+export type OpenShiftApplicationStatus = 'APPLIED' | 'SELECTED' | 'NOT_SELECTED' | 'WITHDRAWN';
+
+/** Personelin gördüğü açık vardiya. */
+export interface AvailableOpenShift {
+  id: string;
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  status: OpenShiftStatus;
+  state: OpenShiftState;
+  filledByMe: boolean;
+  myApplication: { id: string; status: OpenShiftApplicationStatus; note: string | null; createdAt: string; decidedAt: string | null } | null;
+  canApply: boolean;
+  /** Varsa başvurulamaz (aynı saatte vardiya, onaylı izin). */
+  conflict: string | null;
+  availability: AvailabilityCheck;
+}
+
+export interface OpenShiftApplication {
+  id: string;
+  membershipId: string;
+  fullName: string;
+  status: OpenShiftApplicationStatus;
+  note: string | null;
+  createdAt: string;
+  decidedAt?: string | null;
+  /** Varsa bu kişi seçilemez. */
+  conflict: string | null;
+  availability: AvailabilityCheck | null;
+}
+
+/** Yöneticinin gördüğü açık vardiya. */
+export interface ManagedOpenShift {
+  id: string;
+  branchId: string;
+  branchName: string;
+  businessName?: string;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  status: OpenShiftStatus;
+  state: OpenShiftState;
+  filledName: string | null;
+  applicantCount: number;
+  applications: OpenShiftApplication[];
 }
 
 export type ShiftRequestType = 'CHANGE' | 'SWAP' | 'HANDOVER';
