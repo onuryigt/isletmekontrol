@@ -48,6 +48,7 @@ const MyLeavePage = lazy(() => import('./pages/staff/MyLeavePage').then((m) => (
 const MyShiftsPage = lazy(() => import('./pages/staff/MyShiftsPage').then((m) => ({ default: m.MyShiftsPage })));
 const MyAvailabilityPage = lazy(() => import('./pages/staff/MyAvailabilityPage').then((m) => ({ default: m.MyAvailabilityPage })));
 const OpenShiftsPage = lazy(() => import('./pages/staff/OpenShiftsPage').then((m) => ({ default: m.OpenShiftsPage })));
+const ShiftTemplatesPage = lazy(() => import('./pages/panel/ShiftTemplatesPage').then((m) => ({ default: m.ShiftTemplatesPage })));
 const OpenShiftsPanelPage = lazy(() => import('./pages/panel/OpenShiftsPanelPage').then((m) => ({ default: m.OpenShiftsPanelPage })));
 const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const PlatformAccountPage = lazy(() => import('./pages/platform/PlatformAccountPage').then((m) => ({ default: m.PlatformAccountPage })));
@@ -202,6 +203,7 @@ export function AppRoutes() {
           <Route path="roller" element={<RolesPage />} />
           <Route path="vardiya" element={<ShiftPlanPage />} />
           <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
+          <Route path="vardiya-sablonlari" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftTemplatesPage /></RequirePermission>} />
           <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />

@@ -100,6 +100,11 @@ Yapılanlar:
   izin, devamsızlık, hafta tatili ve resmi tatil; işletmeye göre günlük ve/veya
   haftalık sınırla fazla mesai, tatil çalışması ayrı; bordro özeti; Excel ve
   CSV indirme (`docs/asama-30.md`).
+- **32. aşama:** vardiya şablonları: şube için haftalık şablonlar ("Normal
+  hafta", "Yoğun hafta"); şablon bir haftaya uygulanınca kişili satırlar
+  vardiya, kişisizler açık vardiya olur; "üzerine ekle" ya da "temizleyip
+  yeniden kur", başlamış/açık vardiyadan verilmiş/talepli vardiyalar korunur;
+  planlanmış bir hafta şablon olarak kaydedilebilir (`docs/asama-32.md`).
 
 ## Yapı
 

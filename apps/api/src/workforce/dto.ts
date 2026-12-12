@@ -352,3 +352,48 @@ export class UpdateBreakTypeDto {
   @IsOptional() @IsBoolean() paid?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(600) maxMinutes?: number | null;
 }
+
+// ---- Vardiya şablonları (32. aşama) ----
+
+export class ShiftTemplateSlotDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(7) weekday: number;
+  @IsString() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Başlangıç SS:DD biçiminde olmalı.' }) start: string;
+  @IsString() @Matches(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, { message: 'Bitiş SS:DD biçiminde olmalı.' }) end: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) headcount?: number;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(40) label?: string | null;
+  @IsOptional() @IsUUID() membershipId?: string | null;
+}
+
+export class ShiftTemplateQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class CreateShiftTemplateDto {
+  @IsUUID() branchId: string;
+  @Transform(trim) @IsString() @Length(1, 60) name: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShiftTemplateSlotDto) slots: ShiftTemplateSlotDto[];
+}
+
+export class UpdateShiftTemplateDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShiftTemplateSlotDto) slots?: ShiftTemplateSlotDto[];
+}
+
+export class ShiftTemplateFromWeekDto {
+  @IsUUID() branchId: string;
+  @Transform(trim) @IsString() @Length(1, 60) name: string;
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
+}
+
+export class ApplyShiftTemplateDto {
+  /** Haftanın Pazartesisi, şubenin yerel günü. */
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
+  /** ADD: mevcut planın üzerine ekle. REPLACE: korunmayan vardiyaları silip yeniden kur. */
+  @IsIn(['ADD', 'REPLACE']) mode: 'ADD' | 'REPLACE';
+  /** REPLACE'te silinmeyecek ek vardiyalar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) keepShiftIds?: string[];
+  /** Kişi uygun olmadığını bildirmişse yine de yaz. */
+  @IsOptional() @IsBoolean() allowUnavailable?: boolean;
+}

@@ -21,6 +21,7 @@ import type {
   Shift,
   ShiftRequest,
   ShiftRequestOptions,
+  ShiftTemplate,
   StaffOpenShift,
   StaffPerson,
   Task,
@@ -97,6 +98,12 @@ export const useBranchAvailability = (branchId: string | undefined, from: string
 export const useOpenShifts = (state: 'OPEN' | 'DONE', enabled = true, branchId?: string) =>
   useAccountQuery<OpenShift[]>('open-shifts', `/open-shifts${qs({ state, branchId })}`, enabled, [state, branchId]);
 export const useAvailableOpenShifts = (enabled = true) => useAccountQuery<StaffOpenShift[]>('open-shifts-available', '/open-shifts/available', enabled);
+
+// ---- Vardiya şablonları (32. aşama) ----
+export const useShiftTemplates = (branchId: string | undefined, enabled = true) =>
+  useAccountQuery<ShiftTemplate[]>('shift-templates', `/shift-templates${qs({ branchId })}`, !!branchId && enabled, [branchId]);
+/** Şablon uygulandıktan sonra yenilenecek listeler. */
+export const SHIFT_TEMPLATE_INVALIDATE = ['shift-templates', 'shifts', 'open-shifts', 'attendance-me', 'notifications', 'notifications-count'];
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
