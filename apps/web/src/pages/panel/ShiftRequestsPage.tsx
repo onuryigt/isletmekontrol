@@ -24,6 +24,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useShiftRequestsToDecide } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { crossBranchText, expiryText, requestSummary, waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
@@ -166,7 +167,7 @@ export function ShiftRequestsPage() {
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const [tab, setTab] = useState<TabKey>('OPEN');
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [rejecting, setRejecting] = useState<ShiftRequest | null>(null);
   const open = useShiftRequestsToDecide('OPEN', true, branchId || undefined);
   const openList = open.data ?? [];

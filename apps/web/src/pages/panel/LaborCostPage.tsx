@@ -33,6 +33,7 @@ import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDuration, fmtMoney } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
+import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { fmtRatio } from './DailyOverview';
@@ -147,6 +148,8 @@ export function LaborCostPage() {
   });
   const r = q.data;
   const branchList = (branches.data ?? []).filter((b) => !filters.businessId || b.businessId === filters.businessId);
+  // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
+  useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
   const multiBusiness = new Set((r?.branches ?? []).map((b) => b.businessId)).size > 1;
   const branchName = new Map((r?.branches ?? []).map((b) => [b.id, multiBusiness ? `${b.businessName} · ${b.name}` : b.name]));
 

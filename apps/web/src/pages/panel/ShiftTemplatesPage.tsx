@@ -33,6 +33,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { fmtDate, fmtDay, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_TEMPLATE_INVALIDATE, useAccountMutation, useBranches, useBranchStaff, useBusinesses, useShiftTemplates } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -61,13 +62,13 @@ export function ShiftTemplatesPage() {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [editing, setEditing] = useState<ShiftTemplate | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ShiftTemplate | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!branchId && branches.data?.length) setBranchId(branches.data[0].id);
+    if (!branchId && branches.data?.length) setBranchId(branches.data[0].id, { remember: false });
   }, [branchId, branches.data]);
 
   const templates = useShiftTemplates(branchId || undefined);

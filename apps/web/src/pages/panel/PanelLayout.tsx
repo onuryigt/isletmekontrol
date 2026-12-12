@@ -51,10 +51,12 @@ import {
 import { ReactNode, Suspense, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import type { MyAccess } from '../../api/types';
 import { BRAND } from '../../config';
 import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
+import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
@@ -76,30 +78,89 @@ interface NavItem {
   badge?: 'shiftRequests';
 }
 
-export const NAV: NavItem[] = [
-  { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
-  { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
-  { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
-  { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
-  { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
-  { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE' },
-  { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
-  { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE' },
-  { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
-  { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
-  { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
-  { to: '/panel/satislar', label: 'Satışlar', icon: <ReceiptIcon />, permission: 'SALES_VIEW' },
-  { to: '/panel/satis-kaynaklari', label: 'Satış kaynakları', icon: <PointOfSaleIcon />, permission: 'SALES_MANAGE' },
-  { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
-  { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
-  { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
-  { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
-  { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
-  { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
-  { to: '/panel/ayarlar/moduller', label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
-  { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
-  { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+/**
+ * Menü, Kardo'ya alışkın işletmecinin aradığını bulacağı gruplarla
+ * (tasarım dili: "Kardo düzeni tanıdık kalır").
+ */
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Genel',
+    items: [
+      { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
+      { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
+    ],
+  },
+  {
+    label: 'Personel',
+    items: [
+      { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
+      { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
+      { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE' },
+      { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
+      { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE' },
+      { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
+      { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
+      { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
+      { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
+      { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
+    ],
+  },
+  {
+    label: 'Satış ve kasa',
+    items: [
+      { to: '/panel/satislar', label: 'Satışlar', icon: <ReceiptIcon />, permission: 'SALES_VIEW' },
+      { to: '/panel/satis-kaynaklari', label: 'Satış kaynakları', icon: <PointOfSaleIcon />, permission: 'SALES_MANAGE' },
+      { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
+    ],
+  },
+  {
+    label: 'Yönetim',
+    items: [
+      { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
+      { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
+      { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
+      { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
+      { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
+      { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
+    ],
+  },
 ];
+
+/** Düz liste (eski kullanım ve testler için). */
+export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+export interface NavView {
+  label: string;
+  items: NavItem[];
+}
+
+/**
+ * Kişinin göreceği menü: yetkisi olan öğeler gruplarında; modülü kapalı
+ * olduğu için gizlenen öğeler, modülleri açabilen kişiye "Paketinizde yok"
+ * altında kilitli gösterilir (diğerlerine hiç gösterilmez).
+ */
+export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
+  const owner = isOwner(access);
+  const visible = (n: NavItem) => (n.ownerOnly ? owner : !n.permission || can(access, n.permission));
+  const groups = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
+  const canEnable = can(access, 'ACCOUNT_MANAGE');
+  const seen = new Set<ModuleKey>();
+  const locked = canEnable
+    ? NAV.flatMap((n) => {
+        const module = n.permission && !visible(n) ? moduleBlocking(access, n.permission) : undefined;
+        if (!module || seen.has(module)) return [];
+        seen.add(module);
+        return [{ ...n, module }];
+      })
+    : [];
+  return { groups, locked };
+}
 
 /** Denemenin bitmesine kaç gün kaldı (bitmişse 0). */
 function trialDaysLeft(trialEndsAt: string | null | undefined, now = new Date()) {
@@ -128,7 +189,7 @@ export function PanelLayout() {
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
 
   const owner = isOwner(access);
-  const items = NAV.filter((n) => (n.ownerOnly ? owner : !n.permission || can(access, n.permission)));
+  const nav = navFor(access);
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
   const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
@@ -161,28 +222,73 @@ export function PanelLayout() {
           </Box>
         </Button>
       </Box>
-      <List component="nav" sx={{ px: 1, flex: 1 }} aria-label="Ana menü">
-        {items.map((n) => (
-          <ListItemButton
-            key={n.to}
-            component={NavLink}
-            to={n.to}
-            end={n.to === '/panel'}
-            onClick={() => setOpen(false)}
-            sx={{
-              mb: 0.25,
-              py: 0.75,
-              color: 'text.secondary',
-              '& .MuiListItemIcon-root svg': { fontSize: 19 },
-              '&.active': { color: 'text.primary', fontWeight: 600, '& .MuiListItemIcon-root': { color: 'text.primary' } },
-            }}
+      <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto' }} aria-label="Ana menü">
+        {nav.groups.map((g) => (
+          <List
+            key={g.label}
+            dense
+            disablePadding
+            aria-labelledby={`menu-${g.label}`}
+            sx={{ mb: 1.5 }}
+            subheader={
+              <Typography id={`menu-${g.label}`} component="div" sx={{ px: 1.5, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 500, color: 'text.secondary' }}>
+                {g.label}
+              </Typography>
+            }
           >
-            <ListItemIcon>{n.icon}</ListItemIcon>
-            <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
-            {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
-          </ListItemButton>
+            {g.items.map((n) => (
+              <ListItemButton
+                key={n.to}
+                component={NavLink}
+                to={n.to}
+                end={n.to === '/panel'}
+                onClick={() => setOpen(false)}
+                sx={{
+                  mb: 0.25,
+                  py: 0.6,
+                  color: 'text.secondary',
+                  '& .MuiListItemIcon-root svg': { fontSize: 19 },
+                  '&.active': { color: 'text.primary', fontWeight: 600, '& .MuiListItemIcon-root': { color: 'text.primary' } },
+                }}
+              >
+                <ListItemIcon>{n.icon}</ListItemIcon>
+                <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
+                {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
+              </ListItemButton>
+            ))}
+          </List>
         ))}
-      </List>
+        {nav.locked.length > 0 && (
+          <List
+            dense
+            disablePadding
+            aria-labelledby="menu-paket-disi"
+            sx={{ mb: 1.5 }}
+            subheader={
+              <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 500, color: 'text.secondary' }}>
+                Paketinizde yok
+              </Typography>
+            }
+          >
+            {nav.locked.map((n) => (
+              <ListItemButton
+                key={n.module}
+                component={NavLink}
+                to={`${MODULES_PATH}?modul=${n.module}`}
+                onClick={() => setOpen(false)}
+                aria-label={`${MODULE_LABEL[n.module]}: paketinizde yok, ekleyin`}
+                sx={{ mb: 0.25, py: 0.6, color: 'text.secondary', '& .MuiListItemIcon-root': { color: 'text.secondary', opacity: 0.7 }, '& .MuiListItemIcon-root svg': { fontSize: 19 } }}
+              >
+                <ListItemIcon>{n.icon}</ListItemIcon>
+                <ListItemText primary={MODULE_LABEL[n.module]} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+                <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'text.primary', border: '1px solid', borderColor: 'divider', borderRadius: 999, px: 1, py: 0.1 }}>
+                  Ekle
+                </Box>
+              </ListItemButton>
+            ))}
+          </List>
+        )}
+      </Box>
       <Divider />
       <List sx={{ px: 1 }}>
         <ListItemButton onClick={() => navigate('/m')}>

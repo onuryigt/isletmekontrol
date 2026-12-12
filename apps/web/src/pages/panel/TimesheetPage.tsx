@@ -41,6 +41,7 @@ import { saveBlob } from '../../lib/download';
 import { fmtDate, LEAVE_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches } from '../../lib/queries';
+import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -154,6 +155,8 @@ export function TimesheetPage() {
   const businessId = data?.business.id ?? filters.businessId;
   const branchList = (branches.data ?? []).filter((b) => !businessId || b.businessId === businessId);
   const set = (patch: Partial<TimesheetFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
+  useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
 
   async function download(format: TimesheetFormat) {
     setDownloadError(null);

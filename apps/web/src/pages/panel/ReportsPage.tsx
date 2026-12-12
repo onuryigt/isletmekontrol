@@ -24,6 +24,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDuration, LEAVE_TYPE_LABEL } from '../../lib/format';
 import { useBranches, useBusinesses } from '../../lib/queries';
+import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -97,6 +98,8 @@ export function ReportsPage() {
 
   const branchList = (branches.data ?? []).filter((b) => !filters.businessId || b.businessId === filters.businessId);
   const set = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
+  useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
 
   async function downloadCsv() {
     setDownloadError(null);

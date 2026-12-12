@@ -1,7 +1,8 @@
 import ExtensionIcon from '@mui/icons-material/Extension';
 import { Box, Card, CardContent, Chip, Stack, Switch, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -21,6 +22,13 @@ export function ModulesPage() {
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState<AccountModule | null>(null);
   const canManage = can(access, 'ACCOUNT_MANAGE');
+  // Menüdeki "Paketinizde yok · Ekle" buraya ?modul=<anahtar> ile gelir.
+  const [search] = useSearchParams();
+  const wanted = search.get('modul');
+  const wantedRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    wantedRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [modules.data]);
 
   const toggle = useMutation({
     mutationFn: (v: { key: string; enabled: boolean }) => api.put<AccountModule[]>(`/modules/${v.key}`, { enabled: v.enabled }),
@@ -47,7 +55,12 @@ export function ModulesPage() {
       ) : (
         <Stack spacing={2}>
           {modules.data.map((m) => (
-            <Card key={m.key}>
+            <Card
+              key={m.key}
+              ref={m.key === wanted ? wantedRef : undefined}
+              data-wanted={m.key === wanted && !m.enabled ? 'true' : undefined}
+              sx={m.key === wanted && !m.enabled ? { borderColor: 'info.main', boxShadow: (t) => `0 0 0 1px ${t.palette.info.main}` } : undefined}
+            >
               <CardContent>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'flex-start' }}>
                   <Stack direction="row" spacing={1.5} alignItems="flex-start">
@@ -62,6 +75,11 @@ export function ModulesPage() {
                       <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                         {m.description}
                       </Typography>
+                      {m.key === wanted && !m.enabled && (
+                        <Typography variant="body2" sx={{ mt: 1, color: 'info.main', fontWeight: 500 }}>
+                          Menüden seçtiğiniz ekranlar bu modülle açılır.
+                        </Typography>
+                      )}
                       {m.updatedAt && (
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                           Son değişiklik: {new Date(m.updatedAt).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}

@@ -32,6 +32,7 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtDuration, fmtMoney, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -229,7 +230,7 @@ export function DailyOverview() {
   // Bildirimden gelinirse gün ve şube bağlantıda: /panel?gun=2026-12-10&sube=…
   const [params] = useSearchParams();
   const [day, setDay] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('gun') ?? '') ? params.get('gun')! : ''));
-  const [branchId, setBranchId] = useState(() => (/^[0-9a-f-]{36}$/i.test(params.get('sube') ?? '') ? params.get('sube')! : ''));
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const q = useOverview(day, branchId);
   const o = q.data;
 

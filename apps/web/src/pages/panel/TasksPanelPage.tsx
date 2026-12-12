@@ -23,6 +23,7 @@ import type { ChecklistItem, Task, TaskRecurrence } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTasks } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect } from './BranchFilter';
@@ -51,7 +52,7 @@ export function TasksPanelPage() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const [status, setStatus] = useState<'OPEN' | 'DONE' | 'RECURRING'>('OPEN');
   const [editingRule, setEditingRule] = useState<TaskRecurrence | 'new' | null>(null);
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [editing, setEditing] = useState<Task | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
   const recurring = status === 'RECURRING';

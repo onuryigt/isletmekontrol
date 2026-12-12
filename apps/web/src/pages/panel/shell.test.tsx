@@ -1,0 +1,83 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { AccountModule, MyAccess } from '../../api/types';
+import { readSharedBranch, writeSharedBranch } from '../../lib/sharedBranch';
+import { ACCOUNT_ID, branch, BRANCH_ID, ownerAccess, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { navFor } from './PanelLayout';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+function salesOff(): MyAccess {
+  const a = ownerAccess();
+  delete a.permissions.SALES_VIEW;
+  delete a.permissions.SALES_MANAGE;
+  a.modules = { SALES: false };
+  return a;
+}
+
+describe('panel menüsü', () => {
+  it('öğeler Kardo tanıdıklığında gruplanır', () => {
+    const { groups, locked } = navFor(ownerAccess());
+    expect(groups.map((g) => g.label)).toEqual(['Genel', 'Personel', 'Satış ve kasa', 'Yönetim']);
+    expect(groups.find((g) => g.label === 'Personel')!.items.map((i) => i.label)).toContain('Vardiya planı');
+    expect(locked).toEqual([]);
+  });
+
+  it('kapalı modül, modülleri açabilen kişiye kilitli görünür; bir kez', () => {
+    const { groups, locked } = navFor(salesOff());
+    expect(groups.flatMap((g) => g.items).some((i) => i.to === '/panel/satislar')).toBe(false);
+    expect(locked.map((l) => l.module)).toEqual(['SALES']);
+  });
+
+  it('modül açma yetkisi olmayan kişiye paket dışı öğe gösterilmez', () => {
+    const a = salesOff();
+    delete a.permissions.ACCOUNT_MANAGE;
+    a.role.isOwner = false;
+    expect(navFor(a).locked).toEqual([]);
+    expect(navFor(staffAccess()).locked).toEqual([]);
+    expect(navFor(staffAccess()).groups.flatMap((g) => g.items).map((i) => i.label)).not.toContain('Modüller');
+  });
+
+  it('boş grup başlığı çizilmez ve "Ekle" modül sayfasına götürür', async () => {
+    const mod: AccountModule = { key: 'SALES', label: 'Satış ve kasa', description: 'Kasa satışlarını içeri alır.', enabled: false, defaultEnabled: false, updatedAt: null };
+    renderApp('/panel', { ...signedIn, routes: { ...signedInRoutes(salesOff()), 'GET /modules': [mod] } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Menüyü aç' }));
+    const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
+    expect(within(nav).getByText('Personel')).toBeInTheDocument();
+    expect(within(nav).getByText('Paketinizde yok')).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole('link', { name: 'Satış ve kasa: paketinizde yok, ekleyin' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
+    expect(await screen.findByText('Menüden seçtiğiniz ekranlar bu modülle açılır.')).toBeInTheDocument();
+  });
+});
+
+describe('ekranlar arası şube seçimi', () => {
+  it('hesaba özgü saklanır, geçersiz değer yok sayılır', () => {
+    writeSharedBranch(ACCOUNT_ID, BRANCH_ID);
+    expect(readSharedBranch(ACCOUNT_ID)).toBe(BRANCH_ID);
+    expect(readSharedBranch('baska-hesap')).toBe('');
+    localStorage.setItem(`secili-sube:${ACCOUNT_ID}`, 'bozuk');
+    expect(readSharedBranch(ACCOUNT_ID)).toBe('');
+    writeSharedBranch(ACCOUNT_ID, '');
+    expect(localStorage.getItem(`secili-sube:${ACCOUNT_ID}`)).toBeNull();
+  });
+
+  it('son seçilen şubeyle açılır', async () => {
+    writeSharedBranch(ACCOUNT_ID, BRANCH_ID);
+    const { api } = renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [] } });
+    await waitFor(() => expect(api.find('GET', '/attendance').some((c) => c.query.get('branchId') === BRANCH_ID)).toBe(true));
+  });
+
+  it('listede olmayan (silinmiş ya da yetki dışı) şubeyle açılmaz', async () => {
+    writeSharedBranch(ACCOUNT_ID, '99999999-9999-4999-8999-999999999999');
+    const { api } = renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [], 'GET /branches': [branch] } });
+    await waitFor(() => expect(api.find('GET', '/attendance').length).toBeGreaterThan(0));
+    await waitFor(() => {
+      const last = api.find('GET', '/attendance').at(-1)!;
+      expect(last.query.get('branchId')).toBeNull();
+    });
+  });
+});
