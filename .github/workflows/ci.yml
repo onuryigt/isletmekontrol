@@ -54,3 +54,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+  deploy:
+    # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
+    # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/smoke-test.sh

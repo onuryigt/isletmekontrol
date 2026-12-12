@@ -37,6 +37,14 @@ Yapılanlar:
   haftanın aynı günü; bugün için aynı saate kadar karşılaştırma; şube
   kırılımı), personel ücreti (saatlik veya aylık, geçmişli, yalnızca izinli
   görür) ve personel maliyetinin ciroya oranı (`docs/asama-8.md`).
+- **9–12. aşamalar:** personel maliyeti raporu ve şube ciro hedefleri, gün
+  içi hedef takibi ve telefon bildirimi, sessiz saatler ve e-posta kanalı,
+  ilk kurulum sihirbazı ve e-posta doğrulama (`docs/asama-9.md` … `docs/asama-12.md`).
+- **13. aşama:** canlıya çıkış hazırlığı. Tek komutla Docker kurulumu
+  (PostgreSQL, migration, API, Caddy ile otomatik HTTPS), sağlık uçları,
+  günlük yedek servisi (şifreleme ve sunucu dışı kopya ayardan), geri yükleme
+  denemesi ve CI'da uçtan uca kurulum + felaket provası. Sunucu ve alan adı
+  adımları `docs/canliya-cikis.md` içinde (`docs/asama-13.md`).
 
 ## Yapı
 
@@ -68,8 +76,11 @@ apps/mobile       Expo (React Native) personel uygulaması, ayrı kurulum
   src/screens     giriş, işyeri seçimi, ana ekran, giriş-çıkış, vardiya,
                   görevler, izin, bildirimler
   src/lib         oturum, sorgular, konum, push kaydı
+deploy/           üretim kurulumu: docker-compose, Caddyfile, imajlar, yedek
+                  servisi, uçtan uca deneme (bkz. docs/canliya-cikis.md)
 docs/             tasarım notları
 scripts/backup.sh veritabanı yedeği (pg_dump), bkz. docs/yedekleme.md
+scripts/restore-test.sh yedeği geçici veritabanında açıp denetler
 ```
 
 ## Çalıştırma
@@ -91,6 +102,17 @@ aynı işi ters vekil (ör. Nginx `location /api/`) yapar. Böylece tarayıcı i
 API aynı adreste olur ve CORS gerekmez. Web arayüzü başka bir adresten
 sunulacaksa API'de `CORS_ORIGINS=https://panel.ornek.com` ayarlanır ve web
 derlemesine `VITE_API_URL` verilir.
+
+## Sunucuya kurulum
+
+```bash
+cd deploy
+cp .env.example .env && cp api.env.example api.env   # değerleri doldurun
+docker compose up -d --build
+```
+
+Alan adı, DNS kayıtları, yedek ve geri dönüş adımları: `docs/canliya-cikis.md`.
+Kurulumun tamamı yerelde `deploy/smoke-test.sh` ile denenir.
 
 ## Testler
 

@@ -52,6 +52,7 @@ import { PrivacyService } from './privacy/privacy.service';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
+import { HealthController } from './health/health.controller';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
 
 function jwtSecret() {
@@ -72,7 +73,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,

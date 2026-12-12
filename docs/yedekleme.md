@@ -1,5 +1,11 @@
 # Yedekleme ve geri yükleme
 
+> Docker kurulumunda (`deploy/`) bunların hepsini `backup` servisi yapar:
+> `docker compose exec backup yedek simdi | liste | dene | geri-yukle`.
+> Sunucu kurulumu, sunucu dışı kopya ve geri dönüş adımları:
+> `docs/canliya-cikis.md`. Aşağıdakiler betiklerin kendisini ve Docker'sız
+> kurulumu anlatır.
+
 Bu not, tek sunuculu kurulum içindir (PostgreSQL aynı makinede ya da
 erişilebilir bir sunucuda). Dış depolama hesabı açılmadı; yedeğin başka bir
 yere taşınması aşağıda ayrı bir karar olarak duruyor.
@@ -65,8 +71,15 @@ Satır düzeyi güvenlik kuralları, fonksiyonlar ve şema yedeğin içindedir.
 Uygulama rolü (`isletme_app`) yedekte yoksa önce oluşturun:
 `CREATE ROLE isletme_app LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;`
 
-**Ayda bir geri yükleme denemesi yapın**: yedeği ayrı bir veritabanına açıp
-uygulamayı ona bağlayarak giriş yapın. Denenmemiş yedek, yedek sayılmaz.
+**Ayda bir geri yükleme denemesi yapın.** `scripts/restore-test.sh` yedeği
+geçici bir veritabanına açıp denetler ve siler (asıl veritabanına dokunmaz):
+
+```bash
+RESTORE_ADMIN_URL=postgresql://postgres:PAROLA@localhost:5432/postgres \
+BACKUP_DIR=/var/backups/isletme scripts/restore-test.sh
+```
+
+Denenmemiş yedek, yedek sayılmaz.
 
 ## KVKK notu
 

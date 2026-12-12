@@ -50,7 +50,9 @@ else
   mv "$TMP" "$FILE"
   OUT="$FILE"
 fi
-sha256sum "$OUT" > "$OUT.sha256"
+# Özet dosyada yalnızca dosya adıyla yazılır: yedek başka bir makineye
+# taşındığında da `sha256sum -c` çalışır.
+( cd "$DIR" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 
 # Eski yedekleri sil (yalnızca bu betiğin ürettiği adlar).
 find "$DIR" -maxdepth 1 -type f -name 'isletme_*.dump*' -mtime +"$KEEP_DAYS" -delete

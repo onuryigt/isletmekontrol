@@ -73,6 +73,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Sağlık kontrolü: veritabanı sorguya cevap veriyor mu (hesap bağlamı gerekmez). */
+  async ping(): Promise<void> {
+    await this.base.$queryRaw`SELECT 1`;
+  }
+
   /**
    * `timeoutMs`: uzun işler (ör. binlerce satışlık içe aktarma) için işlem
    * süresi. Varsayılan Prisma'nınki (5 sn).

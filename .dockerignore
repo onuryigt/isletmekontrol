@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/coverage
+**/.pgtest
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+apps/mobile
+deploy/backups
+deploy/.env
+backups
+*.log
