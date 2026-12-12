@@ -10,3 +10,4 @@ deploy/.env
 deploy/api.env
 deploy/backups/
 deploy/backup-keys/
+deploy/.yayin/

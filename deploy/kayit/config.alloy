@@ -1,0 +1,56 @@
+// Docker kapsayıcılarının günlüklerini Loki'ye gönderir.
+// Etiketler: service (compose servis adı), proje, ortam. API günlükleri JSON
+// olduğu için seviye (level) etiketi de çıkarılır; requestId, userId gibi
+// alanlar satırın içinde kalır ve Loki'de `| json` ile süzülebilir.
+
+discovery.docker "kapsayicilar" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "etiketler" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "proje"
+  }
+}
+
+loki.source.docker "kayitlar" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.kapsayicilar.targets
+  relabel_rules = discovery.relabel.etiketler.rules
+  forward_to    = [loki.process.seviye.receiver]
+}
+
+loki.process "seviye" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  stage.static_labels {
+    values = { ortam = sys.env("ORTAM") }
+  }
+
+  forward_to = [loki.write.hedef.receiver]
+}
+
+loki.write "hedef" {
+  endpoint {
+    url = sys.env("LOKI_URL")
+
+    basic_auth {
+      username = sys.env("LOKI_USER")
+      password = sys.env("LOKI_PASSWORD")
+    }
+  }
+}

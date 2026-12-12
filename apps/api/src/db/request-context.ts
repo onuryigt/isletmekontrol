@@ -35,6 +35,11 @@ export function onCommit(fn: () => unknown) {
 export interface RequestMeta {
   ip?: string;
   userAgent?: string;
+  /** Günlük kayıtlarını ve hata olaylarını aynı isteğe bağlar. */
+  requestId?: string;
+  method?: string;
+  /** Sorgu dizesi olmadan yol (kişisel veri ya da anahtar taşıyabilir). */
+  path?: string;
 }
 
 export const requestMetaStorage = new AsyncLocalStorage<RequestMeta>();

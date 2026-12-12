@@ -3,10 +3,22 @@ import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
 import { configureApp } from './bootstrap';
+import { AppLogger } from './observability/app-logger';
+import { ErrorReporter } from './observability/error-reporter';
 
 async function main() {
-  const app = configureApp(await NestFactory.create(AppModule));
+  // Hata takibi yalnızca SENTRY_DSN verilmişse açık (docs/asama-14.md).
+  const reporter = ErrorReporter.fromEnv();
+  if (reporter) {
+    // Çökme anında olay diske yazılır; yeniden açılışta gönderilir. Bu dinleyici
+    // Node'un çökme davranışını değiştirmez.
+    process.on('uncaughtExceptionMonitor', (err, origin) => reporter.captureCrashSync(err, origin));
+    void reporter.sendSpooled();
+  }
+  const logger = AppLogger.fromEnv(reporter);
+  const app = configureApp(await NestFactory.create(AppModule, { logger }));
   await app.listen(Number(process.env.PORT ?? 3000));
+  logger.log(`API hazır (sürüm ${process.env.APP_RELEASE || 'bilinmiyor'}, hata takibi ${reporter ? 'açık' : 'kapalı'})`, 'Bootstrap');
 }
 
 void main();

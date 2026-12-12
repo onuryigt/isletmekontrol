@@ -3,12 +3,15 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { initErrorReporting } from '../src/lib/error-reporting';
 import { configureForegroundNotifications } from '../src/lib/push';
 import { SessionProvider } from '../src/lib/session';
 import { colors } from '../src/ui/theme';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 15_000 } } });
 configureForegroundNotifications();
+// Hata takibi: EXPO_PUBLIC_SENTRY_DSN verilmişse açılır (docs/asama-14.md).
+initErrorReporting();
 
 export default function RootLayout() {
   return (

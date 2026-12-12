@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import { requestMetaStorage } from './db/request-context';
+import { accessLogEnabled, accessLogMiddleware, pathWithoutQuery, resolveRequestId } from './observability/request-log';
 
 /** Uygulama ve testler aynı ayarlarla ayağa kalkar. */
 export function configureApp(app: INestApplication) {
@@ -21,11 +22,24 @@ export function configureApp(app: INestApplication) {
       Number.isFinite(n) ? n : trustProxy === 'true' ? true : trustProxy,
     );
   }
-  // İşlem kaydı (audit) için istek bilgisi: IP ve tarayıcı.
-  app.use((req: Request, _res: Response, next: NextFunction) => {
+  // İstek bilgisi: işlem kaydı (audit) için IP ve tarayıcı; günlük ve hata
+  // takibi için istek no, yöntem ve yol. İstek no yanıtta da döner.
+  app.use((req: Request, res: Response, next: NextFunction) => {
     const ua = req.headers['user-agent'];
-    requestMetaStorage.run({ ip: req.ip, userAgent: typeof ua === 'string' ? ua : undefined }, next);
+    const requestId = resolveRequestId(req.headers['x-request-id']);
+    res.setHeader('X-Request-Id', requestId);
+    requestMetaStorage.run(
+      {
+        ip: req.ip,
+        userAgent: typeof ua === 'string' ? ua : undefined,
+        requestId,
+        method: req.method,
+        path: pathWithoutQuery(req.originalUrl ?? req.url),
+      },
+      next,
+    );
   });
+  if (accessLogEnabled()) app.use(accessLogMiddleware());
   // Web arayüzü başka bir adresten sunuluyorsa izin verilen adresler
   // virgülle verilir. Aynı alan adı altında (ters vekil) gerekmez.
   const origins = (process.env.CORS_ORIGINS ?? '')

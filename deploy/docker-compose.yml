@@ -69,6 +69,14 @@ services:
       # Yenileme yalnızca gerçek ödeme sağlayıcısı bağlanınca açılmalı (ör. 60).
       BILLING_RENEWAL_INTERVAL_MINUTES: ${BILLING_RENEWAL_INTERVAL_MINUTES:-0}
       ACCOUNT_PURGE_INTERVAL_MINUTES: ${ACCOUNT_PURGE_INTERVAL_MINUTES:-60}
+      # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-log}
+      # Hata takibi: boşsa kapalı. Sentry, GlitchTip ya da Bugsink adresi.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${APP_ENVIRONMENT:-production}
+      # Yayınlanan sürüm (deploy.sh commit kısaltmasını yazar).
+      APP_RELEASE: ${IMAGE_TAG:-latest}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -89,6 +97,10 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS gerekli}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL gerekli}
+      # Tarayıcı hata takibi (boşsa kapalı) ve sürüm: /runtime-config.js
+      WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
+      APP_RELEASE: ${IMAGE_TAG:-latest}
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-production}
     ports:
       - "80:80"
       - "443:443"

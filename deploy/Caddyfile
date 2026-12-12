@@ -19,11 +19,22 @@
 	}
 
 	# API: /api önekini atıp arka uca iletir (geliştirmedeki Vite vekiliyle aynı).
+	# Her isteğe bir istek no verilir: API günlüğü ve hata takibi aynı no'yu yazar.
 	handle_path /api/* {
 		reverse_proxy api:3000 {
+			header_up X-Request-Id {http.request.uuid}
 			health_uri /health
 			health_interval 15s
 		}
+	}
+
+	# Web arayüzünün çalışma ayarları: hata takibi adresi ve sürüm (derlemeye
+	# gömülmez, sunucunun ortam değişkenlerinden gelir). WEB_SENTRY_DSN boşsa
+	# tarayıcı hata göndermez.
+	handle /runtime-config.js {
+		header Content-Type "application/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.__APP_ERROR_DSN__="{$WEB_SENTRY_DSN}";window.__APP_RELEASE__="{$APP_RELEASE}";window.__APP_ENV__="{$APP_ENVIRONMENT:production}";` 200
 	}
 
 	handle {
@@ -41,9 +52,11 @@
 		file_server
 	}
 
+	# Erişim kaydı: satır başına bir JSON nesnesi (kayıt toplayıcılar okur).
+	# Authorization ve çerez başlıkları Caddy tarafından gizlenir.
 	log {
 		output stdout
-		format console
+		format json
 	}
 }
 

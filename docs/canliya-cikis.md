@@ -16,6 +16,8 @@ Kurulum `deploy/` klasöründedir:
 | `deploy/api.Dockerfile`, `deploy/web.Dockerfile` | API ve web imajları |
 | `deploy/backup/` | Günlük yedek servisi (`yedek` komutu) |
 | `deploy/smoke-test.sh` | Bütün kurulumun uçtan uca denemesi (CI'da her PR'da çalışır) |
+| `deploy/deploy.sh` | Yayın ve geri alma (`docs/otomatik-yayin.md`) |
+| `deploy/docker-compose.kayit.yml` | İsteğe bağlı kayıt toplama (Grafana Alloy → Loki) |
 
 ## Servisler
 
@@ -81,7 +83,7 @@ Barındırma firmasının panelinde ayrı bir güvenlik duvarı varsa orada da 2
 
 ```bash
 sudo mkdir -p /opt/isletme && sudo chown "$USER" /opt/isletme
-git clone https://github.com/onuryigt/isletmekontrol.git /opt/isletme
+git clone git@github.com:onuryigt/isletmekontrol.git /opt/isletme   # deploy key ile, aşağıda
 cd /opt/isletme/deploy
 
 cp .env.example .env
@@ -184,17 +186,20 @@ curl -fsS https://app.ornekalanadi.com/api/health/ready   # {"status":"ok","data
 
 ## 5. Güncelleme
 
+GitHub ayarları girildiyse ana dala giren her değişiklik kendiliğinden
+yayınlanır; açılmazsa önceki sürüme dönülür (`docs/otomatik-yayin.md`).
+Elle:
+
 ```bash
 cd /opt/isletme
-docker compose -f deploy/docker-compose.yml exec backup yedek simdi   # önce yedek
-git pull
-cd deploy && docker compose up -d --build
+deploy/deploy.sh yayinla origin/main   # önce yedek alır, açılmazsa geri döner
+deploy/deploy.sh geri-al               # bir önceki sürüme
+deploy/deploy.sh durum
 ```
 
 `migrate` servisi yeni migration'ları kendiliğinden çalıştırır. Migration'lar
-geri alınamaz: güncelleme veritabanını bozduysa önceki sürüme dönmek için kod
-geri alınır (`git checkout <önceki-sürüm>`) ve güncellemeden hemen önce
-alınan yedek geri yüklenir (aşağıda).
+geri alınamaz: güncelleme veritabanını bozduysa önceki sürüme dönülür
+(`geri-al`) ve güncellemeden hemen önce alınan yedek geri yüklenir (aşağıda).
 
 ## 6. Yedek
 
