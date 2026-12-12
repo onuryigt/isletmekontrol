@@ -61,6 +61,8 @@ import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
+import { ModulesController } from './modules/modules.controller';
+import { ModulesService } from './modules/modules.service';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
@@ -85,7 +87,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -114,6 +116,7 @@ function jwtSecret() {
     SalesIngestService,
     PrivacyService,
     OnboardingService,
+    ModulesService,
     PurgeScheduler,
     PlatformTokens,
     PlatformAuthService,

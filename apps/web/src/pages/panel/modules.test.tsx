@@ -1,0 +1,140 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { AccountModule, MyAccess } from '../../api/types';
+import { moduleBlocking, moduleOn } from '../../lib/modules';
+import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+/** Sunucunun yaptığı gibi: modül kapalıysa satış izinleri gelmez. */
+function salesOff(): MyAccess {
+  const a = ownerAccess();
+  delete a.permissions.SALES_VIEW;
+  delete a.permissions.SALES_MANAGE;
+  a.modules = { SALES: false };
+  return a;
+}
+
+const salesModule = (enabled: boolean): AccountModule => ({
+  key: 'SALES',
+  label: 'Satış ve kasa',
+  description: 'Kasa satışlarını içeri alır.',
+  enabled,
+  defaultEnabled: false,
+  updatedAt: enabled ? '2026-12-12T10:00:00Z' : null,
+});
+
+beforeEach(() => localStorage.clear());
+
+/** Dar ekranda menü çekmecesi düğmeyle açılır. */
+async function openMenu() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Menüyü aç' }));
+  return screen.findByRole('navigation', { name: 'Ana menü' });
+}
+
+describe('modül yardımcıları', () => {
+  it('modül bilgisi yoksa açık sayılır; kapalı modül izni engeller', () => {
+    expect(moduleOn(ownerAccess(), 'SALES')).toBe(true);
+    expect(moduleOn(salesOff(), 'SALES')).toBe(false);
+    expect(moduleBlocking(salesOff(), 'SALES_VIEW')).toBe('SALES');
+    expect(moduleBlocking(salesOff(), 'SHIFT_MANAGE')).toBeUndefined();
+    expect(moduleBlocking(ownerAccess(), 'SALES_VIEW')).toBeUndefined();
+  });
+});
+
+describe('modül kapalıyken menü ve sayfalar', () => {
+  it('satış menüleri gizli, Modüller menüde', async () => {
+    renderApp('/panel', { ...signedIn, routes: { ...signedInRoutes(salesOff()), 'GET /onboarding': { finished: true, dismissed: true, steps: [] } } });
+    const nav = await openMenu();
+    expect(within(nav).getByText('Modüller')).toBeInTheDocument();
+    expect(within(nav).getByText('Personel maliyeti')).toBeInTheDocument();
+    expect(within(nav).queryByText('Satışlar')).not.toBeInTheDocument();
+    expect(within(nav).queryByText('Satış kaynakları')).not.toBeInTheDocument();
+  });
+
+  it('bağlantıyla gelince "modül kapalı" anlatılır ve Modüller sayfasına yol gösterilir', async () => {
+    renderApp('/panel/satislar', { ...signedIn, routes: signedInRoutes(salesOff()) });
+    expect(await screen.findByText(/Satış ve kasa modülü bu hesapta kapalı/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Modüller' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
+  });
+
+  it('hesap ayarı izni olmayan kişiye sahibiyle görüşmesi söylenir', async () => {
+    const a = salesOff();
+    a.role.isOwner = false;
+    delete a.permissions.ACCOUNT_MANAGE;
+    renderApp('/panel/satis-kaynaklari', { ...signedIn, routes: signedInRoutes(a) });
+    expect(await screen.findByText(/hesap sahibiyle görüşün/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Modüller' })).not.toBeInTheDocument();
+  });
+
+  it('modül açıkken eskisi gibi: menüde satışlar var', async () => {
+    const a = ownerAccess();
+    a.modules = { SALES: true };
+    renderApp('/panel/ayarlar/moduller', { ...signedIn, routes: { ...signedInRoutes(a), 'GET /modules': [salesModule(true)] } });
+    const nav = await openMenu();
+    expect(within(nav).getByText('Satışlar')).toBeInTheDocument();
+    expect(within(nav).getByText('Satış kaynakları')).toBeInTheDocument();
+  });
+});
+
+describe('Ayarlar > Modüller', () => {
+  it('kapalı modül tek dokunuşla açılır', async () => {
+    let enabled = false;
+    const { api } = renderApp('/panel/ayarlar/moduller', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(salesOff()),
+        'GET /modules': () => [salesModule(enabled)],
+        'PUT /modules/SALES': (req: any) => {
+          enabled = req.body.enabled;
+          return [salesModule(enabled)];
+        },
+      },
+    });
+    const card = (await screen.findByRole('heading', { name: 'Satış ve kasa' })).closest('.MuiCard-root') as HTMLElement;
+    expect(within(card).getAllByText('Kapalı').length).toBeGreaterThan(0);
+    await userEvent.click(within(card).getByRole('switch', { name: 'Satış ve kasa modülü' }));
+    await waitFor(() => expect(api.find('PUT', '/modules/SALES')).toHaveLength(1));
+    expect(api.find('PUT', '/modules/SALES')[0].body).toEqual({ enabled: true });
+    // Menü ve izinler yeniden yüklenir.
+    await waitFor(() => expect(api.find('GET', '/me/access').length).toBeGreaterThan(1));
+  });
+
+  it('kapatmadan önce sorar; vazgeçilirse istek gitmez', async () => {
+    const a = ownerAccess();
+    a.modules = { SALES: true };
+    const { api } = renderApp('/panel/ayarlar/moduller', {
+      ...signedIn,
+      routes: { ...signedInRoutes(a), 'GET /modules': [salesModule(true)], 'PUT /modules/SALES': [salesModule(false)] },
+    });
+    await userEvent.click(await screen.findByRole('switch', { name: 'Satış ve kasa modülü' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Satış verileri silinmez/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(api.find('PUT', '/modules/SALES')).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Satış ve kasa modülü' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(api.find('PUT', '/modules/SALES')).toHaveLength(1));
+    expect(api.find('PUT', '/modules/SALES')[0].body).toEqual({ enabled: false });
+  });
+});
+
+describe('genel bakış önerisi', () => {
+  it('satış modülü kapalıyken sahibe öneri çıkar, kapatılınca bir daha çıkmaz', async () => {
+    const routes = { ...signedInRoutes(salesOff()), 'GET /onboarding': { finished: true, dismissed: true, steps: [] }, 'GET /overview/daily': { day: '2026-12-12', previousDay: '2026-12-11', lastWeekDay: '2026-12-05', timeZone: 'Europe/Istanbul', isToday: true, asOf: '2026-12-12T09:00:00Z', sales: null, labor: null, target: null } };
+    const first = renderApp('/panel', { ...signedIn, routes });
+    const hint = await screen.findByText(/Satış ve kasa modülünü açın/);
+    await userEvent.click(within(hint.closest('.MuiAlert-root') as HTMLElement).getByRole('button', { name: 'Öneriyi kapat' }));
+    await waitFor(() => expect(screen.queryByText(/Satış ve kasa modülünü açın/)).not.toBeInTheDocument());
+    first.unmount();
+    renderApp('/panel', { ...signedIn, routes });
+    await screen.findByText(/Merhaba/);
+    expect(screen.queryByText(/Satış ve kasa modülünü açın/)).not.toBeInTheDocument();
+  });
+});

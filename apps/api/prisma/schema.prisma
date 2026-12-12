@@ -129,6 +129,7 @@ model Account {
   branchQuietHours   BranchQuietHours[]
   notificationOutbox NotificationOutbox[]
   onboarding         AccountOnboarding?
+  modules            AccountModule[]
   invoices           Invoice[]
   billingNotices     BillingNotice[]
 
@@ -1563,4 +1564,23 @@ model PlatformViewSession {
   @@index([accountId])
   @@index([adminUserId])
   @@map("platform_view_sessions")
+}
+
+/// İsteğe bağlı modülün hesaptaki durumu (27. aşama). Kaydı olmayan modül
+/// koddaki varsayılanı alır (src/modules/modules.ts). Satış ve kasa modülü
+/// yeni hesapta kapalıdır.
+model AccountModule {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  /// Modül anahtarı, ör. SALES.
+  module      String
+  enabled     Boolean
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, module])
+  @@map("account_modules")
 }

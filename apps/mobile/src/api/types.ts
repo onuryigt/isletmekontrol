@@ -80,6 +80,8 @@ export interface MyAccess {
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
   permissions: Partial<Record<string, Scope>>;
+  /** Hesapta açık/kapalı modüller (ör. SALES). Kapalı modülün izinleri `permissions` içinde gelmez. */
+  modules?: Partial<Record<string, boolean>>;
   units: { businessIds: string[]; branchIds: string[] };
 }
 

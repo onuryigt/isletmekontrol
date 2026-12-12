@@ -15,7 +15,9 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { moduleDisabled } from '../modules/errors';
 import { requestMetaStorage } from '../db/request-context';
 import { ALLOW_IN_VIEW_KEY, PLATFORM_KEY, PlatformRule, VIEW_END_KEY } from '../platform/decorators';
 import { PlatformAuthService } from '../platform/platform-auth.service';
@@ -98,9 +100,7 @@ export class AuthGuard implements CanActivate {
     }
 
     const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
-    if (required && !loaded.access.has(required)) {
-      throw new ForbiddenException('Bu işlem için yetkiniz yok.');
-    }
+    if (required && !loaded.access.has(required)) throw denied(loaded.access, required);
     return true;
   }
 
@@ -143,9 +143,16 @@ export class AuthGuard implements CanActivate {
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
     req.access = loaded.access;
     const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
-    if (required && !loaded.access.has(required)) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
+    if (required && !loaded.access.has(required)) throw denied(loaded.access, required);
     return true;
   }
+}
+
+/** İzin yoksa 403. İzin rolde var ama modülü kapalıysa ayrı kod: arayüz "modül kapalı" gösterir. */
+function denied(access: Access, permission: string) {
+  const module = access.blockedByModule(permission);
+  if (module) return moduleDisabled(module);
+  return new ForbiddenException('Bu işlem için yetkiniz yok.');
 }
 
 function readOnlyMessage(reason?: string) {

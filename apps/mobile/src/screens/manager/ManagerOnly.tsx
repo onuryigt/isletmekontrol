@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { canManage, PermissionKey } from '../../lib/permissions';
+import { canManage, isOwner, moduleOffFor, PermissionKey } from '../../lib/permissions';
 import { useAccess } from '../../lib/session';
 import { Empty, ErrorBanner, Loading } from '../../ui/components';
 import { Screen } from '../../ui/Screen';
@@ -18,6 +18,21 @@ export function ManagerOnly({ permission, children }: { permission: PermissionKe
     return (
       <Screen>
         <ErrorBanner error={access.error} />
+      </Screen>
+    );
+  }
+  const off = moduleOffFor(access.data, permission);
+  if (off) {
+    return (
+      <Screen>
+        <Empty
+          title={`${off.label} modülü kapalı`}
+          text={
+            isOwner(access.data)
+              ? 'Bu modülü web panelinde Ayarlar > Modüller sayfasından açabilirsiniz.'
+              : 'Bu hesapta bu modül kullanılmıyor. Açılması için hesap sahibiyle görüşün.'
+          }
+        />
       </Screen>
     );
   }

@@ -68,6 +68,8 @@ export const AUDIT_ACTIONS = {
   'sales.target_deleted': 'Şube ciro hedefi kaldırıldı',
   'onboarding.step_completed': 'Kurulum adımı tamamlandı',
   'onboarding.step_skipped': 'Kurulum adımı atlandı',
+  'module.enabled': 'Modül açıldı',
+  'module.disabled': 'Modül kapatıldı',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',

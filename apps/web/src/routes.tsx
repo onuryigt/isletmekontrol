@@ -1,8 +1,9 @@
 import { Alert, Box, Button } from '@mui/material';
 import { lazy, type ReactNode, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
+import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { can, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -23,6 +24,7 @@ const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => (
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
 const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
+const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
@@ -125,12 +127,31 @@ function OwnerOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Yetkisi olmayan menüde görmez; bağlantıyla gelirse panele döner. */
+/**
+ * Yetkisi olmayan menüde görmez; bağlantıyla gelirse panele döner. İzin
+ * kapalı bir modüle bağlıysa (ör. satış ve kasa) "modül kapalı" anlatılır.
+ */
 function RequirePermission({ permission, children }: { permission: PermissionKey; children: ReactNode }) {
   const access = useAccess();
   if (access.isPending) return <Loading />;
+  const module = moduleBlocking(access.data, permission);
+  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} />;
   if (!can(access.data, permission)) return <Navigate to="/panel" replace />;
   return <>{children}</>;
+}
+
+function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) {
+  return (
+    <Box sx={{ maxWidth: 560 }}>
+      <Alert
+        severity="info"
+        action={canManage && <Button color="inherit" size="small" component={Link} to={MODULES_PATH}>Modüller</Button>}
+      >
+        {label} modülü bu hesapta kapalı.{' '}
+        {canManage ? 'Ayarlar > Modüller sayfasından açabilirsiniz.' : 'Açılması için hesap sahibiyle görüşün.'}
+      </Alert>
+    </Box>
+  );
 }
 
 /** Görüntüleme sekmesinde yönetici paneli açılmaz (jeton yalnızca o hesabı salt okunur gösterir). */
@@ -185,6 +206,7 @@ export function AppRoutes() {
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
           <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
+          <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
         </Route>

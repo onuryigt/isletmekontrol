@@ -94,7 +94,7 @@ export async function signup(
   app: INestApplication,
   businessName = 'Deneme Kafe',
   phone = uniquePhone(),
-  opts: { verified?: boolean; branchName?: string | null } = {},
+  opts: { verified?: boolean; branchName?: string | null; salesModule?: boolean } = {},
 ): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
   // Testler ilk şubeyi "Merkez" diye anar. null verilirse şube adı gönderilmez
@@ -105,6 +105,16 @@ export async function signup(
     .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, branchName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
   if (opts.verified !== false) await markEmailVerified(res.body.user.id);
+  // Satış ve kasa modülü yeni hesapta kapalıdır (27. aşama). Satış testleri
+  // modülün açık olduğunu varsayar; kapalı hali modules.e2e-spec.ts dener.
+  if (opts.salesModule !== false) {
+    await request(app.getHttpServer())
+      .put('/modules/SALES')
+      .set('Authorization', `Bearer ${res.body.accessToken}`)
+      .set('X-Account-Id', res.body.account.id)
+      .send({ enabled: true })
+      .expect(200);
+  }
   return {
     token: res.body.accessToken,
     accountId: res.body.account.id,

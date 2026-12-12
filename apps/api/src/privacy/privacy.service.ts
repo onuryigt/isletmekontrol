@@ -281,12 +281,14 @@ export class PrivacyService {
           tx.branchSalesAlert.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branchQuietHours.findMany({ orderBy: { updatedAt: 'asc' } }),
         ]);
+      const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
         version: EXPORT_FORMAT_VERSION,
         exportedAt: now,
         account,
+        modules,
         businesses,
         branches,
         roles,

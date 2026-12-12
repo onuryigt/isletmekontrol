@@ -1,13 +1,15 @@
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import CloseIcon from '@mui/icons-material/Close';
 import GroupIcon from '@mui/icons-material/Group';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import StoreIcon from '@mui/icons-material/Storefront';
-import { Box, Button, Card, CardContent, Grid, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { Alert, Box, Button, Card, CardContent, Grid, IconButton, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from '@mui/material';
+import { type ReactNode, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common';
+import { MODULES_PATH, moduleOn } from '../../lib/modules';
 import { accountStatusText, can, isOwner } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
@@ -39,6 +41,22 @@ function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; valu
   );
 }
 
+function readFlag(key: string) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string) {
+  try {
+    localStorage.setItem(key, '1');
+  } catch {
+    // Tarayıcı depolaması kapalıysa öneri yalnızca bu sayfa için kapanır.
+  }
+}
+
 export function OverviewPage() {
   const { user } = useSession();
   const { data: access } = useAccess();
@@ -48,6 +66,14 @@ export function OverviewPage() {
   const firstName = user?.fullName.split(' ')[0] ?? '';
   // Hesap sahibi kurulum kartını görür; diğer yöneticilere kısa başlangıç listesi.
   const owner = !!access && isOwner(access);
+  // Satış modülü kapalıyken gösterilen kısa öneri; kapatılırsa bu tarayıcıda bu hesap için bir daha çıkmaz.
+  const hintKey = `ik.moduleHint.SALES.${access?.account.id ?? ''}`;
+  const [, rerender] = useState(0);
+  const salesHintClosed = readFlag(hintKey);
+  const closeSalesHint = () => {
+    writeFlag(hintKey);
+    rerender((n) => n + 1);
+  };
 
   const steps = [
     {
@@ -84,6 +110,24 @@ export function OverviewPage() {
     <>
       <PageHeader title={`Merhaba ${firstName}`} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
       {owner && <SetupCard />}
+      {can(access, 'ACCOUNT_MANAGE') && !moduleOn(access, 'SALES') && !salesHintClosed && (
+        <Alert
+          severity="info"
+          sx={{ mb: 3 }}
+          action={
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <Button component={RouterLink} to={MODULES_PATH} color="inherit" size="small">
+                Modüller
+              </Button>
+              <IconButton color="inherit" size="small" aria-label="Öneriyi kapat" onClick={closeSalesHint}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Stack>
+          }
+        >
+          Kasanızdaki satışları, ciroyu ve hedefleri de burada görmek isterseniz Satış ve kasa modülünü açın. Kasanız uygun değilse kapalı kalabilir.
+        </Alert>
+      )}
       {(can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW')) && <DailyOverview />}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (

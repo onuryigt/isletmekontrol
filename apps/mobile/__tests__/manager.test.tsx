@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { DailyOverview, DayFigures, MyAccess, Task } from '../src/api/types';
 import { changePct, fmtChange, fmtMoney } from '../src/lib/format';
 import { firstParam, idParam } from '../src/lib/params';
-import { canManage, managerTools } from '../src/lib/permissions';
+import { canManage, managerTools, moduleOffFor } from '../src/lib/permissions';
 import { routeForNotification } from '../src/lib/push';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
@@ -96,6 +96,15 @@ describe('yönetici yetkileri', () => {
     expect(managerTools(asAccess(MANAGER)).map((t) => t.to)).toEqual(['/izin-onay', '/ekip-gorevleri', '/satis']);
     // Vardiya sorumlusu: görev verir ama izin onaylamaz, satış göremez.
     expect(managerTools(asAccess({ ...STAFF, TASK_MANAGE: 'BRANCH' })).map((t) => t.key)).toEqual(['tasks']);
+  });
+
+  it('satış modülü kapalıyken sunucu satış iznini göndermez; Günlük satış menüden kalkar', () => {
+    const { SALES_VIEW: _omit, ...withoutSales } = MANAGER;
+    const off = { ...asAccess(withoutSales), modules: { SALES: false } } as MyAccess;
+    expect(managerTools(off).map((t) => t.key)).not.toContain('sales');
+    expect(moduleOffFor(off, 'SALES_VIEW')?.label).toBe('Satış ve kasa');
+    expect(moduleOffFor(off, 'TASK_MANAGE')).toBeNull();
+    expect(moduleOffFor(asAccess(MANAGER), 'SALES_VIEW')).toBeNull();
   });
 });
 
@@ -343,6 +352,19 @@ describe('günlük satış özeti', () => {
     expect(screen.getByText('%60')).toBeTruthy();
     expect(screen.getByLabelText(/^Kadıköy .*4\.000/)).toBeTruthy();
     await waitFor(() => expect(f.calls.some((c) => c.path === '/overview/daily?branchId=b1')).toBe(true));
+  });
+
+  it('satış modülü kapalıyken bildirimden gelen kişiye "modül kapalı" der, istek atmaz', async () => {
+    await seedSession();
+    const { SALES_VIEW: _omit, ...withoutSales } = MANAGER;
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /me/access': { ...access(withoutSales), modules: { SALES: false } },
+    });
+    await renderWithSession(<SalesSummaryScreen branchId="b1" />, f.impl);
+    expect(await screen.findByText('Satış ve kasa modülü kapalı')).toBeTruthy();
+    expect(screen.getByText(/hesap sahibiyle görüşün/)).toBeTruthy();
+    expect(f.calls.some((c) => c.path.startsWith('/overview/daily'))).toBe(false);
   });
 
   it('önceki güne geçince o günü ister', async () => {

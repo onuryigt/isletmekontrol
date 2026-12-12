@@ -1,0 +1,30 @@
+/**
+ * İsteğe bağlı modüller (27. aşama). Sunucudaki kayıtla aynı eşleme:
+ * modül kapalıyken bağlı izinler `/me/access` yanıtında gelmez, bu yüzden
+ * menüler kendiliğinden gizlenir. Bu dosya yalnızca "modül kapalı"
+ * durumunu "yetkiniz yok"tan ayırmak için.
+ */
+import type { MyAccess } from '../api/types';
+import type { PermissionKey } from './permissions';
+
+export type ModuleKey = 'SALES';
+
+export const MODULE_LABEL: Record<ModuleKey, string> = { SALES: 'Satış ve kasa' };
+
+const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
+  SALES_VIEW: 'SALES',
+  SALES_MANAGE: 'SALES',
+};
+
+export const MODULES_PATH = '/panel/ayarlar/moduller';
+
+/** Modül açık mı? Sunucu modül bilgisi göndermiyorsa açık sayılır. */
+export function moduleOn(access: MyAccess | undefined | null, module: ModuleKey): boolean {
+  return access?.modules?.[module] !== false;
+}
+
+/** Bu izin kapalı bir modüle mi bağlı? Öyleyse modülün anahtarı. */
+export function moduleBlocking(access: MyAccess | undefined | null, permission: PermissionKey): ModuleKey | undefined {
+  const module = MODULE_OF[permission];
+  return module && !moduleOn(access, module) ? module : undefined;
+}
