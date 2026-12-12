@@ -1,12 +1,11 @@
-import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from './api/client';
 import { PlatformViewBanner } from './components/PlatformViewBanner';
+import { ColorModeProvider } from './lib/colorMode';
 import { SessionProvider } from './lib/session';
 import { AppRoutes } from './routes';
-import { theme } from './theme';
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -24,13 +23,12 @@ export function App({ fetchImpl, queryClient }: { fetchImpl?: typeof fetch; quer
   const [qc] = useState(() => queryClient ?? makeQueryClient());
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
+      <ColorModeProvider>
         <SessionProvider fetchImpl={fetchImpl}>
           <AppRoutes />
           <PlatformViewBanner />
         </SessionProvider>
-      </ThemeProvider>
+      </ColorModeProvider>
     </QueryClientProvider>
   );
 }

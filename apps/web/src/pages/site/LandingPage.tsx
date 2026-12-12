@@ -135,7 +135,7 @@ export function LandingPage() {
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, color: 'primary.main', bgcolor: 'common.white', '&:hover': { bgcolor: 'grey.100' } }}>
+          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, color: 'text.primary', bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.default' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>
@@ -146,7 +146,7 @@ export function LandingPage() {
 
 function Hero({ p }: { p: Plans | undefined }) {
   return (
-    <Box component="section" sx={{ py: { xs: 7, md: 12 }, background: 'linear-gradient(180deg, #eef0fd 0%, #ffffff 100%)' }}>
+    <Box component="section" sx={{ py: { xs: 7, md: 12 }, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider' }}>
       <Container maxWidth="md" sx={{ textAlign: 'center' }}>
         <Typography variant="h3" component="h1" sx={{ fontWeight: 800, fontSize: { xs: '2rem', sm: '2.6rem', md: '3.2rem' }, lineHeight: 1.15 }}>
           İşletmeleriniz, şubeleriniz ve ekibiniz tek ekranda

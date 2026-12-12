@@ -117,9 +117,23 @@ const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: '
 /** Kuruş → "₺1.234,50". */
 export const fmtMoney = (kurus: number) => moneyFmt.format(kurus / 100);
 
-/** Değişim yüzdesi: "+12,5%", "-3%"; önceki dönem boşsa tire. */
+/** Değişim yüzdesi, Türkçe yazımla: "+%12,5", "-%3"; önceki dönem boşsa tire. */
 export function fmtChange(pct: number | null | undefined): string {
-  if (pct === null || pct === undefined) return '–';
-  const s = pct.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
-  return `${pct > 0 ? '+' : ''}${s}%`;
+  return fmtSignedPct(pct);
+}
+
+const moneyWholeFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 });
+/** Kuruş → "₺186.420" (büyük rakamlar ve özetler için, kuruşsuz). */
+export const fmtMoneyWhole = (kurus: number) => moneyWholeFmt.format(Math.round(kurus / 100));
+
+/** Yüzde, Türkçe yazımla: "%23,3". */
+export function fmtPct(pct: number, digits = 1): string {
+  const s = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: digits });
+  return `${pct < 0 ? '-' : ''}%${s}`;
+}
+
+/** İşaretli yüzde: "+%8,4", "-%3"; önceki dönem boşsa tire. */
+export function fmtSignedPct(pct: number | null | undefined, digits = 1): string {
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) return '–';
+  return `${pct > 0 ? '+' : ''}${fmtPct(pct, digits)}`;
 }

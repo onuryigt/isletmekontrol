@@ -19,6 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import type { MyAccess } from '../../api/types';
 import { BRAND } from '../../config';
 import { useInstallPrompt } from '../../lib/install';
+import { dsOf } from '../../design/ds';
 import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
 import { useAvailableOpenShifts, useBranches, useBusinesses } from '../../lib/queries';
@@ -31,7 +32,6 @@ interface StaffCard {
   title: string;
   text: string;
   icon: ReactNode;
-  color: string;
   permission: PermissionKey;
   /** Kartın açtığı ekran. */
   to: string;
@@ -39,14 +39,14 @@ interface StaffCard {
 
 /** Personelin ana ekranındaki kartlar. Her kart, kişinin rolünde ilgili izin varsa görünür. */
 export const STAFF_CARDS: StaffCard[] = [
-  { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, color: '#2e9d6a', permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
-  { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, color: '#4f5bd5', permission: 'SHIFT_VIEW', to: '/m/vardiya' },
-  { key: 'openShifts', title: 'Açık vardiyalar', text: 'Boş vardiyalara başvurun.', icon: <EventAvailableIcon />, color: '#00897b', permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
-  { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', icon: <EventBusyIcon />, color: '#6d4c41', permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
-  { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, color: '#d9822b', permission: 'TASK_VIEW', to: '/m/gorevler' },
-  { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, color: '#c2417b', permission: 'LEAVE_REQUEST', to: '/m/izin' },
-  { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, color: '#37796c', permission: 'COUNT_SUBMIT', to: '/m/sayim' },
-  { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, color: '#b8860b', permission: 'BONUS_SELF', to: '/m/prim' },
+  { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
+  { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, permission: 'SHIFT_VIEW', to: '/m/vardiya' },
+  { key: 'openShifts', title: 'Açık vardiyalar', text: 'Boş vardiyalara başvurun.', icon: <EventAvailableIcon />, permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
+  { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', icon: <EventBusyIcon />, permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
+  { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, permission: 'TASK_VIEW', to: '/m/gorevler' },
+  { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, permission: 'LEAVE_REQUEST', to: '/m/izin' },
+  { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
+  { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {
@@ -81,10 +81,12 @@ export function StaffHome() {
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }}>
       <Box
         sx={{
-          background: 'linear-gradient(135deg, #4f5bd5 0%, #7b61c9 100%)',
-          color: '#fff',
+          bgcolor: 'background.paper',
+          color: 'text.primary',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
           pt: 'calc(16px + env(safe-area-inset-top))',
-          pb: 6,
+          pb: 3,
           px: 2,
         }}
       >
@@ -94,7 +96,7 @@ export function StaffHome() {
             <Typography fontWeight={700} sx={{ flex: 1 }}>
               {BRAND}
             </Typography>
-            <NotificationBell variant="staff" color="inherit" />
+            <NotificationBell variant="staff" />
             {accounts.length > 1 && (
               <IconButton
                 color="inherit"
@@ -118,15 +120,15 @@ export function StaffHome() {
               <LogoutIcon />
             </IconButton>
           </Stack>
-          <Typography variant="h5" component="h1" sx={{ mt: 3, fontWeight: 700 }}>
+          <Typography variant="h5" component="h1" sx={{ mt: 3 }}>
             {greeting()}
             {firstName && `, ${firstName}`}
           </Typography>
-          <Typography sx={{ opacity: 0.9, mt: 0.5 }}>
+          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             {access?.account.name} · {access?.role.name}
           </Typography>
           {workplace && (
-            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 1, opacity: 0.9 }}>
+            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 1, color: 'text.secondary' }}>
               <PlaceIcon fontSize="small" />
               <Typography variant="body2">{workplace}</Typography>
             </Stack>
@@ -134,7 +136,7 @@ export function StaffHome() {
         </Container>
       </Box>
 
-      <Container maxWidth="sm" sx={{ mt: -4 }}>
+      <Container maxWidth="sm" sx={{ mt: 2 }}>
         <Stack spacing={1.5}>
           {access && (access.account.status === 'READ_ONLY' || access.account.status === 'SUSPENDED') && (
             <Alert severity="warning">{accountStatusText(access.account.status, access.account.trialEndsAt)}</Alert>
@@ -143,7 +145,7 @@ export function StaffHome() {
             <Card>
               <CardActionArea onClick={() => navigate('/panel')} sx={{ p: 2 }}>
                 <Stack direction="row" spacing={2} alignItems="center">
-                  <IconBox color="#263238">
+                  <IconBox>
                     <DashboardIcon />
                   </IconBox>
                   <Box>
@@ -160,7 +162,7 @@ export function StaffHome() {
             {cards.map((c) => (
               <Card key={c.key} component="section" aria-label={c.title}>
                 <CardActionArea onClick={() => navigate(c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                  <IconBox color={c.color}>{c.icon}</IconBox>
+                  <IconBox>{c.icon}</IconBox>
                   <Typography fontWeight={600} sx={{ mt: 1.5 }}>
                     {c.title}
                   </Typography>
@@ -180,7 +182,7 @@ export function StaffHome() {
           {install.kind && (
             <Card sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="center">
-                <IconBox color="#455a64">
+                <IconBox>
                   <AddToHomeScreenIcon />
                 </IconBox>
                 <Box sx={{ flex: 1 }}>
@@ -205,8 +207,25 @@ export function StaffHome() {
   );
 }
 
-function IconBox({ color, children }: { color: string; children: ReactNode }) {
+/** Sakin ikon kutusu: renk durum içindir, ekran türü için değil. */
+function IconBox({ children }: { children: ReactNode }) {
   return (
-    <Box sx={{ width: 44, height: 44, borderRadius: 2.5, bgcolor: color, color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0 }}>{children}</Box>
+    <Box
+      sx={{
+        width: 40,
+        height: 40,
+        borderRadius: 2,
+        bgcolor: (t) => dsOf(t).surface2,
+        border: '1px solid',
+        borderColor: 'divider',
+        color: 'text.primary',
+        display: 'grid',
+        placeItems: 'center',
+        flexShrink: 0,
+        '& svg': { fontSize: 21 },
+      }}
+    >
+      {children}
+    </Box>
   );
 }

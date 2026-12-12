@@ -56,6 +56,7 @@ import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '..
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess, useSession } from '../../lib/session';
+import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -169,21 +170,23 @@ export function PanelLayout() {
             end={n.to === '/panel'}
             onClick={() => setOpen(false)}
             sx={{
-              borderRadius: 2,
-              mb: 0.5,
-              '&.active': { bgcolor: 'primary.main', color: 'primary.contrastText', '& .MuiListItemIcon-root': { color: 'inherit' } },
+              mb: 0.25,
+              py: 0.75,
+              color: 'text.secondary',
+              '& .MuiListItemIcon-root svg': { fontSize: 19 },
+              '&.active': { color: 'text.primary', fontWeight: 600, '& .MuiListItemIcon-root': { color: 'text.primary' } },
             }}
           >
-            <ListItemIcon sx={{ minWidth: 40 }}>{n.icon}</ListItemIcon>
-            <ListItemText primary={n.label} />
+            <ListItemIcon>{n.icon}</ListItemIcon>
+            <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
             {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
           </ListItemButton>
         ))}
       </List>
       <Divider />
       <List sx={{ px: 1 }}>
-        <ListItemButton sx={{ borderRadius: 2 }} onClick={() => navigate('/m')}>
-          <ListItemIcon sx={{ minWidth: 40 }}>
+        <ListItemButton onClick={() => navigate('/m')}>
+          <ListItemIcon>
             <PhoneIphoneIcon />
           </ListItemIcon>
           <ListItemText primary="Mobil görünüm" secondary="Personel ekranı" />
@@ -216,7 +219,7 @@ export function PanelLayout() {
             <NotificationBell variant="panel" />
             <Tooltip title={user?.fullName ?? ''}>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">
-                <Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{initials(user?.fullName ?? '?')}</Avatar>
+                <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 13 }}>{initials(user?.fullName ?? '?')}</Avatar>
               </IconButton>
             </Tooltip>
           </Toolbar>
@@ -299,6 +302,10 @@ export function PanelLayout() {
           <Typography variant="body2" color="text.secondary">
             {user?.email}
           </Typography>
+        </Box>
+        <Divider />
+        <Box sx={{ px: 2, py: 1.25, minWidth: 260 }}>
+          <ColorModeSwitch />
         </Box>
         <Divider />
         <MenuItem

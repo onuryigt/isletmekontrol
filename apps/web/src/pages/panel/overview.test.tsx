@@ -86,8 +86,8 @@ describe('genel bakış ekranı', () => {
     expect(within(section).getByRole('link', { name: 'Ücret gir' })).toHaveAttribute('href', '/panel/kisiler');
     const table = within(section).getByRole('table', { name: 'Şubelere göre' });
     expect(within(table).getByText('Moda')).toBeInTheDocument();
-    expect(within(table).getByText('+100%')).toBeInTheDocument();
-    expect(within(table).getByText('0%')).toBeInTheDocument();
+    expect(within(table).getByText('+%100')).toBeInTheDocument();
+    expect(within(table).getByText('%0')).toBeInTheDocument();
     expect(api.find('GET', '/overview/daily')[0].query.get('day')).toBeNull();
 
     await userEvent.click(within(section).getByLabelText('Şube'));

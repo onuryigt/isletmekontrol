@@ -41,8 +41,8 @@ describe('satış yardımcıları', () => {
     expect(salesQuery({ ...f, branchId: '' })).toBe('from=2026-11-12&to=2026-12-11&businessId=b1');
     expect(salesRangeError({ ...f, from: '2026-12-12' })).toMatch(/sonra olamaz/);
     expect(fmtMoney(123456)).toMatch(/1\.234,56/);
-    expect(fmtChange(12.5)).toBe('+12,5%');
-    expect(fmtChange(-3)).toBe('-3%');
+    expect(fmtChange(12.5)).toBe('+%12,5');
+    expect(fmtChange(-3)).toBe('-%3');
     expect(fmtChange(null)).toBe('–');
   });
 
@@ -83,7 +83,7 @@ describe('satışlar sayfası', () => {
     });
     expect(await screen.findByText('Net ciro')).toBeInTheDocument();
     expect(screen.getAllByText(/12\.500,00/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('+25%').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('+%25').length).toBeGreaterThan(0);
     expect(screen.getByRole('cell', { name: 'Kadıköy' })).toBeInTheDocument();
     expect(api.find('GET', '/sales/summary')[0].query.get('compare')).toBe('previous');
 

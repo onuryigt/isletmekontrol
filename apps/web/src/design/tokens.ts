@@ -1,0 +1,111 @@
+/**
+ * Tasarım dili "Sakin operasyon" renk tokenları (docs/tasarim-dili.md).
+ *
+ * Bu dosya renk tanımlarının TEK kaynağıdır: bileşenler sabit renk yazmaz,
+ * `theme.palette.ds.*` ya da MUI palet adlarını (text.primary, divider…)
+ * kullanır. Koyu tema açık temanın ters çevrilmişi değildir; değerler ayrı
+ * seçildi ve hepsi metin için 4.5:1 karşıtlığı geçer (design.test.ts).
+ */
+export interface DesignTokens {
+  /** Sayfa zemini (sıcak taş gri). */
+  bg: string;
+  /** Kart, tablo, menüde seçili öğe. */
+  surface: string;
+  /** Tablo başlığı, bilgi şeridi, segment kabı. */
+  surface2: string;
+  /** Kart kenarı, tablo çizgisi. */
+  line: string;
+  /** Input ve ikincil düğme kenarı, toplam satırı çizgisi. */
+  line2: string;
+  /** Ana metin ve birincil düğme zemini. */
+  ink: string;
+  /** İkincil metin. */
+  ink2: string;
+  /** Etiket, eksen, açıklama. */
+  ink3: string;
+  /** Bağlantı metni ve odak halkası. */
+  accent: string;
+  /** İlerleme çubuğu izi, seçili satır. */
+  accentSoft: string;
+  /** Grafikte bu dönem. */
+  series1: string;
+  /** Grafikte karşılaştırma dönemi. */
+  series0: string;
+  /** Önde, yolunda, olumlu fark. */
+  good: string;
+  goodSoft: string;
+  /** Dikkat, geride, sınır üstü. */
+  warn: string;
+  warnSoft: string;
+  /** Kritik: kasa açığı, Z tutmuyor. */
+  crit: string;
+  critSoft: string;
+  /** Birincil düğme zemini ve yazısı. */
+  button: string;
+  buttonText: string;
+}
+
+export const lightTokens: DesignTokens = {
+  bg: '#F6F5F2',
+  surface: '#FFFFFF',
+  surface2: '#FAF9F7',
+  line: '#E7E5E0',
+  line2: '#D3D0C9',
+  ink: '#1A1917',
+  ink2: '#5C5A55',
+  ink3: '#6E6B65',
+  accent: '#1F5FBF',
+  accentSoft: '#EAF1FC',
+  series1: '#257DE0',
+  series0: '#9A968E',
+  good: '#0F7A2E',
+  goodSoft: '#E6F3E9',
+  warn: '#8A5300',
+  warnSoft: '#FBF1DA',
+  crit: '#B42318',
+  critSoft: '#FCEBE9',
+  button: '#1A1917',
+  buttonText: '#FFFFFF',
+};
+
+export const darkTokens: DesignTokens = {
+  bg: '#0E0E0D',
+  surface: '#171716',
+  surface2: '#1D1D1B',
+  line: '#2A2927',
+  line2: '#3A3936',
+  ink: '#EDECE8',
+  ink2: '#A6A39C',
+  ink3: '#8D8A84',
+  accent: '#6AA5F5',
+  accentSoft: '#16253D',
+  series1: '#338CED',
+  series0: '#6B6964',
+  good: '#5BC77A',
+  goodSoft: '#14281A',
+  warn: '#E9B04A',
+  warnSoft: '#2E240F',
+  crit: '#F27A72',
+  critSoft: '#331816',
+  button: '#EDECE8',
+  buttonText: '#141413',
+};
+
+export type ColorMode = 'light' | 'dark';
+
+export const tokensFor = (mode: ColorMode): DesignTokens => (mode === 'dark' ? darkTokens : lightTokens);
+
+/** Yazı aileleri: gövde Inter, başlık ve büyük rakamlar Inter Tight. */
+export const FONT_BODY = '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+export const FONT_DISPLAY = '"Inter Tight Variable", "Inter Tight", "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/** WCAG göreli parlaklık ve karşıtlık oranı (testler ve araçlar için). */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const n = hex.replace('#', '');
+    const ch = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}

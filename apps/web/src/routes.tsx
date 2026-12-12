@@ -3,6 +3,7 @@ import { lazy, type ReactNode, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
+import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { can, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
@@ -248,7 +249,15 @@ export function AppRoutes() {
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
-        <Route path="/kiosk" element={<KioskPage />} />
+        <Route
+          path="/kiosk"
+          element={
+            // Kiosk ekranı paylaşılan tablettir: QR her zaman açık zeminde okunur.
+            <FixedColorMode mode="light">
+              <KioskPage />
+            </FixedColorMode>
+          }
+        />
         <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
         <Route path="/m/vardiya/talep" element={<Staff><ShiftRequestPage /></Staff>} />
         <Route path="/m/musaitlik" element={<Staff><MyAvailabilityPage /></Staff>} />

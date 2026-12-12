@@ -163,7 +163,7 @@ function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): 
   const src = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : null;
 
   return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: '#fff', color: '#111', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 3, position: 'relative' }}>
+    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.paper', color: 'text.primary', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 3, position: 'relative' }}>
       <Button size="small" startIcon={<FullscreenIcon />} onClick={fullscreen} sx={{ position: 'absolute', top: 12, right: 12 }}>
         Tam ekran
       </Button>

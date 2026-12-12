@@ -1,23 +1,27 @@
-/** Web'deki V1 personel görünümüyle aynı renkler. */
+/**
+ * Web'deki tasarım diliyle ("Sakin operasyon", docs/tasarim-dili.md) aynı
+ * renkler. Kaynak: apps/web/src/design/tokens.ts (açık tema). Renk durum
+ * içindir; ekran türleri (giriş-çıkış, vardiya…) ayrı renk almaz.
+ */
 export const colors = {
-  primary: '#4f5bd5',
-  primaryDark: '#3f48b0',
-  accent: '#7b61c9',
-  bg: '#f4f5fb',
-  card: '#ffffff',
-  text: '#1c1f2a',
-  muted: '#5f6577',
-  border: '#e3e5ef',
-  success: '#2e9d6a',
-  danger: '#d14343',
-  warning: '#d9822b',
-  info: '#2f7fc1',
-  attendance: '#2e9d6a',
-  shift: '#4f5bd5',
-  tasks: '#d9822b',
-  leave: '#c2417b',
-  notifications: '#455a64',
-  count: '#37796c',
+  primary: '#1A1917',
+  primaryDark: '#33312E',
+  accent: '#1F5FBF',
+  bg: '#F6F5F2',
+  card: '#FFFFFF',
+  text: '#1A1917',
+  muted: '#5C5A55',
+  border: '#E7E5E0',
+  success: '#0F7A2E',
+  danger: '#B42318',
+  warning: '#8A5300',
+  info: '#1F5FBF',
+  attendance: '#1A1917',
+  shift: '#1A1917',
+  tasks: '#1A1917',
+  leave: '#1A1917',
+  notifications: '#1A1917',
+  count: '#1A1917',
 };
 
 export const space = (n: number) => n * 8;

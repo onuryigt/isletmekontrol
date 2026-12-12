@@ -183,7 +183,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
                 onClick={() => open(n)}
                 sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}
               >
-                {!n.read && <Box component="span" aria-label="Okunmadı" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main', mt: 1, mr: 1, flexShrink: 0 }} />}
+                {!n.read && <Box component="span" aria-label="Okunmadı" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
                 <ListItemText
                   primary={n.title}
                   primaryTypographyProps={{ fontWeight: n.read ? 400 : 600 }}

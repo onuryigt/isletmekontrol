@@ -26,6 +26,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import type { SaleListRow, SalesSummary } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { saveBlob } from '../../lib/download';
+import { dsOf } from '../../design/ds';
 import { addDays, dayKey, fmtDate, fmtDateTime, fmtChange, fmtMoney } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
@@ -336,8 +337,8 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
 function Bar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.max(0, Math.round((value / max) * 100)) : 0;
   return (
-    <Box sx={{ width: 160, height: 8, bgcolor: 'action.hover', borderRadius: 4, display: 'inline-block', verticalAlign: 'middle' }}>
-      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: 'primary.main', borderRadius: 4 }} />
+    <Box sx={{ width: 160, height: 8, bgcolor: (t) => dsOf(t).accentSoft, borderRadius: 999, display: 'inline-block', verticalAlign: 'middle' }}>
+      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: (t) => dsOf(t).series1, borderRadius: 999 }} />
     </Box>
   );
 }
