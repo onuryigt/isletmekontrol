@@ -25,7 +25,9 @@ export type PermissionKey =
   | 'SALES_VIEW'
   | 'SALES_MANAGE'
   | 'PAYROLL_VIEW'
-  | 'PAYROLL_MANAGE';
+  | 'PAYROLL_MANAGE'
+  | 'COUNT_SUBMIT'
+  | 'COUNT_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -65,6 +67,7 @@ const MANAGEMENT: PermissionKey[] = [
   'SALES_MANAGE',
   'PAYROLL_VIEW',
   'PAYROLL_MANAGE',
+  'COUNT_MANAGE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

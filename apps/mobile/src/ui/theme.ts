@@ -17,6 +17,7 @@ export const colors = {
   tasks: '#d9822b',
   leave: '#c2417b',
   notifications: '#455a64',
+  count: '#37796c',
 };
 
 export const space = (n: number) => n * 8;

@@ -115,6 +115,10 @@ model Account {
   timesheetSettings  TimesheetSettings[]
   holidays           BusinessHoliday[]
   memberRestDays     MemberRestDay[]
+  countTemplates     CountTemplate[]
+  countTemplateItems CountTemplateItem[]
+  countSessions      CountSession[]
+  countEntries       CountEntry[]
   tasks              Task[]
   taskRecurrences    TaskRecurrence[]
   taskPhotos         TaskPhoto[]
@@ -161,15 +165,17 @@ model Business {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account      Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branches     Branch[]
-  units        MembershipUnit[]
-  salesSources SalesSource[]
-  sales        Sale[]
-  breakTypes   BreakType[]
-  timesheet    TimesheetSettings?
-  holidays     BusinessHoliday[]
-  restDays     MemberRestDay[]
+  account        Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branches       Branch[]
+  units          MembershipUnit[]
+  salesSources   SalesSource[]
+  sales          Sale[]
+  breakTypes     BreakType[]
+  timesheet      TimesheetSettings?
+  holidays       BusinessHoliday[]
+  restDays       MemberRestDay[]
+  countTemplates CountTemplate[]
+  countSessions  CountSession[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -211,6 +217,8 @@ model Branch {
   salesTargetResults BranchSalesTargetResult[]
   salesAlerts        BranchSalesAlert[]
   quietHours         BranchQuietHours?
+  countTemplates     CountTemplate[]
+  countSessions      CountSession[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -282,6 +290,7 @@ model Membership {
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
   restDays             MemberRestDay[]
+  countSessions        CountSession[]          @relation("CountSessionCountedBy")
   assignedTasks        Task[]
   assignedRecurrences  TaskRecurrence[]
   leaveRequests        LeaveRequest[]
@@ -1907,4 +1916,159 @@ model MemberRestDay {
   @@unique([businessId, membershipId])
   @@index([accountId])
   @@map("member_rest_days")
+}
+
+// ---------------------------------------------------------------------------
+// 33. aşama: gün sonu kör sayım
+// ---------------------------------------------------------------------------
+
+enum CountItemKind {
+  /// Nakit kasa: tutar (kuruş) sayılır.
+  CASH
+  /// Ürün ya da malzeme: miktar sayılır.
+  ITEM
+}
+
+enum CountExpectation {
+  /// Beklenen hesaplanmaz; yalnızca sayım kaydı.
+  NONE
+  /// Önceki sayım + gelen (demirbaş, tabak-bardak gibi değişmemesi gerekenler).
+  PREVIOUS
+  /// Satıştan: nakitte açılış + nakit satış - kasadan çıkan; üründe önceki
+  /// sayım + gelen - satılan. Satış modülü kapalıysa hesaplanmaz.
+  SALES
+}
+
+enum CountSessionStatus {
+  ACTIVE
+  /// Yönetici geçersiz saydı; aynı gün yeniden sayılabilir.
+  VOIDED
+}
+
+/// Sayım şablonu: bir işletmenin (ya da yalnızca bir şubenin) gün sonunda
+/// sayılacak kalemleri. Şube boşsa işletmenin bütün şubelerinde sayılır.
+model CountTemplate {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  branchId    String?   @map("branch_id") @db.Uuid
+  name        String
+  createdById String?   @map("created_by_id") @db.Uuid
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  account  Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business            @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch?             @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  items    CountTemplateItem[]
+  sessions CountSession[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("count_templates")
+}
+
+/// Şablondaki sayım kalemi. Kaldırılan kalem arşivlenir (geçmiş sayımlar durur).
+model CountTemplateItem {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  templateId    String           @map("template_id") @db.Uuid
+  kind          CountItemKind
+  name          String
+  /// Ürün için birim (adet, kg, lt). Nakitte boş.
+  unit          String?
+  sortOrder     Int              @default(0) @map("sort_order")
+  expectation   CountExpectation @default(NONE)
+  /// Satıştan beklenen ürün için eşleşen ürün kodları ya da adları (büyük/küçük harf duyarsız).
+  productMatch  String[]         @default([]) @map("product_match")
+  /// Nakit: kasa avansı / açılış tutarı (kuruş).
+  openingAmount Int?             @map("opening_amount")
+  /// Bu kadarlık fark işaretlenmez. Nakitte kuruş, üründe birim.
+  tolerance     Decimal?         @db.Decimal(14, 3)
+  archivedAt    DateTime?        @map("archived_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  template CountTemplate @relation(fields: [accountId, templateId], references: [accountId, id], onDelete: Cascade)
+  entries  CountEntry[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([templateId])
+  @@map("count_template_items")
+}
+
+/// Bir şubede bir iş günü için yapılan kör sayım. Personel beklenen değeri
+/// görmez; fark yalnızca yöneticiye gösterilir. Aynı şablon, şube ve gün
+/// için tek geçerli sayım olur (geçersiz sayılan hariç).
+model CountSession {
+  id            String             @id @default(uuid()) @db.Uuid
+  accountId     String             @map("account_id") @db.Uuid
+  businessId    String             @map("business_id") @db.Uuid
+  branchId      String             @map("branch_id") @db.Uuid
+  templateId    String             @map("template_id") @db.Uuid
+  templateName  String             @map("template_name")
+  /// Şubenin iş günü.
+  businessDate  DateTime           @map("business_date") @db.Date
+  countedById   String             @map("counted_by_id") @db.Uuid
+  countedByName String             @map("counted_by_name")
+  submittedAt   DateTime           @default(now()) @map("submitted_at")
+  note          String?
+  status        CountSessionStatus @default(ACTIVE)
+  voidedById    String?            @map("voided_by_id") @db.Uuid
+  voidedByName  String?            @map("voided_by_name")
+  voidedAt      DateTime?          @map("voided_at")
+  voidReason    String?            @map("void_reason")
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch    Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  template  CountTemplate @relation(fields: [accountId, templateId], references: [accountId, id], onDelete: Cascade)
+  countedBy Membership    @relation("CountSessionCountedBy", fields: [accountId, countedById], references: [accountId, id], onDelete: Cascade)
+  entries   CountEntry[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, businessDate])
+  @@index([templateId, branchId, submittedAt])
+  @@map("count_sessions")
+}
+
+/// Sayılan değer. Kalemin o anki ayarları da yazılır ki şablon sonradan
+/// değişse de geçmiş sayımın beklenen değeri aynı kalsın.
+model CountEntry {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  sessionId     String           @map("session_id") @db.Uuid
+  itemId        String           @map("item_id") @db.Uuid
+  kind          CountItemKind
+  name          String
+  unit          String?
+  sortOrder     Int              @default(0) @map("sort_order")
+  expectation   CountExpectation
+  productMatch  String[]         @default([]) @map("product_match")
+  openingAmount Int?             @map("opening_amount")
+  tolerance     Decimal?         @db.Decimal(14, 3)
+  /// Ürün: sayılan miktar.
+  countedQty    Decimal?         @map("counted_qty") @db.Decimal(14, 3)
+  /// Nakit: sayılan tutar (kuruş).
+  countedAmount Int?             @map("counted_amount")
+  /// Ürün: önceki sayımdan bu yana gelen (mal kabul) miktar.
+  receivedQty   Decimal?         @map("received_qty") @db.Decimal(14, 3)
+  /// Nakit: kasadan çıkan toplam (kuruş) ve satırları [{ amount, note }].
+  cashOutTotal  Int              @default(0) @map("cash_out_total")
+  cashOuts      Json             @default("[]") @map("cash_outs")
+
+  account Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  session CountSession      @relation(fields: [accountId, sessionId], references: [accountId, id], onDelete: Cascade)
+  item    CountTemplateItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([sessionId, itemId])
+  @@index([accountId])
+  @@index([itemId])
+  @@map("count_entries")
 }

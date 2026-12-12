@@ -60,7 +60,7 @@ export const ALL_PERMISSIONS = [
   'ACCOUNT_MANAGE', 'ROLE_VIEW', 'ROLE_MANAGE', 'BUSINESS_VIEW', 'BUSINESS_CREATE', 'BUSINESS_UPDATE',
   'BRANCH_VIEW', 'BRANCH_CREATE', 'BRANCH_UPDATE', 'MEMBER_VIEW', 'MEMBER_MANAGE', 'SHIFT_VIEW', 'SHIFT_MANAGE',
   'ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'LEAVE_REQUEST', 'LEAVE_APPROVE', 'TASK_VIEW', 'TASK_MANAGE', 'REPORT_VIEW',
-  'SALES_VIEW', 'SALES_MANAGE', 'PAYROLL_VIEW', 'PAYROLL_MANAGE',
+  'SALES_VIEW', 'SALES_MANAGE', 'PAYROLL_VIEW', 'PAYROLL_MANAGE', 'COUNT_SUBMIT', 'COUNT_MANAGE',
 ];
 
 const account = { id: ACCOUNT_ID, name: 'Yılmaz Gıda', status: 'TRIAL' as const, trialEndsAt: new Date(Date.now() + 10 * 86_400_000).toISOString() };
@@ -70,7 +70,7 @@ export function ownerAccess(): MyAccess {
     account,
     role: { id: OWNER_ROLE, name: 'Hesap Sahibi', isOwner: true },
     membershipId: 'm-owner',
-    permissions: Object.fromEntries(ALL_PERMISSIONS.map((k) => [k, k === 'ATTENDANCE_SELF' || k === 'LEAVE_REQUEST' ? 'OWN' : 'ACCOUNT'])) as Record<string, Scope>,
+    permissions: Object.fromEntries(ALL_PERMISSIONS.map((k) => [k, k === 'ATTENDANCE_SELF' || k === 'LEAVE_REQUEST' || k === 'COUNT_SUBMIT' ? 'OWN' : 'ACCOUNT'])) as Record<string, Scope>,
     units: { businessIds: [], branchIds: [] },
   };
 }

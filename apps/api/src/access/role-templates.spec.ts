@@ -13,7 +13,7 @@ describe('hazır roller', () => {
   it('hesap sahibi bütün izinleri hesap kapsamında taşır', () => {
     const owner = ROLE_TEMPLATES.find((t) => t.isOwner)!;
     expect(owner.permissions.map(([p]) => p).sort()).toEqual(PERMISSIONS.map((p) => p.key).sort());
-    for (const [, scope] of owner.permissions.filter(([p]) => !['ATTENDANCE_SELF', 'LEAVE_REQUEST'].includes(p))) {
+    for (const [, scope] of owner.permissions.filter(([p]) => !['ATTENDANCE_SELF', 'LEAVE_REQUEST', 'COUNT_SUBMIT'].includes(p))) {
       expect(scope).toBe('ACCOUNT');
     }
   });

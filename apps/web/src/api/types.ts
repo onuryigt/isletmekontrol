@@ -1129,7 +1129,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -1342,4 +1342,109 @@ export interface ShiftTemplatePlan {
   existingOpen: { id: string; startsAt: string; endsAt: string; note: string | null; applicantCount: number; action: 'KEEP' | 'CANCEL' }[];
   counts: { shifts: number; openShifts: number; skipped: number; removed: number; kept: number; cancelledOpen: number; warnings: number };
   needsConfirmation: boolean;
+}
+
+// ---- Gün sonu kör sayım (33. aşama) ----
+
+export type CountItemKind = 'CASH' | 'ITEM';
+export type CountExpectation = 'NONE' | 'PREVIOUS' | 'SALES';
+export type CountNoExpectedReason = 'NOT_TRACKED' | 'SALES_MODULE_OFF' | 'NO_PREVIOUS' | 'NO_PRODUCT_MATCH';
+
+/** Personelin gördüğü kalem: beklenen değere dair bir şey yok. */
+export interface StaffCountItem {
+  id: string;
+  kind: CountItemKind;
+  name: string;
+  unit: string | null;
+}
+
+export interface MyCounts {
+  branches: {
+    id: string;
+    name: string;
+    businessId: string;
+    businessName: string;
+    today: string;
+    dates: string[];
+    templates: {
+      id: string;
+      name: string;
+      items: StaffCountItem[];
+      counts: { id: string; businessDate: string; submittedAt: string; countedByName: string; mine: boolean }[];
+    }[];
+  }[];
+}
+
+export interface CountTemplateItem {
+  id: string;
+  kind: CountItemKind;
+  name: string;
+  unit: string | null;
+  expectation: CountExpectation;
+  expectationLabel: string;
+  productMatch: string[];
+  /** TL. */
+  openingAmount: number | null;
+  /** Nakitte TL, üründe birim. */
+  tolerance: number | null;
+}
+
+export interface CountTemplate {
+  id: string;
+  businessId: string;
+  businessName: string;
+  branchId: string | null;
+  branchName: string | null;
+  name: string;
+  canEdit: boolean;
+  items: CountTemplateItem[];
+  updatedAt: string;
+}
+
+export interface CountEntryView {
+  id: string;
+  itemId: string;
+  kind: CountItemKind;
+  name: string;
+  unit: string | null;
+  expectation: CountExpectation;
+  counted: number;
+  received: number | null;
+  openingAmount: number | null;
+  cashOutTotal: number | null;
+  cashOuts: { amount: number; note: string }[];
+  previous: { value: number; at: string | null } | null;
+  sales: { from: string; to: string; value: number; receipts: number; missingPayment: number | null } | null;
+  expected: number | null;
+  difference: number | null;
+  tolerance: number | null;
+  flagged: boolean;
+  reason: CountNoExpectedReason | null;
+  reasonText: string | null;
+}
+
+export interface CountSessionView {
+  id: string;
+  businessId: string;
+  businessName: string;
+  branchId: string;
+  branchName: string;
+  templateId: string;
+  templateName: string;
+  businessDate: string;
+  countedBy: { id: string; name: string };
+  submittedAt: string;
+  note: string | null;
+  status: 'ACTIVE' | 'VOIDED';
+  voided: { at: string | null; byName: string | null; reason: string | null } | null;
+  entries: CountEntryView[];
+  summary: { items: number; flagged: number; cashDifference: number | null };
+}
+
+export interface CountReport {
+  from: string;
+  to: string;
+  salesModuleOn: boolean;
+  sessions: CountSessionView[];
+  totals: { sessions: number; flaggedSessions: number; flaggedItems: number; cashDifference: number | null };
 }

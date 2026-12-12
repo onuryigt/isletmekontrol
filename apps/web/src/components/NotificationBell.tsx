@@ -41,6 +41,11 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
   }
+  // Gün sonu sayımında fark (33. aşama): ilgili sayım açılır.
+  if (n.kind === 'COUNT_VARIANCE') {
+    if (variant !== 'panel') return null;
+    return n.entityType === 'COUNT_SESSION' && n.entityId ? `/panel/sayim?sayim=${encodeURIComponent(n.entityId)}` : '/panel/sayim';
+  }
   // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
   const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
   if (n.kind === 'SHIFT_REQUEST_PENDING' || n.kind === 'SHIFT_REQUEST_EXPIRED_MANAGER') {

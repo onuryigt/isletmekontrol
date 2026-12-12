@@ -663,7 +663,7 @@ export interface AuditPage {
   nextBefore: string | null;
 }
 
-export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
+export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'ACCOUNT';
 
 export interface NotificationCategoryPref {
   code: NotificationCategoryCode;
@@ -760,4 +760,33 @@ export interface DailyOverview {
     achievement: number;
     branches: { branchId: string; target: number; net: number; achievement: number }[];
   } | null;
+}
+
+// Gün sonu kör sayım (33. aşama): personel beklenen değeri ve farkı hiç almaz.
+export type CountItemKind = 'CASH' | 'ITEM';
+
+export interface StaffCountItem {
+  id: string;
+  kind: CountItemKind;
+  name: string;
+  unit: string | null;
+}
+
+export interface MyCountBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+  today: string;
+  dates: string[];
+  templates: {
+    id: string;
+    name: string;
+    items: StaffCountItem[];
+    counts: { id: string; businessDate: string; submittedAt: string; countedByName: string; mine: boolean }[];
+  }[];
+}
+
+export interface MyCounts {
+  branches: MyCountBranch[];
 }

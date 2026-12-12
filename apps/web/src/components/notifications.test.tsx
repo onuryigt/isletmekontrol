@@ -29,6 +29,8 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
     // Açık vardiyalar (25. aşama)
     expect(notificationTarget({ kind: 'SHIFT_OPEN_POSTED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'staff')).toBe('/m/acik-vardiyalar?id=o1');
+    expect(notificationTarget({ kind: 'COUNT_VARIANCE', entityType: 'COUNT_SESSION', entityId: 's1' }, 'panel')).toBe('/panel/sayim?sayim=s1');
+    expect(notificationTarget({ kind: 'COUNT_VARIANCE', entityType: 'COUNT_SESSION', entityId: 's1' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'SHIFT_OPEN_POSTED', entityType: 'OPEN_SHIFT', entityId: 'o1' }, 'panel')).toBe('/m/acik-vardiyalar?id=o1');
     expect(notificationTarget({ kind: 'SHIFT_OPEN_NOT_SELECTED', entityType: 'OPEN_SHIFT', entityId: 'o 2' }, 'staff')).toBe('/m/acik-vardiyalar?id=o%202');
     expect(notificationTarget({ kind: 'SHIFT_OPEN_CANCELLED', entityType: 'OPEN_SHIFT', entityId: 'o3' }, 'staff')).toBe('/m/acik-vardiyalar?id=o3');

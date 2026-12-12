@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -20,6 +20,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   { code: 'SHIFTS', label: 'Vardiyalar', description: 'Size yazılan, değişen ya da iptal edilen vardiyalar.' },
   { code: 'TASKS', label: 'Görevler', description: 'Size verilen ve tamamlanan görevler.' },
   { code: 'LEAVES', label: 'İzinler', description: 'İzin talepleri ve sonuçları.' },
+  {
+    code: 'COUNTS',
+    label: 'Gün sonu sayımları',
+    description: 'Kör sayımda kasada ya da üründe beklenenden fark çıkan şube.',
+    permission: 'COUNT_MANAGE',
+  },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
 
@@ -30,6 +36,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';
+  if (kind.startsWith('COUNT_')) return 'COUNTS';
   return 'ACCOUNT';
 }
 

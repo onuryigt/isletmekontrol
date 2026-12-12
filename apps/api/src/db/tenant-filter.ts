@@ -63,6 +63,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TimesheetSettings: 'accountId',
   BusinessHoliday: 'accountId',
   MemberRestDay: 'accountId',
+  CountTemplate: 'accountId',
+  CountTemplateItem: 'accountId',
+  CountSession: 'accountId',
+  CountEntry: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

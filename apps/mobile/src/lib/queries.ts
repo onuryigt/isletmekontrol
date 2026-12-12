@@ -8,6 +8,7 @@ import type {
   LeaveStatus,
   ManagedBranch,
   ManagedOpenShift,
+  MyCounts,
   MyAvailability,
   NotificationList,
   NotificationPreferences,
@@ -36,6 +37,7 @@ export function qs(params: Record<string, string | undefined>) {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
+export const useMyCounts = () => useAccountQuery<MyCounts>('counts-mine', '/counts/my');
 export const useAttendanceMe = () => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me');
 export const useShifts = (params: { from: string; to: string; branchId?: string }, enabled = true) =>
   useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
