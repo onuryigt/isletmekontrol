@@ -110,6 +110,11 @@ Yapılanlar:
   beklenen değeri ve farkı görmez; beklenen nakit = açılış + nakit satış −
   kasadan çıkan, ürünlerde önceki sayım + gelen (− satılan); payı aşan farkta
   yöneticiye bildirim; yönetici raporu ve iptal (`docs/asama-33.md`).
+- **35. aşama:** prim ve hedef modülü (varsayılan kapalı): kademeli hedef
+  primi (ciro, ürün adedi ya da fiş; kişi, pozisyon ya da şube bazlı) ve
+  puan-ödül planları; satış mesaidekilere bölünür ya da şube toplamı sayılır;
+  bitmiş dönemde ödendi/verildi işareti; personel kendi primini web ve
+  telefondan görür (`docs/asama-35.md`).
 
 ## Yapı
 

@@ -5,6 +5,7 @@ import BeachAccessIcon from '@mui/icons-material/BeachAccess';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -45,6 +46,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, color: '#d9822b', permission: 'TASK_VIEW', to: '/m/gorevler' },
   { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, color: '#c2417b', permission: 'LEAVE_REQUEST', to: '/m/izin' },
   { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, color: '#37796c', permission: 'COUNT_SUBMIT', to: '/m/sayim' },
+  { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, color: '#b8860b', permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {

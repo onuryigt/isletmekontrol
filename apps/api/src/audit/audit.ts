@@ -94,6 +94,12 @@ export const AUDIT_ACTIONS = {
   'count_template.created': 'Sayım şablonu oluşturuldu',
   'count_template.updated': 'Sayım şablonu değişti',
   'count_template.archived': 'Sayım şablonu kaldırıldı',
+  'bonus_plan.created': 'Prim planı oluşturuldu',
+  'bonus_plan.updated': 'Prim planı değişti',
+  'bonus_plan.archived': 'Prim planı kaldırıldı',
+  'bonus.paid': 'Prim hakedişi ödendi işaretlendi',
+  'bonus.unpaid': 'Prim hakedişinin ödendi işareti geri alındı',
+  'bonus.points_adjusted': 'Elle puan verildi',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',

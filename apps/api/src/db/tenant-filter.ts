@@ -67,6 +67,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   CountTemplateItem: 'accountId',
   CountSession: 'accountId',
   CountEntry: 'accountId',
+  BonusPlan: 'accountId',
+  BonusPayout: 'accountId',
+  BonusPointAdjustment: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

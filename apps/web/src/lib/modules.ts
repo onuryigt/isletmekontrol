@@ -7,13 +7,15 @@
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
 
-export type ModuleKey = 'SALES';
+export type ModuleKey = 'SALES' | 'BONUS';
 
-export const MODULE_LABEL: Record<ModuleKey, string> = { SALES: 'Satış ve kasa' };
+export const MODULE_LABEL: Record<ModuleKey, string> = { SALES: 'Satış ve kasa', BONUS: 'Prim ve hedef' };
 
 const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   SALES_VIEW: 'SALES',
   SALES_MANAGE: 'SALES',
+  BONUS_SELF: 'BONUS',
+  BONUS_MANAGE: 'BONUS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';

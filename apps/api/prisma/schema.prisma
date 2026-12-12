@@ -118,6 +118,9 @@ model Account {
   countTemplates     CountTemplate[]
   countTemplateItems CountTemplateItem[]
   countSessions      CountSession[]
+  bonusPlans         BonusPlan[]
+  bonusPayouts       BonusPayout[]
+  bonusAdjustments   BonusPointAdjustment[]
   countEntries       CountEntry[]
   tasks              Task[]
   taskRecurrences    TaskRecurrence[]
@@ -176,6 +179,7 @@ model Business {
   restDays       MemberRestDay[]
   countTemplates CountTemplate[]
   countSessions  CountSession[]
+  bonusPlans     BonusPlan[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -219,6 +223,7 @@ model Branch {
   quietHours         BranchQuietHours?
   countTemplates     CountTemplate[]
   countSessions      CountSession[]
+  bonusPlans         BonusPlan[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -291,6 +296,8 @@ model Membership {
   breaks               AttendanceBreak[]
   restDays             MemberRestDay[]
   countSessions        CountSession[]          @relation("CountSessionCountedBy")
+  bonusPayouts         BonusPayout[]
+  bonusAdjustments     BonusPointAdjustment[]
   assignedTasks        Task[]
   assignedRecurrences  TaskRecurrence[]
   leaveRequests        LeaveRequest[]
@@ -2071,4 +2078,133 @@ model CountEntry {
   @@index([accountId])
   @@index([itemId])
   @@map("count_entries")
+}
+
+// ---------------------------------------------------------------------------
+// 35. aşama: prim ve hedef
+// ---------------------------------------------------------------------------
+
+enum BonusPlanKind {
+  /// Kademeli hedef primi (TL).
+  TARGET
+  /// Puan biriktirme ve ödül eşikleri.
+  POINTS
+}
+
+enum BonusPeriod {
+  WEEKLY
+  MONTHLY
+}
+
+enum BonusMetric {
+  /// Ciro (iade düşülür, iptal sayılmaz).
+  REVENUE
+  /// Eşleşen ürünlerin satış adedi.
+  QUANTITY
+  /// Fiş (adisyon) sayısı.
+  RECEIPTS
+}
+
+enum BonusAttribution {
+  /// Satış, satış anında şubede mesaide olan uygun kişilere eşit bölünür.
+  SHIFT
+  /// Şubenin toplamı şubede çalışan her uygun kişiye sayılır (takım hedefi).
+  BRANCH
+}
+
+/// Prim planı. İşletmenin tamamı ya da tek şube için; rol ya da kişi
+/// listesiyle daraltılabilir (ikisi de boşsa kapsamdaki herkes).
+model BonusPlan {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  businessId    String           @map("business_id") @db.Uuid
+  branchId      String?          @map("branch_id") @db.Uuid
+  name          String
+  kind          BonusPlanKind
+  period        BonusPeriod      @default(MONTHLY)
+  metric        BonusMetric      @default(REVENUE)
+  attribution   BonusAttribution @default(SHIFT)
+  /// Hedefte adet metriği için eşleşen ürün adları/kodları.
+  productMatch  String[]         @default([]) @map("product_match")
+  /// Boş değilse yalnızca bu rollerdeki kişiler.
+  roleIds       String[]         @default([]) @map("role_ids") @db.Uuid
+  /// Boş değilse yalnızca bu kişiler.
+  memberIds     String[]         @default([]) @map("member_ids") @db.Uuid
+  /// Kademeler [{ min, max, rate, fixed }] (bkz. src/bonus/bonus.ts).
+  tiers         Json             @default("[]")
+  /// Puan: tamamlanan görev başına puan.
+  pointsPerTask Int              @default(0) @map("points_per_task")
+  /// Puan: ürün kuralları [{ match: string[], points }].
+  productPoints Json             @default("[]") @map("product_points")
+  /// Puan: ödül eşikleri [{ points, label }].
+  rewards       Json             @default("[]")
+  createdById   String?          @map("created_by_id") @db.Uuid
+  archivedAt    DateTime?        @map("archived_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  account     Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business    Business               @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch      Branch?                @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  payouts     BonusPayout[]
+  adjustments BonusPointAdjustment[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("bonus_plans")
+}
+
+/// Hakediş ödendi kaydı. Satır yoksa hakediş "ödenecek"tir ve okunurken
+/// hesaplanır; ödendi işaretlenince o anki tutar burada saklanır. Puan
+/// planında her ödül eşiği ayrı satırdır (`reward_points`), prim planında 0.
+model BonusPayout {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  planId       String   @map("plan_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  periodStart  DateTime @map("period_start") @db.Date
+  periodEnd    DateTime @map("period_end") @db.Date
+  rewardPoints Int      @default(0) @map("reward_points")
+  rewardLabel  String?  @map("reward_label")
+  /// Ödeme anındaki değer (metrik biriminde ya da puan).
+  value        Decimal  @db.Decimal(16, 3)
+  /// Ödenen prim (kuruş). Ödülde 0.
+  amount       Int      @default(0)
+  paidAt       DateTime @default(now()) @map("paid_at")
+  paidById     String?  @map("paid_by_id") @db.Uuid
+  paidByName   String   @map("paid_by_name")
+  note         String?
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  plan       BonusPlan  @relation(fields: [accountId, planId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([planId, membershipId, periodStart, rewardPoints])
+  @@index([accountId])
+  @@index([membershipId])
+  @@map("bonus_payouts")
+}
+
+/// Yöneticinin elle verdiği (ya da düştüğü) puan.
+model BonusPointAdjustment {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  planId        String   @map("plan_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  /// Puanın yazıldığı gün (dönemini belirler).
+  businessDate  DateTime @map("business_date") @db.Date
+  points        Int
+  reason        String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  plan       BonusPlan  @relation(fields: [accountId, planId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([planId, businessDate])
+  @@map("bonus_point_adjustments")
 }

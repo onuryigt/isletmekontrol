@@ -1,0 +1,136 @@
+import {
+  attribute,
+  evaluateRewards,
+  evaluateTiers,
+  matcher,
+  normalizeRewards,
+  normalizeTiers,
+  periodLabel,
+  periodOf,
+  pointsMeasure,
+  previousPeriod,
+  SaleFact,
+  targetMeasure,
+  Tier,
+} from './bonus';
+
+const t = (iso: string) => new Date(iso);
+const sale = (branchId: string, at: string, total: number, items: [string, number][] = [], type: 'SALE' | 'RETURN' = 'SALE'): SaleFact => ({
+  branchId,
+  soldAt: t(at),
+  type,
+  total,
+  items: items.map(([name, quantity]) => ({ name, code: null, quantity })),
+});
+
+describe('prim: dönem', () => {
+  it('ay ve pazartesi başlayan hafta', () => {
+    expect(periodOf('2027-02-14', 'MONTHLY')).toEqual({ start: '2027-02-01', end: '2027-02-28' });
+    expect(periodOf('2027-01-06', 'WEEKLY')).toEqual({ start: '2027-01-04', end: '2027-01-10' });
+    expect(periodOf('2027-01-10', 'WEEKLY')).toEqual({ start: '2027-01-04', end: '2027-01-10' });
+    expect(previousPeriod({ start: '2027-01-01', end: '2027-01-31' }, 'MONTHLY')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(previousPeriod({ start: '2027-01-04', end: '2027-01-10' }, 'WEEKLY', 2)).toEqual({ start: '2026-12-21', end: '2026-12-27' });
+    expect(periodLabel({ start: '2027-02-01', end: '2027-02-28' }, 'MONTHLY')).toBe('Şubat 2027');
+    expect(periodLabel({ start: '2026-12-28', end: '2027-01-03' }, 'WEEKLY')).toBe('28 Aralık–3 Ocak 2027');
+  });
+});
+
+describe('prim: kademeler', () => {
+  const tiers: Tier[] = [
+    { min: 10_000, max: 20_000, rate: 1, fixed: 0 },
+    { min: 20_000, max: 50_000, rate: 2, fixed: 250 },
+  ];
+
+  it('denetim: sıralar, üst üste binmeyi ve boş üst sınırı yakalar', () => {
+    expect(normalizeTiers([tiers[1], tiers[0]]).tiers[0].min).toBe(10_000);
+    expect(normalizeTiers([]).error).toMatch(/En az bir/);
+    expect(normalizeTiers([{ min: 0, max: 100, rate: 1, fixed: 0 }, { min: 50, max: null, rate: 2, fixed: 0 }]).error).toMatch(/üst üste/);
+    expect(normalizeTiers([{ min: 0, max: null, rate: 1, fixed: 0 }, { min: 50, max: null, rate: 2, fixed: 0 }]).error).toMatch(/yalnızca en sonda/);
+    expect(normalizeTiers([{ min: 0, max: 10, rate: 0, fixed: 0 }]).error).toMatch(/oran ya da sabit/);
+    expect(normalizeTiers([{ min: 10, max: 5, rate: 1, fixed: 0 }]).error).toMatch(/küçük/);
+  });
+
+  it('ciroda ulaşılan kademenin yüzdesi değerin tamamına uygulanır', () => {
+    expect(evaluateTiers('REVENUE', tiers, 5_000)).toEqual({ tierIndex: -1, countedValue: 0, amount: 0, next: { index: 0, min: 10_000, remaining: 5_000 } });
+    const r = evaluateTiers('REVENUE', tiers, 15_000);
+    expect(r.amount).toBe(15_000_00 / 100); // %1 → 150 TL = 15.000 kuruş
+    expect(r.next).toEqual({ index: 1, min: 20_000, remaining: 5_000 });
+    // 2. kademe: %2 + 250 TL sabit
+    expect(evaluateTiers('REVENUE', tiers, 30_000).amount).toBe(60_000 + 25_000);
+    // Üst sınır aşılınca kesilir: 60.000 TL → 50.000 TL'nin %2'si
+    const cap = evaluateTiers('REVENUE', tiers, 60_000);
+    expect(cap.countedValue).toBe(50_000);
+    expect(cap.amount).toBe(100_000 + 25_000);
+    expect(cap.next).toBeNull();
+  });
+
+  it('adette birim başına TL', () => {
+    const q: Tier[] = [{ min: 0, max: 50, rate: 2, fixed: 0 }, { min: 50, max: null, rate: 3, fixed: 0 }];
+    expect(evaluateTiers('QUANTITY', q, 40).amount).toBe(8_000);
+    expect(evaluateTiers('QUANTITY', q, 50).amount).toBe(15_000);
+    expect(evaluateTiers('QUANTITY', q, 0).amount).toBe(0);
+  });
+});
+
+describe('prim: satışın kişilere yazılması', () => {
+  const sales = [
+    sale('A', '2027-01-05T09:00:00Z', 10_000, [['Latte', 2], ['Kek', 1]]),
+    sale('A', '2027-01-05T13:00:00Z', 6_000, [['Latte', 1]]),
+    sale('A', '2027-01-05T20:00:00Z', 4_000, [['Kek', 3]]),
+    sale('A', '2027-01-05T13:30:00Z', 1_000, [['Latte', 1]], 'RETURN'),
+    sale('B', '2027-01-05T13:00:00Z', 9_000, [['Latte', 5]]),
+  ];
+  const shifts = [
+    { membershipId: 'ali', branchId: 'A', from: t('2027-01-05T08:00:00Z'), to: t('2027-01-05T16:00:00Z') },
+    { membershipId: 'ayse', branchId: 'A', from: t('2027-01-05T12:00:00Z'), to: t('2027-01-05T19:00:00Z') },
+    { membershipId: 'ayse', branchId: 'B', from: t('2027-01-05T19:00:00Z'), to: t('2027-01-05T21:00:00Z') },
+  ];
+  const branchMembers = new Map([['A', ['ali', 'ayse']], ['B', ['cem']]]);
+
+  it('SHIFT: mesaidekilere eşit bölünür, iade düşülür, kimse yoksa yazılamaz', () => {
+    const r = attribute(sales, targetMeasure('REVENUE', []), { mode: 'SHIFT', eligible: new Set(['ali', 'ayse', 'cem']), shifts, branchMembers });
+    // ali: 10.000 + 6.000/2 − 1.000/2 = 12.500; ayse: 3.000 − 500 = 2.500
+    expect(r.byMember.get('ali')).toBe(12_500);
+    expect(r.byMember.get('ayse')).toBe(2_500);
+    // 20:00 A'da kimse yok, B'de 13:00'te kimse yok
+    expect(r.unattributed).toBe(4_000 + 9_000);
+    expect(r.total).toBe(28_000);
+  });
+
+  it('SHIFT: uygun olmayan kişinin payı başkasına geçmez, o da mesaide sayılmaz', () => {
+    const r = attribute(sales, targetMeasure('REVENUE', []), { mode: 'SHIFT', eligible: new Set(['ayse']), shifts, branchMembers });
+    expect(r.byMember.get('ali')).toBeUndefined();
+    expect(r.byMember.get('ayse')).toBe(5_000);
+  });
+
+  it('BRANCH: şube toplamı herkese', () => {
+    const r = attribute(sales, targetMeasure('RECEIPTS', []), { mode: 'BRANCH', eligible: new Set(['ali', 'ayse', 'cem']), shifts: [], branchMembers });
+    expect(r.byMember.get('ali')).toBe(3);
+    expect(r.byMember.get('ayse')).toBe(3);
+    expect(r.byMember.get('cem')).toBe(1);
+  });
+
+  it('adet ve puan: ürün eşleşmesi büyük/küçük harf duyarsız', () => {
+    expect(matcher(['LATTE'])({ name: 'latte', code: null, quantity: 1 })).toBe(true);
+    expect(matcher(['ılık süt'])({ name: 'ILIK SÜT', code: null, quantity: 1 })).toBe(true);
+    expect(matcher(['k-12'])({ name: 'Kek', code: 'K-12', quantity: 1 })).toBe(true);
+    const q = attribute(sales, targetMeasure('QUANTITY', ['latte']), { mode: 'BRANCH', eligible: new Set(['ali']), shifts: [], branchMembers });
+    expect(q.byMember.get('ali')).toBe(2 + 1 - 1);
+    const p = attribute(sales, pointsMeasure([{ match: ['kek'], points: 2 }, { match: ['latte'], points: 1 }]), {
+      mode: 'BRANCH',
+      eligible: new Set(['ali']),
+      shifts: [],
+      branchMembers,
+    });
+    expect(p.byMember.get('ali')).toBe(1 * 2 + 2 * 1 + 1 + 3 * 2 - 1);
+  });
+});
+
+describe('prim: ödül eşikleri', () => {
+  it('sıralar, aynı eşiği reddeder, kazanılanı ve sıradakini verir', () => {
+    expect(normalizeRewards([{ points: 100, label: 'a' }, { points: 100, label: 'b' }]).error).toMatch(/iki ödül/);
+    const { rewards } = normalizeRewards([{ points: 200, label: ' Yemek ' }, { points: 50, label: 'Kahve' }]);
+    expect(rewards).toEqual([{ points: 50, label: 'Kahve' }, { points: 200, label: 'Yemek' }]);
+    expect(evaluateRewards(rewards, 75)).toEqual({ earned: [{ points: 50, label: 'Kahve' }], next: { points: 200, label: 'Yemek', remaining: 125 } });
+  });
+});

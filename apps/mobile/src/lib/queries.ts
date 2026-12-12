@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  MyBonus,
   AttendanceMe,
   AvailableOpenShift,
   DailyOverview,
@@ -37,6 +38,7 @@ export function qs(params: Record<string, string | undefined>) {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
+export const useMyBonus = () => useAccountQuery<MyBonus>('bonus-mine', '/bonus/my');
 export const useMyCounts = () => useAccountQuery<MyCounts>('counts-mine', '/counts/my');
 export const useAttendanceMe = () => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me');
 export const useShifts = (params: { from: string; to: string; branchId?: string }, enabled = true) =>

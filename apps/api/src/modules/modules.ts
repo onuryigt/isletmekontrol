@@ -31,6 +31,14 @@ export const MODULES = [
     defaultEnabled: false,
     permissions: ['SALES_VIEW', 'SALES_MANAGE'],
   },
+  {
+    key: 'BONUS',
+    label: 'Prim ve hedef',
+    description:
+      'Personele kademeli satış hedefi primi ve puan-ödül sistemi. Prim satışa, vardiyaya ve tamamlanan görevlere göre hesaplanır; personel kendi primini ve hedef ilerlemesini görür, yönetici hakedişleri ödendi işaretler. Satışa bağlı hedefler için Satış ve kasa modülü de açık olmalı. Kapatınca planlar ve ödeme kayıtları silinmez.',
+    defaultEnabled: false,
+    permissions: ['BONUS_SELF', 'BONUS_MANAGE'],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];

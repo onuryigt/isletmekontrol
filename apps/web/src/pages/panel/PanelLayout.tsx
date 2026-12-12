@@ -9,6 +9,7 @@ import CardIcon from '@mui/icons-material/CreditCard';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import ViewWeekIcon from '@mui/icons-material/ViewWeek';
+import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import ExtensionIcon from '@mui/icons-material/Extension';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -91,6 +92,7 @@ export const NAV: NavItem[] = [
   { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
   { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
   { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
+  { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
   { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
   { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
   { to: '/panel/ayarlar/moduller', label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },

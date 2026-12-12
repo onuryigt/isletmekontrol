@@ -29,6 +29,10 @@ import type {
   CountReport,
   CountTemplate,
   MyCounts,
+  BonusAdjustment,
+  BonusPlan,
+  BonusResults,
+  MyBonus,
 } from '../api/types';
 import { useSession } from './session';
 
@@ -113,6 +117,13 @@ export const useMyCounts = (enabled = true) => useAccountQuery<MyCounts>('counts
 export const useCountTemplates = (enabled = true) => useAccountQuery<CountTemplate[]>('count-templates', '/counts/templates', enabled);
 export const useCountReport = (params: { from?: string; to?: string; branchId?: string; flagged?: string; includeVoided?: string }, enabled = true) =>
   useAccountQuery<CountReport>('counts', `/counts${qs(params)}`, enabled, [params]);
+
+export const useBonusPlans = (enabled = true) => useAccountQuery<BonusPlan[]>('bonus-plans', '/bonus/plans', enabled);
+export const useBonusResults = (planId: string, day: string | undefined, enabled = true) =>
+  useAccountQuery<BonusResults>('bonus-results', `/bonus/plans/${planId}/results${qs({ day })}`, enabled && !!planId, [planId, day ?? '']);
+export const useBonusAdjustments = (planId: string, day: string | undefined, enabled = true) =>
+  useAccountQuery<BonusAdjustment[]>('bonus-adjustments', `/bonus/plans/${planId}/points${qs({ day })}`, enabled && !!planId, [planId, day ?? '']);
+export const useMyBonus = (enabled = true) => useAccountQuery<MyBonus>('bonus-mine', '/bonus/my', enabled);
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
