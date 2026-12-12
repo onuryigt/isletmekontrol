@@ -121,6 +121,10 @@ Yapılanlar:
   puan-ödül planları; satış mesaidekilere bölünür ya da şube toplamı sayılır;
   bitmiş dönemde ödendi/verildi işareti; personel kendi primini web ve
   telefondan görür (`docs/asama-35.md`).
+- **36. aşama:** vardiya çakışma ve uyarı diyaloğu: vardiya yazılırken
+  çakışan vardiya ve onaylı izin ayrıntısıyla gösterilir, o saatte uygun
+  kişiler önerilir; kısa dinlenme (11 saat), haftalık süre aşımı ve
+  müsaitlik uyarıları kaydetmeden önce görünür (`docs/asama-36.md`).
 
 ## Yapı
 

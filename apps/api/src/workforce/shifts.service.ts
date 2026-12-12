@@ -1,15 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
-import { assertAvailabilityConfirmed, availabilityFor, loadSlots } from './availability.service';
+import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
-import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
-import { CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
-import { assertCoversBranch, branchFilter, branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
+import { blockingIssues, loadShiftIssues, PersonIssues, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
+import { parseShiftTimes } from './shift-rules';
+import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
+import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 
 const MAX_RANGE_DAYS = 62;
 
@@ -29,7 +30,35 @@ type ShiftRow = {
   branch: { name: string };
 };
 
-export function shiftView(s: ShiftRow, availability?: AvailabilityCheck) {
+/** Önizlemede önerilen kişi sayısı ve bakılan en fazla kişi. */
+const MAX_ALTERNATIVES = 5;
+const MAX_CANDIDATES = 200;
+
+/**
+ * Engel varsa 409 `SHIFT_CONFLICT`; onaylanmamış uyarı varsa 409
+ * `SHIFT_WARNING`. Tek uyarı müsaitlikse 25. aşamadaki yanıt korunur
+ * (`code: 'AVAILABILITY'`), eski istemciler aynı çalışır.
+ */
+export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings?: boolean; allowUnavailable?: boolean }, opts: { warnings?: boolean } = {}) {
+  const blocks = blockingIssues(found.issues);
+  if (blocks.length) {
+    throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
+  }
+  if (opts.warnings === false) return;
+  const open = unconfirmedWarnings(found.issues, confirm);
+  if (!open.length) return;
+  if (open.length === 1 && open[0].kind === 'AVAILABILITY') {
+    throw new ConflictException({ statusCode: 409, code: 'AVAILABILITY', message: open[0].message, availability: found.availability, issues: found.issues });
+  }
+  throw new ConflictException({
+    statusCode: 409,
+    code: 'SHIFT_WARNING',
+    message: open.length === 1 ? open[0].message : `Bu vardiya için ${open.length} uyarı var. Görüp onaylarsanız kaydedilir.`,
+    issues: found.issues,
+  });
+}
+
+export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warnings?: ShiftIssue[]) {
   return {
     id: s.id,
     branchId: s.branchId,
@@ -41,6 +70,8 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck) {
     note: s.note,
     /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
     ...(availability ? { availability } : {}),
+    /** Kaydederken onaylanan uyarılar (36. aşama); yalnız kaydetme yanıtında. */
+    ...(warnings ? { warnings } : {}),
   };
 }
 
@@ -90,9 +121,9 @@ export class ShiftsService {
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
-      await assertNoShiftConflict(tx, dto.membershipId, start, end, branchTimeZone(branch));
-      const availability = await availabilityFor(tx, dto.membershipId, start, end, branchTimeZone(branch), member.user.fullName);
-      assertAvailabilityConfirmed(availability, dto.allowUnavailable);
+      const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch)).get(dto.membershipId)!;
+      assertShiftAllowed(found, dto);
+      const availability = found.availability;
       const shift = await tx.shift.create({
         data: {
           accountId: access.accountId,
@@ -115,7 +146,67 @@ export class ShiftsService {
         recipients: [shift.membershipId],
         exclude: access.membershipId,
       });
-      return shiftView(shift, availability);
+      return shiftView(shift, availability, warningIssues(found.issues));
+    });
+  }
+
+  /**
+   * Yazmadan önce önizleme: bu kişiye bu saatlerde vardiya yazılırsa hangi
+   * engel ve uyarılar çıkar; sorun varsa aynı şubede o saatte engeli olmayan
+   * kişiler de önerilir. Hiçbir şey kaydetmez.
+   */
+  async check(access: Access, dto: CheckShiftDto) {
+    const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
+    return this.db.run(access, async (tx) => {
+      const branch = await loadBranch(tx, dto.branchId, { active: true });
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      const member = await loadActiveMember(tx, dto.membershipId);
+      const branches = await activeBranches(tx);
+      if (!worksAt(await workplacesOf(tx, dto.membershipId, branches), branch.id)) {
+        throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
+      }
+      const except = dto.exceptShiftId ? [dto.exceptShiftId] : [];
+      const found = (await loadShiftIssues(tx, [{ membershipId: member.id, name: member.user.fullName }], start, end, branch, except)).get(member.id)!;
+      const blocked = blockingIssues(found.issues).length > 0;
+      const warnings = warningIssues(found.issues);
+
+      let alternatives: { membershipId: string; personName: string; roleName: string; weekMinutes: number; warnings: ShiftIssue[] }[] = [];
+      if (found.issues.length) {
+        const members = await tx.membership.findMany({
+          where: { status: 'ACTIVE', id: { not: member.id } },
+          include: { user: { select: { fullName: true } }, role: { select: { name: true } }, units: { select: { businessId: true, branchId: true } } },
+          take: MAX_CANDIDATES,
+        });
+        const candidates = members
+          .map((m) => ({ m, wp: expandUnits(m.units, branches) }))
+          .filter(({ wp }) => wp.branches.some((b) => b.id === branch.id))
+          // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
+          .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
+        const all = await loadShiftIssues(tx, candidates, start, end, branch);
+        alternatives = candidates
+          .map((c) => ({ c, f: all.get(c.membershipId)! }))
+          .filter(({ f }) => !blockingIssues(f.issues).length)
+          // Önce şubenin kendi personeli, sonra hiç uyarısı olmayanlar, sonra o hafta en az planlananlar.
+          .sort(
+            (a, b) =>
+              Number(a.c.wide) - Number(b.c.wide) ||
+              a.f.issues.length - b.f.issues.length ||
+              a.f.weekMinutes - b.f.weekMinutes ||
+              a.c.name.localeCompare(b.c.name, 'tr'),
+          )
+          .slice(0, MAX_ALTERNATIVES)
+          .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues }));
+      }
+      return {
+        ok: !found.issues.length,
+        blocked,
+        /** Engel yok ama onay gerektiren uyarı var. */
+        needsConfirmation: !blocked && warnings.length > 0,
+        issues: found.issues,
+        /** Bu vardiya hariç, kişinin o haftaki planlı süresi (dakika). */
+        weekMinutes: found.weekMinutes,
+        alternatives,
+      };
     });
   }
 
@@ -133,12 +224,13 @@ export class ShiftsService {
         }
       }
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
-      await assertNoShiftConflict(tx, membershipId, start, end, branchTimeZone(branch), [id]);
       const member = await loadActiveMember(tx, membershipId).catch(() => null);
-      const availability = await availabilityFor(tx, membershipId, start, end, branchTimeZone(branch), member?.user.fullName);
+      const found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id])).get(membershipId)!;
+      const availability = found.availability;
       const planChanged =
         membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
-      if (planChanged) assertAvailabilityConfirmed(availability, dto.allowUnavailable);
+      // Yalnız not değişiyorsa uyarılar yeniden sorulmaz; engeller her zaman denetlenir.
+      assertShiftAllowed(found, dto, { warnings: planChanged });
       const shift = await tx.shift.update({
         where: { id },
         data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null },
@@ -179,7 +271,7 @@ export class ShiftsService {
           exclude: access.membershipId,
         });
       }
-      return shiftView(shift, availability);
+      return shiftView(shift, availability, planChanged ? warningIssues(found.issues) : undefined);
     });
   }
 
