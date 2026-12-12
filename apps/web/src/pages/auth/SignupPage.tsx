@@ -33,7 +33,7 @@ export function SignupPage() {
   const { search } = useLocation();
   // Fiyat sayfasından gelen seçim (?sube=3&donem=yillik): abonelik ekranında hazır gelir.
   const [intent] = useState(() => planIntentFromSearch(search));
-  const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '', branchName: '' });
+  const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '' });
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -58,7 +58,6 @@ export function SignupPage() {
         phoneCode: phoneRequired ? phoneCode : undefined,
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
-        branchName: v.branchName.trim() || undefined,
         ...consentBody(consent),
       });
       savePlanIntent(intent);
@@ -114,17 +113,14 @@ export function SignupPage() {
             İşletmeniz
           </Typography>
           <TextField label="İşletme adı" value={v.businessName} onChange={set('businessName')} error={!!show('businessName')} helperText={show('businessName')} />
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select label="Sektör (isteğe bağlı)" value={v.sector} onChange={set('sector')}>
-              <MenuItem value="">Seçilmedi</MenuItem>
-              {SECTORS.map((s) => (
-                <MenuItem key={s} value={s}>
-                  {s}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField label="İlk şube adı" placeholder="Merkez" value={v.branchName} onChange={set('branchName')} />
-          </Stack>
+          <TextField select label="Sektör (isteğe bağlı)" value={v.sector} onChange={set('sector')}>
+            <MenuItem value="">Seçilmedi</MenuItem>
+            {SECTORS.map((s) => (
+              <MenuItem key={s} value={s}>
+                {s}
+              </MenuItem>
+            ))}
+          </TextField>
           {intent && (
             <Alert severity="success" variant="outlined">
               Seçtiğiniz plan: {intent.branches} şube, {intent.period === 'YEARLY' ? 'yıllık' : 'aylık'} ödeme. Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır
@@ -132,7 +128,7 @@ export function SignupPage() {
             </Alert>
           )}
           <Alert severity="info" variant="outlined">
-            Daha sonra yeni işletmeler, şubeler ve ekip arkadaşları ekleyebilirsiniz.
+            İşletmeniz tek şubeyle, işletme adıyla açılır. Başka şubeleriniz, işletmeleriniz ve ekip arkadaşlarınızı sonra ekleyebilirsiniz.
           </Alert>
           <LegalConsent value={consent} onChange={setConsent} showError={touched} />
           <Button type="submit" variant="contained" size="large" disabled={busy}>

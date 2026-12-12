@@ -5,8 +5,13 @@
  * kurulum kaydında tamamlandı ya da atlandı olarak tutulur. Atlanan adım
  * sonradan yapılabilir; sıradaki adım ilk "yapılmadı" adımdır, yoksa ilk
  * atlanan adımdır.
+ *
+ * Şube ve satış adımı yoktur (26. aşama): kayıtta işletme adıyla tek bir
+ * şube açılır, ek şubeler Şubeler sayfasından eklenir; satış ve kasa
+ * bağlantısı isteğe bağlı bir modüldür. Eski hesapların kaydında kalan
+ * BRANCH ve SALES değerleri sayılmaz.
  */
-export const SAVED_STEPS = ['BUSINESS', 'BRANCH', 'TEAM', 'SALES'] as const;
+export const SAVED_STEPS = ['BUSINESS', 'TEAM'] as const;
 export type SavedStep = (typeof SAVED_STEPS)[number];
 export type StepKey = 'EMAIL' | SavedStep;
 export type StepStatus = 'DONE' | 'SKIPPED' | 'TODO';
@@ -14,9 +19,7 @@ export type StepStatus = 'DONE' | 'SKIPPED' | 'TODO';
 export const STEP_TITLES: Record<StepKey, string> = {
   EMAIL: 'E-posta adresinizi doğrulayın',
   BUSINESS: 'İşletme bilgileri',
-  BRANCH: 'İlk şube, konum ve çalışma saatleri',
   TEAM: 'Ekibinizi davet edin',
-  SALES: 'Satışlarınızı nasıl alacağımızı seçin',
 };
 
 export function isSavedStep(v: string): v is SavedStep {

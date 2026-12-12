@@ -1,6 +1,6 @@
 /**
- * Yeni bir hesabı kurar: hesap, ilk işletme, ilk şube, hazır roller ve
- * hesap sahibinin üyeliği. Çağıran, `run({ userId, accountId })` ile
+ * Yeni bir hesabı kurar: hesap, ilk işletme, işletmenin adını taşıyan ilk
+ * şube, hazır roller ve hesap sahibinin üyeliği. Çağıran, `run({ userId, accountId })` ile
  * açılmış işlemin içinde olmalı (satır düzeyi güvenlik yeni hesabın
  * kimliğini bekler).
  */
@@ -16,6 +16,7 @@ export interface ProvisionInput {
   accountName: string;
   businessName: string;
   sector?: string;
+  /** Verilmezse şube işletmenin adını alır (tek şubeli işletme şube sormadan kurulur). */
   branchName?: string;
   /** Deneme süresi (gün); fiyat ayarından gelir. */
   trialDays?: number;
@@ -37,7 +38,7 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
     data: { accountId, name: input.businessName, sector: input.sector },
   });
   const branch = await tx.branch.create({
-    data: { accountId, businessId: business.id, name: input.branchName ?? 'Merkez' },
+    data: { accountId, businessId: business.id, name: input.branchName ?? input.businessName },
   });
 
   let ownerRoleId = '';

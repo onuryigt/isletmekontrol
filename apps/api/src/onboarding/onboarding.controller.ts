@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put 
 
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly } from '../common/decorators';
-import { OnboardingBranchDto, OnboardingBusinessDto, OnboardingSalesDto } from './dto';
+import { OnboardingBusinessDto } from './dto';
 import { OnboardingService } from './onboarding.service';
 import { isSavedStep } from './steps';
 
@@ -23,20 +23,10 @@ export class OnboardingController {
     return this.onboarding.saveBusiness(access, dto);
   }
 
-  @Put('branch')
-  branch(@CurrentAccess() access: Access, @Body() dto: OnboardingBranchDto) {
-    return this.onboarding.saveBranch(access, dto);
-  }
-
   @Post('team/complete')
   @HttpCode(200)
   team(@CurrentAccess() access: Access) {
     return this.onboarding.completeTeam(access);
-  }
-
-  @Put('sales')
-  sales(@CurrentAccess() access: Access, @Body() dto: OnboardingSalesDto) {
-    return this.onboarding.saveSales(access, dto);
   }
 
   @Post('steps/:step/skip')

@@ -5,14 +5,14 @@ import { describe, expect, it } from 'vitest';
 import type { OnboardingSavedStep, OnboardingState } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes, STAFF_ROLE, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { hoursText, stepAfter } from './SetupWizard';
+import { stepAfter } from './SetupWizard';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
-const TITLES = { EMAIL: 'E-posta adresinizi doğrulayın', BUSINESS: 'İşletme bilgileri', BRANCH: 'İlk şube, konum ve çalışma saatleri', TEAM: 'Ekibinizi davet edin', SALES: 'Satışlarınızı nasıl alacağımızı seçin' };
+const TITLES = { EMAIL: 'E-posta adresinizi doğrulayın', BUSINESS: 'İşletme bilgileri', TEAM: 'Ekibinizi davet edin' };
 
 function state(done: string[] = [], skipped: string[] = [], over: Partial<OnboardingState> = {}): OnboardingState {
   const emailVerified = over.emailVerified ?? true;
-  const keys = ['BUSINESS', 'BRANCH', 'TEAM', 'SALES'] as OnboardingSavedStep[];
+  const keys = ['BUSINESS', 'TEAM'] as OnboardingSavedStep[];
   const st = (k: string) => (done.includes(k) ? 'DONE' : skipped.includes(k) ? 'SKIPPED' : 'TODO') as 'DONE' | 'SKIPPED' | 'TODO';
   const steps = [{ key: 'EMAIL' as const, title: TITLES.EMAIL, status: emailVerified ? ('DONE' as const) : ('TODO' as const) }, ...keys.map((k) => ({ key: k, title: TITLES[k], status: st(k) }))];
   const next = keys.find((k) => st(k) === 'TODO') ?? keys.find((k) => st(k) === 'SKIPPED') ?? null;
@@ -20,18 +20,16 @@ function state(done: string[] = [], skipped: string[] = [], over: Partial<Onboar
     steps,
     nextStep: next,
     doneCount: steps.filter((s) => s.status === 'DONE').length,
-    total: 5,
+    total: 3,
     finished: keys.every((k) => st(k) !== 'TODO'),
     complete: steps.every((s) => s.status === 'DONE'),
     autoOpen: done.length + skipped.length === 0 && !over.dismissed,
     dismissed: false,
     email: user.email,
     emailVerified,
-    salesMethod: null,
     business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', sector: null, legalName: null, taxNumber: null, taxOffice: null, timezone: 'Europe/Istanbul', currency: 'TRY' },
-    branch: { id: BRANCH_ID, name: 'Merkez', address: null, latitude: null, longitude: null, geofenceRadiusM: null, openHour: null, closeHour: null },
+    branch: { id: BRANCH_ID, name: 'Yılmaz Kafe' },
     team: { invitations: 0, members: 1 },
-    sales: { sources: [] },
     ...over,
   };
 }
@@ -42,20 +40,19 @@ const roles = [
 ];
 
 describe('kurulum yardımcıları', () => {
-  it('çalışma saatleri ve sıradaki adım', () => {
-    expect(hoursText(9, 22)).toBe('09:00–22:00');
-    expect(hoursText(18, 2)).toBe('18:00–02:00 (gece yarısından sonra kapanır)');
-    expect(hoursText(0, 24)).toBe('00:00–24:00');
-    expect(hoursText(9, 9)).toMatch(/aynı olamaz/);
-    expect(stepAfter(state(['BUSINESS']), 'BUSINESS')).toBe('BRANCH');
-    expect(stepAfter(state(['BUSINESS', 'BRANCH', 'TEAM'], []), 'TEAM')).toBe('SALES');
-    expect(stepAfter(state(['BRANCH', 'TEAM', 'SALES'], ['BUSINESS']), 'SALES')).toBe('BUSINESS');
-    expect(stepAfter(state(['BUSINESS', 'BRANCH', 'TEAM', 'SALES']), 'SALES')).toBeNull();
+  it('sıradaki adım: sonraki yapılmamış, yoksa önceki yapılmamış; atlanan adıma dönülmez', () => {
+    expect(stepAfter(state(['BUSINESS']), 'BUSINESS')).toBe('TEAM');
+    expect(stepAfter(state([], ['BUSINESS']), 'BUSINESS')).toBe('TEAM');
+    expect(stepAfter(state(['TEAM']), 'TEAM')).toBe('BUSINESS');
+    expect(stepAfter(state(['BUSINESS', 'TEAM']), 'TEAM')).toBeNull();
+    // Son adım atlanınca aynı adım sıradaki sayılmaz (eski hata): kurulum biter.
+    expect(stepAfter(state(['BUSINESS'], ['TEAM']), 'TEAM')).toBeNull();
+    expect(stepAfter(state([], ['BUSINESS', 'TEAM']), 'TEAM')).toBeNull();
   });
 });
 
 describe('kurulum sihirbazı', () => {
-  it('ilk girişte açılır; adımlar kaydedilir, atlanır ve sonunda panele dönülür', async () => {
+  it('ilk girişte açılır; şube ve satış sorulmaz, adımlar kaydedilir ve panele dönülür', async () => {
     let current = state();
     const { api } = renderApp('/panel', {
       ...signedIn,
@@ -64,20 +61,18 @@ describe('kurulum sihirbazı', () => {
         'GET /roles': roles,
         'GET /onboarding': () => current,
         'PUT /onboarding/business': () => (current = state(['BUSINESS'])),
-        'POST /onboarding/steps/BRANCH/skip': () => (current = state(['BUSINESS'], ['BRANCH'])),
         'POST /invitations': { id: 'i1', email: 'ali@ornek.com', expiresAt: '2026-12-18T00:00:00Z', token: 'tkn', emailed: false },
-        'POST /onboarding/team/complete': () => (current = state(['BUSINESS', 'TEAM'], ['BRANCH'], { team: { invitations: 1, members: 1 } })),
-        'PUT /onboarding/sales': () => (current = state(['BUSINESS', 'TEAM', 'SALES'], ['BRANCH'], { salesMethod: 'FILE' })),
+        'POST /onboarding/team/complete': () => (current = state(['BUSINESS', 'TEAM'], [], { team: { invitations: 1, members: 1 } })),
       },
     });
     const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
+    expect(within(dialog).queryByText('Şube')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Satışlar')).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Şube açmanız gerekmez/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/İşletme adı/)).toHaveValue('Yılmaz Kafe');
     await userEvent.type(within(dialog).getByLabelText('Vergi dairesi'), 'Kadıköy');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
     expect(api.find('PUT', '/onboarding/business')[0].body).toMatchObject({ name: 'Yılmaz Kafe', taxOffice: 'Kadıköy' });
-
-    expect(await within(dialog).findByLabelText(/Şube adı/)).toHaveValue('Merkez');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Bu adımı atla' }));
 
     await within(dialog).findByLabelText('E-posta');
     expect(within(dialog).getByRole('button', { name: 'Devam et' })).toBeDisabled();
@@ -87,65 +82,58 @@ describe('kurulum sihirbazı', () => {
     expect(api.find('POST', '/invitations')[0].body).toEqual({ email: 'ali@ornek.com', roleId: STAFF_ROLE, units: [{ branchId: BRANCH_ID }] });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
 
-    await userEvent.click(await within(dialog).findByLabelText(/Excel ya da CSV/));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
-    expect(api.find('PUT', '/onboarding/sales')[0].body).toEqual({ method: 'FILE' });
-
-    // Atlanan şube adımına geri döner.
-    expect(await within(dialog).findByLabelText(/Şube adı/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sonra devam ederim' }));
+    expect(await within(dialog).findByText('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Panele geç' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kurulum' })).not.toBeInTheDocument());
-
-    const card = await screen.findByRole('region', { name: 'Kurulum' });
-    expect(within(card).getByText('4/5 adım')).toBeInTheDocument();
-    expect(within(card).getByText('Atlandı')).toBeInTheDocument();
+    expect(api.find('PUT', '/onboarding/branch')).toHaveLength(0);
+    expect(api.find('PUT', '/onboarding/sales')).toHaveLength(0);
   });
 
-  it('şube adımı konum ve saatleri gönderir; aynı saat reddedilir', async () => {
+  it('son adım atlanınca sihirbaz takılmaz: bitti ekranı ve panele geçiş', async () => {
     let current = state(['BUSINESS']);
     const { api } = renderApp('/panel', {
       ...signedIn,
       routes: {
         ...signedInRoutes(ownerAccess()),
+        'GET /roles': roles,
         'GET /onboarding': () => current,
-        'PUT /onboarding/branch': () => (current = state(['BUSINESS', 'BRANCH'])),
-      },
-    });
-    const card = await screen.findByRole('region', { name: 'Kurulum' });
-    await userEvent.click(within(card).getByRole('button', { name: 'Kuruluma devam et' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
-    await within(dialog).findByLabelText(/Şube adı/);
-    await userEvent.type(within(dialog).getByLabelText('Enlem'), '40,98');
-    expect(within(dialog).getByText('Enlem ve boylamı birlikte girin.')).toBeInTheDocument();
-    await userEvent.type(within(dialog).getByLabelText('Boylam'), '29.02');
-    await userEvent.click(within(dialog).getByLabelText('Kapanış'));
-    await userEvent.click(await screen.findByRole('option', { name: '02:00' }));
-    expect(within(dialog).getByText('09:00–02:00 (gece yarısından sonra kapanır)')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
-    await waitFor(() => expect(api.find('PUT', '/onboarding/branch')).toHaveLength(1));
-    expect(api.find('PUT', '/onboarding/branch')[0].body).toEqual({ name: 'Merkez', latitude: 40.98, longitude: 29.02, geofenceRadiusM: 100, openHour: 9, closeHour: 2 });
-  });
-
-  it('kasa bağlantısı seçilince anahtar bir kez gösterilir', async () => {
-    let current = state(['BUSINESS', 'BRANCH', 'TEAM']);
-    renderApp('/panel', {
-      ...signedIn,
-      routes: {
-        ...signedInRoutes(ownerAccess()),
-        'GET /onboarding': () => current,
-        'PUT /onboarding/sales': () => {
-          current = state(['BUSINESS', 'BRANCH', 'TEAM', 'SALES'], [], { salesMethod: 'API' });
-          return { ...current, apiKey: { name: 'Merkez kasası', prefix: 'ikp_abcdef', key: 'ikp_abcdef123456' } };
-        },
+        'POST /onboarding/steps/TEAM/skip': () => (current = state(['BUSINESS'], ['TEAM'])),
       },
     });
     await userEvent.click(within(await screen.findByRole('region', { name: 'Kurulum' })).getByRole('button', { name: 'Kuruluma devam et' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Kaydet ve devam et' }));
-    expect(await within(dialog).findByDisplayValue('ikp_abcdef123456')).toBeInTheDocument();
-    expect(within(dialog).getByText(/yalnızca şimdi gösterilir/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
-    expect(await within(dialog).findByText('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')).toBeInTheDocument();
+    await within(dialog).findByLabelText('E-posta');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Bu adımı atla' }));
+    expect(await within(dialog).findByText(/Temel kurulum bitti/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('E-posta')).not.toBeInTheDocument();
+    expect(api.find('POST', '/onboarding/steps/TEAM/skip')).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Panele geç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kurulum' })).not.toBeInTheDocument());
+
+    const card = await screen.findByRole('region', { name: 'Kurulum' });
+    expect(within(card).getByText('2/3 adım')).toBeInTheDocument();
+    expect(within(card).getByText('Atlandı')).toBeInTheDocument();
+    expect(within(card).queryByText(/şube/i)).not.toBeInTheDocument();
+  });
+
+  it('bütün adımlar atlanınca da kurulum biter', async () => {
+    let current = state();
+    renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /roles': roles,
+        'GET /onboarding': () => current,
+        'POST /onboarding/steps/BUSINESS/skip': () => (current = state([], ['BUSINESS'])),
+        'POST /onboarding/steps/TEAM/skip': () => (current = state([], ['BUSINESS', 'TEAM'])),
+      },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
+    await within(dialog).findByLabelText(/İşletme adı/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Bu adımı atla' }));
+    await within(dialog).findByLabelText('E-posta');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Bu adımı atla' }));
+    expect(await within(dialog).findByText(/Temel kurulum bitti/)).toBeInTheDocument();
   });
 
   it('kart gizlenebilir; kurulum tamamsa kart görünmez', async () => {

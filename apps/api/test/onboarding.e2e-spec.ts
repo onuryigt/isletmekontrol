@@ -1,6 +1,7 @@
 /**
- * İlk kurulum sihirbazı: adımlar, atlama ve kaldığı yerden devam,
- * yalnızca hesap sahibi, hesaplar arası ayrım.
+ * İlk kurulum sihirbazı: adımlar (işletme, ekip), atlama ve kaldığı yerden
+ * devam, şube sorulmadan tek şubeli kurulum, yalnızca hesap sahibi,
+ * hesaplar arası ayrım.
  */
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -15,12 +16,13 @@ describe('kurulum sihirbazı', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
-    A = await signup(app, 'Kurulum Kafe');
-    B = await signup(app, 'Başka Kafe');
+    // Kayıt formu artık şube adı sormaz: şube işletmenin adını alır.
+    A = await signup(app, 'Kurulum Kafe', undefined, { branchName: null });
+    B = await signup(app, 'Başka Kafe', undefined, { branchName: null });
   });
   afterAll(() => app.close());
 
-  it('yeni hesapta sihirbaz açılır, işletme ve şube önceden doldurulmuştur', async () => {
+  it('yeni hesapta sihirbaz açılır; şube sorulmaz, tek şube işletmenin adını taşır', async () => {
     const res = await api(A).get('/onboarding').expect(200);
     expect(res.body).toMatchObject({
       nextStep: 'BUSINESS',
@@ -28,96 +30,85 @@ describe('kurulum sihirbazı', () => {
       dismissed: false,
       emailVerified: true,
       doneCount: 1,
-      total: 5,
+      total: 3,
+      finished: false,
       business: { id: A.businessId, name: 'Kurulum Kafe' },
-      branch: { id: A.branchId, openHour: null, closeHour: null },
+      branch: { id: A.branchId, name: 'Kurulum Kafe' },
       team: { invitations: 0, members: 1 },
-      sales: { sources: [] },
-      salesMethod: null,
     });
+    expect(res.body).not.toHaveProperty('sales');
+    expect(res.body).not.toHaveProperty('salesMethod');
     expect(res.body.steps.map((s: any) => [s.key, s.status])).toEqual([
       ['EMAIL', 'DONE'],
       ['BUSINESS', 'TODO'],
-      ['BRANCH', 'TODO'],
       ['TEAM', 'TODO'],
-      ['SALES', 'TODO'],
     ]);
+    const branches = await api(A).get('/branches').expect(200);
+    expect(branches.body.map((b: any) => b.name)).toEqual(['Kurulum Kafe']);
   });
 
-  it('işletme bilgileri kaydedilir; sıradaki adım şube', async () => {
+  it('şube ve satış adımları kaldırıldı', async () => {
+    await api(A).put('/onboarding/branch').send({ name: 'Moda', openHour: 9, closeHour: 22 }).expect(404);
+    await api(A).put('/onboarding/sales').send({ method: 'API' }).expect(404);
+    await api(A).post('/onboarding/steps/BRANCH/skip').expect(400);
+    await api(A).post('/onboarding/steps/SALES/skip').expect(400);
+    const sources = await api(A).get('/sales-sources').expect(200);
+    const list = Array.isArray(sources.body) ? sources.body : sources.body.items;
+    expect(list).toHaveLength(0);
+  });
+
+  it('işletme bilgileri kaydedilir; tek şubenin adı da yeni adı alır; sıradaki adım ekip', async () => {
     await api(A).put('/onboarding/business').send({ name: 'K' }).expect(400);
     await api(A).put('/onboarding/business').send({ name: 'Kurulum Kafe', timezone: 'Mars/Olympus' }).expect(400);
     const res = await api(A)
       .put('/onboarding/business')
       .send({ name: 'Kurulum Kafe & Fırın', sector: 'Kafe', legalName: 'Kurulum Gıda Ltd. Şti.', taxNumber: '1234567890', taxOffice: 'Kadıköy', timezone: 'Europe/Istanbul', currency: 'try' })
       .expect(200);
-    expect(res.body).toMatchObject({ nextStep: 'BRANCH', autoOpen: false, business: { name: 'Kurulum Kafe & Fırın', sector: 'Kafe', taxOffice: 'Kadıköy', currency: 'TRY' } });
+    expect(res.body).toMatchObject({
+      nextStep: 'TEAM',
+      autoOpen: false,
+      business: { name: 'Kurulum Kafe & Fırın', sector: 'Kafe', taxOffice: 'Kadıköy', currency: 'TRY' },
+      branch: { id: A.branchId, name: 'Kurulum Kafe & Fırın' },
+    });
     const biz = await api(A).get(`/businesses/${A.businessId}`).expect(200);
     expect(biz.body).toMatchObject({ name: 'Kurulum Kafe & Fırın', legalName: 'Kurulum Gıda Ltd. Şti.' });
   });
 
-  it('şube, konum ve çalışma saatleri kaydedilir; ciro hedefi tutarı girilmemiş kalır', async () => {
-    await api(A).put('/onboarding/branch').send({ name: 'Moda', openHour: 9, closeHour: 9 }).expect(400);
-    await api(A).put('/onboarding/branch').send({ name: 'Moda', openHour: 9, closeHour: 22, latitude: 40.98 }).expect(400);
-    const res = await api(A)
-      .put('/onboarding/branch')
-      .send({ name: 'Moda', address: 'Moda Cd. 1, Kadıköy', latitude: 40.9819, longitude: 29.0254, geofenceRadiusM: 150, openHour: 8, closeHour: 23 })
-      .expect(200);
-    expect(res.body).toMatchObject({ nextStep: 'TEAM', branch: { name: 'Moda', latitude: 40.9819, geofenceRadiusM: 150, openHour: 8, closeHour: 23 } });
-    const targets = await api(A).get('/sales-targets').expect(200);
-    const list = Array.isArray(targets.body) ? targets.body : targets.body.items ?? targets.body.targets;
-    expect(JSON.stringify(list)).toContain(A.branchId);
+  it('elle adı verilmiş ya da birden çok şubesi olan işletmede şube adına dokunulmaz', async () => {
+    const C = await signup(app, 'Üçüncü Kafe');
+    expect((await api(C).get('/onboarding').expect(200)).body.branch.name).toBe('Merkez');
+    // "Merkez" kayıttaki varsayılan adı: tek şubede yeni adı alır.
+    await api(C).put('/onboarding/business').send({ name: 'Üçüncü Kafe' }).expect(200);
+    expect((await api(C).get(`/branches/${C.branchId}`).expect(200)).body.name).toBe('Üçüncü Kafe');
+
+    await api(C).patch(`/branches/${C.branchId}`).send({ name: 'Moda' }).expect(200);
+    await api(C).put('/onboarding/business').send({ name: 'Üçüncü Kafe 2' }).expect(200);
+    expect((await api(C).get(`/branches/${C.branchId}`).expect(200)).body.name).toBe('Moda');
+
+    await api(C).patch(`/branches/${C.branchId}`).send({ name: 'Üçüncü Kafe 2' }).expect(200);
+    await api(C).post('/branches').send({ businessId: C.businessId, name: 'Kadıköy' }).expect(201);
+    await api(C).put('/onboarding/business').send({ name: 'Üçüncü Kafe 3' }).expect(200);
+    const branches = await api(C).get('/branches').expect(200);
+    expect(branches.body.map((b: any) => b.name).sort()).toEqual(['Kadıköy', 'Üçüncü Kafe 2']);
   });
 
-  it('gece yarısını geçen saatlerde kontrol saati kapanıştan sonraya alınır', async () => {
-    const res = await api(A).put('/onboarding/branch').send({ name: 'Moda', openHour: 18, closeHour: 3 }).expect(200);
-    expect(res.body.branch).toMatchObject({ openHour: 18, closeHour: 3, latitude: null });
-    const back = await api(A).put('/onboarding/branch').send({ name: 'Moda', openHour: 8, closeHour: 23 }).expect(200);
-    expect(back.body.branch).toMatchObject({ openHour: 8, closeHour: 23 });
-  });
-
-  it('ekip adımı davet olmadan tamamlanmaz; atlanabilir ve sonra yapılabilir', async () => {
+  it('ekip adımı davet olmadan tamamlanmaz; atlanınca kurulum biter, sonra yapılabilir', async () => {
     const empty = await api(A).post('/onboarding/team/complete').expect(400);
     expect(empty.body.message).toBe('Önce en az bir kişiyi davet edin ya da bu adımı atlayın.');
     const skipped = await api(A).post('/onboarding/steps/TEAM/skip').expect(200);
-    expect(skipped.body).toMatchObject({ nextStep: 'SALES' });
+    // Son adım atlanınca bütün adımlar ya yapıldı ya atlandı: kurulum bitti.
+    expect(skipped.body).toMatchObject({ finished: true, complete: false, nextStep: 'TEAM' });
     expect(skipped.body.steps.find((s: any) => s.key === 'TEAM').status).toBe('SKIPPED');
 
     const roles = await api(A).get('/roles').expect(200);
     const role = roles.body.find((r: any) => r.name === 'Personel');
     await api(A).post('/invitations').send({ email: uniqueEmail('ekip'), roleId: role.id, units: [{ branchId: A.branchId }] }).expect(201);
     const done = await api(A).post('/onboarding/team/complete').expect(200);
-    expect(done.body.steps.find((s: any) => s.key === 'TEAM').status).toBe('DONE');
+    expect(done.body).toMatchObject({ finished: true, complete: true, nextStep: null, doneCount: 3 });
     expect(done.body.team.invitations).toBe(1);
   });
 
-  it('satış yolu: kasa bağlantısı seçilince kaynak ve şube anahtarı bir kez açılır', async () => {
-    await api(A).put('/onboarding/sales').send({ method: 'POS' }).expect(400);
-    const res = await api(A).put('/onboarding/sales').send({ method: 'API' }).expect(200);
-    expect(res.body).toMatchObject({ salesMethod: 'API', finished: true, nextStep: null, sales: { sources: [{ name: 'Kasa bağlantısı', kind: 'API' }] } });
-    expect(res.body.apiKey.key).toMatch(/^ikp_/);
-    expect(res.body.apiKey.prefix).toBe(res.body.apiKey.key.slice(0, 10));
-
-    // Anahtar satış göndermek için kullanılabilir.
-    await request(app.getHttpServer()).get('/integrations/sales/me').set('Authorization', `Bearer ${res.body.apiKey.key}`).expect(200);
-
-    const again = await api(A).put('/onboarding/sales').send({ method: 'API' }).expect(200);
-    expect(again.body.apiKey).toBeNull();
-    expect(again.body.sales.sources).toHaveLength(1);
-  });
-
-  it('dosya yolu seçilince ilk şubeye yazan dosya kaynağı açılır', async () => {
-    const res = await api(B).put('/onboarding/sales').send({ method: 'FILE' }).expect(200);
-    expect(res.body).toMatchObject({ salesMethod: 'FILE', apiKey: null, sales: { sources: [{ name: 'Satış dosyası', kind: 'FILE' }] } });
-    const sources = await api(B).get('/sales-sources').expect(200);
-    const list = Array.isArray(sources.body) ? sources.body : sources.body.items;
-    expect(list.find((s: any) => s.kind === 'FILE').branchId).toBe(B.branchId);
-  });
-
-  it('"sonra" seçilince adım atlanır; kart kapatılır ve geri açılır', async () => {
-    const later = await api(B).put('/onboarding/sales').send({ method: 'LATER' }).expect(200);
-    // Satış adımı daha önce tamamlandığı için atlanmış sayılmaz.
-    expect(later.body.steps.find((s: any) => s.key === 'SALES').status).toBe('DONE');
+  it('kart kapatılır ve geri açılır; bilinmeyen adım atlanamaz', async () => {
     const dismissed = await api(B).post('/onboarding/dismiss').expect(200);
     expect(dismissed.body).toMatchObject({ dismissed: true, autoOpen: false });
     const resumed = await api(B).post('/onboarding/resume').expect(200);
