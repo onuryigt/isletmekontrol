@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
-const BG = [0x4f, 0x5b, 0xd5];
+const BG = [0x1a, 0x19, 0x17];
 const FG = [0xff, 0xff, 0xff];
 
 // Simge 100x100 birimlik bir ızgarada tanımlanır: dükkân cephesi.

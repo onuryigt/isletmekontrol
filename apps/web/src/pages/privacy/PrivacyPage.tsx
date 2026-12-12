@@ -1,5 +1,6 @@
-import { Stack, Typography } from '@mui/material';
+import { Card, Stack, Typography } from '@mui/material';
 
+import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { PageHeader } from '../../components/common';
 import { isOwner } from '../../lib/permissions';
 import { useAccess } from '../../lib/session';
@@ -32,7 +33,12 @@ export function PrivacyPage() {
 export function MyDataPage() {
   return (
     <StaffShell title="Verilerim">
-      <MyDataSection />
+      <Stack spacing={2}>
+        <Card sx={{ p: 2 }}>
+          <ColorModeSwitch />
+        </Card>
+        <MyDataSection />
+      </Stack>
     </StaffShell>
   );
 }
