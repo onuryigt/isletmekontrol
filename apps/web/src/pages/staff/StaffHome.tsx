@@ -24,6 +24,7 @@ import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
 import { useAvailableOpenShifts, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { ColorModeButton } from '../../components/ColorModeButton';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
 import { OfflineBanner } from '../../components/OfflineBanner';
@@ -99,6 +100,7 @@ export function StaffHome() {
             <Typography fontWeight={700} sx={{ flex: 1 }}>
               {BRAND}
             </Typography>
+            <ColorModeButton color="inherit" />
             <NotificationBell variant="staff" />
             {accounts.length > 1 && (
               <IconButton

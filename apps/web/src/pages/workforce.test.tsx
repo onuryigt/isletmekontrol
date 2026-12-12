@@ -153,6 +153,19 @@ describe('personel: giriş-çıkış', () => {
     expect(screen.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
   });
 
+  it('personel ana ekranında ve alt ekranlarda görünüm düğmesi her zaman görünür', async () => {
+    renderApp('/m', { ...signedIn, routes: { ...signedInRoutes(staffAccess()), 'GET /tasks': [] } });
+    expect(await screen.findByRole('button', { name: 'Görünüm: Cihaz ayarı' })).toBeInTheDocument();
+  });
+
+  it('alt ekranın üst çubuğunda da görünüm düğmesi var', async () => {
+    renderApp('/m/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(staffAccess()), 'GET /attendance/me': attendanceMe() } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Görünüm: Cihaz ayarı' }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Koyu' }));
+    expect(screen.getByRole('button', { name: 'Görünüm: Koyu' })).toBeInTheDocument();
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+  });
+
   it('ana ekrandaki kart ilgili sayfayı açar', async () => {
     renderApp('/m', { ...signedIn, routes: { ...signedInRoutes(staffAccess()), 'GET /tasks': [] } });
     const card = await screen.findByRole('region', { name: 'Görevlerim' });
@@ -245,6 +258,11 @@ describe('personel: görev, vardiya ve izin', () => {
 });
 
 describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
+  it('panelin üst çubuğunda görünüm düğmesi her zaman görünür', async () => {
+    renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [] } });
+    expect(await screen.findByRole('button', { name: 'Görünüm: Cihaz ayarı' })).toBeInTheDocument();
+  });
+
   it('menüde yeni bölümler yetkiye göre görünür', async () => {
     renderApp('/panel', { ...signedIn, routes: signedInRoutes(ownerAccess()) });
     await userEvent.click(await screen.findByRole('button', { name: 'Menüyü aç' }));

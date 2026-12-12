@@ -59,6 +59,7 @@ import { useShiftRequestsToDecide } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
+import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
@@ -324,6 +325,7 @@ export function PanelLayout() {
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
+            <ColorModeButton />
             <NotificationBell variant="panel" />
             <Tooltip title={user?.fullName ?? ''}>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">

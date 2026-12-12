@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { ColorModeButton } from '../components/ColorModeButton';
 import { ColorModeSwitch } from '../components/ColorModeSwitch';
 import { Meter, StatTile, StatusBadge } from '../components/ui';
 import { COLOR_PREF_KEY, ColorModeProvider, useColorMode } from '../lib/colorMode';
@@ -110,6 +111,23 @@ describe('ortak bileşenler', () => {
 });
 
 describe('görünüm seçimi', () => {
+  it('üst çubuktaki düğme menüden seçtirir ve seçimi gösterir', async () => {
+    render(
+      <ColorModeProvider>
+        <ColorModeButton />
+        <Mode />
+      </ColorModeProvider>,
+    );
+    const button = screen.getByRole('button', { name: 'Görünüm: Cihaz ayarı' });
+    await userEvent.click(button);
+    const menu = screen.getByRole('menu', { name: 'Görünüm' });
+    expect(within(menu).getByRole('menuitemradio', { name: 'Cihaz ayarı' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(within(menu).getByRole('menuitemradio', { name: 'Koyu' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+    expect(localStorage.getItem(COLOR_PREF_KEY)).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Görünüm: Koyu' })).toBeInTheDocument();
+  });
+
   function Mode() {
     return <span data-testid="mode">{useColorMode().mode}</span>;
   }
