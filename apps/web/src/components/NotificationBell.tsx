@@ -45,9 +45,15 @@ export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kin
     SHIFT_ASSIGNED: '/m/vardiya',
     SHIFT_CHANGED: '/m/vardiya',
     SHIFT_CANCELLED: '/m/vardiya',
+    // Vardiya değişikliği/takas talepleri (22. aşama) telefon uygulamasında yanıtlanır.
+    SHIFT_REQUEST_OFFERED: '/m/vardiya',
+    SHIFT_REQUEST_DECLINED: '/m/vardiya',
+    SHIFT_REQUEST_APPROVED: '/m/vardiya',
+    SHIFT_REQUEST_REJECTED: '/m/vardiya',
   };
   const managerial: Record<string, string> = {
     LEAVE_REQUESTED: '/panel/izinler',
+    SHIFT_REQUEST_PENDING: '/panel/vardiya',
     TASK_COMPLETED: '/panel/gorevler',
     INVITATION_ACCEPTED: '/panel/kisiler',
   };

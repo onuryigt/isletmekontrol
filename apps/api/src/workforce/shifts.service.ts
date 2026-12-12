@@ -1,14 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { PrismaService, Tx } from '../db/prisma.service';
+import { PrismaService } from '../db/prisma.service';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
-import { DAY, dayIn, parseRange } from './dates';
+import { DAY, parseRange } from './dates';
+import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
 import { CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
 import { assertCoversBranch, branchFilter, branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 
-const MAX_SHIFT_HOURS = 24;
 const MAX_RANGE_DAYS = 62;
 
 const SHIFT_INCLUDE = {
@@ -71,32 +71,8 @@ export class ShiftsService {
     });
   }
 
-  private parseTimes(startsAt: string, endsAt: string) {
-    const start = new Date(startsAt);
-    const end = new Date(endsAt);
-    if (end <= start) throw new BadRequestException('Vardiyanın bitişi başlangıcından sonra olmalı.');
-    if (end.getTime() - start.getTime() > MAX_SHIFT_HOURS * 3_600_000) {
-      throw new BadRequestException(`Bir vardiya en fazla ${MAX_SHIFT_HOURS} saat olabilir.`);
-    }
-    return { start, end };
-  }
-
-  /** Aynı kişinin çakışan vardiyası ya da onaylı izni varsa 409. */
-  private async assertNoConflict(tx: Tx, membershipId: string, start: Date, end: Date, timeZone: string, exceptId?: string) {
-    const overlap = await tx.shift.findFirst({
-      where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptId ? { id: { not: exceptId } } : {}) },
-    });
-    if (overlap) throw new ConflictException('Bu kişinin aynı saatlerde başka bir vardiyası var.');
-    const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
-    const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
-    const leave = await tx.leaveRequest.findFirst({
-      where: { membershipId, status: 'APPROVED', startDate: { lte: lastDay }, endDate: { gte: firstDay } },
-    });
-    if (leave) throw new ConflictException('Bu kişi o tarihte onaylı izinde.');
-  }
-
   async create(access: Access, dto: CreateShiftDto) {
-    const { start, end } = this.parseTimes(dto.startsAt, dto.endsAt);
+    const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
@@ -104,7 +80,7 @@ export class ShiftsService {
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
-      await this.assertNoConflict(tx, dto.membershipId, start, end, branchTimeZone(branch));
+      await assertNoShiftConflict(tx, dto.membershipId, start, end, branchTimeZone(branch));
       const shift = await tx.shift.create({
         data: {
           accountId: access.accountId,
@@ -144,8 +120,8 @@ export class ShiftsService {
           throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
         }
       }
-      const { start, end } = this.parseTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
-      await this.assertNoConflict(tx, membershipId, start, end, branchTimeZone(branch), id);
+      const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
+      await assertNoShiftConflict(tx, membershipId, start, end, branchTimeZone(branch), [id]);
       const shift = await tx.shift.update({
         where: { id },
         data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null },

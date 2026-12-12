@@ -91,7 +91,7 @@ export class PrivacyService {
           });
           if (!m) return null;
           const mid = m.id;
-          const [shifts, attendance, tasks, leaves, notifications, payRates, notificationPreferences] = await Promise.all([
+          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
               where: { membershipId: mid },
@@ -119,6 +119,23 @@ export class PrivacyService {
               where: { membershipId: mid },
               select: { type: true, startDate: true, endDate: true, note: true, status: true, decidedAt: true, decisionNote: true, createdAt: true },
               orderBy: { startDate: 'asc' },
+            }),
+            tx.shiftChangeRequest.findMany({
+              where: { OR: [{ requesterId: mid }, { targetMembershipId: mid }] },
+              select: {
+                type: true,
+                status: true,
+                requesterId: true,
+                requestedStartsAt: true,
+                requestedEndsAt: true,
+                note: true,
+                peerRespondedAt: true,
+                decidedAt: true,
+                decisionNote: true,
+                createdAt: true,
+                branch: { select: { name: true } },
+              },
+              orderBy: { createdAt: 'asc' },
             }),
             tx.notification.findMany({
               where: { membershipId: mid },
@@ -155,6 +172,7 @@ export class PrivacyService {
             attendance: attendance.map(({ branch, ...a }) => ({ ...a, branch: branch.name })),
             tasks: tasks.map(({ branch, ...t }) => ({ ...t, branch: branch.name })),
             leaveRequests: leaves,
+            shiftRequests: shiftRequests.map(({ branch, requesterId, ...r }) => ({ ...r, branch: branch.name, mine: requesterId === mid })),
             notifications,
             payRates,
             notificationPreferences,
@@ -187,7 +205,7 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
@@ -207,6 +225,7 @@ export class PrivacyService {
           tx.attendanceRecord.findMany({ orderBy: { clockInAt: 'asc' } }),
           tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
+          tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.subscription.findUnique({
             where: { accountId: access.accountId },
             select: {
@@ -260,6 +279,7 @@ export class PrivacyService {
         attendance,
         tasks,
         leaveRequests: leaves,
+        shiftRequests,
         payRates,
         salesTargets,
         salesAlerts,

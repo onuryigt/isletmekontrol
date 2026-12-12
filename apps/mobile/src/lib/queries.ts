@@ -1,6 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { AttendanceMe, DailyOverview, Leave, LeaveStatus, ManagedBranch, NotificationList, NotificationPreferences, Shift, StaffPerson, Task } from '../api/types';
+import type {
+  AttendanceMe,
+  DailyOverview,
+  Leave,
+  LeaveStatus,
+  ManagedBranch,
+  NotificationList,
+  NotificationPreferences,
+  Shift,
+  ShiftRequest,
+  ShiftRequestOptions,
+  StaffPerson,
+  Task,
+} from '../api/types';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
 
@@ -21,7 +34,13 @@ export function qs(params: Record<string, string | undefined>) {
 }
 
 export const useAttendanceMe = () => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me');
-export const useShifts = (params: { from: string; to: string }) => useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, true, [params]);
+export const useShifts = (params: { from: string; to: string; branchId?: string }, enabled = true) =>
+  useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
+/** Kişinin açtığı ve kendisine gelen vardiya talepleri. */
+export const useMyShiftRequests = () => useAccountQuery<ShiftRequest[]>('shift-requests-mine', '/shift-requests/mine');
+/** Takas/devir için iş arkadaşları ve onların vardiyaları. */
+export const useShiftRequestOptions = (shiftId: string | undefined) =>
+  useAccountQuery<ShiftRequestOptions>('shift-request-options', `/shift-requests/options${qs({ shiftId })}`, !!shiftId, [shiftId]);
 export const useTasks = () => useAccountQuery<Task[]>('tasks', '/tasks');
 export const useMyLeaves = () => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine');
 export const useNotifications = () => useAccountQuery<NotificationList>('notifications', '/notifications?limit=50');
@@ -42,6 +61,10 @@ export const useBranchStaff = (branchId: string | undefined) =>
   useAccountQuery<StaffPerson[]>('branch-staff', `/branches/${branchId}/staff`, !!branchId, [branchId]);
 export const useDailyOverview = (params: { day?: string; branchId?: string }) =>
   useAccountQuery<DailyOverview>('overview-daily', `/overview/daily${qs(params)}`, true, [params]);
+
+/** Yönetici: kapsadığı şubelerin vardiya talepleri. */
+export const useShiftRequestsToDecide = (state: 'OPEN' | 'DONE', enabled = true) =>
+  useAccountQuery<ShiftRequest[]>('shift-requests', `/shift-requests${qs({ state })}`, enabled, [state]);
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {

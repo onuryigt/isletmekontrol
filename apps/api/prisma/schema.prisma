@@ -102,6 +102,7 @@ model Account {
   rolePermissions    RolePermission[]
   invitations        Invitation[]
   shifts             Shift[]
+  shiftRequests      ShiftChangeRequest[]
   attendance         AttendanceRecord[]
   tasks              Task[]
   leaveRequests      LeaveRequest[]
@@ -177,6 +178,7 @@ model Branch {
   business           Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   units              MembershipUnit[]
   shifts             Shift[]
+  shiftRequests      ShiftChangeRequest[]
   attendance         AttendanceRecord[]
   tasks              Task[]
   salesSources       SalesSource[]
@@ -243,19 +245,21 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  account          Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role             Role                    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
-  units            MembershipUnit[]
-  shifts           Shift[]
-  attendance       AttendanceRecord[]
-  assignedTasks    Task[]
-  leaveRequests    LeaveRequest[]
-  notifications    Notification[]
-  pushDevices      PushDevice[]
-  notificationPref NotificationPreference?
-  outbox           NotificationOutbox[]
-  payRates         MemberPayRate[]
+  account              Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user                 User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role                 Role                    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
+  units                MembershipUnit[]
+  shifts               Shift[]
+  shiftRequestsMade    ShiftChangeRequest[]    @relation("ShiftRequestRequester")
+  shiftRequestsOffered ShiftChangeRequest[]    @relation("ShiftRequestTarget")
+  attendance           AttendanceRecord[]
+  assignedTasks        Task[]
+  leaveRequests        LeaveRequest[]
+  notifications        Notification[]
+  pushDevices          PushDevice[]
+  notificationPref     NotificationPreference?
+  outbox               NotificationOutbox[]
+  payRates             MemberPayRate[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -403,10 +407,81 @@ model Shift {
   branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
 
+  changeRequests ShiftChangeRequest[] @relation("ShiftRequestShift")
+  swapRequests   ShiftChangeRequest[] @relation("ShiftRequestTargetShift")
+
+  @@unique([accountId, id])
   @@index([accountId])
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shifts")
+}
+
+// ---------------------------------------------------------------------------
+// 22. aşama: vardiya değişikliği ve takas talepleri
+// ---------------------------------------------------------------------------
+
+enum ShiftRequestType {
+  /// Saat değişikliği: vardiyanın yeni başlangıç/bitişi istenir.
+  CHANGE
+  /// Takas: kişinin vardiyası ile bir iş arkadaşının vardiyası yer değiştirir.
+  SWAP
+  /// Devir: vardiyayı bir iş arkadaşı devralır.
+  HANDOVER
+}
+
+enum ShiftRequestStatus {
+  /// Takas/devirde iş arkadaşının kabulü bekleniyor.
+  PENDING_PEER
+  /// Yöneticinin kararı bekleniyor.
+  PENDING
+  APPROVED
+  REJECTED
+  /// İş arkadaşı kabul etmedi.
+  DECLINED
+  CANCELLED
+}
+
+/// Personelin vardiya değişikliği ya da takas talebi. Takas ve devirde önce
+/// iş arkadaşı kabul eder, sonra şubenin vardiya yöneticisi onaylar; onayla
+/// vardiya planı değişir. Vardiya silinirse talep de silinir.
+model ShiftChangeRequest {
+  id                 String             @id @default(uuid()) @db.Uuid
+  accountId          String             @map("account_id") @db.Uuid
+  branchId           String             @map("branch_id") @db.Uuid
+  type               ShiftRequestType
+  status             ShiftRequestStatus
+  shiftId            String             @map("shift_id") @db.Uuid
+  requesterId        String             @map("requester_id") @db.Uuid
+  /// Takas/devirde iş arkadaşı.
+  targetMembershipId String?            @map("target_membership_id") @db.Uuid
+  /// Takasta iş arkadaşının vardiyası.
+  targetShiftId      String?            @map("target_shift_id") @db.Uuid
+  /// Saat değişikliğinde istenen saatler.
+  requestedStartsAt  DateTime?          @map("requested_starts_at")
+  requestedEndsAt    DateTime?          @map("requested_ends_at")
+  note               String?
+  peerRespondedAt    DateTime?          @map("peer_responded_at")
+  decidedById        String?            @map("decided_by_id") @db.Uuid
+  decidedAt          DateTime?          @map("decided_at")
+  decisionNote       String?            @map("decision_note")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  account      Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch       Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  shift        Shift       @relation("ShiftRequestShift", fields: [accountId, shiftId], references: [accountId, id], onDelete: Cascade)
+  targetShift  Shift?      @relation("ShiftRequestTargetShift", fields: [accountId, targetShiftId], references: [accountId, id], onDelete: Cascade)
+  requester    Membership  @relation("ShiftRequestRequester", fields: [accountId, requesterId], references: [accountId, id], onDelete: Cascade)
+  targetMember Membership? @relation("ShiftRequestTarget", fields: [accountId, targetMembershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, status])
+  @@index([requesterId, createdAt])
+  @@index([targetMembershipId, status])
+  @@index([shiftId])
+  @@index([targetShiftId])
+  @@map("shift_change_requests")
 }
 
 enum AttendanceSource {

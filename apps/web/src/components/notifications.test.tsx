@@ -18,6 +18,9 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'LEAVE_REQUESTED', entityType: 'LEAVE' }, 'panel')).toBe('/panel/izinler');
     expect(notificationTarget({ kind: 'LEAVE_APPROVED', entityType: 'LEAVE' }, 'panel')).toBe('/m/izin');
     expect(notificationTarget({ kind: 'SHIFT_CHANGED', entityType: 'SHIFT' }, 'staff')).toBe('/m/vardiya');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_OFFERED', entityType: 'SHIFT_REQUEST' }, 'staff')).toBe('/m/vardiya');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'panel')).toBe('/panel/vardiya');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');
     const target = { kind: 'SALES_TARGET_MISSED', entityType: 'BRANCH', link: '/panel?gun=2026-12-10&sube=33333333-3333-4333-8333-333333333333' };

@@ -78,6 +78,11 @@ Yapılanlar:
   ekip görevleri ve görev verme, şube bazlı günlük satış ve hedef özeti;
   ilgili bildirime dokununca doğrudan bu ekranlar açılır. Personel bu
   ekranları görmez (`docs/asama-21.md`).
+- **22. aşama:** telefonda vardiya talepleri: personel kendi vardiyası için
+  saat değişikliği, takas ya da devir ister; takas ve devirde önce iş
+  arkadaşı kabul eder, sonra yönetici onaylar ve plan kendiliğinden değişir.
+  Yönetici telefonda şubenin haftalık planını görür, talepleri onaylar ya da
+  reddeder (`docs/asama-22.md`).
 
 ## Yapı
 
