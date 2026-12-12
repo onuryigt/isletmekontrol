@@ -37,6 +37,39 @@
 		respond `window.__APP_ERROR_DSN__="{$WEB_SENTRY_DSN}";window.__APP_RELEASE__="{$APP_RELEASE}";window.__APP_ENV__="{$APP_ENVIRONMENT:production}";` 200
 	}
 
+	# Arama motorları: robots.txt ve site haritası site adresini bilerek
+	# burada üretilir. Yalnızca herkese açık tanıtım sayfaları listelenir;
+	# panel ve personel ekranları taranmaz.
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "public, max-age=3600"
+		respond `User-agent: *
+Allow: /
+Disallow: /panel
+Disallow: /m
+Disallow: /hesaplar
+Disallow: /davet
+Disallow: /sifre-yenile
+Disallow: /eposta-dogrula
+Disallow: /api/
+Sitemap: https://{$SITE_ADDRESS}/sitemap.xml
+` 200
+	}
+
+	handle /sitemap.xml {
+		header Content-Type "application/xml; charset=utf-8"
+		header Cache-Control "public, max-age=3600"
+		respond `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://{$SITE_ADDRESS}/</loc><priority>1.0</priority></url>
+<url><loc>https://{$SITE_ADDRESS}/fiyatlar</loc><priority>0.9</priority></url>
+<url><loc>https://{$SITE_ADDRESS}/kayit</loc><priority>0.7</priority></url>
+<url><loc>https://{$SITE_ADDRESS}/kullanim-kosullari</loc><priority>0.3</priority></url>
+<url><loc>https://{$SITE_ADDRESS}/kvkk</loc><priority>0.3</priority></url>
+</urlset>
+` 200
+	}
+
 	handle {
 		root * /srv
 

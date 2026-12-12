@@ -137,6 +137,18 @@ describe('abonelik: erişim', () => {
 });
 
 describe('abonelik ekranı', () => {
+  it('fiyat sayfasında seçilen plan abone ol kartında hazır gelir', async () => {
+    localStorage.setItem('ik.planIntent', JSON.stringify({ branches: 3, period: 'YEARLY' }));
+    renderApp('/panel/abonelik', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': () => trialOverview(), 'GET /billing/quote': quoteRoute },
+    });
+    expect(await screen.findByLabelText('Şube sayısı')).toHaveValue(3);
+    expect(screen.getByRole('button', { name: /Yıllık/ })).toHaveAttribute('aria-pressed', 'true');
+    // 3 şube yıllık: 23.700 + KDV 4.740 = 28.440
+    expect(await screen.findByText(/28\.440,00/)).toBeInTheDocument();
+  });
+
   it('denemedeki sahip fatura bilgisini kaydedip test ödemesiyle abone olur', async () => {
     let saved: BillingProfile | null = null;
     const { api } = renderApp('/panel/abonelik', {

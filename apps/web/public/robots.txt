@@ -1,0 +1,11 @@
+# Geliştirme ve önizleme için. Üretimde Caddy bu dosyayı site adresini
+# bilerek kendisi üretir (deploy/Caddyfile) ve site haritasını ekler.
+User-agent: *
+Allow: /
+Disallow: /panel
+Disallow: /m
+Disallow: /hesaplar
+Disallow: /davet
+Disallow: /sifre-yenile
+Disallow: /eposta-dogrula
+Disallow: /api/

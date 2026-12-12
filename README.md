@@ -48,6 +48,10 @@ Yapılanlar:
 - **14. aşama:** ana daldan sunucuya otomatik yayın (açılmazsa kendiliğinden
   geri dönüş), API/web/mobil hata takibi (Sentry biçimi), JSON günlük ve
   isteğe bağlı Loki'ye kayıt toplama (`docs/otomatik-yayin.md`, `docs/asama-14.md`).
+- **15. aşama:** herkese açık tanıtım sayfası (`/`), fiyat sayfası ve
+  hesaplayıcı (`/fiyatlar`, tutarlar API'deki fiyat ayarından), seçilen planın
+  kayıttan abonelik ekranına taşınması, sayfa başlıkları, `robots.txt` ve site
+  haritası; panel ekranları ayrı dosyalarda yükleniyor (`docs/asama-15.md`).
 
 ## Yapı
 
