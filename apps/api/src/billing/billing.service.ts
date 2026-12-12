@@ -20,6 +20,7 @@ import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
 import { BillingProfileDto } from './dto';
+import { BillingNoticeService, paymentDescription } from './billing-notice.service';
 import { INVOICE_ISSUER, InvoiceIssuer } from './invoice-issuer';
 import {
   Buyer,
@@ -70,6 +71,7 @@ export class BillingService {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
     @Inject(INVOICE_ISSUER) private readonly invoices: InvoiceIssuer,
+    private readonly notices: BillingNoticeService,
   ) {}
 
   /** Herkese açık fiyat bilgisi (fiyat sayfası ve abonelik ekranı). */
@@ -114,7 +116,7 @@ export class BillingService {
       });
       const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
-      const payments = await tx.payment.findMany({ orderBy: { createdAt: 'desc' }, take: 24 });
+      const payments = await tx.payment.findMany({ orderBy: { createdAt: 'desc' }, take: 24, include: { invoice: true } });
       const activeBranches = await countActiveBranches(tx);
       const branchLimit = await branchLimitOf(tx, access.accountId, this.pricing);
       const state = effectiveAccountState(account, now);
@@ -142,6 +144,7 @@ export class BillingService {
           currentPeriodEnd: subscription.currentPeriodEnd,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
           paymentMethodLabel: subscription.paymentMethodLabel,
+          paymentMethodExpiresAt: subscription.paymentMethodExpiresAt,
         },
         renewal,
         branches: { active: activeBranches, limit: branchLimit },
@@ -161,6 +164,12 @@ export class BillingService {
           failureReason: p.failureReason,
           refundedAt: p.refundedAt,
           createdAt: p.createdAt,
+          invoice: p.invoice && {
+            status: p.invoice.status,
+            number: p.invoice.number,
+            documentType: p.invoice.documentType,
+            issuedAt: p.invoice.issuedAt,
+          },
         })),
         provider: {
           key: this.provider.key,
@@ -361,7 +370,18 @@ export class BillingService {
       }
       return;
     }
+    await this.afterSuccess(accountId, paymentId, { immediate: true });
+  }
+
+  /**
+   * Başarılı ödemenin dış işleri: önce fatura denenir, sonra makbuz
+   * e-postası gider (fatura kesildiyse numarasıyla). Kişinin o an yaptığı
+   * işlemde makbuz hemen, zamanlayıcının yenilemesinde sessiz saat
+   * dışında gider.
+   */
+  private async afterSuccess(accountId: string, paymentId: string, opts: { immediate: boolean }) {
     await this.issueInvoice(accountId, paymentId);
+    await this.notices.receipt(accountId, paymentId, opts);
   }
 
   /** Başarılı ödeme için fatura kancası. */
@@ -378,10 +398,7 @@ export class BillingService {
         accountId,
         paymentId,
         kind: p.kind,
-        description:
-          p.kind === 'UPGRADE'
-            ? `Şube artırma (${p.branchCount} şube)`
-            : `Abonelik ${p.kind === 'RENEWAL' ? 'yenileme' : 'başlangıç'}: ${p.branchCount} şube, ${p.period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
+        description: paymentDescription(p),
         netKurus: p.netKurus,
         taxKurus: p.taxKurus,
         totalKurus: p.totalKurus,
@@ -390,6 +407,7 @@ export class BillingService {
         periodEnd: p.periodEnd,
         paidAt: p.updatedAt,
         providerRef: p.providerRef,
+        paymentProvider: p.provider,
         buyer: pr && {
           partyType: pr.partyType,
           name: pr.name,
@@ -451,7 +469,12 @@ export class BillingService {
         }
         await tx.subscription.update({
           where: { accountId },
-          data: { paymentMethodRef: result.paymentMethodRef, paymentMethodLabel: result.paymentMethodLabel ?? null, provider: payment.provider },
+          data: {
+            paymentMethodRef: result.paymentMethodRef,
+            paymentMethodLabel: result.paymentMethodLabel ?? null,
+            paymentMethodExpiresAt: result.paymentMethodExpiresAt ?? null,
+            provider: payment.provider,
+          },
         });
         return { ok: true as const, kind, newly: true };
       }
@@ -475,6 +498,7 @@ export class BillingService {
             provider: payment.provider,
             paymentMethodRef: result.paymentMethodRef ?? null,
             paymentMethodLabel: result.paymentMethodLabel ?? null,
+            paymentMethodExpiresAt: result.paymentMethodExpiresAt ?? null,
           },
           update: {
             status: 'ACTIVE',
@@ -489,7 +513,11 @@ export class BillingService {
             lastRenewalAttemptAt: null,
             provider: payment.provider,
             ...(result.paymentMethodRef
-              ? { paymentMethodRef: result.paymentMethodRef, paymentMethodLabel: result.paymentMethodLabel ?? null }
+              ? {
+                  paymentMethodRef: result.paymentMethodRef,
+                  paymentMethodLabel: result.paymentMethodLabel ?? null,
+                  paymentMethodExpiresAt: result.paymentMethodExpiresAt ?? null,
+                }
               : {}),
           },
         });
@@ -727,7 +755,7 @@ export class BillingService {
       return true;
     });
     if (!ok) throw paymentRequired(result.ok ? '' : result.reason, { code: 'PAYMENT_FAILED' });
-    await this.issueInvoice(access.accountId, prep.paymentId);
+    await this.afterSuccess(access.accountId, prep.paymentId, { immediate: true });
     return { status: 'UPDATED' as const, chargedKurus: prep.total };
   }
 
@@ -842,7 +870,7 @@ export class BillingService {
           periodEnd: end,
         },
       });
-      return { id, q, start, end, branches, period, methodRef: sub.paymentMethodRef, profile };
+      return { id, q, start, end, branches, period, methodRef: sub.paymentMethodRef, profile, previousStatus: sub.status };
     });
     if (!prep) return 'SKIPPED';
 
@@ -863,6 +891,25 @@ export class BillingService {
       if (!result.ok) {
         await tx.payment.update({ where: { id: prep.id }, data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason } });
         await tx.subscription.update({ where: { accountId }, data: { status: 'PAST_DUE' } });
+        if (prep.previousStatus !== 'PAST_DUE') {
+          // İlk başarısız denemede bir kez haber verilir; tekrar denemeler sessizdir.
+          const account = await tx.account.findUnique({ where: { id: accountId }, select: { accessEndsAt: true } });
+          await this.notices.enqueue(
+            tx,
+            accountId,
+            {
+              kind: 'PAYMENT_FAILED',
+              dedupeKey: `period:${prep.start.toISOString()}`,
+              data: {
+                reason: result.reason,
+                totalKurus: prep.q.totalKurus,
+                accessEndsAt: account?.accessEndsAt?.toISOString() ?? null,
+                retryHours: RENEWAL_RETRY_MS / 3_600_000,
+              },
+            },
+            { ignoreQuietHours: !!opts.force, now },
+          );
+        }
         return 'FAILED' as const;
       }
       await tx.payment.update({ where: { id: prep.id }, data: { status: 'SUCCEEDED', providerRef: result.providerRef } });
@@ -885,7 +932,8 @@ export class BillingService {
       });
       return 'RENEWED' as const;
     });
-    if (outcome === 'RENEWED') await this.issueInvoice(accountId, prep.id);
+    if (outcome === 'RENEWED') await this.afterSuccess(accountId, prep.id, { immediate: !!opts.force });
+    else await this.notices.sendPending(accountId, now).catch((e) => this.logger.error(`Ödeme e-postası gönderilemedi (${accountId}): ${(e as Error).message}`));
     return outcome;
   }
 

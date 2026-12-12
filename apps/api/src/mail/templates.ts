@@ -23,7 +23,7 @@ export function absoluteLink(link: string | null | undefined, base = appUrl()): 
   return `${base}${link.startsWith('/') ? '' : '/'}${link}`;
 }
 
-function button(href: string, label: string): string {
+export function button(href: string, label: string): string {
   return (
     `<p style="margin:24px 0"><a href="${escapeHtml(href)}" ` +
     `style="background:#3f51b5;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block;font-weight:600">` +
@@ -31,11 +31,11 @@ function button(href: string, label: string): string {
   );
 }
 
-function para(text: string): string {
+export function para(text: string): string {
   return `<p style="margin:0 0 12px;line-height:1.5">${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
 }
 
-function layout(opts: { heading: string; preheader: string; body: string; footer: string }): string {
+export function layout(opts: { heading: string; preheader: string; body: string; footer: string }): string {
   const name = escapeHtml(appName());
   return [
     '<!doctype html>',
@@ -96,7 +96,7 @@ export function emailVerificationMail(p: { name: string; code: string; link: str
   return { subject, text, html };
 }
 
-function formatDate(d: Date, timeZone = 'Europe/Istanbul'): string {
+export function formatDate(d: Date, timeZone = 'Europe/Istanbul'): string {
   return new Intl.DateTimeFormat('tr-TR', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 }
 

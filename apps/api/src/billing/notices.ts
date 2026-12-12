@@ -1,0 +1,190 @@
+/**
+ * Abonelik e-postalarının ne zaman gerektiği (saf mantık).
+ *
+ * Zamanlayıcı her hesap için şu anki duruma bakar ve gereken bildirimleri
+ * döndürür. Her bildirimin bir tekil anahtarı vardır; aynı anahtar ikinci
+ * kez kuyruğa girmez, yani zamanlayıcı her saat çalışsa da e-posta bir kez
+ * gider. Olaya bağlı olanlar (makbuz, ödeme alınamadı) burada değil,
+ * olayın olduğu yerde kuyruğa yazılır.
+ */
+import { effectiveAccountState } from './account-state';
+
+const DAY = 86_400_000;
+/** Denemenin bitmesine bu kadar kala hatırlatılır. */
+export const TRIAL_REMINDER_DAYS = 3;
+/** Erişim bittikten sonra en geç bu kadar içinde "salt okunur" e-postası gider (eski hesaplara toplu gitmesin). */
+export const ENDED_NOTICE_WINDOW_DAYS = 3;
+/** Kartın süresi dolmadan bu kadar önce uyarılır. */
+export const CARD_EXPIRY_NOTICE_DAYS = 30;
+
+export type BillingNoticeKindKey = 'RECEIPT' | 'PAYMENT_FAILED' | 'TRIAL_ENDING' | 'ACCESS_ENDED' | 'CARD_EXPIRING';
+
+export interface TrialEndingData {
+  trialEndsAt: string;
+  daysLeft: number;
+}
+
+export interface AccessEndedData {
+  reason: 'TRIAL_ENDED' | 'CANCELED' | 'PAYMENT_FAILED' | 'SUBSCRIPTION_ENDED';
+  endedAt: string;
+}
+
+export interface CardExpiringData {
+  label: string | null;
+  expiresAt: string;
+}
+
+export interface PaymentFailedData {
+  reason: string;
+  totalKurus: number;
+  /** Bu ana kadar ödeme alınamazsa hesap salt okunur olur. */
+  accessEndsAt: string | null;
+  retryHours: number;
+}
+
+export interface ReceiptData {
+  paymentId: string;
+}
+
+export interface NoticeSpec {
+  kind: BillingNoticeKindKey;
+  dedupeKey: string;
+  data: TrialEndingData | AccessEndedData | CardExpiringData | PaymentFailedData | ReceiptData;
+}
+
+export interface NoticeAccount {
+  status: string;
+  trialEndsAt: Date | null;
+  accessEndsAt: Date | null;
+  trialDeniedReason: string | null;
+  deletionScheduledFor: Date | null;
+}
+
+export interface NoticeSubscription {
+  status: string;
+  cancelAtPeriodEnd: boolean;
+  paymentMethodLabel: string | null;
+  paymentMethodExpiresAt: Date | null;
+}
+
+/** Zamana bağlı bildirimler: deneme bitiyor, erişim bitti, kart süresi doluyor. */
+export function scheduledNotices(account: NoticeAccount, subscription: NoticeSubscription | null, now: Date): NoticeSpec[] {
+  const out: NoticeSpec[] = [];
+  if (account.deletionScheduledFor) return out;
+  const t = now.getTime();
+  const state = effectiveAccountState(account, now);
+
+  if (account.status === 'TRIAL' && !account.trialDeniedReason && account.trialEndsAt) {
+    const end = account.trialEndsAt.getTime();
+    if (end > t && end - t <= TRIAL_REMINDER_DAYS * DAY) {
+      out.push({
+        kind: 'TRIAL_ENDING',
+        dedupeKey: `trial:${account.trialEndsAt.toISOString()}`,
+        data: { trialEndsAt: account.trialEndsAt.toISOString(), daysLeft: Math.max(1, Math.ceil((end - t) / DAY)) },
+      });
+    }
+    if (state.reason === 'TRIAL_ENDED' && t - end <= ENDED_NOTICE_WINDOW_DAYS * DAY) {
+      out.push({
+        kind: 'ACCESS_ENDED',
+        dedupeKey: `trial:${account.trialEndsAt.toISOString()}`,
+        data: { reason: 'TRIAL_ENDED', endedAt: account.trialEndsAt.toISOString() },
+      });
+    }
+  }
+
+  if (account.status === 'ACTIVE' && state.reason === 'SUBSCRIPTION_ENDED' && account.accessEndsAt) {
+    if (t - account.accessEndsAt.getTime() <= ENDED_NOTICE_WINDOW_DAYS * DAY) {
+      const reason: AccessEndedData['reason'] = subscription?.cancelAtPeriodEnd
+        ? 'CANCELED'
+        : subscription?.status === 'PAST_DUE'
+          ? 'PAYMENT_FAILED'
+          : 'SUBSCRIPTION_ENDED';
+      out.push({
+        kind: 'ACCESS_ENDED',
+        dedupeKey: `access:${account.accessEndsAt.toISOString()}`,
+        data: { reason, endedAt: account.accessEndsAt.toISOString() },
+      });
+    }
+  }
+
+  if (
+    subscription &&
+    !subscription.cancelAtPeriodEnd &&
+    subscription.paymentMethodExpiresAt &&
+    state.status === 'ACTIVE'
+  ) {
+    const exp = subscription.paymentMethodExpiresAt.getTime();
+    if (exp > t && exp - t <= CARD_EXPIRY_NOTICE_DAYS * DAY) {
+      out.push({
+        kind: 'CARD_EXPIRING',
+        dedupeKey: `card:${subscription.paymentMethodExpiresAt.toISOString()}`,
+        data: { label: subscription.paymentMethodLabel, expiresAt: subscription.paymentMethodExpiresAt.toISOString() },
+      });
+    }
+  }
+  return out;
+}
+
+/** Uygulama içi bildirim türleri (zil). Makbuz için zil bildirimi yok. */
+export const IN_APP_KIND: Partial<Record<BillingNoticeKindKey, string>> = {
+  PAYMENT_FAILED: 'BILLING_PAYMENT_FAILED',
+  TRIAL_ENDING: 'BILLING_TRIAL_ENDING',
+  ACCESS_ENDED: 'BILLING_ACCESS_ENDED',
+  CARD_EXPIRING: 'BILLING_CARD_EXPIRING',
+};
+
+const dateFmt = (iso: string) =>
+  new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
+
+/** Zildeki kısa başlık ve metin. */
+export function inAppText(spec: NoticeSpec): { title: string; body: string } | null {
+  switch (spec.kind) {
+    case 'PAYMENT_FAILED': {
+      const d = spec.data as PaymentFailedData;
+      return {
+        title: 'Abonelik ödemesi alınamadı',
+        body: d.accessEndsAt
+          ? `${dateFmt(d.accessEndsAt)} tarihine kadar ödeme alınamazsa hesap salt okunur olur. Kartı değiştirebilir ya da tekrar deneyebilirsiniz.`
+          : 'Kartı değiştirebilir ya da tekrar deneyebilirsiniz.',
+      };
+    }
+    case 'TRIAL_ENDING': {
+      const d = spec.data as TrialEndingData;
+      return {
+        title: `Deneme süreniz ${d.daysLeft} gün içinde bitiyor`,
+        body: `Deneme ${dateFmt(d.trialEndsAt)} tarihinde bitiyor. Kesintisiz kullanmak için abone olabilirsiniz.`,
+      };
+    }
+    case 'ACCESS_ENDED': {
+      const d = spec.data as AccessEndedData;
+      return { title: 'Hesap salt okunur oldu', body: `${accessEndedReason(d.reason)} Verileriniz duruyor; abone olunca hesap yeniden açılır.` };
+    }
+    case 'CARD_EXPIRING': {
+      const d = spec.data as CardExpiringData;
+      return { title: 'Kayıtlı kartınızın süresi doluyor', body: `Kartın son kullanma tarihi ${monthYear(d.expiresAt)}. Yenilemenin aksamaması için kartı değiştirebilirsiniz.` };
+    }
+    default:
+      return null;
+  }
+}
+
+export function accessEndedReason(reason: AccessEndedData['reason']): string {
+  switch (reason) {
+    case 'TRIAL_ENDED':
+      return 'Deneme süreniz bitti.';
+    case 'CANCELED':
+      return 'İptal ettiğiniz aboneliğin dönemi bitti.';
+    case 'PAYMENT_FAILED':
+      return 'Abonelik ödemesi alınamadı ve ek süre bitti.';
+    default:
+      return 'Abonelik süreniz bitti.';
+  }
+}
+
+/** "12/2030". */
+export function monthYear(iso: string): string {
+  const parts = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', month: '2-digit', year: 'numeric' }).formatToParts(new Date(iso));
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const y = parts.find((p) => p.type === 'year')?.value;
+  return `${m}/${y}`;
+}

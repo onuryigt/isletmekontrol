@@ -144,7 +144,8 @@ export class NotificationsService {
   private channelsFor(pref: StoredPreference | null | undefined, kind: string, devices: number): NotificationChannel[] {
     return this.channels.filter((ch) => {
       if (ch.name === 'push') return devices > 0 && wantsPush(pref, kind);
-      if (ch.name === 'email') return wantsEmail(pref, kind);
+      // Abonelik bildirimlerinin e-postasını BillingNoticeService ayrıca gönderir.
+      if (ch.name === 'email') return !kind.startsWith('BILLING_') && wantsEmail(pref, kind);
       return true;
     });
   }

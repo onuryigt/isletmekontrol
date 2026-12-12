@@ -115,6 +115,8 @@ model Account {
   branchQuietHours   BranchQuietHours[]
   notificationOutbox NotificationOutbox[]
   onboarding         AccountOnboarding?
+  invoices           Invoice[]
+  billingNotices     BillingNotice[]
 
   @@map("accounts")
 }
@@ -486,28 +488,30 @@ enum SubscriptionStatus {
 /// Hesabın ücretli aboneliği. Deneme süresi hesapta (`trial_ends_at`) tutulur;
 /// bu kayıt ilk ödemeyle oluşur.
 model Subscription {
-  id                   String             @id @default(uuid()) @db.Uuid
-  accountId            String             @unique @map("account_id") @db.Uuid
-  status               SubscriptionStatus @default(ACTIVE)
-  period               BillingPeriod
+  id                     String             @id @default(uuid()) @db.Uuid
+  accountId              String             @unique @map("account_id") @db.Uuid
+  status                 SubscriptionStatus @default(ACTIVE)
+  period                 BillingPeriod
   /// Ödenmiş şube sayısı: hesapta en fazla bu kadar etkin şube olabilir.
-  branchLimit          Int                @map("branch_limit")
+  branchLimit            Int                @map("branch_limit")
   /// Bir sonraki yenilemede geçerli olacak değişiklikler (azaltma, dönem değişikliği).
-  nextBranchLimit      Int?               @map("next_branch_limit")
-  nextPeriod           BillingPeriod?     @map("next_period")
-  currentPeriodStart   DateTime           @map("current_period_start")
-  currentPeriodEnd     DateTime           @map("current_period_end")
-  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
-  canceledAt           DateTime?          @map("canceled_at")
+  nextBranchLimit        Int?               @map("next_branch_limit")
+  nextPeriod             BillingPeriod?     @map("next_period")
+  currentPeriodStart     DateTime           @map("current_period_start")
+  currentPeriodEnd       DateTime           @map("current_period_end")
+  cancelAtPeriodEnd      Boolean            @default(false) @map("cancel_at_period_end")
+  canceledAt             DateTime?          @map("canceled_at")
   /// Son başarısız yenileme denemesi (tekrar deneme aralığı için).
-  lastRenewalAttemptAt DateTime?          @map("last_renewal_attempt_at")
-  provider             String
+  lastRenewalAttemptAt   DateTime?          @map("last_renewal_attempt_at")
+  provider               String
   /// Sağlayıcıda kayıtlı ödeme yönteminin anahtarı (kart numarası DEĞİL).
-  paymentMethodRef     String?            @map("payment_method_ref")
+  paymentMethodRef       String?            @map("payment_method_ref")
   /// Gösterim için: "Kart •••• 4242" gibi.
-  paymentMethodLabel   String?            @map("payment_method_label")
-  createdAt            DateTime           @default(now()) @map("created_at")
-  updatedAt            DateTime           @updatedAt @map("updated_at")
+  paymentMethodLabel     String?            @map("payment_method_label")
+  /// Kayıtlı kartın son kullanma ayının son anı (sağlayıcı bildiriyorsa). Kart süresi uyarısı için.
+  paymentMethodExpiresAt DateTime?          @map("payment_method_expires_at")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -584,7 +588,8 @@ model Payment {
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
-  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  invoice Invoice?
 
   @@unique([provider, providerRef])
   @@index([accountId, createdAt])
@@ -1140,4 +1145,96 @@ model AccountOnboarding {
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@map("account_onboarding")
+}
+
+enum InvoiceStatus {
+  /// Kesilmeyi bekliyor ya da kesiliyor.
+  PENDING
+  /// Entegratör faturayı kesti (numara ve ETTN belli).
+  ISSUED
+  /// Kesilemedi. `nextAttemptAt` doluysa tekrar denenecek; boşsa elle bakılmalı.
+  FAILED
+  /// Entegratör bağlı değil (INVOICE_DRIVER=log): fatura elle kesilmeli.
+  MANUAL
+}
+
+enum InvoiceDocumentType {
+  /// e-Arşiv fatura (alıcı e-Fatura mükellefi değil).
+  E_ARSIV
+  /// e-Fatura (alıcı GİB'de kayıtlı e-Fatura kullanıcısı).
+  E_FATURA
+}
+
+/// Başarılı abonelik ödemesi başına bir fatura kaydı. Faturanın yasal
+/// aslı entegratörde saklanır; bu tablo kesim durumunu ve numarasını tutar.
+model Invoice {
+  id            String               @id @default(uuid()) @db.Uuid
+  accountId     String               @map("account_id") @db.Uuid
+  paymentId     String               @unique @map("payment_id") @db.Uuid
+  status        InvoiceStatus        @default(PENDING)
+  /// Kesen sürücü: log, fake ya da entegratörün adı.
+  provider      String
+  /// Faturanın evrensel kimliği (ETTN). Kayıt açılırken üretilir; tekrar denemede aynısı gönderilir ki iki fatura kesilmesin.
+  ettn          String               @unique @db.Uuid
+  documentType  InvoiceDocumentType? @map("document_type")
+  /// GİB fatura numarası (ör. ABC2026000000001).
+  number        String?
+  issuedAt      DateTime?            @map("issued_at")
+  description   String
+  netKurus      Int                  @map("net_kurus")
+  taxKurus      Int                  @map("tax_kurus")
+  totalKurus    Int                  @map("total_kurus")
+  currency      String               @default("TRY")
+  /// Kesim anındaki alıcı bilgileri (fatura bilgisi sonradan değişse de fatura bununla kesilir).
+  buyer         Json?
+  attempts      Int                  @default(0)
+  nextAttemptAt DateTime?            @map("next_attempt_at")
+  lastError     String?              @map("last_error")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([nextAttemptAt])
+  @@map("invoices")
+}
+
+enum BillingNoticeKind {
+  /// Ödeme alındı (makbuz).
+  RECEIPT
+  /// Yenileme ödemesi alınamadı.
+  PAYMENT_FAILED
+  /// Deneme süresi bitiyor.
+  TRIAL_ENDING
+  /// Erişim bitti, hesap salt okunur.
+  ACCESS_ENDED
+  /// Kayıtlı kartın süresi doluyor.
+  CARD_EXPIRING
+}
+
+/// Abonelik e-postaları kuyruğu. Aynı olay için ikinci kayıt açılmaz
+/// (`accountId + kind + dedupeKey` tekil). Gönderilince `sentAt` dolar.
+model BillingNotice {
+  id               String            @id @default(uuid()) @db.Uuid
+  accountId        String            @map("account_id") @db.Uuid
+  kind             BillingNoticeKind
+  dedupeKey        String            @map("dedupe_key")
+  data             Json
+  /// Sahibin sessiz saatlerine bakılmadan hemen gönderilir (kişinin kendi yaptığı ödemenin makbuzu).
+  ignoreQuietHours Boolean           @default(false) @map("ignore_quiet_hours")
+  releaseAt        DateTime          @map("release_at")
+  sentAt           DateTime?         @map("sent_at")
+  /// Gönderildiği adres sayısı (0: gönderilecek doğrulanmış adres yoktu).
+  recipientCount   Int?              @map("recipient_count")
+  attempts         Int               @default(0)
+  lastError        String?           @map("last_error")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, kind, dedupeKey])
+  @@index([releaseAt])
+  @@map("billing_notices")
 }

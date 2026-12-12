@@ -8,7 +8,6 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { BillingService } from '../src/billing/billing.service';
-import { INVOICE_ISSUER, LogInvoiceIssuer } from '../src/billing/invoice-issuer';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniquePhone, uniqueVkn } from './helpers';
 
@@ -26,14 +25,12 @@ describe('abonelik', () => {
   let app: INestApplication;
   let payments: FakePaymentProvider;
   let billing: BillingService;
-  let invoices: LogInvoiceIssuer;
   let db: Client;
 
   beforeAll(async () => {
     payments = new FakePaymentProvider('succeed', 'test-bildirim-sirri');
     app = await createTestApp({ payments });
     billing = app.get(BillingService);
-    invoices = app.get(INVOICE_ISSUER);
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
   });
@@ -44,6 +41,15 @@ describe('abonelik', () => {
 
   const server = () => app.getHttpServer();
   const api = (u: SignedUp) => as(app, u.token, u.accountId);
+
+  /** Fatura kaydı açılan ödemeler (sürücü "log": kayıt açılır, elle kesilir). */
+  async function invoiced(u: SignedUp): Promise<{ kind: string; totalKurus: number; status: string; buyer: any }[]> {
+    const r = await db.query(
+      `SELECT p.kind, i.total_kurus, i.status, i.buyer FROM invoices i JOIN payments p ON p.id = i.payment_id WHERE i.account_id = $1 ORDER BY i.created_at`,
+      [u.accountId],
+    );
+    return r.rows.map((x) => ({ kind: x.kind, totalKurus: x.total_kurus, status: x.status, buyer: x.buyer }));
+  }
 
   async function endTrial(u: SignedUp) {
     await db.query(`UPDATE accounts SET trial_ends_at = now() - interval '1 minute' WHERE id = $1`, [u.accountId]);
@@ -202,7 +208,8 @@ describe('abonelik', () => {
       expect(o.body.branches).toEqual({ active: 2, limit: 2 });
       expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true, cardUpdate: true, cardCheckKurus: 100 });
       // Başarılı ödeme için fatura kancası çalışır; reddedilen için çalışmaz.
-      const inv = invoices.issued.filter((i) => i.accountId === u.accountId);
+      const inv = await invoiced(u);
+      expect(inv.every((i) => i.status === 'MANUAL')).toBe(true);
       expect(inv.map((i) => [i.kind, i.totalKurus])).toEqual([['NEW', 189_600]]);
       expect(inv[0].buyer).toMatchObject({ name: 'Ad Soyad', taxId: '10000000146' });
       expect(o.body.payments.map((p: any) => [p.kind, p.status, p.totalKurus])).toEqual([
@@ -243,7 +250,7 @@ describe('abonelik', () => {
       let o = await api(u).get('/billing').expect(200);
       expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'YEARLY', branchLimit: 2, nextBranchLimit: null, nextPeriod: null });
       expect(o.body.payments[0]).toMatchObject({ kind: 'RENEWAL', status: 'SUCCEEDED', totalKurus: 1_896_000 });
-      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW', 'UPGRADE', 'RENEWAL']);
+      expect((await invoiced(u)).map((i) => i.kind)).toEqual(['NEW', 'UPGRADE', 'RENEWAL']);
 
       // Bir sonraki yenileme reddedilir.
       await db.query(
@@ -340,7 +347,7 @@ describe('abonelik', () => {
       expect(o.body.payments[0].refundedAt).toBeTruthy();
       const ref = await db.query(`SELECT provider_ref FROM payments WHERE account_id = $1 AND kind = 'CARD_UPDATE'`, [u.accountId]);
       expect(payments.cancels).toContain(ref.rows[0].provider_ref);
-      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW']);
+      expect((await invoiced(u)).map((i) => i.kind)).toEqual(['NEW']);
       const audit = await db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'billing.card%'`, [u.accountId]);
       expect(audit.rows).toHaveLength(1);
     });
@@ -404,7 +411,7 @@ describe('abonelik', () => {
         ['RENEWAL', 'FAILED'],
         ['NEW', 'SUCCEEDED'],
       ]);
-      expect(invoices.issued.filter((i) => i.accountId === u.accountId).map((i) => i.kind)).toEqual(['NEW', 'RENEWAL']);
+      expect((await invoiced(u)).map((i) => i.kind)).toEqual(['NEW', 'RENEWAL']);
     });
 
     it('kart değiştirme yalnızca ücretli abonelikte ve hesap sahibine açık', async () => {
