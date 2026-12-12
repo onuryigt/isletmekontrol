@@ -1,26 +1,68 @@
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Skeleton, Stack, Typography } from '@mui/material';
+import { QueryClientContext } from '@tanstack/react-query';
+import { useContext, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
+import { useDs } from '../design/ds';
+
+/** Sunucuya hiç ulaşılamadığında (fetch'in kendisi düştüğünde) gösterilen metin. */
+export const OFFLINE_TEXT = 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.';
 
 export function errorText(err: unknown): string {
   if (err instanceof ApiError) return err.message;
+  if (err instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)) return OFFLINE_TEXT;
   return 'Bir sorun oluştu. Lütfen tekrar deneyin.';
 }
 
-export function ErrorAlert({ error }: { error: unknown }) {
+/**
+ * Hata kutusu. Hata bir sorgudan geliyorsa (aynı hata nesnesini taşıyan
+ * etkin sorgu varsa) "Tekrar dene" düğmesi o sorguyu yeniden çalıştırır;
+ * kayıt/gönderme hatalarında düğme çıkmaz, çünkü yeniden denemek işi tekrar
+ * göndermek olurdu.
+ */
+export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const qc = useContext(QueryClientContext);
   if (!error) return null;
+  const failed = onRetry ? [] : (qc?.getQueryCache().findAll({ predicate: (q) => q.state.error === error }) ?? []);
+  const retry = onRetry ?? (failed.length ? () => failed.forEach((q) => void qc!.refetchQueries({ queryKey: q.queryKey, exact: true })) : undefined);
   return (
-    <Alert severity="error" sx={{ mb: 2 }}>
+    <Alert
+      severity="error"
+      sx={{ mb: 2, alignItems: 'center' }}
+      action={
+        retry && (
+          <Button color="inherit" size="small" onClick={retry} sx={{ fontWeight: 600 }}>
+            Tekrar dene
+          </Button>
+        )
+      }
+    >
       {errorText(error)}
     </Alert>
   );
 }
 
-export function Loading({ label = 'Yükleniyor' }: { label?: string }) {
+/**
+ * Yükleniyor durumu: dönen çember yerine içeriğin iskeleti. İlk 300 ms
+ * görünmez; hızlı açılan ekranlarda yanıp sönme olmaz.
+ */
+export function Loading({ label = 'Yükleniyor', rows = 3 }: { label?: string; rows?: number }) {
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 8 }} role="status" aria-label={label}>
-      <CircularProgress />
+    <Box
+      role="status"
+      aria-label={label}
+      aria-live="polite"
+      sx={{
+        py: 2,
+        '@keyframes loadingIn': { from: { opacity: 0 }, to: { opacity: 1 } },
+        animation: 'loadingIn 200ms ease-out 300ms both',
+        '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+      }}
+    >
+      <Skeleton variant="rounded" height={72} sx={{ mb: 1.5 }} />
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton key={i} variant="rounded" height={40} sx={{ mb: 1, width: `${100 - i * 12}%` }} />
+      ))}
     </Box>
   );
 }
@@ -43,12 +85,17 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
-export function EmptyState({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
+/** Boş durum: ne olmadığını ve ilk adımı söyler; kesik çizgili kutu yerine sakin bir yüzey. */
+export function EmptyState({ title, text, action, icon }: { title: string; text?: string; action?: ReactNode; icon?: ReactNode }) {
+  const ds = useDs();
   return (
-    <Box sx={{ textAlign: 'center', py: 6, px: 2, border: '1px dashed', borderColor: 'divider', borderRadius: 3 }}>
-      <Typography variant="h6">{title}</Typography>
+    <Box sx={{ textAlign: 'center', py: 5, px: 3, bgcolor: ds.surface2, border: `1px solid ${ds.line}`, borderRadius: 3 }}>
+      {icon && <Box sx={{ color: ds.ink3, mb: 1, '& svg': { fontSize: 28 } }} aria-hidden>{icon}</Box>}
+      <Typography component="p" sx={{ fontWeight: 600, fontSize: 16, color: ds.ink }}>
+        {title}
+      </Typography>
       {text && (
-        <Typography color="text.secondary" sx={{ mt: 1 }}>
+        <Typography sx={{ mt: 0.75, color: ds.ink2, maxWidth: 420, mx: 'auto' }}>
           {text}
         </Typography>
       )}

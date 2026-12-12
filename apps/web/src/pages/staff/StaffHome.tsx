@@ -26,6 +26,8 @@ import { useAvailableOpenShifts, useBranches, useBusinesses } from '../../lib/qu
 import { useAccess, useSession } from '../../lib/session';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
+import { OfflineBanner } from '../../components/OfflineBanner';
+import { touchTargetsSx } from '../../design/touch';
 
 interface StaffCard {
   key: string;
@@ -78,7 +80,8 @@ export function StaffHome() {
   const firstName = user?.fullName.split(/\s+/)[0] ?? '';
 
   return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }}>
+    <Box sx={[{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }, touchTargetsSx as object]}>
+      <OfflineBanner />
       <Box
         sx={{
           bgcolor: 'background.paper',

@@ -21,6 +21,10 @@ const FALLBACK: Record<number, string> = {
   409: 'Bu kayıt başka bir kayıtla çakışıyor.',
   413: 'Dosya çok büyük.',
   429: 'Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.',
+  500: 'Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.',
+  502: 'Sistem şu an yanıt vermiyor. Biraz sonra tekrar deneyin.',
+  503: 'Sistem şu an bakımda ya da yoğun. Biraz sonra tekrar deneyin.',
+  504: 'Sistem zamanında yanıt vermedi. Biraz sonra tekrar deneyin.',
 };
 
 /** class-validator alan adlarını Türkçe etiketlere çevirir (yalnızca bilinenler). */
@@ -56,7 +60,7 @@ export function humanizeValidation(msg: string): string {
 }
 
 export async function toApiError(res: Response): Promise<ApiError> {
-  let message = FALLBACK[res.status] ?? 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  let message = FALLBACK[res.status] ?? (res.status >= 500 ? FALLBACK[500] : 'Bir sorun oluştu. Lütfen tekrar deneyin.');
   let code: string | undefined;
   try {
     const body = await res.json();
@@ -64,7 +68,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     const raw = body?.message;
     if (res.status === 400 && Array.isArray(raw) && raw.length) {
       message = humanizeValidation(String(raw[0]));
-    } else if (typeof raw === 'string' && raw && !/^(Forbidden|Unauthorized|Not Found|Bad Request|Conflict)/.test(raw)) {
+    } else if (typeof raw === 'string' && raw && !/^(Forbidden|Unauthorized|Not Found|Bad Request|Conflict|Internal server error|Service Unavailable|Bad Gateway|Gateway Timeout)/i.test(raw)) {
       message = raw;
     }
   } catch {

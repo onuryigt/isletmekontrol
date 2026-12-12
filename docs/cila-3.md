@@ -56,3 +56,11 @@ gizlenir.
 - **Satışlar:** KPI'lar `StatTile`, değişim yönü iyi/kötü tonunda; birden fazla gün varsa "Günlere göre net ciro" çubuk grafiği (yeni `BarChart`, üzerine gelince tutar ve fiş sayısı).
 - **Vardiya planı:** vardiyalar sol şeritli bloklar (müsaitlik uyarısı kritik şerit + simge, açık talep dikkat şeridi), bugünün sütunu işaretli (`aria-current="date"`), altta "Günlük toplam" satırı (kişi · saat).
 - **Kişiler:** avatar renkleri belirteçlerden, "Pasif" rozeti.
+
+## C3c — Boş, yükleniyor ve hata durumları; personel uygulamasında dokunma alanı
+
+- **Yükleniyor:** dönen çember yerine içeriğin iskeleti (`Loading`, `rows`). İlk 300 ms görünmez, hızlı açılan ekranda yanıp sönme olmaz; hareket azaltma tercihinde animasyon yok. `role="status"` ve etiket korunur.
+- **Hata:** `ErrorAlert` hata bir sorgudan geliyorsa (aynı hata nesnesini taşıyan etkin sorgu varsa) "Tekrar dene" düğmesi gösterir ve yalnızca o sorguyu yeniler. Kayıt/gönderme hatalarında düğme çıkmaz; yeniden denemek işi ikinci kez göndermek olurdu. İstenirse `onRetry` verilir.
+- **Metinler:** sunucuya hiç ulaşılamazsa "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin." 500/502/503/504 için Türkçe açıklama; NestJS'in İngilizce "Internal server error" gibi metinleri artık ekrana çıkmaz. Sunucunun bilerek verdiği Türkçe 503 açıklamaları (ödeme, SMS sınırı) korunur.
+- **Boş durum:** kesik çizgili kutu yerine sakin yüzey (`surface2`), isteğe bağlı simge, başlık + açıklama + ilk adım.
+- **Personel uygulaması:** kökte `touchTargetsSx` (design/touch.ts): düğme, seçim düğmesi, liste satırı, sekme, simge düğmesi, onay kutusu en az 44 px. `&&` ile temanın küçük düğme yüksekliğinden (30 px) güçlü. Bağlantı koptuğunda üstte "İnternet bağlantısı yok…" şeridi (`OfflineBanner`).
