@@ -3,6 +3,7 @@ import { AppBar, Box, Container, IconButton, Toolbar, Typography } from '@mui/ma
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { ColorModeButton } from '../../components/ColorModeButton';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { touchTargetsSx } from '../../design/touch';
 
@@ -16,9 +17,10 @@ export function StaffShell({ title, children, back = '/m' }: { title: string; ch
           <IconButton edge="start" aria-label={back === '/m' ? 'Ana ekrana dön' : 'Geri dön'} onClick={() => navigate(back)} sx={{ mr: 1 }}>
             <ArrowBackIcon />
           </IconButton>
-          <Typography variant="h6" component="h1" fontWeight={700}>
+          <Typography variant="h6" component="h1" fontWeight={700} sx={{ flex: 1 }} noWrap>
             {title}
           </Typography>
+          <ColorModeButton />
         </Toolbar>
         <OfflineBanner />
       </AppBar>

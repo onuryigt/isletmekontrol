@@ -31,6 +31,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Form ağırlıklı jsdom testleri paralel yükte 5 sn'yi aşabiliyor; CI makinesi daha yavaş.
+    testTimeout: 15_000,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],

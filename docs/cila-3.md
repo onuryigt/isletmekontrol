@@ -64,3 +64,12 @@ gizlenir.
 - **Metinler:** sunucuya hiç ulaşılamazsa "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin." 500/502/503/504 için Türkçe açıklama; NestJS'in İngilizce "Internal server error" gibi metinleri artık ekrana çıkmaz. Sunucunun bilerek verdiği Türkçe 503 açıklamaları (ödeme, SMS sınırı) korunur.
 - **Boş durum:** kesik çizgili kutu yerine sakin yüzey (`surface2`), isteğe bağlı simge, başlık + açıklama + ilk adım.
 - **Personel uygulaması:** kökte `touchTargetsSx` (design/touch.ts): düğme, seçim düğmesi, liste satırı, sekme, simge düğmesi, onay kutusu en az 44 px. `&&` ile temanın küçük düğme yüksekliğinden (30 px) güçlü. Bağlantı koptuğunda üstte "İnternet bağlantısı yok…" şeridi (`OfflineBanner`).
+
+## Görünüm düğmesi (tema seçici)
+
+Açık / koyu / cihaz ayarı seçimi daha önce yalnızca kullanıcı menüsünün içindeydi
+ve fark edilmiyordu. Artık üst çubukta her zaman görünen bir düğme var:
+yönetici panelinde bildirim zilinin yanında, personel ana ekranında ve personelin
+bütün alt ekranlarının üst çubuğunda. Simge seçili görünümü gösterir (güneş, ay,
+otomatik); dokununca üç seçenekli menü açılır. Seçim cihazda saklanır, varsayılan
+cihazın ayarıdır. Kullanıcı menüsündeki seçici de yerinde duruyor.
