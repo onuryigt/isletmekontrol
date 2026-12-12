@@ -108,6 +108,8 @@ model Account {
   openShiftApps      OpenShiftApplication[]
   attendance         AttendanceRecord[]
   kioskDevices       KioskDevice[]
+  breakTypes         BreakType[]
+  breaks             AttendanceBreak[]
   tasks              Task[]
   leaveRequests      LeaveRequest[]
   subscription       Subscription?
@@ -157,6 +159,7 @@ model Business {
   units        MembershipUnit[]
   salesSources SalesSource[]
   sales        Sale[]
+  breakTypes   BreakType[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -264,6 +267,7 @@ model Membership {
   openShiftApps        OpenShiftApplication[]
   openShiftsFilled     OpenShift[]             @relation("OpenShiftFilledBy")
   attendance           AttendanceRecord[]
+  breaks               AttendanceBreak[]
   assignedTasks        Task[]
   leaveRequests        LeaveRequest[]
   notifications        Notification[]
@@ -684,14 +688,68 @@ model AttendanceRecord {
   createdAt         DateTime          @default(now()) @map("created_at")
   updatedAt         DateTime          @updatedAt @map("updated_at")
 
-  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  account    Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch     Branch            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  membership Membership        @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  breaks     AttendanceBreak[]
 
   @@index([accountId])
   @@index([branchId, clockInAt])
   @@index([membershipId, clockInAt])
   @@map("attendance_records")
+}
+
+/// Mola türü (29. aşama): işletme bazında tanımlanır. Ücretsiz molalar
+/// çalışma süresinden düşülür; ücretli molalar düşülmez.
+model BreakType {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  paid       Boolean   @default(false)
+  /// Bu süreyi aşan mola "uzun" sayılır (dakika). Boşsa genel sınır.
+  maxMinutes Int?      @map("max_minutes")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  breaks   AttendanceBreak[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("break_types")
+}
+
+/// Mola (29. aşama): bir giriş-çıkış kaydının içinde. Ücret durumu ve
+/// uzun mola sınırı mola başladığında türden kopyalanır; tür sonradan
+/// değişse de geçmiş molalar değişmez.
+model AttendanceBreak {
+  id                 String           @id @default(uuid()) @db.Uuid
+  accountId          String           @map("account_id") @db.Uuid
+  attendanceRecordId String           @map("attendance_record_id") @db.Uuid
+  membershipId       String           @map("membership_id") @db.Uuid
+  breakTypeId        String?          @map("break_type_id") @db.Uuid
+  startedAt          DateTime         @map("started_at")
+  endedAt            DateTime?        @map("ended_at")
+  paid               Boolean          @default(false)
+  limitMinutes       Int              @map("limit_minutes")
+  source             AttendanceSource @default(SELF)
+  editedById         String?          @map("edited_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  record     AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+  membership Membership       @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  breakType  BreakType?       @relation(fields: [breakTypeId], references: [id], onDelete: SetNull)
+
+  @@index([accountId])
+  @@index([attendanceRecordId])
+  @@index([membershipId, startedAt])
+  @@map("attendance_breaks")
 }
 
 enum TaskStatus {

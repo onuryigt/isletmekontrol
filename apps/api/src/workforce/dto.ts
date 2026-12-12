@@ -261,3 +261,45 @@ export class SelectOpenShiftDto {
   /** Seçilen kişi o saatlerde uygun olmadığını bildirmişse yine de seç. */
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
 }
+
+// ---- Mola (29. aşama) ----
+
+export class StartBreakDto {
+  @IsOptional() @IsUUID() breakTypeId?: string;
+}
+
+export class BreakQueryDto {
+  @IsOptional() @IsISO8601() from?: string;
+  @IsOptional() @IsISO8601() to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() membershipId?: string;
+}
+
+export class CreateBreakDto {
+  @IsISO8601() startedAt: string;
+  @IsISO8601() endedAt: string;
+  @IsOptional() @IsUUID() breakTypeId?: string;
+}
+
+export class UpdateBreakDto {
+  @IsOptional() @IsISO8601() startedAt?: string;
+  /** `null`: mola sürüyor (yalnızca açık girişte). */
+  @IsOptional() @IsISO8601() endedAt?: string | null;
+}
+
+export class BreakTypeQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+}
+
+export class CreateBreakTypeDto {
+  @IsUUID() businessId: string;
+  @Transform(trim) @IsString() @Length(1, 40) name: string;
+  @IsBoolean() paid: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(600) maxMinutes?: number | null;
+}
+
+export class UpdateBreakTypeDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
+  @IsOptional() @IsBoolean() paid?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(600) maxMinutes?: number | null;
+}

@@ -19,7 +19,8 @@ const kiosk = (over: Partial<KioskDevice> = {}): KioskDevice => ({
 
 const record = (over: Partial<AttendanceRecord> = {}): AttendanceRecord => ({
   id: 'r1', branchId: BRANCH_ID, branchName: 'Kadıköy', membershipId: 'm-staff', personName: 'Ayşe Yılmaz', clockInAt: '2026-12-12T06:00:00Z', clockOutAt: null,
-  clockInDistanceM: null, clockOutDistanceM: null, source: 'SELF', clockInMethod: 'QR', clockOutMethod: null, note: null, edited: false, ...over,
+  clockInDistanceM: null, clockOutDistanceM: null, source: 'SELF', clockInMethod: 'QR', clockOutMethod: null, note: null, edited: false,
+  grossMinutes: 60, breakMinutes: 0, unpaidBreakMinutes: 0, netMinutes: 60, breaks: [], openBreak: null, longBreaks: 0, ...over,
 });
 
 function qr(n: number): KioskQr {

@@ -400,6 +400,54 @@ export interface AttendanceRecord {
   clockOutMethod?: 'APP' | 'QR' | null;
   note: string | null;
   edited: boolean;
+  /** 29. aşama: giriş-çıkış süresi, molalar ve net süre (ücretsiz molalar düşülmüş). */
+  grossMinutes: number;
+  breakMinutes: number;
+  unpaidBreakMinutes: number;
+  netMinutes: number;
+  breaks: AttendanceBreak[];
+  openBreak: AttendanceBreak | null;
+  longBreaks: number;
+}
+
+/** Mola (29. aşama). */
+export interface AttendanceBreak {
+  id: string;
+  attendanceRecordId: string;
+  membershipId: string;
+  breakTypeId: string | null;
+  typeName: string | null;
+  paid: boolean;
+  startedAt: string;
+  endedAt: string | null;
+  open: boolean;
+  minutes: number;
+  limitMinutes: number;
+  long: boolean;
+  source: 'SELF' | 'MANAGER';
+  edited: boolean;
+}
+
+export interface BreakListRow extends AttendanceBreak {
+  personName: string;
+  branchId: string;
+  branchName: string;
+}
+
+export interface BreakList {
+  rows: BreakListRow[];
+  people: { membershipId: string; personName: string; count: number; minutes: number; unpaidMinutes: number; longCount: number; onBreak: boolean }[];
+}
+
+/** Mola türü (işletme bazında). */
+export interface BreakType {
+  id: string;
+  businessId: string;
+  name: string;
+  paid: boolean;
+  maxMinutes: number | null;
+  /** Uzun mola sınırı: maxMinutes yoksa genel sınır (30 dk). */
+  limitMinutes: number;
 }
 
 export type KioskStatus = 'NOT_PAIRED' | 'PAIRING' | 'PAIRED' | 'REVOKED';
@@ -445,6 +493,7 @@ export interface QrScanResult {
 
 export interface WorkBranch {
   id: string;
+  businessId: string;
   name: string;
   businessName: string;
   requiresLocation: boolean;
@@ -453,6 +502,8 @@ export interface WorkBranch {
 
 export interface AttendanceMe {
   open: AttendanceRecord | null;
+  /** Çalıştığı işletmelerin mola türleri. */
+  breakTypes: BreakType[];
   branches: WorkBranch[];
   recent: AttendanceRecord[];
   upcomingShifts: Shift[];
@@ -652,13 +703,16 @@ export interface AttendanceReport extends ReportMeta {
     personName: string;
     daysWorked: number;
     records: number;
+    /** Net: giriş-çıkış süresi eksi ücretsiz molalar. */
     workedMinutes: number;
+    grossMinutes: number;
+    unpaidBreakMinutes: number;
     plannedMinutes: number;
     differenceMinutes: number;
     openRecords: number;
     editedRecords: number;
   }[];
-  totals: { workedMinutes: number; plannedMinutes: number; records: number };
+  totals: { workedMinutes: number; unpaidBreakMinutes: number; plannedMinutes: number; records: number };
 }
 
 export interface PunctualityReport extends ReportMeta {

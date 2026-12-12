@@ -136,6 +136,43 @@ describe('giriş-çıkış', () => {
     await fireEvent.press(screen.getByText('Çıkış yap'));
     await waitFor(() => expect(called).toBe(true));
   });
+
+  it('içerideyken seçilen türle mola başlatır', async () => {
+    await seedSession();
+    const open = { id: 'r1', branchId: 'b1', branchName: 'Merkez', membershipId: 'm1', personName: 'Ayşe', clockInAt: new Date(Date.now() - 3600_000).toISOString(), clockOutAt: null, clockInDistanceM: 5, clockOutDistanceM: null, source: 'SELF', note: null, edited: false, openBreak: null, breaks: [] };
+    let body: unknown;
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /attendance/me': attendance({ open, branches: [{ ...branch, businessId: 'biz1' }], breakTypes: [{ id: 'ty1', businessId: 'biz1', name: 'Yemek', paid: false, limitMinutes: 45 }] }),
+      'POST /attendance/break/start': (c) => {
+        body = c.body;
+        return { body: {} };
+      },
+    });
+    await renderWithSession(<AttendanceScreen />, f.impl);
+    await fireEvent.press(await screen.findByLabelText('Yemek'));
+    await fireEvent.press(screen.getByText('Mola başlat'));
+    await waitFor(() => expect(body).toEqual({ breakTypeId: 'ty1' }));
+  });
+
+  it('moladayken molayı bitirir, sınır aşıldıysa uyarır', async () => {
+    await seedSession();
+    const brk = { id: 'br1', breakTypeId: null, typeName: null, paid: false, startedAt: new Date(Date.now() - 40 * 60_000).toISOString(), endedAt: null, minutes: 40, limitMinutes: 30, long: true };
+    const open = { id: 'r1', branchId: 'b1', branchName: 'Merkez', membershipId: 'm1', personName: 'Ayşe', clockInAt: new Date(Date.now() - 3600_000).toISOString(), clockOutAt: null, clockInDistanceM: 5, clockOutDistanceM: null, source: 'SELF', note: null, edited: false, openBreak: brk, breaks: [brk] };
+    let called = false;
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /attendance/me': attendance({ open }),
+      'POST /attendance/break/end': () => {
+        called = true;
+        return { body: {} };
+      },
+    });
+    await renderWithSession(<AttendanceScreen />, f.impl);
+    expect(await screen.findByText(/30 dakikayı geçti/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Molayı bitir'));
+    await waitFor(() => expect(called).toBe(true));
+  });
 });
 
 describe('izin talebi', () => {

@@ -2,13 +2,15 @@
  * Personel maliyeti (saf mantık, veritabanına dokunmaz).
  *
  * Maliyet giriş-çıkış kayıtlarından hesaplanır: bir zaman aralığında
- * çalışılan dakika × kişinin o gün geçerli saatlik maliyeti. Aylık ücret
+ * çalışılan net dakika (ücretsiz molalar düşülmüş, 29. aşama) × kişinin o
+ * gün geçerli saatlik maliyeti. Aylık ücret
  * `monthlyHours` saate bölünerek saatliğe çevrilir (Türkiye'de haftalık 45
  * saatten ayda 225 saat). Vardiya planı aynı yolla "planlanan maliyet" verir.
  *
  * Tutarlar kuruş. Ara toplamlar kesirli tutulur, sonda yuvarlanır.
  */
 import { workedMinutesWithin } from '../reports/punctuality';
+import type { BreakIn } from '../workforce/breaks';
 
 export type PayTypeIn = 'HOURLY' | 'MONTHLY';
 
@@ -27,6 +29,8 @@ export interface WorkRecordIn {
   branchId: string;
   clockInAt: Date;
   clockOutAt: Date | null;
+  /** Molalar (29. aşama): ücretsiz olanlar çalışılan süreden ve maliyetten düşülür. */
+  breaks?: readonly BreakIn[];
 }
 
 export interface PlannedShiftIn {

@@ -31,6 +31,9 @@ export function AttendanceScreen() {
   const [localError, setLocalError] = useState<string | null>(null);
   const clockIn = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-in', body), ['attendance-me']);
   const clockOut = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-out', body), ['attendance-me']);
+  const startBreak = useAccountMutation((api, body: object) => api.post('/attendance/break/start', body), ['attendance-me']);
+  const endBreak = useAccountMutation((api, _: void) => api.post('/attendance/break/end', {}), ['attendance-me']);
+  const [breakTypeId, setBreakTypeId] = useState('');
 
   if (me.isPending) return <Screen><Loading /></Screen>;
   if (me.isError) return <Screen onRefresh={() => void me.refetch()}><ErrorBanner error={me.error} /></Screen>;
@@ -38,7 +41,11 @@ export function AttendanceScreen() {
   const { open, branches, recent, upcomingShifts } = me.data;
   const selected = branches.length === 1 ? branches[0] : branches.find((b) => b.id === branchId);
   const openBranch = open ? branches.find((b) => b.id === open.branchId) : undefined;
-  const busy = locating || clockIn.isPending || clockOut.isPending;
+  const busy = locating || clockIn.isPending || clockOut.isPending || startBreak.isPending || endBreak.isPending;
+  const openBreak = open?.openBreak ?? null;
+  const breakNow = openBreak ? minutesBetween(openBreak.startedAt, now) : 0;
+  const breakLong = !!openBreak && breakNow > openBreak.limitMinutes;
+  const typesHere = (me.data.breakTypes ?? []).filter((t) => t.businessId === openBranch?.businessId);
   const nextShift = upcomingShifts[0];
 
   async function doClockIn() {
@@ -88,6 +95,14 @@ export function AttendanceScreen() {
             <Banner tone="success">
               {timeOf(open.clockInAt)} itibarıyla {open.branchName} şubesindesiniz · {fmtDuration(minutesBetween(open.clockInAt, now))}
             </Banner>
+            {openBreak ? (
+              <View style={{ marginTop: space(1) }}>
+                <Banner tone={breakLong ? 'warning' : 'info'}>
+                  {timeOf(openBreak.startedAt)} itibarıyla {openBreak.typeName ? `${openBreak.typeName} molası` : 'moladasınız'} · {fmtDuration(breakNow)}
+                  {breakLong ? ` · ${openBreak.limitMinutes} dakikayı geçti` : ''}
+                </Banner>
+              </View>
+            ) : null}
           </View>
         ) : (
           <Text style={{ marginTop: space(2), color: colors.muted }}>Şu an giriş yapılmış değil.</Text>
@@ -138,8 +153,54 @@ export function AttendanceScreen() {
             </View>
           ) : null}
           <View style={{ alignSelf: 'stretch' }}>
-            <ErrorBanner error={clockIn.error ?? clockOut.error} />
+            <ErrorBanner error={clockIn.error ?? clockOut.error ?? startBreak.error ?? endBreak.error} />
           </View>
+          {open && openBreak ? (
+            <View style={{ marginBottom: space(2) }}>
+              <Button title="Molayı bitir" onPress={() => endBreak.mutate(undefined)} disabled={busy} loading={endBreak.isPending} />
+            </View>
+          ) : null}
+          {open && !openBreak ? (
+            <View style={{ marginBottom: space(2), alignSelf: 'stretch', alignItems: 'center' }}>
+              {typesHere.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginBottom: space(1) }}>
+                  {[{ id: '', name: 'Genel mola', paid: false }, ...typesHere].map((t) => {
+                    const active = t.id === breakTypeId;
+                    return (
+                      <Pressable
+                        key={t.id || 'genel'}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={t.name}
+                        onPress={() => setBreakTypeId(t.id)}
+                        style={{
+                          paddingVertical: space(1),
+                          paddingHorizontal: space(1.5),
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? colors.primary : colors.border,
+                          backgroundColor: active ? '#eef0fc' : '#fff',
+                          margin: space(0.5),
+                        }}
+                      >
+                        <Text style={{ color: colors.text, fontWeight: active ? '700' : '400' }}>
+                          {t.name}
+                          {t.paid ? ' (ücretli)' : ''}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+              <Button
+                tone="plain"
+                title="Mola başlat"
+                onPress={() => startBreak.mutate(breakTypeId && typesHere.some((t) => t.id === breakTypeId) ? { breakTypeId } : {})}
+                disabled={busy}
+                loading={startBreak.isPending}
+              />
+            </View>
+          ) : null}
           {open ? (
             <Button large tone="danger" title="Çıkış yap" onPress={() => void doClockOut()} disabled={busy} loading={clockOut.isPending} />
           ) : (
@@ -177,10 +238,11 @@ export function AttendanceScreen() {
                 </Text>
                 <Text style={{ color: colors.muted, fontSize: 13 }}>
                   {r.branchName}
+                  {r.breakMinutes ? ` · mola ${fmtDuration(r.breakMinutes)}` : ''}
                   {r.edited ? ' · yönetici düzeltti' : ''}
                 </Text>
               </View>
-              {r.clockOutAt ? <Text style={{ color: colors.text }}>{fmtDuration(minutesBetween(r.clockInAt, r.clockOutAt))}</Text> : null}
+              {r.clockOutAt ? <Text style={{ color: colors.text }}>{fmtDuration(r.netMinutes ?? minutesBetween(r.clockInAt, r.clockOutAt))}</Text> : null}
             </View>
           ))}
         </Card>

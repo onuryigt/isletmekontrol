@@ -10,10 +10,11 @@ import { Access, BranchRef } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { parseDay } from '../workforce/dates';
+import { BREAK_SELECT } from '../workforce/breaks';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import { CsvColumn, toCsv } from './csv';
 import { overlapDays, reportPeriod, ReportPeriod } from './period';
-import { evaluateShift, workedMinutesWithin } from './punctuality';
+import { evaluateShift, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
 import { PunctualityQueryDto, ReportQueryDto, TaskReportQueryDto } from './reports.dto';
 
 const PERM = 'REPORT_VIEW';
@@ -123,7 +124,7 @@ export class ReportsService {
             clockInAt: { lt: end },
             OR: [{ clockOutAt: null }, { clockOutAt: { gt: start } }],
           },
-          include: { membership: { select: { user: { select: { fullName: true } } } } },
+          include: { membership: { select: { user: { select: { fullName: true } } } }, breaks: BREAK_SELECT },
           orderBy: { clockInAt: 'asc' },
         }),
         tx.shift.findMany({
@@ -138,12 +139,22 @@ export class ReportsService {
       const tzOf = new Map(s.branches.map((b) => [b.id, b.timezone]));
       const people = new Map<
         string,
-        { membershipId: string; personName: string; workedMinutes: number; plannedMinutes: number; records: number; openRecords: number; editedRecords: number; days: Set<string> }
+        {
+          membershipId: string;
+          personName: string;
+          workedMinutes: number;
+          unpaidBreakMinutes: number;
+          plannedMinutes: number;
+          records: number;
+          openRecords: number;
+          editedRecords: number;
+          days: Set<string>;
+        }
       >();
       const person = (id: string, name: string) => {
         let p = people.get(id);
         if (!p) {
-          p = { membershipId: id, personName: name, workedMinutes: 0, plannedMinutes: 0, records: 0, openRecords: 0, editedRecords: 0, days: new Set() };
+          p = { membershipId: id, personName: name, workedMinutes: 0, unpaidBreakMinutes: 0, plannedMinutes: 0, records: 0, openRecords: 0, editedRecords: 0, days: new Set() };
           people.set(id, p);
         }
         return p;
@@ -152,6 +163,7 @@ export class ReportsService {
         const p = person(r.membershipId, r.membership.user.fullName);
         p.records += 1;
         p.workedMinutes += workedMinutesWithin(r, start, end, now);
+        p.unpaidBreakMinutes += unpaidBreakMinutesWithin(r, start, end, now);
         if (!r.clockOutAt) p.openRecords += 1;
         if (r.source === 'MANAGER' || r.editedById) p.editedRecords += 1;
         p.days.add(localDay(r.clockInAt < start ? start : r.clockInAt, tzOf.get(r.branchId) ?? s.period.timeZone));
@@ -166,7 +178,10 @@ export class ReportsService {
           personName: p.personName,
           daysWorked: p.days.size,
           records: p.records,
+          // Net: giriş-çıkış süresi eksi ücretsiz molalar (29. aşama).
           workedMinutes: p.workedMinutes,
+          grossMinutes: p.workedMinutes + p.unpaidBreakMinutes,
+          unpaidBreakMinutes: p.unpaidBreakMinutes,
           plannedMinutes: p.plannedMinutes,
           differenceMinutes: p.workedMinutes - p.plannedMinutes,
           openRecords: p.openRecords,
@@ -174,8 +189,13 @@ export class ReportsService {
         }))
         .sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
       const totals = rows.reduce(
-        (t, r) => ({ workedMinutes: t.workedMinutes + r.workedMinutes, plannedMinutes: t.plannedMinutes + r.plannedMinutes, records: t.records + r.records }),
-        { workedMinutes: 0, plannedMinutes: 0, records: 0 },
+        (t, r) => ({
+          workedMinutes: t.workedMinutes + r.workedMinutes,
+          unpaidBreakMinutes: t.unpaidBreakMinutes + r.unpaidBreakMinutes,
+          plannedMinutes: t.plannedMinutes + r.plannedMinutes,
+          records: t.records + r.records,
+        }),
+        { workedMinutes: 0, unpaidBreakMinutes: 0, plannedMinutes: 0, records: 0 },
       );
       return { ...this.meta(s), rows, totals };
     });
@@ -186,7 +206,9 @@ export class ReportsService {
       { header: 'Kişi', value: (r) => r.personName },
       { header: 'Çalışılan gün', value: (r) => r.daysWorked },
       { header: 'Kayıt sayısı', value: (r) => r.records },
-      { header: 'Çalışılan saat', value: (r) => hours(r.workedMinutes) },
+      { header: 'Giriş-çıkış süresi (saat)', value: (r) => hours(r.grossMinutes) },
+      { header: 'Ücretsiz mola (saat)', value: (r) => hours(r.unpaidBreakMinutes) },
+      { header: 'Net çalışılan saat', value: (r) => hours(r.workedMinutes) },
       { header: 'Planlanan saat (vardiya)', value: (r) => hours(r.plannedMinutes) },
       { header: 'Fark (saat)', value: (r) => hours(r.differenceMinutes) },
       { header: 'Açık kayıt', value: (r) => r.openRecords },

@@ -54,6 +54,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   OpenShift: 'accountId',
   OpenShiftApplication: 'accountId',
   AccountModule: 'accountId',
+  BreakType: 'accountId',
+  AttendanceBreak: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
