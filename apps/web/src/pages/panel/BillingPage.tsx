@@ -23,6 +23,7 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import type { BillingOverview, BillingPeriod, BillingProfile, Payment, Quote } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -35,7 +36,7 @@ export const tl = (kurus: number) => money.format(kurus / 100);
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
 const PERIOD_LABEL: Record<BillingPeriod, string> = { MONTHLY: 'Aylık', YEARLY: 'Yıllık' };
-const KIND_LABEL: Record<Payment['kind'], string> = { NEW: 'Abonelik', RENEWAL: 'Yenileme', UPGRADE: 'Şube artırma' };
+const KIND_LABEL: Record<Payment['kind'], string> = { NEW: 'Abonelik', RENEWAL: 'Yenileme', UPGRADE: 'Şube artırma', CARD_UPDATE: 'Kart doğrulama' };
 const PAYMENT_STATUS: Record<Payment['status'], { label: string; color: 'default' | 'success' | 'error' }> = {
   PENDING: { label: 'Bekliyor', color: 'default' },
   SUCCEEDED: { label: 'Ödendi', color: 'success' },
@@ -67,6 +68,7 @@ export function BillingPage() {
   return (
     <>
       <PageHeader title="Abonelik" subtitle="Plan, şube sayısı, fatura bilgileri ve ödemeler. Bu sayfayı yalnızca hesap sahibi görür." />
+      <PaymentReturnNotice />
       {o.provider.testMode && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Test ödeme sistemi açık: gerçek kart istenmez ve para çekilmez.
@@ -90,6 +92,40 @@ export function BillingPage() {
         </Grid>
       </Grid>
     </>
+  );
+}
+
+/**
+ * Ödeme sağlayıcısının sayfasından dönünce (`?odeme=...`) sonucu bildirir.
+ * Sonuç sunucuda sağlayıcıya sorularak doğrulanmıştır; adres yalnızca mesajı seçer.
+ */
+export function returnMessage(result: string | null, kind: string | null): { severity: 'success' | 'error' | 'info'; text: string } | null {
+  const card = kind === 'kart';
+  switch (result) {
+    case 'basarili':
+      return { severity: 'success', text: card ? 'Kartınız değişti. Doğrulama için çekilen tutar iade edildi.' : 'Ödemeniz alındı. Aboneliğiniz başladı.' };
+    case 'basarisiz':
+      return { severity: 'error', text: card ? 'Kart değiştirilemedi. Ayrıntı aşağıdaki ödemeler listesinde.' : 'Ödeme alınamadı. Ayrıntı aşağıdaki ödemeler listesinde; tekrar deneyebilirsiniz.' };
+    case 'bekliyor':
+      return { severity: 'info', text: 'Ödemenin sonucu henüz kesinleşmedi. Birkaç dakika içinde bu sayfada görünür.' };
+    case 'hata':
+      return { severity: 'error', text: 'Ödemenin sonucu alınamadı. Kartınızdan para çekildiyse birkaç dakika içinde burada görünür; görünmezse destekle iletişime geçin.' };
+    default:
+      return null;
+  }
+}
+
+function PaymentReturnNotice() {
+  const [params, setParams] = useSearchParams();
+  const [msg] = useState(() => returnMessage(params.get('odeme'), params.get('islem')));
+  useEffect(() => {
+    if (params.has('odeme')) setParams({}, { replace: true });
+  }, [params, setParams]);
+  if (!msg) return null;
+  return (
+    <Alert severity={msg.severity} sx={{ mb: 2 }}>
+      {msg.text}
+    </Alert>
   );
 }
 
@@ -124,7 +160,7 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
     return {
       label: 'Ödeme alınamadı',
       color: 'error',
-      text: `Yenileme ödemesi alınamadı. Tekrar denenecek; ${day(o.account.accessEndsAt)} tarihine kadar alınamazsa hesap salt okunur olur.`,
+      text: `Yenileme ödemesi alınamadı. Birkaç saatte bir tekrar denenir; kartı değiştirebilir ya da hemen tekrar deneyebilirsiniz. ${day(o.account.accessEndsAt)} tarihine kadar alınamazsa hesap salt okunur olur.`,
     };
   }
   return { label: 'Etkin', color: 'success', text: `${PERIOD_LABEL[s.period]} abonelik. Sonraki yenileme ${day(s.currentPeriodEnd)}.` };
@@ -133,6 +169,15 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
 function StatusCard({ o }: { o: BillingOverview }) {
   const st = statusLine(o);
   const s = o.subscription;
+  const paid = !!s && o.account.status === 'ACTIVE';
+  const canUpdateCard = paid && !!o.provider.cardUpdate;
+  const [confirmCard, setConfirmCard] = useState(false);
+  const [notice, setNotice] = useState('');
+  const invalidate = ['billing', 'me-access'];
+  const updateCard = useAccountMutation<void, { status: 'UPDATED' | 'REDIRECT'; redirectUrl?: string }>((api) => api.post('/billing/card'), invalidate);
+  const retry = useAccountMutation<void, { status: 'ACTIVE' }>((api) => api.post('/billing/retry'), invalidate);
+  const check = o.provider.cardCheckKurus ? tl(o.provider.cardCheckKurus) : 'küçük bir tutar';
+
   return (
     <Card sx={{ height: '100%' }}>
       <CardContent>
@@ -152,7 +197,50 @@ function StatusCard({ o }: { o: BillingOverview }) {
             <Row label={`${day(s.currentPeriodEnd)} ödemesi`} value={`${tl(o.renewal.totalKurus)} (${o.renewal.branches} şube, ${PERIOD_LABEL[o.renewal.period].toLocaleLowerCase('tr')})`} />
           )}
         </Stack>
+        {paid && !s?.paymentMethodLabel && !s?.cancelAtPeriodEnd && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.{canUpdateCard ? ' Kart ekleyin.' : ''}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" sx={{ mt: 2 }} onClose={() => setNotice('')}>
+            {notice}
+          </Alert>
+        )}
+        <ErrorAlert error={retry.error} />
+        {(canUpdateCard || (paid && s?.status === 'PAST_DUE')) && (
+          <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
+            {paid && s?.status === 'PAST_DUE' && (
+              <Button variant="contained" disabled={retry.isPending} onClick={() => retry.mutate(undefined, { onSuccess: () => setNotice('Ödeme alındı. Abonelik yenilendi.') })}>
+                Şimdi tekrar dene
+              </Button>
+            )}
+            {canUpdateCard && (
+              <Button variant="outlined" onClick={() => setConfirmCard(true)}>
+                {s?.paymentMethodLabel ? 'Kartı değiştir' : 'Kart ekle'}
+              </Button>
+            )}
+          </Stack>
+        )}
       </CardContent>
+      <ConfirmDialog
+        open={confirmCard}
+        title={s?.paymentMethodLabel ? 'Kartı değiştir' : 'Kart ekle'}
+        text={`Ödeme sayfasında yeni kartınızı girin. Kartı doğrulamak için ${check} çekilir ve hemen iade edilir. Sonraki ödemeler bu karttan alınır.${s?.status === 'PAST_DUE' ? ' Bekleyen yenileme ödemesi yeni karttan hemen denenir.' : ''}${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`}
+        confirmLabel="Devam et"
+        busy={updateCard.isPending}
+        error={updateCard.error}
+        onConfirm={() =>
+          updateCard.mutate(undefined, {
+            onSuccess: (res) => {
+              setConfirmCard(false);
+              if (res.status === 'REDIRECT' && res.redirectUrl) window.location.assign(res.redirectUrl);
+              else setNotice('Kartınız değişti.');
+            },
+          })
+        }
+        onClose={() => setConfirmCard(false)}
+      />
     </Card>
   );
 }
@@ -566,16 +654,14 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                   <TableRow key={p.id}>
                     <TableCell>{day(p.createdAt)}</TableCell>
                     <TableCell>
-                      {KIND_LABEL[p.kind]}, {p.branchCount} şube
+                      {p.kind === 'CARD_UPDATE' ? `${KIND_LABEL[p.kind]}${p.refundedAt ? ' (iade edildi)' : ''}` : `${KIND_LABEL[p.kind]}, ${p.branchCount} şube`}
                       {p.failureReason && (
                         <Typography variant="caption" color="error" component="div">
                           {p.failureReason}
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>
-                      {day(p.periodStart)} – {day(p.periodEnd)}
-                    </TableCell>
+                    <TableCell>{p.kind === 'CARD_UPDATE' ? '–' : `${day(p.periodStart)} – ${day(p.periodEnd)}`}</TableCell>
                     <TableCell align="right">{tl(p.totalKurus)}</TableCell>
                     <TableCell>
                       <Chip size="small" label={PAYMENT_STATUS[p.status].label} color={PAYMENT_STATUS[p.status].color} />

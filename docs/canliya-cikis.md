@@ -44,7 +44,8 @@ Kurulum `deploy/` klasöründedir:
   servisi her açılışta kurar. Sahip parolası API'ye hiç verilmez.
 - **Zamanlayıcılar** (`.env`, dakika): ciro hedefi kontrolü 15, bildirim ve
   e-posta kuyruğu 5, hesap silme taraması 60. Abonelik yenilemesi 0 (kapalı):
-  gerçek ödeme sağlayıcısı bağlanınca 60 yapılır. Tek API kopyası çalıştığı
+  gerçek ödeme sağlayıcısı bağlanınca 60 yapılır (iyzico ayarları:
+  `docs/asama-16.md`). Tek API kopyası çalıştığı
   için hepsi bu sunucuda açıktır.
 - **Redis yok:** bugünkü kod Redis kullanmıyor (istek sınırı bellek içinde, tek
   sunucu için yeterli). İkinci bir API sunucusu eklendiğinde istek sınırı için

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import type { AuditAction } from '../audit/audit';
@@ -88,6 +89,41 @@ export class BillingController {
   @Post('billing/resume')
   resume(@CurrentAccess() access: Access) {
     return this.logged(access, 'billing.resumed', this.billing.resume(access));
+  }
+
+  /** Kayıtlı kartı değiştirir (sağlayıcının sayfasında küçük bir tutar çekilip hemen iade edilir). */
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @RequireVerifiedEmail()
+  @Post('billing/card')
+  updateCard(@CurrentAccess() access: Access) {
+    return this.logged(access, 'billing.card_update_started', this.billing.updateCard(access));
+  }
+
+  /** "Ödeme alınamadı" durumundaki yenilemeyi hemen yeniden dener. */
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @RequireVerifiedEmail()
+  @Post('billing/retry')
+  async retry(@CurrentAccess() access: Access) {
+    try {
+      return await this.billing.retryNow(access);
+    } finally {
+      await this.audit.record(access, { action: 'billing.renewal_retried', entityType: 'Account', entityId: access.accountId }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Ödeme sayfasından dönüş: sağlayıcı kullanıcının tarayıcısıyla buraya
+   * POST eder. Sonuç sağlayıcıya sorularak doğrulanır, kullanıcı abonelik
+   * sayfasına yönlendirilir.
+   */
+  @Public()
+  @Post('billing/return/:provider')
+  async paymentReturn(@Param('provider') provider: string, @Body() body: unknown, @Res() res: Response) {
+    res.redirect(303, await this.billing.handleReturn(provider, body));
   }
 
   /** Ödeme sağlayıcısının bildirimi. Kimlik yerine sağlayıcının imzası doğrulanır. */

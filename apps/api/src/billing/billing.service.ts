@@ -14,15 +14,19 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { appUrl } from '../mail/mail';
 import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
 import { BillingProfileDto } from './dto';
+import { INVOICE_ISSUER, InvoiceIssuer } from './invoice-issuer';
 import {
   Buyer,
   ChargeResult,
+  CheckoutRequest,
   PAYMENT_PROVIDER,
+  PaymentEvent,
   PaymentProvider,
   PaymentsDisabledError,
 } from './payment-provider';
@@ -31,6 +35,21 @@ import { addPeriod, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vat
 const DAY = 86_400_000;
 /** Başarısız yenileme en erken bu kadar sonra tekrar denenir. */
 const RENEWAL_RETRY_MS = 12 * 60 * 60 * 1000;
+/** Sahibin "Şimdi tekrar dene" düğmesi en sık bu aralıkla çalışır. */
+const MANUAL_RETRY_MS = 60_000;
+
+/**
+ * Ödeme sağlayıcısının sonucu POST ettiği API adresi. Varsayılan: web
+ * adresi + `/api` (Caddy API'yi bu önek altında sunar).
+ */
+export function apiPublicUrl(env: NodeJS.ProcessEnv = process.env) {
+  return (env.API_PUBLIC_URL || `${appUrl(env)}/api`).replace(/\/+$/, '');
+}
+
+type FinishOutcome = { ok: true; kind: PaymentKindKey; newly: boolean } | { ok: false; reason: string; kind: PaymentKindKey; newly: boolean };
+type PaymentKindKey = 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
+/** Sağlayıcının kendi sayfasında ödenen (bildirimle ya da dönüşle sonuçlanan) ödeme türleri. */
+const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE'];
 
 function paymentRequired(message: string, extra: Record<string, unknown> = {}) {
   return new HttpException({ statusCode: HttpStatus.PAYMENT_REQUIRED, message, ...extra }, HttpStatus.PAYMENT_REQUIRED);
@@ -50,6 +69,7 @@ export class BillingService {
     private readonly db: PrismaService,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+    @Inject(INVOICE_ISSUER) private readonly invoices: InvoiceIssuer,
   ) {}
 
   /** Herkese açık fiyat bilgisi (fiyat sayfası ve abonelik ekranı). */
@@ -139,9 +159,16 @@ export class BillingService {
           periodStart: p.periodStart,
           periodEnd: p.periodEnd,
           failureReason: p.failureReason,
+          refundedAt: p.refundedAt,
           createdAt: p.createdAt,
         })),
-        provider: { key: this.provider.key, enabled: this.provider.enabled, testMode: this.provider.testMode },
+        provider: {
+          key: this.provider.key,
+          enabled: this.provider.enabled,
+          testMode: this.provider.testMode,
+          cardUpdate: this.provider.enabled && !!this.provider.cancelCharge,
+          cardCheckKurus: this.provider.cardCheckKurus ?? null,
+        },
       };
     });
   }
@@ -218,6 +245,7 @@ export class BillingService {
           : now;
       const end = addPeriod(start, period);
       const q = quote(this.pricing, branches, period);
+      const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true } });
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -237,36 +265,54 @@ export class BillingService {
           createdById: access.userId,
         },
       });
-      return { paymentId: id, total: q.totalKurus, buyer: toBuyer(profile) };
+      return { paymentId: id, total: q.totalKurus, buyer: toBuyer(profile), methodRef: previous?.paymentMethodRef ?? null };
     });
 
+    const res = await this.runCheckout(access.accountId, prepared.paymentId, {
+      description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
+      totalKurus: prepared.total,
+      buyer: prepared.buyer,
+      paymentMethodRef: prepared.methodRef,
+    }, now);
+    return res.status === 'REDIRECT' ? res : { status: 'ACTIVE' as const };
+  }
+
+  /**
+   * Sağlayıcının ödeme sayfasını açar (ya da test sağlayıcısında hemen
+   * sonuçlandırır). Bekleyen ödeme kaydı önceden yazılmış olmalı.
+   */
+  private async runCheckout(
+    accountId: string,
+    paymentId: string,
+    req: Pick<CheckoutRequest, 'description' | 'totalKurus' | 'buyer' | 'paymentMethodRef'>,
+    now: Date,
+  ): Promise<{ status: 'REDIRECT'; redirectUrl: string } | { status: 'DONE' }> {
     let result;
     try {
       result = await this.provider.startCheckout({
-        accountId: access.accountId,
-        reference: prepared.paymentId,
-        description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
-        totalKurus: prepared.total,
+        ...req,
+        accountId,
+        reference: paymentId,
         currency: 'TRY',
-        buyer: prepared.buyer,
         returnUrl: `${appUrl()}/panel/abonelik`,
+        callbackUrl: `${apiPublicUrl()}/billing/return/${this.provider.key}`,
+        buyerIp: currentRequestMeta().ip,
       });
     } catch (e) {
-      await this.markFailed(access.accountId, prepared.paymentId, e instanceof PaymentsDisabledError ? e.message : 'Ödeme sağlayıcısına ulaşılamadı.');
+      await this.markFailed(accountId, paymentId, e instanceof PaymentsDisabledError ? e.message : 'Ödeme sağlayıcısına ulaşılamadı.');
       if (e instanceof PaymentsDisabledError) throw new ServiceUnavailableException(e.message);
       this.logger.error(`Ödeme başlatılamadı: ${(e as Error).message}`);
       throw new ServiceUnavailableException('Ödeme sağlayıcısına ulaşılamadı. Biraz sonra tekrar deneyin.');
     }
 
     if (result.kind === 'redirect') {
-      await this.db.run({ accountId: access.accountId }, (tx) =>
-        tx.payment.update({ where: { id: prepared.paymentId }, data: { providerRef: result.providerRef } }),
-      );
-      return { status: 'REDIRECT' as const, redirectUrl: result.url };
+      const ref = result.providerRef;
+      await this.db.run({ accountId }, (tx) => tx.payment.update({ where: { id: paymentId }, data: { providerRef: ref } }));
+      return { status: 'REDIRECT', redirectUrl: result.url };
     }
-    const outcome = await this.finishPayment(access.accountId, prepared.paymentId, result.result, now);
+    const outcome = await this.settle(accountId, paymentId, result.result, now);
     if (!outcome.ok) throw paymentRequired(outcome.reason, { code: 'PAYMENT_FAILED' });
-    return { status: 'ACTIVE' as const };
+    return { status: 'DONE' };
   }
 
   private async markFailed(accountId: string, paymentId: string, reason: string) {
@@ -276,25 +322,139 @@ export class BillingService {
   }
 
   /**
-   * Bekleyen bir ödemenin sonucunu işler (eşzamanlı sonuç ya da bildirim).
-   * Aynı ödeme ikinci kez işlenmez.
+   * Bekleyen ödemenin sonucunu işler, sonra kaydedilmiş sonuca göre dış
+   * işleri yapar (kart doğrulama iadesi, fatura). Aynı ödeme ikinci kez
+   * işlenmez; dış işler yalnızca ilk işlemede yapılır.
    */
-  private async finishPayment(accountId: string, paymentId: string, result: ChargeResult, now: Date) {
+  private async settle(accountId: string, paymentId: string, result: ChargeResult, now: Date, amountKurus?: number): Promise<FinishOutcome> {
+    const outcome = await this.finishPayment(accountId, paymentId, result, now, amountKurus);
+    if (outcome.newly) await this.afterPayment(accountId, paymentId, outcome.kind, now);
+    if (outcome.newly && outcome.kind === 'CARD_UPDATE' && outcome.ok) {
+      // Yeni kartla bekleyen yenileme hemen denenir.
+      const sub = await this.db.run({ accountId }, (tx) => tx.subscription.findUnique({ where: { accountId }, select: { status: true } }));
+      if (sub?.status === 'PAST_DUE') {
+        const r = await this.renewAccount(accountId, now, { force: true }).catch((e) => {
+          this.logger.error(`Kart değişince yenileme yapılamadı (${accountId}): ${(e as Error).message}`);
+          return 'ERROR';
+        });
+        this.logger.log(`Kart değişti, bekleyen yenileme: ${r}`);
+      }
+    }
+    return outcome;
+  }
+
+  /** Ödeme sonucunun dış işleri: hata olursa günlüğe yazılır, sonuç değişmez. */
+  private async afterPayment(accountId: string, paymentId: string, kind: PaymentKindKey, now: Date) {
+    const payment = await this.db.run({ accountId }, (tx) => tx.payment.findUnique({ where: { id: paymentId } }));
+    if (!payment || payment.status !== 'SUCCEEDED') return;
+    if (kind === 'CARD_UPDATE') {
+      if (!this.provider.cancelCharge || payment.refundedAt) return;
+      try {
+        const refunded = await this.provider.cancelCharge(payment.providerRef, { accountId, reference: paymentId, ip: currentRequestMeta().ip });
+        if (refunded) {
+          await this.db.run({ accountId }, (tx) => tx.payment.update({ where: { id: paymentId }, data: { refundedAt: now } }));
+        } else {
+          this.logger.error(`Kart doğrulama tutarı iade edilemedi: ödeme ${paymentId}. Sağlayıcı panelinden elle iade edin.`);
+        }
+      } catch (e) {
+        this.logger.error(`Kart doğrulama tutarı iade edilemedi: ödeme ${paymentId} (${(e as Error).message}). Sağlayıcı panelinden elle iade edin.`);
+      }
+      return;
+    }
+    await this.issueInvoice(accountId, paymentId);
+  }
+
+  /** Başarılı ödeme için fatura kancası. */
+  private async issueInvoice(accountId: string, paymentId: string) {
+    try {
+      const data = await this.db.run({ accountId }, async (tx) => ({
+        payment: await tx.payment.findUnique({ where: { id: paymentId } }),
+        profile: await tx.billingProfile.findUnique({ where: { accountId } }),
+      }));
+      const p = data.payment;
+      if (!p || p.status !== 'SUCCEEDED' || p.kind === 'CARD_UPDATE') return;
+      const pr = data.profile;
+      await this.invoices.issue({
+        accountId,
+        paymentId,
+        kind: p.kind,
+        description:
+          p.kind === 'UPGRADE'
+            ? `Şube artırma (${p.branchCount} şube)`
+            : `Abonelik ${p.kind === 'RENEWAL' ? 'yenileme' : 'başlangıç'}: ${p.branchCount} şube, ${p.period === 'MONTHLY' ? 'aylık' : 'yıllık'}`,
+        netKurus: p.netKurus,
+        taxKurus: p.taxKurus,
+        totalKurus: p.totalKurus,
+        currency: p.currency,
+        periodStart: p.periodStart,
+        periodEnd: p.periodEnd,
+        paidAt: p.updatedAt,
+        providerRef: p.providerRef,
+        buyer: pr && {
+          partyType: pr.partyType,
+          name: pr.name,
+          taxId: pr.taxId,
+          taxOffice: pr.taxOffice,
+          address: pr.address,
+          district: pr.district,
+          city: pr.city,
+          postalCode: pr.postalCode,
+          email: pr.email,
+        },
+      });
+    } catch (e) {
+      this.logger.error(`Fatura kancası çalışmadı: ödeme ${paymentId} (${(e as Error).message}).`);
+    }
+  }
+
+  /**
+   * Bekleyen bir ödemenin sonucunu kaydeder (eşzamanlı sonuç, dönüş ya da
+   * bildirim). Aynı ödeme ikinci kez işlenmez (`newly: false`).
+   */
+  private async finishPayment(accountId: string, paymentId: string, result: ChargeResult, now: Date, amountKurus?: number): Promise<FinishOutcome> {
     return this.db.run({ accountId }, async (tx) => {
       await lockAccount(tx, accountId);
       const payment = await tx.payment.findUnique({ where: { id: paymentId } });
       if (!payment) throw new NotFoundException('Ödeme bulunamadı.');
+      const kind = payment.kind as PaymentKindKey;
       if (payment.status !== 'PENDING') {
-        return payment.status === 'SUCCEEDED' ? { ok: true as const } : { ok: false as const, reason: payment.failureReason ?? 'Ödeme alınamadı.' };
+        return payment.status === 'SUCCEEDED'
+          ? { ok: true as const, kind, newly: false }
+          : { ok: false as const, kind, newly: false, reason: payment.failureReason ?? 'Ödeme alınamadı.' };
       }
       if (!result.ok) {
         await tx.payment.update({
           where: { id: paymentId },
           data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason },
         });
-        return { ok: false as const, reason: result.reason };
+        return { ok: false as const, kind, newly: true, reason: result.reason };
+      }
+      if (amountKurus !== undefined && amountKurus !== payment.totalKurus) {
+        // Beklenmeyen tutar çekildi: abonelik açılmaz, elle incelenmeli.
+        this.logger.error(`Ödeme ${paymentId}: sağlayıcı ${amountKurus} kuruş bildirdi, beklenen ${payment.totalKurus}. Elle inceleyin.`);
+        await tx.payment.update({
+          where: { id: paymentId },
+          data: { status: 'FAILED', providerRef: result.providerRef, failureReason: 'Ödeme tutarı beklenenden farklı; destekle iletişime geçin.' },
+        });
+        return { ok: false as const, kind, newly: false, reason: 'Ödeme tutarı beklenenden farklı; destekle iletişime geçin.' };
       }
       await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef } });
+      if (kind === 'CARD_UPDATE') {
+        if (!result.paymentMethodRef) {
+          await tx.payment.update({ where: { id: paymentId }, data: { failureReason: 'Kart kaydedilmedi; tutar iade edilir.' } });
+          return {
+            ok: false as const,
+            kind,
+            newly: true,
+            reason: 'Kart kaydedilemedi. Ödeme sayfasında kartı kaydetme seçeneğini işaretleyip tekrar deneyin. Çekilen tutar iade edilir.',
+          };
+        }
+        await tx.subscription.update({
+          where: { accountId },
+          data: { paymentMethodRef: result.paymentMethodRef, paymentMethodLabel: result.paymentMethodLabel ?? null, provider: payment.provider },
+        });
+        return { ok: true as const, kind, newly: true };
+      }
       if (payment.kind === 'NEW') {
         // Ödeme sırasında dönem başlangıcı geçmişte kaldıysa (ör. sağlayıcı sayfasında beklendi) şimdiden başlat.
         let start = payment.periodStart;
@@ -338,21 +498,146 @@ export class BillingService {
           data: { status: 'ACTIVE', accessEndsAt: accessEndsAt(end, { graceDays: this.pricing.graceDays, canceled: false }) },
         });
       }
-      return { ok: true as const };
+      return { ok: true as const, kind, newly: true };
     });
   }
 
-  /** Sağlayıcı bildirimi (sağlayıcı sayfasında tamamlanan ödemeler). */
+  /** Bildirimin ait olduğu ödeme kaydı: bizim kimliğimizle ya da sağlayıcı anahtarıyla. */
+  private async findEventPayment(event: PaymentEvent) {
+    return this.db.run({ accountId: event.accountId }, async (tx) => {
+      const p = event.reference
+        ? await tx.payment.findUnique({ where: { id: event.reference } })
+        : await tx.payment.findUnique({ where: { provider_providerRef: { provider: this.provider.key, providerRef: event.providerRef } } });
+      return p && p.provider === this.provider.key && p.accountId === event.accountId ? p : null;
+    });
+  }
+
+  /**
+   * Sağlayıcı bildirimi. Ödeme sayfasında yapılan ödemeleri (ilk ödeme, kart
+   * değiştirme) sonuçlandırır. Kayıtlı karttan çekimlerin sonucu zaten
+   * eşzamanlı alınır; bildirim yalnızca kayıtla çelişiyorsa uyarı yazar.
+   */
   async handleEvent(providerKey: string, headers: Record<string, string | string[] | undefined>, body: unknown, now = new Date()) {
     if (providerKey !== this.provider.key) throw new NotFoundException();
-    const event = this.provider.parseEvent(headers, body);
+    let event: PaymentEvent | 'IGNORED' | null;
+    try {
+      event = await this.provider.parseEvent(headers, body);
+    } catch (e) {
+      // Sağlayıcıya sorulamadı: hata dönülür, sağlayıcı bildirimi tekrar gönderir.
+      this.logger.error(`Bildirim işlenemedi: ${(e as Error).message}`);
+      throw new ServiceUnavailableException('Bildirim şu anda işlenemedi.');
+    }
+    if (event === 'IGNORED') return { received: true };
     if (!event) throw new BadRequestException('Bildirim doğrulanamadı.');
-    const payment = await this.db.run({ accountId: event.accountId }, (tx) =>
-      tx.payment.findUnique({ where: { provider_providerRef: { provider: this.provider.key, providerRef: event.providerRef } } }),
-    );
+    const payment = await this.findEventPayment(event);
     if (!payment) throw new NotFoundException('Ödeme bulunamadı.');
-    await this.finishPayment(event.accountId, payment.id, event.result, now);
+    if (!CHECKOUT_KINDS.includes(payment.kind as PaymentKindKey)) {
+      if (event.result.ok && payment.status === 'FAILED') {
+        this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin (iade ya da dönem uzatma).`);
+      }
+      return { received: true };
+    }
+    if (event.result.ok && payment.status === 'FAILED') {
+      this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin (iade ya da dönem uzatma).`);
+      return { received: true };
+    }
+    await this.settle(event.accountId, payment.id, event.result, now, event.amountKurus);
     return { received: true };
+  }
+
+  /**
+   * Sağlayıcının ödeme sayfasından dönüş (tarayıcı POST eder). Sonuç
+   * sağlayıcıya sorularak doğrulanır; kullanıcı abonelik sayfasına sonucu
+   * gösteren bir adresle yönlendirilir.
+   */
+  async handleReturn(providerKey: string, body: unknown, now = new Date()): Promise<string> {
+    if (providerKey !== this.provider.key || !this.provider.completeReturn) throw new NotFoundException();
+    const page = `${appUrl()}/panel/abonelik`;
+    let outcome;
+    try {
+      outcome = await this.provider.completeReturn(body);
+    } catch (e) {
+      this.logger.error(`Ödeme dönüşü işlenemedi: ${(e as Error).message}`);
+      return `${page}?odeme=hata`;
+    }
+    if (outcome === 'PENDING') return `${page}?odeme=bekliyor`;
+    if (!outcome) return `${page}?odeme=hata`;
+    const payment = await this.findEventPayment(outcome);
+    if (!payment || !CHECKOUT_KINDS.includes(payment.kind as PaymentKindKey)) return `${page}?odeme=hata`;
+    const islem = payment.kind === 'CARD_UPDATE' ? '&islem=kart' : '';
+    if (outcome.result.ok && payment.status === 'FAILED') {
+      this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin.`);
+      return `${page}?odeme=hata${islem}`;
+    }
+    const r = await this.settle(outcome.accountId, payment.id, outcome.result, now, outcome.amountKurus);
+    return `${page}?odeme=${r.ok ? 'basarili' : 'basarisiz'}${islem}`;
+  }
+
+  /**
+   * Kayıtlı kartı değiştirir. Sağlayıcının ödeme sayfasında küçük bir
+   * doğrulama tutarı çekilir, kart saklanır ve tutar hemen iade edilir.
+   * Abonelik "ödeme alınamadı" durumundaysa yeni kartla yenileme hemen denenir.
+   */
+  async updateCard(access: Access, now = new Date()) {
+    if (!this.provider.enabled || !this.provider.cancelCharge) {
+      throw new ServiceUnavailableException('Kart değiştirme bu ödeme sisteminde henüz yok.');
+    }
+    const amount = this.provider.cardCheckKurus ?? 100;
+    const prepared = await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      const pending = await tx.payment.findFirst({
+        where: { status: 'PENDING', createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
+      });
+      if (pending) throw new ConflictException('Tamamlanmamış bir ödeme var. Birkaç dakika sonra tekrar deneyin.');
+      const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
+      if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
+      const id = randomUUID();
+      await tx.payment.create({
+        data: {
+          id,
+          accountId: access.accountId,
+          kind: 'CARD_UPDATE',
+          status: 'PENDING',
+          provider: this.provider.key,
+          providerRef: `pending:${id}`,
+          period: subscription.period,
+          branchCount: subscription.branchLimit,
+          netKurus: amount,
+          taxKurus: 0,
+          totalKurus: amount,
+          periodStart: now,
+          periodEnd: now,
+          createdById: access.userId,
+        },
+      });
+      return { paymentId: id, buyer: toBuyer(profile), methodRef: subscription.paymentMethodRef };
+    });
+    const res = await this.runCheckout(access.accountId, prepared.paymentId, {
+      description: 'Kart doğrulama (tutar hemen iade edilir)',
+      totalKurus: amount,
+      buyer: prepared.buyer,
+      paymentMethodRef: prepared.methodRef,
+    }, now);
+    return res.status === 'REDIRECT' ? res : { status: 'UPDATED' as const };
+  }
+
+  /** "Ödeme alınamadı" durumundaki aboneliği sahibin isteğiyle hemen yeniden dener. */
+  async retryNow(access: Access, now = new Date()) {
+    await this.db.run(access, async (tx) => {
+      const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      if (subscription.status !== 'PAST_DUE') throw new ConflictException('Bekleyen bir yenileme ödemesi yok.');
+      if (subscription.lastRenewalAttemptAt && now.getTime() - subscription.lastRenewalAttemptAt.getTime() < MANUAL_RETRY_MS) {
+        throw new ConflictException('Ödeme az önce denendi. Bir dakika sonra tekrar deneyin.');
+      }
+    });
+    const r = await this.renewAccount(access.accountId, now, { force: true });
+    if (r === 'RENEWED') return { status: 'ACTIVE' as const };
+    if (r === 'SKIPPED') throw new ConflictException('Yenileme şu anda denenemiyor.');
+    const last = await this.db.run(access, (tx) =>
+      tx.payment.findFirst({ where: { kind: 'RENEWAL' }, orderBy: { createdAt: 'desc' }, select: { failureReason: true } }),
+    );
+    throw paymentRequired(last?.failureReason ?? 'Ödeme alınamadı.', { code: 'PAYMENT_FAILED' });
   }
 
   /**
@@ -442,6 +727,7 @@ export class BillingService {
       return true;
     });
     if (!ok) throw paymentRequired(result.ok ? '' : result.reason, { code: 'PAYMENT_FAILED' });
+    await this.issueInvoice(access.accountId, prep.paymentId);
     return { status: 'UPDATED' as const, chargedKurus: prep.total };
   }
 
@@ -520,7 +806,8 @@ export class BillingService {
    * Başarısız olursa abonelik "ödeme bekliyor" olur; ek süre bitene kadar
    * tekrar denenir, sonra hesap salt okunura düşer.
    */
-  async renewAccount(accountId: string, now = new Date()): Promise<'RENEWED' | 'FAILED' | 'SKIPPED'> {
+  async renewAccount(accountId: string, now = new Date(), opts: { force?: boolean } = {}): Promise<'RENEWED' | 'FAILED' | 'SKIPPED'> {
+    const retryGap = opts.force ? MANUAL_RETRY_MS : RENEWAL_RETRY_MS;
     const prep = await this.db.run({ accountId }, async (tx) => {
       await lockAccount(tx, accountId);
       const account = await tx.account.findUnique({ where: { id: accountId } });
@@ -528,7 +815,7 @@ export class BillingService {
       if (!account || !sub || sub.cancelAtPeriodEnd || account.status !== 'ACTIVE') return null;
       if (sub.currentPeriodEnd.getTime() > now.getTime()) return null;
       if (account.accessEndsAt && account.accessEndsAt.getTime() <= now.getTime()) return null;
-      if (sub.lastRenewalAttemptAt && now.getTime() - sub.lastRenewalAttemptAt.getTime() < RENEWAL_RETRY_MS) return null;
+      if (sub.lastRenewalAttemptAt && now.getTime() - sub.lastRenewalAttemptAt.getTime() < retryGap) return null;
       await tx.subscription.update({ where: { accountId }, data: { lastRenewalAttemptAt: now } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId } });
       const active = await countActiveBranches(tx);
@@ -571,7 +858,7 @@ export class BillingService {
           })
         : { ok: false, providerRef: `error:${prep.id}`, reason: 'Kayıtlı ödeme yöntemi ya da fatura bilgisi yok.' };
 
-    return this.db.run({ accountId }, async (tx) => {
+    const outcome = await this.db.run({ accountId }, async (tx) => {
       await lockAccount(tx, accountId);
       if (!result.ok) {
         await tx.payment.update({ where: { id: prep.id }, data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason } });
@@ -598,6 +885,8 @@ export class BillingService {
       });
       return 'RENEWED' as const;
     });
+    if (outcome === 'RENEWED') await this.issueInvoice(accountId, prep.id);
+    return outcome;
   }
 
   /** Yenileme zamanı gelen bütün hesaplar. */

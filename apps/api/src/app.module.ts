@@ -7,6 +7,7 @@ import { AuthController } from './auth/auth.controller';
 import { BillingController } from './billing/billing.controller';
 import { BillingService } from './billing/billing.service';
 import { BILLING_PRICING } from './billing/branch-limit';
+import { INVOICE_ISSUER, invoiceIssuerFromEnv } from './billing/invoice-issuer';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
 import { PHONE_VERIFIER, phoneVerifierFromEnv } from './trial/phone-verifier';
 import { pricingFromEnv } from './billing/pricing';
@@ -105,6 +106,7 @@ function jwtSecret() {
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
+    { provide: INVOICE_ISSUER, useFactory: () => invoiceIssuerFromEnv() },
     { provide: PHONE_VERIFIER, useFactory: () => phoneVerifierFromEnv() },
     { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -111,14 +111,14 @@ describe('ödeme sağlayıcısı', () => {
     const p: import('./payment-provider').PaymentProvider = new DisabledPaymentProvider();
     expect(p.enabled).toBe(false);
     await expect(
-      p.startCheckout({ accountId: 'a', reference: 'r', description: 'd', totalKurus: 1, currency: 'TRY', buyer, returnUrl: 'x' }),
+      p.startCheckout({ accountId: 'a', reference: 'r', description: 'd', totalKurus: 1, currency: 'TRY', buyer, returnUrl: 'x', callbackUrl: 'y' }),
     ).rejects.toThrow();
   });
 
   it('sahte sağlayıcı: sonuç sırası, kayıtlı kart, imzalı bildirim', async () => {
     const p = new FakePaymentProvider('succeed', 'gizli');
     const req = { accountId: 'a', reference: 'r', description: 'd', totalKurus: 100, currency: 'TRY' as const, buyer };
-    const first = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik' });
+    const first = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik', callbackUrl: 'https://x/api/billing/return/fake' });
     expect(first.kind).toBe('completed');
     if (first.kind !== 'completed' || !first.result.ok) throw new Error('beklenmedik');
     expect(first.result.paymentMethodRef).toMatch(/^fake_pm_/);
@@ -129,13 +129,13 @@ describe('ödeme sağlayıcısı', () => {
     expect((await p.chargeSaved('baska_kart', req)).ok).toBe(false);
 
     p.nextOutcomes.push('redirect');
-    const r = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik' });
+    const r = await p.startCheckout({ ...req, returnUrl: 'https://x/panel/abonelik', callbackUrl: 'https://x/api/billing/return/fake' });
     expect(r.kind).toBe('redirect');
 
     const body = { accountId: 'a', providerRef: 'fake_1', ok: true };
-    expect(p.parseEvent({}, body)).toBeNull();
-    expect(p.parseEvent({ 'x-fake-signature': 'yanlis' }, body)).toBeNull();
-    expect(p.parseEvent({ 'x-fake-signature': 'gizli' }, body)?.result.ok).toBe(true);
-    expect(new FakePaymentProvider().parseEvent({ 'x-fake-signature': '' }, body)).toBeNull();
+    expect(await p.parseEvent({}, body)).toBeNull();
+    expect(await p.parseEvent({ 'x-fake-signature': 'yanlis' }, body)).toBeNull();
+    expect((await p.parseEvent({ 'x-fake-signature': 'gizli' }, body))?.result.ok).toBe(true);
+    expect(await new FakePaymentProvider().parseEvent({ 'x-fake-signature': '' }, body)).toBeNull();
   });
 });

@@ -8,13 +8,16 @@
  * (`paymentMethodRef`) verir. Yenileme ve şube artırma bu anahtarla çekilir.
  *
  * `PAYMENT_DRIVER`:
+ *  - `iyzico`: gerçek ödeme (docs/asama-16.md). `IYZICO_API_KEY`,
+ *    `IYZICO_SECRET_KEY` ve `IYZICO_ENV` (`sandbox` ya da `production`).
  *  - `fake` : test ve geliştirme. Gerçek para çekilmez. Üretimde açılamaz.
  *  - `none` : ödeme kapalı; ödeme isteği "henüz bağlanmadı" hatası verir.
- * Varsayılan: üretimde `none`, diğer ortamlarda `fake`. Gerçek bir sağlayıcı
- * eklemek için `PaymentProvider` uygulayan bir sınıf yazıp
- * `paymentProviderFromEnv` içine bağlamak yeterli.
+ * Varsayılan: iyzico anahtarları tanımlıysa `iyzico`; değilse üretimde
+ * `none`, diğer ortamlarda `fake`.
  */
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+
+import { IyzicoPaymentProvider, iyzicoConfigFromEnv } from './iyzico';
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
@@ -38,8 +41,14 @@ export interface ChargeRequest {
 }
 
 export interface CheckoutRequest extends ChargeRequest {
-  /** Sağlayıcı sayfasından dönülecek adres. */
+  /** Ödemeden sonra kullanıcının döneceği panel sayfası. */
   returnUrl: string;
+  /** Sağlayıcının sonucu tarayıcıyla POST ettiği API adresi (`/billing/return/:provider`). */
+  callbackUrl: string;
+  /** Hesabın şu anki kayıtlı ödeme yöntemi (sağlayıcı aynı müşteri altında yeni kart saklasın diye). */
+  paymentMethodRef?: string | null;
+  /** Ödeyen kişinin IP adresi (sağlayıcının dolandırıcılık kontrolü için). */
+  buyerIp?: string;
 }
 
 export type ChargeResult =
@@ -58,9 +67,17 @@ export type CheckoutResult =
 /** Sağlayıcıdan gelen, doğrulanmış bildirim. */
 export interface PaymentEvent {
   accountId: string;
+  /** Bekleyen ödemenin kaydındaki sağlayıcı anahtarı (ör. ödeme sayfası token'ı). */
   providerRef: string;
+  /** Bizim ödeme kaydımızın kimliği (sağlayıcı geri gönderiyorsa). */
+  reference?: string;
+  /** Sağlayıcının bildirdiği çekilen tutar; kayıttakiyle karşılaştırılır. */
+  amountKurus?: number;
   result: ChargeResult;
 }
+
+/** Ödeme sayfasından dönüş: sonuç, henüz kesinleşmedi (`PENDING`) ya da tanınmadı (`null`). */
+export type ReturnOutcome = PaymentEvent | 'PENDING' | null;
 
 export interface PaymentProvider {
   readonly key: string;
@@ -71,8 +88,19 @@ export interface PaymentProvider {
   startCheckout(req: CheckoutRequest): Promise<CheckoutResult>;
   /** Kayıtlı ödeme yönteminden çekim (yenileme, şube artırma). */
   chargeSaved(paymentMethodRef: string, req: ChargeRequest): Promise<ChargeResult>;
-  /** Sağlayıcı bildirimini doğrular. Doğrulanamazsa null. */
-  parseEvent(headers: Record<string, string | string[] | undefined>, body: unknown): PaymentEvent | null;
+  /**
+   * Sağlayıcı bildirimini doğrular. Doğrulanamazsa null; doğru ama bizi
+   * ilgilendirmiyorsa `IGNORED` (sağlayıcı tekrar göndermesin diye 200 döner).
+   */
+  parseEvent(headers: Record<string, string | string[] | undefined>, body: unknown): Promise<PaymentEvent | 'IGNORED' | null>;
+  /** Sağlayıcının ödeme sayfasından dönüşte gönderdiği sonucu doğrular. */
+  completeReturn?(body: unknown): Promise<ReturnOutcome>;
+  /** Kart doğrulaması için çekilen tutarı iade eder. */
+  cancelCharge?(providerRef: string, req: { accountId: string; reference: string; ip?: string }): Promise<boolean>;
+  /** Kayıtlı kartı sağlayıcıdan siler. */
+  deletePaymentMethod?(paymentMethodRef: string): Promise<boolean>;
+  /** Kart değiştirirken çekilip iade edilen doğrulama tutarı (kuruş). */
+  readonly cardCheckKurus?: number;
 }
 
 export class PaymentsDisabledError extends Error {
@@ -96,7 +124,7 @@ export class DisabledPaymentProvider implements PaymentProvider {
     throw new PaymentsDisabledError();
   }
 
-  parseEvent(): PaymentEvent | null {
+  async parseEvent(): Promise<PaymentEvent | null> {
     return null;
   }
 }
@@ -116,6 +144,9 @@ export class FakePaymentProvider implements PaymentProvider {
   /** Bir sonraki işlemlerin sonucu (sırayla tüketilir); boşsa `defaultOutcome`. */
   readonly nextOutcomes: FakeOutcome[] = [];
   readonly charges: { kind: 'checkout' | 'saved'; req: ChargeRequest }[] = [];
+  readonly cancels: string[] = [];
+  readonly deletedMethods: string[] = [];
+  readonly cardCheckKurus = 100;
 
   constructor(
     private readonly defaultOutcome: FakeOutcome = 'succeed',
@@ -159,7 +190,7 @@ export class FakePaymentProvider implements PaymentProvider {
    * `x-fake-signature: <PAYMENT_FAKE_WEBHOOK_SECRET>`. Sır tanımlı değilse
    * bildirim kabul edilmez.
    */
-  parseEvent(headers: Record<string, string | string[] | undefined>, body: unknown): PaymentEvent | null {
+  async parseEvent(headers: Record<string, string | string[] | undefined>, body: unknown): Promise<PaymentEvent | null> {
     if (!this.webhookSecret) return null;
     const sig = headers['x-fake-signature'];
     if (typeof sig !== 'string' || !safeEqual(sig, this.webhookSecret)) return null;
@@ -171,6 +202,30 @@ export class FakePaymentProvider implements PaymentProvider {
       : { ok: false, providerRef: b.providerRef, reason: typeof b.reason === 'string' ? b.reason.slice(0, 200) : 'Ödeme alınamadı.' };
     return { accountId: b.accountId, providerRef: b.providerRef, result };
   }
+
+  /**
+   * Ödeme sayfasından dönüş (test). Gövde bildirimle aynıdır; sır başlık
+   * yerine gövdedeki `signature` alanında gelir. `pending: true` sonucu
+   * henüz belli olmayan ödemeyi taklit eder.
+   */
+  async completeReturn(body: unknown): Promise<ReturnOutcome> {
+    if (!body || typeof body !== 'object') return null;
+    const b = body as Record<string, unknown>;
+    if (b.pending === true && typeof b.signature === 'string' && this.webhookSecret && safeEqual(b.signature, this.webhookSecret)) {
+      return 'PENDING';
+    }
+    return this.parseEvent({ 'x-fake-signature': typeof b.signature === 'string' ? b.signature : undefined }, body);
+  }
+
+  async cancelCharge(providerRef: string): Promise<boolean> {
+    this.cancels.push(providerRef);
+    return true;
+  }
+
+  async deletePaymentMethod(paymentMethodRef: string): Promise<boolean> {
+    this.deletedMethods.push(paymentMethodRef);
+    return true;
+  }
 }
 
 function safeEqual(a: string, b: string) {
@@ -181,8 +236,18 @@ function safeEqual(a: string, b: string) {
 
 export function paymentProviderFromEnv(env: NodeJS.ProcessEnv = process.env): PaymentProvider {
   const production = env.NODE_ENV === 'production';
-  const driver = env.PAYMENT_DRIVER ?? (production ? 'none' : 'fake');
+  const iyzicoKeys = !!(env.IYZICO_API_KEY && env.IYZICO_SECRET_KEY);
+  const driver = env.PAYMENT_DRIVER || (iyzicoKeys ? 'iyzico' : production ? 'none' : 'fake');
   switch (driver) {
+    case 'iyzico': {
+      const config = iyzicoConfigFromEnv(env);
+      if (production && config.environment === 'sandbox' && env.IYZICO_ALLOW_SANDBOX !== '1') {
+        throw new Error(
+          'Üretimde iyzico test ortamı (IYZICO_ENV=sandbox) gerçek para çekmeden abonelik açar. Canlı anahtarlarla IYZICO_ENV=production verin; yalnızca deneme sunucusunda IYZICO_ALLOW_SANDBOX=1 ile açılabilir.',
+        );
+      }
+      return new IyzicoPaymentProvider(config);
+    }
     case 'none':
       return new DisabledPaymentProvider();
     case 'fake': {
@@ -196,6 +261,6 @@ export function paymentProviderFromEnv(env: NodeJS.ProcessEnv = process.env): Pa
       return new FakePaymentProvider(outcome, env.PAYMENT_FAKE_WEBHOOK_SECRET || undefined);
     }
     default:
-      throw new Error(`Bilinmeyen PAYMENT_DRIVER: ${driver} (fake ya da none olmalı).`);
+      throw new Error(`Bilinmeyen PAYMENT_DRIVER: ${driver} (iyzico, fake ya da none olmalı).`);
   }
 }

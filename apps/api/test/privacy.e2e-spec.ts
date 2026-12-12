@@ -8,6 +8,7 @@ import request from 'supertest';
 
 import { MemoryRateLimiter } from '../src/common/rate-limit';
 import { PrivacyService } from '../src/privacy/privacy.service';
+import { FakePaymentProvider, PAYMENT_PROVIDER } from '../src/billing/payment-provider';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
@@ -175,6 +176,14 @@ describe('KVKK ve güvenlik', () => {
     });
 
     it('bekleme süresi dolunca hesap ve bütün verisi silinir; kişiler kalır', async () => {
+      // Ücretli abonelik: sağlayıcıda saklanan kart da silinmeli.
+      await api(C, C)
+        .put('/billing/profile')
+        .send({ partyType: 'INDIVIDUAL', name: 'Ad Soyad', taxId: '10000000146', address: 'Örnek Mah. 1', city: 'İstanbul', email: 'fatura@ornek.test' })
+        .expect(200);
+      const branches = (await api(C, C).get('/branches').expect(200)).body.length;
+      await api(C, C).post('/billing/checkout').send({ branches, period: 'MONTHLY' }).expect(200);
+      await api(C, C).post('/billing/cancel').expect(200);
       await api(C, C).post('/account/closure').send({ password: PASSWORD, confirmName: 'Kapanacak Büfe' }).expect(200);
       const privacy = app.get(PrivacyService);
       // Süre dolmadan silinmez.
@@ -182,6 +191,9 @@ describe('KVKK ve güvenlik', () => {
       const purged = await privacy.purgeDueAccounts(new Date(Date.now() + 31 * DAY));
       expect(purged).toContain(C.accountId);
       expect(purged).not.toContain(A.accountId);
+      const payments = app.get(PAYMENT_PROVIDER) as FakePaymentProvider;
+      expect(payments.deletedMethods).toHaveLength(1);
+      expect(payments.deletedMethods[0]).toMatch(/^fake_pm_/);
 
       const me = await api(C, null).get('/me').expect(200);
       expect(me.body.accounts).toEqual([]);

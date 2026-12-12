@@ -550,6 +550,8 @@ enum PaymentKind {
   RENEWAL
   /// Dönem içinde şube artırma farkı.
   UPGRADE
+  /// Kart değiştirme: küçük bir doğrulama tutarı çekilir ve hemen iade edilir.
+  CARD_UPDATE
 }
 
 enum PaymentStatus {
@@ -576,6 +578,8 @@ model Payment {
   periodStart   DateTime      @map("period_start")
   periodEnd     DateTime      @map("period_end")
   failureReason String?       @map("failure_reason")
+  /// Tutar iade edildiyse (kart doğrulama) iade zamanı.
+  refundedAt    DateTime?     @map("refunded_at")
   createdById   String?       @map("created_by_id") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
