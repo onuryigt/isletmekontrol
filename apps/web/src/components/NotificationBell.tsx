@@ -31,12 +31,24 @@ export type BellVariant = 'panel' | 'staff';
  * kendisine verilen görev, izninin sonucu) personel ekranına; yöneticiyi
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
-export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null }, variant: BellVariant): string | null {
+export function notificationTarget(
+  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
+  variant: BellVariant,
+): string | null {
   // Ciro hedefi ve gün içi satış uyarıları: sunucu genel bakışın gününü ve
   // şubesini bağlantıya yazar.
   if (n.kind.startsWith('SALES_')) {
     if (variant !== 'panel') return null;
     return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
+  }
+  // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
+  const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
+  if (n.kind === 'SHIFT_REQUEST_PENDING') {
+    if (variant !== 'panel') return null;
+    return requestId ? `/panel/vardiya-talepleri?id=${requestId}` : '/panel/vardiya-talepleri';
+  }
+  if (['SHIFT_REQUEST_OFFERED', 'SHIFT_REQUEST_DECLINED', 'SHIFT_REQUEST_APPROVED', 'SHIFT_REQUEST_REJECTED'].includes(n.kind)) {
+    return requestId ? `/m/vardiya?talep=${requestId}` : '/m/vardiya';
   }
   const personal: Record<string, string> = {
     LEAVE_APPROVED: '/m/izin',
@@ -45,15 +57,9 @@ export function notificationTarget(n: Pick<NotificationItem, 'entityType' | 'kin
     SHIFT_ASSIGNED: '/m/vardiya',
     SHIFT_CHANGED: '/m/vardiya',
     SHIFT_CANCELLED: '/m/vardiya',
-    // Vardiya değişikliği/takas talepleri (22. aşama) telefon uygulamasında yanıtlanır.
-    SHIFT_REQUEST_OFFERED: '/m/vardiya',
-    SHIFT_REQUEST_DECLINED: '/m/vardiya',
-    SHIFT_REQUEST_APPROVED: '/m/vardiya',
-    SHIFT_REQUEST_REJECTED: '/m/vardiya',
   };
   const managerial: Record<string, string> = {
     LEAVE_REQUESTED: '/panel/izinler',
-    SHIFT_REQUEST_PENDING: '/panel/vardiya',
     TASK_COMPLETED: '/panel/gorevler',
     INVITATION_ACCEPTED: '/panel/kisiler',
   };

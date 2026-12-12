@@ -17,11 +17,13 @@ import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import ReportIcon from '@mui/icons-material/Assessment';
 import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import SyncAltIcon from '@mui/icons-material/SyncAlt';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import {
   Alert,
   AppBar,
   Avatar,
+  Badge,
   Box,
   Button,
   Divider,
@@ -45,6 +47,8 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { BRAND } from '../../config';
 import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { useShiftRequestsToDecide } from '../../lib/queries';
+import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess, useSession } from '../../lib/session';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
@@ -61,6 +65,8 @@ interface NavItem {
   permission?: PermissionKey;
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
+  /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
+  badge?: 'shiftRequests';
 }
 
 export const NAV: NavItem[] = [
@@ -69,6 +75,7 @@ export const NAV: NavItem[] = [
   { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
   { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
   { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
+  { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
   { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
   { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
   { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
@@ -109,6 +116,8 @@ export function PanelLayout() {
 
   const owner = isOwner(access);
   const items = NAV.filter((n) => (n.ownerOnly ? owner : !n.permission || can(access, n.permission)));
+  const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
+  const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
   const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
   const onBillingPage = location.pathname === '/panel/abonelik';
@@ -155,6 +164,7 @@ export function PanelLayout() {
           >
             <ListItemIcon sx={{ minWidth: 40 }}>{n.icon}</ListItemIcon>
             <ListItemText primary={n.label} />
+            {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
           </ListItemButton>
         ))}
       </List>
