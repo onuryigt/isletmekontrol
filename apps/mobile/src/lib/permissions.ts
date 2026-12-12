@@ -22,7 +22,10 @@ export type PermissionKey =
   | 'LEAVE_APPROVE'
   | 'TASK_VIEW'
   | 'TASK_MANAGE'
-  | 'REPORT_VIEW';
+  | 'REPORT_VIEW'
+  | 'SALES_VIEW'
+  | 'SALES_MANAGE'
+  | 'PAYROLL_VIEW';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -66,6 +69,36 @@ export function isManager(access: MyAccess | undefined | null): boolean {
   return MANAGEMENT.some((k) => can(access, k));
 }
 
+
+/**
+ * İzin başkaları üzerinde geçerli mi? "Yalnız kendisi" kapsamı yönetim
+ * sayılmaz (ör. personelin kendi görevlerini görmesi).
+ */
+export function canManage(access: MyAccess | undefined | null, key: PermissionKey): boolean {
+  const scope = scopeOf(access, key);
+  return !!scope && scope !== 'OWN';
+}
+
+export type ManagerRoute = '/izin-onay' | '/ekip-gorevleri' | '/satis';
+
+export interface ManagerTool {
+  key: 'leaves' | 'tasks' | 'sales';
+  title: string;
+  text: string;
+  permission: PermissionKey;
+  to: ManagerRoute;
+}
+
+/** Telefondaki yönetici ekranları; her biri ilgili izin (kendisi dışında) varsa görünür. */
+export const MANAGER_TOOLS: ManagerTool[] = [
+  { key: 'leaves', title: 'İzin onayları', text: 'Bekleyen talepleri onaylayın ya da reddedin.', permission: 'LEAVE_APPROVE', to: '/izin-onay' },
+  { key: 'tasks', title: 'Ekip görevleri', text: 'Personele görev verin, durumunu izleyin.', permission: 'TASK_MANAGE', to: '/ekip-gorevleri' },
+  { key: 'sales', title: 'Günlük satış', text: 'Şube cirosu, dünle ve hedefle karşılaştırma.', permission: 'SALES_VIEW', to: '/satis' },
+];
+
+export function managerTools(access: MyAccess | undefined | null): ManagerTool[] {
+  return MANAGER_TOOLS.filter((t) => canManage(access, t.permission));
+}
 
 /** Hesap sahibi mi? Abonelik ekranı yalnızca sahibe açık. */
 export function isOwner(access: MyAccess | undefined | null): boolean {

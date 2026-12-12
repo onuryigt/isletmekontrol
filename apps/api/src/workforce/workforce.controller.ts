@@ -12,6 +12,7 @@ import {
   CreateTaskDto,
   DecideLeaveDto,
   LeaveQueryDto,
+  MyBranchesQueryDto,
   PositionDto,
   ShiftQueryDto,
   TaskDoneDto,
@@ -194,11 +195,26 @@ export class BranchStaffController {
   }
 }
 
+/**
+ * Kişinin bir izinle iş yapabildiği şubeler (`GET /me/branches?permission=TASK_MANAGE`).
+ * Tek bir izin istemez: hesabın aktif üyesi olmak yeter, liste izne göre süzülür.
+ */
+@Controller('me')
+export class MyBranchesController {
+  constructor(private readonly service: StaffService) {}
+
+  @Get('branches')
+  branches(@CurrentAccess() access: Access, @Query() q: MyBranchesQueryDto) {
+    return this.service.myBranches(access, q.permission);
+  }
+}
+
 export const WORKFORCE_CONTROLLERS = [
   ShiftsController,
   AttendanceController,
   TasksController,
   LeavesController,
   BranchStaffController,
+  MyBranchesController,
 ];
 export const WORKFORCE_PROVIDERS = [ShiftsService, AttendanceService, TasksService, LeavesService, StaffService];

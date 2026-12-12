@@ -19,6 +19,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { PERMISSIONS } from '../access/permissions';
+
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -129,6 +131,10 @@ export class CreateLeaveDto {
 
 export class LeaveQueryDto {
   @IsOptional() @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']) status?: string;
+}
+
+export class MyBranchesQueryDto {
+  @IsIn(PERMISSIONS.map((p) => p.key), { message: 'Geçerli bir izin adı verin.' }) permission: string;
 }
 
 export class DecideLeaveDto {

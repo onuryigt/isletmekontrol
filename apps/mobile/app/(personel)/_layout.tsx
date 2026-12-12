@@ -5,7 +5,7 @@ import { useNotificationHandling, usePushRegistration } from '../../src/lib/useP
 import { Loading } from '../../src/ui/components';
 import { colors } from '../../src/ui/theme';
 
-/** Giriş yapmış ve işyeri seçmiş personelin ekranları. */
+/** Giriş yapmış ve işyeri seçmiş kişinin ekranları (yönetici ekranları rol izniyle açılır). */
 export default function StaffLayout() {
   const { ready, token, accountId, loading } = useSession();
   if (!ready || loading) return <Loading />;
@@ -34,6 +34,10 @@ function StaffStack() {
       <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
       <Stack.Screen name="bildirim-ayarlari" options={{ title: 'Bildirim ayarları' }} />
       <Stack.Screen name="telefon" options={{ title: 'Telefonum' }} />
+      <Stack.Screen name="izin-onay" options={{ title: 'İzin onayları' }} />
+      <Stack.Screen name="ekip-gorevleri" options={{ title: 'Ekip görevleri' }} />
+      <Stack.Screen name="gorev-ver" options={{ title: 'Görev ver' }} />
+      <Stack.Screen name="satis" options={{ title: 'Günlük satış' }} />
     </Stack>
   );
 }

@@ -61,6 +61,8 @@ interface Payload {
   body: string | null;
   link: string | null;
   branchId: string | null;
+  entityType: string | null;
+  entityId: string | null;
 }
 
 interface OutboxRow {
@@ -134,7 +136,15 @@ export class NotificationsService {
       })),
     });
     if (this.channels.length) {
-      const payload: Payload = { kind: n.kind, title, body, link: n.link ?? null, branchId: n.branchId ?? null };
+      const payload: Payload = {
+        kind: n.kind,
+        title,
+        body,
+        link: n.link ?? null,
+        branchId: n.branchId ?? null,
+        entityType: n.entityType ?? null,
+        entityId: n.entityId ?? null,
+      };
       onCommit(() => this.deliver(accountId, recipients, payload));
     }
     return recipients.length;

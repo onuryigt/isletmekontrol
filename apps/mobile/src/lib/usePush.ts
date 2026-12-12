@@ -43,8 +43,8 @@ export function useNotificationHandling() {
     const id = response.notification.request.identifier;
     if (handled.current === id) return;
     handled.current = id;
-    const data = (response.notification.request.content.data ?? {}) as { kind?: string; accountId?: string };
+    const data = (response.notification.request.content.data ?? {}) as { kind?: string; accountId?: string; entityId?: string };
     if (data.accountId && data.accountId !== accountId && accounts.some((a) => a.id === data.accountId)) selectAccount(data.accountId);
-    router.push(routeForNotification(data.kind));
+    router.push(routeForNotification(data.kind, data.entityId) as never);
   }, [response, accountId, accounts, selectAccount, router]);
 }
