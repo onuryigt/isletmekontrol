@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type { AuditPage, ClosureStatus } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
+import { PhoneSettingsCard } from '../../components/PhoneVerification';
 import { saveBlob } from '../../lib/download';
 import { fmtDateTime } from '../../lib/format';
 import { useAccess, useSession } from '../../lib/session';
@@ -76,6 +77,7 @@ export function MyDataSection() {
 
   return (
     <Stack spacing={2}>
+      <PhoneSettingsCard />
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>

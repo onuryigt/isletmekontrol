@@ -36,19 +36,13 @@ uzayı küçük). Kişisel veri olarak değerlendirilmeli; KVKK aydınlatma
 metninde "ücretsiz denemenin tekrar kullanımını önlemek" amacı yazılmalı
 (avukat gözden geçirirken).
 
-## Sınırı: telefon doğrulanmıyor
+## Telefon doğrulaması (19. aşama)
 
-Kayıtta yazılan telefon şimdilik doğrulanmıyor. Bu yüzden sınır, aynı
-numarayla ya da aynı vergi numarasıyla tekrar gelenleri durdurur; her
-seferinde başka bir numara yazan kişiyi durduramaz.
+SMS sağlayıcısı açıkken (`SMS_DRIVER=netgsm`) kayıt, yeni hesap ve telefon
+değişikliği telefona gelen 6 haneli kodu ister. Doğrulanmamış bir numarayla
+deneme başlamaz; her seferinde başka numara yazan kişi o numaraya gelen
+kodu da girmek zorundadır. Ayrıntılar ve sınırlar: `docs/asama-19.md`.
 
-Gerçek doğrulama için bir **SMS sağlayıcısı** gerekir (ör. Netgsm, İleti
-Merkezi, Twilio; hesap açmak ve ücret ödemek gerekir). Kod buna hazır:
-
-- `apps/api/src/trial/phone-verifier.ts` içindeki `PhoneVerifier` arayüzü.
-  Kayıt ve yeni hesap akışı telefonu buradan geçirir. Şimdilik tek sürücü
-  `none` (`PHONE_VERIFY_DRIVER=none`): doğrulama yapmaz.
-- Kayıt isteği isteğe bağlı `phoneCode` alanını kabul ediyor.
-- Sağlayıcı seçilince yapılacaklar: sağlayıcı sürücüsü (`enabled = true`,
-  kodu kontrol eder), kod gönderen bir uç (`POST /auth/phone-code`, hız
-  sınırlı), kayıt formunda "Kod gönder" ve kod alanı.
+Sağlayıcı seçilene kadar `SMS_DRIVER=none` kalır. O zaman telefon eskisi gibi
+doğrulanmadan kaydedilir ve sınır yalnızca aynı numara ya da aynı vergi
+numarasıyla tekrar geleni durdurur.

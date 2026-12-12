@@ -3,6 +3,8 @@ import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
+import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
+import type { PhoneCodeSent } from '../../api/types';
 import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
@@ -24,7 +26,9 @@ export function validateSignup(v: { fullName: string; email: string; password: s
 }
 
 export function SignupPage() {
-  const { signup } = useSession();
+  const { signup, api } = useSession();
+  const phoneRequired = usePhoneVerificationRequired();
+  const [phoneCode, setPhoneCode] = useState('');
   const navigate = useNavigate();
   const { search } = useLocation();
   // Fiyat sayfasından gelen seçim (?sube=3&donem=yillik): abonelik ekranında hazır gelir.
@@ -42,6 +46,7 @@ export function SignupPage() {
     e.preventDefault();
     setTouched(true);
     if (Object.keys(errors).length || !consentGiven(consent)) return;
+    if (phoneRequired && !validPhoneCode(phoneCode)) return;
     setBusy(true);
     setError(null);
     try {
@@ -50,6 +55,7 @@ export function SignupPage() {
         email: v.email.trim(),
         password: v.password,
         phone: v.phone.trim(),
+        phoneCode: phoneRequired ? phoneCode : undefined,
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
         branchName: v.branchName.trim() || undefined,
@@ -86,6 +92,15 @@ export function SignupPage() {
               helperText={show('phone') ?? 'Ücretsiz deneme her telefon numarasına bir kez verilir.'}
             />
           </Stack>
+          {phoneRequired && (
+            <PhoneCodeInput
+              phone={v.phone}
+              code={phoneCode}
+              onCode={setPhoneCode}
+              showError={touched}
+              send={() => api.post<PhoneCodeSent>('/auth/phone/code', { phone: v.phone.trim() }, { account: false })}
+            />
+          )}
           <TextField
             label="Parola"
             type="password"

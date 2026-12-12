@@ -10,6 +10,26 @@ export interface User {
   /** E-posta doğrulandı mı. Eski yanıtlarda olmayabilir: yoksa doğrulanmış sayılır. */
   emailVerified?: boolean;
   emailVerifiedAt?: string | null;
+  /** Telefon SMS koduyla doğrulandı mı. Eski yanıtlarda yok. */
+  phoneVerified?: boolean;
+}
+
+/** SMS ile telefon doğrulaması ayarı (`GET /auth/phone/config`). */
+export interface PhoneConfig {
+  /** Doğrulama açık mı: açıksa kayıt, yeni hesap ve telefon değişikliği kod ister. */
+  required: boolean;
+  codeLength: number;
+  ttlMinutes: number;
+  resendSeconds: number;
+  /** Gerçek SMS mi gidiyor (değilse kod sunucu günlüğüne yazılıyor: test sunucusu). */
+  smsDelivered?: boolean;
+}
+
+export interface PhoneCodeSent {
+  sent: boolean;
+  expiresAt: string;
+  retryAfterSec: number;
+  smsDelivered?: boolean;
 }
 
 /** Kayıttaki e-posta doğrulamasının durumu. */
