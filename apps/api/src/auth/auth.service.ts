@@ -168,6 +168,7 @@ export class AuthService {
       role,
       membershipId: access.membershipId,
       permissions: access.permissionMap(),
+      modules: access.moduleMap(),
       units: access.directUnits(),
     };
   }

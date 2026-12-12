@@ -1,0 +1,65 @@
+/**
+ * İsteğe bağlı modüller (27. aşama).
+ *
+ * Bir modül, işletmenin kullanmayı seçebileceği bir özellik kümesidir.
+ * Modül hesap bazında açılır veya kapanır (bir hesabın bütün işletme ve
+ * şubeleri için). Modül kapalıyken ona bağlı izinler, rollerde kayıtlı
+ * olsalar bile etkisizdir: menüde görünmez, uçlar 403 `MODULE_DISABLED`
+ * döner, zamanlanmış işler o hesabı atlar. Veriler silinmez; modül yeniden
+ * açılınca her şey kaldığı yerden görünür.
+ *
+ * Saf mantık: veritabanına dokunmaz.
+ */
+import type { PermissionKey } from '../access/permissions';
+
+export interface ModuleDef {
+  key: string;
+  label: string;
+  description: string;
+  /** Yeni açılan hesapta açık mı? */
+  defaultEnabled: boolean;
+  /** Modül kapalıyken etkisiz kalan izinler. */
+  permissions: readonly PermissionKey[];
+}
+
+export const MODULES = [
+  {
+    key: 'SALES',
+    label: 'Satış ve kasa',
+    description:
+      'Kasa satışlarını dosyayla ya da kasa bağlantısıyla içeri alır; satış raporları, günlük ciro kartları, şube ciro hedefleri, ciro uyarıları ve personel maliyetinin ciroya oranı. Kasanız uygunsa açın. Kapatınca satış verileri silinmez, yalnızca gizlenir; kasa bağlantıları satış göndermeyi durdurur.',
+    defaultEnabled: false,
+    permissions: ['SALES_VIEW', 'SALES_MANAGE'],
+  },
+] as const satisfies readonly ModuleDef[];
+
+export type ModuleKey = (typeof MODULES)[number]['key'];
+
+export const MODULE_KEYS: ModuleKey[] = MODULES.map((m) => m.key);
+
+const BY_KEY = new Map<string, ModuleDef>(MODULES.map((m) => [m.key, m]));
+const BY_PERMISSION = new Map<string, ModuleKey>(
+  MODULES.flatMap((m) => m.permissions.map((p) => [p, m.key] as [string, ModuleKey])),
+);
+
+export function isModuleKey(key: string): key is ModuleKey {
+  return BY_KEY.has(key);
+}
+
+export function getModule(key: string): ModuleDef | undefined {
+  return BY_KEY.get(key);
+}
+
+/** Bu izin hangi modüle bağlı? Bağlı değilse `undefined` (her zaman açık). */
+export function moduleOfPermission(permission: string): ModuleKey | undefined {
+  return BY_PERMISSION.get(permission);
+}
+
+/**
+ * Hesabın açık modülleri. Kaydı olmayan modül varsayılan değerini alır;
+ * bilinmeyen kayıtlar (kaldırılmış eski modüller) yok sayılır.
+ */
+export function enabledModules(rows: { module: string; enabled: boolean }[]): ModuleKey[] {
+  const saved = new Map(rows.map((r) => [r.module, r.enabled]));
+  return MODULES.filter((m) => saved.get(m.key) ?? m.defaultEnabled).map((m) => m.key);
+}

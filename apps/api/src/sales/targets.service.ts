@@ -32,6 +32,7 @@ import {
 } from '../common/clock';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { parseDay } from '../workforce/dates';
@@ -332,6 +333,8 @@ export class SalesTargetsService {
       if (!account) return [];
       const state = effectiveAccountState(account, now);
       if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') return [];
+      // Satış ve kasa modülü kapalıysa hedef kontrolü ve uyarılar çalışmaz.
+      if (!(await isModuleEnabled(tx, 'SALES'))) return [];
       const targets = await tx.branchSalesTarget.findMany({
         where: { alertEnabled: true, branch: { archivedAt: null, business: { archivedAt: null } } },
         include: { branch: { include: { business: { select: { timezone: true } } } } },
@@ -403,6 +406,8 @@ export class SalesTargetsService {
       if (!account) return [];
       const state = effectiveAccountState(account, now);
       if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') return [];
+      // Satış ve kasa modülü kapalıysa hedef kontrolü ve uyarılar çalışmaz.
+      if (!(await isModuleEnabled(tx, 'SALES'))) return [];
       const targets = await tx.branchSalesTarget.findMany({
         where: {
           OR: [{ intradayEnabled: true }, { noSalesMinutes: { gt: 0 } }],

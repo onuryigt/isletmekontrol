@@ -114,7 +114,22 @@ export interface MyAccess {
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
   permissions: Partial<Record<string, Scope>>;
+  /**
+   * Hesabın modülleri (27. aşama): anahtar → açık mı. Kapalı modülün izinleri
+   * `permissions` içinde zaten yoktur. Eski sunucu göndermezse hepsi açık sayılır.
+   */
+  modules?: Partial<Record<string, boolean>>;
   units: { businessIds: string[]; branchIds: string[] };
+}
+
+/** Ayarlar > Modüller listesindeki bir modül. */
+export interface AccountModule {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  updatedAt: string | null;
 }
 
 export interface Business {

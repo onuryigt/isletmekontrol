@@ -16,6 +16,8 @@ import type { Request } from 'express';
 
 import { effectiveAccountState } from '../billing/account-state';
 import { Public } from '../common/decorators';
+import { moduleDisabled } from '../modules/errors';
+import { isModuleEnabled } from '../modules/module-state';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { PrismaService } from '../db/prisma.service';
 import { PushSaleDto, PushSalesDto } from './dto';
@@ -105,6 +107,7 @@ export class SalesIngestService {
         if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') {
           throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: 'Hesap salt okunur; satış kabul edilmiyor.' });
         }
+        if (!(await isModuleEnabled(tx, 'SALES'))) throw moduleDisabled('SALES');
         const branch = await tx.branch.findUnique({ where: { id: key.branch_id }, select: { businessId: true, archivedAt: true, business: { select: { currency: true } } } });
         if (!branch || branch.archivedAt) throw new ForbiddenException('Şube kapatılmış; satış kabul edilmiyor.');
         const sales = dto.sales.map((s) => normalizePush(s, key.branch_id));

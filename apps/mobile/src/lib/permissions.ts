@@ -98,6 +98,19 @@ export const MANAGER_TOOLS: ManagerTool[] = [
   { key: 'sales', title: 'Günlük satış', text: 'Şube cirosu, dünle ve hedefle karşılaştırma.', permission: 'SALES_VIEW', to: '/satis' },
 ];
 
+/** Hangi izin hangi modüle bağlı; modül kapalıyken sunucu bu izinleri hiç göndermez. */
+const PERMISSION_MODULE: Partial<Record<PermissionKey, { key: string; label: string }>> = {
+  SALES_VIEW: { key: 'SALES', label: 'Satış ve kasa' },
+  SALES_MANAGE: { key: 'SALES', label: 'Satış ve kasa' },
+};
+
+/** İzin, hesapta kapalı bir modüle bağlıysa o modül (adıyla); değilse null. */
+export function moduleOffFor(access: MyAccess | undefined | null, permission: PermissionKey): { key: string; label: string } | null {
+  const m = PERMISSION_MODULE[permission];
+  if (!m || !access) return null;
+  return access.modules?.[m.key] === false ? m : null;
+}
+
 export function managerTools(access: MyAccess | undefined | null): ManagerTool[] {
   return MANAGER_TOOLS.filter((t) => canManage(access, t.permission));
 }

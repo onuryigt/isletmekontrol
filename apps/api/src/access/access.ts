@@ -6,6 +6,7 @@
  */
 import { PermissionScope } from '@prisma/client';
 
+import { MODULE_KEYS, ModuleKey, moduleOfPermission } from '../modules/modules';
 import { SCOPE_RANK } from './permissions';
 
 export interface AccessInput {
@@ -19,6 +20,11 @@ export interface AccessInput {
   unitBusinessIds: string[];
   /** Üyenin doğrudan bağlı olduğu şubeler ve işletmeleri. */
   unitBranches: { branchId: string; businessId: string }[];
+  /**
+   * Hesabın açık modülleri. Kapalı modülün izinleri rolde olsa da etkisizdir.
+   * Verilmezse bütün modüller açık sayılır (yalnızca birim testleri için).
+   */
+  modules?: readonly string[];
 }
 
 export interface BranchRef {
@@ -37,7 +43,11 @@ export class Access {
   readonly membershipId: string;
   readonly roleId: string;
   readonly isOwner: boolean;
+  /** Etkin izinler: rolün izinleri, kapalı modüllerinkiler hariç. */
   private readonly perms = new Map<string, PermissionScope>();
+  /** Roldeki bütün izinler (yetki devri denetimi bunlara bakar). */
+  private readonly rolePerms = new Map<string, PermissionScope>();
+  private readonly modules: Set<string>;
   /** Doğrudan bağlı işletmeler: içindeki bütün şubeler kapsanır. */
   private readonly directBusinessIds: Set<string>;
   private readonly branchIds: Set<string>;
@@ -50,9 +60,14 @@ export class Access {
     this.membershipId = input.membershipId;
     this.roleId = input.roleId;
     this.isOwner = input.isOwner;
+    this.modules = new Set(input.modules ?? MODULE_KEYS);
     for (const { permission, scope } of input.permissions) {
-      const prev = this.perms.get(permission);
-      if (!prev || SCOPE_RANK[scope] > SCOPE_RANK[prev]) this.perms.set(permission, scope);
+      const prev = this.rolePerms.get(permission);
+      if (!prev || SCOPE_RANK[scope] > SCOPE_RANK[prev]) this.rolePerms.set(permission, scope);
+    }
+    for (const [permission, scope] of this.rolePerms) {
+      const module = moduleOfPermission(permission);
+      if (!module || this.modules.has(module)) this.perms.set(permission, scope);
     }
     this.directBusinessIds = new Set(input.unitBusinessIds);
     this.branchIds = new Set(input.unitBranches.map((b) => b.branchId));
@@ -68,6 +83,26 @@ export class Access {
 
   has(permission: string): boolean {
     return this.perms.has(permission);
+  }
+
+  /** Modül bu hesapta açık mı? */
+  moduleEnabled(module: ModuleKey): boolean {
+    return this.modules.has(module);
+  }
+
+  /** Açık modüller → true/false. Arayüz "modül kapalı" durumunu buna göre gösterir. */
+  moduleMap(): Record<ModuleKey, boolean> {
+    return Object.fromEntries(MODULE_KEYS.map((k) => [k, this.modules.has(k)])) as Record<ModuleKey, boolean>;
+  }
+
+  /**
+   * İzin rolde var ama bağlı olduğu modül kapalı mı? Öyleyse modülün
+   * anahtarı, değilse `undefined`.
+   */
+  blockedByModule(permission: string): ModuleKey | undefined {
+    if (!this.rolePerms.has(permission)) return undefined;
+    const module = moduleOfPermission(permission);
+    return module && !this.modules.has(module) ? module : undefined;
   }
 
   /** İzin → en geniş kapsam. Arayüz menüleri ve düğmeleri buna göre çizer. */
@@ -142,8 +177,9 @@ export class Access {
    */
   canGrant(permissions: { permission: string; scope: PermissionScope }[]): boolean {
     if (this.isOwner) return true;
+    // Modül kapalı olsa da roldeki izin devredilebilir (rol düzenleme modülden bağımsız).
     return permissions.every(({ permission, scope }) => {
-      const mine = this.perms.get(permission);
+      const mine = this.rolePerms.get(permission);
       return mine !== undefined && SCOPE_RANK[mine] >= SCOPE_RANK[scope];
     });
   }

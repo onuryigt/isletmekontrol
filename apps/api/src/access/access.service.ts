@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../db/prisma.service';
 import { effectiveAccountState } from '../billing/account-state';
+import { enabledModules } from '../modules/modules';
 import { Access } from './access';
 
 export type AccessLoadResult =
@@ -24,6 +25,7 @@ export class AccessService {
         },
       });
       if (!membership) return { ok: false, reason: 'NOT_MEMBER' } as const;
+      const moduleRows = await tx.accountModule.findMany({ select: { module: true, enabled: true } });
       const access = new Access({
         userId,
         accountId,
@@ -38,6 +40,7 @@ export class AccessService {
         unitBranches: membership.units
           .filter((u) => u.branch)
           .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
+        modules: enabledModules(moduleRows),
       });
       // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.
       const state = effectiveAccountState(membership.account);
