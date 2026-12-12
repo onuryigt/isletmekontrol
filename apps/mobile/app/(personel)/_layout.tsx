@@ -33,6 +33,7 @@ function StaffStack() {
       <Stack.Screen name="izin" options={{ title: 'İzin talebi' }} />
       <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
       <Stack.Screen name="bildirim-ayarlari" options={{ title: 'Bildirim ayarları' }} />
+      <Stack.Screen name="telefon" options={{ title: 'Telefonum' }} />
     </Stack>
   );
 }

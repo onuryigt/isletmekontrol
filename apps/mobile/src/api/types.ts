@@ -8,6 +8,28 @@ export interface User {
   email: string;
   fullName: string;
   phone: string | null;
+  /** Telefon SMS koduyla doğrulandı mı (19. aşama; eski sunucuda gelmez). */
+  phoneVerified?: boolean;
+  emailVerified?: boolean;
+}
+
+/** `GET /auth/phone/config`: SMS ile telefon doğrulaması açık mı. */
+export interface PhoneConfig {
+  /** Açıksa telefon değişikliği (ve web'de kayıt, yeni hesap) SMS kodu ister. */
+  required: boolean;
+  codeLength: number;
+  ttlMinutes: number;
+  resendSeconds: number;
+  /** Gerçek SMS mi gidiyor (değilse kod sunucu günlüğüne yazılıyor: test kurulumu). */
+  smsDelivered?: boolean;
+}
+
+/** `POST /me/phone/code` yanıtı. */
+export interface PhoneCodeSent {
+  sent: boolean;
+  expiresAt: string;
+  retryAfterSec: number;
+  smsDelivered?: boolean;
 }
 
 /** Hesap neden salt okunur ya da askıda. */

@@ -30,6 +30,7 @@ export default function RootLayout() {
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="giris" options={{ headerShown: false }} />
             <Stack.Screen name="hesaplar" options={{ title: 'İşyeri seçin', headerBackVisible: false }} />
+            <Stack.Screen name="telefon-dogrula" options={{ title: 'Telefon doğrulama', headerBackVisible: false }} />
             <Stack.Screen name="(personel)" options={{ headerShown: false }} />
           </Stack>
         </SessionProvider>

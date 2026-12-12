@@ -88,6 +88,6 @@ kullanın, gerçek müşteriye açık bir kurulumda kullanmayın.
 
 ## Sonraya kalan
 
-- Mobil (Expo) uygulamada telefon değiştirme ekranı yok; personel telefonunu
-  web'deki Verilerim sayfasından değiştirir.
+- ~~Mobil (Expo) uygulamada telefon değiştirme ekranı yok.~~ 20. aşamada
+  eklendi (`docs/asama-20.md`).
 - Yurt dışı numaralar kabul edilmiyor (yalnızca +90 5xx).

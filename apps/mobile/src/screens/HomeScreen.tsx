@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { MyAccess } from '../api/types';
 import { BRAND } from '../config';
 import { accountStatusText, can, isManager, PermissionKey } from '../lib/permissions';
+import { usePhoneConfig } from '../lib/phone';
 import { useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
@@ -50,6 +51,8 @@ export function HomeScreen() {
   const firstName = user?.fullName.split(/\s+/)[0] ?? '';
   const status = access.data?.account.status;
   const unreadCount = unread.data?.unread ?? 0;
+  const phoneRequired = usePhoneConfig().data?.required === true;
+  const phoneUnverified = phoneRequired && !!user && user.phoneVerified === false;
 
   return (
     <Screen
@@ -87,6 +90,11 @@ export function HomeScreen() {
       <ErrorBanner error={access.error} />
       {status === 'READ_ONLY' || status === 'SUSPENDED' ? <Banner tone="warning">{accountStatusText(status, access.data?.account.trialEndsAt ?? null)}</Banner> : null}
       {access.isPending ? <Loading /> : null}
+      {phoneUnverified ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Telefonumu doğrula" onPress={() => router.push('/telefon')}>
+          <Banner tone="warning">Telefonunuz doğrulanmadı. Doğrulamak için dokunun.</Banner>
+        </Pressable>
+      ) : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         {cards.map((c) => (
@@ -132,6 +140,9 @@ export function HomeScreen() {
             <Text style={{ color: colors.primary, fontWeight: '600' }}>İşyeri değiştir</Text>
           </Pressable>
         ) : null}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/telefon')} style={{ padding: space(1.5) }}>
+          <Text style={{ color: colors.primary, fontWeight: '600' }}>Telefonum</Text>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           onPress={() => {

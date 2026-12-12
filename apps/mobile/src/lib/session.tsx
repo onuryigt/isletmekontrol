@@ -24,6 +24,8 @@ interface SessionValue {
   login(email: string, password: string): Promise<LoginResponse>;
   logout(): Promise<void>;
   selectAccount(id: string | null): void;
+  /** Kişi bilgisi değişince (ör. telefon) oturumdaki kopyayı günceller. */
+  setUser(user: User): void;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -118,6 +120,13 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     [api, qc],
   );
 
+  const setUser = useCallback(
+    (next: User) => {
+      qc.setQueryData<{ user: User; accounts: AccountSummary[] }>(['me', tokenRef.current], (old) => (old ? { ...old, user: next } : old));
+    },
+    [qc],
+  );
+
   const value: SessionValue = {
     api,
     ready,
@@ -129,6 +138,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     login,
     logout,
     selectAccount,
+    setUser,
   };
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

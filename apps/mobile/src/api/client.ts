@@ -10,6 +10,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** Sunucu "şu kadar saniye sonra yeniden dene" dediyse (ör. SMS kodu yeniden gönderme). */
+    readonly retryAfterSec?: number,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -30,6 +32,8 @@ const FIELD_LABELS: Record<string, string> = {
   password: 'Parola',
   note: 'Not',
   token: 'Bildirim adresi',
+  phone: 'Cep telefonu',
+  phoneCode: 'SMS kodu',
 };
 
 export function humanizeValidation(msg: string): string {
@@ -45,9 +49,11 @@ export function humanizeValidation(msg: string): string {
 export async function toApiError(res: Response): Promise<ApiError> {
   let message = FALLBACK[res.status] ?? 'Bir sorun oluştu. Lütfen tekrar deneyin.';
   let code: string | undefined;
+  let retryAfterSec: number | undefined;
   try {
     const body = await res.json();
     if (typeof body?.code === 'string') code = body.code;
+    if (typeof body?.retryAfterSec === 'number' && body.retryAfterSec > 0) retryAfterSec = Math.ceil(body.retryAfterSec);
     const raw = body?.message;
     if (res.status === 400 && Array.isArray(raw) && raw.length) {
       message = humanizeValidation(String(raw[0]));
@@ -58,7 +64,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     // Gövde JSON değil: varsayılan metin kalır.
   }
   if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) message = FALLBACK[401];
-  return new ApiError(res.status, message, code);
+  return new ApiError(res.status, message, code, retryAfterSec);
 }
 
 export interface ApiOptions {
@@ -103,7 +109,7 @@ export function createApi(opts: ApiOptions) {
   return {
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
-    put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+    put: <T>(path: string, body: unknown, init?: { account?: boolean }) => request<T>('PUT', path, body, init),
   };
 }
 

@@ -12,6 +12,11 @@ export const KEYS = {
   pushToken: 'ik.push.token',
 } as const;
 
+/** Kişiye ilk girişteki "telefonunu doğrula" ekranı bu telefonda gösterildi mi. */
+export function phonePromptKey(userId: string) {
+  return `ik.phone-prompt.${userId.replace(/[^A-Za-z0-9._-]/g, '')}`;
+}
+
 export async function readKey(key: string): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(key);
