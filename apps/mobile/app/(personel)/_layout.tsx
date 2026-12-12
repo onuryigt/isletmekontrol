@@ -29,12 +29,15 @@ function StaffStack() {
       <Stack.Screen name="ana" options={{ headerShown: false }} />
       <Stack.Screen name="giris-cikis" options={{ title: 'Giriş - çıkış' }} />
       <Stack.Screen name="vardiya" options={{ title: 'Vardiyam' }} />
+      <Stack.Screen name="vardiya-talep" options={{ title: 'Değişiklik iste' }} />
       <Stack.Screen name="gorevler" options={{ title: 'Görevlerim' }} />
       <Stack.Screen name="izin" options={{ title: 'İzin talebi' }} />
       <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
       <Stack.Screen name="bildirim-ayarlari" options={{ title: 'Bildirim ayarları' }} />
       <Stack.Screen name="telefon" options={{ title: 'Telefonum' }} />
       <Stack.Screen name="izin-onay" options={{ title: 'İzin onayları' }} />
+      <Stack.Screen name="vardiya-plani" options={{ title: 'Vardiya planı' }} />
+      <Stack.Screen name="vardiya-talepleri" options={{ title: 'Vardiya talepleri' }} />
       <Stack.Screen name="ekip-gorevleri" options={{ title: 'Ekip görevleri' }} />
       <Stack.Screen name="gorev-ver" options={{ title: 'Görev ver' }} />
       <Stack.Screen name="satis" options={{ title: 'Günlük satış' }} />

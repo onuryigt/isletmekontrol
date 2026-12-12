@@ -26,6 +26,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AttendanceRecord: 'accountId',
   Task: 'accountId',
   LeaveRequest: 'accountId',
+  ShiftChangeRequest: 'accountId',
   Subscription: 'accountId',
   BillingProfile: 'accountId',
   Payment: 'accountId',

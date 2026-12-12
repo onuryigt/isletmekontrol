@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = {
   'attendance.updated': 'Mesai kaydı düzeltildi',
   'attendance.deleted': 'Mesai kaydı silindi',
   'leave.decided': 'İzin talebi sonuçlandı',
+  'shift_request.decided': 'Vardiya değişikliği talebi sonuçlandı',
   'billing.profile_updated': 'Fatura bilgileri değişti',
   'billing.subscribed': 'Abonelik başlatıldı',
   'billing.branches_changed': 'Abonelik şube sayısı değişti',

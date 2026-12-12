@@ -1,0 +1,49 @@
+/**
+ * Vardiya kuralları: süre sınırı ve çakışma denetimi. Vardiya planlama
+ * (ShiftsService) ile vardiya talepleri (ShiftRequestsService) aynı kuralları
+ * kullanır.
+ */
+import { BadRequestException, ConflictException } from '@nestjs/common';
+
+import type { Tx } from '../db/prisma.service';
+import { dayIn } from './dates';
+
+export const MAX_SHIFT_HOURS = 24;
+
+export function parseShiftTimes(startsAt: string, endsAt: string) {
+  const start = new Date(startsAt);
+  const end = new Date(endsAt);
+  if (end <= start) throw new BadRequestException('Vardiyanın bitişi başlangıcından sonra olmalı.');
+  if (end.getTime() - start.getTime() > MAX_SHIFT_HOURS * 3_600_000) {
+    throw new BadRequestException(`Bir vardiya en fazla ${MAX_SHIFT_HOURS} saat olabilir.`);
+  }
+  return { start, end };
+}
+
+/**
+ * Aynı kişinin çakışan vardiyası ya da onaylı izni varsa 409.
+ * `exceptIds`: denetimde sayılmayacak vardiyalar (düzenlenen ya da takas edilenler).
+ */
+export async function assertNoShiftConflict(
+  tx: Tx,
+  membershipId: string,
+  start: Date,
+  end: Date,
+  timeZone: string,
+  exceptIds: string[] = [],
+  /** Hata metninde kişinin adı (verilmezse "Bu kişi"). */
+  person?: string,
+) {
+  const overlap = await tx.shift.findFirst({
+    where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
+  });
+  if (overlap) {
+    throw new ConflictException(person ? `${person}: aynı saatlerde başka bir vardiyası var.` : 'Bu kişinin aynı saatlerde başka bir vardiyası var.');
+  }
+  const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
+  const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
+  const leave = await tx.leaveRequest.findFirst({
+    where: { membershipId, status: 'APPROVED', startDate: { lte: lastDay }, endDate: { gte: firstDay } },
+  });
+  if (leave) throw new ConflictException(person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.');
+}

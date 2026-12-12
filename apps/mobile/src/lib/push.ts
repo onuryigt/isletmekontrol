@@ -100,7 +100,7 @@ function safeId(id: string | null | undefined): string | null {
  * Bildirime dokununca açılacak ekran.
  *
  * Personel bildirimleri kendi ekranlarını açar. Yönetici bildirimleri
- * (izin talebi, tamamlanan görev, satış hedefi) yönetici ekranlarını açar;
+ * (izin talebi, vardiya talebi, tamamlanan görev, satış hedefi) yönetici ekranlarını açar;
  * `entityId` varsa ilgili izin talebi ya da şube doğrudan seçili gelir.
  * Ekranın kendisi rol iznini ayrıca denetler.
  */
@@ -116,6 +116,13 @@ export function routeForNotification(kind: string | undefined, entityId?: string
     case 'SHIFT_CHANGED':
     case 'SHIFT_CANCELLED':
       return '/vardiya';
+    case 'SHIFT_REQUEST_OFFERED':
+    case 'SHIFT_REQUEST_DECLINED':
+    case 'SHIFT_REQUEST_APPROVED':
+    case 'SHIFT_REQUEST_REJECTED':
+      return id ? `/vardiya?talep=${encodeURIComponent(id)}` : '/vardiya';
+    case 'SHIFT_REQUEST_PENDING':
+      return id ? `/vardiya-talepleri?id=${encodeURIComponent(id)}` : '/vardiya-talepleri';
     case 'LEAVE_REQUESTED':
       return id ? `/izin-onay?id=${encodeURIComponent(id)}` : '/izin-onay';
     case 'TASK_COMPLETED':

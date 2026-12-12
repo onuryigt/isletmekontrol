@@ -141,3 +141,36 @@ export class DecideLeaveDto {
   @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
   @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
 }
+
+// ---- Vardiya talepleri (22. aşama) ----
+
+export class CreateShiftRequestDto {
+  @IsIn(['CHANGE', 'SWAP', 'HANDOVER']) type: 'CHANGE' | 'SWAP' | 'HANDOVER';
+  @IsUUID() shiftId: string;
+  /** Takas: iş arkadaşının vardiyası. */
+  @IsOptional() @IsUUID() targetShiftId?: string;
+  /** Devir: vardiyayı devralacak iş arkadaşı. */
+  @IsOptional() @IsUUID() targetMembershipId?: string;
+  /** Saat değişikliği: istenen saatler. */
+  @IsOptional() @IsISO8601() startsAt?: string;
+  @IsOptional() @IsISO8601() endsAt?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+}
+
+export class RespondShiftRequestDto {
+  @IsBoolean() accept: boolean;
+}
+
+export class DecideShiftRequestDto {
+  @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
+}
+
+export class ShiftRequestQueryDto {
+  @IsOptional() @IsIn(['OPEN', 'DONE']) state?: 'OPEN' | 'DONE';
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class ShiftRequestOptionsQueryDto {
+  @IsUUID() shiftId: string;
+}

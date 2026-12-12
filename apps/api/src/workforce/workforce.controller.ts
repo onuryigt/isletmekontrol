@@ -9,12 +9,17 @@ import {
   CreateAttendanceDto,
   CreateLeaveDto,
   CreateShiftDto,
+  CreateShiftRequestDto,
   CreateTaskDto,
   DecideLeaveDto,
+  DecideShiftRequestDto,
   LeaveQueryDto,
   MyBranchesQueryDto,
   PositionDto,
+  RespondShiftRequestDto,
   ShiftQueryDto,
+  ShiftRequestOptionsQueryDto,
+  ShiftRequestQueryDto,
   TaskDoneDto,
   TaskQueryDto,
   UpdateAttendanceDto,
@@ -22,6 +27,7 @@ import {
   UpdateTaskDto,
 } from './dto';
 import { LeavesService } from './leaves.service';
+import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { StaffService } from './staff.service';
 import { TasksService } from './tasks.service';
@@ -54,6 +60,58 @@ export class ShiftsController {
   @Delete(':id')
   remove(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.remove(access, id);
+  }
+}
+
+/**
+ * Vardiya değişikliği ve takas talepleri (22. aşama). Personel kendi
+ * vardiyası için talep açar (SHIFT_VIEW yeter); yönetici SHIFT_MANAGE ile
+ * kapsadığı şubelerin taleplerini görür ve karar verir.
+ */
+@Controller('shift-requests')
+export class ShiftRequestsController {
+  constructor(private readonly service: ShiftRequestsService) {}
+
+  @RequirePermission('SHIFT_VIEW')
+  @Get('mine')
+  mine(@CurrentAccess() access: Access) {
+    return this.service.mine(access);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Get('options')
+  options(@CurrentAccess() access: Access, @Query() q: ShiftRequestOptionsQueryDto) {
+    return this.service.options(access, q.shiftId);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateShiftRequestDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post(':id/cancel')
+  cancel(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.cancel(access, id);
+  }
+
+  @RequirePermission('SHIFT_VIEW')
+  @Post(':id/respond')
+  respond(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RespondShiftRequestDto) {
+    return this.service.respond(access, id, dto.accept);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: ShiftRequestQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/decide')
+  decide(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecideShiftRequestDto) {
+    return this.service.decide(access, id, dto);
   }
 }
 
@@ -211,10 +269,11 @@ export class MyBranchesController {
 
 export const WORKFORCE_CONTROLLERS = [
   ShiftsController,
+  ShiftRequestsController,
   AttendanceController,
   TasksController,
   LeavesController,
   BranchStaffController,
   MyBranchesController,
 ];
-export const WORKFORCE_PROVIDERS = [ShiftsService, AttendanceService, TasksService, LeavesService, StaffService];
+export const WORKFORCE_PROVIDERS = [ShiftsService, ShiftRequestsService, AttendanceService, TasksService, LeavesService, StaffService];

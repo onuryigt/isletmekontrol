@@ -5,7 +5,7 @@ import type { MyAccess } from '../api/types';
 import { BRAND } from '../config';
 import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
 import { usePhoneConfig } from '../lib/phone';
-import { useLeavesToDecide, useUnreadCount } from '../lib/queries';
+import { useLeavesToDecide, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
@@ -56,6 +56,9 @@ export function HomeScreen() {
   const tools = managerTools(access.data);
   const pendingLeaves = useLeavesToDecide('PENDING', canManage(access.data, 'LEAVE_APPROVE'));
   const pendingCount = pendingLeaves.data?.length ?? 0;
+  const shiftRequests = useShiftRequestsToDecide('OPEN', canManage(access.data, 'SHIFT_MANAGE'));
+  const pendingShiftCount = (shiftRequests.data ?? []).filter((r) => r.status === 'PENDING' && r.canDecide).length;
+  const badgeOf = (key: string) => (key === 'leaves' ? pendingCount : key === 'shifts' ? pendingShiftCount : 0);
 
   return (
     <Screen
@@ -63,7 +66,8 @@ export function HomeScreen() {
       onRefresh={() => {
         void access.refetch();
         void unread.refetch();
-        if (tools.length) void pendingLeaves.refetch();
+        if (tools.some((t) => t.key === 'leaves')) void pendingLeaves.refetch();
+        if (tools.some((t) => t.key === 'shifts')) void shiftRequests.refetch();
       }}
     >
       <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: space(2.5), marginBottom: space(2) }}>
@@ -135,7 +139,7 @@ export function HomeScreen() {
             Yönetim
           </Text>
           {tools.map((t) => {
-            const badge = t.key === 'leaves' && pendingCount > 0 ? pendingCount : 0;
+            const badge = badgeOf(t.key);
             return (
               <Pressable
                 key={t.key}
