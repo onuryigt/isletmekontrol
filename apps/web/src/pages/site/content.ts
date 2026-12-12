@@ -65,7 +65,7 @@ export const AUDIENCES: { title: string; text: string }[] = [
 
 export const STEPS: { title: string; text: string }[] = [
   { title: 'Hesabınızı açın', text: 'Birkaç dakikada kayıt olun. Kart bilgisi istemiyoruz.' },
-  { title: 'Şubelerinizi ve ekibinizi ekleyin', text: 'Kurulum sihirbazı işletme, şube ve ilk personel davetinde size eşlik eder.' },
+  { title: 'Şubelerinizi ve ekibinizi ekleyin', text: 'Tek şubeyle hemen başlarsınız; kurulum sihirbazı işletme bilgileri ve ilk personel davetinde size eşlik eder.' },
   { title: 'Satışlarınızı bağlayın', text: 'Kasanızdan aldığınız dosyayı yükleyin ya da otomatik gönderimi açın. Raporlar hemen dolmaya başlar.' },
 ];
 

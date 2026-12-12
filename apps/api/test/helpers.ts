@@ -94,12 +94,15 @@ export async function signup(
   app: INestApplication,
   businessName = 'Deneme Kafe',
   phone = uniquePhone(),
-  opts: { verified?: boolean } = {},
+  opts: { verified?: boolean; branchName?: string | null } = {},
 ): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
+  // Testler ilk şubeyi "Merkez" diye anar. null verilirse şube adı gönderilmez
+  // ve şube işletmenin adını alır (kayıt formu artık şube adı sormaz).
+  const branchName = opts.branchName === undefined ? 'Merkez' : (opts.branchName ?? undefined);
   const res = await request(app.getHttpServer())
     .post('/auth/signup')
-    .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, acceptTerms: true, acceptPrivacyNotice: true })
+    .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, branchName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
   if (opts.verified !== false) await markEmailVerified(res.body.user.id);
   return {

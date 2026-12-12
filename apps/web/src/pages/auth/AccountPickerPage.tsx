@@ -80,7 +80,6 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
   const [touched, setTouched] = useState(false);
   const [accountName, setAccountName] = useState('');
   const [businessName, setBusinessName] = useState('');
-  const [branchName, setBranchName] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,7 +95,6 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
         {
           accountName: accountName.trim(),
           businessName: businessName.trim(),
-          branchName: branchName.trim() || undefined,
           phone: needsPhone ? phone.trim() : undefined,
           phoneCode: mustVerify ? phoneCode : undefined,
         },
@@ -136,7 +134,6 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
             )}
             <TextField label="Hesap (firma) adı" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
             <TextField label="İlk işletmenin adı" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
-            <TextField label="İlk şube adı" placeholder="Merkez" value={branchName} onChange={(e) => setBranchName(e.target.value)} />
           </Stack>
         </DialogContent>
         <DialogActions>

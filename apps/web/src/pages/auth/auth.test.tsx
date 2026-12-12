@@ -79,10 +79,12 @@ describe('kayıt', () => {
           user,
           account: access.account,
           business: { id: 'b', name: 'Yılmaz Kafe' },
-          branch: { id: 's', name: 'Merkez' },
+          branch: { id: 's', name: 'Yılmaz Kafe' },
         },
       },
     });
+    // Şube adı sorulmaz: tek şube işletmenin adıyla açılır.
+    expect(screen.queryByLabelText(/şube adı/i)).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Ad soyad'), 'Ayşe Yılmaz');
     await userEvent.type(screen.getByLabelText(/^E-posta/), 'ayse@ornek.com');
     await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
@@ -105,6 +107,7 @@ describe('kayıt', () => {
       acceptTerms: true,
       acceptPrivacyNotice: true,
     });
+    expect(api.find('POST', '/auth/signup')[0].body).not.toHaveProperty('branchName');
   });
 });
 

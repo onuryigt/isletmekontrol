@@ -194,7 +194,7 @@ uygulamayı kısıtlı rolle (`NOBYPASSRLS`) çalıştırır. Kapsam:
 
 | Yol | Ne yapar |
 | --- | --- |
-| `POST /auth/signup` | Kişi + hesap + ilk işletme + ilk şube + hazır roller; cep telefonu, kullanım koşulları ve KVKK onayı zorunlu. 14 gün deneme, telefon daha önce deneme kullandıysa hesap denemesiz açılır |
+| `POST /auth/signup` | Kişi + hesap + ilk işletme + işletmenin adını taşıyan ilk şube + hazır roller; cep telefonu, kullanım koşulları ve KVKK onayı zorunlu. 14 gün deneme, telefon daha önce deneme kullandıysa hesap denemesiz açılır |
 | `POST /auth/login` | Jeton ve üye olunan hesapların listesi |
 | `GET /me` | Kişi ve hesapları (hesap seçme ekranı) |
 | `POST /accounts` | Giriş yapmış kişi yeni bir hesap açar (telefonu kayıtlı değilse `phone` ister; kişi daha önce deneme aldıysa denemesiz) |

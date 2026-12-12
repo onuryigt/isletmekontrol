@@ -45,9 +45,8 @@ export interface EmailVerificationStatus {
   emailed?: boolean;
 }
 
-export type OnboardingStepKey = 'EMAIL' | 'BUSINESS' | 'BRANCH' | 'TEAM' | 'SALES';
+export type OnboardingStepKey = 'EMAIL' | 'BUSINESS' | 'TEAM';
 export type OnboardingSavedStep = Exclude<OnboardingStepKey, 'EMAIL'>;
-export type SalesMethod = 'FILE' | 'API' | 'LATER';
 
 /** İlk kurulum sihirbazının durumu ve adımlara önceden doldurulan bilgiler. */
 export interface OnboardingState {
@@ -61,22 +60,10 @@ export interface OnboardingState {
   dismissed: boolean;
   email: string;
   emailVerified: boolean;
-  salesMethod: SalesMethod | null;
   business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string } | null;
-  branch: {
-    id: string;
-    name: string;
-    address: string | null;
-    latitude: number | null;
-    longitude: number | null;
-    geofenceRadiusM: number | null;
-    openHour: number | null;
-    closeHour: number | null;
-  } | null;
+  /** İşletmenin ilk şubesi; davetler buna bağlanır. */
+  branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };
-  sales: { sources: { id: string; name: string; kind: 'FILE' | 'API' }[] };
-  /** Kasa bağlantısı seçilince yeni anahtar; yalnızca bu yanıtta görünür. */
-  apiKey?: { name: string; prefix: string; key: string } | null;
 }
 
 /** Hesap neden salt okunur ya da askıda. */
