@@ -111,6 +111,8 @@ model Account {
   breakTypes         BreakType[]
   breaks             AttendanceBreak[]
   tasks              Task[]
+  taskRecurrences    TaskRecurrence[]
+  taskPhotos         TaskPhoto[]
   leaveRequests      LeaveRequest[]
   subscription       Subscription?
   billingProfile     BillingProfile?
@@ -192,6 +194,7 @@ model Branch {
   attendance         AttendanceRecord[]
   kioskDevices       KioskDevice[]
   tasks              Task[]
+  taskRecurrences    TaskRecurrence[]
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
   sales              Sale[]
@@ -269,6 +272,7 @@ model Membership {
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
   assignedTasks        Task[]
+  assignedRecurrences  TaskRecurrence[]
   leaveRequests        LeaveRequest[]
   notifications        Notification[]
   pushDevices          PushDevice[]
@@ -759,32 +763,111 @@ enum TaskStatus {
 
 /// Görev: bir şubeye ait iş. Bir kişiye atanabilir ya da şubedeki herkese açık kalabilir.
 model Task {
-  id            String     @id @default(uuid()) @db.Uuid
-  accountId     String     @map("account_id") @db.Uuid
-  branchId      String     @map("branch_id") @db.Uuid
+  id             String     @id @default(uuid()) @db.Uuid
+  accountId      String     @map("account_id") @db.Uuid
+  branchId       String     @map("branch_id") @db.Uuid
   /// Atanan üyelik. Boşsa şubede çalışan herkes görür ve tamamlayabilir.
-  assigneeId    String?    @map("assignee_id") @db.Uuid
-  title         String
-  description   String?
+  assigneeId     String?    @map("assignee_id") @db.Uuid
+  title          String
+  description    String?
   /// Kontrol listesi: [{ text, done }]
-  checklist     Json       @default("[]")
-  dueAt         DateTime?  @map("due_at")
-  status        TaskStatus @default(OPEN)
-  completedAt   DateTime?  @map("completed_at")
-  completedById String?    @map("completed_by_id") @db.Uuid
-  createdById   String     @map("created_by_id") @db.Uuid
-  createdAt     DateTime   @default(now()) @map("created_at")
-  updatedAt     DateTime   @updatedAt @map("updated_at")
+  checklist      Json       @default("[]")
+  dueAt          DateTime?  @map("due_at")
+  status         TaskStatus @default(OPEN)
+  completedAt    DateTime?  @map("completed_at")
+  completedById  String?    @map("completed_by_id") @db.Uuid
+  createdById    String     @map("created_by_id") @db.Uuid
+  /// Tamamlarken en az bir fotoğraf zorunlu mu (31. aşama).
+  photoRequired  Boolean    @default(false) @map("photo_required")
+  /// Tekrar kuralından üretildiyse kural ve günü (31. aşama). Kural silinince boşalır.
+  recurrenceId   String?    @map("recurrence_id") @db.Uuid
+  occurrenceDate DateTime?  @map("occurrence_date") @db.Date
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  account    Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch     Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  // Veritabanında: kişi çıkarılınca yalnızca assignee_id boşalır (migration'a bakın).
+  assignee   Membership?     @relation(fields: [accountId, assigneeId], references: [accountId, id], onDelete: NoAction)
+  // Veritabanında: kural silinince yalnızca recurrence_id boşalır (migration'a bakın).
+  recurrence TaskRecurrence? @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
+  photos     TaskPhoto[]
+
+  @@unique([accountId, id])
+  /// Bir kural bir gün için tek görev üretir.
+  @@unique([recurrenceId, occurrenceDate])
+  @@index([accountId])
+  @@index([branchId, status])
+  @@index([assigneeId])
+  @@map("tasks")
+}
+
+enum TaskRecurrenceFrequency {
+  /// Her gün
+  DAILY
+  /// Haftanın seçilen günleri
+  WEEKDAYS
+  /// Haftada bir, seçilen gün
+  WEEKLY
+}
+
+/// Tekrarlı görev kuralı (31. aşama). Zamanlayıcı her gün kurala uyan
+/// günler için o güne ait bir görev (Task) üretir.
+model TaskRecurrence {
+  id              String                  @id @default(uuid()) @db.Uuid
+  accountId       String                  @map("account_id") @db.Uuid
+  branchId        String                  @map("branch_id") @db.Uuid
+  assigneeId      String?                 @map("assignee_id") @db.Uuid
+  title           String
+  description     String?
+  /// Kontrol listesi maddeleri: ["metin", ...]
+  checklist       Json                    @default("[]")
+  photoRequired   Boolean                 @default(false) @map("photo_required")
+  frequency       TaskRecurrenceFrequency
+  /// ISO hafta günleri: 1 = Pazartesi … 7 = Pazar. DAILY için boş.
+  weekdays        Int[]                   @default([])
+  /// Şubenin yerel saatiyle "SS:DD". Boşsa görevin son zamanı olmaz.
+  dueTime         String?                 @map("due_time")
+  startsOn        DateTime                @map("starts_on") @db.Date
+  endsOn          DateTime?               @map("ends_on") @db.Date
+  /// Doluysa kural durdurulmuştur: yeni görev üretilmez.
+  pausedAt        DateTime?               @map("paused_at")
+  lastGeneratedOn DateTime?               @map("last_generated_on") @db.Date
+  createdById     String                  @map("created_by_id") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at")
+  updatedAt       DateTime                @updatedAt @map("updated_at")
 
   account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch   Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   // Veritabanında: kişi çıkarılınca yalnızca assignee_id boşalır (migration'a bakın).
   assignee Membership? @relation(fields: [accountId, assigneeId], references: [accountId, id], onDelete: NoAction)
+  tasks    Task[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("task_recurrences")
+}
+
+/// Görev tamamlanırken yüklenen fotoğraf (31. aşama). Dosya sunucu
+/// diskinde, hesap klasöründe durur; burada yalnızca yolu tutulur.
+model TaskPhoto {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  /// Yükleme klasörüne göre yol: <hesap>/tasks/<görev>/<foto>.<uzantı>
+  storageKey   String   @map("storage_key")
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [accountId, taskId], references: [accountId, id], onDelete: Cascade)
 
   @@index([accountId])
-  @@index([branchId, status])
-  @@index([assigneeId])
-  @@map("tasks")
+  @@index([taskId])
+  @@map("task_photos")
 }
 
 enum LeaveType {

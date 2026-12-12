@@ -1,9 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DAY } from './dates';
+import { describeRule, RecurrenceFrequency } from './task-recurrence';
+import { detectImage, MAX_PHOTOS_PER_TASK, maxPhotoBytes, TaskPhotoStorage } from './task-photo-storage';
 import { CreateTaskDto, TaskQueryDto, UpdateTaskDto } from './dto';
 import {
   assertCoversBranch,
@@ -24,7 +27,15 @@ export interface ChecklistItem {
 const TASK_INCLUDE = {
   branch: { select: { name: true, businessId: true } },
   assignee: { select: { user: { select: { fullName: true } } } },
+  photos: { select: { id: true, createdAt: true, uploadedById: true }, orderBy: { createdAt: 'asc' } },
+  recurrence: { select: { frequency: true, weekdays: true, dueTime: true } },
 } as const;
+
+/** Yüklenen dosya (multer, bellekte). */
+export interface UploadedPhoto {
+  buffer: Buffer;
+  size: number;
+}
 
 type TaskRow = {
   id: string;
@@ -38,8 +49,14 @@ type TaskRow = {
   completedAt: Date | null;
   completedById: string | null;
   createdAt: Date;
+  createdById: string;
+  photoRequired: boolean;
+  recurrenceId: string | null;
+  occurrenceDate: Date | null;
   branch: { name: string; businessId: string };
   assignee: { user: { fullName: string } } | null;
+  photos: { id: string; createdAt: Date; uploadedById: string }[];
+  recurrence: { frequency: RecurrenceFrequency; weekdays: number[]; dueTime: string | null } | null;
 };
 
 function readChecklist(value: unknown): ChecklistItem[] {
@@ -70,10 +87,13 @@ export class TasksService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly storage: TaskPhotoStorage,
   ) {}
 
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces) {
-    const completerIds = [...new Set(rows.map((r) => r.completedById).filter((id): id is string => !!id))];
+    const completerIds = [
+      ...new Set([...rows.map((r) => r.completedById), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter((id): id is string => !!id)),
+    ];
     const completers = completerIds.length
       ? await tx.membership.findMany({ where: { userId: { in: completerIds } }, select: { userId: true, user: { select: { fullName: true } } } })
       : [];
@@ -94,6 +114,16 @@ export class TasksService {
       createdAt: t.createdAt,
       canManage: access.coversBranch('TASK_MANAGE', { id: t.branchId, businessId: t.branch.businessId }),
       canComplete: canActOnTask(access, t, wp),
+      photoRequired: t.photoRequired,
+      photos: t.photos.map((p) => ({
+        id: p.id,
+        createdAt: p.createdAt,
+        uploadedByName: names.get(p.uploadedById) ?? null,
+        mine: p.uploadedById === access.userId,
+      })),
+      recurrenceId: t.recurrenceId,
+      occurrenceDate: t.occurrenceDate ? t.occurrenceDate.toISOString().slice(0, 10) : null,
+      recurrenceLabel: t.recurrence ? describeRule(t.recurrence) : null,
     }));
   }
 
@@ -158,6 +188,7 @@ export class TasksService {
           description: dto.description || null,
           checklist: (dto.checklist ?? []).filter((t) => t).map((text) => ({ text, done: false })),
           dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
+          photoRequired: dto.photoRequired ?? false,
           createdById: access.userId,
         },
         include: TASK_INCLUDE,
@@ -181,6 +212,7 @@ export class TasksService {
           assigneeId: dto.assigneeId === undefined ? undefined : dto.assigneeId,
           dueAt: dto.dueAt === undefined ? undefined : dto.dueAt ? new Date(dto.dueAt) : null,
           checklist: dto.checklist?.map((i) => ({ text: i.text, done: i.done })),
+          photoRequired: dto.photoRequired,
         },
         include: TASK_INCLUDE,
       });
@@ -191,18 +223,24 @@ export class TasksService {
   }
 
   async remove(access: Access, id: string) {
-    return this.db.run(access, async (tx) => {
+    const result = await this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görevi silme yetkiniz yok.');
       await tx.task.delete({ where: { id } });
       return { deleted: true };
     });
+    // Kayıt silindi: dosyalar da gider (silme başarısız olsa bile görev silinmiştir).
+    await this.storage.removeTask(access.accountId, id);
+    return result;
   }
 
   async setDone(access: Access, id: string, done: boolean) {
     return this.db.run(access, async (tx) => {
       const { task, wp } = await this.one(tx, access, id);
       if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+      if (done && task.status !== 'DONE' && task.photoRequired && task.photos.length === 0) {
+        throw new BadRequestException({ statusCode: 400, code: 'PHOTO_REQUIRED', message: 'Bu görev fotoğraf istiyor. Tamamlamadan önce fotoğraf ekleyin.' });
+      }
       const updated = await tx.task.update({
         where: { id },
         data: done
@@ -259,5 +297,78 @@ export class TasksService {
       const [view] = await this.view(tx, access, [updated], wp);
       return view;
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fotoğraflar (31. aşama)
+  // ---------------------------------------------------------------------------
+
+  /** Göreve fotoğraf ekler. Görevi tamamlayabilen kişi, görev açıkken ekleyebilir. */
+  async addPhoto(access: Access, id: string, file: UploadedPhoto | undefined) {
+    if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    const image = detectImage(file.buffer);
+    if (!image) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP fotoğraf yüklenebilir.' });
+    const photoId = randomUUID();
+    const key = TaskPhotoStorage.keyFor(access.accountId, id, photoId, image.ext);
+    let written = false;
+    try {
+      return await this.db.run(access, async (tx) => {
+        const { task, wp } = await this.one(tx, access, id);
+        if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+        if (task.status === 'DONE') throw new BadRequestException('Tamamlanan göreve fotoğraf eklenemez. Önce yeniden açın.');
+        if (task.photos.length >= MAX_PHOTOS_PER_TASK) throw new BadRequestException(`Bir göreve en fazla ${MAX_PHOTOS_PER_TASK} fotoğraf eklenebilir.`);
+        await tx.taskPhoto.create({
+          data: { id: photoId, accountId: access.accountId, taskId: id, storageKey: key, mimeType: image.mime, sizeBytes: file.size, uploadedById: access.userId },
+        });
+        // Dosya işlem içinde yazılır: yazılamazsa kayıt da geri alınır.
+        await this.storage.save(key, file.buffer);
+        written = true;
+        const updated = await tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+        const [view] = await this.view(tx, access, [updated], wp);
+        return view;
+      });
+    } catch (e) {
+      // İşlem kaydedilemediyse yazılan dosya artık sahipsiz: sil.
+      if (written) await this.storage.remove([key]);
+      throw e;
+    }
+  }
+
+  /** Fotoğrafı kaldırır: görev açıkken, yükleyen kişi ya da görevi yöneten. */
+  async removePhoto(access: Access, id: string, photoId: string) {
+    let key: string | null = null;
+    const result = await this.db.run(access, async (tx) => {
+      const { task, wp } = await this.one(tx, access, id);
+      const photo = await tx.taskPhoto.findFirst({ where: { id: photoId, taskId: id } });
+      if (!photo) throw new NotFoundException('Fotoğraf bulunamadı.');
+      const manager = access.coversBranch('TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId });
+      if (!manager && (photo.uploadedById !== access.userId || !canActOnTask(access, task, wp))) {
+        throw new ForbiddenException('Bu fotoğrafı yalnızca yükleyen kişi ya da yönetici kaldırabilir.');
+      }
+      if (task.status === 'DONE') throw new BadRequestException('Tamamlanan görevin fotoğrafı kaldırılamaz. Önce yeniden açın.');
+      await tx.taskPhoto.delete({ where: { id: photo.id } });
+      key = photo.storageKey;
+      const updated = await tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+      const [view] = await this.view(tx, access, [updated], wp);
+      return view;
+    });
+    if (key) await this.storage.remove([key]);
+    return result;
+  }
+
+  /** Fotoğraf dosyası: görevi görebilen herkes görebilir. */
+  async photoFile(access: Access, id: string, photoId: string): Promise<{ data: Buffer; mimeType: string }> {
+    const photo = await this.db.run(access, async (tx) => {
+      await this.one(tx, access, id);
+      const p = await tx.taskPhoto.findFirst({ where: { id: photoId, taskId: id }, select: { storageKey: true, mimeType: true } });
+      if (!p) throw new NotFoundException('Fotoğraf bulunamadı.');
+      return p;
+    });
+    try {
+      return { data: await this.storage.read(photo.storageKey), mimeType: photo.mimeType };
+    } catch {
+      throw new NotFoundException('Fotoğraf dosyası bulunamadı.');
+    }
   }
 }

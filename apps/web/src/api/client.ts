@@ -19,6 +19,7 @@ const FALLBACK: Record<number, string> = {
   403: 'Bu işlem için yetkiniz yok.',
   404: 'Kayıt bulunamadı.',
   409: 'Bu kayıt başka bir kayıtla çakışıyor.',
+  413: 'Dosya çok büyük.',
   429: 'Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.',
 };
 
@@ -36,6 +37,7 @@ const FIELD_LABELS: Record<string, string> = {
   description: 'Açıklama',
   note: 'Not',
   token: 'Bağlantı',
+  dueTime: 'Saat',
 };
 
 export function humanizeValidation(msg: string): string {
@@ -157,8 +159,31 @@ export function createApi(opts: ApiOptions) {
     return { blob: await res.blob(), filename: filenameFrom(res.headers.get('Content-Disposition')) ?? fallbackName };
   }
 
+  /** Dosya yükler (`multipart/form-data`). Başlıkta Content-Type verilmez: tarayıcı sınırı kendisi koyar. */
+  async function upload<T>(path: string, form: FormData): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const token = opts.getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const accountId = opts.getAccountId();
+    if (accountId) headers['X-Account-Id'] = accountId;
+    let res: Response;
+    try {
+      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
+    } catch {
+      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+    }
+    if (!res.ok) {
+      const err = await toApiError(res);
+      if (res.status === 401 && token) opts.onUnauthorized?.();
+      throw err;
+    }
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
   return {
     download,
+    upload,
     get: <T>(path: string, init?: RequestInitExtra) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: RequestInitExtra) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown, init?: RequestInitExtra) => request<T>('PUT', path, body, init),

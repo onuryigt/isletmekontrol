@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -34,6 +35,9 @@ import {
   CreateShiftDto,
   CreateShiftRequestDto,
   CreateTaskDto,
+  CreateTaskRecurrenceDto,
+  TaskRecurrenceQueryDto,
+  UpdateTaskRecurrenceDto,
   DecideLeaveDto,
   DecideShiftRequestDto,
   LeaveQueryDto,
@@ -54,7 +58,11 @@ import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { StaffService } from './staff.service';
-import { TasksService } from './tasks.service';
+import { TaskPhotoStorage } from './task-photo-storage';
+import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
+import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
+import { TaskRecurrencesService } from './task-recurrences.service';
+import { TasksService, UploadedPhoto } from './tasks.service';
 
 const Id = () => Param('id', ParseUUIDPipe);
 
@@ -401,6 +409,69 @@ export class TasksController {
   ) {
     return this.service.setChecklistItem(access, id, index, dto.done);
   }
+
+  /** Fotoğraf ekler (multipart, alan adı `photo`). Görevi tamamlayabilen kişi. */
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/photos')
+  @UseInterceptors(TaskPhotoUploadInterceptor)
+  addPhoto(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedPhoto | undefined) {
+    return this.service.addPhoto(access, id, file);
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Delete(':id/photos/:photoId')
+  removePhoto(@CurrentAccess() access: Access, @Id() id: string, @Param('photoId', new ParseUUIDPipe()) photoId: string) {
+    return this.service.removePhoto(access, id, photoId);
+  }
+
+  /** Fotoğraf dosyası. Görevi görebilen herkes. */
+  @RequirePermission('TASK_VIEW')
+  @Get(':id/photos/:photoId')
+  async photo(
+    @CurrentAccess() access: Access,
+    @Id() id: string,
+    @Param('photoId', new ParseUUIDPipe()) photoId: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.service.photoFile(access, id, photoId);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Length', String(file.data.length));
+    // Kişiye özel: ortak önbelleklerde tutulmaz. Fotoğraf değişmez (yeni fotoğraf yeni kimlik alır).
+    res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.end(file.data);
+  }
+}
+
+/** Tekrarlı görev kuralları (31. aşama). Yalnızca görev yöneticileri. */
+@Controller('task-recurrences')
+export class TaskRecurrencesController {
+  constructor(private readonly service: TaskRecurrencesService) {}
+
+  @RequirePermission('TASK_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: TaskRecurrenceQueryDto) {
+    return this.service.list(access, q);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateTaskRecurrenceDto) {
+    return this.service.create(access, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateTaskRecurrenceDto) {
+    return this.service.update(access, id, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remove(access, id);
+  }
 }
 
 @Controller('leaves')
@@ -529,8 +600,23 @@ export const WORKFORCE_CONTROLLERS = [
   AttendanceController,
   BreakTypesController,
   TasksController,
+  TaskRecurrencesController,
   LeavesController,
   BranchStaffController,
   MyBranchesController,
 ];
-export const WORKFORCE_PROVIDERS = [KioskService, ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, BreaksService, TasksService, LeavesService, StaffService];
+export const WORKFORCE_PROVIDERS = [
+  KioskService,
+  ShiftsService,
+  ShiftRequestsService,
+  AvailabilityService,
+  OpenShiftsService,
+  AttendanceService,
+  BreaksService,
+  TasksService,
+  TaskRecurrencesService,
+  TaskRecurrenceScheduler,
+  TaskPhotoStorage,
+  LeavesService,
+  StaffService,
+];

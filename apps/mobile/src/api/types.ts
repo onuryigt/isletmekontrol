@@ -414,6 +414,21 @@ export interface Task {
   createdAt: string;
   canManage: boolean;
   canComplete: boolean;
+  /** Tamamlamak için en az bir fotoğraf gerekir. */
+  photoRequired: boolean;
+  photos: TaskPhoto[];
+  /** Tekrarlı bir kuraldan açıldıysa kuralın kimliği, günü ve okunur hâli. */
+  recurrenceId: string | null;
+  occurrenceDate: string | null;
+  recurrenceLabel: string | null;
+}
+
+export interface TaskPhoto {
+  id: string;
+  createdAt: string;
+  uploadedByName: string | null;
+  /** Fotoğrafı bu kişi yükledi (açık görevde kaldırabilir). */
+  mine: boolean;
 }
 
 export type LeaveType = 'ANNUAL' | 'SICK' | 'EXCUSE' | 'UNPAID' | 'OTHER';

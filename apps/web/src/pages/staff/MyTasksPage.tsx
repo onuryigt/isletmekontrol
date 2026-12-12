@@ -6,6 +6,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation, useTasks } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { TaskPhotos } from './TaskPhotos';
 
 export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactNode }) {
   const toggleItem = useAccountMutation(
@@ -15,6 +16,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
   const complete = useAccountMutation((api, done: boolean) => api.post<Task>(`/tasks/${task.id}/complete`, { done }), ['tasks']);
   const done = task.status === 'DONE';
   const overdue = !done && task.dueAt && new Date(task.dueAt) < new Date();
+  const needsPhoto = !done && task.photoRequired && task.photos.length === 0;
 
   return (
     <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.7 : 1 }}>
@@ -25,6 +27,8 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           </Typography>
           {done && <Chip size="small" color="success" label="Tamamlandı" />}
           {overdue && <Chip size="small" color="error" label="Gecikti" />}
+          {task.photoRequired && !done && <Chip size="small" color={needsPhoto ? 'warning' : 'default'} variant="outlined" label="Fotoğraf gerekli" />}
+          {task.recurrenceLabel && <Chip size="small" variant="outlined" label={`Tekrarlı · ${task.recurrenceLabel}`} />}
           {actions}
         </Stack>
         <Typography variant="body2" color="text.secondary">
@@ -51,15 +55,21 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
             ))}
           </Box>
         )}
+        <TaskPhotos task={task} />
         <ErrorAlert error={toggleItem.error ?? complete.error} />
         {task.canComplete && (
           <Box sx={{ mt: 1 }}>
+            {needsPhoto && (
+              <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.5 }}>
+                Tamamlamak için önce fotoğraf ekleyin.
+              </Typography>
+            )}
             {done ? (
               <Button size="small" onClick={() => complete.mutate(false)} disabled={complete.isPending}>
                 Yeniden aç
               </Button>
             ) : (
-              <Button variant="contained" onClick={() => complete.mutate(true)} disabled={complete.isPending}>
+              <Button variant="contained" onClick={() => complete.mutate(true)} disabled={complete.isPending || needsPhoto}>
                 Tamamladım
               </Button>
             )}

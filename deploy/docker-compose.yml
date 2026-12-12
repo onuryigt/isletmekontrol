@@ -72,6 +72,11 @@ services:
       # Yenileme yalnızca gerçek ödeme sağlayıcısı bağlanınca açılmalı (ör. 60).
       BILLING_RENEWAL_INTERVAL_MINUTES: ${BILLING_RENEWAL_INTERVAL_MINUTES:-0}
       ACCOUNT_PURGE_INTERVAL_MINUTES: ${ACCOUNT_PURGE_INTERVAL_MINUTES:-60}
+      # Tekrarlı görevlerin günlük görevini açar (docs/asama-31.md).
+      TASK_RECURRENCE_INTERVAL_MINUTES: ${TASK_RECURRENCE_INTERVAL_MINUTES:-15}
+      # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.
+      UPLOAD_DIR: /data/uploads
+      TASK_PHOTO_MAX_MB: ${TASK_PHOTO_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-log}
@@ -80,6 +85,8 @@ services:
       SENTRY_ENVIRONMENT: ${APP_ENVIRONMENT:-production}
       # Yayınlanan sürüm (deploy.sh commit kısaltmasını yazar).
       APP_RELEASE: ${IMAGE_TAG:-latest}
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -137,8 +144,11 @@ services:
       BACKUP_SSH_KEY: /keys/id_ed25519
       BACKUP_SSH_KNOWN_HOSTS: /keys/known_hosts
       TZ: ${BACKUP_TZ:-Europe/Istanbul}
+      BACKUP_UPLOADS_DIR: /uploads
     volumes:
       - ${BACKUP_HOST_DIR:-./backups}:/backups
+      # Görev fotoğrafları da arşivlenir (salt okunur).
+      - uploads:/uploads:ro
       # İsteğe bağlı anahtarlar: rsync için id_ed25519 ve known_hosts,
       # şifreleme için GPG açık anahtarı (BACKUP_GPG_PUBLIC_KEY_FILE=/keys/...).
       - ${BACKUP_KEYS_DIR:-./backup-keys}:/keys:ro
@@ -149,5 +159,6 @@ services:
 
 volumes:
   pgdata:
+  uploads:
   caddy_data:
   caddy_config:

@@ -24,6 +24,7 @@ import type {
   StaffOpenShift,
   StaffPerson,
   Task,
+  TaskRecurrence,
 } from '../api/types';
 import { useSession } from './session';
 
@@ -69,6 +70,9 @@ export const useBreakTypes = (businessId?: string, enabled = true) =>
   useAccountQuery<BreakType[]>('break-types', `/break-types${qs({ businessId })}`, enabled, [businessId]);
 export const useTasks = (params: { status?: 'OPEN' | 'DONE'; branchId?: string } = {}, enabled = true) =>
   useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, enabled, [params]);
+/** Tekrarlı görev kuralları (yalnızca görev yöneticileri). */
+export const useTaskRecurrences = (params: { branchId?: string } = {}, enabled = true) =>
+  useAccountQuery<TaskRecurrence[]>('task-recurrences', `/task-recurrences${qs(params)}`, enabled, [params]);
 export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);
 export const useLeaves = (status?: string, enabled = true) =>
   useAccountQuery<Leave[]>('leaves', `/leaves${qs({ status })}`, enabled, [status]);
