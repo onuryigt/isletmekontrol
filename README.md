@@ -96,6 +96,10 @@ Yapılanlar:
   molalar düşülerek net çalışma süresi raporlara ve personel maliyetine
   yansır; yönetici günün molalarını görür, uzun molalar işaretlenir
   (`docs/asama-29.md`).
+- **30. aşama:** puantaj ve fazla mesai: ay ay kişi × gün net çalışma,
+  izin, devamsızlık, hafta tatili ve resmi tatil; işletmeye göre günlük ve/veya
+  haftalık sınırla fazla mesai, tatil çalışması ayrı; bordro özeti; Excel ve
+  CSV indirme (`docs/asama-30.md`).
 
 ## Yapı
 
