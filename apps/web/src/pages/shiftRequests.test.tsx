@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { NotificationItem, Shift, ShiftRequest } from '../api/types';
 import { addDays, fmtLongDay, timeOf } from '../lib/format';
-import { changeTimes, requestSummary } from '../lib/shiftRequests';
+import { changeTimes, crossBranchText, expiryText, requestSummary } from '../lib/shiftRequests';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
@@ -54,7 +54,48 @@ describe('vardiya talepleri: ortak mantık', () => {
   });
 });
 
+describe('vardiya talepleri: şubeler arası ve süre', () => {
+  it('şubeler arası durumu ve kapanma zamanını yazar', () => {
+    const r = request({ crossBranch: true, targetBranchId: 'b2', targetBranchName: 'Bornova', awaitingBranches: [{ id: BRANCH_ID, name: 'Kadıköy' }, { id: 'b2', name: 'Bornova' }] });
+    expect(crossBranchText(r)).toBe('Şubeler arası: Kadıköy ↔ Bornova · iki şubenin de onayı gerekiyor');
+    expect(crossBranchText({ ...r, awaitingBranches: [{ id: 'b2', name: 'Bornova' }] })).toBe('Şubeler arası: Kadıköy ↔ Bornova · Bornova şubesinin onayı bekleniyor');
+    expect(crossBranchText(request())).toBeNull();
+    expect(expiryText({ ...r, expiresAt: at(2, 9), expiresReason: 'SHIFT_STARTED' })).toMatch(/^Vardiya başlayınca .* kapanır\.$/);
+    expect(expiryText({ ...r, status: 'PENDING_PEER', expiresAt: at(2, 8), expiresReason: 'PEER_TIMEOUT' })).toMatch(/^İş arkadaşı .* yanıt vermezse kapanır\.$/);
+    expect(expiryText({ ...r, status: 'EXPIRED', expiredReasonText: '48 saat içinde iş arkadaşından yanıt gelmedi' })).toBe('Kendiliğinden kapandı: 48 saat içinde iş arkadaşından yanıt gelmedi.');
+    expect(expiryText({ ...r, status: 'APPROVED' })).toBeNull();
+  });
+});
+
 describe('personel (V1 mobil web): vardiya talepleri', () => {
+  it('devirde başka şubedeki iş arkadaşını şube adıyla gösterir ve iki onayı söyler', async () => {
+    const { api } = renderApp('/m/vardiya/talep?vardiya=s1', {
+      ...signedIn,
+      routes: staffRoutes({
+        'GET /shift-requests/options': {
+          branchId: BRANCH_ID, branchName: 'Kadıköy',
+          colleagues: [{ membershipId: 'm-2', fullName: 'Can Demir', branchId: BRANCH_ID, branchName: 'Kadıköy', otherBranch: false }, { membershipId: 'm-3', fullName: 'Deniz Ak', branchId: 'b2', branchName: 'Bornova', otherBranch: true }],
+          shifts: [],
+        },
+        'POST /shift-requests': request({ id: 'r8', type: 'HANDOVER', targetShift: null }),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Devret' }));
+    expect(screen.getByRole('radio', { name: 'Can Demir' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Deniz Ak · Bornova' }));
+    expect(screen.getByText(/iki şubenin yöneticisi de onaylamalı/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Talebi gönder' }));
+    await waitFor(() => expect(api.find('POST', '/shift-requests')).toHaveLength(1));
+    expect(api.find('POST', '/shift-requests')[0].body).toEqual({ shiftId: 's1', type: 'HANDOVER', targetMembershipId: 'm-3' });
+  });
+
+  it('kendiliğinden kapanan talebin nedenini gösterir', async () => {
+    const expired = request({ id: 'r9', status: 'EXPIRED', direction: 'OUT', expiredReason: 'SHIFT_STARTED', expiredReasonText: 'Vardiya başladı, talep artık uygulanamaz' });
+    renderApp('/m/vardiya', { ...signedIn, routes: staffRoutes({ 'GET /shift-requests/mine': [expired] }) });
+    expect(await screen.findByText('Kendiliğinden kapandı: Vardiya başladı, talep artık uygulanamaz.')).toBeInTheDocument();
+    expect(screen.getByText('Süresi doldu')).toBeInTheDocument();
+  });
+
   it('kendi ileri vardiyası için saat değişikliği ister ve talep öne alınmış olarak döner', async () => {
     const created = request({ id: 'r9', type: 'CHANGE', status: 'PENDING', targetMembershipId: null, targetName: null, targetShift: null, direction: 'OUT', canCancel: true });
     const { api } = renderApp('/m/vardiya', { ...signedIn, routes: staffRoutes({ 'POST /shift-requests': created }) });
@@ -93,7 +134,7 @@ describe('personel (V1 mobil web): vardiya talepleri', () => {
   it('devirde iş arkadaşı yoksa bilgi verir; başkasının vardiyası için form açılmaz', async () => {
     renderApp('/m/vardiya/talep?vardiya=s1', { ...signedIn, routes: staffRoutes({ 'GET /shift-requests/options': { colleagues: [], shifts: [] } }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Devret' }));
-    expect(await screen.findByText('Bu şubede vardiyayı devredebileceğiniz başka çalışan yok.')).toBeInTheDocument();
+    expect(await screen.findByText('Bu işletmenin şubelerinde vardiyayı devredebileceğiniz başka çalışan yok.')).toBeInTheDocument();
   });
 
   it('başkasının vardiyası için talep formu açılmaz', async () => {
@@ -176,6 +217,15 @@ describe('yönetici (V2 panel): vardiya talepleri', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
     await waitFor(() => expect(api.find('POST', '/shift-requests/r1/decide')).toHaveLength(1));
     expect(api.find('POST', '/shift-requests/r1/decide')[0].body).toEqual({ decision: 'REJECTED', note: 'O gün kadro yetersiz' });
+  });
+
+  it('şubeler arası talepte bir şube onaylayınca diğerini beklediğini söyler', async () => {
+    const half = request({ canDecide: false, crossBranch: true, targetBranchId: 'b2', targetBranchName: 'Bornova', awaitingBranches: [{ id: 'b2', name: 'Bornova' }], sourceApprovedAt: at(0, 9) });
+    renderApp('/panel/vardiya-talepleri', { ...signedIn, routes: managerRoutes([half]) });
+    const card = await screen.findByRole('region', { name: 'Ayşe Yılmaz vardiya talebi' });
+    expect(within(card).getByText('Şubeler arası: Kadıköy ↔ Bornova · Bornova şubesinin onayı bekleniyor')).toBeInTheDocument();
+    expect(within(card).getByText('Bir şube onayladı; Bornova şubesinin onayı bekleniyor.')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Onayla' })).not.toBeInTheDocument();
   });
 
   it('kendi talebine karar veremeyen yöneticiye düğme göstermez', async () => {

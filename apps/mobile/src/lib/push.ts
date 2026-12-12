@@ -120,8 +120,10 @@ export function routeForNotification(kind: string | undefined, entityId?: string
     case 'SHIFT_REQUEST_DECLINED':
     case 'SHIFT_REQUEST_APPROVED':
     case 'SHIFT_REQUEST_REJECTED':
+    case 'SHIFT_REQUEST_EXPIRED':
       return id ? `/vardiya?talep=${encodeURIComponent(id)}` : '/vardiya';
     case 'SHIFT_REQUEST_PENDING':
+    case 'SHIFT_REQUEST_EXPIRED_MANAGER':
       return id ? `/vardiya-talepleri?id=${encodeURIComponent(id)}` : '/vardiya-talepleri';
     case 'LEAVE_REQUESTED':
       return id ? `/izin-onay?id=${encodeURIComponent(id)}` : '/izin-onay';

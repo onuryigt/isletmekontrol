@@ -98,6 +98,7 @@ export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; c
   REJECTED: { label: 'Reddedildi', color: 'error' },
   DECLINED: { label: 'Kabul edilmedi', color: 'error' },
   CANCELLED: { label: 'Geri çekildi', color: 'default' },
+  EXPIRED: { label: 'Süresi doldu', color: 'default' },
 };
 
 /** "Pzt 15 Ara 09:00–17:00" (bitiş ertesi güne sarkarsa yine yalnız saat). */

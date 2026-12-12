@@ -20,8 +20,8 @@ const TYPES: { key: ShiftRequestType; label: string }[] = [
 
 const HELP: Record<ShiftRequestType, string> = {
   CHANGE: 'Yeni saatleri yazın; yönetici onaylarsa vardiyanız değişir.',
-  SWAP: 'Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar.',
-  HANDOVER: 'Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar.',
+  SWAP: 'Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden biriyle takasta iki şubenin yöneticisi de onaylar.',
+  HANDOVER: 'Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden birine devirde iki şubenin yöneticisi de onaylar.',
 };
 
 /** Seçilebilir satır (takas edilecek vardiya). */
@@ -106,6 +106,9 @@ export function ShiftRequestScreen({ shiftId }: { shiftId?: string }) {
 
   const colleagues = options.data?.colleagues ?? [];
   const swaps = options.data?.shifts ?? [];
+  const crossPicked =
+    (type === 'SWAP' && swaps.find((s) => s.id === targetShift)?.otherBranch) ||
+    (type === 'HANDOVER' && colleagues.find((c) => c.membershipId === target)?.otherBranch);
 
   return (
     <Screen>
@@ -134,17 +137,17 @@ export function ShiftRequestScreen({ shiftId }: { shiftId?: string }) {
           <ErrorBanner error={options.error} />
           {type === 'SWAP' ? (
             swaps.length === 0 ? (
-              <Banner tone="info">Bu şubede önümüzdeki günlerde takas edilebilecek başka vardiya yok.</Banner>
+              <Banner tone="info">Bu işletmenin şubelerinde önümüzdeki günlerde takas edilebilecek başka vardiya yok.</Banner>
             ) : (
               <>
                 <SectionTitle>Takas edilecek vardiya</SectionTitle>
                 {swaps.map((s) => (
-                  <Option key={s.id} label={`${s.personName} · ${fmtShiftRange(s)}`} selected={targetShift === s.id} onPress={() => setTargetShift(s.id)} />
+                  <Option key={s.id} label={`${s.personName} · ${fmtShiftRange(s)}${s.otherBranch && s.branchName ? ` · ${s.branchName}` : ''}`} selected={targetShift === s.id} onPress={() => setTargetShift(s.id)} />
                 ))}
               </>
             )
           ) : colleagues.length === 0 ? (
-            <Banner tone="info">Bu şubede vardiyayı devredebileceğiniz başka çalışan yok.</Banner>
+            <Banner tone="info">Bu işletmenin şubelerinde vardiyayı devredebileceğiniz başka çalışan yok.</Banner>
           ) : (
             <>
               <SectionTitle>Kime devredilsin</SectionTitle>
@@ -152,13 +155,16 @@ export function ShiftRequestScreen({ shiftId }: { shiftId?: string }) {
                 label="İş arkadaşı"
                 value={target}
                 onChange={setTarget}
-                items={colleagues.map((c) => ({ key: c.membershipId, label: c.fullName }))}
+                items={colleagues.map((c) => ({ key: c.membershipId, label: c.otherBranch && c.branchName ? `${c.fullName} · ${c.branchName}` : c.fullName }))}
               />
             </>
           )}
         </>
       )}
 
+      {crossPicked ? (
+        <Banner tone="info">Başka şubeden biri seçtiniz. İş arkadaşınız kabul ettikten sonra iki şubenin yöneticisi de onaylamalı.</Banner>
+      ) : null}
       <Text style={[styles.label, { marginTop: space(1) }]}>Not (isteğe bağlı)</Text>
       <TextInput
         accessibilityLabel="Not"

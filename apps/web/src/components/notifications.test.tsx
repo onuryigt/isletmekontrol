@@ -24,6 +24,8 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_APPROVED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'panel')).toBe('/m/vardiya?talep=r1');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_OFFERED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'staff')).toBe('/m/vardiya?talep=r1');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'staff')).toBeNull();
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_EXPIRED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'staff')).toBe('/m/vardiya?talep=r1');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_EXPIRED_MANAGER', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'panel')).toBe('/panel/vardiya-talepleri?id=r1');
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');
     const target = { kind: 'SALES_TARGET_MISSED', entityType: 'BRANCH', link: '/panel?gun=2026-12-10&sube=33333333-3333-4333-8333-333333333333' };

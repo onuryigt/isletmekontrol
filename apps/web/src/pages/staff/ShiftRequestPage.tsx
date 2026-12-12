@@ -31,8 +31,8 @@ const TYPES: { key: ShiftRequestType; label: string }[] = [
 
 const HELP: Record<ShiftRequestType, string> = {
   CHANGE: 'Yeni saatleri yazın; yönetici onaylarsa vardiyanız değişir.',
-  SWAP: 'Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar.',
-  HANDOVER: 'Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar.',
+  SWAP: 'Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden biriyle takasta iki şubenin yöneticisi de onaylar.',
+  HANDOVER: 'Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden birine devirde iki şubenin yöneticisi de onaylar.',
 };
 
 /**
@@ -98,6 +98,9 @@ export function ShiftRequestPage() {
 
   const colleagues = options.data?.colleagues ?? [];
   const swaps = options.data?.shifts ?? [];
+  const crossPicked =
+    (type === 'SWAP' && swaps.find((s) => s.id === targetShift)?.otherBranch) ||
+    (type === 'HANDOVER' && colleagues.find((c) => c.membershipId === target)?.otherBranch);
 
   return (
     <StaffShell title="Değişiklik iste" back="/m/vardiya">
@@ -164,31 +167,36 @@ export function ShiftRequestPage() {
             {type === 'SWAP' ? (
               swaps.length === 0 ? (
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  Bu şubede önümüzdeki günlerde takas edilebilecek başka vardiya yok.
+                  Bu işletmenin şubelerinde önümüzdeki günlerde takas edilebilecek başka vardiya yok.
                 </Alert>
               ) : (
                 <RadioGroup aria-label="Takas edilecek vardiya" value={targetShift} onChange={(e) => setTargetShift(e.target.value)} sx={{ mb: 2 }}>
                   <Typography fontWeight={600}>Takas edilecek vardiya</Typography>
                   {swaps.map((s) => (
-                    <FormControlLabel key={s.id} value={s.id} control={<Radio />} label={`${s.personName} · ${fmtShiftRange(s)}`} />
+                    <FormControlLabel key={s.id} value={s.id} control={<Radio />} label={`${s.personName} · ${fmtShiftRange(s)}${s.otherBranch && s.branchName ? ` · ${s.branchName}` : ''}`} />
                   ))}
                 </RadioGroup>
               )
             ) : colleagues.length === 0 ? (
               <Alert severity="info" sx={{ mb: 2 }}>
-                Bu şubede vardiyayı devredebileceğiniz başka çalışan yok.
+                Bu işletmenin şubelerinde vardiyayı devredebileceğiniz başka çalışan yok.
               </Alert>
             ) : (
               <RadioGroup aria-label="Kime devredilsin" value={target} onChange={(e) => setTarget(e.target.value)} sx={{ mb: 2 }}>
                 <Typography fontWeight={600}>Kime devredilsin</Typography>
                 {colleagues.map((c) => (
-                  <FormControlLabel key={c.membershipId} value={c.membershipId} control={<Radio />} label={c.fullName} />
+                  <FormControlLabel key={c.membershipId} value={c.membershipId} control={<Radio />} label={c.otherBranch && c.branchName ? `${c.fullName} · ${c.branchName}` : c.fullName} />
                 ))}
               </RadioGroup>
             )}
           </>
         )}
 
+        {crossPicked && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Başka şubeden biri seçtiniz. İş arkadaşınız kabul ettikten sonra iki şubenin yöneticisi de onaylamalı.
+          </Alert>
+        )}
         <TextField
           fullWidth
           multiline

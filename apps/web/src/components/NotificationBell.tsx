@@ -43,11 +43,11 @@ export function notificationTarget(
   }
   // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
   const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
-  if (n.kind === 'SHIFT_REQUEST_PENDING') {
+  if (n.kind === 'SHIFT_REQUEST_PENDING' || n.kind === 'SHIFT_REQUEST_EXPIRED_MANAGER') {
     if (variant !== 'panel') return null;
     return requestId ? `/panel/vardiya-talepleri?id=${requestId}` : '/panel/vardiya-talepleri';
   }
-  if (['SHIFT_REQUEST_OFFERED', 'SHIFT_REQUEST_DECLINED', 'SHIFT_REQUEST_APPROVED', 'SHIFT_REQUEST_REJECTED'].includes(n.kind)) {
+  if (['SHIFT_REQUEST_OFFERED', 'SHIFT_REQUEST_DECLINED', 'SHIFT_REQUEST_APPROVED', 'SHIFT_REQUEST_REJECTED', 'SHIFT_REQUEST_EXPIRED'].includes(n.kind)) {
     return requestId ? `/m/vardiya?talep=${requestId}` : '/m/vardiya';
   }
   const personal: Record<string, string> = {

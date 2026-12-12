@@ -56,6 +56,7 @@ import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
 import { SalesTargetsController } from './sales/targets.controller';
 import { SalesTargetScheduler } from './sales/targets.scheduler';
+import { ShiftRequestExpiryScheduler } from './workforce/shift-request-expiry.scheduler';
 import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
@@ -108,6 +109,7 @@ function jwtSecret() {
     LaborReportService,
     SalesTargetsService,
     SalesTargetScheduler,
+    ShiftRequestExpiryScheduler,
     OverviewService,
     SalesIngestService,
     PrivacyService,

@@ -178,7 +178,8 @@ model Branch {
   business           Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   units              MembershipUnit[]
   shifts             Shift[]
-  shiftRequests      ShiftChangeRequest[]
+  shiftRequests      ShiftChangeRequest[] @relation("ShiftRequestBranch")
+  shiftRequestsIn    ShiftChangeRequest[] @relation("ShiftRequestTargetBranch")
   attendance         AttendanceRecord[]
   tasks              Task[]
   salesSources       SalesSource[]
@@ -440,6 +441,8 @@ enum ShiftRequestStatus {
   /// İş arkadaşı kabul etmedi.
   DECLINED
   CANCELLED
+  /// Kendiliğinden kapandı: vardiya başladı ya da süresinde yanıt gelmedi (24. aşama).
+  EXPIRED
 }
 
 /// Personelin vardiya değişikliği ya da takas talebi. Takas ve devirde önce
@@ -465,11 +468,21 @@ model ShiftChangeRequest {
   decidedById        String?            @map("decided_by_id") @db.Uuid
   decidedAt          DateTime?          @map("decided_at")
   decisionNote       String?            @map("decision_note")
+  /// Şubeler arası takas/devirde iş arkadaşının şubesi (aynı işletme). Boşsa talep tek şubelik.
+  targetBranchId     String?            @map("target_branch_id") @db.Uuid
+  /// Şubeler arası talepte iki şubenin ayrı onayı.
+  sourceApprovedById String?            @map("source_approved_by_id") @db.Uuid
+  sourceApprovedAt   DateTime?          @map("source_approved_at")
+  targetApprovedById String?            @map("target_approved_by_id") @db.Uuid
+  targetApprovedAt   DateTime?          @map("target_approved_at")
+  /// Kendiliğinden kapanma nedeni: SHIFT_STARTED, PEER_TIMEOUT, MANAGER_TIMEOUT.
+  expiredReason      String?            @map("expired_reason")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
   account      Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branch       Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  branch       Branch      @relation("ShiftRequestBranch", fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  targetBranch Branch?     @relation("ShiftRequestTargetBranch", fields: [accountId, targetBranchId], references: [accountId, id], onDelete: Cascade)
   shift        Shift       @relation("ShiftRequestShift", fields: [accountId, shiftId], references: [accountId, id], onDelete: Cascade)
   targetShift  Shift?      @relation("ShiftRequestTargetShift", fields: [accountId, targetShiftId], references: [accountId, id], onDelete: Cascade)
   requester    Membership  @relation("ShiftRequestRequester", fields: [accountId, requesterId], references: [accountId, id], onDelete: Cascade)
@@ -481,6 +494,8 @@ model ShiftChangeRequest {
   @@index([targetMembershipId, status])
   @@index([shiftId])
   @@index([targetShiftId])
+  @@index([targetBranchId, status])
+  @@index([status, createdAt])
   @@map("shift_change_requests")
 }
 

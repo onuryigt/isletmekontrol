@@ -24,7 +24,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useShiftRequestsToDecide } from '../../lib/queries';
-import { requestSummary, waitingCount } from '../../lib/shiftRequests';
+import { crossBranchText, expiryText, requestSummary, waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -42,6 +42,8 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
   );
   const s = SHIFT_REQUEST_STATUS[request.status];
   const pending = request.status === 'PENDING';
+  const cross = crossBranchText(request);
+  const expiry = expiryText(request);
 
   return (
     <Card
@@ -54,10 +56,16 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography fontWeight={700} sx={{ flex: 1 }}>
             {SHIFT_REQUEST_TYPE_LABEL[request.type]} · {request.branchName}
+            {request.crossBranch ? ` ↔ ${request.targetBranchName}` : ''}
           </Typography>
           <Chip size="small" color={s.color} label={s.label} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'MANAGER')}</Typography>
+        {cross && (
+          <Typography variant="body2" color="info.main" sx={{ mt: 0.5 }}>
+            {cross}
+          </Typography>
+        )}
         {request.note && (
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             “{request.note}”
@@ -70,8 +78,13 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
         )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
           Talep: {fmtDateTime(request.createdAt)}
-          {request.decidedAt ? ` · Karar: ${fmtDateTime(request.decidedAt)}` : ''}
+          {request.decidedAt ? ` · ${request.status === 'EXPIRED' ? 'Kapandı' : 'Karar'}: ${fmtDateTime(request.decidedAt)}` : ''}
         </Typography>
+        {expiry && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {expiry}
+          </Typography>
+        )}
         {request.status === 'PENDING_PEER' && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {request.targetName} henüz yanıt vermedi; kabul ederse onayınıza düşer.
@@ -88,7 +101,9 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
         {pending &&
           (!request.canDecide ? (
             <Typography variant="body2" color="text.secondary">
-              Bu talebe siz karar veremezsiniz; başka bir yönetici onaylamalı.
+              {request.crossBranch && request.awaitingBranches?.length === 1
+                ? `Bir şube onayladı; ${request.awaitingBranches[0].name} şubesinin onayı bekleniyor.`
+                : 'Bu talebe siz karar veremezsiniz; başka bir yönetici onaylamalı.'}
             </Typography>
           ) : (
             <Stack direction="row" spacing={1} justifyContent="flex-end">
@@ -168,7 +183,7 @@ export function ShiftRequestsPage() {
     <>
       <PageHeader
         title="Vardiya talepleri"
-        subtitle="Personelin saat değişikliği, takas ve devir istekleri. Onaylanan talep vardiya planına kendiliğinden işlenir."
+        subtitle="Personelin saat değişikliği, takas ve devir istekleri. Onaylanan talep vardiya planına kendiliğinden işlenir; şubeler arası talepte iki şube ayrı onaylar. Süresinde sonuçlanmayan talep kendiliğinden kapanır."
         action={
           <Button component={RouterLink} to="/panel/vardiya">
             Vardiya planı
@@ -187,7 +202,8 @@ export function ShiftRequestsPage() {
       </Stack>
       {tab === 'OPEN' && focusedDone && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {focusedDone.requesterName} adlı kişinin bu talebi artık açık değil: {SHIFT_REQUEST_STATUS[focusedDone.status].label.toLocaleLowerCase('tr')}.
+          {focusedDone.requesterName} adlı kişinin bu talebi artık açık değil: {SHIFT_REQUEST_STATUS[focusedDone.status].label.toLocaleLowerCase('tr')}
+          {focusedDone.status === 'EXPIRED' && focusedDone.expiredReasonText ? ` (${focusedDone.expiredReasonText.toLocaleLowerCase('tr')})` : ''}.
         </Alert>
       )}
       <ErrorAlert error={current.error} />
