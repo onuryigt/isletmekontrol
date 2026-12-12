@@ -145,7 +145,8 @@ describe('kenar durumları', () => {
 
     it('unutulmuş açık kayıt puantaja saatlerce fazla mesai olarak girmez', async () => {
       await api(staff).post('/attendance/clock-in').send({}).expect(201);
-      const id = await ageOpenRecord(staff, 50);
+      // 80 saat: ilk testin 30 saat önceki kaydıyla hiçbir saatte aynı güne düşmez.
+      const id = await ageOpenRecord(staff, 80);
       const inAt = (await db.query(`SELECT clock_in_at FROM attendance_records WHERE id = $1`, [id])).rows[0].clock_in_at as Date;
       const day = new Date(inAt.getTime() + 3 * HOUR).toISOString().slice(0, 10); // İstanbul günü
       const ts = await api(A).get(`/timesheet?from=${day}&to=${day}`).expect(200);
