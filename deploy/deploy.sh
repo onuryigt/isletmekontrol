@@ -101,12 +101,14 @@ container_ok() {
 }
 
 wait_healthy() {
-  local tag="$1" site deadline
+  local tag="$1" site port deadline
   site="$(env_get SITE_ADDRESS)"
+  port="$(env_get HTTPS_PORT)"
+  port="${port:-443}"
   deadline=$(( $(date +%s) + TIMEOUT ))
   while (( $(date +%s) < deadline )); do
     if container_ok api "$tag" && container_ok web "$tag" \
-      && curl -fsS -k --max-time 5 --resolve "$site:443:127.0.0.1" "https://$site/api/health/ready" >/dev/null 2>&1; then
+      && curl -fsS -k --max-time 5 --connect-to "$site:443:127.0.0.1:$port" "https://$site/api/health/ready" >/dev/null 2>&1; then
       return 0
     fi
     sleep 3

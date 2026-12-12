@@ -11,11 +11,15 @@
 #   3. kayıt ve giriş (gerçek veritabanı, kısıtlı uygulama rolü)
 #   4. yedek alma ve geçici veritabanında geri yükleme denemesi (satır sayıları birebir)
 #   5. felaket provası: veritabanı silinir, yedekten geri yüklenir, aynı kişi giriş yapar
-# Bitince her şeyi (birimler dahil) siler. 80 ve 443 portları boş olmalı.
+# Bitince her şeyi (birimler dahil) siler. Web, makinenin 80/443'ü yerine
+# SMOKE_HTTP_PORT / SMOKE_HTTPS_PORT'a (varsayılan 18080 / 18443) bağlanır;
+# istekler yine https://localhost/... adresine gider (curl --connect-to).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 PROJECT="isletme-deneme"
+HTTP_PORT="${SMOKE_HTTP_PORT:-18080}"
+HTTPS_PORT="${SMOKE_HTTPS_PORT:-18443}"
 WORK="$(mktemp -d)"
 mkdir -p "$WORK/backups" "$WORK/keys"
 pw() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -30,6 +34,8 @@ BACKUP_KEYS_DIR=$WORK/keys
 BACKUP_ON_START=false
 API_ENV_FILE=$WORK/api.env
 IMAGE_TAG=${IMAGE_TAG:-latest}
+HTTP_PORT=$HTTP_PORT
+HTTPS_PORT=$HTTPS_PORT
 ENV
 cp api.env.example "$WORK/api.env"
 sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(pw)/" "$WORK/api.env"
@@ -52,7 +58,7 @@ trap cleanup EXIT
 
 ok() { echo "  ✓ $*"; }
 fail() { echo "  ✗ $*" >&2; exit 1; }
-C=(curl -sS -k --max-time 10)
+C=(curl -sS -k --max-time 10 --connect-to "localhost:443:127.0.0.1:$HTTPS_PORT")
 
 wait_ready() {
   for _ in $(seq 1 90); do
@@ -70,7 +76,7 @@ wait_ready
 ok "servisler ayakta, migration tamam"
 
 echo "2) Web ve HTTPS"
-code="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/panel)"
+code="$(curl -sS --connect-to "localhost:80:127.0.0.1:$HTTP_PORT" -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/panel)"
 [[ "$code" == 308\ https://localhost/panel ]] || fail "HTTP yönlendirmesi beklenmedik: $code"
 ok "HTTP -> HTTPS yönlendirmesi"
 "${C[@]}" https://localhost/ | grep -q '<div id="root">' || fail "web kabuğu gelmedi"
