@@ -219,15 +219,17 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const bump = (k: string, n = 1) => (counts[k] = (counts[k] ?? 0) + n);
 
   // ---- Var mı? ----------------------------------------------------------
-  const existing = await api.call('POST', '/auth/login', { body: { email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }, ok: [400, 401, 403, 404] });
-  if (existing.status < 300 || options.reset) {
-    if (!options.reset) {
-      const accountId = existing.body?.accounts?.[0]?.id ?? existing.body?.account?.id ?? '';
-      log('Demo hesabı zaten var; dokunulmadı. Baştan kurmak için --sifirla verin.');
-      return { created: false, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId, counts };
-    }
-    await removeDemo(db, log);
+  // Tamamlanan kurulum sonunda işlem kaydına `demo.seeded` yazar. Kayıt yoksa
+  // önceki kurulum yarıda kalmıştır: yarım hesap silinip baştan kurulur.
+  const state = await demoState(db);
+  if (state.kind === 'complete' && !options.reset) {
+    log('Demo hesabı zaten var; dokunulmadı. Baştan kurmak için --sifirla verin.');
+    return { created: false, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId: state.accountId, counts };
   }
+  if (state.kind === 'partial' && !options.reset) {
+    log('Önceki demo kurulumu yarıda kalmış (bitti kaydı yok). Yarım hesap silinip baştan kuruluyor.');
+  }
+  if (state.kind !== 'none') await removeDemo(db, log);
 
   const today = localDay(now);
   const start = addDays(today, -days);
@@ -889,8 +891,30 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     else log(`  vardiya isteği atlandı: ${JSON.stringify(req.body?.message)}`);
   }
 
+  // Kurulumun bittiğini işaretle: bir sonraki çalıştırma hesaba dokunmaz.
+  await db.run({ accountId }, (tx) =>
+    tx.auditLog.create({ data: { accountId, action: 'demo.seeded', entityType: 'account', entityId: accountId, meta: { days, scale, counts } } }),
+  );
   log(`Bitti: ${api.requests} istek.`);
   return { created: true, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId, counts };
+}
+
+type DemoState = { kind: 'none' } | { kind: 'partial' } | { kind: 'complete'; accountId: string };
+
+/** Demo hesabı var mı, kurulumu tamamlanmış mı? */
+export async function demoState(db: PrismaService): Promise<DemoState> {
+  const anyUser = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`} LIMIT 1`);
+  if (!anyUser.length) return { kind: 'none' };
+  const owner = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email = ${DEMO_OWNER_EMAIL}`);
+  if (!owner.length) return { kind: 'partial' };
+  const accounts = await db.run({ userId: owner[0].id }, (tx) =>
+    tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${owner[0].id}::uuid`,
+  );
+  for (const { account_id } of accounts) {
+    const done = await db.run({ accountId: account_id }, (tx) => tx.auditLog.count({ where: { accountId: account_id, action: 'demo.seeded' } }));
+    if (done > 0) return { kind: 'complete', accountId: account_id };
+  }
+  return { kind: 'partial' };
 }
 
 /** Demo hesabını ve demo kişilerini siler (yalnızca demo alan adındaki kullanıcılar). */

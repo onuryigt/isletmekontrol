@@ -38,7 +38,12 @@ cd /opt/isletmekontrol && git pull && dc up -d --build
 dc run --rm -e DEMO_SEED=evet api node dist/demo/seed-cli.js
 ```
 
-Yaklaşık bir dakika sürer. İkinci kez çalıştırılırsa hesap zaten var der ve **hiçbir şeye dokunmaz**.
+Tam ölçekte (4 hafta, ~15.000 fiş) yerelde yaklaşık iki dakika sürer. İkinci kez çalıştırılırsa hesap zaten
+var der ve **hiçbir şeye dokunmaz**.
+
+Kurulum yarıda kalırsa (bir adım hata verirse) bir sonraki çalıştırma bunu algılar: "bitti" kaydı olmayan yarım
+demo hesabı silinir ve baştan kurulur. Bunun için `--sifirla` gerekmez. Kurulum bittiğinde hesabın denetim
+kaydına "Demo verisi yüklendi" yazılır; tamamlanmış sayılmanın ölçüsü budur.
 
 Baştan kurmak için (eski demo hesabı ve `@kiyikahve.test` kullanıcıları silinir, başka hiçbir hesaba dokunulmaz):
 
@@ -61,4 +66,6 @@ Geçmişin uzunluğu `--gun 28` ile değişir (1–90).
 ## Geliştirme
 
 `src/demo/demo-data.ts` işletme, kişi ve menü bilgisi; `src/demo/demo-seed.ts` kurulum; testi
-`test/demo-seed.e2e-spec.ts` (küçük ölçekte kurar, ikinci çalıştırmanın dokunmadığını ve `--sifirla`'yı dener).
+`test/demo-seed.e2e-spec.ts` (küçük ölçekte kurar, ikinci çalıştırmanın dokunmadığını, `--sifirla`'yı ve yarım kurulumun baştan
+kurulduğunu dener). Tam ölçek denemesi: `DEMO_FULL=1 bash scripts/test-local.sh test/demo-seed-full.e2e-spec.ts`.
+Büyük satış hacminde raporların çökmediğini `test/large-volume.e2e-spec.ts` dener (9.000 fiş).

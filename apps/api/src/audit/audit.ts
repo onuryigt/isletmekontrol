@@ -17,6 +17,7 @@ import { currentRequestMeta } from '../db/request-context';
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
 export const AUDIT_ACTIONS = {
   'account.created': 'Hesap açıldı',
+  'demo.seeded': 'Demo verisi yüklendi',
   'account.updated': 'Hesap bilgileri değişti',
   'account.exported': 'Hesap verileri dışa aktarıldı',
   'account.closure_requested': 'Hesap kapatma istendi',
