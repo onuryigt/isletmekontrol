@@ -30,6 +30,7 @@ import { dsOf } from '../../design/ds';
 import { addDays, dayKey, fmtDate, fmtDateTime, fmtChange, fmtMoney } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
+import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { SalesTargets } from './SalesTargets';
@@ -99,6 +100,8 @@ export function SalesPage() {
 
   const set = (patch: Partial<SalesFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const branchList = (branches.data ?? []).filter((b) => !filters.businessId || b.businessId === filters.businessId);
+  // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
+  useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
   const csvTable = TABS.find((t) => t.value === tab)?.csv;
 
   async function downloadCsv() {

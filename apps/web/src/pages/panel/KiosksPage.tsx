@@ -23,6 +23,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { fmtDateTime, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses, useKiosks } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -46,7 +47,7 @@ export function KiosksPage() {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const kiosks = useKiosks(branchId || undefined);
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<KioskDevice | null>(null);

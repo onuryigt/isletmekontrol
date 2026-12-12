@@ -53,6 +53,7 @@ import {
 import { addDays, dayKey, fmtDate, fmtDateTime } from '../../lib/format';
 import { MODULES_PATH } from '../../lib/modules';
 import { useAccountMutation, useBranches, useBusinesses, useCountReport, useCountTemplates } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -80,12 +81,12 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
   const today = dayKey(new Date());
   const [from, setFrom] = useState(dayKey(addDays(new Date(), -6)));
   const [to, setTo] = useState(today);
-  const [branchId, setBranchId] = useState('');
   const [flagged, setFlagged] = useState(false);
   const [voided, setVoided] = useState(false);
   const [search, setSearch] = useSearchParams();
   const openId = search.get('sayim');
   const branches = useBranches();
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const businesses = useBusinesses();
   const report = useCountReport({
     from,

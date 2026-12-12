@@ -38,6 +38,7 @@ import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from 
 import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranchAvailability, useBranches, useBranchStaff, useBusinesses, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
@@ -74,7 +75,7 @@ export function ShiftPlanPage() {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [week, setWeek] = useState(() => startOfWeek(new Date()));
   const [editing, setEditing] = useState<Editing | null>(null);
   const navigate = useNavigate();
@@ -93,7 +94,7 @@ export function ShiftPlanPage() {
   };
 
   useEffect(() => {
-    if (!branchId && branches.data?.length) setBranchId(branches.data[0].id);
+    if (!branchId && branches.data?.length) setBranchId(branches.data[0].id, { remember: false });
   }, [branchId, branches.data]);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);

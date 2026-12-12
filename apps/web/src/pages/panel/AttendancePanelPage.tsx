@@ -33,6 +33,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
@@ -42,7 +43,7 @@ export function AttendancePanelPage() {
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const today = dayKey(new Date());
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [from, setFrom] = useState(dayKey(addDays(new Date(), -6)));
   const [to, setTo] = useState(today);
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
