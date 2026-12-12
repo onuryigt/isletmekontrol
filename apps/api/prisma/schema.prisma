@@ -110,6 +110,9 @@ model Account {
   kioskDevices       KioskDevice[]
   breakTypes         BreakType[]
   breaks             AttendanceBreak[]
+  timesheetSettings  TimesheetSettings[]
+  holidays           BusinessHoliday[]
+  memberRestDays     MemberRestDay[]
   tasks              Task[]
   leaveRequests      LeaveRequest[]
   subscription       Subscription?
@@ -154,12 +157,15 @@ model Business {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account      Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account      Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branches     Branch[]
   units        MembershipUnit[]
   salesSources SalesSource[]
   sales        Sale[]
   breakTypes   BreakType[]
+  timesheet    TimesheetSettings?
+  holidays     BusinessHoliday[]
+  restDays     MemberRestDay[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -268,6 +274,7 @@ model Membership {
   openShiftsFilled     OpenShift[]             @relation("OpenShiftFilledBy")
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
+  restDays             MemberRestDay[]
   assignedTasks        Task[]
   leaveRequests        LeaveRequest[]
   notifications        Notification[]
@@ -1683,4 +1690,77 @@ model AccountModule {
 
   @@unique([accountId, module])
   @@map("account_modules")
+}
+
+// ---------------------------------------------------------------------------
+// 30. aşama: puantaj ve fazla mesai
+// ---------------------------------------------------------------------------
+
+/// İşletmenin puantaj ayarı. Kaydı olmayan işletme varsayılanları kullanır
+/// (src/timesheet/timesheet.ts: haftalık 45 saat, günlük sınır yok, pazar
+/// hafta tatili, katsayılar 1,5 / 1,5 / 2).
+model TimesheetSettings {
+  id                 String   @id @default(uuid()) @db.Uuid
+  accountId          String   @map("account_id") @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
+  /// Günlük normal çalışma (dakika). Üstü fazla mesai. Boşsa günlük sınır yok.
+  dailyLimitMinutes  Int?     @map("daily_limit_minutes")
+  /// Haftalık normal çalışma (dakika). Üstü fazla mesai. Boşsa haftalık sınır yok.
+  weeklyLimitMinutes Int?     @map("weekly_limit_minutes")
+  /// Hafta tatili günü: 1 pazartesi … 7 pazar. Boşsa işletmede hafta tatili günü yok.
+  weeklyRestDay      Int?     @map("weekly_rest_day")
+  /// Katsayılar yüzde olarak (150 = 1,5).
+  overtimeRatePct    Int      @default(150) @map("overtime_rate_pct")
+  restDayRatePct     Int      @default(150) @map("rest_day_rate_pct")
+  holidayRatePct     Int      @default(200) @map("holiday_rate_pct")
+  updatedById        String?  @map("updated_by_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, businessId])
+  @@index([accountId])
+  @@map("timesheet_settings")
+}
+
+/// İşletmenin resmi tatil / bayram günü. O gün yapılan çalışma puantajda
+/// ayrı gösterilir, fazla mesai hesabına girmez.
+model BusinessHoliday {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  date        DateTime @db.Date
+  name        String
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([businessId, date])
+  @@index([accountId])
+  @@map("business_holidays")
+}
+
+/// Kişiye özel hafta tatili günü (işletmenin ayarını o kişi için ezer).
+/// `rest_day` 0 ise kişinin hafta tatili günü yok; 1 pazartesi … 7 pazar.
+model MemberRestDay {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  restDay      Int      @map("rest_day")
+  updatedById  String?  @map("updated_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business   Business   @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([businessId, membershipId])
+  @@index([accountId])
+  @@map("member_rest_days")
 }

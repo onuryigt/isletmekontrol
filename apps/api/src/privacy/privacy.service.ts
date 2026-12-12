@@ -285,6 +285,9 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
+      const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
+      const holidays = await tx.businessHoliday.findMany({ orderBy: [{ businessId: 'asc' }, { date: 'asc' }] });
+      const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -312,6 +315,9 @@ export class PrivacyService {
         attendance,
         breakTypes,
         attendanceBreaks,
+        timesheetSettings,
+        holidays,
+        memberRestDays,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

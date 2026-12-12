@@ -1134,3 +1134,92 @@ export interface BranchQuietHours {
   openHours: { open: string; close: string; crossesMidnight: boolean } | null;
   closedWindow: { start: string; end: string } | null;
 }
+
+// --- Puantaj (30. aşama) ---------------------------------------------------
+
+export interface TimesheetSettings {
+  /** Günlük normal çalışma (dk); null: sınır yok. */
+  dailyLimitMinutes: number | null;
+  /** Haftalık normal çalışma (dk); null: sınır yok. */
+  weeklyLimitMinutes: number | null;
+  /** 1 pazartesi … 7 pazar; null: hafta tatili yok. */
+  weeklyRestDay: number | null;
+  overtimeRatePct: number;
+  restDayRatePct: number;
+  holidayRatePct: number;
+}
+
+export type TimesheetDayStatus = 'WORK' | 'LEAVE' | 'ABSENT' | 'HOLIDAY' | 'REST' | 'NONE';
+
+export interface TimesheetCell {
+  day: string;
+  status: TimesheetDayStatus;
+  netMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  restDayWorkMinutes: number;
+  holidayWorkMinutes: number;
+  leaveType: string | null;
+  restDay: boolean;
+  holiday: string | null;
+  open: boolean;
+}
+
+export interface TimesheetTotals {
+  workedDays: number;
+  netMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  restDayWorkMinutes: number;
+  holidayWorkMinutes: number;
+  leaveDays: number;
+  leaveDaysByType: Record<string, number>;
+  absentDays: number;
+  restDays: number;
+  holidayDays: number;
+  openDays: number;
+  weightedMinutes: number;
+}
+
+export interface TimesheetRow {
+  membershipId: string;
+  personName: string;
+  restDay: number | null;
+  restDaySource: 'business' | 'person';
+  cells: TimesheetCell[];
+  totals: TimesheetTotals;
+}
+
+export interface Timesheet {
+  business: { id: string; name: string };
+  businesses: { id: string; name: string }[];
+  from: string;
+  to: string;
+  timeZone: string;
+  branches: { id: string; name: string }[];
+  settings: TimesheetSettings;
+  days: { day: string; weekday: number; holiday: string | null }[];
+  leaveTypes: string[];
+  rows: TimesheetRow[];
+  totals: {
+    people: number;
+    workedDays: number;
+    netMinutes: number;
+    regularMinutes: number;
+    overtimeMinutes: number;
+    restDayWorkMinutes: number;
+    holidayWorkMinutes: number;
+    leaveDays: number;
+    absentDays: number;
+    weightedMinutes: number;
+  };
+}
+
+export interface TimesheetSettingsView {
+  businessId: string;
+  settings: TimesheetSettings;
+  isDefault: boolean;
+  canEdit: boolean;
+  holidays: { id: string; date: string; name: string }[];
+  restDays: { membershipId: string; personName: string; restDay: number }[];
+}
