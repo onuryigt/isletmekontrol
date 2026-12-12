@@ -2,6 +2,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -24,12 +25,14 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import type { Shift, StaffPerson } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useShifts } from '../../lib/queries';
+import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useShiftRequestsToDecide, useShifts } from '../../lib/queries';
+import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 
@@ -42,6 +45,7 @@ export function ShiftPlanPage() {
   const [branchId, setBranchId] = useState('');
   const [week, setWeek] = useState(() => startOfWeek(new Date()));
   const [editing, setEditing] = useState<Editing | null>(null);
+  const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
 
   useEffect(() => {
@@ -52,6 +56,9 @@ export function ShiftPlanPage() {
   const params = useMemo(() => ({ from: week.toISOString(), to: addDays(week, 7).toISOString(), branchId }), [week, branchId]);
   const shifts = useShifts(params, !!branchId);
   const staff = useBranchStaff(branchId || undefined, canManage);
+  const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
+  const waiting = waitingCount(requests.data);
+  const openShiftIds = useMemo(() => new Set((requests.data ?? []).flatMap((r) => [r.shift.id, ...(r.targetShift ? [r.targetShift.id] : [])])), [requests.data]);
 
   const people: StaffPerson[] = useMemo(() => {
     const list = [...(staff.data ?? [])];
@@ -90,6 +97,19 @@ export function ShiftPlanPage() {
           </Button>
         </Stack>
       </Stack>
+      {waiting > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => navigate('/panel/vardiya-talepleri')}>
+              Talepleri aç
+            </Button>
+          }
+        >
+          Bu şubede onayınızı bekleyen {waiting} vardiya talebi var.
+        </Alert>
+      )}
       <ErrorAlert error={branches.error ?? shifts.error ?? staff.error} />
       {branches.isPending || (branchId && shifts.isPending) ? (
         <Loading />
@@ -125,10 +145,10 @@ export function ShiftPlanPage() {
                     <TableCell key={d.toISOString()} align="center" sx={{ verticalAlign: 'top' }}>
                       <Stack spacing={0.5} alignItems="center">
                         {cell(p.membershipId, d).map((s) => (
-                          <Tooltip key={s.id} title={s.note ?? ''}>
+                          <Tooltip key={s.id} title={[s.note, openShiftIds.has(s.id) ? 'Bu vardiya için açık talep var' : null].filter(Boolean).join(' · ')}>
                             <Chip
                               size="small"
-                              color="primary"
+                              color={openShiftIds.has(s.id) ? 'warning' : 'primary'}
                               variant="outlined"
                               label={`${timeOf(s.startsAt)}–${timeOf(s.endsAt)}`}
                               onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}

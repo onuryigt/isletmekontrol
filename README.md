@@ -83,6 +83,10 @@ Yapılanlar:
   arkadaşı kabul eder, sonra yönetici onaylar ve plan kendiliğinden değişir.
   Yönetici telefonda şubenin haftalık planını görür, talepleri onaylar ya da
   reddeder (`docs/asama-22.md`).
+- **23. aşama:** web'de vardiya talepleri: personel tarayıcıdan (V1) talep
+  açar, teklif kabul eder; yönetici panelinde (V2) talepleri listeler,
+  çakışma uyarısıyla onaylar ya da notla reddeder; web bildirimi doğrudan
+  ilgili talebi açar (`docs/asama-23.md`).
 
 ## Yapı
 

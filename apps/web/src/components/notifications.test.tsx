@@ -19,7 +19,10 @@ describe('bildirimler', () => {
     expect(notificationTarget({ kind: 'LEAVE_APPROVED', entityType: 'LEAVE' }, 'panel')).toBe('/m/izin');
     expect(notificationTarget({ kind: 'SHIFT_CHANGED', entityType: 'SHIFT' }, 'staff')).toBe('/m/vardiya');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_OFFERED', entityType: 'SHIFT_REQUEST' }, 'staff')).toBe('/m/vardiya');
-    expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'panel')).toBe('/panel/vardiya');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'panel')).toBe('/panel/vardiya-talepleri');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST', entityId: 'r 1' }, 'panel')).toBe('/panel/vardiya-talepleri?id=r%201');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_APPROVED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'panel')).toBe('/m/vardiya?talep=r1');
+    expect(notificationTarget({ kind: 'SHIFT_REQUEST_OFFERED', entityType: 'SHIFT_REQUEST', entityId: 'r1' }, 'staff')).toBe('/m/vardiya?talep=r1');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_PENDING', entityType: 'SHIFT_REQUEST' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'TASK_COMPLETED', entityType: 'TASK' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCOUNT_CLOSING', entityType: 'ACCOUNT' }, 'panel')).toBe('/panel/gizlilik');

@@ -2,7 +2,7 @@
  * Tarih ve süre biçimleri. Ekranlar cihazın yerel saatini kullanır; sunucu
  * her şeyi UTC saklar.
  */
-import type { LeaveStatus, LeaveType } from '../api/types';
+import type { LeaveStatus, LeaveType, ShiftRequestStatus, ShiftRequestType } from '../api/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -84,6 +84,33 @@ export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning'
   REJECTED: { label: 'Reddedildi', color: 'error' },
   CANCELLED: { label: 'Geri çekildi', color: 'default' },
 };
+
+export const SHIFT_REQUEST_TYPE_LABEL: Record<ShiftRequestType, string> = {
+  CHANGE: 'Saat değişikliği',
+  SWAP: 'Takas',
+  HANDOVER: 'Devir',
+};
+
+export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {
+  PENDING_PEER: { label: 'İş arkadaşının yanıtı bekleniyor', color: 'warning' },
+  PENDING: { label: 'Yönetici onayı bekleniyor', color: 'warning' },
+  APPROVED: { label: 'Onaylandı', color: 'success' },
+  REJECTED: { label: 'Reddedildi', color: 'error' },
+  DECLINED: { label: 'Kabul edilmedi', color: 'error' },
+  CANCELLED: { label: 'Geri çekildi', color: 'default' },
+};
+
+/** "Pzt 15 Ara 09:00–17:00" (bitiş ertesi güne sarkarsa yine yalnız saat). */
+export function fmtShiftRange(s: { startsAt: string; endsAt: string }): string {
+  return `${fmtDay(s.startsAt)} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)}`;
+}
+
+/** Vardiyam ekranının ve talep ekranının ortak aralığı: bugünden 14 gün. */
+export function upcomingRange(now = new Date()): { from: string; to: string } {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  return { from: start.toISOString(), to: addDays(start, 14).toISOString() };
+}
 
 const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Kuruş → "₺1.234,50". */

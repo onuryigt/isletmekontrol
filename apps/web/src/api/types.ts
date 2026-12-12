@@ -224,6 +224,49 @@ export interface Shift {
   note: string | null;
 }
 
+export type ShiftRequestType = 'CHANGE' | 'SWAP' | 'HANDOVER';
+export type ShiftRequestStatus = 'PENDING_PEER' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'DECLINED' | 'CANCELLED';
+
+export interface ShiftRef {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+/** Vardiya değişikliği / takas / devir talebi (22. aşama API'si). */
+export interface ShiftRequest {
+  id: string;
+  type: ShiftRequestType;
+  status: ShiftRequestStatus;
+  branchId: string;
+  branchName: string;
+  requesterId: string;
+  requesterName: string;
+  targetMembershipId: string | null;
+  targetName: string | null;
+  shift: ShiftRef;
+  targetShift: ShiftRef | null;
+  requestedStartsAt: string | null;
+  requestedEndsAt: string | null;
+  note: string | null;
+  peerRespondedAt: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  /** /shift-requests/mine: kişinin açtığı (OUT) ya da ona gelen (IN). */
+  direction?: 'OUT' | 'IN';
+  canCancel?: boolean;
+  canRespond?: boolean;
+  /** Yönetici listesi: karar verebilir mi, onaylansa uygulanamayacaksa neden (sunucunun çakışma denetimi). */
+  canDecide?: boolean;
+  problem?: string | null;
+}
+
+export interface ShiftRequestOptions {
+  colleagues: { membershipId: string; fullName: string }[];
+  shifts: { id: string; membershipId: string; personName: string; startsAt: string; endsAt: string }[];
+}
+
 export interface AttendanceRecord {
   id: string;
   branchId: string;

@@ -31,6 +31,8 @@ const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ de
 const SalesPage = lazy(() => import('./pages/panel/SalesPage').then((m) => ({ default: m.SalesPage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
+const ShiftRequestsPage = lazy(() => import('./pages/panel/ShiftRequestsPage').then((m) => ({ default: m.ShiftRequestsPage })));
+const ShiftRequestPage = lazy(() => import('./pages/staff/ShiftRequestPage').then((m) => ({ default: m.ShiftRequestPage })));
 const ShiftPlanPage = lazy(() => import('./pages/panel/ShiftPlanPage').then((m) => ({ default: m.ShiftPlanPage })));
 const TasksPanelPage = lazy(() => import('./pages/panel/TasksPanelPage').then((m) => ({ default: m.TasksPanelPage })));
 const MyDataPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) => ({ default: m.MyDataPage })));
@@ -171,6 +173,7 @@ export function AppRoutes() {
           <Route path="kisiler" element={<PeoplePage />} />
           <Route path="roller" element={<RolesPage />} />
           <Route path="vardiya" element={<ShiftPlanPage />} />
+          <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />
@@ -205,6 +208,7 @@ export function AppRoutes() {
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
         <Route path="/m/vardiya" element={<Staff><MyShiftsPage /></Staff>} />
+        <Route path="/m/vardiya/talep" element={<Staff><ShiftRequestPage /></Staff>} />
         <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />

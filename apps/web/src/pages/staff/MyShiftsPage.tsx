@@ -1,29 +1,150 @@
-import { Card, CardContent, Chip, Stack, Typography } from '@mui/material';
-import { useMemo } from 'react';
+import { Alert, Box, Button, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
+import { useEffect, useMemo, useRef } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import type { Shift, ShiftRequest } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { addDays, dayKey, fmtLongDay, timeOf } from '../../lib/format';
-import { useShifts } from '../../lib/queries';
+import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../../lib/format';
+import { can } from '../../lib/permissions';
+import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useMyShiftRequests, useShifts } from '../../lib/queries';
+import { isOpen, requestSummary } from '../../lib/shiftRequests';
+import { useAccess } from '../../lib/session';
 import { StaffShell } from './StaffShell';
 
+/** Bildirimden gelinen talebin kartı görünür olsun. */
+function useScrollIntoView(active: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: 'center' });
+  }, [active]);
+  return ref;
+}
+
+const frame = (highlighted: boolean) => ({ borderWidth: highlighted ? 2 : 1, borderStyle: 'solid', borderColor: highlighted ? 'primary.main' : 'divider' });
+
+/** İş arkadaşından gelen takas/devir teklifi: kabul et ya da geri çevir. */
+function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highlighted: boolean }) {
+  const ref = useScrollIntoView(highlighted);
+  const respond = useAccountMutation((api, accept: boolean) => api.post(`/shift-requests/${request.id}/respond`, { accept }), SHIFT_REQUEST_INVALIDATE);
+  return (
+    <Card ref={ref} component="section" aria-label={`${request.requesterName} teklifi`} sx={frame(highlighted)}>
+      <CardContent>
+        <Typography fontWeight={700}>
+          {request.requesterName} · {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+        </Typography>
+        <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'IN')}</Typography>
+        {request.note && (
+          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+            “{request.note}”
+          </Typography>
+        )}
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.
+        </Typography>
+        <Box sx={{ mt: 1 }}>
+          <ErrorAlert error={respond.error} />
+        </Box>
+        <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Button onClick={() => respond.mutate(false)} disabled={respond.isPending}>
+            Geri çevir
+          </Button>
+          <Button variant="contained" color="success" onClick={() => respond.mutate(true)} disabled={respond.isPending}>
+            Kabul et
+          </Button>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Kişinin açtığı ya da ona gelmiş, artık yanıt beklemeyen talep. */
+function RequestRow({ request, highlighted }: { request: ShiftRequest; highlighted: boolean }) {
+  const ref = useScrollIntoView(highlighted);
+  const cancel = useAccountMutation((api, _v: void) => api.post(`/shift-requests/${request.id}/cancel`), SHIFT_REQUEST_INVALIDATE);
+  const s = SHIFT_REQUEST_STATUS[request.status];
+  const viewer = request.direction === 'IN' ? 'IN' : 'OUT';
+  return (
+    <Card ref={ref} component="section" aria-label={`${SHIFT_REQUEST_TYPE_LABEL[request.type]} talebi`} sx={frame(highlighted)}>
+      <CardContent>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Typography fontWeight={700} sx={{ flex: 1 }}>
+            {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+            {viewer === 'IN' ? ` · ${request.requesterName}` : ''}
+          </Typography>
+          <Chip size="small" color={s.color} label={s.label} />
+        </Stack>
+        <Typography sx={{ mt: 0.5 }}>{requestSummary(request, viewer)}</Typography>
+        {request.decisionNote && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Yönetici notu: {request.decisionNote}
+          </Typography>
+        )}
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          Talep: {fmtDateTime(request.createdAt)}
+        </Typography>
+        <ErrorAlert error={cancel.error} />
+        {request.canCancel && (
+          <Stack direction="row" justifyContent="flex-end">
+            <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+              Geri çek
+            </Button>
+          </Stack>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Personel (V1, mobil web): önümüzdeki iki haftanın vardiyaları, her ileri
+ * vardiya için değişiklik/takas/devir talebi, gelen teklifler ve açılan
+ * talepler. `?talep=` (bildirimden) o talebi öne alır ve çerçeveler.
+ */
 export function MyShiftsPage() {
-  const params = useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    return { from: start.toISOString(), to: addDays(start, 14).toISOString() };
-  }, []);
+  const [search] = useSearchParams();
+  const focusId = search.get('talep') ?? undefined;
+  const { data: access } = useAccess();
+  const params = useMemo(() => upcomingRange(), []);
   const shifts = useShifts(params);
+  const requests = useMyShiftRequests(can(access, 'SHIFT_VIEW'));
+  const me = access?.membershipId;
   const today = dayKey(new Date());
 
-  const groups = new Map<string, NonNullable<typeof shifts.data>>();
+  const groups = new Map<string, Shift[]>();
   for (const s of shifts.data ?? []) {
     const k = dayKey(new Date(s.startsAt));
     groups.set(k, [...(groups.get(k) ?? []), s]);
   }
+  const all = requests.data ?? [];
+  const focusFirst = (list: ShiftRequest[]) => (focusId ? [...list.filter((r) => r.id === focusId), ...list.filter((r) => r.id !== focusId)] : list);
+  const incoming = focusFirst(all.filter((r) => r.canRespond));
+  const others = focusFirst(all.filter((r) => !r.canRespond));
+  const openByShift = new Map(all.filter((r) => r.direction === 'OUT' && isOpen(r)).map((r) => [r.shift.id, r]));
+  const now = Date.now();
+  const focusMissing = !!focusId && requests.isSuccess && !all.some((r) => r.id === focusId);
 
   return (
     <StaffShell title="Vardiyam">
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
+      <ErrorAlert error={requests.error} />
+      {focusMissing && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Bu talep artık listede yok; vardiya silinmiş olabilir.
+        </Alert>
+      )}
+      {incoming.length > 0 && (
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
+            Size gelen teklifler
+          </Typography>
+          <Stack spacing={1.5}>
+            {incoming.map((r) => (
+              <IncomingOffer key={r.id} request={r} highlighted={r.id === focusId} />
+            ))}
+          </Stack>
+        </Box>
+      )}
+
+      <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
         Önümüzdeki iki hafta
       </Typography>
       <ErrorAlert error={shifts.error} />
@@ -40,25 +161,58 @@ export function MyShiftsPage() {
                   <Typography fontWeight={700}>{fmtLongDay(list[0].startsAt)}</Typography>
                   {day === today && <Chip size="small" color="primary" label="Bugün" />}
                 </Stack>
-                {list.map((s) => (
-                  <Stack key={s.id} direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
-                    <Typography variant="h6" component="p">
-                      {timeOf(s.startsAt)} – {timeOf(s.endsAt)}
-                    </Typography>
-                    <Typography color="text.secondary" sx={{ alignSelf: 'center' }}>
-                      {s.branchName}
-                    </Typography>
-                  </Stack>
-                ))}
-                {list.some((s) => s.note) && (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    {list.map((s) => s.note).filter(Boolean).join(' · ')}
-                  </Typography>
-                )}
+                {list.map((s) => {
+                  const open = openByShift.get(s.id);
+                  const canAsk = !!me && s.membershipId === me && new Date(s.startsAt).getTime() > now;
+                  return (
+                    <Box key={s.id} sx={{ mt: 1 }}>
+                      <Stack direction="row" justifyContent="space-between">
+                        <Typography variant="h6" component="p">
+                          {timeOf(s.startsAt)} – {timeOf(s.endsAt)}
+                        </Typography>
+                        <Typography color="text.secondary" sx={{ alignSelf: 'center' }}>
+                          {me && s.membershipId !== me ? `${s.personName} · ` : ''}
+                          {s.branchName}
+                        </Typography>
+                      </Stack>
+                      {s.note && (
+                        <Typography variant="body2" color="text.secondary">
+                          {s.note}
+                        </Typography>
+                      )}
+                      {open ? (
+                        <Chip size="small" color="warning" variant="outlined" label={`${SHIFT_REQUEST_TYPE_LABEL[open.type]} talebi açık`} sx={{ mt: 0.5 }} />
+                      ) : canAsk ? (
+                        <Button
+                          size="small"
+                          component={RouterLink}
+                          to={`/m/vardiya/talep?vardiya=${encodeURIComponent(s.id)}`}
+                          aria-label={`${fmtLongDay(s.startsAt)} ${timeOf(s.startsAt)} vardiyası için değişiklik iste`}
+                          sx={{ mt: 0.5, px: 0 }}
+                        >
+                          Değişiklik iste
+                        </Button>
+                      ) : null}
+                    </Box>
+                  );
+                })}
               </CardContent>
             </Card>
           ))}
         </Stack>
+      )}
+
+      {others.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
+            Talepler
+          </Typography>
+          <Stack spacing={1.5}>
+            {others.map((r) => (
+              <RequestRow key={r.id} request={r} highlighted={r.id === focusId} />
+            ))}
+          </Stack>
+        </Box>
       )}
     </StaffShell>
   );

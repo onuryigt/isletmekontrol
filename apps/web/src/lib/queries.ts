@@ -12,6 +12,8 @@ import type {
   PermissionDef,
   Role,
   Shift,
+  ShiftRequest,
+  ShiftRequestOptions,
   StaffPerson,
   Task,
 } from '../api/types';
@@ -56,6 +58,16 @@ export const useLeaves = (status?: string, enabled = true) =>
   useAccountQuery<Leave[]>('leaves', `/leaves${qs({ status })}`, enabled, [status]);
 export const useBranchStaff = (branchId: string | undefined, enabled = true) =>
   useAccountQuery<StaffPerson[]>('branch-staff', `/branches/${branchId}/staff`, !!branchId && enabled, [branchId]);
+
+// ---- Vardiya talepleri (22. aşama API'si; web'de 23. aşama) ----
+export const useMyShiftRequests = (enabled = true) => useAccountQuery<ShiftRequest[]>('shift-requests-mine', '/shift-requests/mine', enabled);
+export const useShiftRequestOptions = (shiftId: string | undefined) =>
+  useAccountQuery<ShiftRequestOptions>('shift-request-options', `/shift-requests/options${qs({ shiftId })}`, !!shiftId, [shiftId]);
+export const useShiftRequestsToDecide = (state: 'OPEN' | 'DONE', enabled = true, branchId?: string) =>
+  useAccountQuery<ShiftRequest[]>('shift-requests', `/shift-requests${qs({ state, branchId })}`, enabled, [state, branchId]);
+
+/** Vardiya talebi kararı/yanıtı sonrası yenilenecek listeler. */
+export const SHIFT_REQUEST_INVALIDATE = ['shift-requests-mine', 'shift-requests', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {
