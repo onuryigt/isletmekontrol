@@ -63,6 +63,10 @@ import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
 import { SalesTargetsController } from './sales/targets.controller';
 import { SalesTargetScheduler } from './sales/targets.scheduler';
+import { PosHubController } from './pos-hub/pos-hub.controller';
+import { PosHubScheduler } from './pos-hub/pos-hub.scheduler';
+import { PosHubService } from './pos-hub/pos-hub.service';
+import { PosSyncService } from './pos-hub/pos-sync.service';
 import { ShiftRequestExpiryScheduler } from './workforce/shift-request-expiry.scheduler';
 import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
@@ -94,7 +98,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, BonusController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, BonusController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -121,6 +125,9 @@ function jwtSecret() {
     LaborReportService,
     SalesTargetsService,
     SalesTargetScheduler,
+    PosHubService,
+    PosSyncService,
+    PosHubScheduler,
     ShiftRequestExpiryScheduler,
     OverviewService,
     TodayService,

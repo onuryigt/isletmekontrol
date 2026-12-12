@@ -834,7 +834,7 @@ export interface AuditPage {
 
 // ---- Satış verisi ----
 
-export type SalesSourceKind = 'FILE' | 'API';
+export type SalesSourceKind = 'FILE' | 'API' | 'PULL';
 export type SaleType = 'SALE' | 'RETURN';
 export type SaleStatus = 'COMPLETED' | 'CANCELLED';
 
@@ -1655,4 +1655,131 @@ export interface MyBonusPlan {
 
 export interface MyBonus {
   plans: MyBonusPlan[];
+}
+
+// ---- Kasa bağlantı merkezi (34. aşama) ----
+
+export type PosMappingKind = 'CATEGORY' | 'PRODUCT' | 'TAX' | 'PAYMENT' | 'STAFF';
+export type PaymentKey = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+
+export interface PosAdapterInfo {
+  key: string;
+  label: string;
+  note: string | null;
+}
+
+export interface PosSyncInfo {
+  everyMinutes: number | null;
+  paused: boolean;
+  nextAt: string | null;
+  lastAt: string | null;
+  lastOkAt: string | null;
+  lastError: string | null;
+  failures: number;
+  lastRun: { at: string; ok: boolean; created: number; updated: number; dayCloses: number; requests: number; done: boolean; error?: string } | null;
+  config: { baseUrl?: string; restaurantId?: string | null; startFrom?: string | null; maxDetailsPerRun?: number } | null;
+  secretHint: string | null;
+}
+
+export interface PosSource {
+  id: string;
+  name: string;
+  kind: SalesSourceKind;
+  adapter: string | null;
+  adapterLabel: string | null;
+  businessId: string;
+  businessName: string;
+  branchId: string | null;
+  branchName: string | null;
+  salesCount: number;
+  lastDataAt: string | null;
+  staleAfterMinutes: number | null;
+  stale: boolean;
+  reconcileToleranceTl: number;
+  sync: PosSyncInfo | null;
+  unmapped: Partial<Record<PosMappingKind, number>>;
+  uncategorizedItems30d: number;
+}
+
+export interface PosOverview {
+  adapters: PosAdapterInfo[];
+  sources: PosSource[];
+}
+
+export interface PosMappingItem {
+  id: string;
+  kind: PosMappingKind;
+  kindLabel: string;
+  externalKey: string;
+  externalLabel: string;
+  seenCount: number;
+  lastSeenAt: string | null;
+  ignored: boolean;
+  auto: boolean;
+  mapped: boolean;
+  categoryId: string | null;
+  taxRate: number | null;
+  paymentMethod: PaymentKey | null;
+  membershipId: string | null;
+  memberDisabled: boolean;
+  target: { id: string | null; label: string | null; via?: string };
+  suggestion: { id: string; name: string } | null;
+}
+
+export interface PosMappingList {
+  source: { id: string; name: string; kind: SalesSourceKind; businessId: string; branchId: string | null; branchName: string | null };
+  categories: { id: string; name: string }[];
+  members: { id: string; name: string }[];
+  paymentMethods: { key: PaymentKey; label: string }[];
+  items: PosMappingItem[];
+}
+
+export interface ProductCategory {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
+export interface PosDayCloseEntry {
+  id: string;
+  zNo: string | null;
+  total: number;
+  receiptCount: number | null;
+  cashTotal: number | null;
+  cardTotal: number | null;
+  origin: 'MANUAL' | 'PUSH' | 'PULL';
+  note: string | null;
+  enteredByName: string | null;
+  createdAt: string;
+}
+
+export interface PosDayCloseGroup {
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  sourceId: string | null;
+  sourceName: string | null;
+  zTotal: number;
+  zReceipts: number | null;
+  ourTotal: number;
+  ourReceipts: number;
+  diff: number;
+  status: 'OK' | 'MISMATCH';
+  toleranceTl: number;
+  closes: PosDayCloseEntry[];
+}
+
+export interface PosFlaggedReceipt {
+  id: string;
+  receiptNo: string;
+  soldAt: string;
+  branchId: string;
+  branchName: string;
+  sourceName: string;
+  staffName: string | null;
+  total: number;
+  paid: number | null;
+  lines: number | null;
+  discount: number;
+  issues: { code: string; label: string }[];
 }

@@ -20,7 +20,7 @@ export const METRIC_LABEL: Record<BonusMetric, string> = {
   RECEIPTS: 'Fiş (adisyon) sayısı',
 };
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
-  SHIFT: 'Satış anında mesaide olanlara bölünür',
+  SHIFT: 'Satışı yapana; garson bilinmiyorsa mesaidekilere bölünür',
   BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
 };
 

@@ -29,7 +29,8 @@ export type PermissionKey =
   | 'COUNT_SUBMIT'
   | 'COUNT_MANAGE'
   | 'BONUS_SELF'
-  | 'BONUS_MANAGE';
+  | 'BONUS_MANAGE'
+  | 'POS_HUB_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

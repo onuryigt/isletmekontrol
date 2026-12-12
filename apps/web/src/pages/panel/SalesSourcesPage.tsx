@@ -35,6 +35,7 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import type { Branch, SalesImportRecord, SalesImportResult, SalesMappingDto, SalesPreview, SalesSource } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -43,6 +44,12 @@ import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { Cell, guessDecimal, guessMapping, MappingField, readSheetFile, SalesMapping, SheetError, Table as SheetTable } from '../../lib/sheet';
+
+export const SOURCE_KIND_LABEL: Record<SalesSource['kind'], string> = {
+  FILE: 'Dosya (CSV/Excel)',
+  API: 'Kasa gönderiyor',
+  PULL: 'Kasadan çekiliyor',
+};
 
 /** Sunucunun kabul ettiği en fazla veri satırı. */
 export const MAX_IMPORT_ROWS = 20_000;
@@ -157,7 +164,7 @@ export function SalesSourcesPage() {
             <CardContent>
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h6">{s.name}</Typography>
-                <Chip size="small" label={s.kind === 'FILE' ? 'Dosya (CSV/Excel)' : 'Kasa bağlantısı'} color={s.kind === 'FILE' ? 'default' : 'primary'} />
+                <Chip size="small" label={SOURCE_KIND_LABEL[s.kind]} color={s.kind === 'FILE' ? 'default' : 'primary'} />
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {s.businessName}
@@ -199,7 +206,11 @@ export function SalesSourcesPage() {
               )}
             </CardContent>
             <CardActions sx={{ px: 2, pb: 2, flexWrap: 'wrap', gap: 1 }}>
-              {s.kind === 'FILE' ? (
+              {s.kind === 'PULL' ? (
+                <Button variant="contained" component={RouterLink} to={`/panel/kasa-merkezi?kaynak=${s.id}`}>
+                  Kasa bağlantı merkezinde aç
+                </Button>
+              ) : s.kind === 'FILE' ? (
                 <>
                   <Button variant="contained" startIcon={<UploadIcon />} onClick={() => setImporting(s)}>
                     Dosya yükle

@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import type { NormalizedSale } from './normalized';
+import { afterWrite } from '../pos-hub/resolve';
+import { categoryKeyOf, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, taxKeyOf } from './normalized';
 
 const CHUNK = 1000;
 
@@ -40,9 +41,25 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
   const payments: Prisma.SalePaymentCreateManyInput[] = [];
   for (const { id, sale } of pairs) {
     for (const it of sale.items) {
-      items.push({ accountId, saleId: id, name: it.name, category: it.category, productCode: it.productCode, quantity: new Prisma.Decimal(it.quantity), unitPrice: it.unitPrice, total: it.total });
+      items.push({
+        accountId,
+        saleId: id,
+        name: it.name,
+        category: it.category,
+        productCode: it.productCode,
+        quantity: new Prisma.Decimal(it.quantity),
+        unitPrice: it.unitPrice,
+        total: it.total,
+        productKey: productKeyOf(it.name, it.productCode),
+        categoryKey: categoryKeyOf(it.category),
+        taxKey: taxKeyOf(it.taxLabel, it.taxRateBp),
+        taxLabel: it.taxLabel?.trim().slice(0, 60) || null,
+        taxRateBp: it.taxRateBp ?? null,
+        staffRef: staffKeyOf(it.staffId, it.staffName),
+        staffName: it.staffName?.trim().slice(0, 120) || null,
+      });
     }
-    for (const p of sale.payments) payments.push({ accountId, saleId: id, method: p.method, label: p.label, amount: p.amount });
+    for (const p of sale.payments) payments.push({ accountId, saleId: id, method: p.method, label: p.label, labelKey: paymentKeyOf(p.label, p.method), amount: p.amount });
   }
   for (const part of chunks(items)) await tx.saleItem.createMany({ data: part });
   for (const part of chunks(payments)) await tx.salePayment.createMany({ data: part });
@@ -61,11 +78,13 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
     taxTotal: s.taxTotal,
     currency: t.currency,
     cancelledAt: s.status === 'CANCELLED' ? new Date() : null,
+    staffRef: staffKeyOf(s.staffId, s.staffName),
+    staffName: s.staffName?.trim().slice(0, 120) || null,
   };
 }
 
 /** Yalnızca yeni fişleri ekler. Var olanlar `duplicates` olarak döner. */
-export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[]) {
+export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[], opts: { skipResolve?: boolean } = {}) {
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   const fresh = sales.filter((s) => !existing.has(s.externalId));
   const pairs = fresh.map((sale) => ({ id: randomUUID(), sale }));
@@ -75,7 +94,8 @@ export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[])
     });
   }
   await insertChildren(tx, t.accountId, pairs);
-  return { created: fresh.length, duplicates: sales.filter((s) => existing.has(s.externalId)) };
+  if (!opts.skipResolve) await afterWrite(tx, { accountId: t.accountId, sourceId: t.sourceId, saleIds: pairs.map((p) => p.id) });
+  return { created: fresh.length, ids: pairs.map((p) => p.id), duplicates: sales.filter((s) => existing.has(s.externalId)) };
 }
 
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
@@ -91,7 +111,7 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]) {
     if (id) changed.push({ id, sale: s });
     else fresh.push(s);
   }
-  if (fresh.length) await insertNew(tx, t, fresh);
+  const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
   if (changed.length) {
     const ids = changed.map((c) => c.id);
     const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true } });
@@ -107,5 +127,6 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]) {
     }
     await insertChildren(tx, t.accountId, changed);
   }
+  await afterWrite(tx, { accountId: t.accountId, sourceId: t.sourceId, saleIds: [...createdIds, ...changed.map((c) => c.id)] });
   return { created: fresh.length, updated: changed.length };
 }

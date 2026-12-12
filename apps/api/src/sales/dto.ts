@@ -78,6 +78,12 @@ export class SalesListQueryDto extends SalesQueryDto {
 
 // ---- Kasa bağlantısı (push) ----
 
+/** Garson/kasiyer: kasadaki kimliği ve/veya adı (en az biri). 34. aşama. */
+export class PushStaffDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(100) id?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
+}
+
 export class PushItemDto {
   @IsString() @MinLength(1) @MaxLength(200) name!: string;
   @IsNumber({ maxDecimalPlaces: 3 }) @Min(-1_000_000) @Max(1_000_000) quantity!: number;
@@ -87,6 +93,11 @@ export class PushItemDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(-10_000_000) @Max(10_000_000) total?: number;
   @IsOptional() @IsString() @MaxLength(100) category?: string;
   @IsOptional() @IsString() @MaxLength(100) code?: string;
+  /** KDV oranı yüzde olarak (ör. 10) ve/veya kasadaki KDV adı (ör. "KDV1"). 34. aşama. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) taxRate?: number;
+  @IsOptional() @IsString() @MaxLength(60) taxLabel?: string;
+  /** Satırı giren garson (fişin garsonundan farklıysa). */
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) staff?: PushStaffDto;
 }
 
 export class PushPaymentDto {
@@ -108,6 +119,25 @@ export class PushSaleDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) taxTotal?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => PushItemDto) items?: PushItemDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PushPaymentDto) payments?: PushPaymentDto[];
+  /** Fişin garsonu/kasiyeri. Prim ve hedefte satış bu kişiye yazılır (eşlendiyse). */
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) staff?: PushStaffDto;
+}
+
+/** Gün sonu (Z) raporu gönderimi. 34. aşama. */
+export class PushZReportDto {
+  /** İş günü, YYYY-AA-GG (şubenin günü). */
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'businessDate YYYY-AA-GG biçiminde olmalı.' }) businessDate!: string;
+  /** Z numarası; aynı gün birden çok kasa (yazarkasa) varsa ayırt eder. */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(40) zNo?: string;
+  /** TL, KDV dahil net satış (iadeler düşülmüş). */
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(-100_000_000) @Max(100_000_000) total!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000) receiptCount?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(-100_000_000) @Max(100_000_000) cashTotal?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(-100_000_000) @Max(100_000_000) cardTotal?: number;
+}
+
+export class PushZReportsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(62) @ValidateNested({ each: true }) @Type(() => PushZReportDto) zReports!: PushZReportDto[];
 }
 
 export class PushSalesDto {
