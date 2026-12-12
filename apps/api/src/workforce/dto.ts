@@ -132,6 +132,8 @@ export class CreateTaskDto {
   @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(({ value }) => (Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)) : value))
   @IsString({ each: true }) @Length(1, 200, { each: true })
   checklist?: string[];
+  /** Tamamlarken fotoğraf zorunlu mu (31. aşama). */
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
 }
 
 export class UpdateTaskDto {
@@ -142,10 +144,57 @@ export class UpdateTaskDto {
   @IsOptional() @IsISO8601() dueAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto)
   checklist?: ChecklistItemDto[];
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
 }
 
 export class TaskDoneDto {
   @IsBoolean() done: boolean;
+}
+
+const trimList = ({ value }: { value: unknown }) => (Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)) : value);
+
+/** Tekrarlı görev kuralı (31. aşama). Gün ve saatler şubenin yerel saatiyle. */
+export class CreateTaskRecurrenceDto {
+  @IsUUID() branchId: string;
+  @Transform(trim) @IsString() @Length(2, 160) title: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsUUID() assigneeId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(trimList) @IsString({ each: true }) @Length(1, 200, { each: true })
+  checklist?: string[];
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+  @IsIn(['DAILY', 'WEEKDAYS', 'WEEKLY']) frequency: 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+  /** 1 = Pazartesi … 7 = Pazar */
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true })
+  weekdays?: number[];
+  /** "SS:DD" */
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'dueTime must match' }) dueTime?: string;
+  /** "YYYY-MM-DD"; verilmezse bugün. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string;
+}
+
+export class UpdateTaskRecurrenceDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(2, 160) title?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string | null;
+  /** null: şubedeki herkes. */
+  @IsOptional() @IsUUID() assigneeId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(trimList) @IsString({ each: true }) @Length(1, 200, { each: true })
+  checklist?: string[];
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+  @IsOptional() @IsIn(['DAILY', 'WEEKDAYS', 'WEEKLY']) frequency?: 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true })
+  weekdays?: number[];
+  /** null: saat yok. */
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'dueTime must match' }) dueTime?: string | null;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
+  /** null: bitiş yok. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string | null;
+  /** true: durdur, false: devam ettir. */
+  @IsOptional() @IsBoolean() paused?: boolean;
+}
+
+export class TaskRecurrenceQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
 }
 
 // ---- İzin ----

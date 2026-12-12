@@ -18,6 +18,8 @@
 #   BACKUP_RSYNC_TARGET  ör. yedek@baska-sunucu:/yedekler/isletme ; boşsa sunucu dışı kopya yok
 #   BACKUP_SSH_KEY       rsync için özel anahtar (varsayılan /keys/id_ed25519)
 #                        /keys/known_hosts dosyası da olmalı (karşı sunucu doğrulanır)
+#   BACKUP_UPLOADS_DIR   görev fotoğraflarının klasörü (compose /uploads olarak salt okunur bağlar);
+#                        doluysa her yedekte fotograf_*.tar.gz arşivi de alınır (docs/asama-31.md)
 set -euo pipefail
 
 DIR="${BACKUP_DIR:-/backups}"
@@ -41,6 +43,26 @@ offsite_copy() {
   log "Sunucu dışına kopyalandı: $BACKUP_RSYNC_TARGET"
 }
 
+# Görev fotoğrafları veritabanında değil diskte durur: ayrı bir arşiv alınır.
+# Fotoğraf arşivi alınamazsa veritabanı yedeği yine geçerli sayılır, ama günlüğe yazılır.
+photos_once() {
+  local src="${BACKUP_UPLOADS_DIR:-}" stamp file out
+  [[ -n "$src" && -d "$src" ]] || return 0
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  file="$DIR/fotograf_$stamp.tar.gz"
+  tar -C "$src" -czf "$file.tmp" . && mv "$file.tmp" "$file"
+  out="$file"
+  if [[ -n "${BACKUP_GPG_RECIPIENT:-}" ]]; then
+    gpg --batch --yes --trust-model always --recipient "$BACKUP_GPG_RECIPIENT" --output "$file.gpg" --encrypt "$file"
+    rm -f "$file"
+    out="$file.gpg"
+  fi
+  ( cd "$DIR" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
+  find "$DIR" -maxdepth 1 -type f -name 'fotograf_*' -mtime +"${BACKUP_KEEP_DAYS:-14}" -delete
+  log "Fotoğraf arşivi: $out ($(du -h "$out" | cut -f1))"
+  offsite_copy "$out"
+}
+
 backup_once() {
   local out file
   out="$(backup.sh)" || return 1
@@ -50,6 +72,7 @@ backup_once() {
   [[ -n "$file" ]] || { log "Yedek dosyası bulunamadı."; return 1; }
   offsite_copy "$file" || { log "Sunucu dışı kopya ALINAMADI: $BACKUP_RSYNC_TARGET"; return 1; }
   date +%s > "$STATUS"
+  photos_once || log "FOTOĞRAF ARŞİVİ ALINAMADI"
 }
 
 # Bir sonraki SS:DD'ye kaç saniye var (TZ saatine göre).
@@ -84,7 +107,7 @@ case "$cmd" in
     backup_once
     ;;
   liste)
-    ls -lh "$DIR"/isletme_* 2>/dev/null || echo "Yedek yok."
+    ls -lh "$DIR"/isletme_* "$DIR"/fotograf_* 2>/dev/null || echo "Yedek yok."
     ;;
   dene)
     restore-test.sh "$@"

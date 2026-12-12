@@ -65,6 +65,11 @@ function task(over: Partial<Task> = {}): Task {
     createdAt: '2026-12-10T08:00:00Z',
     canManage: false,
     canComplete: true,
+    photoRequired: false,
+    photos: [],
+    recurrenceId: null,
+    occurrenceDate: null,
+    recurrenceLabel: null,
     ...over,
   };
 }
@@ -161,6 +166,40 @@ describe('personel: görev, vardiya ve izin', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Tamamladım' }));
     await waitFor(() => expect(api.find('POST', '/tasks/t1/complete')).toHaveLength(1));
     expect(api.find('POST', '/tasks/t1/complete')[0].body).toEqual({ done: true });
+  });
+
+  it('fotoğraf isteyen görev fotoğrafsız tamamlanamaz; fotoğraf yükleyince açılır', async () => {
+    let photos: Task['photos'] = [];
+    const { api } = renderApp('/m/gorevler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /tasks': () => [task({ photoRequired: true, checklist: [], photos })],
+        'POST /tasks/t1/photos': () => {
+          photos = [{ id: 'p1', createdAt: '2026-12-12T08:00:00Z', uploadedByName: 'Ayşe Yılmaz', mine: true }];
+          return task({ photoRequired: true, checklist: [], photos });
+        },
+        'GET /tasks/t1/photos/p1': 'x',
+      },
+    });
+    expect(await screen.findByText('Fotoğraf gerekli')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tamamladım' })).toBeDisabled();
+    const file = new File(['abc'], 'foto.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(screen.getByTestId('foto-t1'), file);
+    await waitFor(() => expect(api.find('POST', '/tasks/t1/photos')).toHaveLength(1));
+    expect(api.find('POST', '/tasks/t1/photos')[0].body).toBeInstanceOf(FormData);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tamamladım' })).toBeEnabled());
+  });
+
+  it('tekrarlı görevin kuralını kartta gösterir', async () => {
+    renderApp('/m/gorevler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /tasks': [task({ recurrenceId: 'r1', occurrenceDate: '2026-12-12', recurrenceLabel: 'Her gün · 09:00' })],
+      },
+    });
+    expect(await screen.findByText('Tekrarlı · Her gün · 09:00')).toBeInTheDocument();
   });
 
   it('haftalık vardiyalarını gün gün gösterir', async () => {
@@ -269,7 +308,83 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     await userEvent.type(screen.getByLabelText('Kontrol listesi'), 'Kasayı say{enter}{enter}Işıkları kapat');
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/tasks')).toHaveLength(1));
-    expect(api.find('POST', '/tasks')[0].body).toEqual({ branchId: BRANCH_ID, title: 'Kapanış', checklist: ['Kasayı say', 'Işıkları kapat'] });
+    expect(api.find('POST', '/tasks')[0].body).toEqual({ branchId: BRANCH_ID, title: 'Kapanış', checklist: ['Kasayı say', 'Işıkları kapat'], photoRequired: false });
+  });
+
+  it('fotoğraf isteyen görev ekler', async () => {
+    const { api } = renderApp('/panel/gorevler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /tasks': [],
+        [`GET /branches/${BRANCH_ID}/staff`]: staffPeople,
+        'POST /tasks': { id: 't9' },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Görev ekle' }));
+    await userEvent.type(screen.getByLabelText(/Başlık/), 'Vitrin');
+    await userEvent.click(screen.getByLabelText('Tamamlarken fotoğraf iste'));
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/tasks')).toHaveLength(1));
+    expect(api.find('POST', '/tasks')[0].body).toEqual({ branchId: BRANCH_ID, title: 'Vitrin', checklist: [], photoRequired: true });
+  });
+
+  it('seçilen günlerde tekrarlı görev tanımlar, durdurur', async () => {
+    const rule = {
+      id: 'r1',
+      branchId: BRANCH_ID,
+      branchName: 'Kadıköy',
+      assigneeId: null,
+      assigneeName: null,
+      title: 'Kapanış temizliği',
+      description: null,
+      checklist: ['Yerleri sil'],
+      photoRequired: true,
+      frequency: 'WEEKDAYS',
+      weekdays: [1, 3],
+      dueTime: '22:00',
+      startsOn: '2026-12-12',
+      endsOn: null,
+      paused: false,
+      label: 'Pzt, Çar · 22:00',
+      today: '2026-12-12',
+      nextOn: '2026-12-14',
+      lastGeneratedOn: null,
+      createdAt: '2026-12-12T08:00:00Z',
+      canManage: true,
+    };
+    const { api } = renderApp('/panel/gorevler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /tasks': [],
+        'GET /task-recurrences': [rule],
+        [`GET /branches/${BRANCH_ID}/staff`]: staffPeople,
+        'POST /task-recurrences': { ...rule, id: 'r2' },
+        'PATCH /task-recurrences/r1': { ...rule, paused: true },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Tekrarlı' }));
+    expect(await screen.findByText(/Pzt, Çar · 22:00 · Kadıköy · şubedeki herkes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Kapanış temizliği durdur' }));
+    await waitFor(() => expect(api.find('PATCH', '/task-recurrences/r1')).toHaveLength(1));
+    expect(api.find('PATCH', '/task-recurrences/r1')[0].body).toEqual({ paused: true });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tekrarlı görev ekle' }));
+    await userEvent.type(screen.getByLabelText(/Başlık/), 'Açılış');
+    await userEvent.click(screen.getByRole('button', { name: 'Seçilen günler' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cum' }));
+    await userEvent.type(screen.getByLabelText('Kontrol listesi'), 'Kasayı aç');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/task-recurrences')).toHaveLength(1));
+    expect(api.find('POST', '/task-recurrences')[0].body).toEqual({
+      branchId: BRANCH_ID,
+      title: 'Açılış',
+      checklist: ['Kasayı aç'],
+      photoRequired: false,
+      frequency: 'WEEKDAYS',
+      weekdays: [1, 5],
+    });
   });
 
   it('düzenlemede kontrol listesi işaretleri korunur', () => {

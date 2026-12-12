@@ -32,6 +32,7 @@ import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
+import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 
 const DAY = 86_400_000;
 export const EXPORT_FORMAT_VERSION = 1;
@@ -51,6 +52,7 @@ export class PrivacyService {
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
+    private readonly photos: TaskPhotoStorage,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -440,6 +442,8 @@ export class PrivacyService {
         });
         if (done) {
           purged.push(id);
+          // Görev fotoğrafları diskte, hesap klasöründe: klasör bütünüyle silinir.
+          await this.photos.removeAccount(id);
           // Sağlayıcıda saklanan kart da silinir (hata olursa hesap yine silinmiş sayılır).
           if (done.card && this.payments.deletePaymentMethod) {
             await this.payments.deletePaymentMethod(done.card).catch((e) => {

@@ -6,6 +6,7 @@ import { useAccountMutation, useTasks } from '../lib/queries';
 import { Button, Card, Chip, Empty, ErrorBanner, Loading, SectionTitle } from '../ui/components';
 import { Screen } from '../ui/Screen';
 import { colors, space } from '../ui/theme';
+import { TaskPhotos } from './TaskPhotos';
 
 export function TaskCard({ task }: { task: Task }) {
   const toggleItem = useAccountMutation(
@@ -15,6 +16,7 @@ export function TaskCard({ task }: { task: Task }) {
   const complete = useAccountMutation((api, done: boolean) => api.post<Task>(`/tasks/${task.id}/complete`, { done }), ['tasks']);
   const done = task.status === 'DONE';
   const overdue = !done && !!task.dueAt && new Date(task.dueAt) < new Date();
+  const needsPhoto = !done && task.photoRequired && task.photos.length === 0;
 
   return (
     <Card style={{ marginBottom: space(1.5), opacity: done ? 0.7 : 1 }} accessibilityLabel={task.title}>
@@ -22,7 +24,9 @@ export function TaskCard({ task }: { task: Task }) {
         <Text style={{ fontWeight: '700', color: colors.text, flex: 1, textDecorationLine: done ? 'line-through' : 'none' }}>{task.title}</Text>
         {done ? <Chip label="Tamamlandı" color={colors.success} /> : null}
         {overdue ? <Chip label="Gecikti" color={colors.danger} /> : null}
+        {!done && task.photoRequired ? <Chip label="Fotoğraf gerekli" color={colors.info} /> : null}
       </View>
+      {task.recurrenceLabel ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Tekrarlı · {task.recurrenceLabel}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>
         {task.branchName}
         {task.dueAt ? ` · son: ${fmtDateTime(task.dueAt)}` : ''}
@@ -57,6 +61,7 @@ export function TaskCard({ task }: { task: Task }) {
           <Text style={{ color: colors.text, flex: 1 }}>{item.text}</Text>
         </Pressable>
       ))}
+      <TaskPhotos task={task} />
       <View style={{ marginTop: space(1) }}>
         <ErrorBanner error={toggleItem.error ?? complete.error} />
       </View>
@@ -65,7 +70,12 @@ export function TaskCard({ task }: { task: Task }) {
           {done ? (
             <Button tone="plain" title="Yeniden aç" onPress={() => complete.mutate(false)} disabled={complete.isPending} />
           ) : (
-            <Button title="Tamamladım" onPress={() => complete.mutate(true)} disabled={complete.isPending} />
+            <>
+              {needsPhoto && task.canComplete ? (
+                <Text style={{ color: colors.muted, fontSize: 13, marginBottom: space(0.5) }}>Tamamlamak için önce fotoğraf çekin.</Text>
+              ) : null}
+              <Button title="Tamamladım" onPress={() => complete.mutate(true)} disabled={complete.isPending || needsPhoto} />
+            </>
           )}
         </View>
       ) : null}

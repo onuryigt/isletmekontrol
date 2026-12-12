@@ -48,10 +48,11 @@ jest.mock('expo-camera', () => {
       scan: (data: string) => state.onScan?.({ data }),
     },
     useCameraPermissions: () => [state.permission, requestPermission, requestPermission],
-    CameraView: (props: { onBarcodeScanned?: (e: { data: string }) => void }) => {
+    CameraView: React.forwardRef((props: { onBarcodeScanned?: (e: { data: string }) => void }, ref: unknown) => {
       state.onScan = props.onBarcodeScanned ?? null;
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: async () => ({ uri: 'file:///foto.jpg', width: 800, height: 600 }) }));
       return React.createElement('View', { accessibilityLabel: 'Kamera görüntüsü' });
-    },
+    }),
   };
 });
 

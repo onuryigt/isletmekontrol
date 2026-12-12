@@ -1,0 +1,163 @@
+import AddAPhotoIcon from '@mui/icons-material/AddAPhotoOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import { Box, Button, ButtonBase, CircularProgress, Dialog, DialogContent, IconButton, Stack, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
+
+import type { Task, TaskPhoto } from '../../api/types';
+import { ErrorAlert } from '../../components/common';
+import { fmtDateTime } from '../../lib/format';
+import { useAccountMutation } from '../../lib/queries';
+import { useSession } from '../../lib/session';
+
+export const MAX_TASK_PHOTOS = 5;
+
+/**
+ * Telefondan çekilen fotoğraflar çok büyük olabilir: yüklemeden önce uzun
+ * kenarı en fazla 1600 piksele indirip JPEG yapar. Tarayıcı resmi açamazsa
+ * (ör. eski cihaz) dosya olduğu gibi gönderilir; sınırı sunucu denetler.
+ */
+export async function shrinkPhoto(file: File, maxSide = 1600, quality = 0.82): Promise<Blob> {
+  try {
+    if (typeof createImageBitmap !== 'function') return file;
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close?.();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
+/** Fotoğraf yetkiyle (oturum başlığıyla) indirilir, sayfada geçici adresle gösterilir. */
+function usePhotoUrl(taskId: string, photoId: string) {
+  const { api, accountId } = useSession();
+  const blob = useQuery({
+    queryKey: ['task-photo', accountId, photoId],
+    queryFn: async () => (await api.download(`/tasks/${taskId}/photos/${photoId}`, 'foto.jpg')).blob,
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
+  });
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blob.data || typeof URL.createObjectURL !== 'function') return;
+    const u = URL.createObjectURL(blob.data);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob.data]);
+  return { url, loading: blob.isPending, error: blob.error };
+}
+
+function PhotoThumb({ task, photo, canRemove }: { task: Task; photo: TaskPhoto; canRemove: boolean }) {
+  const { url, loading } = usePhotoUrl(task.id, photo.id);
+  const [open, setOpen] = useState(false);
+  const remove = useAccountMutation((api, id: string) => api.delete<Task>(`/tasks/${task.id}/photos/${id}`), ['tasks']);
+  const label = `Fotoğraf: ${photo.uploadedByName ?? 'bilinmiyor'}, ${fmtDateTime(photo.createdAt)}`;
+  return (
+    <>
+      <ButtonBase
+        onClick={() => setOpen(true)}
+        aria-label={label}
+        sx={{ width: 72, height: 72, borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover', border: 1, borderColor: 'divider' }}
+      >
+        {url ? (
+          <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        ) : loading ? (
+          <CircularProgress size={20} />
+        ) : (
+          <Typography variant="caption">Foto</Typography>
+        )}
+      </ButtonBase>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label="Fotoğraf">
+        <DialogContent sx={{ p: 1, position: 'relative' }}>
+          <IconButton aria-label="Kapat" onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
+            <CloseIcon />
+          </IconButton>
+          {url && <Box component="img" src={url} alt={task.title} sx={{ width: '100%', display: 'block', borderRadius: 1 }} />}
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1, px: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+              {photo.uploadedByName ?? 'Bir kişi'} · {fmtDateTime(photo.createdAt)}
+            </Typography>
+            {canRemove && (
+              <Button
+                color="error"
+                size="small"
+                startIcon={<DeleteIcon />}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(photo.id, { onSuccess: () => setOpen(false) })}
+              >
+                Fotoğrafı kaldır
+              </Button>
+            )}
+          </Stack>
+          <Box sx={{ px: 1 }}>
+            <ErrorAlert error={remove.error} />
+          </Box>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** Görev kartındaki fotoğraflar: küçük resimler ve (açık görevde) "Fotoğraf ekle". */
+export function TaskPhotos({ task }: { task: Task }) {
+  const input = useRef<HTMLInputElement>(null);
+  const upload = useAccountMutation(async (api, file: File) => {
+    const form = new FormData();
+    const blob = await shrinkPhoto(file);
+    form.append('photo', blob, blob === file ? file.name || 'foto.jpg' : 'foto.jpg');
+    return api.upload<Task>(`/tasks/${task.id}/photos`, form);
+  }, ['tasks']);
+  const open = task.status === 'OPEN';
+  const canAdd = open && task.canComplete && task.photos.length < MAX_TASK_PHOTOS;
+  if (task.photos.length === 0 && !canAdd) return null;
+
+  function onPick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) upload.mutate(file);
+  }
+
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+        {task.photos.map((p) => (
+          <PhotoThumb key={p.id} task={task} photo={p} canRemove={open && (p.mine || task.canManage)} />
+        ))}
+        {canAdd && (
+          <>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={upload.isPending ? <CircularProgress size={16} /> : <AddAPhotoIcon />}
+              disabled={upload.isPending}
+              onClick={() => input.current?.click()}
+            >
+              {upload.isPending ? 'Yükleniyor…' : 'Fotoğraf ekle'}
+            </Button>
+            <input
+              ref={input}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              capture="environment"
+              hidden
+              data-testid={`foto-${task.id}`}
+              onChange={onPick}
+            />
+          </>
+        )}
+      </Stack>
+      <ErrorAlert error={upload.error} />
+    </Box>
+  );
+}

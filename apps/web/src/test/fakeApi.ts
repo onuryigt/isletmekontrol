@@ -29,7 +29,7 @@ export function fakeApi(routes: Record<string, Route>) {
     const path = url.pathname.replace(/^\/api/, '');
     const method = (init?.method ?? 'GET').toUpperCase();
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    const req: FakeRequest = { method, path, query: url.searchParams, headers, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    const req: FakeRequest = { method, path, query: url.searchParams, headers, body: init?.body instanceof FormData ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(req);
     const route = routes[`${method} ${path}`];
     let out: Reply;

@@ -7,23 +7,26 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   IconButton,
   MenuItem,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
 } from '@mui/material';
 import { FormEvent, useState } from 'react';
 
-import type { ChecklistItem, Task } from '../../api/types';
+import type { ChecklistItem, Task, TaskRecurrence } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTasks } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect } from './BranchFilter';
+import { TaskRecurrencesSection } from './TaskRecurrences';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** ISO → datetime-local alanının yerel değeri. */
@@ -46,11 +49,13 @@ export function TasksPanelPage() {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [status, setStatus] = useState<'OPEN' | 'DONE'>('OPEN');
+  const [status, setStatus] = useState<'OPEN' | 'DONE' | 'RECURRING'>('OPEN');
+  const [editingRule, setEditingRule] = useState<TaskRecurrence | 'new' | null>(null);
   const [branchId, setBranchId] = useState('');
   const [editing, setEditing] = useState<Task | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
-  const tasks = useTasks({ status, branchId: branchId || undefined });
+  const recurring = status === 'RECURRING';
+  const tasks = useTasks({ status: recurring ? 'OPEN' : status, branchId: branchId || undefined }, !recurring);
   const remove = useAccountMutation((api, id: string) => api.delete(`/tasks/${id}`), ['tasks']);
   const canCreate = can(access, 'TASK_MANAGE');
 
@@ -61,8 +66,8 @@ export function TasksPanelPage() {
         subtitle="Şubeye ya da bir kişiye iş verin. Personel telefonundan işaretler."
         action={
           canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Görev ekle
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (recurring ? setEditingRule('new') : setEditing('new'))}>
+              {recurring ? 'Tekrarlı görev ekle' : 'Görev ekle'}
             </Button>
           )
         }
@@ -71,11 +76,22 @@ export function TasksPanelPage() {
         <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label="Durum">
           <ToggleButton value="OPEN">Açık</ToggleButton>
           <ToggleButton value="DONE">Tamamlanan</ToggleButton>
+          {canCreate && <ToggleButton value="RECURRING">Tekrarlı</ToggleButton>}
         </ToggleButtonGroup>
         {(branches.data?.length ?? 0) > 1 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
         )}
       </Stack>
+      {recurring ? (
+        <TaskRecurrencesSection
+          branchId={branchId}
+          branches={branches.data ?? []}
+          businesses={businesses.data ?? []}
+          editing={editingRule}
+          setEditing={setEditingRule}
+        />
+      ) : (
+        <>
       <ErrorAlert error={tasks.error ?? remove.error} />
       {tasks.isPending ? (
         <Loading />
@@ -103,6 +119,8 @@ export function TasksPanelPage() {
             </Grid>
           ))}
         </Grid>
+      )}
+        </>
       )}
       {editing && (
         <TaskDialog
@@ -142,6 +160,7 @@ function TaskDialog(props: {
   const [assigneeId, setAssignee] = useState(t?.assigneeId ?? '');
   const [dueAt, setDueAt] = useState(toLocalInput(t?.dueAt ?? null));
   const [checklist, setChecklist] = useState((t?.checklist ?? []).map((i) => i.text).join('\n'));
+  const [photoRequired, setPhotoRequired] = useState(t?.photoRequired ?? false);
   const staff = useBranchStaff(branchId || undefined);
   const save = useAccountMutation((api, body: object) => (t ? api.patch(`/tasks/${t.id}`, body) : api.post('/tasks', body)), ['tasks']);
 
@@ -156,6 +175,7 @@ function TaskDialog(props: {
           assigneeId: assigneeId || null,
           dueAt: due,
           checklist: parseChecklist(checklist, t.checklist),
+          photoRequired,
         },
         { onSuccess: props.onClose },
       );
@@ -168,6 +188,7 @@ function TaskDialog(props: {
           assigneeId: assigneeId || undefined,
           dueAt: due ?? undefined,
           checklist: parseChecklist(checklist).map((i) => i.text),
+          photoRequired,
         },
         { onSuccess: props.onClose },
       );
@@ -202,6 +223,10 @@ function TaskDialog(props: {
               multiline
               minRows={3}
               helperText="Her satır bir madde."
+            />
+            <FormControlLabel
+              control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />}
+              label="Tamamlarken fotoğraf iste"
             />
           </Stack>
         </DialogContent>

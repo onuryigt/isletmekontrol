@@ -37,6 +37,8 @@ RUN npm ci --workspace apps/api --include-workspace-root=false --omit=dev --no-a
 COPY --from=build /app/node_modules/.prisma /app/node_modules/.prisma
 COPY --from=build /app/apps/api/dist /app/apps/api/dist
 COPY apps/api/prisma /app/apps/api/prisma
+# Görev fotoğrafları (birim buraya bağlanır; boş birim bu sahipliği alır).
+RUN mkdir -p /data/uploads && chown node:node /data/uploads && chmod 750 /data/uploads
 WORKDIR /app/apps/api
 USER node
 EXPOSE 3000

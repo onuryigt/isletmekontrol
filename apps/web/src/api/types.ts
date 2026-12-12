@@ -530,6 +530,49 @@ export interface Task {
   createdAt: string;
   canManage: boolean;
   canComplete: boolean;
+  /** Tamamlarken en az bir fotoğraf zorunlu (31. aşama). */
+  photoRequired: boolean;
+  photos: TaskPhoto[];
+  /** Tekrarlı görevden üretildiyse kural, gün ve kısa açıklama. */
+  recurrenceId: string | null;
+  occurrenceDate: string | null;
+  recurrenceLabel: string | null;
+}
+
+export interface TaskPhoto {
+  id: string;
+  createdAt: string;
+  uploadedByName: string | null;
+  /** Bu kişinin yüklediği fotoğraf. */
+  mine: boolean;
+}
+
+export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+
+/** Tekrarlı görev kuralı (31. aşama). */
+export interface TaskRecurrence {
+  id: string;
+  branchId: string;
+  branchName: string;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  title: string;
+  description: string | null;
+  checklist: string[];
+  photoRequired: boolean;
+  frequency: RecurrenceFrequency;
+  /** 1 = Pazartesi … 7 = Pazar */
+  weekdays: number[];
+  dueTime: string | null;
+  startsOn: string;
+  endsOn: string | null;
+  paused: boolean;
+  label: string;
+  today: string;
+  nextOn: string | null;
+  lastGeneratedOn: string | null;
+  createdAt: string;
+  canManage: boolean;
 }
 
 export type LeaveType = 'ANNUAL' | 'SICK' | 'EXCUSE' | 'UNPAID' | 'OTHER';

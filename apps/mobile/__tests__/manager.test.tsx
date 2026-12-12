@@ -61,6 +61,11 @@ const task = (over: object = {}): Task => ({
   createdAt: '2026-12-12T08:00:00.000Z',
   canManage: true,
   canComplete: false,
+  photoRequired: false,
+  photos: [],
+  recurrenceId: null,
+  occurrenceDate: null,
+  recurrenceLabel: null,
   ...over,
 } as Task);
 
@@ -301,9 +306,10 @@ describe('görev verme', () => {
     await fireEvent.changeText(await screen.findByLabelText('Görev'), ' Vitrin temizliği ');
     await fireEvent.press(await screen.findByLabelText('Mehmet Kaya'));
     await fireEvent.changeText(screen.getByLabelText('Kontrol listesi (isteğe bağlı, her satır bir madde)'), 'Camlar\nRaflar');
+    await fireEvent.press(screen.getByLabelText('İste'));
     await fireEvent.press(screen.getByText('Görevi ver'));
     await waitFor(() =>
-      expect(body).toEqual({ branchId: 'b1', title: 'Vitrin temizliği', assigneeId: 'm2', checklist: ['Camlar', 'Raflar'] }),
+      expect(body).toEqual({ branchId: 'b1', title: 'Vitrin temizliği', assigneeId: 'm2', checklist: ['Camlar', 'Raflar'], photoRequired: true }),
     );
     await waitFor(() => expect(router().replace).toHaveBeenCalledWith('/ekip-gorevleri?verildi=1'));
   });

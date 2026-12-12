@@ -212,12 +212,41 @@ describe('izin talebi', () => {
 describe('görevler', () => {
   it('görevi tamamlar', async () => {
     await seedSession();
-    const task = { id: 't1', branchId: 'b1', branchName: 'Merkez', assigneeId: 'm1', assigneeName: 'Ayşe', title: 'Kasayı say', description: null, checklist: [], dueAt: null, status: 'OPEN', completedAt: null, completedByName: null, createdAt: '2026-12-01T00:00:00Z', canManage: false, canComplete: true };
+    const task = { id: 't1', branchId: 'b1', branchName: 'Merkez', assigneeId: 'm1', assigneeName: 'Ayşe', title: 'Kasayı say', description: null, checklist: [], dueAt: null, status: 'OPEN', completedAt: null, completedByName: null, createdAt: '2026-12-01T00:00:00Z', canManage: false, canComplete: true, photoRequired: false, photos: [], recurrenceId: null, occurrenceDate: null, recurrenceLabel: null };
     const f = fakeFetch({ 'GET /me': me, 'GET /tasks': [task], 'POST /tasks/t1/complete': {} });
     await renderWithSession(<TasksScreen />, f.impl);
     expect(await screen.findByText('Kasayı say')).toBeTruthy();
     await fireEvent.press(screen.getByText('Tamamladım'));
     await waitFor(() => expect(f.calls.some((c) => c.method === 'POST' && c.path === '/tasks/t1/complete')).toBe(true));
+  });
+
+  it('fotoğraf isteyen görevde önce fotoğraf çektirir, sonra tamamlatır', async () => {
+    await seedSession();
+    const base = { id: 't2', branchId: 'b1', branchName: 'Merkez', assigneeId: null, assigneeName: null, title: 'Vitrin', description: null, checklist: [], dueAt: null, status: 'OPEN', completedAt: null, completedByName: null, createdAt: '2026-12-01T00:00:00Z', canManage: false, canComplete: true, photoRequired: true, recurrenceId: 'r1', occurrenceDate: '2026-12-12', recurrenceLabel: 'Her gün · 09:00' };
+    let photos: object[] = [];
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /tasks': () => ({ body: [{ ...base, photos }] }),
+      'POST /tasks/t2/photos': () => {
+        photos = [{ id: 'p1', createdAt: '2026-12-12T08:00:00Z', uploadedByName: 'Ayşe', mine: true }];
+        return { body: { ...base, photos } };
+      },
+      'POST /tasks/t2/complete': {},
+    });
+    await renderWithSession(<TasksScreen />, f.impl);
+    expect(await screen.findByText('Fotoğraf gerekli')).toBeTruthy();
+    expect(screen.getByText('Tekrarlı · Her gün · 09:00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tamamladım' })).toBeDisabled();
+    await fireEvent.press(screen.getByText('Fotoğraf çek'));
+    await fireEvent.press(await screen.findByText('Çek'));
+    await waitFor(() => expect(f.calls.some((c) => c.method === 'POST' && c.path === '/tasks/t2/photos')).toBe(true));
+    const up = f.calls.find((c) => c.path === '/tasks/t2/photos')!;
+    expect(up.body).toBeInstanceOf(FormData);
+    expect(up.headers['Content-Type']).toBeUndefined();
+    expect(await screen.findByLabelText(/^Fotoğraf: Ayşe/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tamamladım' })).toBeEnabled());
+    await fireEvent.press(screen.getByText('Tamamladım'));
+    await waitFor(() => expect(f.calls.some((c) => c.method === 'POST' && c.path === '/tasks/t2/complete')).toBe(true));
   });
 });
 

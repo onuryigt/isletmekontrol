@@ -43,6 +43,7 @@ export function NewTaskBody() {
   const [checklist, setChecklist] = useState('');
   const [due, setDue] = useState<Due>('NONE');
   const [time, setTime] = useState('18:00');
+  const [photo, setPhoto] = useState<'NO' | 'YES'>('NO');
   const [formError, setFormError] = useState<string | null>(null);
   const staff = useBranchStaff(branchId || undefined);
   const create = useAccountMutation((api, body: object) => api.post<Task>('/tasks', body), ['tasks']);
@@ -67,6 +68,7 @@ export function NewTaskBody() {
         assigneeId: assigneeId || undefined,
         dueAt: dueAt.value,
         checklist: items.length ? items : undefined,
+        photoRequired: photo === 'YES' ? true : undefined,
       },
       { onSuccess: () => router.replace('/ekip-gorevleri?verildi=1') },
     );
@@ -133,6 +135,16 @@ export function NewTaskBody() {
           onChangeText={setChecklist}
           multiline
           placeholder={'Camlar\nRaflar'}
+        />
+        <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 6 }}>Tamamlarken fotoğraf</Text>
+        <ChoiceChips
+          label="Tamamlarken fotoğraf"
+          value={photo}
+          onChange={setPhoto}
+          items={[
+            { key: 'NO', label: 'İsteme' },
+            { key: 'YES', label: 'İste' },
+          ]}
         />
         {formError ? <Banner tone="error">{formError}</Banner> : null}
         <ErrorBanner error={create.error} />

@@ -79,19 +79,27 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export function createApi(opts: ApiOptions) {
   const base = opts.baseUrl ?? API_BASE;
-  async function request<T>(method: Method, path: string, body?: unknown, init?: { account?: boolean; accountId?: string }): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  function authHeaders(init?: { account?: boolean; accountId?: string }): Record<string, string> {
+    const headers: Record<string, string> = {};
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const accountId = init?.account === false ? null : (init?.accountId ?? opts.getAccountId());
     if (accountId) headers['X-Account-Id'] = accountId;
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    return headers;
+  }
+
+  async function request<T>(method: Method, path: string, body?: unknown, init?: { account?: boolean; accountId?: string }): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders(init) };
+    const token = opts.getToken();
+    const form = typeof FormData !== 'undefined' && body instanceof FormData;
+    // FormData'da Content-Type'ı (sınır bilgisiyle) fetch kendisi koyar.
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
     let res: Response;
     try {
       res = await (opts.fetchImpl ?? fetch)(`${base}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
@@ -111,6 +119,10 @@ export function createApi(opts: ApiOptions) {
     post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown, init?: { account?: boolean }) => request<T>('PUT', path, body, init),
     del: <T>(path: string, init?: { account?: boolean }) => request<T>('DELETE', path, undefined, init),
+    /** Dosya yükleme (multipart). */
+    upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
+    /** Yetki isteyen bir dosyayı <Image> ile göstermek için adres ve başlıklar. */
+    imageSource: (path: string) => ({ uri: `${base}${path}`, headers: authHeaders() }),
   };
 }
 
