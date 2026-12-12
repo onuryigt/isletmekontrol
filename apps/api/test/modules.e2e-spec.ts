@@ -41,9 +41,10 @@ describe('modüller', () => {
     const res = await api(A).get('/modules').expect(200);
     expect(res.body).toEqual([
       expect.objectContaining({ key: 'SALES', label: 'Satış ve kasa', enabled: false, defaultEnabled: false, updatedAt: null }),
+      expect.objectContaining({ key: 'BONUS', label: 'Prim ve hedef', enabled: false, defaultEnabled: false, updatedAt: null }),
     ]);
     const me = await api(A).get('/me/access').expect(200);
-    expect(me.body.modules).toEqual({ SALES: false });
+    expect(me.body.modules).toEqual({ SALES: false, BONUS: false });
     expect(me.body.permissions).not.toHaveProperty('SALES_VIEW');
     expect(me.body.permissions).not.toHaveProperty('SALES_MANAGE');
     // Diğer izinler yerinde.
@@ -80,7 +81,7 @@ describe('modüller', () => {
     expect(res.body[0]).toMatchObject({ key: 'SALES', enabled: true });
     expect(res.body[0].updatedAt).toBeTruthy();
     const me = await api(A).get('/me/access').expect(200);
-    expect(me.body.modules).toEqual({ SALES: true });
+    expect(me.body.modules).toEqual({ SALES: true, BONUS: false });
     expect(me.body.permissions).toMatchObject({ SALES_VIEW: 'ACCOUNT', SALES_MANAGE: 'ACCOUNT' });
     const mgrMe = await api(mgr).get('/me/access').expect(200);
     expect(mgrMe.body.permissions).toMatchObject({ SALES_VIEW: 'BUSINESS' });

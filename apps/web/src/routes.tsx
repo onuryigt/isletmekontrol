@@ -33,6 +33,8 @@ const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => (
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
+const BonusPage = lazy(() => import('./pages/panel/BonusPage').then((m) => ({ default: m.BonusPage })));
+const MyBonusPage = lazy(() => import('./pages/staff/MyBonusPage').then((m) => ({ default: m.MyBonusPage })));
 const MyCountPage = lazy(() => import('./pages/staff/MyCountPage').then((m) => ({ default: m.MyCountPage })));
 const TimesheetPage = lazy(() => import('./pages/panel/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ default: m.RolesPage })));
@@ -213,6 +215,7 @@ export function AppRoutes() {
           <Route path="izinler" element={<LeavesPanelPage />} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
+          <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
@@ -253,6 +256,7 @@ export function AppRoutes() {
         <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
+        <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
         <Route path="/" element={<Root />} />
         <Route path="*" element={<Navigate to="/" replace />} />

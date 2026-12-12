@@ -790,3 +790,66 @@ export interface MyCountBranch {
 export interface MyCounts {
   branches: MyCountBranch[];
 }
+
+// ---- Prim ve hedef (35. aşama) ----
+
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+
+export interface BonusTier {
+  min: number;
+  max: number | null;
+  /** Ciroda yüzde, adet ve fişte birim başına TL. */
+  rate: number;
+  fixed: number;
+}
+
+export interface BonusReward {
+  points: number;
+  label: string;
+}
+
+export interface MyBonusPeriod {
+  periodStart: string;
+  periodEnd: string;
+  label: string;
+  ended: boolean;
+  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  value: number | null;
+  tierIndex?: number;
+  amount?: number;
+  next?: { index: number; min: number; remaining: number } | null;
+  status?: 'PAID' | 'UNPAID' | 'NONE';
+  paidAmount?: number | null;
+  paidAt?: string | null;
+  salesPoints?: number | null;
+  taskPoints?: number;
+  manualPoints?: number;
+  rewardsEarned?: (BonusReward & { given: boolean })[];
+  nextReward?: (BonusReward & { remaining: number }) | null;
+}
+
+export interface MyBonusPlan {
+  id: string;
+  name: string;
+  kind: 'TARGET' | 'POINTS';
+  kindLabel: string;
+  period: 'WEEKLY' | 'MONTHLY';
+  periodLabel: string;
+  metric: BonusMetric | null;
+  metricLabel: string | null;
+  attribution: 'SHIFT' | 'BRANCH';
+  attributionLabel: string;
+  businessName: string;
+  branchName: string | null;
+  productMatch: string[];
+  tiers: BonusTier[];
+  pointsPerTask: number;
+  productPoints: { match: string[]; points: number }[];
+  rewards: BonusReward[];
+  current: MyBonusPeriod;
+  history: MyBonusPeriod[];
+}
+
+export interface MyBonus {
+  plans: MyBonusPlan[];
+}

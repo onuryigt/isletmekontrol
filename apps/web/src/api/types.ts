@@ -1448,3 +1448,171 @@ export interface CountReport {
   sessions: CountSessionView[];
   totals: { sessions: number; flaggedSessions: number; flaggedItems: number; cashDifference: number | null };
 }
+
+// ---- Prim ve hedef (35. aşama) ----
+
+export type BonusPlanKind = 'TARGET' | 'POINTS';
+export type BonusPeriod = 'WEEKLY' | 'MONTHLY';
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+export type BonusAttribution = 'SHIFT' | 'BRANCH';
+
+/** Kademe: `min`/`max` metrik biriminde (ciroda TL). Ciroda `rate` yüzde, adet ve fişte birim başına TL. */
+export interface BonusTier {
+  min: number;
+  max: number | null;
+  rate: number;
+  fixed: number;
+}
+
+export interface BonusPointRule {
+  match: string[];
+  points: number;
+}
+
+export interface BonusReward {
+  points: number;
+  label: string;
+}
+
+export interface BonusPlan {
+  id: string;
+  businessId: string;
+  businessName: string;
+  branchId: string | null;
+  branchName: string | null;
+  name: string;
+  kind: BonusPlanKind;
+  kindLabel: string;
+  period: BonusPeriod;
+  periodLabel: string;
+  metric: BonusMetric;
+  metricLabel: string;
+  attribution: BonusAttribution;
+  attributionLabel: string;
+  productMatch: string[];
+  roleIds: string[];
+  roleNames: string[];
+  memberIds: string[];
+  tiers: BonusTier[];
+  pointsPerTask: number;
+  productPoints: BonusPointRule[];
+  rewards: BonusReward[];
+  createdAt: string;
+  updatedAt: string;
+  /** Liste yanıtında: içinde bulunulan dönemin özeti. */
+  current?: {
+    periodStart: string;
+    periodEnd: string;
+    label: string;
+    people: number;
+    totalAmount: number | null;
+    rewardsEarned: number | null;
+    salesUnavailable: 'SALES_MODULE_OFF' | null;
+  };
+}
+
+export interface BonusPayout {
+  id: string;
+  rewardPoints: number;
+  rewardLabel: string | null;
+  value: number;
+  /** TL. */
+  amount: number;
+  paidAt: string;
+  paidByName: string;
+  note: string | null;
+}
+
+export interface BonusNext {
+  index: number;
+  min: number;
+  remaining: number;
+}
+
+export interface BonusMemberResult {
+  membershipId: string;
+  name: string;
+  roleName: string;
+  value: number | null;
+  tierIndex?: number;
+  countedValue?: number;
+  amount?: number;
+  next?: BonusNext | null;
+  salesPoints?: number | null;
+  taskPoints?: number;
+  manualPoints?: number;
+  rewardsEarned?: BonusReward[];
+  nextReward?: (BonusReward & { remaining: number }) | null;
+  payouts: BonusPayout[];
+}
+
+export interface BonusResults {
+  plan: BonusPlan;
+  period: { start: string; end: string; label: string; ended: boolean; current: boolean };
+  previous: string;
+  next: string | null;
+  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  salesUnavailableText: string | null;
+  unattributed: number | null;
+  totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number };
+  members: BonusMemberResult[];
+}
+
+export interface BonusAdjustment {
+  id: string;
+  membershipId: string;
+  name: string;
+  points: number;
+  reason: string;
+  businessDate: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface MyBonusPeriod {
+  periodStart: string;
+  periodEnd: string;
+  label: string;
+  ended: boolean;
+  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  value: number | null;
+  // Hedef
+  tierIndex?: number;
+  amount?: number;
+  next?: BonusNext | null;
+  status?: 'PAID' | 'UNPAID' | 'NONE';
+  paidAmount?: number | null;
+  paidAt?: string | null;
+  // Puan
+  salesPoints?: number | null;
+  taskPoints?: number;
+  manualPoints?: number;
+  rewardsEarned?: (BonusReward & { given: boolean })[];
+  nextReward?: (BonusReward & { remaining: number }) | null;
+}
+
+export interface MyBonusPlan {
+  id: string;
+  name: string;
+  kind: BonusPlanKind;
+  kindLabel: string;
+  period: BonusPeriod;
+  periodLabel: string;
+  metric: BonusMetric | null;
+  metricLabel: string | null;
+  attribution: BonusAttribution;
+  attributionLabel: string;
+  businessName: string;
+  branchName: string | null;
+  productMatch: string[];
+  tiers: BonusTier[];
+  pointsPerTask: number;
+  productPoints: BonusPointRule[];
+  rewards: BonusReward[];
+  current: MyBonusPeriod;
+  history: MyBonusPeriod[];
+}
+
+export interface MyBonus {
+  plans: MyBonusPlan[];
+}

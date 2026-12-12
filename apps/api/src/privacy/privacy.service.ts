@@ -293,6 +293,9 @@ export class PrivacyService {
       const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       const countTemplates = await tx.countTemplate.findMany({ include: { items: { orderBy: { sortOrder: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       const countSessions = await tx.countSession.findMany({ include: { entries: { orderBy: { sortOrder: 'asc' } } }, orderBy: { submittedAt: 'asc' } });
+      const bonusPlans = await tx.bonusPlan.findMany({ orderBy: { createdAt: 'asc' } });
+      const bonusPayouts = await tx.bonusPayout.findMany({ orderBy: { paidAt: 'asc' } });
+      const bonusPointAdjustments = await tx.bonusPointAdjustment.findMany({ orderBy: { createdAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -326,6 +329,9 @@ export class PrivacyService {
         shiftTemplates,
         countTemplates,
         countSessions,
+        bonusPlans,
+        bonusPayouts,
+        bonusPointAdjustments,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

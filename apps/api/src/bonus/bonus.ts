@@ -1,0 +1,344 @@
+/**
+ * Prim ve hedef (35. aşama): saf hesap mantığı. Veritabanına dokunmaz.
+ *
+ * İki tür plan var:
+ * - **Kademeli hedef (TARGET):** dönem içinde ölçülen değer (ciro, belirli
+ *   ürünlerin satış adedi ya da fiş sayısı) hangi kademedeyse o kademenin
+ *   oranı uygulanır. Kademe: en az / en çok değer, oran (cirodan yüzde ya da
+ *   satış başına TL) ve isteğe bağlı sabit prim.
+ * - **Puan (POINTS):** personel sattığı ürünlerden, tamamladığı görevlerden
+ *   ve yöneticinin elle verdiği puanlardan puan biriktirir; puan eşiklerine
+ *   ulaşınca ödül hakkı (ör. "1 ücretsiz kahve") kazanır.
+ *
+ * Satış kime yazılır? Kasadan gelen satışta garson/personel bilgisi yok.
+ * Bu yüzden iki yol var:
+ * - **SHIFT (vardiyaya göre):** satış, satış anında o şubede mesaide olan
+ *   (giriş yapmış, çıkış yapmamış) uygun kişilere eşit bölünür.
+ * - **BRANCH (şube hedefi):** şubenin toplamı o şubede çalışan her uygun
+ *   kişinin değeri sayılır (takım hedefi).
+ */
+
+export type BonusPlanKind = 'TARGET' | 'POINTS';
+export type BonusPeriod = 'WEEKLY' | 'MONTHLY';
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+export type BonusAttribution = 'BRANCH' | 'SHIFT';
+
+export const MAX_TIERS = 10;
+export const MAX_PRODUCT_MATCH = 30;
+export const MAX_POINT_RULES = 20;
+export const MAX_REWARDS = 10;
+export const MAX_PLANS_PER_BUSINESS = 30;
+/** Geriye dönük en çok kaç dönem listelenir. */
+export const MAX_HISTORY_PERIODS = 12;
+
+export const KIND_LABEL: Record<BonusPlanKind, string> = {
+  TARGET: 'Kademeli hedef primi',
+  POINTS: 'Puan ve ödül',
+};
+
+export const PERIOD_LABEL: Record<BonusPeriod, string> = {
+  WEEKLY: 'Haftalık',
+  MONTHLY: 'Aylık',
+};
+
+export const METRIC_LABEL: Record<BonusMetric, string> = {
+  REVENUE: 'Ciro (TL)',
+  QUANTITY: 'Satılan ürün adedi',
+  RECEIPTS: 'Fiş (adisyon) sayısı',
+};
+
+export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
+  SHIFT: 'Satış anında mesaide olanlara bölünür',
+  BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
+};
+
+/** Kademe. `min`/`max` metrik biriminde (ciroda TL). */
+export interface Tier {
+  min: number;
+  /** Boş: üst sınır yok. */
+  max: number | null;
+  /** Ciroda yüzde (ör. 2.5 = %2,5); adet ve fişte birim başına TL. */
+  rate: number;
+  /** Kademeye ulaşınca eklenen sabit prim (TL). */
+  fixed: number;
+}
+
+export interface PointRule {
+  /** Eşleşen ürün adları ya da kodları (büyük/küçük harf fark etmez). */
+  match: string[];
+  /** Satılan her birim için puan. */
+  points: number;
+}
+
+export interface Reward {
+  points: number;
+  label: string;
+}
+
+export const toKurus = (tl: number) => Math.round(tl * 100);
+export const toTl = (kurus: number) => Math.round(kurus) / 100;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+// ---------------------------------------------------------------------------
+// Doğrulama ve düzenleme
+// ---------------------------------------------------------------------------
+
+/** Boşlukları toplar, tekrarları atar. */
+export function normalizeMatch(values: string[] | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const v of values ?? []) {
+    const t = v.trim().replace(/\s+/g, ' ');
+    const key = lower(t);
+    if (t && !seen.has(key)) {
+      seen.add(key);
+      out.push(t);
+    }
+  }
+  return out.slice(0, MAX_PRODUCT_MATCH);
+}
+
+const lower = (s: string) => s.toLocaleLowerCase('tr-TR');
+
+/**
+ * Kademeleri sıralar ve denetler. Hata varsa açıklaması döner.
+ * Kurallar: en az bir kademe; `min` artan; `max` boşsa yalnızca son
+ * kademede; `max` ≥ `min`; kademeler üst üste binmez.
+ */
+export function normalizeTiers(input: Tier[]): { tiers: Tier[]; error: string | null } {
+  if (input.length === 0) return { tiers: [], error: 'En az bir kademe girin.' };
+  const tiers = [...input]
+    .map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }))
+    .sort((a, b) => a.min - b.min);
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (t.rate <= 0 && t.fixed <= 0) return { tiers, error: `${i + 1}. kademede oran ya da sabit prim girin.` };
+    if (t.max !== null && t.max < t.min) return { tiers, error: `${i + 1}. kademenin üst sınırı alt sınırından küçük.` };
+    const next = tiers[i + 1];
+    if (next) {
+      if (t.max === null) return { tiers, error: 'Üst sınırı boş olan kademe yalnızca en sonda olabilir.' };
+      if (next.min < t.max) return { tiers, error: `${i + 1}. ve ${i + 2}. kademeler üst üste biniyor.` };
+      if (next.min === t.min) return { tiers, error: `${i + 1}. ve ${i + 2}. kademelerin alt sınırı aynı.` };
+    }
+  }
+  return { tiers, error: null };
+}
+
+/** Puan eşiklerini sıralar; aynı eşik iki kez olamaz. */
+export function normalizeRewards(input: Reward[]): { rewards: Reward[]; error: string | null } {
+  const rewards = [...input].map((r) => ({ points: r.points, label: r.label.trim() })).sort((a, b) => a.points - b.points);
+  for (let i = 1; i < rewards.length; i++) {
+    if (rewards[i].points === rewards[i - 1].points) return { rewards, error: `${rewards[i].points} puanlık iki ödül var.` };
+  }
+  return { rewards, error: null };
+}
+
+// ---------------------------------------------------------------------------
+// Dönem
+// ---------------------------------------------------------------------------
+
+export interface PeriodRange {
+  /** İlk gün (dahil), YYYY-AA-GG. */
+  start: string;
+  /** Son gün (dahil). */
+  end: string;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const fmt = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+const utc = (day: string) => new Date(`${day}T00:00:00Z`);
+
+/** Günün içinde bulunduğu dönem. Hafta pazartesi başlar. */
+export function periodOf(day: string, period: BonusPeriod): PeriodRange {
+  const d = utc(day);
+  if (period === 'MONTHLY') {
+    const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+    const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
+    return { start: fmt(start), end: fmt(end) };
+  }
+  const weekday = (d.getUTCDay() + 6) % 7; // pazartesi 0
+  const start = new Date(d.getTime() - weekday * 86_400_000);
+  const end = new Date(start.getTime() + 6 * 86_400_000);
+  return { start: fmt(start), end: fmt(end) };
+}
+
+/** `n` dönem önceki dönem (n = 1: bir önceki). */
+export function previousPeriod(p: PeriodRange, period: BonusPeriod, n = 1): PeriodRange {
+  let cur = p;
+  for (let i = 0; i < n; i++) {
+    const dayBefore = fmt(new Date(utc(cur.start).getTime() - 86_400_000));
+    cur = periodOf(dayBefore, period);
+  }
+  return cur;
+}
+
+export function periodLabel(p: PeriodRange, period: BonusPeriod): string {
+  const months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const s = utc(p.start);
+  const e = utc(p.end);
+  if (period === 'MONTHLY') return `${months[s.getUTCMonth()]} ${s.getUTCFullYear()}`;
+  const left = s.getUTCMonth() === e.getUTCMonth() ? `${s.getUTCDate()}` : `${s.getUTCDate()} ${months[s.getUTCMonth()]}`;
+  return `${left}–${e.getUTCDate()} ${months[e.getUTCMonth()]} ${e.getUTCFullYear()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Satışın ölçülmesi ve kişilere yazılması
+// ---------------------------------------------------------------------------
+
+export interface SaleItemFact {
+  name: string;
+  code: string | null;
+  quantity: number;
+}
+
+export interface SaleFact {
+  branchId: string;
+  soldAt: Date;
+  type: 'SALE' | 'RETURN';
+  /** Kuruş, pozitif. */
+  total: number;
+  items: SaleItemFact[];
+}
+
+export interface ShiftFact {
+  membershipId: string;
+  branchId: string;
+  from: Date;
+  /** Açık mesaide "şimdi". */
+  to: Date;
+}
+
+/** Ürün eşleştirici: liste boşsa her ürün eşleşir. */
+export function matcher(match: string[]): (i: SaleItemFact) => boolean {
+  const keys = new Set(match.map(lower));
+  if (keys.size === 0) return () => true;
+  return (i) => keys.has(lower(i.name)) || (i.code !== null && keys.has(lower(i.code)));
+}
+
+/**
+ * Hedef planında bir fişin değere katkısı: ciroda kuruş, adette ürün adedi,
+ * fişte 1. İade eksi yazılır (fişte sayılmaz).
+ */
+export function targetMeasure(metric: BonusMetric, productMatch: string[]): (s: SaleFact) => number {
+  const sign = (s: SaleFact) => (s.type === 'RETURN' ? -1 : 1);
+  if (metric === 'REVENUE') return (s) => sign(s) * s.total;
+  if (metric === 'RECEIPTS') return (s) => (s.type === 'SALE' ? 1 : 0);
+  const m = matcher(productMatch);
+  return (s) => sign(s) * s.items.filter(m).reduce((a, i) => a + i.quantity, 0);
+}
+
+/** Puan planında bir fişin ürün puanı. */
+export function pointsMeasure(rules: PointRule[]): (s: SaleFact) => number {
+  const ms = rules.filter((r) => r.match.length > 0).map((r) => ({ m: matcher(r.match), points: r.points }));
+  return (s) => {
+    const sign = s.type === 'RETURN' ? -1 : 1;
+    let p = 0;
+    for (const i of s.items) for (const r of ms) if (r.m(i)) p += i.quantity * r.points;
+    return sign * p;
+  };
+}
+
+export interface AttributionResult {
+  byMember: Map<string, number>;
+  /** SHIFT: mesaide uygun kimse yokken yapılan satışların toplam katkısı. */
+  unattributed: number;
+  /** Toplam katkı (kişilere yazılmadan önce). */
+  total: number;
+}
+
+/**
+ * Fişlerin katkısını kişilere yazar.
+ *
+ * - SHIFT: fiş, satış anında aynı şubede mesaide olan uygun kişilere eşit
+ *   bölünür. Kimse yoksa "yazılamayan" sayılır.
+ * - BRANCH: fişin katkısı, o şubede çalışan her uygun kişiye tam yazılır.
+ */
+export function attribute(
+  sales: SaleFact[],
+  measure: (s: SaleFact) => number,
+  opts: {
+    mode: BonusAttribution;
+    eligible: Set<string>;
+    shifts: ShiftFact[];
+    /** BRANCH için: şube → orada çalışan kişiler. */
+    branchMembers: Map<string, string[]>;
+  },
+): AttributionResult {
+  const byMember = new Map<string, number>();
+  let unattributed = 0;
+  let total = 0;
+  const add = (id: string, v: number) => byMember.set(id, (byMember.get(id) ?? 0) + v);
+  const shiftsByBranch = new Map<string, ShiftFact[]>();
+  for (const sh of opts.shifts) {
+    if (!opts.eligible.has(sh.membershipId)) continue;
+    const list = shiftsByBranch.get(sh.branchId) ?? [];
+    list.push(sh);
+    shiftsByBranch.set(sh.branchId, list);
+  }
+  for (const s of sales) {
+    const v = measure(s);
+    if (v === 0) continue;
+    total += v;
+    if (opts.mode === 'BRANCH') {
+      const members = (opts.branchMembers.get(s.branchId) ?? []).filter((id) => opts.eligible.has(id));
+      if (members.length === 0) unattributed += v;
+      for (const id of members) add(id, v);
+      continue;
+    }
+    const t = s.soldAt.getTime();
+    const on = new Set(
+      (shiftsByBranch.get(s.branchId) ?? []).filter((sh) => sh.from.getTime() <= t && t < sh.to.getTime()).map((sh) => sh.membershipId),
+    );
+    if (on.size === 0) {
+      unattributed += v;
+      continue;
+    }
+    const share = v / on.size;
+    for (const id of on) add(id, share);
+  }
+  return { byMember, unattributed, total };
+}
+
+// ---------------------------------------------------------------------------
+// Kademe ve prim
+// ---------------------------------------------------------------------------
+
+export interface TierResult {
+  /** Ulaşılan kademenin sırası (0'dan); hiçbirine ulaşılmadıysa -1. */
+  tierIndex: number;
+  /** Prime esas değer (son kademenin üst sınırında kesilir). */
+  countedValue: number;
+  /** Prim (kuruş). */
+  amount: number;
+  /** Sonraki kademe ve kalan. */
+  next: { index: number; min: number; remaining: number } | null;
+}
+
+/**
+ * Değerin kademesini ve primini bulur. `value` metrik biriminde (ciroda TL).
+ * Ulaşılan kademenin oranı değerin tamamına uygulanır; kademe üst sınırı
+ * aşan kısım prim hesabına girmez.
+ */
+export function evaluateTiers(metric: BonusMetric, tiers: Tier[], value: number): TierResult {
+  let idx = -1;
+  for (let i = 0; i < tiers.length; i++) if (value >= tiers[i].min) idx = i;
+  const nextTier = tiers[idx + 1];
+  const next = nextTier ? { index: idx + 1, min: nextTier.min, remaining: round3(Math.max(0, nextTier.min - value)) } : null;
+  if (idx < 0 || value <= 0) return { tierIndex: idx, countedValue: 0, amount: 0, next };
+  const t = tiers[idx];
+  const counted = t.max !== null ? Math.min(value, t.max) : value;
+  const variable = metric === 'REVENUE' ? toKurus(counted) * (t.rate / 100) : counted * toKurus(t.rate);
+  return { tierIndex: idx, countedValue: round3(counted), amount: Math.round(variable) + toKurus(t.fixed), next };
+}
+
+/** Ulaşılan ödül eşikleri ve sıradaki. */
+export function evaluateRewards(rewards: Reward[], points: number) {
+  const earned = rewards.filter((r) => points >= r.points);
+  const next = rewards.find((r) => points < r.points) ?? null;
+  return { earned, next: next ? { ...next, remaining: round3(next.points - points) } : null };
+}
+
+/** Metrik değerini API birimine çevirir (ciroda kuruş → TL). */
+export function metricValue(metric: BonusMetric, raw: number): number {
+  return metric === 'REVENUE' ? toTl(raw) : round3(raw);
+}

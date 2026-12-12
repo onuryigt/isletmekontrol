@@ -57,6 +57,9 @@ export const PERMISSIONS = [
   // Gün sonu kör sayım (33. aşama). Sayan kişi beklenen değeri ve farkı görmez.
   { key: 'COUNT_SUBMIT', label: 'Çalıştığı şubede gün sonu sayımı gir', group: 'Sayım', scopes: ['OWN'] },
   { key: 'COUNT_MANAGE', label: 'Sayım şablonlarını yönet, sayım farklarını gör', group: 'Sayım', scopes: ABR },
+  // Prim ve hedef (35. aşama, BONUS modülü). Kişi yalnızca kendi primini görür.
+  { key: 'BONUS_SELF', label: 'Kendi primini, hedef ilerlemesini ve puanını gör', group: 'Prim', scopes: ['OWN'] },
+  { key: 'BONUS_MANAGE', label: 'Prim planlarını yönet, hakedişleri ödendi işaretle', group: 'Prim', scopes: AB },
   // Satış (kasa verisi)
   { key: 'SALES_VIEW', label: 'Satışları ve ciro raporlarını gör', group: 'Satış', scopes: ABR },
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },
