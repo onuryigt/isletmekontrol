@@ -91,6 +91,11 @@ Yapılanlar:
   kasa modülü yeni hesaplarda kapalı gelir, Ayarlar > Modüller'den açılır;
   kapalıyken menüler gizlenir, kasa gönderimi ve ciro uyarıları durur, veri
   silinmez (`docs/asama-27.md`).
+- **29. aşama:** mola takibi: personel telefondan ya da web'den mola
+  başlatır ve bitirir; işletmeye göre ücretli/ücretsiz mola türleri; ücretsiz
+  molalar düşülerek net çalışma süresi raporlara ve personel maliyetine
+  yansır; yönetici günün molalarını görür, uzun molalar işaretlenir
+  (`docs/asama-29.md`).
 
 ## Yapı
 

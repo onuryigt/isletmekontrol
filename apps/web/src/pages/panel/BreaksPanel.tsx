@@ -1,0 +1,330 @@
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import EditIcon from '@mui/icons-material/EditOutlined';
+import {
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  List,
+  ListItem,
+  ListItemText,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { FormEvent, useState } from 'react';
+
+import type { AttendanceBreak, AttendanceRecord, BreakType } from '../../api/types';
+import { ErrorAlert, Loading } from '../../components/common';
+import { dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
+import { useAccountMutation, useBreaks, useBreakTypes } from '../../lib/queries';
+
+const BREAK_KEYS = ['attendance', 'breaks', 'attendance-me', 'overview'];
+
+/** ISO zamanı `datetime-local` alanının beklediği yerel biçime çevirir. */
+export function toLocalInput(iso: string | Date): string {
+  return `${dayKey(new Date(iso))}T${timeOf(iso)}`;
+}
+
+export function breakLabel(b: Pick<AttendanceBreak, 'typeName' | 'paid'>): string {
+  return `${b.typeName ?? 'Genel mola'}${b.paid ? ' (ücretli)' : ''}`;
+}
+
+/** Seçili aralıktaki molaların kişi bazında özeti; uzun molalar işaretlenir. */
+export function BreaksSection(props: { params: { from: string; to: string; branchId?: string }; enabled: boolean }) {
+  const breaks = useBreaks(props.params, props.enabled);
+  if (breaks.isPending) return <Loading />;
+  if (breaks.error) return <ErrorAlert error={breaks.error} />;
+  const { rows, people } = breaks.data;
+  if (rows.length === 0) return null;
+  const long = rows.filter((r) => r.long);
+  return (
+    <Box sx={{ mt: 3 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
+        Molalar
+      </Typography>
+      <Card>
+        <Table size="small" aria-label="Kişi bazında molalar">
+          <TableHead>
+            <TableRow>
+              <TableCell>Kişi</TableCell>
+              <TableCell>Mola</TableCell>
+              <TableCell>Toplam</TableCell>
+              <TableCell>Ücretsiz</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {people.map((p) => (
+              <TableRow key={p.membershipId}>
+                <TableCell>{p.personName}</TableCell>
+                <TableCell>{p.count}</TableCell>
+                <TableCell>{fmtDuration(p.minutes)}</TableCell>
+                <TableCell>{fmtDuration(p.unpaidMinutes)}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  {p.onBreak && <Chip size="small" color="info" label="Molada" sx={{ mr: 1 }} />}
+                  {p.longCount > 0 && <Chip size="small" color="warning" label={`${p.longCount} uzun mola`} />}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+      {long.length > 0 && (
+        <>
+          <Typography variant="subtitle1" component="h3" sx={{ mt: 2, mb: 1 }}>
+            Uzun molalar
+          </Typography>
+          <Card>
+            <Table size="small" aria-label="Uzun molalar">
+              <TableBody>
+                {long.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell>{r.personName}</TableCell>
+                    <TableCell>{r.branchName}</TableCell>
+                    <TableCell>
+                      {fmtDay(r.startedAt)} {timeOf(r.startedAt)}
+                      {r.endedAt ? `–${timeOf(r.endedAt)}` : ' (sürüyor)'}
+                    </TableCell>
+                    <TableCell>{breakLabel(r)}</TableCell>
+                    <TableCell align="right">
+                      <Typography component="span" color="warning.main" fontWeight={600}>
+                        {fmtDuration(r.minutes)}
+                      </Typography>{' '}
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        / sınır {r.limitMinutes} dk
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        </>
+      )}
+    </Box>
+  );
+}
+
+/** Bir giriş-çıkış kaydının molaları: yönetici ekler, düzeltir, siler. */
+export function RecordBreaksDialog(props: { record: AttendanceRecord; businessId?: string; onClose(): void }) {
+  const r = props.record;
+  const types = useBreakTypes(props.businessId, !!props.businessId);
+  const [editing, setEditing] = useState<AttendanceBreak | 'new' | null>(null);
+  const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/breaks/${id}`), BREAK_KEYS);
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>
+        {r.personName} · {fmtDay(r.clockInAt)} molaları
+      </DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={remove.error} />
+        {r.breaks.length === 0 ? (
+          <Typography color="text.secondary">Bu kayıtta mola yok.</Typography>
+        ) : (
+          <List dense>
+            {r.breaks.map((b) => (
+              <ListItem
+                key={b.id}
+                secondaryAction={
+                  <>
+                    <IconButton size="small" aria-label={`${timeOf(b.startedAt)} molasını düzenle`} onClick={() => setEditing(b)}>
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton size="small" aria-label={`${timeOf(b.startedAt)} molasını sil`} onClick={() => remove.mutate(b.id)} disabled={remove.isPending}>
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </>
+                }
+              >
+                <ListItemText
+                  primary={`${timeOf(b.startedAt)}–${b.endedAt ? timeOf(b.endedAt) : 'sürüyor'} · ${fmtDuration(b.minutes)}`}
+                  secondary={
+                    <>
+                      {breakLabel(b)}
+                      {b.long && (
+                        <Typography component="span" variant="caption" color="warning.main">
+                          {' '}
+                          · uzun mola (sınır {b.limitMinutes} dk)
+                        </Typography>
+                      )}
+                    </>
+                  }
+                />
+              </ListItem>
+            ))}
+          </List>
+        )}
+        {editing && (
+          <BreakForm
+            record={r}
+            current={editing === 'new' ? null : editing}
+            types={types.data ?? []}
+            onDone={() => setEditing(null)}
+          />
+        )}
+      </DialogContent>
+      <DialogActions>
+        {!editing && <Button onClick={() => setEditing('new')}>Mola ekle</Button>}
+        <Button onClick={props.onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function BreakForm(props: { record: AttendanceRecord; current: AttendanceBreak | null; types: BreakType[]; onDone(): void }) {
+  const { record: r, current } = props;
+  const [start, setStart] = useState(toLocalInput(current?.startedAt ?? r.clockInAt));
+  const [end, setEnd] = useState(current?.endedAt ? toLocalInput(current.endedAt) : '');
+  const [typeId, setTypeId] = useState('');
+  const save = useAccountMutation(
+    (api, body: object) => (current ? api.patch(`/attendance/breaks/${current.id}`, body) : api.post(`/attendance/${r.id}/breaks`, body)),
+    BREAK_KEYS,
+  );
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const body: Record<string, unknown> = { startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() };
+    if (!current && typeId) body.breakTypeId = typeId;
+    save.mutate(body, { onSuccess: props.onDone });
+  }
+
+  return (
+    <Box component="form" onSubmit={submit} noValidate sx={{ mt: 2 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        {current ? 'Molayı düzelt' : 'Mola ekle'}
+      </Typography>
+      <ErrorAlert error={save.error} />
+      <Stack spacing={2}>
+        {!current && (
+          <TextField select label="Mola türü" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+            <MenuItem value="">Genel mola</MenuItem>
+            {props.types.map((t) => (
+              <MenuItem key={t.id} value={t.id}>
+                {breakLabel({ typeName: t.name, paid: t.paid })}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        <Stack direction="row" spacing={2}>
+          <TextField fullWidth type="datetime-local" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField fullWidth type="datetime-local" label="Bitiş" value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        </Stack>
+        <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Button onClick={props.onDone}>Vazgeç</Button>
+          <Button type="submit" variant="contained" disabled={save.isPending || !start || !end || end <= start}>
+            Molayı kaydet
+          </Button>
+        </Stack>
+      </Stack>
+    </Box>
+  );
+}
+
+/** İşletmenin mola türleri: ad, ücretli/ücretsiz, uzun mola sınırı. */
+export function BreakTypesDialog(props: { businessId: string; businessName: string; onClose(): void }) {
+  const types = useBreakTypes(props.businessId);
+  const [editing, setEditing] = useState<BreakType | 'new' | null>(null);
+  const archive = useAccountMutation((api, id: string) => api.delete(`/break-types/${id}`), ['break-types']);
+  const list = types.data ?? [];
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{props.businessName} · mola türleri</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Tür tanımlamazsanız personel genel mola başlatır. Ücretsiz molalar çalışma süresinden düşülür. Sınırı aşan molalar uzun mola olarak işaretlenir (sınır yoksa 30 dk).
+        </Typography>
+        <ErrorAlert error={types.error ?? archive.error} />
+        {types.isPending ? (
+          <Loading />
+        ) : list.length === 0 ? (
+          <Typography color="text.secondary">Henüz mola türü yok.</Typography>
+        ) : (
+          <List dense>
+            {list.map((t) => (
+              <ListItem
+                key={t.id}
+                secondaryAction={
+                  <>
+                    <IconButton size="small" aria-label={`${t.name} türünü düzenle`} onClick={() => setEditing(t)}>
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton size="small" aria-label={`${t.name} türünü kaldır`} onClick={() => archive.mutate(t.id)} disabled={archive.isPending}>
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </>
+                }
+              >
+                <ListItemText primary={t.name} secondary={`${t.paid ? 'Ücretli' : 'Ücretsiz'} · sınır ${t.limitMinutes} dk`} />
+              </ListItem>
+            ))}
+          </List>
+        )}
+        {editing && <BreakTypeForm businessId={props.businessId} current={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
+      </DialogContent>
+      <DialogActions>
+        {!editing && <Button onClick={() => setEditing('new')}>Tür ekle</Button>}
+        <Button onClick={props.onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function breakTypeBody(f: { name: string; paid: boolean; maxMinutes: string }, editing: boolean) {
+  const max = f.maxMinutes.trim() ? Number(f.maxMinutes) : null;
+  return { name: f.name.trim(), paid: f.paid, maxMinutes: max ?? (editing ? null : undefined) };
+}
+
+function BreakTypeForm(props: { businessId: string; current: BreakType | null; onDone(): void }) {
+  const c = props.current;
+  const [name, setName] = useState(c?.name ?? '');
+  const [paid, setPaid] = useState(c?.paid ?? false);
+  const [maxMinutes, setMax] = useState(c?.maxMinutes != null ? String(c.maxMinutes) : '');
+  const save = useAccountMutation(
+    (api, body: object) => (c ? api.patch(`/break-types/${c.id}`, body) : api.post('/break-types', { ...body, businessId: props.businessId })),
+    ['break-types'],
+  );
+  const maxInvalid = maxMinutes.trim() !== '' && !(Number.isInteger(Number(maxMinutes)) && Number(maxMinutes) >= 1 && Number(maxMinutes) <= 600);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate(breakTypeBody({ name, paid, maxMinutes }, !!c), { onSuccess: props.onDone });
+  }
+
+  return (
+    <Box component="form" onSubmit={submit} noValidate sx={{ mt: 2 }}>
+      <ErrorAlert error={save.error} />
+      <Stack spacing={2}>
+        <TextField label="Tür adı" value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn. Yemek, Çay" slotProps={{ htmlInput: { maxLength: 40 } }} required />
+        <TextField
+          label="Uzun mola sınırı (dk)"
+          value={maxMinutes}
+          onChange={(e) => setMax(e.target.value)}
+          error={maxInvalid}
+          helperText={maxInvalid ? '1 ile 600 arasında bir sayı girin.' : 'Boşsa 30 dk.'}
+          slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        />
+        <FormControlLabel control={<Checkbox checked={paid} onChange={(e) => setPaid(e.target.checked)} />} label="Ücretli mola (çalışma süresinden düşülmez)" />
+        <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Button onClick={props.onDone}>Vazgeç</Button>
+          <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || maxInvalid}>
+            Türü kaydet
+          </Button>
+        </Stack>
+      </Stack>
+    </Box>
+  );
+}

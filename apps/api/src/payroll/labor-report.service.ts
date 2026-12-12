@@ -25,6 +25,7 @@ import type { CsvResult } from '../reports/reports.service';
 import { dayIn, parseDay } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { BranchDayWindow, costRatio, laborByPersonDay, RateBook } from './cost';
+import { BREAK_SELECT } from '../workforce/breaks';
 
 const VIEW = 'PAYROLL_VIEW';
 const DAY = 86_400_000;
@@ -164,7 +165,7 @@ export class LaborReportService {
         ? await Promise.all([
             tx.attendanceRecord.findMany({
               where: { branchId: { in: ids }, ...person, clockInAt: { lt: new Date(hi) }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: new Date(lo) } }] },
-              select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
+              select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: BREAK_SELECT },
             }),
             tx.shift.findMany({
               where: { branchId: { in: ids }, ...person, startsAt: { lt: new Date(hi) }, endsAt: { gt: new Date(lo) } },

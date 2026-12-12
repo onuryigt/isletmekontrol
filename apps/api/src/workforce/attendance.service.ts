@@ -3,6 +3,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { fitBreaksToRecord, recordDurations } from './breaks';
+import { BREAK_VIEW_INCLUDE, breakTypeView, breakView, endAfter } from './breaks.service';
 import { DAY, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
@@ -38,6 +40,7 @@ function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message
 const RECORD_INCLUDE = {
   membership: { select: { user: { select: { fullName: true } } } },
   branch: { select: { name: true } },
+  breaks: { include: BREAK_VIEW_INCLUDE, orderBy: { startedAt: 'asc' } },
 } as const;
 
 type RecordRow = {
@@ -55,9 +58,12 @@ type RecordRow = {
   editedById: string | null;
   membership: { user: { fullName: string } };
   branch: { name: string };
+  breaks: Parameters<typeof breakView>[0][];
 };
 
 function recordView(r: RecordRow) {
+  const now = new Date();
+  const breaks = r.breaks.map((b) => breakView(b, now));
   return {
     id: r.id,
     branchId: r.branchId,
@@ -73,6 +79,11 @@ function recordView(r: RecordRow) {
     clockOutMethod: r.clockOutMethod,
     note: r.note,
     edited: r.editedById !== null,
+    // 29. aşama: molalar ve net süre (ücretsiz molalar düşülmüş).
+    ...recordDurations(r, now),
+    breaks,
+    openBreak: breaks.find((b) => b.open) ?? null,
+    longBreaks: breaks.filter((b) => b.long).length,
   };
 }
 
@@ -108,10 +119,16 @@ export class AttendanceService {
         orderBy: { startsAt: 'asc' },
         take: 20,
       });
+      const businessIds = [...new Set(wp.branches.map((b) => b.businessId))];
+      const breakTypes = businessIds.length
+        ? await tx.breakType.findMany({ where: { businessId: { in: businessIds }, archivedAt: null }, orderBy: { createdAt: 'asc' } })
+        : [];
       return {
         open: open ? recordView(open) : null,
+        breakTypes: breakTypes.map(breakTypeView),
         branches: wp.branches.map((b) => ({
           id: b.id,
+          businessId: b.businessId,
           name: b.name,
           businessName: b.businessName,
           requiresLocation: requiresLocation(b),
@@ -175,10 +192,11 @@ export class AttendanceService {
         include: { branch: true },
       });
       if (!open) throw new ConflictException('Açık bir girişiniz yok.');
+      const clockOutAt = await endRunningBreak(tx, open.id, new Date());
       const record = await tx.attendanceRecord.update({
         where: { id: open.id },
         data: {
-          clockOutAt: new Date(),
+          clockOutAt,
           clockOutLat: dto.latitude ?? null,
           clockOutLng: dto.longitude ?? null,
           clockOutDistanceM: distanceToBranch(open.branch, dto),
@@ -234,10 +252,11 @@ export class AttendanceService {
         if (action === 'auto' && now.getTime() - open.clockInAt.getTime() < QR_DOUBLE_SCAN_MS) {
           throw qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.');
         }
+        const clockOutAt = await endRunningBreak(tx, open.id, now);
         const record = await tx.attendanceRecord.update({
           where: { id: open.id },
           data: {
-            clockOutAt: now,
+            clockOutAt,
             clockOutLat: position.lat,
             clockOutLng: position.lng,
             clockOutDistanceM: distanceToBranch(open.branch, dto),
@@ -385,6 +404,16 @@ export class AttendanceService {
         dto.clockOutAt === undefined ? current.clockOutAt : dto.clockOutAt,
       );
       await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, id);
+      // Molalar yeni saatlere sığdırılır (29. aşama).
+      const fit = fitBreaksToRecord(
+        await tx.attendanceBreak.findMany({ where: { attendanceRecordId: id }, select: { id: true, startedAt: true, endedAt: true } }),
+        inAt,
+        outAt,
+      );
+      if (fit.remove.length) await tx.attendanceBreak.deleteMany({ where: { id: { in: fit.remove } } });
+      for (const b of fit.update) {
+        await tx.attendanceBreak.update({ where: { id: b.id }, data: { startedAt: b.startedAt, endedAt: b.endedAt } });
+      }
       const record = await tx.attendanceRecord.update({
         where: { id },
         data: {
@@ -425,4 +454,16 @@ export class AttendanceService {
       return { deleted: true };
     });
   }
+}
+
+/**
+ * Moladayken çıkış (uygulama ya da QR): açık mola çıkış anında biter
+ * (29. aşama). Dönen saat çıkış saatidir; molanın bitişinden önce olamaz.
+ */
+async function endRunningBreak(tx: Tx, recordId: string, now: Date): Promise<Date> {
+  const running = await tx.attendanceBreak.findFirst({ where: { attendanceRecordId: recordId, endedAt: null } });
+  if (!running) return now;
+  const endedAt = endAfter(running.startedAt, now);
+  await tx.attendanceBreak.update({ where: { id: running.id }, data: { endedAt } });
+  return new Date(Math.max(now.getTime(), endedAt.getTime()));
 }

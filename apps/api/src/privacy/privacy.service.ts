@@ -107,6 +107,7 @@ export class PrivacyService {
                 source: true,
                 note: true,
                 branch: { select: { name: true } },
+                breaks: { select: { startedAt: true, endedAt: true, paid: true, source: true, breakType: { select: { name: true } } }, orderBy: { startedAt: 'asc' } },
               },
               orderBy: { clockInAt: 'asc' },
             }),
@@ -282,6 +283,8 @@ export class PrivacyService {
           tx.branchQuietHours.findMany({ orderBy: { updatedAt: 'asc' } }),
         ]);
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
+      const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
+      const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -307,6 +310,8 @@ export class PrivacyService {
         invitations,
         shifts,
         attendance,
+        breakTypes,
+        attendanceBreaks,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

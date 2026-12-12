@@ -10,20 +10,31 @@ import { parseChecklist } from './panel/TasksPanelPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
-const workBranch = { id: BRANCH_ID, name: 'Kadıköy', businessName: 'Yılmaz Kafe', requiresLocation: false, radiusM: null };
+const workBranch = { id: BRANCH_ID, businessId: 'b1', name: 'Kadıköy', businessName: 'Yılmaz Kafe', requiresLocation: false, radiusM: null };
 
 function attendanceMe(over: Partial<AttendanceMe> = {}): AttendanceMe {
-  return { open: null, branches: [workBranch], recent: [], upcomingShifts: [], ...over };
+  return { open: null, branches: [workBranch], recent: [], upcomingShifts: [], breakTypes: [], ...over };
 }
 
 function record(over: Partial<AttendanceRecord> = {}): AttendanceRecord {
+  const clockInAt = over.clockInAt ?? new Date(Date.now() - 2 * 3_600_000).toISOString();
+  const gross = Math.round(((over.clockOutAt ? new Date(over.clockOutAt).getTime() : Date.now()) - new Date(clockInAt).getTime()) / 60_000);
+  const breakMinutes = over.breakMinutes ?? 0;
+  const unpaid = over.unpaidBreakMinutes ?? breakMinutes;
   return {
+    grossMinutes: gross,
+    breakMinutes,
+    unpaidBreakMinutes: unpaid,
+    netMinutes: gross - unpaid,
+    breaks: [],
+    openBreak: null,
+    longBreaks: 0,
     id: 'a1',
     branchId: BRANCH_ID,
     branchName: 'Kadıköy',
     membershipId: 'm-staff',
     personName: 'Ayşe Yılmaz',
-    clockInAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    clockInAt,
     clockOutAt: null,
     clockInDistanceM: 12,
     clockOutDistanceM: null,
@@ -320,3 +331,104 @@ describe('parola sıfırlama', () => {
     expect(await screen.findByText(/Bağlantı eksik görünüyor/)).toBeInTheDocument();
   });
 });
+
+describe('mola takibi', () => {
+  const openBreak = {
+    id: 'br1', attendanceRecordId: 'a1', membershipId: 'm-staff', breakTypeId: 'ty1', typeName: 'Yemek', paid: false,
+    startedAt: new Date(Date.now() - 50 * 60_000).toISOString(), endedAt: null, open: true, minutes: 50, limitMinutes: 45,
+    long: true, source: 'SELF' as const, edited: false,
+  };
+
+  it('içerideki personel mola türü seçip mola başlatır', async () => {
+    const { api } = renderApp('/m/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /attendance/me': attendanceMe({
+          open: record(),
+          breakTypes: [{ id: 'ty1', businessId: 'b1', name: 'Yemek', paid: false, maxMinutes: 45, limitMinutes: 45 }],
+        }),
+        'POST /attendance/break/start': openBreak,
+      },
+    });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Mola türü' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Yemek/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mola başlat' }));
+    await waitFor(() => expect(api.find('POST', '/attendance/break/start')).toHaveLength(1));
+    expect(api.find('POST', '/attendance/break/start')[0].body).toEqual({ breakTypeId: 'ty1' });
+  });
+
+  it('moladaki personel molayı bitirir; sınır aşıldıysa uyarı görür', async () => {
+    const { api } = renderApp('/m/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(staffAccess()),
+        'GET /attendance/me': attendanceMe({ open: record({ breaks: [openBreak], openBreak, breakMinutes: 50 }) }),
+        'POST /attendance/break/end': { ...openBreak, endedAt: new Date().toISOString(), open: false },
+      },
+    });
+    expect(await screen.findByText(/45 dakikayı geçti/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Çıkış yap' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Molayı bitir' }));
+    await waitFor(() => expect(api.find('POST', '/attendance/break/end')).toHaveLength(1));
+  });
+
+  it('yönetici listesinde net süreyi, molayı ve uzun molayı gösterir', async () => {
+    const inAt = new Date();
+    inAt.setHours(9, 0, 0, 0);
+    const done = record({
+      id: 'a2', membershipId: 'm-2', personName: 'Can Demir', clockInAt: inAt.toISOString(),
+      clockOutAt: new Date(inAt.getTime() + 9 * 3_600_000).toISOString(), breakMinutes: 60, unpaidBreakMinutes: 60, longBreaks: 1,
+    });
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [record({ breaks: [openBreak], openBreak, breakMinutes: 50 }), done],
+        'GET /attendance/breaks': {
+          rows: [{ ...openBreak, personName: 'Ayşe Yılmaz', branchId: BRANCH_ID, branchName: 'Kadıköy' }],
+          people: [{ membershipId: 'm-staff', personName: 'Ayşe Yılmaz', count: 1, minutes: 50, unpaidMinutes: 50, longCount: 1, onBreak: true }],
+        },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Giriş-çıkış kayıtları' });
+    expect(within(table).getByText('Molada')).toBeInTheDocument();
+    expect(within(table).getByText('Uzun mola')).toBeInTheDocument();
+    expect(within(table).getByText('8 sa')).toBeInTheDocument();
+    expect(screen.getByText(/Şu an molada/)).toBeInTheDocument();
+    const totals = screen.getByRole('table', { name: 'Kişi bazında toplam' });
+    expect(within(totals).getByText('8 sa')).toBeInTheDocument();
+    const breaks = await screen.findByRole('table', { name: 'Uzun molalar' });
+    expect(within(breaks).getByText('Yemek')).toBeInTheDocument();
+  });
+
+  it('yönetici bir kayda mola ekler', async () => {
+    const { api } = renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [record({ id: 'a2', membershipId: 'm-2', personName: 'Can Demir' })],
+        'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /break-types': [],
+        'POST /attendance/a2/breaks': { id: 'br9' },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Can Demir molaları' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mola ekle' }));
+    const dialog = screen.getByRole('dialog');
+    const end = within(dialog).getByLabelText('Bitiş');
+    await userEvent.clear(end);
+    const start = (within(dialog).getByLabelText('Başlangıç') as HTMLInputElement).value;
+    const endValue = toLocal(new Date(new Date(start).getTime() + 20 * 60_000));
+    await userEvent.type(end, endValue);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Molayı kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/attendance/a2/breaks')).toHaveLength(1));
+    const body = api.find('POST', '/attendance/a2/breaks')[0].body as { startedAt: string; endedAt: string };
+    expect(new Date(body.endedAt).getTime() - new Date(body.startedAt).getTime()).toBe(20 * 60_000);
+  });
+});
+
+function toLocal(d: Date) {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}

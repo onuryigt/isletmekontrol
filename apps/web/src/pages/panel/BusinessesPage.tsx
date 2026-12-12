@@ -1,5 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/EditOutlined';
+import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import { Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
 
@@ -9,6 +10,7 @@ import { can, scopeOf } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { SECTORS } from '../auth/SignupPage';
+import { BreakTypesDialog } from './BreaksPanel';
 
 type Form = { name: string; legalName: string; taxNumber: string; taxOffice: string; sector: string; currency: string };
 const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY' };
@@ -28,6 +30,7 @@ export function BusinessesPage() {
   const businesses = useBusinesses();
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const [editing, setEditing] = useState<Business | 'new' | null>(null);
+  const [breakTypesOf, setBreakTypesOf] = useState<Business | null>(null);
   const canCreate = scopeOf(access, 'BUSINESS_CREATE') === 'ACCOUNT';
   const canUpdate = can(access, 'BUSINESS_UPDATE');
 
@@ -62,11 +65,18 @@ export function BusinessesPage() {
                         {b.name}
                       </Typography>
                       {canUpdate && (
-                        <Tooltip title="Düzenle">
-                          <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                        <Stack direction="row">
+                          <Tooltip title="Mola türleri">
+                            <IconButton size="small" onClick={() => setBreakTypesOf(b)} aria-label={`${b.name} mola türleri`}>
+                              <BreakIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Düzenle">
+                            <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
                       )}
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
@@ -86,6 +96,7 @@ export function BusinessesPage() {
         </Grid>
       )}
       {editing && <BusinessDialog business={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {breakTypesOf && <BreakTypesDialog businessId={breakTypesOf.id} businessName={breakTypesOf.name} onClose={() => setBreakTypesOf(null)} />}
     </>
   );
 }

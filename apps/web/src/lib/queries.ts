@@ -5,6 +5,8 @@ import type {
   OnboardingState,
   AttendanceMe,
   AttendanceRecord,
+  BreakList,
+  BreakType,
   Branch,
   BranchAvailability,
   Business,
@@ -61,6 +63,10 @@ export const useAttendance = (params: RangeParams, enabled = true) =>
 /** Şubelerin kiosk cihazları (dönen QR ekranı). Şube verilmezse yetkili olunan tüm şubeler. */
 export const useKiosks = (branchId?: string, enabled = true) =>
   useAccountQuery<KioskDevice[]>('kiosks', branchId ? `/kiosks?branchId=${encodeURIComponent(branchId)}` : '/kiosks', enabled, [branchId ?? '']);
+export const useBreaks = (params: RangeParams, enabled = true) =>
+  useAccountQuery<BreakList>('breaks', `/attendance/breaks${qs(params)}`, enabled, [params]);
+export const useBreakTypes = (businessId?: string, enabled = true) =>
+  useAccountQuery<BreakType[]>('break-types', `/break-types${qs({ businessId })}`, enabled, [businessId]);
 export const useTasks = (params: { status?: 'OPEN' | 'DONE'; branchId?: string } = {}, enabled = true) =>
   useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, enabled, [params]);
 export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);

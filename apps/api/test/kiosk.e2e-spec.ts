@@ -186,6 +186,19 @@ describe('kiosk ve QR ile giriş-çıkış', () => {
       expect(records.rows.every((r) => r.clock_in_kiosk_id === merkez.id && r.clock_out_kiosk_id === merkez.id)).toBe(true);
     });
 
+    it('moladayken QR ile çıkış molayı da bitirir (29. aşama)', async () => {
+      await api(staff).post('/attendance/qr').send({ token: (await current(merkez)).token, action: 'in' }).expect(200);
+      await ageOpenRecord(staff.membershipId, 30);
+      await api(staff).post('/attendance/break/start').send({}).expect(201);
+      const out = await api(staff).post('/attendance/qr').send({ token: (await current(merkez)).token, action: 'out' }).expect(200);
+      expect(out.body.action).toBe('out');
+      expect(out.body.record.openBreak).toBeNull();
+      expect(out.body.record.breaks).toHaveLength(1);
+      expect(out.body.record.breaks[0].endedAt).not.toBeNull();
+      const open = await db.query(`SELECT count(*)::int AS n FROM attendance_breaks WHERE membership_id = $1 AND ended_at IS NULL`, [staff.membershipId]);
+      expect(open.rows[0].n).toBe(0);
+    });
+
     it('konum çemberli şubede de kod yeterli; konum gelirse kaydedilir', async () => {
       const qr = await current(kadikoy);
       const res = await api(kadikoyStaff).post('/attendance/qr').send({ token: qr.token, latitude: 41.0003, longitude: 29.0287 }).expect(200);

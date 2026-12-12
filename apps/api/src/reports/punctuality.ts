@@ -10,6 +10,8 @@
  *  - ilk giriş başlangıçtan `graceMinutes` dakikadan fazla sonraysa: GEÇ
  *  - son çıkış bitişten `graceMinutes` dakikadan fazla önceyse: ERKEN ÇIKIŞ
  */
+import { breakMinutesWithin, type BreakIn } from '../workforce/breaks';
+
 export const EARLY_WINDOW_MS = 3 * 3_600_000;
 
 export type ShiftOutcome = 'ON_TIME' | 'LATE' | 'ABSENT' | 'ON_LEAVE' | 'PENDING';
@@ -25,6 +27,8 @@ export interface RecordIn {
   membershipId: string;
   clockInAt: Date;
   clockOutAt: Date | null;
+  /** Kaydın molaları (29. aşama). Verilirse ücretsiz olanlar süreden düşülür. */
+  breaks?: readonly BreakIn[];
 }
 
 export interface ShiftResult {
@@ -77,9 +81,25 @@ export function evaluateShift(
   };
 }
 
-/** Bir kaydın verilen aralık içinde kalan çalışma süresi (dakika). Açık kayıt `now`a kadar sayılır. */
+/**
+ * Bir kaydın verilen aralık içinde kalan net çalışma süresi (dakika). Açık
+ * kayıt `now`a kadar sayılır. Kaydın ücretsiz molaları (29. aşama) düşülür.
+ */
 export function workedMinutesWithin(r: RecordIn, start: Date, end: Date, now: Date): number {
   const s = Math.max(r.clockInAt.getTime(), start.getTime());
   const e = Math.min((r.clockOutAt ?? now).getTime(), end.getTime());
-  return e > s ? Math.round((e - s) / 60_000) : 0;
+  if (e <= s) return 0;
+  const gross = Math.round((e - s) / 60_000);
+  if (!r.breaks?.length) return gross;
+  const unpaid = breakMinutesWithin(r.breaks, new Date(s), new Date(e), now, { onlyUnpaid: true });
+  return Math.max(0, gross - unpaid);
+}
+
+/** Aralık içinde kalan ücretsiz mola süresi (dakika). */
+export function unpaidBreakMinutesWithin(r: RecordIn, start: Date, end: Date, now: Date): number {
+  if (!r.breaks?.length) return 0;
+  const s = Math.max(r.clockInAt.getTime(), start.getTime());
+  const e = Math.min((r.clockOutAt ?? now).getTime(), end.getTime());
+  if (e <= s) return 0;
+  return breakMinutesWithin(r.breaks, new Date(s), new Date(e), now, { onlyUnpaid: true });
 }

@@ -1,12 +1,14 @@
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
+import FreeBreakfastIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import { Alert, Box, Button, Card, CardContent, Divider, List, ListItem, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import type { AttendanceRecord } from '../../api/types';
+import type { AttendanceBreak, AttendanceRecord } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDay, fmtDuration, minutesBetween, timeOf } from '../../lib/format';
 import { getPosition } from '../../lib/geo';
@@ -29,15 +31,23 @@ export function MyAttendancePage() {
   const [locating, setLocating] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const clockIn = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-in', body), ['attendance-me', 'attendance']);
-  const clockOut = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-out', body), ['attendance-me', 'attendance']);
+  const clockOut = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-out', body), ['attendance-me', 'attendance', 'breaks']);
+  const [breakTypeId, setBreakTypeId] = useState('');
+  const startBreak = useAccountMutation((api, body: object) => api.post<AttendanceBreak>('/attendance/break/start', body), ['attendance-me', 'attendance', 'breaks']);
+  const endBreak = useAccountMutation((api) => api.post<AttendanceBreak>('/attendance/break/end', {}), ['attendance-me', 'attendance', 'breaks']);
 
   if (me.isPending) return <StaffShell title="Giriş - çıkış"><Loading /></StaffShell>;
   if (me.isError) return <StaffShell title="Giriş - çıkış"><ErrorAlert error={me.error} /></StaffShell>;
 
   const { open, branches, recent, upcomingShifts } = me.data;
+  const breakTypes = me.data.breakTypes ?? [];
   const selected = branches.length === 1 ? branches[0] : branches.find((b) => b.id === branchId);
   const openBranch = open ? branches.find((b) => b.id === open.branchId) : undefined;
-  const busy = locating || clockIn.isPending || clockOut.isPending;
+  const busy = locating || clockIn.isPending || clockOut.isPending || startBreak.isPending || endBreak.isPending;
+  const openBreak = open?.openBreak ?? null;
+  const typesHere = openBranch ? breakTypes.filter((t) => t.businessId === openBranch.businessId) : [];
+  const breakNow = openBreak ? Math.max(0, minutesBetween(openBreak.startedAt, now)) : 0;
+  const breakLong = openBreak ? breakNow > openBreak.limitMinutes : false;
   const nextShift = upcomingShifts[0];
 
   async function doClockIn() {
@@ -111,9 +121,46 @@ export function MyAttendancePage() {
             </Stack>
           )}
 
+          {openBreak && (
+            <Alert severity={breakLong ? 'warning' : 'info'} icon={<FreeBreakfastIcon />} sx={{ mt: 1.5, justifyContent: 'center' }} role="status">
+              {timeOf(openBreak.startedAt)} itibarıyla {openBreak.typeName ? `${openBreak.typeName} molası` : 'moladasınız'} · {fmtDuration(breakNow)}
+              {breakLong && ` · ${openBreak.limitMinutes} dakikayı geçti`}
+            </Alert>
+          )}
+
           <Box sx={{ mt: 3 }}>
             {localError && <Alert severity="error" sx={{ mb: 2 }}>{localError}</Alert>}
-            <ErrorAlert error={clockIn.error ?? clockOut.error} />
+            <ErrorAlert error={clockIn.error ?? clockOut.error ?? startBreak.error ?? endBreak.error} />
+            {open && (
+              <Box sx={{ mb: 2 }}>
+                {openBreak ? (
+                  <Button size="large" variant="contained" startIcon={<PlayArrowIcon />} onClick={() => endBreak.mutate(undefined)} disabled={busy} sx={{ px: 6, py: 1.5 }}>
+                    Molayı bitir
+                  </Button>
+                ) : (
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center" alignItems="center">
+                    {typesHere.length > 0 && (
+                      <TextField select size="small" label="Mola türü" value={breakTypeId} onChange={(e) => setBreakTypeId(e.target.value)} sx={{ minWidth: 180, textAlign: 'left' }}>
+                        <MenuItem value="">Genel mola</MenuItem>
+                        {typesHere.map((t) => (
+                          <MenuItem key={t.id} value={t.id}>
+                            {t.name} {t.paid ? '(ücretli)' : '(ücretsiz)'}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                    <Button
+                      variant="outlined"
+                      startIcon={<FreeBreakfastIcon />}
+                      onClick={() => startBreak.mutate(breakTypeId && typesHere.some((t) => t.id === breakTypeId) ? { breakTypeId } : {})}
+                      disabled={busy}
+                    >
+                      Mola başlat
+                    </Button>
+                  </Stack>
+                )}
+              </Box>
+            )}
             {open ? (
               <Button size="large" variant="contained" color="error" startIcon={<LogoutIcon />} onClick={() => void doClockOut()} disabled={busy} sx={{ px: 6, py: 1.5 }}>
                 Çıkış yap
@@ -169,9 +216,13 @@ export function MyAttendancePage() {
                 <ListItem>
                   <ListItemText
                     primary={`${fmtDay(r.clockInAt)} · ${timeOf(r.clockInAt)} – ${r.clockOutAt ? timeOf(r.clockOutAt) : 'devam ediyor'}`}
-                    secondary={`${r.branchName}${r.edited ? ' · yönetici düzeltti' : ''}`}
+                    secondary={`${r.branchName}${r.breakMinutes ? ` · mola ${fmtDuration(r.breakMinutes)}` : ''}${r.edited ? ' · yönetici düzeltti' : ''}`}
                   />
-                  {r.clockOutAt && <Typography variant="body2">{fmtDuration(minutesBetween(r.clockInAt, r.clockOutAt))}</Typography>}
+                  {r.clockOutAt && (
+                    <Typography variant="body2" title={r.unpaidBreakMinutes ? 'Ücretsiz molalar düşülmüş net süre' : undefined}>
+                      {fmtDuration(r.netMinutes ?? minutesBetween(r.clockInAt, r.clockOutAt))}
+                    </Typography>
+                  )}
                 </ListItem>
               </Box>
             ))}

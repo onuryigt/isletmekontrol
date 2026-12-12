@@ -43,8 +43,8 @@ describe('raporlar', () => {
         ...signedInRoutes(ownerAccess()),
         'GET /reports/attendance': {
           ...meta,
-          rows: [{ membershipId: 'm1', personName: 'Mehmet Kaya', daysWorked: 3, records: 3, workedMinutes: 1500, plannedMinutes: 1440, differenceMinutes: 60, openRecords: 0, editedRecords: 1 }],
-          totals: { workedMinutes: 1500, plannedMinutes: 1440, records: 3 },
+          rows: [{ membershipId: 'm1', personName: 'Mehmet Kaya', daysWorked: 3, records: 3, workedMinutes: 1500, grossMinutes: 1560, unpaidBreakMinutes: 60, plannedMinutes: 1440, differenceMinutes: 60, openRecords: 0, editedRecords: 1 }],
+          totals: { workedMinutes: 1500, unpaidBreakMinutes: 60, plannedMinutes: 1440, records: 3 },
         },
         'GET /reports/tasks': { ...meta, byAssignee: [], byBranch: [] },
       },
@@ -59,7 +59,7 @@ describe('raporlar', () => {
   it('şube filtresi sorguya eklenir', async () => {
     const { api } = renderApp('/panel/raporlar', {
       ...signedIn,
-      routes: { ...signedInRoutes(ownerAccess()), 'GET /reports/attendance': { ...meta, rows: [], totals: { workedMinutes: 0, plannedMinutes: 0, records: 0 } } },
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /reports/attendance': { ...meta, rows: [], totals: { workedMinutes: 0, unpaidBreakMinutes: 0, plannedMinutes: 0, records: 0 } } },
     });
     await screen.findByText('Bu aralıkta kayıt yok');
     await userEvent.click(screen.getByRole('combobox', { name: 'Şube' }));

@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
+import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import QrCodeIcon from '@mui/icons-material/QrCode2';
 import {
   Box,
@@ -29,11 +30,12 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { AttendanceRecord } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { addDays, combine, dayKey, fmtDay, fmtDuration, minutesBetween, shiftTimes, timeOf } from '../../lib/format';
+import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 
 export function AttendancePanelPage() {
   const { data: access } = useAccess();
@@ -45,6 +47,7 @@ export function AttendancePanelPage() {
   const [to, setTo] = useState(today);
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
+  const [breaksOf, setBreaksOf] = useState<string | null>(null);
   const canManage = can(access, 'ATTENDANCE_MANAGE');
   const params = useMemo(
     () => ({ from: combine(from, '00:00').toISOString(), to: addDays(combine(to, '00:00'), 1).toISOString(), branchId: branchId || undefined }),
@@ -54,6 +57,9 @@ export function AttendancePanelPage() {
   const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/${id}`), ['attendance']);
   const list = records.data ?? [];
   const inside = list.filter((r) => !r.clockOutAt);
+  const onBreak = inside.filter((r) => r.openBreak);
+  const breakRecord = breaksOf ? list.find((r) => r.id === breaksOf) : undefined;
+  const businessOf = (branchId: string) => branches.data?.find((b) => b.id === branchId)?.businessId;
   const editable = (r: AttendanceRecord) => canManage && (r.membershipId !== access?.membershipId || access?.role.isOwner);
 
   const totals = useMemo(() => {
@@ -61,7 +67,8 @@ export function AttendancePanelPage() {
     for (const r of records.data ?? []) {
       if (!r.clockOutAt) continue;
       const t = m.get(r.membershipId) ?? { name: r.personName, minutes: 0, count: 0 };
-      t.minutes += minutesBetween(r.clockInAt, r.clockOutAt);
+      // Net süre: ücretsiz molalar düşülür.
+      t.minutes += r.netMinutes;
       t.count += 1;
       m.set(r.membershipId, t);
     }
@@ -98,6 +105,11 @@ export function AttendancePanelPage() {
           Şu an içeride: <strong>{inside.map((r) => r.personName).join(', ')}</strong>
         </Typography>
       )}
+      {onBreak.length > 0 && (
+        <Typography sx={{ mb: 2 }}>
+          Şu an molada: <strong>{onBreak.map((r) => r.personName).join(', ')}</strong>
+        </Typography>
+      )}
       <ErrorAlert error={records.error ?? remove.error} />
       {records.isPending ? (
         <Loading />
@@ -114,7 +126,8 @@ export function AttendancePanelPage() {
                   <TableCell>Gün</TableCell>
                   <TableCell>Giriş</TableCell>
                   <TableCell>Çıkış</TableCell>
-                  <TableCell>Süre</TableCell>
+                  <TableCell>Mola</TableCell>
+                  <TableCell>Net süre</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -134,7 +147,12 @@ export function AttendancePanelPage() {
                       )}
                     </TableCell>
                     <TableCell>{r.clockOutAt ? timeOf(r.clockOutAt) : <Chip size="small" color="success" label="İçeride" />}</TableCell>
-                    <TableCell>{r.clockOutAt ? fmtDuration(minutesBetween(r.clockInAt, r.clockOutAt)) : ''}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {r.breakMinutes > 0 && fmtDuration(r.breakMinutes)}
+                      {r.openBreak && <Chip size="small" color="info" label="Molada" sx={{ ml: 1 }} />}
+                      {r.longBreaks > 0 && <Chip size="small" color="warning" label="Uzun mola" sx={{ ml: 1 }} />}
+                    </TableCell>
+                    <TableCell>{r.clockOutAt ? fmtDuration(r.netMinutes) : ''}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
                         <Tooltip title={qrTitle(r)}>
@@ -148,6 +166,9 @@ export function AttendancePanelPage() {
                       )}
                       {editable(r) && (
                         <>
+                          <IconButton size="small" aria-label={`${r.personName} molaları`} onClick={() => setBreaksOf(r.id)}>
+                            <BreakIcon fontSize="small" />
+                          </IconButton>
                           <IconButton size="small" aria-label={`${r.personName} kaydını düzenle`} onClick={() => setEditing(r)}>
                             <EditIcon fontSize="small" />
                           </IconButton>
@@ -165,7 +186,7 @@ export function AttendancePanelPage() {
           {totals.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-                Toplam çalışma
+                Toplam net çalışma
               </Typography>
               <Card>
                 <Table size="small" aria-label="Kişi bazında toplam">
@@ -182,8 +203,10 @@ export function AttendancePanelPage() {
               </Card>
             </Box>
           )}
+          <BreaksSection params={params} enabled={!!from && !!to && to >= from} />
         </>
       )}
+      {breakRecord && <RecordBreaksDialog record={breakRecord} businessId={businessOf(breakRecord.branchId)} onClose={() => setBreaksOf(null)} />}
       {editing && (
         <RecordDialog
           record={editing === 'new' ? null : editing}

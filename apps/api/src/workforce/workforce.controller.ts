@@ -6,6 +6,7 @@ import { LIMITS, RateLimit } from '../common/rate-limit';
 import { KioskService } from './kiosk.service';
 import { AttendanceService } from './attendance.service';
 import { AvailabilityService } from './availability.service';
+import { BreaksService } from './breaks.service';
 import {
   ApplyOpenShiftDto,
   BranchAvailabilityQueryDto,
@@ -15,11 +16,18 @@ import {
   ReplaceWeeklyAvailabilityDto,
   SelectOpenShiftDto,
   AttendanceQueryDto,
+  BreakQueryDto,
+  BreakTypeQueryDto,
   ClockInDto,
+  CreateBreakDto,
+  CreateBreakTypeDto,
   CreateKioskDto,
   KioskQueryDto,
   PairKioskDto,
   QrScanDto,
+  StartBreakDto,
+  UpdateBreakDto,
+  UpdateBreakTypeDto,
   UpdateKioskDto,
   CreateAttendanceDto,
   CreateLeaveDto,
@@ -224,7 +232,10 @@ export class OpenShiftsController {
 
 @Controller('attendance')
 export class AttendanceController {
-  constructor(private readonly service: AttendanceService) {}
+  constructor(
+    private readonly service: AttendanceService,
+    private readonly breaks: BreaksService,
+  ) {}
 
   @RequirePermission('ATTENDANCE_SELF')
   @Get('me')
@@ -253,6 +264,44 @@ export class AttendanceController {
     return this.service.qr(access, dto);
   }
 
+  // ---- Mola (29. aşama) ----
+
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('break/start')
+  startBreak(@CurrentAccess() access: Access, @Body() dto: StartBreakDto) {
+    return this.breaks.start(access, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('break/end')
+  endBreak(@CurrentAccess() access: Access) {
+    return this.breaks.end(access);
+  }
+
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('breaks')
+  listBreaks(@CurrentAccess() access: Access, @Query() q: BreakQueryDto) {
+    return this.breaks.list(access, q);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Patch('breaks/:id')
+  updateBreak(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateBreakDto) {
+    return this.breaks.update(access, id, dto);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Delete('breaks/:id')
+  removeBreak(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.breaks.remove(access, id);
+  }
+
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Post(':id/breaks')
+  createBreak(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CreateBreakDto) {
+    return this.breaks.create(access, id, dto);
+  }
+
   @RequirePermission('ATTENDANCE_VIEW')
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
@@ -275,6 +324,36 @@ export class AttendanceController {
   @Delete(':id')
   remove(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.remove(access, id);
+  }
+}
+
+/** Mola türleri (29. aşama): işletme bazında. */
+@Controller('break-types')
+export class BreakTypesController {
+  constructor(private readonly service: BreaksService) {}
+
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: BreakTypeQueryDto) {
+    return this.service.listTypes(access, q);
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateBreakTypeDto) {
+    return this.service.createType(access, dto);
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateBreakTypeDto) {
+    return this.service.updateType(access, id, dto);
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.archiveType(access, id);
   }
 }
 
@@ -448,9 +527,10 @@ export const WORKFORCE_CONTROLLERS = [
   AvailabilityController,
   OpenShiftsController,
   AttendanceController,
+  BreakTypesController,
   TasksController,
   LeavesController,
   BranchStaffController,
   MyBranchesController,
 ];
-export const WORKFORCE_PROVIDERS = [KioskService, ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, TasksService, LeavesService, StaffService];
+export const WORKFORCE_PROVIDERS = [KioskService, ShiftsService, ShiftRequestsService, AvailabilityService, OpenShiftsService, AttendanceService, BreaksService, TasksService, LeavesService, StaffService];

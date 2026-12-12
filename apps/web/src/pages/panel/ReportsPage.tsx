@@ -214,14 +214,14 @@ function Row({ cells }: { cells: ReactNode[] }) {
 function AttendanceTable({ data }: { data: AttendanceReport }) {
   return (
     <>
-      <ReportTable empty={data.rows.length === 0} head={['Kişi', 'Gün', 'Çalışılan', 'Planlanan', 'Fark', 'Açık kayıt', 'Düzeltilen']}>
+      <ReportTable empty={data.rows.length === 0} head={['Kişi', 'Gün', 'Ücretsiz mola', 'Net çalışılan', 'Planlanan', 'Fark', 'Açık kayıt', 'Düzeltilen']}>
         {data.rows.map((r) => (
           <Row
             key={r.membershipId}
-            cells={[r.personName, r.daysWorked, fmtDuration(r.workedMinutes), fmtDuration(r.plannedMinutes), signedDuration(r.differenceMinutes), r.openRecords, r.editedRecords]}
+            cells={[r.personName, r.daysWorked, fmtDuration(r.unpaidBreakMinutes), fmtDuration(r.workedMinutes), fmtDuration(r.plannedMinutes), signedDuration(r.differenceMinutes), r.openRecords, r.editedRecords]}
           />
         ))}
-        <Row cells={[<b key="t">Toplam</b>, '', fmtDuration(data.totals.workedMinutes), fmtDuration(data.totals.plannedMinutes), signedDuration(data.totals.workedMinutes - data.totals.plannedMinutes), '', '']} />
+        <Row cells={[<b key="t">Toplam</b>, '', fmtDuration(data.totals.unpaidBreakMinutes), fmtDuration(data.totals.workedMinutes), fmtDuration(data.totals.plannedMinutes), signedDuration(data.totals.workedMinutes - data.totals.plannedMinutes), '', '']} />
       </ReportTable>
     </>
   );

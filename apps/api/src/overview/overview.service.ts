@@ -24,6 +24,7 @@ import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { achievement, targetOn } from '../sales/targets';
 import { dayIn, parseDay } from '../workforce/dates';
+import { BREAK_SELECT } from '../workforce/breaks';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -271,7 +272,7 @@ export class OverviewService {
       ? await Promise.all([
           tx.attendanceRecord.findMany({
             where: { branchId: { in: ids }, clockInAt: { lt: hi }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: lo } }] },
-            select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
+            select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: BREAK_SELECT },
           }),
           tx.shift.findMany({
             where: { branchId: { in: ids }, startsAt: { lt: hi }, endsAt: { gt: lo } },

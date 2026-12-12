@@ -6,6 +6,7 @@ import type { PermissionDef, Role } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes, staffAccess, STAFF_ROLE } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { branchBody, parseCoord, validateBranch } from './BranchesPage';
+import { breakTypeBody } from './BreaksPanel';
 import { businessBody } from './BusinessesPage';
 import { inviteLink } from './PeoplePage';
 import { scopeOptions } from './RolesPage';
@@ -165,5 +166,26 @@ describe('roller', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/roles')).toHaveLength(1));
     expect(api.find('POST', '/roles')[0].body).toEqual({ name: 'Kasiyer', permissions: [] });
+  });
+
+  it('işletmeye ücretsiz mola türü ekler', async () => {
+    const { api } = renderApp('/panel/isletmeler', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /break-types': [], 'POST /break-types': { id: 'ty1' } },
+    });
+    const buttons = await screen.findAllByRole('button', { name: /mola türleri$/ });
+    await userEvent.click(buttons[0]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Tür ekle' }));
+    await userEvent.type(screen.getByLabelText(/Tür adı/), 'Yemek');
+    await userEvent.type(screen.getByLabelText('Uzun mola sınırı (dk)'), '45');
+    await userEvent.click(screen.getByRole('button', { name: 'Türü kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/break-types')).toHaveLength(1));
+    expect(api.find('POST', '/break-types')[0].body).toMatchObject({ name: 'Yemek', paid: false, maxMinutes: 45 });
+  });
+
+  it('mola türü formunda boş sınır düzenlemede temizlenir', () => {
+    expect(breakTypeBody({ name: ' Çay ', paid: true, maxMinutes: '' }, false)).toEqual({ name: 'Çay', paid: true, maxMinutes: undefined });
+    expect(breakTypeBody({ name: 'Çay', paid: true, maxMinutes: '' }, true).maxMinutes).toBeNull();
+    expect(breakTypeBody({ name: 'Çay', paid: false, maxMinutes: '15' }, true).maxMinutes).toBe(15);
   });
 });

@@ -339,6 +339,36 @@ export interface AttendanceRecord {
   clockOutMethod?: 'APP' | 'QR' | null;
   note: string | null;
   edited: boolean;
+  /** 29. aşama: mola ve net süre. Eski sunucu göndermezse yoktur. */
+  grossMinutes?: number;
+  breakMinutes?: number;
+  unpaidBreakMinutes?: number;
+  netMinutes?: number;
+  breaks?: AttendanceBreak[];
+  openBreak?: AttendanceBreak | null;
+  longBreaks?: number;
+}
+
+/** Mola (29. aşama). */
+export interface AttendanceBreak {
+  id: string;
+  breakTypeId: string | null;
+  typeName: string | null;
+  paid: boolean;
+  startedAt: string;
+  endedAt: string | null;
+  minutes: number;
+  limitMinutes: number;
+  long: boolean;
+}
+
+/** İşletmenin mola türü. */
+export interface BreakType {
+  id: string;
+  businessId: string;
+  name: string;
+  paid: boolean;
+  limitMinutes: number;
 }
 
 export interface QrScanResult {
@@ -348,6 +378,7 @@ export interface QrScanResult {
 
 export interface WorkBranch {
   id: string;
+  businessId?: string;
   name: string;
   businessName: string;
   requiresLocation: boolean;
@@ -359,6 +390,7 @@ export interface AttendanceMe {
   branches: WorkBranch[];
   recent: AttendanceRecord[];
   upcomingShifts: Shift[];
+  breakTypes?: BreakType[];
 }
 
 export interface ChecklistItem {
