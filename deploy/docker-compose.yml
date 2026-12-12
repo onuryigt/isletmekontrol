@@ -101,10 +101,12 @@ services:
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
       APP_RELEASE: ${IMAGE_TAG:-latest}
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-production}
+    # Sunucuda 80 ve 443. HTTP_PORT / HTTPS_PORT yalnızca deneme kurulumları
+    # içindir (CI'da makinenin 80/443'ü dolu olabiliyor); canlıda boş bırakın.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       # Sertifikalar burada: silinirse Caddy yeniden alır (sınırlara takılabilir).
       - caddy_data:/data

@@ -3,9 +3,9 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { MyAccess } from '../api/types';
 import { BRAND } from '../config';
-import { accountStatusText, can, isManager, PermissionKey } from '../lib/permissions';
+import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
 import { usePhoneConfig } from '../lib/phone';
-import { useUnreadCount } from '../lib/queries';
+import { useLeavesToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
@@ -53,6 +53,9 @@ export function HomeScreen() {
   const unreadCount = unread.data?.unread ?? 0;
   const phoneRequired = usePhoneConfig().data?.required === true;
   const phoneUnverified = phoneRequired && !!user && user.phoneVerified === false;
+  const tools = managerTools(access.data);
+  const pendingLeaves = useLeavesToDecide('PENDING', canManage(access.data, 'LEAVE_APPROVE'));
+  const pendingCount = pendingLeaves.data?.length ?? 0;
 
   return (
     <Screen
@@ -60,6 +63,7 @@ export function HomeScreen() {
       onRefresh={() => {
         void access.refetch();
         void unread.refetch();
+        if (tools.length) void pendingLeaves.refetch();
       }}
     >
       <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: space(2.5), marginBottom: space(2) }}>
@@ -122,10 +126,49 @@ export function HomeScreen() {
         ))}
       </View>
 
-      {access.data && cards.length === 0 && !isManager(access.data) ? (
+      {access.data && cards.length === 0 && tools.length === 0 && !isManager(access.data) ? (
         <Banner tone="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Banner>
       ) : null}
-      {isManager(access.data) ? <Banner tone="info">Yönetim işleri (şubeler, ekip, raporlar) web panelinde.</Banner> : null}
+      {tools.length ? (
+        <View style={{ marginTop: space(1) }}>
+          <Text accessibilityRole="header" style={{ fontSize: 17, fontWeight: '700', color: colors.text, marginBottom: space(1) }}>
+            Yönetim
+          </Text>
+          {tools.map((t) => {
+            const badge = t.key === 'leaves' && pendingCount > 0 ? pendingCount : 0;
+            return (
+              <Pressable
+                key={t.key}
+                accessibilityRole="button"
+                accessibilityLabel={badge ? `${t.title}, ${badge} bekleyen` : t.title}
+                onPress={() => router.push(t.to)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.card,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  padding: space(2),
+                  marginBottom: space(1),
+                  opacity: pressed ? 0.85 : 1,
+                })}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '700', color: colors.text }}>{t.title}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>{t.text}</Text>
+                </View>
+                {badge ? (
+                  <View style={{ backgroundColor: colors.danger, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
+                    <Text style={{ color: '#fff', fontWeight: '700' }}>{badge > 99 ? '99+' : badge}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {isManager(access.data) ? <Banner tone="info">Şube, ekip ve rapor ayarları web panelinde.</Banner> : null}
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: space(2) }}>
         {accounts.length > 1 ? (

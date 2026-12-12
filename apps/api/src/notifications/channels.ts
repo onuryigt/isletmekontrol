@@ -34,6 +34,9 @@ export interface OutgoingNotification {
   title: string;
   body: string | null;
   link: string | null;
+  /** Bildirimin neyle ilgili olduğu (telefon uygulaması ilgili ekranı açar). */
+  entityType?: string | null;
+  entityId?: string | null;
   /** `emailVerifiedAt` boşsa (adres doğrulanmamış) e-posta kanalı göndermez. Verilmezse doğrulanmış sayılır. */
   recipient: { fullName: string; email: string; phone: string | null; emailVerifiedAt?: Date | null };
   /** Kişinin bu hesapta kayıtlı telefonları (push adresleri). */
@@ -136,6 +139,8 @@ export class PushChannel implements NotificationChannel {
     if (!n.devices.length) return;
     const data: Record<string, string> = { kind: n.kind, accountId: n.accountId };
     if (n.link) data.link = n.link;
+    if (n.entityType) data.entityType = n.entityType;
+    if (n.entityId) data.entityId = n.entityId;
     const result = await this.sender.send(n.devices.map((d) => ({ token: d.token, title: n.title, body: n.body, data })));
     if (result.invalidTokens.length && this.onInvalidTokens) await this.onInvalidTokens(n.accountId, result.invalidTokens);
   }

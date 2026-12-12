@@ -74,6 +74,10 @@ Yapılanlar:
   girişte bir kez "telefonunu doğrula" ekranı, Telefonum ekranı (kodla
   numara değiştirme), yeniden gönderme sayacı ve hata mesajları. Doğrulama
   kapalıyken uygulama eskisi gibi (`docs/asama-20.md`).
+- **21. aşama:** telefon uygulamasında yönetici ekranları: izin onayı,
+  ekip görevleri ve görev verme, şube bazlı günlük satış ve hedef özeti;
+  ilgili bildirime dokununca doğrudan bu ekranlar açılır. Personel bu
+  ekranları görmez (`docs/asama-21.md`).
 
 ## Yapı
 

@@ -108,6 +108,16 @@ describe('bildirim kanalları', () => {
       expect(sender.sent).toHaveLength(2);
     });
 
+    it('bildirimin neyle ilgili olduğunu da gönderir (uygulama ilgili kaydı açar)', async () => {
+      const sender = new MemoryPushSender();
+      const devices = [{ token: 'ExponentPushToken[yeniCihaz0000]', platform: 'IOS' }];
+      await new PushChannel(sender).deliver({ ...base, kind: 'LEAVE_REQUESTED', entityType: 'LEAVE', entityId: 'izin-1', devices });
+      expect(sender.sent[0].data).toEqual({ kind: 'LEAVE_REQUESTED', accountId: 'a', link: '/m/gorevler', entityType: 'LEAVE', entityId: 'izin-1' });
+      // Alan verilmeyen eski bildirimler aynı kalır.
+      await new PushChannel(sender).deliver({ ...base, devices });
+      expect(sender.sent[1].data).toEqual({ kind: 'TASK_ASSIGNED', accountId: 'a', link: '/m/gorevler' });
+    });
+
     it('Expo göndericisi doğru isteği yapar ve kaydı silinmiş cihazı ayıklar', async () => {
       const calls: { url: string; init: RequestInit }[] = [];
       const fakeFetch = (async (url: string, init: RequestInit) => {

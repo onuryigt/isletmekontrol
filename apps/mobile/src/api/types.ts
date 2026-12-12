@@ -490,3 +490,71 @@ export interface NotificationPreferences {
   emailEnabled: boolean;
   quietHours: QuietHours;
 }
+
+// ---- Yönetici ekranları (21. aşama) ----
+
+/** `GET /me/branches?permission=…`: kişinin o izinle iş yapabildiği şubeler. */
+export interface ManagedBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+}
+
+/** Bir günün satış rakamları. Tutarlar kuruş. */
+export interface DayFigures {
+  net: number;
+  gross: number;
+  returns: number;
+  receipts: number;
+  avgBasket: number;
+  cancelledCount: number;
+}
+
+export interface DaySales {
+  day: DayFigures;
+  previousDay: DayFigures;
+  lastWeek: DayFigures;
+  /** Bugün seçiliyse: önceki günlerin şu anki saate kadarki kısmı. */
+  previousDaySameTime: DayFigures | null;
+  lastWeekSameTime: DayFigures | null;
+}
+
+/** Bir günün personel maliyeti; ratio maliyetin net ciroya oranı (%). */
+export interface DayLabor {
+  cost: number;
+  minutes: number;
+  plannedCost: number;
+  plannedMinutes: number;
+  openRecords: number;
+  ratio: number | null;
+}
+
+export interface UnitRef {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+}
+
+/** `GET /overview/daily` (web'deki genel bakış kartlarıyla aynı uç). */
+export interface DailyOverview {
+  day: string;
+  previousDay: string;
+  lastWeekDay: string;
+  timeZone: string;
+  isToday: boolean;
+  asOf: string;
+  sales: { lastSaleAt: string | null; total: DaySales; branches: (UnitRef & DaySales)[] } | null;
+  labor: {
+    total: { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor };
+    branches: (UnitRef & { day: DayLabor; previousDay: DayLabor; lastWeek: DayLabor })[];
+    missingRates: { membershipId: string; personName: string }[];
+  } | null;
+  target?: {
+    target: number;
+    net: number;
+    achievement: number;
+    branches: { branchId: string; target: number; net: number; achievement: number }[];
+  } | null;
+}

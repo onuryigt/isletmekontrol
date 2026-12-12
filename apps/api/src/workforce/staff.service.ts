@@ -32,4 +32,20 @@ export class StaffService {
         .sort((a, b) => a.fullName.localeCompare(b.fullName, 'tr'));
     });
   }
+
+  /**
+   * Kişinin verilen izinle iş yapabildiği aktif şubeler (ör. TASK_MANAGE:
+   * görev açabileceği şubeler). Telefon uygulamasındaki yönetici ekranları
+   * şube seçimini buna göre çizer; BRANCH_VIEW istemez. İzin yoksa ya da
+   * yalnızca "kendisi" kapsamındaysa boş liste döner.
+   */
+  async myBranches(access: Access, permission: string) {
+    return this.db.run(access, async (tx) => {
+      const branches = await activeBranches(tx);
+      return branches
+        .filter((b) => access.coversBranch(permission, b))
+        .map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName }))
+        .sort((a, b) => a.businessName.localeCompare(b.businessName, 'tr') || a.name.localeCompare(b.name, 'tr'));
+    });
+  }
 }

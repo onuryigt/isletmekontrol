@@ -84,3 +84,23 @@ export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning'
   REJECTED: { label: 'Reddedildi', color: 'error' },
   CANCELLED: { label: 'Geri çekildi', color: 'default' },
 };
+
+const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 });
+const moneyFmtExact = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Kuruş → "₺12.345" (küçük tutarlarda kuruşuyla: "₺45,50"). */
+export function fmtMoney(kurus: number): string {
+  const tl = kurus / 100;
+  return Math.abs(tl) < 1000 && kurus % 100 !== 0 ? moneyFmtExact.format(tl) : moneyFmt.format(tl);
+}
+
+/** Yüzde değişim; karşılaştırılan değer 0 ise hesaplanmaz (null). */
+export function changePct(now: number, before: number): number | null {
+  if (!before) return null;
+  return Math.round(((now - before) / before) * 100);
+}
+
+/** "+12%", "-5%", "0%". */
+export function fmtChange(pct: number): string {
+  return `${pct > 0 ? '+' : ''}${pct}%`;
+}

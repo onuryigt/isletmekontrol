@@ -91,8 +91,21 @@ export async function unregisterAllPush(api: Api): Promise<void> {
   await Promise.all([writeKey(KEYS.pushAccounts, null), writeKey(KEYS.pushToken, null)]);
 }
 
-/** Bildirime dokununca açılacak ekran (personel uygulamasındaki yollar). */
-export function routeForNotification(kind: string | undefined): '/izin' | '/gorevler' | '/vardiya' | '/bildirimler' {
+/** Bildirimin bağlı olduğu kaydın kimliği: yalnızca düz kimlik biçimindeyse kullanılır. */
+function safeId(id: string | null | undefined): string | null {
+  return id && /^[A-Za-z0-9-]{1,64}$/.test(id) ? id : null;
+}
+
+/**
+ * Bildirime dokununca açılacak ekran.
+ *
+ * Personel bildirimleri kendi ekranlarını açar. Yönetici bildirimleri
+ * (izin talebi, tamamlanan görev, satış hedefi) yönetici ekranlarını açar;
+ * `entityId` varsa ilgili izin talebi ya da şube doğrudan seçili gelir.
+ * Ekranın kendisi rol iznini ayrıca denetler.
+ */
+export function routeForNotification(kind: string | undefined, entityId?: string | null): string {
+  const id = safeId(entityId);
   switch (kind) {
     case 'LEAVE_APPROVED':
     case 'LEAVE_REJECTED':
@@ -103,6 +116,14 @@ export function routeForNotification(kind: string | undefined): '/izin' | '/gore
     case 'SHIFT_CHANGED':
     case 'SHIFT_CANCELLED':
       return '/vardiya';
+    case 'LEAVE_REQUESTED':
+      return id ? `/izin-onay?id=${encodeURIComponent(id)}` : '/izin-onay';
+    case 'TASK_COMPLETED':
+      return '/ekip-gorevleri?durum=DONE';
+    case 'SALES_TARGET_MISSED':
+    case 'SALES_BEHIND_TARGET':
+    case 'SALES_NO_ACTIVITY':
+      return id ? `/satis?sube=${encodeURIComponent(id)}` : '/satis';
     default:
       return '/bildirimler';
   }

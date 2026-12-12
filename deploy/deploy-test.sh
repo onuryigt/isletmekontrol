@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Otomatik yayın betiğinin (deploy/deploy.sh) uçtan uca denemesi. CI'da
-# smoke-test.sh'ten sonra çalışır; gerçek sunucu istemez. 80 ve 443 boş olmalı.
+# smoke-test.sh'ten sonra çalışır; gerçek sunucu istemez. Web, makinenin
+# 80/443'ü yerine SMOKE_HTTP_PORT / SMOKE_HTTPS_PORT'a (18080 / 18443) bağlanır.
 #
 # Geçici bir "kaynak" depo ve onun klonu olan bir "sunucu" kurar, sonra:
 #   1. A sürümünü yayınlar (ilk kurulum), kayıt olunur
@@ -39,6 +40,8 @@ BACKUP_KEYS_DIR=$WORK/keys
 BACKUP_ON_START=false
 API_ENV_FILE=$WORK/api.env
 WEB_SENTRY_DSN=https://deneme@hata.example.com/7
+HTTP_PORT=${SMOKE_HTTP_PORT:-18080}
+HTTPS_PORT=${SMOKE_HTTPS_PORT:-18443}
 ENV
 chmod 600 "$ENV_FILE"
 cp "$SRC/deploy/api.env.example" "$WORK/api.env"
@@ -65,7 +68,7 @@ trap cleanup EXIT
 
 ok() { echo "  ✓ $*"; }
 fail() { echo "  ✗ $*" >&2; exit 1; }
-C=(curl -sS -k --max-time 10)
+C=(curl -sS -k --max-time 10 --connect-to "localhost:443:127.0.0.1:${SMOKE_HTTPS_PORT:-18443}")
 
 # GitHub Actions gibi: betik sunucuya kopyalanır ve oradan çalıştırılır.
 yayin() {

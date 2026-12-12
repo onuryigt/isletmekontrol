@@ -23,8 +23,8 @@ export function NotificationsScreen() {
 
   function open(n: NotificationItem) {
     if (!n.read) markOne.mutate(n.id);
-    const to = routeForNotification(n.kind);
-    if (to !== '/bildirimler') router.push(to);
+    const to = routeForNotification(n.kind, n.entityId);
+    if (to !== '/bildirimler') router.push(to as never);
   }
 
   return (

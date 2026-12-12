@@ -281,7 +281,8 @@ sonra `docker compose up -d`.
 ## 7. Kurulumu yerelde denemek
 
 Alan adı ve sunucu olmadan bütün kurulum bir bilgisayarda (Docker ile)
-denenebilir. 80 ve 443 portları boş olmalı:
+denenebilir. Web 18080 ve 18443 portlarına bağlanır (makinenin 80/443'ü
+dolu olsa da çalışır; `SMOKE_HTTP_PORT` / `SMOKE_HTTPS_PORT` ile değişir):
 
 ```bash
 deploy/smoke-test.sh
