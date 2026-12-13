@@ -184,7 +184,7 @@ describe('D1a satış ekranı', () => {
     for (let i = 0; i < 6; i++) made.push(await sale(s1, i % 2 ? card : cash, i + 1));
     made.push(await sale(s2, meal));
     // İki gün önce kapanmış bir satış.
-    await db.query(`UPDATE pos_tickets SET closed_at = now() - interval '2 days' WHERE id = $1`, [made[0].id]);
+    await db.query(`UPDATE pos_tickets SET closed_at = (now() AT TIME ZONE 'UTC') - interval '2 days' WHERE id = $1`, [made[0].id]);
     // İptal edilen adisyon.
     const T = terminal(deviceToken, s1);
     let x = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
