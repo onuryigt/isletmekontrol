@@ -31,6 +31,9 @@ const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then(
 const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
+const PersonDetailPage = lazy(() => import('./pages/panel/person/PersonDetailPage').then((m) => ({ default: m.PersonDetailPage })));
+const PersonnelDocumentsPage = lazy(() => import('./pages/panel/PersonnelDocumentsPage').then((m) => ({ default: m.PersonnelDocumentsPage })));
+const MyFilePage = lazy(() => import('./pages/staff/MyFilePage').then((m) => ({ default: m.MyFilePage })));
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
@@ -206,6 +209,8 @@ export function AppRoutes() {
           <Route path="isletmeler" element={<BusinessesPage />} />
           <Route path="subeler" element={<BranchesPage />} />
           <Route path="kisiler" element={<PeoplePage />} />
+          <Route path="kisiler/:id" element={<RequirePermission permission="MEMBER_VIEW"><PersonDetailPage /></RequirePermission>} />
+          <Route path="belgeler" element={<RequirePermission permission="PERSONNEL_VIEW"><PersonnelDocumentsPage /></RequirePermission>} />
           <Route path="roller" element={<RolesPage />} />
           <Route path="vardiya" element={<ShiftPlanPage />} />
           <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
@@ -268,6 +273,7 @@ export function AppRoutes() {
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
+        <Route path="/m/dosyam" element={<Staff><MyFilePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
         <Route path="/" element={<Root />} />
         <Route path="*" element={<Navigate to="/" replace />} />
