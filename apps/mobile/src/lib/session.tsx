@@ -8,6 +8,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 
 import { Api, createApi } from '../api/client';
 import type { AccountSummary, LoginResponse, MyAccess, User } from '../api/types';
+import { clearLockSettings } from './lock';
 import { KEYS, readKey, writeKey } from './storage';
 import { unregisterAllPush } from './push';
 
@@ -62,7 +63,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     setToken(null);
     setAccountId(null);
     qc.clear();
-    await Promise.all([writeKey(KEYS.token, null), writeKey(KEYS.account, null)]);
+    // Uygulama kilidi ayarları oturuma aittir; telefonu sonra kullanan için silinir.
+    await Promise.all([writeKey(KEYS.token, null), writeKey(KEYS.account, null), clearLockSettings()]);
   }, [qc]);
 
   const api = useMemo(

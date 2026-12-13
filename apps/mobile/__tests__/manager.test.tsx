@@ -309,12 +309,20 @@ describe('görev verme', () => {
     });
     await renderWithSession(<NewTaskScreen />, f.impl);
     await fireEvent.changeText(await screen.findByLabelText('Görev'), ' Vitrin temizliği ');
+    await fireEvent.press(screen.getByLabelText('Kişiler'));
     await fireEvent.press(await screen.findByLabelText('Mehmet Kaya'));
     await fireEvent.changeText(screen.getByLabelText('Kontrol listesi (isteğe bağlı, her satır bir madde)'), 'Camlar\nRaflar');
     await fireEvent.press(screen.getByLabelText('İste'));
     await fireEvent.press(screen.getByText('Görevi ver'));
     await waitFor(() =>
-      expect(body).toEqual({ branchId: 'b1', title: 'Vitrin temizliği', assigneeId: 'm2', checklist: ['Camlar', 'Raflar'], photoRequired: true }),
+      expect(body).toEqual({
+        branchId: 'b1',
+        title: 'Vitrin temizliği',
+        targetKind: 'PERSON',
+        assignees: [{ membershipId: 'm2' }],
+        checklist: ['Camlar', 'Raflar'],
+        photoRequired: true,
+      }),
     );
     await waitFor(() => expect(router().replace).toHaveBeenCalledWith('/ekip-gorevleri?verildi=1'));
   });

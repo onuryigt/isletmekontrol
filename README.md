@@ -217,6 +217,13 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **53. aşama:** telefonda yönetici ekranları: "Durum" (ciro, içeride,
+  molada ve geç kalanlar, dikkat isteyenler, beni bekleyenler), canlı mesai
+  durumu, birleşik onay kutusu (tekli ve toplu), gerekçeli giriş-çıkış
+  düzeltmesi, çakışma uyarılı vardiya yazma, personel listesi ve kişi kartı;
+  uygulama kilidi (yüz tanıma, parmak izi ya da PIN), profil fotoğrafı
+  (`/me/avatar`), pazartesi bildirimli haftalık kişisel özet (telefon ve
+  `/m`) (`docs/asama-53.md`).
 - **54. aşama:** Hesabım (profil, parola ve e-posta değişikliği, açık
   oturumlar ve cihazlar, güvenlik olayları), tek ayar ekranı (arama, düzey,
   şube çalışma saatleri), işletme logosu ve iletişim bilgileri, kişiye özel

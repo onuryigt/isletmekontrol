@@ -56,6 +56,11 @@ model User {
   /// (SMS doğrulaması kapalıyken ya da bu özellikten önce kaydedilmiş).
   /// Doğrulama açıkken doğrulanmamış telefonla deneme başlatılamaz.
   phoneVerifiedAt   DateTime? @map("phone_verified_at")
+  /// 53. aşama: profil fotoğrafı (kişiye ait, bütün hesaplarında aynı). Dosya
+  /// UPLOAD_DIR/users/<kişi>/ altında; burada anahtarı, türü ve değiştiği an.
+  avatarKey         String?   @map("avatar_key")
+  avatarMime        String?   @map("avatar_mime")
+  avatarUpdatedAt   DateTime? @map("avatar_updated_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -156,6 +161,7 @@ model Account {
   salePriceChanges        SalePriceChange[]
   productReportGroups     ProductReportGroup[]
   productReportGroupItems ProductReportGroupItem[]
+  weeklySummarySends      WeeklySummarySend[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
   payRates              MemberPayRate[]
@@ -483,6 +489,7 @@ model Membership {
   workConditions       WorkCondition[]
   leaveAdjustments     LeaveBalanceAdjustment[]
   weeklyOffDays        WeeklyOffDay[]
+  weeklySummarySends   WeeklySummarySend[]
   inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
   inspections          Inspection[]            @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
@@ -5963,6 +5970,27 @@ model StockTransferLine {
   @@index([transferId])
   @@index([productId])
   @@map("stock_transfer_lines")
+}
+
+/// 53. aşama: haftalık kişisel özetin gönderim kaydı. Aynı kişiye aynı hafta
+/// için bir kez gider; `notified` kişinin kategoriyi kapatıp kapatmadığını
+/// (bildirimin oluşup oluşmadığını) tutar.
+model WeeklySummarySend {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  /// Özetlenen haftanın pazartesisi (kişinin şubesinin saat diliminde).
+  weekStart     DateTime @map("week_start") @db.Date
+  workedMinutes Int      @default(0) @map("worked_minutes")
+  notified      Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, weekStart])
+  @@index([accountId, weekStart])
+  @@map("weekly_summary_sends")
 }
 
 // ---------------------------------------------------------------------------

@@ -86,10 +86,10 @@ export function canManage(access: MyAccess | undefined | null, key: PermissionKe
   return !!scope && scope !== 'OWN';
 }
 
-export type ManagerRoute = '/izin-onay' | '/vardiya-plani' | '/acik-vardiya-onay' | '/ekip-gorevleri' | '/satis';
+export type ManagerRoute = '/izin-onay' | '/vardiya-plani' | '/acik-vardiya-onay' | '/ekip-gorevleri' | '/satis' | '/durum' | '/personel' | '/duzeltme';
 
 export interface ManagerTool {
-  key: 'leaves' | 'shifts' | 'openShifts' | 'tasks' | 'sales';
+  key: 'leaves' | 'shifts' | 'openShifts' | 'tasks' | 'sales' | 'live' | 'staff' | 'corrections';
   title: string;
   text: string;
   permission: PermissionKey;
@@ -103,6 +103,9 @@ export const MANAGER_TOOLS: ManagerTool[] = [
   { key: 'openShifts', title: 'Açık vardiya başvuruları', text: 'Açık vardiyaya başvuranlardan birini seçin.', permission: 'SHIFT_MANAGE', to: '/acik-vardiya-onay' },
   { key: 'tasks', title: 'Ekip görevleri', text: 'Personele görev verin, durumunu izleyin.', permission: 'TASK_MANAGE', to: '/ekip-gorevleri' },
   { key: 'sales', title: 'Günlük satış', text: 'Şube cirosu, dünle ve hedefle karşılaştırma.', permission: 'SALES_VIEW', to: '/satis' },
+  { key: 'live', title: 'Canlı durum', text: 'Kim içeride, kim molada, kim gelmedi.', permission: 'ATTENDANCE_VIEW', to: '/durum' },
+  { key: 'corrections', title: 'Mesai düzeltme', text: 'Unutulan giriş-çıkışı gerekçesiyle düzeltin.', permission: 'ATTENDANCE_MANAGE', to: '/duzeltme' },
+  { key: 'staff', title: 'Personel', text: 'Ekip listesi ve kişi kartı.', permission: 'MEMBER_VIEW', to: '/personel' },
 ];
 
 /** Hangi izin hangi modüle bağlı; modül kapalıyken sunucu bu izinleri hiç göndermez. */

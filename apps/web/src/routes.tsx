@@ -44,6 +44,8 @@ const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => (
 const PersonDetailPage = lazy(() => import('./pages/panel/person/PersonDetailPage').then((m) => ({ default: m.PersonDetailPage })));
 const PersonnelDocumentsPage = lazy(() => import('./pages/panel/PersonnelDocumentsPage').then((m) => ({ default: m.PersonnelDocumentsPage })));
 const MyFilePage = lazy(() => import('./pages/staff/MyFilePage').then((m) => ({ default: m.MyFilePage })));
+const WeeklySummaryPage = lazy(() => import('./pages/staff/WeeklySummaryPage').then((m) => ({ default: m.WeeklySummaryPage })));
+const MyProfilePage = lazy(() => import('./pages/staff/MyProfilePage').then((m) => ({ default: m.MyProfilePage })));
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
@@ -517,6 +519,8 @@ export function AppRoutes() {
           }
         />
         <Route path="/m/dosyam" element={<Staff><MyFilePage /></Staff>} />
+        <Route path="/m/haftalik-ozet" element={<Staff><WeeklySummaryPage /></Staff>} />
+        <Route path="/m/profil" element={<Staff><MyProfilePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
         <Route path="/m/hesabim" element={<Staff><MyAccountPage /></Staff>} />
         <Route path="/m/karnem" element={<Staff><MyHrScorePage /></Staff>} />

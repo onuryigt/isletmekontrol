@@ -6,7 +6,7 @@ import { BRAND } from '../config';
 import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
 import { usePhoneConfig } from '../lib/phone';
 import { waitingOpenShifts } from '../lib/availability';
-import { useLeavesToDecide, useMyAckDocuments, useMyAnnouncements, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
+import { useApprovalSummary, useLeavesToDecide, useMyAckDocuments, useMyAnnouncements, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
@@ -74,6 +74,11 @@ export function HomeScreen() {
   const myAnnouncements = useMyAnnouncements();
   const announcementCount = myAnnouncements.data?.items.length ?? 0;
   const announcementsUnread = myAnnouncements.data?.unread ?? 0;
+  // Telefonda yönetici ekranları (53. aşama): "Durum" girişi ve beni bekleyenler.
+  const manager = isManager(access.data);
+  const approvals = useApprovalSummary(manager);
+  const approvalsWaiting = approvals.data?.total ?? 0;
+  const hasWeek = can(access.data, 'ATTENDANCE_SELF') || can(access.data, 'SHIFT_VIEW') || can(access.data, 'TASK_VIEW');
   const badgeOf = (key: string) =>
     key === 'leaves' ? pendingCount : key === 'shifts' ? pendingShiftCount : key === 'openShifts' ? waitingOpenShiftCount : 0;
 
@@ -88,6 +93,7 @@ export function HomeScreen() {
         if (tools.some((t) => t.key === 'leaves')) void pendingLeaves.refetch();
         if (tools.some((t) => t.key === 'shifts')) void shiftRequests.refetch();
         if (tools.some((t) => t.key === 'openShifts')) void openShifts.refetch();
+        if (manager) void approvals.refetch();
       }}
     >
       <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: space(2.5), marginBottom: space(2) }}>
@@ -150,6 +156,59 @@ export function HomeScreen() {
         ))}
       </View>
 
+      {manager ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={approvalsWaiting ? `Durum, ${approvalsWaiting} onay bekliyor` : 'Durum'}
+          onPress={() => router.push('/yonetici')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.card,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            padding: space(2),
+            marginBottom: space(1.5),
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontWeight: '700', color: colors.text }}>Durum</Text>
+            <Text style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>
+              {approvalsWaiting ? `${approvalsWaiting} kayıt onayınızı bekliyor.` : 'Bugünün cirosu, içeride olanlar ve dikkat isteyenler.'}
+            </Text>
+          </View>
+          {approvalsWaiting ? (
+            <View style={{ backgroundColor: colors.danger, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>{approvalsWaiting > 99 ? '99+' : approvalsWaiting}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
+      {hasWeek ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Haftalık özetim"
+          onPress={() => router.push('/haftalik-ozet')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.card,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: space(2),
+            marginBottom: space(1.5),
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontWeight: '700', color: colors.text }}>Haftalık özetim</Text>
+            <Text style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>Geçen hafta çalıştığınız saatler, vardiyalar ve görevler.</Text>
+          </View>
+        </Pressable>
+      ) : null}
       {announcementCount > 0 ? (
         <Pressable
           accessibilityRole="button"
@@ -255,7 +314,7 @@ export function HomeScreen() {
           })}
         </View>
       ) : null}
-      {isManager(access.data) ? <Banner tone="info">Şube, ekip ve rapor ayarları web panelinde.</Banner> : null}
+      {manager ? <Banner tone="info">Şube, ekip ve rapor ayarları web panelinde.</Banner> : null}
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: space(2) }}>
         {accounts.length > 1 ? (
@@ -270,6 +329,9 @@ export function HomeScreen() {
             <Text style={{ color: colors.primary, fontWeight: '600' }}>İşyeri değiştir</Text>
           </Pressable>
         ) : null}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/profil')} style={{ padding: space(1.5) }}>
+          <Text style={{ color: colors.primary, fontWeight: '600' }}>Profilim</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" onPress={() => router.push('/telefon')} style={{ padding: space(1.5) }}>
           <Text style={{ color: colors.primary, fontWeight: '600' }}>Telefonum</Text>
         </Pressable>

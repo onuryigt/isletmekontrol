@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -80,6 +80,11 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Yenilikler',
     description: 'Uygulamaya eklenen ve sizin işinizi ilgilendiren yenilikler.',
   },
+  {
+    code: 'WEEKLY_SUMMARY',
+    label: 'Haftalık özet',
+    description: 'Pazartesi sabahı geçen haftanızın özeti: çalışma saatiniz, geç girişleriniz ve tamamladığınız görevler.',
+  },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
 
@@ -88,6 +93,7 @@ export const CATEGORY_CODES = CATEGORIES.map((c) => c.code);
 export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('REMIND_')) return 'REMINDERS';
   if (kind.startsWith('ANNOUNCEMENT')) return 'ANNOUNCEMENTS';
+  if (kind.startsWith('WEEKLY_SUMMARY')) return 'WEEKLY_SUMMARY';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';

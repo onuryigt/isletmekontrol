@@ -12,6 +12,8 @@ export interface User {
   emailVerifiedAt?: string | null;
   /** Telefon SMS koduyla doğrulandı mı. Eski yanıtlarda yok. */
   phoneVerified?: boolean;
+  /** Profil fotoğrafının yüklenme zamanı (53. aşama); yoksa null. Fotoğraf `GET /me/avatar`. */
+  avatarUpdatedAt?: string | null;
 }
 
 /** SMS ile telefon doğrulaması ayarı (`GET /auth/phone/config`). */
@@ -2111,7 +2113,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
