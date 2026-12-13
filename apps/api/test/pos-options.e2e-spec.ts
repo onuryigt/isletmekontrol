@@ -462,4 +462,24 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       ]);
     });
   });
+  describe('kategoriden beslenen menü bölümü', () => {
+    it('bileşenler kategorinin ürünleridir; kategoriye eklenen yeni ürün kendiliğinden gelir, menü ürünü gelmez', async () => {
+      const menu = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;
+      const icecekCat = menu.categories.find((c: any) => c.name === 'İçecekler').id;
+      const slot = (await api(A).post('/pos/set-slots').send({ businessId: A.businessId, name: 'Soğuk içecek', sourceCategoryId: icecekCat, items: [{ menuItemId: ids.burger }] }).expect(201)).body.id;
+      const kahvalti = (await item({ name: 'Kahvaltı menüsü', price: 20_000, kind: 'SET' })).id;
+      await api(A).put(`/pos/menu/items/${kahvalti}/set-slots`).send({ slots: [{ slotId: slot }] }).expect(200);
+      const comps = async () => (await T().get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === kahvalti).slots[0].components.map((c: any) => c.name);
+      // Elle verilen liste yok sayılır: kaynak kategori esastır.
+      expect(await comps()).toEqual(['Kola', 'Ayran']);
+      const soda = (await item({ name: 'Soda', price: 3_000, menuCategoryId: icecekCat })).id;
+      await item({ name: 'İçecek menüsü', price: 9_000, kind: 'SET', menuCategoryId: icecekCat });
+      expect(await comps()).toEqual(['Kola', 'Ayran', 'Soda']);
+      const t = await open();
+      const r = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: kahvalti, components: [{ slotId: slot, menuItemId: soda }] })).ticket;
+      expect(r.lines[0].children.map((c: any) => [c.name, c.unitPrice])).toEqual([['Soda', 20_000]]);
+      await cmd(T(), r, { type: 'ADD_ITEM', menuItemId: kahvalti, components: [{ slotId: slot, menuItemId: ids.burger }] }, 400);
+      await cmd(T(), r, { type: 'REMOVE_LINE', lineId: r.lines[0].id });
+    });
+  });
 });
