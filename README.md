@@ -183,6 +183,13 @@ Yapılanlar:
   fotoğraf ve not; yönetici değerlendirmesi (1–5 puan ve yorum),
   değerlendirme bekleyenler sırası, gecikme hatırlatması; genel ve tek görev
   raporları (Excel, CSV), günün görevleri sayfası (`docs/asama-43.md`).
+- **44. aşama:** operasyon denetimi: bölümlü soru bankası (evet / hayır,
+  1–5 puan, ölçüm, metin; ağırlık, kritik soru, fotoğraf ve not kuralı,
+  arşiv), sıralı denetim formları, şubeye tarihli denetim ve düzenli plan,
+  telefonda ve panelde anlık puanlı doldurma, kritik maddede kalma,
+  uygunsuz maddeler için düzeltici görev, Denetçi hazır rolü, şube
+  karşılaştırmalı ve eğilimli rapor, CSV / Excel ve yazdırılabilir denetim
+  raporu (`docs/asama-44.md`).
 - **49. aşama:** stok modülü (varsayılan kapalı, ücretli): şube başına depolar
   ve satış deposu, stok birimleri ve birim çevirimi, kategoriler ve ürün
   kartı (tip, kritik seviye, liste fiyatı, barkod, arşiv, sekmeli detay), tek

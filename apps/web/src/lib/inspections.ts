@@ -1,0 +1,503 @@
+/**
+ * Operasyon denetimi (44. aşama): yanıt tipleri, sorgular ve ekranların
+ * ortak hesapları. Soru bankası ve formlar hesabındır; denetim bir şubede,
+ * bir günde, bir formdan açılır ve sorular o anki halleriyle kopyalanır.
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import type { PermissionKey } from './permissions';
+import { useSession } from './session';
+
+export type AnswerType = 'YES_NO' | 'SCALE' | 'NUMBER' | 'TEXT';
+export type PhotoRule = 'NONE' | 'ALWAYS' | 'ON_FAIL';
+export type InspectionStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type Gap = 'UNANSWERED' | 'PHOTO' | 'NOTE';
+
+export const INSPECTION_ANY: readonly PermissionKey[] = ['INSPECTION_MANAGE', 'INSPECTION_PERFORM', 'INSPECTION_VIEW'];
+export const INSPECTION_REPORT: readonly PermissionKey[] = ['INSPECTION_MANAGE', 'INSPECTION_VIEW'];
+
+export const INSPECTION_PATHS = {
+  list: '/panel/denetimler',
+  questions: '/panel/denetimler/sorular',
+  forms: '/panel/denetimler/formlar',
+  plan: '/panel/denetimler/plan',
+  report: '/panel/denetimler/rapor',
+  staff: '/m/denetimler',
+} as const;
+
+export const inspectionPath = (id: string) => `${INSPECTION_PATHS.list}/${id}`;
+export const staffInspectionPath = (id: string) => `${INSPECTION_PATHS.staff}/${id}`;
+
+// ---------------------------------------------------------------------------
+// Tipler
+// ---------------------------------------------------------------------------
+
+export interface InspectionBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+  timezone: string;
+  canManage: boolean;
+  canStart: boolean;
+  canView: boolean;
+}
+
+export interface InspectionMeta {
+  answerTypes: { key: AnswerType; label: string; help: string }[];
+  photoRules: { key: PhotoRule; label: string }[];
+  statuses: { key: InspectionStatus; label: string }[];
+  canEditLibrary: boolean;
+  canPlan: boolean;
+  canPerform: boolean;
+  canViewReports: boolean;
+  branches: InspectionBranch[];
+  businesses: { id: string; name: string }[];
+}
+
+export interface Auditor {
+  id: string;
+  name: string;
+  roleName: string;
+}
+
+export interface Section {
+  id: string;
+  name: string;
+  sortOrder: number;
+  archived: boolean;
+  questionCount: number;
+}
+
+export interface SectionList {
+  canEdit: boolean;
+  unsectioned: number;
+  items: Section[];
+}
+
+export interface Question {
+  id: string;
+  sectionId: string | null;
+  sectionName: string | null;
+  text: string;
+  guidance: string | null;
+  answerType: AnswerType;
+  weight: number;
+  critical: boolean;
+  photoRule: PhotoRule;
+  noteOnFail: boolean;
+  allowNa: boolean;
+  numberMin: number | null;
+  numberMax: number | null;
+  numberUnit: string | null;
+  sortOrder: number;
+  archived: boolean;
+  scored: boolean;
+  formCount: number;
+  answeredCount: number;
+  failedCount: number;
+  failRate: number | null;
+}
+
+export interface QuestionList {
+  canEdit: boolean;
+  totals: { count: number; archived: number; critical: number; weight: number; photo: number; unused: number };
+  items: Question[];
+}
+
+export interface Form {
+  id: string;
+  name: string;
+  description: string | null;
+  questionIds: string[];
+  passPct: number;
+  businessIds: string[];
+  businessNames: string[];
+  autoTasks: boolean;
+  taskDueDays: number;
+  archived: boolean;
+  questionCount: number;
+  criticalCount: number;
+  photoCount: number;
+  totalWeight: number;
+  archivedQuestionCount: number;
+  completedCount: number;
+  avgPct: number | null;
+  lastCompletedAt: string | null;
+  scheduleCount: number;
+}
+
+export interface FormDetail extends Form {
+  canEdit: boolean;
+  questions: Question[];
+}
+
+export interface Schedule {
+  id: string;
+  formId: string;
+  formName: string;
+  formArchived: boolean;
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  frequency: 'WEEKLY' | 'MONTHLY';
+  weekdays: number[];
+  monthDays: number[];
+  dueTime: string;
+  description: string;
+  auditorId: string | null;
+  auditorName: string | null;
+  archived: boolean;
+  nextDay: string | null;
+  generated: number;
+  completed: number;
+  missed: number;
+  lastPct: number | null;
+  lastPassed: boolean | null;
+  canManage: boolean;
+}
+
+export interface InspectionRow {
+  id: string;
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  formId: string;
+  formName: string;
+  scheduled: boolean;
+  status: InspectionStatus;
+  statusLabel: string;
+  overdue: boolean;
+  plannedDay: string;
+  dueAt: string | null;
+  auditorId: string | null;
+  auditorName: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  completedByName: string | null;
+  passPct: number;
+  earned: number;
+  possible: number;
+  scorePct: number | null;
+  passed: boolean | null;
+  criticalFailed: number;
+  failedCount: number;
+  questionCount: number;
+  answeredCount: number;
+  taskCount: number;
+  openTaskCount: number;
+  summary: string | null;
+  cancelReason: string | null;
+  archived: boolean;
+  canPerform: boolean;
+  canManage: boolean;
+  canOversee: boolean;
+}
+
+export interface InspectionList {
+  page: number;
+  pageSize: number;
+  count: number;
+  totals: {
+    count: number;
+    completed: number;
+    open: number;
+    overdue: number;
+    cancelled: number;
+    avgPct: number | null;
+    passRate: number | null;
+    failed: number;
+    criticalFails: number;
+    openTasks: number;
+  };
+  items: InspectionRow[];
+}
+
+export interface LiveScore {
+  earned: number;
+  possible: number;
+  pct: number | null;
+  answered: number;
+  total: number;
+  passedCount?: number;
+  failedCount: number;
+  naCount?: number;
+  criticalFailed: number;
+  wouldPass: boolean;
+}
+
+export interface AnswerTask {
+  id: string;
+  title: string;
+  status: 'OPEN' | 'DONE';
+  dueAt: string | null;
+  completedAt: string | null;
+  urgent: boolean;
+  assigneeName: string | null;
+}
+
+export interface InspectionAnswer {
+  id: string;
+  questionId: string | null;
+  sortOrder: number;
+  sectionName: string | null;
+  text: string;
+  guidance: string | null;
+  answerType: AnswerType;
+  weight: number;
+  critical: boolean;
+  photoRule: PhotoRule;
+  noteOnFail: boolean;
+  allowNa: boolean;
+  numberMin: number | null;
+  numberMax: number | null;
+  numberUnit: string | null;
+  answered: boolean;
+  na: boolean;
+  yes: boolean | null;
+  scale: number | null;
+  number: number | null;
+  textValue: string | null;
+  note: string | null;
+  earned: number | null;
+  possible: number | null;
+  passed: boolean | null;
+  gap: Gap | null;
+  gapText: string | null;
+  answeredAt: string | null;
+  answeredByName: string | null;
+  previousPassed: boolean | null;
+  photos: { id: string; createdAt: string; mine: boolean }[];
+  task: AnswerTask | null;
+}
+
+export interface SectionScore {
+  name: string;
+  earned: number;
+  possible: number;
+  pct: number | null;
+  answered: number;
+  total: number;
+  failed: number;
+}
+
+export interface InspectionDetail extends InspectionRow {
+  live: LiveScore;
+  sections: SectionScore[];
+  previous: { id: string; plannedDay: string; scorePct: number | null; passed: boolean | null } | null;
+  answers: InspectionAnswer[];
+}
+
+export interface MyInspections {
+  open: InspectionRow[];
+  recent: InspectionRow[];
+  branches: { id: string; name: string; businessId: string; businessName: string }[];
+  forms: { id: string; name: string; description: string | null; businessIds: string[]; questionCount: number; passPct: number }[];
+}
+
+export interface ReportBranch {
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  archived: boolean;
+  count: number;
+  avgPct: number | null;
+  minPct: number | null;
+  maxPct: number | null;
+  passRate: number | null;
+  failed: number;
+  criticalFails: number;
+  failedItems: number;
+  prevAvgPct: number | null;
+  delta: number | null;
+  lastDay: string | null;
+  lastPct: number | null;
+  lastInspectionId: string | null;
+  tasks: number;
+  openTasks: number;
+  rank: number;
+}
+
+export interface InspectionReport {
+  range: { from: string; to: string; grain: 'week' | 'month'; previous: { from: string; to: string } };
+  summary: {
+    count: number;
+    avgPct: number | null;
+    minPct: number | null;
+    maxPct: number | null;
+    passRate: number | null;
+    failed: number;
+    criticalFails: number;
+    failedItems: number;
+    prevCount: number;
+    prevAvgPct: number | null;
+    deltaPct: number | null;
+    prevPassRate: number | null;
+    deltaPassRate: number | null;
+    prevCriticalFails: number;
+    missed: number;
+    cancelled: number;
+    openNow: number;
+    completionRate: number | null;
+    tasks: number;
+    openTasks: number;
+    overdueTasks: number;
+    branchCount: number;
+    best: { branchId: string; branchName: string; avgPct: number | null } | null;
+    worst: { branchId: string; branchName: string; avgPct: number | null } | null;
+  };
+  branches: ReportBranch[];
+  trend: { bucket: string; label: string; count: number; avgPct: number | null; passRate: number | null; criticalFails: number }[];
+  series: { branchId: string; branchName: string; points: (number | null)[] }[];
+  sections: { name: string; pct: number | null; byBranch: Record<string, number | null> }[];
+  questions: {
+    questionId: string | null;
+    text: string;
+    sectionName: string;
+    critical: boolean;
+    answered: number;
+    failed: number;
+    na: number;
+    failRate: number | null;
+    pct: number | null;
+    branchCount: number;
+    failBranchCount: number;
+    lastFailedDay: string | null;
+  }[];
+  questionTotal: number;
+}
+
+// ---------------------------------------------------------------------------
+// Biçim
+// ---------------------------------------------------------------------------
+
+/** "%86,5" ya da "–". */
+export function pctText(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '–';
+  return `%${(Math.round(v * 10) / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
+}
+
+/** Puan farkı: "+4,2 puan" / "−3 puan". */
+export function deltaText(v: number | null | undefined): string | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (v === 0) return '0 puan';
+  const abs = Math.abs(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  return `${v > 0 ? '+' : '−'}${abs} puan`;
+}
+
+/** Sonuç rozeti için durum. */
+export function resultStatus(r: Pick<InspectionRow, 'status' | 'passed' | 'criticalFailed' | 'overdue'>): { status: 'ahead' | 'ontrack' | 'behind' | 'critical' | 'info' | 'locked'; label: string } {
+  if (r.status === 'CANCELLED') return { status: 'locked', label: 'İptal edildi' };
+  if (r.status === 'COMPLETED') {
+    if (r.criticalFailed > 0) return { status: 'critical', label: 'Kritik uygunsuzluk' };
+    return r.passed ? { status: 'ahead', label: 'Geçti' } : { status: 'behind', label: 'Kaldı' };
+  }
+  if (r.overdue) return { status: 'critical', label: 'Gecikti' };
+  return r.status === 'IN_PROGRESS' ? { status: 'info', label: 'Sürüyor' } : { status: 'ontrack', label: 'Planlandı' };
+}
+
+/** Soru kurallarının kısa özeti: "Ağırlık 3 · Kritik · Uygunsuzsa fotoğraf". */
+export function ruleSummary(q: Pick<Question, 'weight' | 'critical' | 'photoRule' | 'noteOnFail' | 'answerType' | 'numberMin' | 'numberMax' | 'numberUnit' | 'allowNa'>): string {
+  const parts: string[] = [];
+  if (q.answerType === 'TEXT') parts.push('Puansız');
+  else if (q.answerType === 'NUMBER' && q.numberMin === null && q.numberMax === null) parts.push('Puansız (aralık yok)');
+  else parts.push(`Ağırlık ${q.weight}`);
+  if (q.answerType === 'NUMBER' && (q.numberMin !== null || q.numberMax !== null)) parts.push(`Uygun: ${rangeText(q.numberMin, q.numberMax, q.numberUnit)}`);
+  if (q.critical) parts.push('Kritik');
+  if (q.photoRule === 'ALWAYS') parts.push('Fotoğraf zorunlu');
+  if (q.photoRule === 'ON_FAIL') parts.push('Uygunsuzsa fotoğraf');
+  if (q.noteOnFail) parts.push('Uygunsuzsa not');
+  if (!q.allowNa) parts.push('Uygulanmaz seçilemez');
+  return parts.join(' · ');
+}
+
+export function rangeText(min: number | null, max: number | null, unit: string | null): string {
+  const u = unit ? ` ${unit}` : '';
+  const n = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  if (min !== null && max !== null) return `${n(min)}–${n(max)}${u}`;
+  if (min !== null) return `en az ${n(min)}${u}`;
+  if (max !== null) return `en çok ${n(max)}${u}`;
+  return 'aralık yok';
+}
+
+/** Yanıtın kısa metni: "Evet", "4 / 5", "6,5 °C", "Uygulanmaz". */
+export function answerText(a: Pick<InspectionAnswer, 'answered' | 'na' | 'answerType' | 'yes' | 'scale' | 'number' | 'numberUnit' | 'textValue'>): string {
+  if (!a.answered) return 'Yanıtlanmadı';
+  if (a.na) return 'Uygulanmaz';
+  if (a.answerType === 'YES_NO') return a.yes ? 'Evet' : 'Hayır';
+  if (a.answerType === 'SCALE') return `${a.scale} / 5`;
+  if (a.answerType === 'NUMBER') return `${(a.number ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}${a.numberUnit ? ` ${a.numberUnit}` : ''}`;
+  return a.textValue ?? '';
+}
+
+export const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+
+export function inspectionQs(params: object): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params) as [string, unknown][]) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Bölümlere göre gruplar; bölümsüz sorular "Genel" altında. */
+export function groupBySection<T extends { sectionName: string | null }>(rows: T[]): { name: string; rows: T[] }[] {
+  const out: { name: string; rows: T[] }[] = [];
+  for (const r of rows) {
+    const name = r.sectionName ?? 'Genel';
+    const g = out.find((x) => x.name === name);
+    if (g) g.rows.push(r);
+    else out.push({ name, rows: [r] });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Sorgular
+// ---------------------------------------------------------------------------
+
+export const INSPECTION_INVALIDATE = [
+  'inspection-meta',
+  'inspection-sections',
+  'inspection-questions',
+  'inspection-forms',
+  'inspection-form',
+  'inspection-schedules',
+  'inspections',
+  'inspection',
+  'inspection-my',
+  'inspection-report',
+  'tasks',
+  'notifications',
+  'notifications-count',
+];
+
+function useInspectionQuery<T>(name: string, path: string, enabled = true, keep = false) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
+  });
+}
+
+export const useInspectionMeta = () => useInspectionQuery<InspectionMeta>('inspection-meta', '/inspections/meta');
+export const useAuditors = (branchId: string | undefined) => useInspectionQuery<Auditor[]>('inspection-auditors', `/inspections/auditors${inspectionQs({ branchId })}`, !!branchId);
+export const useSections = (includeArchived = false) => useInspectionQuery<SectionList>('inspection-sections', `/inspections/sections${inspectionQs({ includeArchived })}`);
+export const useQuestions = (f: { includeArchived?: boolean; sectionId?: string; q?: string }) =>
+  useInspectionQuery<QuestionList>('inspection-questions', `/inspections/questions${inspectionQs(f)}`, true, true);
+export const useForms = (includeArchived = false) => useInspectionQuery<{ canEdit: boolean; items: Form[] }>('inspection-forms', `/inspections/forms${inspectionQs({ includeArchived })}`);
+export const useForm = (id: string | null) => useInspectionQuery<FormDetail>('inspection-form', `/inspections/forms/${id}`, !!id);
+export const useSchedules = (f: { includeArchived?: boolean; branchId?: string }) =>
+  useInspectionQuery<{ items: Schedule[] }>('inspection-schedules', `/inspections/schedules${inspectionQs(f)}`);
+export const useInspections = (f: Record<string, string | number | boolean | undefined>) =>
+  useInspectionQuery<InspectionList>('inspections', `/inspections${inspectionQs(f)}`, true, true);
+export const useInspection = (id: string | undefined) => useInspectionQuery<InspectionDetail>('inspection', `/inspections/${id}`, !!id);
+export const useMyInspections = () => useInspectionQuery<MyInspections>('inspection-my', '/inspections/my');
+export const useInspectionReport = (f: Record<string, string | undefined>, enabled = true) =>
+  useInspectionQuery<InspectionReport>('inspection-report', `/inspections/report${inspectionQs(f)}`, enabled, true);

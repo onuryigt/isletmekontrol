@@ -205,6 +205,13 @@ model Account {
   ledgerInvoices        LedgerInvoice[]
   ledgerInvoiceLines    LedgerInvoiceLine[]
   ledgerAllocations     LedgerAllocation[]
+  inspectionSections    InspectionSection[]
+  inspectionQuestions   InspectionQuestion[]
+  inspectionForms       InspectionForm[]
+  inspectionSchedules   InspectionSchedule[]
+  inspections           Inspection[]
+  inspectionAnswers     InspectionAnswer[]
+  inspectionPhotos      InspectionPhoto[]
 
   @@map("accounts")
 }
@@ -317,6 +324,8 @@ model Branch {
   stockWarehouses      StockWarehouse[]
   ledgerInvoices       LedgerInvoice[]           @relation("LedgerInvoiceBranch")
   ledgerCounterDocs    LedgerInvoice[]           @relation("LedgerInvoiceCounterBranch")
+  inspectionSchedules  InspectionSchedule[]
+  inspections          Inspection[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -424,6 +433,8 @@ model Membership {
   profileChanges       MemberProfileChange[]
   ackAudiences         AckDocumentAudience[]
   ackMarks             AckDocumentMark[]
+  inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
+  inspections          Inspection[]            @relation("InspectionAuditor")
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -1034,6 +1045,7 @@ model Task {
   // Veritabanında: kural silinince yalnızca recurrence_id boşalır (migration'a bakın).
   recurrence TaskRecurrence? @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
   photos     TaskPhoto[]
+  inspectionAnswers InspectionAnswer[]
 
   @@unique([accountId, id])
   /// Bir kural bir gün, bir saat dilimi ve bir kişi için tek görev üretir.
@@ -4856,4 +4868,282 @@ model StaffLedgerDocument {
   @@index([accountId])
   @@index([entryId])
   @@map("staff_ledger_documents")
+}
+
+// ---------------------------------------------------------------------------
+// 44. aşama: operasyon denetimi. Soru bankası (bölüm + soru), denetim formu,
+// şubeye zamanlanmış denetim, tarihli denetim kaydı, yanıt, fotoğraf.
+// ---------------------------------------------------------------------------
+
+/// Sorunun yanıt türü.
+enum InspectionAnswerType {
+  YES_NO
+  SCALE
+  NUMBER
+  TEXT
+}
+
+/// Fotoğraf kuralı: hiç, her zaman, yalnızca uygunsuz yanıtta.
+enum InspectionPhotoRule {
+  NONE
+  ALWAYS
+  ON_FAIL
+}
+
+enum InspectionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum InspectionFrequency {
+  WEEKLY
+  MONTHLY
+}
+
+/// Soru bankasının bölümü (kategori): hijyen, servis, güvenlik gibi.
+model InspectionSection {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  name       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account   Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  questions InspectionQuestion[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("inspection_sections")
+}
+
+/// Soru bankasındaki soru. Silinmez, arşive alınır; denetim kaydı sorunun o anki kopyasını taşır.
+model InspectionQuestion {
+  id          String               @id @default(uuid()) @db.Uuid
+  accountId   String               @map("account_id") @db.Uuid
+  sectionId   String?              @map("section_id") @db.Uuid
+  text        String
+  /// Denetçiye yol gösteren açıklama (neye bakılır).
+  guidance    String?
+  answerType  InspectionAnswerType @default(YES_NO) @map("answer_type")
+  /// Puan ağırlığı (1-100).
+  weight      Int                  @default(1)
+  /// Kritik soru: uygunsuz yanıt, puan ne olursa olsun denetimi başarısız yapar.
+  critical    Boolean              @default(false)
+  photoRule   InspectionPhotoRule  @default(NONE) @map("photo_rule")
+  /// Uygunsuz yanıtta açıklama zorunlu mu.
+  noteOnFail  Boolean              @default(false) @map("note_on_fail")
+  /// "Uygulanmaz" yanıtı verilebilir mi (puana girmez).
+  allowNa     Boolean              @default(true) @map("allow_na")
+  /// Sayısal soruda uygun aralık (ör. buzdolabı 0-4 derece) ve birim.
+  numberMin   Float?               @map("number_min")
+  numberMax   Float?               @map("number_max")
+  numberUnit  String?              @map("number_unit")
+  sortOrder   Int                  @default(0) @map("sort_order")
+  archivedAt  DateTime?            @map("archived_at")
+  createdById String               @map("created_by_id") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  // Veritabanında: bölüm silinirse yalnızca section_id boşalır (bölümler arşivlenir, silinmez).
+  section InspectionSection? @relation(fields: [accountId, sectionId], references: [accountId, id], onDelete: NoAction)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("inspection_questions")
+}
+
+/// Denetim formu: bankadan seçilen soruların sıralı listesi ve geçme eşiği.
+model InspectionForm {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  name        String
+  description String?
+  /// Sıralı soru kimlikleri (soru bankasından).
+  questionIds String[]  @default([]) @map("question_ids") @db.Uuid
+  /// Geçme eşiği (yüzde, 1-100).
+  passPct     Int       @default(80) @map("pass_pct")
+  /// Formun kullanılabildiği işletmeler. Boş: bütün işletmeler.
+  businessIds String[]  @default([]) @map("business_ids") @db.Uuid
+  /// Tamamlanınca uygunsuz maddeler için düzeltici görev açılsın mı.
+  autoTasks   Boolean   @default(true) @map("auto_tasks")
+  /// Düzeltici görevin son günü: tamamlanmadan kaç gün sonra.
+  taskDueDays Int       @default(3) @map("task_due_days")
+  archivedAt  DateTime? @map("archived_at")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  account     Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  schedules   InspectionSchedule[]
+  inspections Inspection[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("inspection_forms")
+}
+
+/// Şubeye zamanlanmış denetim: haftanın ya da ayın belirli günlerinde planlı denetim açılır.
+model InspectionSchedule {
+  id          String              @id @default(uuid()) @db.Uuid
+  accountId   String              @map("account_id") @db.Uuid
+  formId      String              @map("form_id") @db.Uuid
+  branchId    String              @map("branch_id") @db.Uuid
+  frequency   InspectionFrequency
+  /// Haftalıkta günler (1 pazartesi … 7 pazar).
+  weekdays    Int[]               @default([])
+  /// Aylıkta ayın günleri (1-31; ay kısaysa son gün).
+  monthDays   Int[]               @default([]) @map("month_days")
+  /// Denetimin o gün bitmesi gereken saat ("HH:MM", şubenin saatiyle).
+  dueTime     String              @default("18:00") @map("due_time")
+  /// Denetimi yapacak kişi. Boşsa şubede denetim yapabilen herkes başlatabilir.
+  auditorId   String?             @map("auditor_id") @db.Uuid
+  archivedAt  DateTime?           @map("archived_at")
+  createdById String              @map("created_by_id") @db.Uuid
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  form        InspectionForm @relation(fields: [accountId, formId], references: [accountId, id], onDelete: Restrict)
+  branch      Branch         @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  // Veritabanında: kişi çıkarılınca yalnızca auditor_id boşalır.
+  auditor     Membership?    @relation("InspectionScheduleAuditor", fields: [accountId, auditorId], references: [accountId, id], onDelete: NoAction)
+  inspections Inspection[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("inspection_schedules")
+}
+
+/// Tarihli denetim kaydı. Sorular açılışta formdan kopyalanır; puan yanıtlardan hesaplanır.
+model Inspection {
+  id              String           @id @default(uuid()) @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  branchId        String           @map("branch_id") @db.Uuid
+  formId          String           @map("form_id") @db.Uuid
+  /// Formun açılıştaki adı (form sonradan değişse de kayıt aynı kalır).
+  formName        String           @map("form_name")
+  scheduleId      String?          @map("schedule_id") @db.Uuid
+  status          InspectionStatus @default(PLANNED)
+  /// Denetim günü (şubenin yerel günü).
+  plannedDay      DateTime         @map("planned_day") @db.Date
+  /// Planlı denetimin bitmesi gereken an.
+  dueAt           DateTime?        @map("due_at")
+  auditorId       String?          @map("auditor_id") @db.Uuid
+  startedAt       DateTime?        @map("started_at")
+  startedById     String?          @map("started_by_id") @db.Uuid
+  completedAt     DateTime?        @map("completed_at")
+  completedById   String?          @map("completed_by_id") @db.Uuid
+  completedByName String?          @map("completed_by_name")
+  passPct         Int              @map("pass_pct")
+  autoTasks       Boolean          @default(true) @map("auto_tasks")
+  taskDueDays     Int              @default(3) @map("task_due_days")
+  /// Sonuç (tamamlanınca kesinleşir).
+  earned          Float            @default(0)
+  possible        Float            @default(0)
+  scorePct        Float?           @map("score_pct")
+  passed          Boolean?
+  criticalFailed  Int              @default(0) @map("critical_failed")
+  failedCount     Int              @default(0) @map("failed_count")
+  questionCount   Int              @default(0) @map("question_count")
+  /// Denetçinin genel notu.
+  summary         String?
+  cancelReason    String?          @map("cancel_reason")
+  /// Süresi geçti bildiriminin gönderildiği an (bir kez gider).
+  overdueNotifiedAt DateTime?        @map("overdue_notified_at")
+  archivedAt      DateTime?        @map("archived_at")
+  createdById     String           @map("created_by_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  account  Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch   Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  form     InspectionForm      @relation(fields: [accountId, formId], references: [accountId, id], onDelete: Restrict)
+  // Veritabanında: zamanlama ya da kişi silinirse yalnızca kimlik boşalır.
+  schedule InspectionSchedule? @relation(fields: [accountId, scheduleId], references: [accountId, id], onDelete: NoAction)
+  auditor  Membership?         @relation("InspectionAuditor", fields: [accountId, auditorId], references: [accountId, id], onDelete: NoAction)
+  answers  InspectionAnswer[]
+  photos   InspectionPhoto[]
+
+  @@unique([accountId, id])
+  /// Bir zamanlama bir gün için tek denetim açar.
+  @@unique([scheduleId, plannedDay])
+  @@index([accountId])
+  @@index([branchId, plannedDay])
+  @@index([status])
+  @@map("inspections")
+}
+
+/// Denetimdeki bir soru (sorunun açılıştaki kopyası) ve yanıtı.
+model InspectionAnswer {
+  id               String               @id @default(uuid()) @db.Uuid
+  accountId        String               @map("account_id") @db.Uuid
+  inspectionId     String               @map("inspection_id") @db.Uuid
+  /// Bankadaki soru (rapor için). Soru silinmez; yine de bağ zorunlu değildir.
+  questionId       String?              @map("question_id") @db.Uuid
+  sortOrder        Int                  @map("sort_order")
+  sectionName      String?              @map("section_name")
+  text             String
+  guidance         String?
+  answerType       InspectionAnswerType @map("answer_type")
+  weight           Int
+  critical         Boolean              @default(false)
+  photoRule        InspectionPhotoRule  @default(NONE) @map("photo_rule")
+  noteOnFail       Boolean              @default(false) @map("note_on_fail")
+  allowNa          Boolean              @default(true) @map("allow_na")
+  numberMin        Float?               @map("number_min")
+  numberMax        Float?               @map("number_max")
+  numberUnit       String?              @map("number_unit")
+  /// Yanıt
+  answered         Boolean              @default(false)
+  na               Boolean              @default(false)
+  yes              Boolean?
+  scale            Int?
+  number           Float?
+  textValue        String?              @map("text_value")
+  note             String?
+  earned           Float?
+  passed           Boolean?
+  answeredAt       DateTime?            @map("answered_at")
+  answeredById     String?              @map("answered_by_id") @db.Uuid
+  /// Uygunsuz madde için açılan düzeltici görev.
+  correctiveTaskId String?              @map("corrective_task_id") @db.Uuid
+
+  account        Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection     Inspection        @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+  correctiveTask Task?             @relation(fields: [correctiveTaskId], references: [id], onDelete: SetNull)
+  photos         InspectionPhoto[]
+
+  @@unique([accountId, id])
+  @@unique([inspectionId, sortOrder])
+  @@index([accountId])
+  @@index([questionId])
+  @@index([correctiveTaskId])
+  @@map("inspection_answers")
+}
+
+/// Yanıta eklenen fotoğraf (dosya sunucu diskinde, bkz. InspectionPhotoStorage).
+model InspectionPhoto {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  inspectionId String   @map("inspection_id") @db.Uuid
+  answerId     String   @map("answer_id") @db.Uuid
+  storageKey   String   @map("storage_key")
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection Inspection       @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+  answer     InspectionAnswer @relation(fields: [accountId, answerId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([answerId])
+  @@map("inspection_photos")
 }
