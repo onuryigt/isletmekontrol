@@ -125,6 +125,8 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       allowRepeat: g.allowRepeat,
       // Tükendi seçenek seçilemez (seçim doğrulayıcı kapalı seçenek gibi reddeder).
       options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).
+      ...(l.showWhenOptionIds.length ? { showWhen: l.showWhenOptionIds } : {}),
     });
     groupsOf.set(l.itemId, list);
   }

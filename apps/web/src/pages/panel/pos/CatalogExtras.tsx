@@ -1,0 +1,481 @@
+/**
+ * POS-1b ürün kartı ekleri: görsel, ek barkodlar ve iç barkod üretimi, diğer
+ * dillerde ad, ileri tarihli fiyat ve fiyat geçmişi.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  IconButton,
+  InputAdornment,
+  List,
+  ListItem,
+  ListItemText,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { type MutableRefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import { ApiError } from '../../../api/client';
+import { ErrorAlert, Loading } from '../../../components/common';
+import { useDs } from '../../../design/ds';
+import { financeQs, kurusOf } from '../../../lib/finance';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import type { MenuAdmin, PriceChange, ScheduledPrice } from '../../../lib/pos';
+import { fitWithin, IMAGE_TYPES, LANG_LABEL, LANGS, type Lang, localToIso, MAX_IMAGE_BYTES, nextHourLocal } from '../../../lib/posCatalog';
+import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
+import { imageSrc } from '../../pos/CatalogPane';
+
+// ---- Görsel ----
+
+/**
+ * Seçilen görseli tarayıcıda küçültür: en uzun kenar 800 px, WebP (tarayıcı
+ * desteklemezse JPEG). Tarayıcı resmi açamazsa dosya olduğu gibi döner.
+ */
+export async function prepareImage(file: File): Promise<Blob> {
+  try {
+    if (typeof createImageBitmap !== 'function') return file;
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = fitWithin(bitmap.width, bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    const toBlob = (type: string) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
+    let blob = await toBlob('image/webp');
+    if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg');
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
+const sizeText = (bytes: number) => `${(bytes / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+
+/**
+ * Ürün görseli. Kayıtlı üründe seçilen görsel hemen yüklenir; yeni üründe
+ * bekletilir (`onPending`) ve ürün kaydedilince yüklenir.
+ */
+export function ItemImageField({ itemId, imageUrl, onPending }: { itemId: string | null; imageUrl: string | null; onPending?(blob: Blob | null): void }) {
+  const ds = useDs();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const labelId = useId();
+  const [current, setCurrent] = useState<string | null>(imageUrl);
+  const [pending, setPending] = useState<Blob | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const upload = useAccountMutation(async (api, blob: Blob) => {
+    const form = new FormData();
+    const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+    form.append('file', blob, `urun.${ext}`);
+    return api.upload<{ imageUrl: string | null }>(`/pos/menu/items/${itemId}/image`, form);
+  }, POS_MENU_INVALIDATE);
+  const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(`/pos/menu/items/${itemId}/image`), POS_MENU_INVALIDATE);
+  const previewUrl = useMemo(() => (pending && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(pending) : null), [pending]);
+  useEffect(() => () => void (previewUrl && URL.revokeObjectURL?.(previewUrl)), [previewUrl]);
+  const shown = previewUrl ?? (current ? imageSrc(current) : null);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setProblem(null);
+    if (!IMAGE_TYPES.includes(file.type)) return setProblem('Görsel JPEG, PNG ya da WebP olmalı.');
+    setBusy(true);
+    const blob = await prepareImage(file);
+    setBusy(false);
+    if (blob.size > MAX_IMAGE_BYTES) return setProblem(`Görsel ${sizeText(blob.size)}; en çok 2 MB olabilir. Daha küçük bir görsel seçin.`);
+    if (itemId) {
+      upload.mutate(blob, { onSuccess: (r) => setCurrent(r.imageUrl) });
+    } else {
+      setPending(blob);
+      onPending?.(blob);
+    }
+  };
+  const clear = () => {
+    setProblem(null);
+    if (pending) {
+      setPending(null);
+      onPending?.(null);
+    } else if (itemId && current) remove.mutate(undefined, { onSuccess: () => setCurrent(null) });
+  };
+  const working = busy || upload.isPending || remove.isPending;
+
+  return (
+    <Box role="group" aria-labelledby={labelId}>
+      <Typography id={labelId} sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.75 }}>
+        Görsel
+      </Typography>
+      <Stack direction="row" spacing={1.5} alignItems="center">
+        <Box sx={{ width: 96, height: 72, borderRadius: 2, border: `1px solid ${ds.line2}`, bgcolor: ds.surface2, overflow: 'hidden', display: 'grid', placeItems: 'center', flex: 'none' }}>
+          {shown ? <Box component="img" src={shown} alt="Ürün görseli ön izlemesi" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <ImageOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />}
+        </Box>
+        <Stack spacing={0.5} alignItems="flex-start">
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Button variant="outlined" size="small" onClick={() => inputRef.current?.click()} disabled={working} sx={{ minHeight: 44 }}>
+              {shown ? 'Görseli değiştir' : 'Görsel seç'}
+            </Button>
+            {shown && (
+              <Button size="small" color="error" onClick={clear} disabled={working} sx={{ minHeight: 44 }}>
+                Görseli kaldır
+              </Button>
+            )}
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            JPEG, PNG ya da WebP; en çok 2 MB. Yüklemeden önce 800 piksele küçültülür.{!itemId && pending ? ' Ürün kaydedilince yüklenir.' : ''}
+          </Typography>
+        </Stack>
+      </Stack>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={IMAGE_TYPES.join(',')}
+        hidden
+        aria-label="Görsel dosyası"
+        onChange={(e) => {
+          void pick(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      <Box aria-live="polite">
+        {working && (
+          <Typography variant="body2" role="status" sx={{ mt: 0.5 }}>
+            Görsel hazırlanıyor…
+          </Typography>
+        )}
+        {problem && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {problem}
+          </Alert>
+        )}
+      </Box>
+      <ErrorAlert error={upload.error ?? remove.error} />
+    </Box>
+  );
+}
+
+// ---- Barkodlar ----
+
+/** En çok ek barkod (sunucu sınırı). */
+const MAX_BARCODES = 20;
+
+/**
+ * Asıl barkod ve ek barkodlar. "İç barkod üret" (Ctrl+B) mağaza içi EAN-13
+ * alır: asıl barkod boşsa oraya, doluysa ek barkod olarak. Barkod başka
+ * üründe kullanılıyorsa (409 BARCODE_TAKEN) mesaj alanın altında görünür.
+ */
+export function BarcodesField({
+  businessId,
+  main,
+  onMain,
+  extras,
+  onExtras,
+  taken,
+  generateRef,
+}: {
+  businessId: string;
+  main: string;
+  onMain(v: string): void;
+  extras: string[];
+  onExtras(v: string[]): void;
+  /** Sunucunun BARCODE_TAKEN mesajı. */
+  taken?: string | null;
+  /** Pencerenin Ctrl+B kısayolu bu işlevi çağırır. */
+  generateRef?: MutableRefObject<(() => void) | null>;
+}) {
+  const takenId = useId();
+  const [note, setNote] = useState<string | null>(null);
+  const gen = useAccountMutation((api) => api.post<{ barcode: string }>(`/pos/menu/barcodes/generate${financeQs({ businessId })}`, {}), []);
+  const generate = () => {
+    if (gen.isPending) return;
+    gen.mutate(undefined, {
+      onSuccess: ({ barcode }) => {
+        if (!main.trim()) {
+          onMain(barcode);
+          setNote(`İç barkod üretildi: ${barcode}`);
+        } else if (extras.length < MAX_BARCODES) {
+          onExtras([...extras, barcode]);
+          setNote(`Ek barkod olarak eklendi: ${barcode}`);
+        } else setNote(`En çok ${MAX_BARCODES} ek barkod olabilir.`);
+      },
+    });
+  };
+  if (generateRef) generateRef.current = generate;
+  const dupes = (v: string, i: number) => !!v.trim() && (v.trim() === main.trim() || extras.some((x, j) => j !== i && x.trim() === v.trim()));
+  return (
+    <Box role="group" aria-label="Barkodlar">
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
+        <TextField
+          label="Barkod"
+          value={main}
+          onChange={(e) => onMain(e.target.value)}
+          helperText="Okutunca adisyona eklenir."
+          error={!!taken}
+          slotProps={{ htmlInput: { maxLength: 40, 'aria-describedby': taken ? takenId : undefined } }}
+          fullWidth
+        />
+        <Button variant="outlined" onClick={generate} disabled={gen.isPending} aria-keyshortcuts="Control+B" sx={{ minHeight: 56, flex: 'none' }}>
+          İç barkod üret
+          <Box component="kbd" aria-hidden sx={{ ml: 1, fontSize: 11, opacity: 0.7 }}>
+            Ctrl+B
+          </Box>
+        </Button>
+      </Stack>
+      {extras.length > 0 && (
+        <Stack spacing={1} sx={{ mt: 1.5 }} component="ul" aria-label="Ek barkodlar" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          {extras.map((b, i) => (
+            <Stack key={i} component="li" direction="row" spacing={1} alignItems="flex-start">
+              <TextField
+                size="small"
+                label={`Ek barkod ${i + 1}`}
+                value={b}
+                onChange={(e) => onExtras(extras.map((x, j) => (j === i ? e.target.value : x)))}
+                error={dupes(b, i)}
+                helperText={dupes(b, i) ? 'Bu barkod üründe zaten var.' : undefined}
+                slotProps={{ htmlInput: { maxLength: 40 } }}
+                fullWidth
+              />
+              <IconButton aria-label={`Ek barkod ${i + 1} sil`} onClick={() => onExtras(extras.filter((_, j) => j !== i))} sx={{ width: 44, height: 44 }}>
+                <DeleteOutlineIcon />
+              </IconButton>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <Button size="small" startIcon={<AddIcon />} onClick={() => onExtras([...extras, ''])} disabled={extras.length >= MAX_BARCODES} sx={{ mt: 1, minHeight: 44 }}>
+        Ek barkod ekle
+      </Button>
+      <Box aria-live="polite">
+        {taken && (
+          <Typography id={takenId} role="alert" variant="body2" sx={{ color: 'error.main', mt: 0.5 }}>
+            {taken}
+          </Typography>
+        )}
+        {note && !taken && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {note}
+          </Typography>
+        )}
+      </Box>
+      <ErrorAlert error={gen.error} />
+    </Box>
+  );
+}
+
+/** Kaydetme hatası barkod çakışmasıysa mesajı. */
+export const barcodeTaken = (err: unknown) => (err instanceof ApiError && err.code === 'BARCODE_TAKEN' ? err.message : null);
+
+// ---- Diller ----
+
+/**
+ * Diğer dillerdeki adlar (POS-1b; POS-2b'de seçim grubu, seçenek ve menü
+ * bölümünde de). `label` verilirse başlığın erişilebilir adı "<label>: diğer
+ * diller" olur (aynı pencerede birden çok alan varken ayırt etmek için).
+ */
+export function I18nFields({
+  value,
+  onChange,
+  idPrefix,
+  label,
+  maxLength = 120,
+  compact,
+}: {
+  value: Partial<Record<Lang, string>>;
+  onChange(v: Partial<Record<Lang, string>>): void;
+  idPrefix: string;
+  label?: string;
+  maxLength?: number;
+  /** Satır içinde (seçenek satırı): ince başlık, açıklamasız. */
+  compact?: boolean;
+}) {
+  const filled = LANGS.filter((l) => (value[l] ?? '').trim()).length;
+  const count = filled ? ` (${filled})` : '';
+  return (
+    <Accordion disableGutters variant="outlined" sx={{ borderRadius: 2, '&:before': { display: 'none' } }}>
+      <AccordionSummary
+        expandIcon={<ExpandMoreIcon />}
+        aria-controls={`${idPrefix}-langs`}
+        id={`${idPrefix}-langs-h`}
+        aria-label={label ? `${label}: diğer diller${count}` : undefined}
+        sx={{ minHeight: compact ? 40 : 48, '& .MuiAccordionSummary-content': compact ? { my: 0.5 } : {} }}
+      >
+        <Typography variant={compact ? 'body2' : 'body1'}>Diğer diller{count}</Typography>
+      </AccordionSummary>
+      <AccordionDetails id={`${idPrefix}-langs`}>
+        {!compact && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Menü ve fiş ileride bu dillerde gösterilebilir. Boş bırakılan dilde Türkçe ad kullanılır.
+          </Typography>
+        )}
+        <Stack spacing={1.5}>
+          {LANGS.map((l) => (
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ad`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength, lang: l } }} />
+          ))}
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
+// ---- İleri tarihli fiyat ----
+
+export function ScheduledPrices({ menu, itemId, scheduled, canEditDefault }: { menu: MenuAdmin; itemId: string; scheduled: ScheduledPrice[]; canEditDefault: boolean }) {
+  const editable = menu.branches.filter((b) => b.editable);
+  const [when, setWhen] = useState(() => nextHourLocal());
+  const [price, setPrice] = useState('');
+  const [branchId, setBranchId] = useState(canEditDefault ? '' : (editable[0]?.id ?? ''));
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const create = useAccountMutation((api, body: object) => api.post(`/pos/menu/items/${itemId}/scheduled-prices`, body), POS_MENU_INVALIDATE);
+  const cancel = useAccountMutation((api, id: string) => api.delete(`/pos/menu/scheduled-prices/${id}`), POS_MENU_INVALIDATE);
+  const branchName = (id: string | null) => (id ? (menu.branches.find((b) => b.id === id)?.name ?? 'Şube') : 'Bütün şubeler');
+  const sorted = [...scheduled].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  const submit = () => {
+    setDone(null);
+    const k = kurusOf(price);
+    const iso = localToIso(when);
+    if (!iso) return setProblem('Başlangıç tarihini ve saatini seçin.');
+    if (new Date(iso).getTime() <= Date.now()) return setProblem('Başlangıç ileri bir tarih olmalı.');
+    if (k === null) return setProblem('Yeni fiyatı TL olarak yazın (ör. 95 ya da 95,50).');
+    setProblem(null);
+    create.mutate(
+      { price: k, effectiveFrom: iso, branchId: branchId || null, reason: reason.trim() || null },
+      {
+        onSuccess: () => {
+          setDone(`${fmtDateTime(iso)} itibarıyla ${fmtMoney(k)} planlandı.`);
+          setPrice('');
+          setReason('');
+        },
+      },
+    );
+  };
+  if (!canEditDefault && editable.length === 0) return null;
+  return (
+    <Box role="group" aria-labelledby="pos-sched-title">
+      <Typography id="pos-sched-title" fontWeight={600} sx={{ mb: 0.5 }}>
+        İleri tarihli fiyat
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Fiyat seçilen anda kendiliğinden geçer ve fiyat değişikliği raporuna o tarihle yazılır.
+      </Typography>
+      {sorted.length > 0 ? (
+        <List dense disablePadding aria-label="Bekleyen fiyatlar" sx={{ mb: 1.5 }}>
+          {sorted.map((s) => (
+            <ListItem
+              key={s.id}
+              disableGutters
+              secondaryAction={
+                <Button size="small" color="error" disabled={cancel.isPending} onClick={() => cancel.mutate(s.id)} aria-label={`${fmtDateTime(s.effectiveFrom)} fiyatını iptal et`} sx={{ minHeight: 44 }}>
+                  İptal et
+                </Button>
+              }
+              sx={{ pr: 12 }}
+            >
+              <ListItemText
+                primary={`${fmtDateTime(s.effectiveFrom)} · ${fmtMoney(s.price)} · ${branchName(s.branchId)}`}
+                secondary={[s.reason, s.createdByName && `Planlayan: ${s.createdByName}`].filter(Boolean).join(' · ') || undefined}
+              />
+            </ListItem>
+          ))}
+        </List>
+      ) : (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Bekleyen ileri tarihli fiyat yok.
+        </Typography>
+      )}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
+        <TextField size="small" type="datetime-local" label="Başlangıç" value={when} onChange={(e) => setWhen(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField
+          size="small"
+          label="Yeni fiyat"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+          sx={{ maxWidth: { sm: 150 } }}
+        />
+        <TextField select size="small" label="Geçerli olduğu yer" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 180 }}>
+          {canEditDefault && <MenuItem value="">Bütün şubeler (varsayılan fiyat)</MenuItem>}
+          {editable.map((b) => (
+            <MenuItem key={b.id} value={b.id}>
+              {b.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField size="small" label="Neden" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Örn. yeni sezon" slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ flex: 1, minWidth: 160 }} />
+        <Button variant="outlined" onClick={submit} disabled={create.isPending} sx={{ minHeight: 40 }}>
+          Fiyatı planla
+        </Button>
+      </Stack>
+      <Box aria-live="polite">
+        {problem && (
+          <Alert severity="error" sx={{ mt: 1 }}>
+            {problem}
+          </Alert>
+        )}
+        {done && (
+          <Typography variant="body2" role="status" sx={{ mt: 1, color: 'success.main' }}>
+            {done}
+          </Typography>
+        )}
+      </Box>
+      <ErrorAlert error={create.error ?? cancel.error} />
+    </Box>
+  );
+}
+
+// ---- Fiyat geçmişi ----
+
+export function PriceHistory({ itemId }: { itemId: string }) {
+  const { api, accountId } = useSession();
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ['pos-price-history', accountId, itemId],
+    queryFn: () => api.get<{ changes: PriceChange[] }>(`/pos/menu/items/${itemId}/price-history`),
+    enabled: open && !!accountId,
+  });
+  const changes = q.data?.changes ?? [];
+  return (
+    <Accordion disableGutters variant="outlined" expanded={open} onChange={(_, v) => setOpen(v)} sx={{ borderRadius: 2, '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="pos-history" id="pos-history-h" sx={{ minHeight: 48 }}>
+        <Typography>Fiyat geçmişi</Typography>
+      </AccordionSummary>
+      <AccordionDetails id="pos-history">
+        {q.isPending ? (
+          <Loading rows={2} label="Fiyat geçmişi yükleniyor" />
+        ) : q.isError ? (
+          <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+        ) : changes.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Bu ürünün fiyatı henüz değişmedi.
+          </Typography>
+        ) : (
+          <List dense disablePadding aria-label="Fiyat değişiklikleri">
+            {changes.map((c) => (
+              <ListItem key={c.id} disableGutters divider>
+                <ListItemText
+                  primary={`${c.oldPrice !== null ? fmtMoney(c.oldPrice) : '—'} → ${c.newPrice !== null ? fmtMoney(c.newPrice) : 'varsayılan'} · ${c.branchId ? (c.branchName ?? 'Şube') : 'Varsayılan fiyat'}`}
+                  secondary={[fmtDateTime(c.changedAt), c.changedByName, c.reason].filter(Boolean).join(' · ')}
+                />
+              </ListItem>
+            ))}
+          </List>
+        )}
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+

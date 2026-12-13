@@ -8,7 +8,7 @@
  * Saf fonksiyonlar; React'e ve depolamaya bağlı değildir ("son seçim"
  * depolaması hariç, o da try/catch ile sarılı).
  */
-import type { ComponentPick, OptionPick, SaleItem, SaleOptionGroup, SalePackage, SaleSlot, TicketChildLine, TicketLine } from './pos';
+import type { ComponentPick, OptionPick, SaleItem, SaleOptionGroup, SalePackage, SaleSlot, TicketChildLine, TicketLine, UnitSelection } from './pos';
 
 /** Seçenek kimliği → adet (tekrar kapalı grupta 1). */
 export type GroupPicks = Record<string, number>;
@@ -54,17 +54,92 @@ export function normalizePackage(pkg: SalePackage): SalePackage {
       ...i,
       kind: i.kind ?? 'ITEM',
       groupIds: i.groupIds ?? [],
-      slots: (i.slots ?? []).map((s) => ({ ...s, components: (s.components ?? []).map((c) => ({ ...c, groupIds: c.groupIds ?? [] })) })),
+      // POS-2b
+      conditions: i.conditions ?? {},
+      splitOptionsPerUnit: i.splitOptionsPerUnit ?? false,
+      printAsSingleLine: i.printAsSingleLine ?? false,
+      slots: (i.slots ?? []).map((s) => ({ ...s, components: (s.components ?? []).map((c) => ({ ...c, groupIds: c.groupIds ?? [], conditions: c.conditions ?? {} })) })),
     })),
   };
 }
 
 export type GroupMap = ReadonlyMap<string, SaleOptionGroup>;
 
-/** Kimliklerdeki grupları sırasıyla (pakette olmayanlar atlanır); porsiyon grubu öne alınır. */
-export function resolveGroups(ids: readonly string[] | undefined, groups: GroupMap): SaleOptionGroup[] {
-  const list = (ids ?? []).map((id) => groups.get(id)).filter((g): g is SaleOptionGroup => !!g);
+/**
+ * Kimliklerdeki grupları sırasıyla (pakette olmayanlar atlanır); porsiyon
+ * grubu öne alınır. POS-2b: ürünün (ya da bileşenin) koşulları verilirse
+ * koşullu gruba `showWhen` yazılır.
+ */
+export function resolveGroups(ids: readonly string[] | undefined, groups: GroupMap, conditions?: Readonly<Record<string, readonly string[]>>): SaleOptionGroup[] {
+  const list = (ids ?? [])
+    .map((id) => {
+      const g = groups.get(id);
+      const when = conditions?.[id];
+      return g && when?.length ? { ...g, showWhen: [...when] } : g;
+    })
+    .filter((g): g is SaleOptionGroup => !!g);
   return [...list.filter((g) => g.kind === 'PORTION'), ...list.filter((g) => g.kind !== 'PORTION')];
+}
+
+// ---- Koşullu grup (POS-2b) ----
+
+/** Grup bu seçimlerle sorulur mu (sunucudaki `groupActive`; koşulsuz grup her zaman). */
+export const groupActive = (g: Pick<SaleOptionGroup, 'showWhen'>, chosen: ReadonlySet<string>) => !g.showWhen?.length || g.showWhen.some((id) => chosen.has(id));
+
+/**
+ * Sorulan (görünen) gruplar. Yalnız sorulan grupların seçimi koşul sağlar:
+ * zincirde (A → B → C) A kalkınca B gizlenir, B'de kalmış seçim C'yi açmaz.
+ * Koşul yalnız önceki gruba bağlandığı için döngü olmaz; sıra (porsiyon önde)
+ * önemli olmasın diye sabit noktaya kadar yinelenir.
+ */
+export function activeGroupIds(groups: readonly SaleOptionGroup[], sel: OptionSelection): Set<string> {
+  const active = new Set(groups.filter((g) => !g.showWhen?.length).map((g) => g.id));
+  for (let changed = true; changed; ) {
+    changed = false;
+    const chosen = new Set<string>();
+    for (const g of groups) if (active.has(g.id)) for (const [id, n] of Object.entries(sel[g.id] ?? {})) if (n > 0) chosen.add(id);
+    for (const g of groups)
+      if (!active.has(g.id) && groupActive(g, chosen)) {
+        active.add(g.id);
+        changed = true;
+      }
+  }
+  return active;
+}
+
+const hasConditions = (groups: readonly SaleOptionGroup[]) => groups.some((g) => g.showWhen?.length);
+
+function defaultPicks(g: SaleOptionGroup): GroupPicks {
+  const picks: GroupPicks = {};
+  // POS-3: tükendi varsayılan seçili gelmez.
+  for (const o of g.options.filter((x) => x.isDefault && !x.soldOut).slice(0, groupMax(g) ?? Infinity)) picks[o.id] = 1;
+  return picks;
+}
+
+/**
+ * Seçim değişince koşulları uygular: gizlenen grubun seçimi temizlenir,
+ * yeni beliren (önce gizli olan) boş grubun varsayılanları seçilir; zincir
+ * sabitlenene kadar sürer. `before`: değişiklikten önce sorulan gruplar.
+ */
+export function settleConditions(groups: readonly SaleOptionGroup[], sel: OptionSelection, before: ReadonlySet<string>): OptionSelection {
+  if (!hasConditions(groups)) return sel;
+  let out = sel;
+  for (let i = 0; i <= groups.length; i++) {
+    const active = activeGroupIds(groups, out);
+    let next: OptionSelection | null = null;
+    for (const g of groups) {
+      const n = count(out[g.id]);
+      if (!active.has(g.id)) {
+        if (n > 0) (next ??= { ...out })[g.id] = {};
+      } else if (!before.has(g.id) && n === 0) {
+        const d = defaultPicks(g);
+        if (count(d) > 0) (next ??= { ...out })[g.id] = d;
+      }
+    }
+    if (!next) return out;
+    out = next;
+  }
+  return out;
 }
 
 /** Ürün seçim penceresi ister mi (seçim grubu ya da menü bölümü var mı)? */
@@ -79,17 +154,15 @@ export const canAddWithoutDialog = (item: Pick<SaleItem, 'kind' | 'groupIds' | '
 
 const count = (p: GroupPicks | undefined) => Object.values(p ?? {}).reduce((a, n) => a + n, 0);
 
-/** Varsayılanlar: her grupta varsayılan işaretli seçenekler (en çok kadar). */
+/**
+ * Varsayılanlar: her grupta varsayılan işaretli seçenekler (en çok kadar).
+ * Koşulu sağlanmayan grubun varsayılanı uygulanmaz (varsayılanla sağlanan
+ * koşulda zincir açılır; sunucunun `defaultOptions` kuralı).
+ */
 export function defaultOptionSelection(groups: readonly SaleOptionGroup[]): OptionSelection {
   const out: OptionSelection = {};
-  for (const g of groups) {
-    const max = groupMax(g) ?? Infinity;
-    const picks: GroupPicks = {};
-    // POS-3: tükendi varsayılan seçili gelmez.
-    for (const o of g.options.filter((x) => x.isDefault && !x.soldOut).slice(0, max)) picks[o.id] = 1;
-    out[g.id] = picks;
-  }
-  return out;
+  for (const g of groups) out[g.id] = g.showWhen?.length ? {} : defaultPicks(g);
+  return settleConditions(groups, out, new Set(groups.filter((g) => !g.showWhen?.length).map((g) => g.id)));
 }
 
 /**
@@ -114,18 +187,25 @@ export function setOptionQty(sel: OptionSelection, group: SaleOptionGroup, optio
   return { ...sel, [group.id]: next };
 }
 
-/**
- * Dokunma: seçili değilse seçer, seçiliyse kaldırır. Zorunlu tek seçimli
- * grupta (porsiyon dahil) seçili olana dokunmak seçimi kaldırmaz.
- */
-export function toggleOption(sel: OptionSelection, group: SaleOptionGroup, optionId: string): OptionSelection {
-  const on = (sel[group.id]?.[optionId] ?? 0) > 0;
-  if (on && isSingle(group) && groupMin(group) > 0) return sel;
-  return setOptionQty(sel, group, optionId, on ? 0 : 1);
+/** Değişikliği uygular; ürünün bütün grupları verilirse koşullar da (POS-2b). */
+function withConditions(sel: OptionSelection, next: OptionSelection, all: readonly SaleOptionGroup[] | undefined): OptionSelection {
+  if (next === sel || !all || !hasConditions(all)) return next;
+  return settleConditions(all, next, activeGroupIds(all, sel));
 }
 
-export function stepOption(sel: OptionSelection, group: SaleOptionGroup, optionId: string, delta: number): OptionSelection {
-  return setOptionQty(sel, group, optionId, (sel[group.id]?.[optionId] ?? 0) + delta);
+/**
+ * Dokunma: seçili değilse seçer, seçiliyse kaldırır. Zorunlu tek seçimli
+ * grupta (porsiyon dahil) seçili olana dokunmak seçimi kaldırmaz. `all`:
+ * ürünün bütün grupları (koşullu grup varsa gizlenen grubun seçimi temizlenir).
+ */
+export function toggleOption(sel: OptionSelection, group: SaleOptionGroup, optionId: string, all?: readonly SaleOptionGroup[]): OptionSelection {
+  const on = (sel[group.id]?.[optionId] ?? 0) > 0;
+  if (on && isSingle(group) && groupMin(group) > 0) return sel;
+  return withConditions(sel, setOptionQty(sel, group, optionId, on ? 0 : 1), all);
+}
+
+export function stepOption(sel: OptionSelection, group: SaleOptionGroup, optionId: string, delta: number, all?: readonly SaleOptionGroup[]): OptionSelection {
+  return withConditions(sel, setOptionQty(sel, group, optionId, (sel[group.id]?.[optionId] ?? 0) + delta), all);
 }
 
 export interface GroupState {
@@ -140,6 +220,8 @@ export interface GroupState {
   badge: string;
   /** Eksikse: "Süt seçilmeli". */
   message: string | null;
+  /** POS-2b: koşulu sağlanmadığı için sorulmuyor (gizli; zorunluluğu aranmaz). */
+  hidden?: boolean;
 }
 
 export function ruleBadge(min: number, max: number | null): string {
@@ -182,7 +264,12 @@ export interface OptionValidation {
 export function validateOptions(groups: readonly SaleOptionGroup[], sel: OptionSelection): OptionValidation {
   const states: Record<string, GroupState> = {};
   let firstMissing: OptionValidation['firstMissing'] = null;
+  const active = activeGroupIds(groups, sel);
   for (const g of groups) {
+    if (!active.has(g.id)) {
+      states[g.id] = { ...groupState(g, {}), required: false, satisfied: true, message: null, hidden: true };
+      continue;
+    }
     const s = groupState(g, sel[g.id]);
     states[g.id] = s;
     if (!s.satisfied && !firstMissing) firstMissing = { groupId: g.id, message: s.message ?? `${g.name} seçilmeli` };
@@ -193,8 +280,9 @@ export function validateOptions(groups: readonly SaleOptionGroup[], sel: OptionS
 /** Sunucuya gidecek seçimler: grup ve seçenek sırasıyla; adet 1 ise yazılmaz. */
 export function optionPicks(groups: readonly SaleOptionGroup[], sel: OptionSelection): OptionPick[] {
   const out: OptionPick[] = [];
+  const active = activeGroupIds(groups, sel);
   for (const g of groups)
-    for (const o of g.options) {
+    for (const o of active.has(g.id) ? g.options : []) {
       const q = sel[g.id]?.[o.id] ?? 0;
       if (q > 0) out.push(q > 1 ? { optionId: o.id, quantity: q } : { optionId: o.id });
     }
@@ -204,8 +292,9 @@ export function optionPicks(groups: readonly SaleOptionGroup[], sel: OptionSelec
 /** Seçimlerin bir adede eklediği fiyat (porsiyon farkı dahil). */
 export function optionsDelta(groups: readonly SaleOptionGroup[], sel: OptionSelection, opts: { portion?: boolean } = {}): number {
   let sum = 0;
+  const active = activeGroupIds(groups, sel);
   for (const g of groups) {
-    if (g.kind === 'PORTION' && opts.portion === false) continue;
+    if (!active.has(g.id) || (g.kind === 'PORTION' && opts.portion === false)) continue;
     for (const o of g.options) sum += o.priceDelta * (sel[g.id]?.[o.id] ?? 0);
   }
   return sum;
@@ -289,8 +378,15 @@ function slotLive(slot: SaleSlot, sel: SetSelection): boolean {
 }
 
 function componentGroups(slot: SaleSlot, menuItemId: string, groups: GroupMap): SaleOptionGroup[] {
-  return resolveGroups(slot.components.find((c) => c.menuItemId === menuItemId)?.groupIds, groups);
+  const comp = slot.components.find((c) => c.menuItemId === menuItemId);
+  return resolveGroups(comp?.groupIds, groups, comp?.conditions);
 }
+
+/** Bileşenin seçim grupları (koşullarıyla). */
+export const componentGroupsOf = (comp: SaleSlot['components'][number] | undefined, groups: GroupMap) => resolveGroups(comp?.groupIds, groups, comp?.conditions);
+
+/** Ürünün seçim grupları (koşullarıyla). */
+export const itemGroups = (item: Pick<SaleItem, 'groupIds' | 'conditions'>, groups: GroupMap) => resolveGroups(item.groupIds, groups, item.conditions);
 
 function newChoice(slot: SaleSlot, menuItemId: string, groups: GroupMap): ComponentChoice {
   return { menuItemId, quantity: 1, options: defaultOptionSelection(componentGroups(slot, menuItemId, groups)) };
@@ -439,7 +535,7 @@ export function componentPicks(item: Pick<SaleItem, 'slots'>, sel: SetSelection,
     for (const comp of s.components) {
       const c = choices.find((x) => x.menuItemId === comp.menuItemId);
       if (!c) continue;
-      const g = resolveGroups(comp.groupIds, groups);
+      const g = componentGroupsOf(comp, groups);
       out.push({ slotId: s.id, menuItemId: comp.menuItemId, ...(c.quantity > 1 ? { quantity: c.quantity } : {}), ...(g.length ? { options: optionPicks(g, c.options) } : {}) });
     }
   }
@@ -527,6 +623,47 @@ export function readLastChoice(itemId: string): SelectionPayload | null {
   return out.options || out.components ? out : null;
 }
 
+// ---- Adet boyunca dağıtma ve "açık kalsın" (POS-2b) ----
+
+/** Adet sayısına göre adet listesini büyütür (yeni adet `make` ile) ya da sondan kısaltır; en az 1. */
+export function resizeUnits<T>(units: readonly T[], n: number, make: () => T): T[] {
+  const want = Math.max(1, Math.floor(n));
+  if (units.length >= want) return units.slice(0, want);
+  return [...units, ...Array.from({ length: want - units.length }, make)];
+}
+
+/** Aynı seçimli ve aynı notlu adetler tek kalem (sunucu böyle birleştirir); ilk görünüş sırasıyla. */
+export function mergeUnits(units: readonly UnitSelection[]): { unit: UnitSelection; quantity: number }[] {
+  const out: { key: string; unit: UnitSelection; quantity: number }[] = [];
+  for (const u of units) {
+    const key = `${selectionKey({ options: u.options, components: u.components })}#${u.note?.trim() ?? ''}`;
+    const hit = out.find((x) => x.key === key);
+    if (hit) hit.quantity += 1;
+    else out.push({ key, unit: u, quantity: 1 });
+  }
+  return out.map(({ unit, quantity }) => ({ unit, quantity }));
+}
+
+export const KEEP_OPEN_KEY = 'ik.pos.keepChoiceOpen';
+
+/** "Eklemeden sonra açık kalsın" tercihi (bu terminalde). */
+export function readKeepOpen(): boolean {
+  try {
+    return window.localStorage.getItem(KEEP_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeKeepOpen(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(KEEP_OPEN_KEY, '1');
+    else window.localStorage.removeItem(KEEP_OPEN_KEY);
+  } catch {
+    /* depolama kapalı: tercih bu oturumda kalır */
+  }
+}
+
 export function writeLastChoice(itemId: string, payload: SelectionPayload) {
   try {
     const store = readStore();
@@ -572,6 +709,8 @@ export const SELECTION_ERROR_CODES = new Set([
   'POS_SET_REPEAT',
   'POS_SET_EMPTY',
   'POS_SELECTION_INVALID',
+  'POS_OPTION_CONDITION',
+  'POS_QUANTITY_INVALID',
 ]);
 
 /** Seçim yapılmadan eklenemedi: ürünün penceresi açılmalı. */

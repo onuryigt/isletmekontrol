@@ -7,8 +7,8 @@ import { useMemo } from 'react';
 
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
-import type { MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
+import type { GroupCondition, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
 
@@ -246,6 +246,39 @@ export function lonelyAlternatives(slots: { alternativeGroup: string | null }[])
     if (k) count.set(k, (count.get(k) ?? 0) + 1);
   }
   return [...count].filter(([, n]) => n < 2).map(([k]) => k);
+}
+
+// ---- POS-2b: koşullu seçim grubu ----
+
+/**
+ * Ürünün grup koşullarını sıraya göre ayıklar: koşul yalnız üründe kendisinden
+ * önce gelen bir grubun seçeneğine bağlanabilir (sunucu kuralı); listede
+ * olmayan grup ve boş koşul atılır. `optionGroup`: seçenek → grubu.
+ */
+export function pruneConditions(groupIds: readonly string[], conditions: Readonly<Record<string, readonly string[]>>, optionGroup: ReadonlyMap<string, string>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  groupIds.forEach((gid, i) => {
+    const before = new Set(groupIds.slice(0, i));
+    const ids = (conditions[gid] ?? []).filter((o) => before.has(optionGroup.get(o) ?? ''));
+    if (ids.length) out[gid] = [...new Set(ids)];
+  });
+  return out;
+}
+
+/** PUT /pos/menu/items/:id/option-groups gövdesindeki koşullar (grup sırasıyla; boşlar yazılmaz). */
+export function conditionList(groupIds: readonly string[], conditions: Readonly<Record<string, readonly string[]>>): GroupCondition[] {
+  return groupIds.filter((g) => conditions[g]?.length).map((g) => ({ groupId: g, showWhenOptionIds: [...conditions[g]] }));
+}
+
+/** İki koşul kümesi aynı mı (sıradan bağımsız). */
+export function sameConditions(a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => (a[k]?.length ?? 0) > 0 || (b[k]?.length ?? 0) > 0));
+  for (const k of keys) {
+    const x = [...(a[k] ?? [])].sort().join(',');
+    const y = [...(b[k] ?? [])].sort().join(',');
+    if (x !== y) return false;
+  }
+  return true;
 }
 
 /** Alt kümenin yeni sırası tam listeye: alt kümenin tuttuğu yerler yeni sırayla doldurulur. */

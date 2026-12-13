@@ -7,7 +7,7 @@ import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import { cashSuggestions, PAYMENT_KIND_LABEL, type SalePackage, type Ticket } from '../../lib/pos';
+import { cashSuggestions, PAYMENT_KIND_LABEL, type SalePackage, type Ticket, usesChangeCalculator } from '../../lib/pos';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 
@@ -30,7 +30,8 @@ export function PaymentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const cash = method?.kind === 'CASH';
+  // Para üstü adımı yalnız nakitte ve yöntemin "Para üstü hesaplayıcı" bayrağı açıksa (POS-1b).
+  const cash = !!method && usesChangeCalculator(method);
 
   useEffect(() => {
     setText('');
@@ -121,7 +122,9 @@ export function PaymentDialog({
               </>
             ) : (
               <Alert severity="info" icon={false}>
-                {fmtMoney(total)} tutarını {method.kind === 'MEAL_CARD' ? 'yemek kartı' : 'kart'} cihazından çekin. Cihaz onayladıktan sonra adisyonu kapatın.
+                {method.kind === 'CASH'
+                  ? `${fmtMoney(total)} tutarını nakit alın.`
+                  : `${fmtMoney(total)} tutarını ${method.kind === 'MEAL_CARD' ? 'yemek kartı' : 'kart'} cihazından çekin. Cihaz onayladıktan sonra adisyonu kapatın.`}
               </Alert>
             )}
 

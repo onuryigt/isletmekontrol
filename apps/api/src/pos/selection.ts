@@ -46,6 +46,8 @@ export interface CatalogGroup {
   maxSelect: number | null;
   allowRepeat: boolean;
   options: CatalogOption[];
+  /** POS-2b koşullu seçim: doluysa grup yalnız bu seçeneklerden biri (önceki gruplardan) seçiliyken sorulur. */
+  showWhen?: string[];
 }
 
 export interface CatalogComponent {
@@ -160,13 +162,21 @@ function pickQty(q: number | undefined): number {
 export const groupMin = (g: Pick<CatalogGroup, 'kind' | 'minSelect'>) => (g.kind === 'PORTION' ? 1 : g.minSelect);
 export const groupMax = (g: Pick<CatalogGroup, 'kind' | 'maxSelect'>) => (g.kind === 'PORTION' ? 1 : g.maxSelect);
 
-/** Varsayılan seçimler: zorunlu gruplarda varsayılan seçenekler (en çok kadar). İsteğe bağlı grupta da varsayılan işaretli olanlar. */
+/** POS-2b: grup bu seçimle sorulur mu (koşulsuz grup her zaman). */
+export const groupActive = (g: Pick<CatalogGroup, 'showWhen'>, chosen: Set<string>) => !g.showWhen?.length || g.showWhen.some((id) => chosen.has(id));
+
+/** Varsayılan seçimler: zorunlu gruplarda varsayılan seçenekler (en çok kadar). İsteğe bağlı grupta da varsayılan işaretli olanlar. Koşulu sağlanmayan grup atlanır. */
 export function defaultOptions(groups: CatalogGroup[]): OptionPick[] {
   const out: OptionPick[] = [];
+  const chosen = new Set<string>();
   for (const g of groups) {
+    if (!groupActive(g, chosen)) continue;
     const live = g.options.filter((o) => o.active);
     const max = groupMax(g) ?? Infinity;
-    for (const o of live.filter((x) => x.isDefault).slice(0, max)) out.push({ optionId: o.id, quantity: 1 });
+    for (const o of live.filter((x) => x.isDefault).slice(0, max)) {
+      out.push({ optionId: o.id, quantity: 1 });
+      chosen.add(o.id);
+    }
   }
   return out;
 }
@@ -202,8 +212,17 @@ export function resolveOptions(groups: CatalogGroup[], picks: OptionPick[] | und
       children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     }
   }
+  // POS-2b: koşullu grup — koşulu sağlanmayan gruptan seçim olamaz, zorunluluğu da aranmaz.
+  const chosenIds = new Set(chosen.map((p) => p.optionId));
+  const optName = (id: string) => byOption.get(id)?.option.name ?? '';
+  for (const g of groups) {
+    if (groupActive(g, chosenIds) || !counts.get(g.id)) continue;
+    const need = g.showWhen!.map(optName).filter(Boolean).join(' ya da ');
+    throw new SelectionError('POS_OPTION_CONDITION', `${g.name} yalnız ${need} seçilince seçilebilir.`, { groupId: g.id });
+  }
   const missing: { groupId: string; name: string; min: number }[] = [];
   for (const g of groups) {
+    if (!groupActive(g, chosenIds)) continue;
     const n = counts.get(g.id) ?? 0;
     const min = groupMin(g);
     const max = groupMax(g);

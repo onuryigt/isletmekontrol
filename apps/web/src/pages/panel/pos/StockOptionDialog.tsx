@@ -1,0 +1,277 @@
+/**
+ * POS-2b: stok kartından "ürünlere seçenek olarak ekle". Bir stok kartı
+ * (ör. Cheddar), seçenek başına miktar ve birim, ek fiyat, grup (var olan ya
+ * da adıyla bulunan/açılan, varsayılan "Ekstralar") ve ürünler seçilir.
+ * Sunucu seçeneği ekler (aynı adla varsa günceller), ürünlere bağlar ve her
+ * ürünün menü reçetesine (yoksa açar) stok satırını yazar: satışta stok düşer.
+ */
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  FormControlLabel,
+  InputAdornment,
+  Link,
+  MenuItem,
+  Radio,
+  RadioGroup,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { type FormEvent, useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import { ErrorAlert, Loading } from '../../../components/common';
+import { kurusOf } from '../../../lib/finance';
+import type { MenuAdmin, OptionGroupAdmin, StockOptionResult } from '../../../lib/pos';
+import { POS_LINKS_INVALIDATE } from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { STOCK_PATHS, useProductLookup } from '../../../lib/stock';
+import { ProductPicker, unitsOfFamily } from '../stock/common';
+import { useNarrow } from './common';
+
+const DEFAULT_GROUP = 'Ekstralar';
+
+/** "30", "0,5", "1.25" → sayı (en çok 4 ondalık, sıfırdan büyük); geçersizse null. */
+export function stockQuantityOf(text: string): number | null {
+  const t = text.trim().replace(',', '.');
+  if (!/^\d{1,6}(\.\d{1,4})?$/.test(t)) return null;
+  const n = Number(t);
+  return n > 0 && n <= 100_000 ? n : null;
+}
+
+/** Sonuç cümlesi: kaç ürüne eklendi, grup kaç ürüne yeni bağlandı, kaç reçete açıldı. */
+export function stockOptionResultText(name: string, r: Pick<StockOptionResult, 'items' | 'linked' | 'recipesCreated'>): string {
+  const linked = r.linked ? `grup ${r.linked} ürüne yeni bağlandı` : 'grup ürünlere zaten bağlıydı';
+  const recipes = r.recipesCreated ? `${r.recipesCreated} menü reçetesi açıldı.` : 'Yeni reçete açılmadı; mevcut reçetelere eklendi.';
+  return `"${name}" ${r.items} ürüne eklendi; ${linked}. ${recipes}`;
+}
+
+export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; groups: OptionGroupAdmin[]; onClose(): void }) {
+  const narrow = useNarrow();
+  const businessId = menu.business.id;
+  const lookup = useProductLookup(businessId);
+  const [productId, setProductId] = useState('');
+  const [unitId, setUnitId] = useState('');
+  const [qty, setQty] = useState('');
+  const [optionName, setOptionName] = useState('');
+  const [price, setPrice] = useState('');
+  const [groupMode, setGroupMode] = useState<'new' | 'existing'>('new');
+  const [groupName, setGroupName] = useState(DEFAULT_GROUP);
+  const [groupId, setGroupId] = useState('');
+  const [itemIds, setItemIds] = useState<string[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  const products = lookup.data?.items ?? [];
+  const card = products.find((p) => p.id === productId) ?? null;
+  const units = card ? unitsOfFamily(lookup.data?.units ?? [], card.family, card.displayUnitId ?? card.unitId) : [];
+  // Porsiyon grubuna stok seçeneği eklenmez.
+  const optionGroups = groups.filter((g) => !g.archived && g.kind === 'OPTION');
+  const items = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && !i.archived), [menu.items]);
+  const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? 'Kategorisiz';
+
+  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<StockOptionResult>('/pos/option-groups/from-stock', body), POS_LINKS_INVALIDATE);
+
+  const reset = () => {
+    setProductId('');
+    setUnitId('');
+    setQty('');
+    setOptionName('');
+    setPrice('');
+    setItemIds([]);
+    setResult(null);
+    setProblem(null);
+    save.reset();
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const quantity = stockQuantityOf(qty);
+    const delta = price.trim() ? kurusOf(price) : 0;
+    const p = !card
+      ? 'Bir stok kartı seçin.'
+      : quantity === null
+        ? 'Seçenek başına düşecek miktarı yazın (ör. 30 ya da 0,5).'
+        : !units.some((u) => u.id === unitId)
+          ? 'Birimi seçin.'
+          : delta === null
+            ? 'Ek fiyatı TL olarak yazın (eksi olamaz).'
+            : groupMode === 'existing' && !groupId
+              ? 'Var olan bir grup seçin.'
+              : groupMode === 'new' && !groupName.trim()
+                ? 'Grubun adını yazın.'
+                : !itemIds.length
+                  ? 'En az bir ürün seçin.'
+                  : null;
+    setProblem(p);
+    if (p || !card || quantity === null || delta === null) return;
+    const name = optionName.trim();
+    const body: Record<string, unknown> = {
+      businessId,
+      stockProductId: card.id,
+      quantity,
+      unitId,
+      ...(name ? { optionName: name } : {}),
+      priceDelta: delta,
+      ...(groupMode === 'existing' ? { groupId } : { groupName: groupName.trim() }),
+      itemIds,
+    };
+    save.mutate(body, { onSuccess: (r) => setResult(stockOptionResultText(name || card.name, r)) });
+  };
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-stock-option-title">
+      <form onSubmit={submit} noValidate>
+        <DialogTitle id="pos-stock-option-title">Stok kartından seçenek ekle</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 2 }}>
+            Ekstra peynir gibi stoktan düşmesi gereken bir seçeneği tek seferde birçok ürüne ekleyin. Seçenek seçilince her ürünün reçetesinden bu miktar stoktan düşer; grup listesinde maliyeti görünür.
+          </DialogContentText>
+          {result ? (
+            <Alert severity="success" role="status">
+              {result}
+            </Alert>
+          ) : lookup.isPending ? (
+            <Loading rows={3} />
+          ) : lookup.isError ? (
+            <ErrorAlert error={lookup.error} onRetry={() => void lookup.refetch()} />
+          ) : products.length === 0 ? (
+            <Alert severity="info">
+              Henüz stok kartı yok. Önce{' '}
+              <Link component={RouterLink} to={STOCK_PATHS.products}>
+                Stok kartları
+              </Link>{' '}
+              sayfasından malzemeyi (ör. Cheddar) ekleyin.
+            </Alert>
+          ) : (
+            <Stack spacing={2}>
+              <ProductPicker
+                products={products}
+                value={productId}
+                onChange={(p) => {
+                  setProductId(p?.id ?? '');
+                  setUnitId(p ? (p.displayUnitId ?? p.unitId) : '');
+                }}
+                label="Stok kartı"
+                required
+                autoFocus
+                fullWidth
+              />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="Miktar"
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value)}
+                  required
+                  helperText="Bir seçimde düşecek miktar"
+                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
+                  fullWidth
+                />
+                <TextField select label="Birim" value={units.some((u) => u.id === unitId) ? unitId : ''} onChange={(e) => setUnitId(e.target.value)} disabled={!card} required fullWidth>
+                  {units.map((u) => (
+                    <MenuItem key={u.id} value={u.id}>
+                      {u.name} ({u.abbreviation})
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="Seçenek adı"
+                  value={optionName}
+                  onChange={(e) => setOptionName(e.target.value)}
+                  placeholder={card?.name ?? 'Örn. Ekstra cheddar'}
+                  helperText="Boş: stok kartının adı. Grupta aynı adla varsa güncellenir."
+                  slotProps={{ htmlInput: { maxLength: 80 } }}
+                  fullWidth
+                />
+                <TextField
+                  label="Ek fiyat"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="0"
+                  helperText="KDV dahil; boş: ücretsiz"
+                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+                  fullWidth
+                />
+              </Stack>
+              <Box>
+                <Typography id="pos-stock-option-group" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>
+                  Grup
+                </Typography>
+                <RadioGroup row aria-labelledby="pos-stock-option-group" value={groupMode} onChange={(e) => setGroupMode(e.target.value as 'new' | 'existing')}>
+                  <FormControlLabel value="new" control={<Radio />} label="Grup adıyla" />
+                  <FormControlLabel value="existing" control={<Radio />} label="Var olan grup" disabled={!optionGroups.length} />
+                </RadioGroup>
+                {groupMode === 'new' ? (
+                  <TextField
+                    label="Grup adı"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    helperText="Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır."
+                    slotProps={{ htmlInput: { maxLength: 60 } }}
+                    fullWidth
+                  />
+                ) : (
+                  <TextField select label="Seçim grubu" value={groupId} onChange={(e) => setGroupId(e.target.value)} helperText="Porsiyon (boy) grupları listelenmez." fullWidth>
+                    {optionGroups.map((g) => (
+                      <MenuItem key={g.id} value={g.id}>
+                        {g.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
+              </Box>
+              <Autocomplete
+                multiple
+                options={items}
+                value={items.filter((i) => itemIds.includes(i.id))}
+                onChange={(_, v) => setItemIds(v.map((i) => i.id))}
+                getOptionLabel={(i) => i.name}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                groupBy={(i) => categoryOf(i.menuCategoryId)}
+                filterSelectedOptions
+                disableCloseOnSelect
+                noOptionsText="Eklenecek ürün yok"
+                renderInput={(params) => (
+                  <TextField {...params} label="Ürünler" required helperText="Seçenek bu ürünlere eklenir. Menü ürünleri listelenmez; seçenekleri bileşen ürünlere ekleyin." />
+                )}
+              />
+              {problem && (
+                <Alert severity="error" role="alert">
+                  {problem}
+                </Alert>
+              )}
+              <ErrorAlert error={save.error} />
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          {result ? (
+            <>
+              <Button onClick={reset}>Bir tane daha ekle</Button>
+              <Button variant="contained" onClick={onClose}>
+                Kapat
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={onClose}>Vazgeç</Button>
+              <Button type="submit" variant="contained" disabled={save.isPending || lookup.isPending || !products.length}>
+                Ekle
+              </Button>
+            </>
+          )}
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}

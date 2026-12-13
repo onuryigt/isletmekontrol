@@ -136,6 +136,17 @@ const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELS
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
 const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
+/**
+ * POS-2b: menü bileşeninin adet başına ek ücreti (menü bölümündeki fiyat
+ * farkı). Satış ekranının adisyonundan okunur: aynı fişte aynı ürün
+ * anahtarlı bileşen satırlarının ortalaması × satış satırının adedi.
+ * Menü içinde olmayan satırda alt sorgu çalışmaz (tek seferlik süzgeç).
+ */
+const BUNDLE_EXTRA = sql`LEFT JOIN LATERAL (
+  SELECT SUM(l.price_delta * l.quantity) / NULLIF(SUM(l.quantity), 0) AS per_unit
+  FROM pos_tickets t JOIN pos_ticket_lines l ON l.ticket_id = t.id
+  WHERE i.in_bundle AND t.sale_id = s.id AND l.kind = 'COMPONENT' AND l.removed_at IS NULL AND l.product_key = i.product_key
+) bx ON true`;
 const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
 const STATUS_LABEL: Record<string, string> = { COMPLETED: 'Tamamlandı', CANCELLED: 'İptal', OPEN: 'Açık' };
@@ -829,11 +840,13 @@ export class SalesDepthService {
         COALESCE(SUM(${signed(sql`i.quantity`)}), 0)::float8 AS quantity,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.treat), 0)::float8 AS treat_qty,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_qty,
+        COALESCE(SUM(ROUND(bx.per_unit * i.quantity)) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_extra,
         COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount,
         COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS revenue,
         COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat_value,
         COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id ${join}
+      ${BUNDLE_EXTRA}
       WHERE ${W} GROUP BY 1 ${having} ORDER BY revenue DESC, quantity DESC, 1 LIMIT ${ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS}`);
     const revenue = raw.reduce((a, r) => a + num(r.revenue), 0);
     const quantity = raw.reduce((a, r) => a + num(r.quantity), 0);
@@ -841,7 +854,7 @@ export class SalesDepthService {
       const paid = num(r.quantity) - num(r.treat_qty);
       return {
         label: r.label, ...(by === 'product' ? { code: r.code, category: r.category } : { products: num(r.products) }),
-        quantity: qty(r.quantity), treatQty: qty(r.treat_qty), bundleQty: qty(r.bundle_qty), revenue: num(r.revenue), discount: num(r.discount), treatValue: num(r.treat_value),
+        quantity: qty(r.quantity), treatQty: qty(r.treat_qty), bundleQty: qty(r.bundle_qty), bundleExtra: num(r.bundle_extra), revenue: num(r.revenue), discount: num(r.discount), treatValue: num(r.treat_value),
         avgPrice: paid > 0 ? Math.round(num(r.revenue) / paid) : 0, receipts: num(r.receipts), share: pct(num(r.revenue), revenue),
         ...(by === 'product' ? { _link: { slug: 'matrix', params: { dim: 'product', bucket: 'day', product: String(r.label) } } } : by === 'category' ? { _link: { slug: 'sell-counts', params: { groupBy: 'product', category: String(r.label) } } } : {}),
       };
@@ -849,7 +862,7 @@ export class SalesDepthService {
     const first = { product: 'Ürün', category: 'Kategori', group: 'Rapor grubu', accounting: 'Muhasebe kodu' }[by]!;
     const columns = [
       c('label', first), ...(by === 'product' ? [c('code', 'Kod'), c('category', 'Kategori')] : [c('products', 'Ürün çeşidi', 'number')]), c('quantity', 'Adet', 'number'), c('treatQty', 'İkram adedi', 'number'),
-      c('bundleQty', 'Menü içinde', 'number'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
+      c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
     ];
     const top = rows[0];
     const most = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
@@ -857,7 +870,7 @@ export class SalesDepthService {
       range,
       columns,
       rows,
-      totals: { quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0 },
+      totals: { quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), bundleExtra: rows.reduce((a, r) => a + r.bundleExtra, 0), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0 },
       cards: [
         { key: 'quantity', label: 'Satılan adet', value: qty(quantity), kind: 'number' },
         { key: 'revenue', label: 'Tutar', value: revenue, kind: 'money' },

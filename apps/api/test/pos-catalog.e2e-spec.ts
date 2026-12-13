@@ -56,7 +56,8 @@ describe('POS-1 katalog ve ödeme yöntemleri', () => {
     expect(tost.body).toMatchObject({ productCategoryId: reportCat, taxRateBp: 1000, productKey: 'c:t1' });
     const dupCode = await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', code: 't1', price: 100 }).expect(400);
     expect(dupCode.body.message).toMatch(/kod/);
-    await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', barcode: '111222', price: 100 }).expect(400);
+    const dupBarcode = await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', barcode: '111222', price: 100 }).expect(409);
+    expect(dupBarcode.body).toMatchObject({ code: 'BARCODE_TAKEN' });
     await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Ayran', price: 3_000, menuCategoryId: cat2 }).expect(201);
     await api(A).put('/pos/menu/categories/order').send({ businessId: A.businessId, ids: [cat2, catId] }).expect(200);
     const menu = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;

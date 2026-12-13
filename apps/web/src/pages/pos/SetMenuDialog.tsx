@@ -9,25 +9,28 @@
  * - "Ekle" her adımda görünür; tüm bölümler geçerli olunca açılır.
  * Klavye: 1–9 adımdaki bileşeni seçer, Enter geçerliyse ekler (değilse
  * sıradaki adıma geçer), Esc kapatır.
+ * POS-2b: bileşenin koşullu seçim grubu koşulu sağlanınca görünür (ekran
+ * okuyucuya söylenir); düzenlemede adet değişir; "açık kalsın" anahtarı.
  */
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import HistoryIcon from '@mui/icons-material/History';
-import { Box, Button, ButtonBase, Dialog, DialogContent, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
-import { type ComponentPick, lineTotal, type SaleItem } from '../../lib/pos';
+import { type ComponentPick, lineTotal, type SaleItem, type SaleSlot } from '../../lib/pos';
 import {
+  activeGroupIds,
   activeSlot,
   chooseAlternative,
+  componentGroupsOf,
   componentPicks,
   defaultSetSelection,
   type GroupMap,
-  resolveGroups,
   type SelectionPayload,
   selectionKey,
   setComponentOptions,
@@ -44,7 +47,7 @@ import {
   validateSet,
 } from '../../lib/posOptions';
 import { NoteField } from './NoteEditor';
-import { DialogHeader, digitOf, isSubmitEnter, SelectionFooter } from './OptionDialog';
+import { DialogHeader, digitOf, isSubmitEnter, LiveText, SelectionFooter, useConditionAnnouncer } from './OptionDialog';
 import { OptionGroupSection } from './OptionGroupSection';
 import { deltaText, Kbd, QtyStepper, useFocusRing } from './ui';
 
@@ -63,11 +66,15 @@ export interface SetMenuDialogProps {
   lastChoice?: SelectionPayload | null;
   busy?: boolean;
   error?: string | null;
+  /** POS-2b: "Eklemeden sonra açık kalsın" (yalnız eklemede). */
+  keepOpen?: boolean;
+  onKeepOpen?(on: boolean): void;
+  flash?: string | null;
   onClose(): void;
   onSubmit(r: SetMenuDialogResult): void;
 }
 
-export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, onClose, onSubmit }: SetMenuDialogProps) {
+export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -124,7 +131,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
     const comp = slot.components.find((c) => c.menuItemId === menuItemId);
     const chosen = (next.slots[slot.id] ?? []).some((c) => c.menuItemId === menuItemId);
     // Tek seçimli bölüm doldu ve bileşenin ayrıca seçimi yok: sıradaki adıma.
-    if (slot.maxSelect === 1 && chosen && next !== sel && !resolveGroups(comp?.groupIds, groups).length) {
+    if (slot.maxSelect === 1 && chosen && next !== sel && !componentGroupsOf(comp, groups).length) {
       const val = validateSet(item, next, groups);
       if (val.states[st.key].satisfied) setStepIdx(nextMissing(next, stepIdx));
     }
@@ -227,6 +234,11 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
       </Box>
 
       <DialogContent ref={bodyRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: { xs: 1.5, sm: 2.5 } }}>
+        {flash && (
+          <Alert severity="success" role="status" sx={{ py: 0 }}>
+            {flash}
+          </Alert>
+        )}
         {step && stepState ? (
           <SlotStep
             key={step.key}
@@ -250,8 +262,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
         error={error}
         helper={!v.valid ? v.firstMissing?.message ?? null : null}
         emphasizeHelper={tried}
-        quantity={mode === 'add' ? qty : undefined}
-        fixedQuantity={mode === 'edit' ? initial?.quantity : undefined}
+        quantity={qty}
         onQuantity={setQty}
         unitPrice={unit}
         primaryLabel={`${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(lineTotal(unit, qty))}`}
@@ -260,6 +271,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
         busy={busy}
         onSubmit={submit}
         onCancel={onClose}
+        keepOpen={mode === 'add' && onKeepOpen ? { checked: !!keepOpen, onChange: onKeepOpen } : undefined}
         extra={
           <>
             <Button onClick={goBack} disabled={stepIdx === 0} startIcon={<ChevronLeftIcon />} variant="outlined" color="inherit" sx={{ minHeight: 52, borderColor: ds.line2 }}>
@@ -379,7 +391,7 @@ function SlotStep({
                   </Box>
                   <Box component="span" sx={{ fontSize: 13, color: ds.ink2, fontVariantNumeric: 'tabular-nums' }}>
                     {delta || 'Menüye dahil'}
-                    {resolveGroups(c.groupIds, groups).length > 0 ? ' · seçenekli' : ''}
+                    {componentGroupsOf(c, groups).length > 0 ? ' · seçenekli' : ''}
                   </Box>
                   {i < 9 && <Kbd sx={{ position: 'absolute', top: 8, right: 8 }}>{i + 1}</Kbd>}
                 </ButtonBase>
@@ -400,30 +412,54 @@ function SlotStep({
       {/* Seçilen bileşenin kendi seçimleri (ör. burger pişme) */}
       {choices.map((choice) => {
         const comp = slot.components.find((x) => x.menuItemId === choice.menuItemId);
-        const gs = resolveGroups(comp?.groupIds, groups);
-        if (!comp || !gs.length) return null;
-        const cv = validateOptions(gs, choice.options);
-        return (
-          <Box key={choice.menuItemId} sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: { xs: 0, sm: 2 }, borderLeft: { sm: `3px solid ${ds.line2}` } }}>
-            <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15, color: ds.ink2 }}>
-              {comp.name} seçenekleri
-            </Typography>
-            {gs.map((g) => (
-              <OptionGroupSection
-                key={g.id}
-                group={g}
-                headingLevel="h4"
-                titlePrefix={`${comp.name} · `}
-                picks={choice.options[g.id]}
-                state={cv.states[g.id]}
-                onToggle={(o) => setSel((prev) => setComponentOptions(prev, slot.id, comp.menuItemId, toggleOption(currentOptions(prev, slot.id, comp.menuItemId), g, o)))}
-                onStep={(o, d) => setSel((prev) => setComponentOptions(prev, slot.id, comp.menuItemId, stepOption(currentOptions(prev, slot.id, comp.menuItemId), g, o, d)))}
-              />
-            ))}
-          </Box>
-        );
+        if (!comp) return null;
+        return <ComponentOptions key={choice.menuItemId} comp={comp} slotId={slot.id} options={choice.options} groups={groups} setSel={setSel} />;
       })}
     </>
+  );
+}
+
+/** Seçilen bileşenin kendi seçimleri (ör. burger pişme); koşullu grup koşulu sağlanınca görünür. */
+function ComponentOptions({
+  comp,
+  slotId,
+  options,
+  groups,
+  setSel,
+}: {
+  comp: SaleSlot['components'][number];
+  slotId: string;
+  options: SetSelection['slots'][string][number]['options'];
+  groups: GroupMap;
+  setSel(fn: (prev: SetSelection) => SetSelection): void;
+}) {
+  const ds = useDs();
+  const gs = useMemo(() => componentGroupsOf(comp, groups), [comp, groups]);
+  const active = useMemo(() => activeGroupIds(gs, options), [gs, options]);
+  const announce = useConditionAnnouncer(gs, active, `${comp.name}: `);
+  if (!gs.length) return null;
+  const cv = validateOptions(gs, options);
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: { xs: 0, sm: 2 }, borderLeft: { sm: `3px solid ${ds.line2}` } }}>
+      <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15, color: ds.ink2 }}>
+        {comp.name} seçenekleri
+      </Typography>
+      {gs
+        .filter((g) => active.has(g.id))
+        .map((g) => (
+          <OptionGroupSection
+            key={g.id}
+            group={g}
+            headingLevel="h4"
+            titlePrefix={`${comp.name} · `}
+            picks={options[g.id]}
+            state={cv.states[g.id]}
+            onToggle={(o) => setSel((prev) => setComponentOptions(prev, slotId, comp.menuItemId, toggleOption(currentOptions(prev, slotId, comp.menuItemId), g, o, gs)))}
+            onStep={(o, d) => setSel((prev) => setComponentOptions(prev, slotId, comp.menuItemId, stepOption(currentOptions(prev, slotId, comp.menuItemId), g, o, d, gs)))}
+          />
+        ))}
+      <LiveText text={announce} />
+    </Box>
   );
 }
 
@@ -476,7 +512,7 @@ function Summary({
                   {choices.length ? (
                     choices.map((c) => {
                       const comp = slot.components.find((x) => x.menuItemId === c.menuItemId);
-                      const gs = resolveGroups(comp?.groupIds, groups);
+                      const gs = componentGroupsOf(comp, groups);
                       const opts = gs.flatMap((g) => g.options.filter((o) => (c.options[g.id]?.[o.id] ?? 0) > 0).map((o) => `${(c.options[g.id]?.[o.id] ?? 0) > 1 ? `${c.options[g.id][o.id]}× ` : ''}${o.name}`));
                       const extra = (comp?.priceDelta ?? 0) + gs.reduce((a, g) => (g.kind === 'PORTION' ? a : a + g.options.reduce((b, o) => b + o.priceDelta * (c.options[g.id]?.[o.id] ?? 0), 0)), 0);
                       return (

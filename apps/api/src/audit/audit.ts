@@ -433,6 +433,16 @@ export const AUDIT_ACTIONS = {
   'pos.stock_out': 'Ürün tükendi işaretlendi',
   'pos.stock_back': 'Tükendi işareti kaldırıldı',
   'pos.ticket_takeover': 'Adisyon devralındı',
+  // POS-1b: katalog ekleri
+  'pos.price_scheduled': 'İleri tarihli fiyat girildi',
+  'pos.price_schedule_cancelled': 'İleri tarihli fiyat iptal edildi',
+  'pos.prices_bulk_updated': 'Toplu fiyat/KDV güncellendi',
+  'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
+  'pos.prices_imported': 'Excel ile fiyat içe alındı',
+  'pos.item_image_set': 'Ürün görseli yüklendi',
+  'pos.item_image_removed': 'Ürün görseli kaldırıldı',
+  // POS-2b: seçenek ekleri
+  'pos.stock_option_added': 'Stok kartı ürünlere seçenek olarak eklendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

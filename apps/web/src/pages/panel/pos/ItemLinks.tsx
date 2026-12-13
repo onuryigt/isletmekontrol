@@ -1,7 +1,7 @@
 /**
  * Ürün penceresindeki POS-2 bölümleri: ürünün seçim grupları ve menü
  * ürününün bölümleri (sıralı; alternatif grup adıyla). Değişiklik pencere
- * kaydedilince gönderilir.
+ * kaydedilince gönderilir. POS-2b: grupların koşulları ("Şu seçilince sor").
  */
 import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Autocomplete, Box, Card, IconButton, Link, Stack, TextField, Typography } from '@mui/material';
@@ -11,7 +11,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import type { OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
-import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, selectionText, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
+import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
 import { draggingSx, useSortable } from './Sortable';
 
 export type SlotLink = { slotId: string; alternativeGroup: string | null };
@@ -29,15 +29,58 @@ function SectionHead({ title, to, linkText, id }: { title: string; to: string; l
   );
 }
 
-/** Ürünün seçim grupları: satış ekranında bu sırayla sorulur. */
-export function OptionGroupLinks({ businessId, value, onChange }: { businessId: string; value: string[]; onChange(ids: string[]): void }) {
+type GroupOption = OptionGroupAdmin['options'][number] & { groupName: string };
+
+/**
+ * Ürünün seçim grupları: satış ekranında bu sırayla sorulur. POS-2b: her
+ * grup (ilki hariç) "Şu seçilince sor" ile önceki grupların seçeneklerine
+ * bağlanabilir; sıra değişince önceki grupta kalmayan seçenek koşuldan düşer.
+ */
+export function OptionGroupLinks({
+  businessId,
+  value,
+  onChange,
+  conditions = {},
+  onConditions,
+}: {
+  businessId: string;
+  value: string[];
+  onChange(ids: string[]): void;
+  conditions?: Record<string, string[]>;
+  onConditions?(c: Record<string, string[]>): void;
+}) {
   const q = usePosOptionGroups(businessId);
   const [picker, setPicker] = useState(0);
+  const [notice, setNotice] = useState('');
   const groups = q.data?.groups ?? [];
   const byId = new Map(groups.map((g) => [g.id, g]));
+  const optionGroup = new Map(groups.flatMap((g) => g.options.map((o) => [o.id, g.id] as const)));
   const linked = value.map((id) => byId.get(id) ?? ({ id, name: 'Bilinmeyen grup', archived: true } as OptionGroupAdmin));
   const candidates = groups.filter((g) => !g.archived && !value.includes(g.id));
-  const sort = useSortable<OptionGroupAdmin>({ items: linked, getId: (g) => g.id, getLabel: (g) => g.name, onReorder: onChange });
+
+  /** Grup listesi değişince koşullar sıraya göre ayıklanır; düşen koşul söylenir. */
+  const change = (ids: string[]) => {
+    onChange(ids);
+    if (!onConditions || !q.data) return;
+    const next = pruneConditions(ids, conditions, optionGroup);
+    const lost = ids.filter((id) => (conditions[id]?.length ?? 0) > (next[id]?.length ?? 0));
+    if (lost.length || Object.keys(conditions).some((k) => !ids.includes(k))) onConditions(next);
+    if (lost.length)
+      setNotice(
+        lost
+          .map((id) => {
+            const name = byId.get(id)?.name ?? 'Grup';
+            if (ids.indexOf(id) === 0) return `${name} artık ilk sırada; koşulu kaldırıldı.`;
+            return next[id]?.length ? `${name}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.` : `${name}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.`;
+          })
+          .join(' '),
+      );
+  };
+  const sort = useSortable<OptionGroupAdmin>({ items: linked, getId: (g) => g.id, getLabel: (g) => g.name, onReorder: change });
+  const optName = (id: string) => {
+    const g = byId.get(optionGroup.get(id) ?? '');
+    return g?.options.find((o) => o.id === id)?.name ?? 'Silinmiş seçenek';
+  };
   return (
     <Box>
       <SectionHead id="pos-item-groups" title="Seçim grupları" to={POS_PATHS.options} linkText="Grupları yönet →" />
@@ -48,32 +91,82 @@ export function OptionGroupLinks({ businessId, value, onChange }: { businessId: 
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Ürün satılırken bu sırayla sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez.
+            {onConditions ? ' Bir grubu yalnız önceki bir grupta belli bir seçenek seçilince sordurmak için "Şu seçilince sor"u kullanın (ör. "Soslu" seçilince "Sos").' : ''}
           </Typography>
           {sort.live}
+          {notice && (
+            <Alert severity="info" role="status" onClose={() => setNotice('')} sx={{ mb: 1 }}>
+              {notice}
+            </Alert>
+          )}
           {linked.length > 0 && (
             <Stack component="ol" spacing={0.75} aria-labelledby="pos-item-groups" sx={{ listStyle: 'none', p: 0, m: 0, mb: 1 }}>
-              {sort.ordered.map((g) => (
-                <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ px: 1, py: 0.5, ...draggingSx }}>
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    {sort.handle(g)}
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="body2" fontWeight={600} noWrap>
-                        {g.name}
-                        {g.archived ? ' (arşivde)' : ''}
-                      </Typography>
-                      {g.options && (
-                        <Typography variant="caption" color="text.secondary" noWrap component="p" sx={{ m: 0 }}>
-                          {selectionText(g)} · {g.options.map((o) => o.name).join(', ')}
+              {sort.ordered.map((g) => {
+                const at = value.indexOf(g.id);
+                const earlier: GroupOption[] = value
+                  .slice(0, at)
+                  .map((id) => byId.get(id))
+                  .filter((x): x is OptionGroupAdmin => !!x?.options)
+                  .flatMap((pg) => pg.options.map((o) => ({ ...o, groupName: pg.name })));
+                const chosen = conditions[g.id] ?? [];
+                const chosenOpts = chosen.map((id) => earlier.find((o) => o.id === id) ?? ({ id, name: optName(id), groupName: '' } as GroupOption));
+                return (
+                  <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ px: 1, py: 0.5, ...draggingSx }}>
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      {sort.handle(g)}
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={600} noWrap>
+                          {g.name}
+                          {g.archived ? ' (arşivde)' : ''}
                         </Typography>
-                      )}
-                    </Box>
-                    {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[groupTab(g)]} />}
-                    <IconButton size="small" aria-label={`${g.name} grubunu üründen kaldır`} onClick={() => onChange(value.filter((id) => id !== g.id))}>
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </Stack>
-                </Card>
-              ))}
+                        {g.options && (
+                          <Typography variant="caption" color="text.secondary" noWrap component="p" sx={{ m: 0 }}>
+                            {selectionText(g)} · {g.options.map((o) => o.name).join(', ')}
+                          </Typography>
+                        )}
+                      </Box>
+                      {chosen.length > 0 && <StatusBadge status="info" label="Koşullu" />}
+                      {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[groupTab(g)]} />}
+                      <IconButton size="small" aria-label={`${g.name} grubunu üründen kaldır`} onClick={() => change(value.filter((id) => id !== g.id))}>
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                    {onConditions && at > 0 && (
+                      <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.25 }}>
+                        <Autocomplete
+                          multiple
+                          size="small"
+                          options={earlier}
+                          value={chosenOpts}
+                          groupBy={(o) => o.groupName}
+                          getOptionLabel={(o) => o.name}
+                          isOptionEqualToValue={(a, b) => a.id === b.id}
+                          disableCloseOnSelect
+                          filterSelectedOptions
+                          onChange={(_, v) => {
+                            const ids = v.map((o) => o.id);
+                            const next = { ...conditions };
+                            if (ids.length) next[g.id] = ids;
+                            else delete next[g.id];
+                            onConditions(next);
+                          }}
+                          noOptionsText="Önceki gruplarda seçenek yok"
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              label="Şu seçilince sor"
+                              placeholder={chosen.length ? undefined : 'Her zaman sorulur'}
+                              helperText={chosen.length ? `Yalnız ${chosen.map(optName).join(' ya da ')} seçilince sorulur; yoksa zorunluluğu aranmaz.` : 'Boş: her zaman sorulur.'}
+                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': `${g.name}: Şu seçilince sor` } }}
+                            />
+                          )}
+                          sx={{ maxWidth: 480 }}
+                        />
+                      </Box>
+                    )}
+                  </Card>
+                );
+              })}
             </Stack>
           )}
           {groups.length === 0 ? (
@@ -92,7 +185,7 @@ export function OptionGroupLinks({ businessId, value, onChange }: { businessId: 
               getOptionLabel={(g) => g.name}
               onChange={(_, g) => {
                 if (!g) return;
-                onChange([...value, g.id]);
+                change([...value, g.id]);
                 setPicker((n) => n + 1);
               }}
               renderOption={(props, g) => {

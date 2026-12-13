@@ -17,6 +17,7 @@ import {
   UpdateNotePresetDto,
   UpdateOptionGroupDto,
   UpdateSlotDto,
+  StockOptionToItemsDto,
   CreateCategoryDto,
   CreateItemDto,
   CreatePaymentMethodDto,
@@ -148,6 +149,14 @@ export class PosAdminController {
   @RequirePermission('POS_MANAGE')
   createOptionGroup(@CurrentAccess() access: Access, @Body() dto: CreateOptionGroupDto) {
     return this.options.createGroup(access, dto);
+  }
+
+  /** POS-2b: stok kartından ürünlere seçenek olarak ekle. */
+  @Post('option-groups/from-stock')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  addStockOption(@CurrentAccess() access: Access, @Body() dto: StockOptionToItemsDto) {
+    return this.options.addStockOption(access, dto);
   }
 
   @Put('option-groups/order')

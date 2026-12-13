@@ -1,19 +1,24 @@
 /**
  * Satış ekranı ödeme yöntemleri (POS-1): tür, ad ve gün sonu kasa
  * kapanışındaki karşılığı. İlk açılışta Nakit, Kredi kartı ve Yemek kartı
- * sunucuda kendiliğinden oluşur.
+ * sunucuda kendiliğinden oluşur. POS-1b: POS ödeme tipi ve davranış
+ * bayrakları (fiş, çekmece, para üstü, entegrasyonsuz kapanış).
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
+  Box,
   Button,
   Card,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
+  ListItemText,
   MenuItem,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -23,18 +28,56 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ArchiveToggle, type ArchiveView } from '../../../components/table/ArchiveToggle';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { PAYMENT_KIND_LABEL, type PaymentKind, type PosPaymentMethodRow, type PosPaymentMethodsResponse } from '../../../lib/pos';
+import {
+  PAYMENT_KIND_LABEL,
+  type PaymentKind,
+  type PaymentMethodFlags,
+  type PosPaymentMethodRow,
+  type PosPaymentMethodsResponse,
+  TERMINAL_TYPE_INFO,
+  TERMINAL_TYPES,
+  type TerminalType,
+} from '../../../lib/pos';
 import { POS_METHODS_INVALIDATE, usePosPaymentMethods } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 
 const KINDS = Object.keys(PAYMENT_KIND_LABEL) as PaymentKind[];
+
+/** Yeni yöntemde türe göre önerilen bayraklar (sunucudaki hazır yöntemlerle aynı). */
+export function defaultFlags(kind: PaymentKind): PaymentMethodFlags {
+  return {
+    terminalType: kind === 'CASH' ? 'CASH' : kind === 'CARD' ? 'CARD' : 'NONE',
+    printReceipt: kind === 'CARD',
+    openDrawer: kind === 'CASH',
+    showChangeCalculator: kind === 'CASH',
+    allowCloseWithoutIntegration: true,
+  };
+}
+
+/** Listedeki ayar rozetleri. */
+function FlagBadges({ m }: { m: PosPaymentMethodRow }) {
+  const badges: { key: string; label: string; status: 'info' | 'ontrack' | 'behind' }[] = [];
+  if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TYPE_INFO[m.terminalType].label}`, status: 'info' });
+  if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
+  if (m.openDrawer) badges.push({ key: 'd', label: 'Çekmece', status: 'ontrack' });
+  if (m.showChangeCalculator) badges.push({ key: 'c', label: 'Para üstü', status: 'ontrack' });
+  if (m.allowCloseWithoutIntegration === false) badges.push({ key: 'i', label: 'Cihaz onayı şart', status: 'behind' });
+  if (!badges.length) return <Typography variant="body2" color="text.secondary">—</Typography>;
+  return (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label={`${m.name} ayarları`}>
+      {badges.map((b) => (
+        <StatusBadge key={b.key} status={b.status} label={b.label} />
+      ))}
+    </Stack>
+  );
+}
 
 export function PosPaymentMethodsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
@@ -113,6 +156,9 @@ export function PosPaymentMethodsPage() {
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
                     Kasadaki karşılık: {counterpart(m)}
                   </Typography>
+                  <Box sx={{ mt: 1 }}>
+                    <FlagBadges m={m} />
+                  </Box>
                   {actions(m)}
                 </Card>
               ))}
@@ -126,6 +172,7 @@ export function PosPaymentMethodsPage() {
                       <TableCell>Ad</TableCell>
                       <TableCell>Tür</TableCell>
                       <TableCell>Kasadaki karşılık</TableCell>
+                      <TableCell>Ayarlar</TableCell>
                       <TableCell align="right">İşlemler</TableCell>
                     </TableRow>
                   </TableHead>
@@ -135,6 +182,9 @@ export function PosPaymentMethodsPage() {
                         <TableCell sx={{ fontWeight: 600 }}>{m.name}</TableCell>
                         <TableCell>{m.kindLabel || PAYMENT_KIND_LABEL[m.kind]}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
+                        <TableCell>
+                          <FlagBadges m={m} />
+                        </TableCell>
                         <TableCell align="right">{actions(m)}</TableCell>
                       </TableRow>
                     ))}
@@ -154,6 +204,22 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
   const [kind, setKind] = useState<PaymentKind>(method?.kind ?? 'CARD');
   const [name, setName] = useState(method?.name ?? '');
   const [lineId, setLineId] = useState(method?.closingLine?.id ?? '');
+  const [flags, setFlags] = useState<PaymentMethodFlags>(() =>
+    method
+      ? {
+          terminalType: method.terminalType ?? 'NONE',
+          printReceipt: !!method.printReceipt,
+          openDrawer: !!method.openDrawer,
+          showChangeCalculator: !!method.showChangeCalculator,
+          allowCloseWithoutIntegration: method.allowCloseWithoutIntegration !== false,
+        }
+      : defaultFlags('CARD'),
+  );
+  const [flagsTouched, setFlagsTouched] = useState(false);
+  const setFlag = <K extends keyof PaymentMethodFlags>(k: K, v: PaymentMethodFlags[K]) => {
+    setFlagsTouched(true);
+    setFlags((f) => ({ ...f, [k]: v }));
+  };
   const save = useAccountMutation(
     (api, body: object) => (method ? api.patch(`/pos/payment-methods/${method.id}`, body) : api.post('/pos/payment-methods', { businessId, ...body })),
     POS_METHODS_INVALIDATE,
@@ -161,7 +227,7 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
   const line = data.closingLines.find((l) => l.id === lineId);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ kind, name: name.trim(), closingLineId: lineId || null }, { onSuccess: onClose });
+    save.mutate({ kind, name: name.trim(), closingLineId: lineId || null, ...flags }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
@@ -169,7 +235,17 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
         <DialogTitle id="pos-method-title">{method ? 'Ödeme yöntemini düzenle' : 'Ödeme yöntemi ekle'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Tür" value={kind} onChange={(e) => setKind(e.target.value as PaymentKind)}>
+            <TextField
+              select
+              label="Tür"
+              value={kind}
+              onChange={(e) => {
+                const k = e.target.value as PaymentKind;
+                setKind(k);
+                // Yeni yöntemde, elle değiştirilmediyse türün önerdiği ayarlar gelir.
+                if (!method && !flagsTouched) setFlags(defaultFlags(k));
+              }}
+            >
               {KINDS.map((k) => (
                 <MenuItem key={k} value={k}>
                   {PAYMENT_KIND_LABEL[k]}
@@ -190,6 +266,39 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
                 "{line.name}" kalemi yalnız belirli ödeme adlarını sayıyor. Kaydedince "{name.trim()}" adı bu kalemin eşleşen adlarına eklenir.
               </Alert>
             )}
+            <TextField
+              select
+              label="POS ödeme tipi"
+              value={flags.terminalType}
+              onChange={(e) => setFlag('terminalType', e.target.value as TerminalType)}
+              helperText={TERMINAL_TYPE_INFO[flags.terminalType].hint}
+              slotProps={{ select: { renderValue: (v) => TERMINAL_TYPE_INFO[v as TerminalType].label } }}
+            >
+              {TERMINAL_TYPES.map((t) => (
+                <MenuItem key={t} value={t}>
+                  <ListItemText primary={TERMINAL_TYPE_INFO[t].label} secondary={TERMINAL_TYPE_INFO[t].hint} slotProps={{ secondary: { sx: { whiteSpace: 'normal' } } }} />
+                </MenuItem>
+              ))}
+            </TextField>
+            <Box role="group" aria-label="Ödeme davranışı">
+              <FlagSwitch label="Fiş çıktısı" hint="Ödemeden sonra fiş yazdırılsın." checked={flags.printReceipt} onChange={(v) => setFlag('printReceipt', v)} />
+              <FlagSwitch label="Çekmeceyi aç" hint="Ödemeden sonra para çekmecesi açılsın." checked={flags.openDrawer} onChange={(v) => setFlag('openDrawer', v)} />
+              <FlagSwitch
+                label="Para üstü hesaplayıcı"
+                hint={kind === 'CASH' ? 'Satış ekranında alınan tutar sorulur ve para üstü gösterilir. Kapalıysa tam tutar tek dokunuşla alınır.' : 'Yalnız nakit türünde kullanılır.'}
+                checked={flags.showChangeCalculator}
+                onChange={(v) => setFlag('showChangeCalculator', v)}
+              />
+              <FlagSwitch
+                label="Entegrasyon olmadan kapatılabilsin"
+                hint="POS cihazı bağlı değilse ya da yanıt vermezse kasiyer adisyonu yine de kapatabilir. Kapalıysa cihaz onayı beklenir."
+                checked={flags.allowCloseWithoutIntegration}
+                onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
+              />
+            </Box>
+            <Alert severity="info" icon={false}>
+              Fiş çıktısı, çekmece ve POS cihazına gönderim, cihaz bağlantıları geldiğinde çalışmaya başlar; ayarlarınız şimdiden kaydedilir. Para üstü hesaplayıcı satış ekranında hemen geçerlidir.
+            </Alert>
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>
@@ -201,5 +310,17 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
         </DialogActions>
       </form>
     </Dialog>
+  );
+}
+
+function FlagSwitch({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange(v: boolean): void }) {
+  const hintId = useId();
+  return (
+    <Box sx={{ py: 0.5 }}>
+      <FormControlLabel control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-describedby': hintId } }} />} label={label} />
+      <Typography id={hintId} variant="body2" color="text.secondary" sx={{ pl: 6.5, mt: -0.5 }}>
+        {hint}
+      </Typography>
+    </Box>
   );
 }

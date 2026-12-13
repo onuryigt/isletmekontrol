@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketLine } from '../../lib/pos';
 import { CommandQueue } from './commandQueue';
 import { classifyPosError, newOpId } from './posApi';
+import { childRows } from './TicketPanel';
 import { applyOptimistic, parseMoneyInput, vatOf } from './ticketModel';
 import { createBarcodeBuffer } from './useBarcode';
 
@@ -220,5 +221,58 @@ describe('iyimser adisyon ve yardımcılar', () => {
     expect(classifyPosError(new ApiError(403, 'x', 'POS_BRANCH_CLOSED'))).toBe('blocked');
     expect(classifyPosError(new ApiError(0, 'x'))).toBe('network');
     expect(classifyPosError(new ApiError(400, 'x', 'POS_ITEM_NOT_FOUND'))).toBe('other');
+  });
+});
+
+describe('iyimser adisyon: bekleyen kalemin alt satırları (POS-2b)', () => {
+  const sut: SaleOptionGroup = { id: 'g-sut', name: 'Süt', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-yulaf', name: 'Yulaf sütü', priceDelta: 1200, isDefault: false }, { id: 'o-inek', name: 'İnek sütü', priceDelta: 0, isDefault: true }] };
+  const boy: SaleOptionGroup = { id: 'g-boy', name: 'Boy', prompt: null, kind: 'PORTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-buyuk', name: 'Büyük', priceDelta: 1500, isDefault: true }] };
+  const shot: SaleOptionGroup = { id: 'g-ek', name: 'Ekstra', prompt: null, kind: 'OPTION', minSelect: 0, maxSelect: 3, allowRepeat: true, options: [{ id: 'o-shot', name: 'Ekstra shot', priceDelta: 900, isDefault: false }] };
+  const pisme: SaleOptionGroup = { id: 'g-pisme', name: 'Pişme', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-az', name: 'Az pişmiş', priceDelta: 0, isDefault: false }] };
+  const groups = new Map([sut, boy, shot, pisme].map((g) => [g.id, g]));
+  const latte: SaleItem = { id: 'latte', categoryId: null, name: 'Latte', code: null, barcode: null, price: 9000, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: ['g-boy', 'g-sut', 'g-ek'], slots: [], splitOptionsPerUnit: true };
+  const menu: SaleItem = {
+    id: 'menu', categoryId: null, name: 'Öğle menüsü', code: null, barcode: null, price: 35_000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'SET', groupIds: [],
+    slots: [{ id: 's-ana', name: 'Ana yemek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null, components: [{ menuItemId: 'burger', name: 'Burger', listPrice: 25_000, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: ['g-pisme'] }] }],
+  };
+  const items = new Map([latte, menu].map((i) => [i.id, i]));
+
+  it('seçimli ekleme yanıt beklenmeden seçenek alt satırlarıyla görünür (porsiyon adda)', () => {
+    const v = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', quantity: 2, options: [{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }, { optionId: 'o-shot', quantity: 2 }] } }], items, groups)!;
+    const l = v.lines[0];
+    expect(l).toMatchObject({ name: 'Latte (Büyük)', pending: true, quantity: 2, displayUnitPrice: 9000 + 1500 + 1200 + 1800 });
+    expect(childRows(l.children).map((r) => [r.text, r.amount])).toEqual([
+      ['+ Yulaf sütü', 2400],
+      ['+ 2× Ekstra shot', 3600],
+    ]);
+  });
+
+  it('menü ürünü: bileşen ve bileşen seçeneği girintili', () => {
+    const v = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'menu', components: [{ slotId: 's-ana', menuItemId: 'burger', options: [{ optionId: 'o-az' }] }] } }], items, groups)!;
+    expect(childRows(v.lines[0].children).map((r) => [r.text, r.depth])).toEqual([
+      ['Ana yemek: Burger', 0],
+      ['+ Az pişmiş', 1],
+    ]);
+  });
+
+  it('adet boyunca dağıtılan ekleme: aynı seçimli adetler tek bekleyen kalem', () => {
+    const v = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', units: [{ options: [{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }] }, { options: [{ optionId: 'o-buyuk' }, { optionId: 'o-inek' }] }, { options: [{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }] }] } }], items, groups)!;
+    expect(v.lines.map((l) => [l.quantity, childRows(l.children).map((r) => r.text).join(',')])).toEqual([
+      [2, '+ Yulaf sütü'],
+      [1, '+ İnek sütü'],
+    ]);
+    expect(v.itemCount).toBe(3);
+    expect(v.total).toBe(2 * (10_500 + 1200) + 10_500);
+  });
+
+  it('düzenleme: seçim, adet ve not yanıt beklenmeden değişir', () => {
+    const line: TicketLine = {
+      id: 'l1', menuItemId: 'latte', kind: 'ITEM', name: 'Latte (Büyük)', code: null, categoryName: null, unitPrice: 10_500, quantity: 1, total: 10_500, taxRateBp: 1000, addedByName: 'Ayşe',
+      note: null, configKey: 'k', children: [], displayUnitPrice: 10_500, displayTotal: 10_500,
+    };
+    const v = applyOptimistic(ticket({ lines: [line] }), [{ opId: 'o1', cmd: { type: 'UPDATE_LINE', lineId: 'l1', quantity: 3, options: [{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }], note: 'Sıcak' } }], items, groups)!;
+    expect(v.lines[0]).toMatchObject({ pending: true, quantity: 3, note: 'Sıcak', displayUnitPrice: 11_700, displayTotal: 35_100 });
+    expect(childRows(v.lines[0].children).map((r) => r.text)).toEqual(['+ Yulaf sütü']);
+    expect(v.total).toBe(35_100);
   });
 });

@@ -6,27 +6,37 @@
  * Klavye: 1–9 etkin gruptan seçer, Enter ekler, Esc kapatır. Zorunlu tek
  * seçimli grup seçilince odak sıradaki eksik gruba (yoksa Ekle'ye) geçer:
  * varsayılanlarla tamam olan ürün iki dokunuşta eklenir (ürün → Ekle).
+ *
+ * POS-2b: koşullu grup yalnız koşulu sağlanınca görünür (belirince ekran
+ * okuyucuya söylenir). "Seçenekleri adet boyunca dağıt" ürününde adet 1'den
+ * büyükse her adet ayrı sekmede seçilir; Ekle tek komutla (`units`) gönderir.
+ * Düzenlemede adet de değişir.
  */
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import HistoryIcon from '@mui/icons-material/History';
-import { Alert, Box, Button, CircularProgress, Dialog, DialogContent, IconButton, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogContent, FormControlLabel, IconButton, Stack, Switch, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import { lineTotal, type OptionPick, type SaleItem } from '../../lib/pos';
+import { lineTotal, type OptionPick, type SaleItem, type SaleOptionGroup, type UnitSelection } from '../../lib/pos';
 import {
+  activeGroupIds,
   defaultOptionSelection,
   type GroupMap,
   groupMin,
   isSingle,
   itemDisplayName,
+  itemGroups,
   itemUnitPrice,
   type OptionSelection,
   optionPicks,
   optionSelectionFromPicks,
-  resolveGroups,
+  resizeUnits,
   type SelectionPayload,
   selectionKey,
   stepOption,
@@ -42,19 +52,26 @@ export interface OptionDialogResult {
   options: OptionPick[];
   note: string | null;
   quantity: number;
+  /** POS-2b: adet boyunca dağıtılmış seçim (adet > 1 ve ürün bayrağı açıkken; `options` ilk adedinki). */
+  units?: UnitSelection[];
 }
 
 export interface OptionDialogProps {
   item: SaleItem;
   groups: GroupMap;
   notePresets: { id: string; text: string }[];
-  /** add: yeni kalem; edit: adisyondaki kalemin seçimi (adet korunur). */
+  /** add: yeni kalem; edit: adisyondaki kalemin seçimi ve adedi. */
   mode: 'add' | 'edit';
   initial?: { selection?: OptionSelection; note?: string | null; quantity?: number };
   /** Bu terminalde ürün için son kullanılan seçim. */
   lastChoice?: SelectionPayload | null;
   busy?: boolean;
   error?: string | null;
+  /** POS-2b: "Eklemeden sonra açık kalsın" (yalnız eklemede). */
+  keepOpen?: boolean;
+  onKeepOpen?(on: boolean): void;
+  /** Açık kalan pencerede bir önceki eklemenin bildirimi ("Latte eklendi."). */
+  flash?: string | null;
   onClose(): void;
   onSubmit(r: OptionDialogResult): void;
 }
@@ -70,7 +87,8 @@ export function isSubmitEnter(e: KeyboardEvent): boolean {
   if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
   const t = e.target as HTMLElement;
   if (t.tagName === 'TEXTAREA') return false;
-  if ((t.tagName === 'BUTTON' || t.getAttribute('role') === 'button' || t.tagName === 'A') && !t.hasAttribute('data-option')) return false;
+  if (t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'checkbox') return false;
+  if ((t.tagName === 'BUTTON' || t.getAttribute('role') === 'button' || t.getAttribute('role') === 'tab' || t.tagName === 'A') && !t.hasAttribute('data-option')) return false;
   return true;
 }
 
@@ -80,27 +98,87 @@ export function digitOf(e: KeyboardEvent): number | null {
   return /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : null;
 }
 
-export function OptionDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, onClose, onSubmit }: OptionDialogProps) {
+/**
+ * Koşullu grubun belirdiğini/gizlendiğini ekran okuyucuya söyler. `groups`
+ * ve `active` değişince önceki görünür kümeyle karşılaştırır.
+ */
+export function useConditionAnnouncer(groups: readonly SaleOptionGroup[], active: ReadonlySet<string>, prefix = ''): string {
+  const prev = useRef<ReadonlySet<string> | null>(null);
+  const [text, setText] = useState('');
+  const key = groups.filter((g) => active.has(g.id)).map((g) => g.id).join(',');
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = active;
+    if (!before) return;
+    const shown = groups.filter((g) => active.has(g.id) && !before.has(g.id)).map((g) => g.name);
+    const hidden = groups.filter((g) => !active.has(g.id) && before.has(g.id)).map((g) => g.name);
+    if (!shown.length && !hidden.length) return;
+    setText(
+      [shown.length ? `${prefix}${shown.join(', ')} soruluyor.` : '', hidden.length ? `${prefix}${hidden.join(', ')} artık sorulmuyor.` : ''].filter(Boolean).join(' '),
+    );
+    // Yalnız görünür küme değişince.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return text;
+}
+
+/** Görünmeyen canlı bölge (aria-live). */
+export function LiveText({ text }: { text: string }) {
+  return (
+    <Box role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+      {text}
+    </Box>
+  );
+}
+
+interface UnitDraft {
+  sel: OptionSelection;
+  note: string;
+}
+
+export function OptionDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
   const ds = useDs();
+  const ring = useFocusRing();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const titleId = useId();
-  const gs = useMemo(() => resolveGroups(item.groupIds, groups), [item.groupIds, groups]);
-  const [sel, setSel] = useState<OptionSelection>(() => initial?.selection ?? defaultOptionSelection(gs));
-  const [note, setNote] = useState(initial?.note ?? '');
+  const tabsId = useId();
+  const gs = useMemo(() => itemGroups(item, groups), [item, groups]);
+  const fresh = useCallback((): UnitDraft => ({ sel: defaultOptionSelection(gs), note: '' }), [gs]);
+  const [units, setUnits] = useState<UnitDraft[]>(() => [{ sel: initial?.selection ?? defaultOptionSelection(gs), note: initial?.note ?? '' }]);
+  const [cur, setCur] = useState(0);
   const [qty, setQty] = useState(initial?.quantity ?? 1);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const sections = useRef(new Map<string, HTMLElement>());
   const addRef = useRef<HTMLButtonElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const v = useMemo(() => validateOptions(gs, sel), [gs, sel]);
+  // Adet boyunca dağıt: yalnız eklemede ve adet > 1 iken.
+  const canSplit = mode === 'add' && !!item.splitOptionsPerUnit;
+  const split = canSplit && qty > 1 && Number.isInteger(qty);
+  const shown = split ? units.slice(0, qty) : units.slice(0, 1);
+  const idx = split ? Math.min(cur, shown.length - 1) : 0;
+  const sel = shown[idx].sel;
+  const note = shown[idx].note;
+  const setSel = useCallback((fn: OptionSelection | ((s: OptionSelection) => OptionSelection)) => setUnits((u) => u.map((x, i) => (i === idx ? { ...x, sel: typeof fn === 'function' ? fn(x.sel) : fn } : x))), [idx]);
+  const setNote = (n: string) => setUnits((u) => u.map((x, i) => (i === idx ? { ...x, note: n } : x)));
+
+  const vs = useMemo(() => shown.map((u) => validateOptions(gs, u.sel)), [gs, shown]);
+  const v = vs[idx];
+  const badUnit = vs.findIndex((x) => !x.valid);
+  const valid = badUnit < 0;
+  const active = useMemo(() => activeGroupIds(gs, sel), [gs, sel]);
+  const visibleGroups = gs.filter((g) => active.has(g.id));
+  const announce = useConditionAnnouncer(gs, active);
   const unit = itemUnitPrice(item, gs, sel);
-  const total = lineTotal(unit, qty);
+  const total = split ? shown.reduce((a, u) => a + itemUnitPrice(item, gs, u.sel), 0) : lineTotal(unit, qty);
   const name = itemDisplayName(item.name, gs, sel);
   const picks = useMemo(() => optionPicks(gs, sel), [gs, sel]);
   const lastUsable = lastChoice?.options ? lastChoice : null;
   const lastSame = !!lastUsable && selectionKey(lastUsable) === selectionKey({ options: picks });
+  const unitLabel = (k: number) => `${k + 1}. adet`;
+  const missingText = !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
 
   // Açılış: eksik grup varsa ona, yoksa Ekle'ye odak (Enter hemen ekler).
   useEffect(() => {
@@ -117,49 +195,72 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const moveOn = useCallback(
     (next: OptionSelection, fromGroup: string) => {
       const after = validateOptions(gs, next);
-      const idx = gs.findIndex((g) => g.id === fromGroup);
-      const target = gs.slice(idx + 1).find((g) => !after.states[g.id].satisfied) ?? gs.find((g) => !after.states[g.id].satisfied);
+      const i = gs.findIndex((g) => g.id === fromGroup);
+      const target = gs.slice(i + 1).find((g) => !after.states[g.id].satisfied) ?? gs.find((g) => !after.states[g.id].satisfied);
+      // Adet boyunca dağıtırken bu adet tamamsa sıradaki eksik adede geçilir.
+      const otherUnit = !target && split ? [...vs.keys()].find((k) => k > idx && !vs[k].valid) ?? [...vs.keys()].find((k) => k !== idx && !vs[k].valid) : undefined;
+      if (otherUnit !== undefined) setCur(otherUnit);
       setTimeout(() => {
         if (target) {
           setActiveGroup(target.id);
           focusFirstOption(sections.current.get(target.id));
+        } else if (otherUnit !== undefined) {
+          const g = vs[otherUnit].firstMissing?.groupId;
+          if (g) focusFirstOption(sections.current.get(g));
         } else addRef.current?.focus();
       }, 0);
     },
-    [gs],
+    [gs, split, vs, idx],
   );
 
   const toggle = useCallback(
     (groupId: string, optionId: string) => {
       const g = gs.find((x) => x.id === groupId);
       if (!g) return;
-      const next = toggleOption(sel, g, optionId);
+      const next = toggleOption(sel, g, optionId, gs);
       setSel(next);
       // Zorunlu tek seçim tamamlandı: sıradaki eksik gruba geç.
       if (next !== sel && isSingle(g) && groupMin(g) > 0) moveOn(next, g.id);
     },
-    [gs, sel, moveOn],
+    [gs, sel, setSel, moveOn],
   );
 
   const step = useCallback(
     (groupId: string, optionId: string, delta: number) => {
       const g = gs.find((x) => x.id === groupId);
-      if (g) setSel((s) => stepOption(s, g, optionId, delta));
+      if (g) setSel((s) => stepOption(s, g, optionId, delta, gs));
     },
-    [gs],
+    [gs, setSel],
   );
+
+  const changeQty = (q: number) => {
+    setQty(q);
+    if (canSplit) setUnits((u) => resizeUnits(u, Math.max(u.length, q), fresh));
+  };
+
+  const applyToAll = () => {
+    const src = shown[idx];
+    setUnits((u) => u.map(() => ({ sel: src.sel, note: src.note })));
+  };
 
   const submit = () => {
     if (busy) return;
-    if (!v.valid) {
+    if (!valid) {
       setTried(true);
-      if (v.firstMissing) focusFirstOption(sections.current.get(v.firstMissing.groupId));
+      if (split && badUnit !== idx) setCur(badUnit);
+      const g = vs[badUnit].firstMissing?.groupId;
+      setTimeout(() => g && focusFirstOption(sections.current.get(g)), 0);
+      return;
+    }
+    if (split) {
+      const list: UnitSelection[] = shown.map((u) => ({ options: optionPicks(gs, u.sel), ...(u.note.trim() ? { note: u.note.trim() } : {}) }));
+      onSubmit({ options: list[0].options ?? [], note: list[0].note ?? null, quantity: list.length, units: list });
       return;
     }
     onSubmit({ options: picks, note: note.trim() || null, quantity: qty });
   };
 
-  const activeId = activeGroup ?? v.firstMissing?.groupId ?? gs[0]?.id ?? null;
+  const activeId = (activeGroup && active.has(activeGroup) ? activeGroup : null) ?? v.firstMissing?.groupId ?? visibleGroups[0]?.id ?? null;
 
   const onKeyDown = (e: KeyboardEvent) => {
     const d = digitOf(e);
@@ -177,6 +278,16 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
       e.preventDefault();
       submit();
     }
+  };
+
+  const onTabKey = (e: KeyboardEvent) => {
+    const n = shown.length;
+    const go = e.key === 'ArrowRight' ? idx + 1 : e.key === 'ArrowLeft' ? idx - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+    if (go === null) return;
+    e.preventDefault();
+    const k = (go + n) % n;
+    setCur(k);
+    setTimeout(() => tabRefs.current[k]?.focus(), 0);
   };
 
   const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total)}`;
@@ -211,8 +322,67 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
           </Button>
         )}
       </DialogHeader>
-      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: { xs: 1.5, sm: 2 }, borderColor: ds.line }}>
-        {gs.map((g) => (
+      {split && (
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ px: { xs: 1.5, sm: 2.5 }, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}`, borderBottom: `1px solid ${ds.line}` }}>
+          <Box role="tablist" aria-label="Adetler" id={tabsId} onKeyDown={onTabKey} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0 }}>
+            {shown.map((_, k) => {
+              const on = k === idx;
+              const ok = vs[k].valid;
+              return (
+                <ButtonBase
+                  key={k}
+                  ref={(el: HTMLButtonElement | null) => {
+                    tabRefs.current[k] = el;
+                  }}
+                  role="tab"
+                  id={`${tabsId}-t${k}`}
+                  aria-selected={on}
+                  aria-controls={`${tabsId}-p`}
+                  aria-label={`${unitLabel(k)}${ok ? ', tamam' : ', eksik'}`}
+                  tabIndex={on ? 0 : -1}
+                  onClick={() => setCur(k)}
+                  sx={{
+                    flex: 'none',
+                    minHeight: 48,
+                    px: 1.5,
+                    gap: 0.75,
+                    borderRadius: '10px',
+                    fontWeight: on ? 700 : 500,
+                    fontSize: 14.5,
+                    whiteSpace: 'nowrap',
+                    border: `1px solid ${on ? ds.accent : ds.line2}`,
+                    bgcolor: on ? ds.accentSoft : 'transparent',
+                    color: ds.ink,
+                    ...ring,
+                  }}
+                >
+                  {ok ? <CheckCircleIcon sx={{ fontSize: 18, color: ds.good }} aria-hidden /> : <RadioButtonUncheckedIcon sx={{ fontSize: 18, color: tried ? ds.crit : ds.ink3 }} aria-hidden />}
+                  {unitLabel(k)}
+                </ButtonBase>
+              );
+            })}
+          </Box>
+          <Button startIcon={<ContentCopyIcon />} onClick={applyToAll} sx={{ minHeight: 48, whiteSpace: 'nowrap', flex: 'none' }}>
+            Hepsine aynısını uygula
+          </Button>
+        </Stack>
+      )}
+      <DialogContent
+        dividers
+        {...(split ? { role: 'tabpanel', id: `${tabsId}-p`, 'aria-labelledby': `${tabsId}-t${idx}` } : {})}
+        sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: { xs: 1.5, sm: 2 }, borderColor: ds.line }}
+      >
+        {flash && (
+          <Alert severity="success" role="status" sx={{ py: 0 }}>
+            {flash}
+          </Alert>
+        )}
+        {split && (
+          <Typography variant="body2" sx={{ color: ds.ink2 }}>
+            {unitLabel(idx)} için seçin. Her adet ayrı seçilir; aynı seçimli adetler adisyonda tek kalem olur.
+          </Typography>
+        )}
+        {visibleGroups.map((g) => (
           <OptionGroupSection
             key={g.id}
             ref={(el: HTMLElement | null) => {
@@ -228,6 +398,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
             onStep={(o, d) => step(g.id, o, d)}
           />
         ))}
+        <LiveText text={announce} />
         {!gs.length && <Typography sx={{ color: ds.ink2 }}>Bu ürünün seçimi yok.</Typography>}
         <Box sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
           <NoteField value={note} onChange={setNote} presets={notePresets} />
@@ -235,18 +406,18 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
       </DialogContent>
       <SelectionFooter
         error={error}
-        helper={!v.valid ? v.firstMissing?.message ?? null : null}
+        helper={missingText}
         emphasizeHelper={tried}
-        quantity={mode === 'add' ? qty : undefined}
-        fixedQuantity={mode === 'edit' ? initial?.quantity : undefined}
-        onQuantity={setQty}
+        quantity={qty}
+        onQuantity={changeQty}
         unitPrice={unit}
         primaryLabel={primary}
         primaryRef={addRef}
-        canSubmit={v.valid}
+        canSubmit={valid}
         busy={busy}
         onSubmit={submit}
         onCancel={onClose}
+        keepOpen={mode === 'add' && onKeepOpen ? { checked: !!keepOpen, onChange: onKeepOpen } : undefined}
       />
     </Dialog>
   );
@@ -280,7 +451,6 @@ export function SelectionFooter({
   helper,
   emphasizeHelper,
   quantity,
-  fixedQuantity,
   onQuantity,
   unitPrice,
   primaryLabel,
@@ -290,14 +460,13 @@ export function SelectionFooter({
   onSubmit,
   onCancel,
   extra,
+  keepOpen,
 }: {
   error?: string | null;
   helper: string | null;
   emphasizeHelper?: boolean;
-  /** Düzenlenebilir adet (ekleme). */
+  /** Düzenlenebilir adet (ekleme ve düzenleme). */
   quantity?: number;
-  /** Düzenlemede değişmeyen adet (yalnız bilgi). */
-  fixedQuantity?: number;
   onQuantity(q: number): void;
   unitPrice: number;
   primaryLabel: string;
@@ -308,6 +477,8 @@ export function SelectionFooter({
   onCancel(): void;
   /** Ana düğmenin solunda ek düğmeler (Geri/İleri). */
   extra?: ReactNode;
+  /** POS-2b: "Eklemeden sonra açık kalsın" anahtarı (terminalde hatırlanır). */
+  keepOpen?: { checked: boolean; onChange(on: boolean): void };
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -321,11 +492,6 @@ export function SelectionFooter({
       )}
       <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: 1.5 }}>
         {quantity !== undefined && <QtyStepper label="Adet" value={quantity} onChange={onQuantity} min={1} max={99} />}
-        {fixedQuantity !== undefined && fixedQuantity !== 1 && (
-          <Typography variant="body2" sx={{ color: ds.ink2 }}>
-            Adet {fixedQuantity} (değişmez)
-          </Typography>
-        )}
         <Box sx={{ flex: 1, minWidth: 120 }}>
           <Typography variant="caption" sx={{ color: ds.ink3, display: 'block' }}>
             Birim {fmtMoney(unitPrice)}
@@ -336,6 +502,13 @@ export function SelectionFooter({
             </Typography>
           )}
         </Box>
+        {keepOpen && (
+          <FormControlLabel
+            control={<Switch checked={keepOpen.checked} onChange={(e) => keepOpen.onChange(e.target.checked)} />}
+            label="Eklemeden sonra açık kalsın"
+            sx={{ m: 0, minHeight: 44, '& .MuiFormControlLabel-label': { fontSize: 14 } }}
+          />
+        )}
         <Button onClick={onCancel} color="inherit" sx={{ minHeight: 52, display: { xs: 'none', sm: 'inline-flex' } }}>
           Vazgeç
         </Button>

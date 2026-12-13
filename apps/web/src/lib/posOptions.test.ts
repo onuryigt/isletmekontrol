@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup, SalePackage, TicketChildLine } from './pos';
 import {
+  activeGroupIds,
   canAddWithoutDialog,
   chooseAlternative,
   componentPicks,
@@ -10,12 +11,16 @@ import {
   groupState,
   itemDisplayName,
   itemUnitPrice,
+  KEEP_OPEN_KEY,
   LAST_CHOICE_KEY,
+  mergeUnits,
   normalizePackage,
   noteHasPreset,
   optionPicks,
   optionSelectionFromChildren,
+  readKeepOpen,
   readLastChoice,
+  resizeUnits,
   resolveGroups,
   selectionKey,
   setComponentOptions,
@@ -29,6 +34,7 @@ import {
   toggleOption,
   validateOptions,
   validateSet,
+  writeKeepOpen,
   writeLastChoice,
 } from './posOptions';
 
@@ -267,5 +273,135 @@ describe('paket, son seçim, not', () => {
     expect(note).toBe('Acılı · Soğansız');
     expect(noteHasPreset(note, 'soğansız')).toBe(true);
     expect(toggleNotePreset(note, 'Acılı')).toBe('Soğansız');
+  });
+});
+
+describe('koşullu seçim grubu (POS-2b)', () => {
+  // Burger: Sos tercihi (Soslu/Sossuz) → Soslu seçilince Sos türü (zorunlu) → Barbekü seçilince Acı derecesi (zorunlu, varsayılanlı).
+  const tercih: SaleOptionGroup = {
+    id: 'g-tercih', name: 'Sos tercihi', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+    options: [
+      { id: 'o-soslu', name: 'Soslu', priceDelta: 0, isDefault: false },
+      { id: 'o-sossuz', name: 'Sossuz', priceDelta: 0, isDefault: true },
+    ],
+  };
+  const tur: SaleOptionGroup = {
+    id: 'g-tur', name: 'Sos türü', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+    options: [
+      { id: 'o-bbq2', name: 'Barbekü', priceDelta: 500, isDefault: false },
+      { id: 'o-mayo', name: 'Mayonez', priceDelta: 0, isDefault: false },
+    ],
+  };
+  const aci: SaleOptionGroup = {
+    id: 'g-aci', name: 'Acı derecesi', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+    options: [
+      { id: 'o-hafif', name: 'Hafif', priceDelta: 0, isDefault: true },
+      { id: 'o-cok', name: 'Çok acı', priceDelta: 0, isDefault: false },
+    ],
+  };
+  const map = new Map([tercih, tur, aci].map((g) => [g.id, g]));
+  const conditions = { 'g-tur': ['o-soslu'], 'g-aci': ['o-bbq2'] };
+  const gs = resolveGroups(['g-tercih', 'g-tur', 'g-aci'], map, conditions);
+
+  it('koşul ürünün bağından gruba yazılır; koşulsuz grupta yok', () => {
+    expect(gs.map((g) => g.showWhen)).toEqual([undefined, ['o-soslu'], ['o-bbq2']]);
+    expect(resolveGroups(['g-tur'], map).map((g) => g.showWhen)).toEqual([undefined]);
+  });
+
+  it('koşulu sağlanmayan grup gizli: zorunluluğu aranmaz, varsayılanı uygulanmaz', () => {
+    const sel = defaultOptionSelection(gs);
+    expect(sel).toEqual({ 'g-tercih': { 'o-sossuz': 1 }, 'g-tur': {}, 'g-aci': {} });
+    expect([...activeGroupIds(gs, sel)]).toEqual(['g-tercih']);
+    const v = validateOptions(gs, sel);
+    expect(v.valid).toBe(true);
+    expect(v.states['g-tur']).toMatchObject({ hidden: true, satisfied: true, required: false });
+    expect(optionPicks(gs, sel)).toEqual([{ optionId: 'o-sossuz' }]);
+  });
+
+  it('koşul sağlanınca grup belirir ve zorunlu olur; zincirde varsayılan uygulanır', () => {
+    let sel = toggleOption(defaultOptionSelection(gs), tercih, 'o-soslu', gs);
+    expect(activeGroupIds(gs, sel).has('g-tur')).toBe(true);
+    expect(activeGroupIds(gs, sel).has('g-aci')).toBe(false);
+    expect(validateOptions(gs, sel).firstMissing).toEqual({ groupId: 'g-tur', message: 'Sos türü seçilmeli' });
+    sel = toggleOption(sel, tur, 'o-bbq2', gs);
+    // Zincir: Barbekü → Acı derecesi belirir, varsayılanı (Hafif) gelir.
+    expect(sel['g-aci']).toEqual({ 'o-hafif': 1 });
+    expect(validateOptions(gs, sel).valid).toBe(true);
+    expect(optionPicks(gs, sel)).toEqual([{ optionId: 'o-soslu' }, { optionId: 'o-bbq2' }, { optionId: 'o-hafif' }]);
+    expect(itemUnitPrice({ price: 20_000 }, gs, sel)).toBe(20_500);
+  });
+
+  it('koşul kalkınca o grubun ve zincirin seçimi temizlenir', () => {
+    let sel = toggleOption(defaultOptionSelection(gs), tercih, 'o-soslu', gs);
+    sel = toggleOption(sel, tur, 'o-bbq2', gs);
+    sel = toggleOption(sel, aci, 'o-cok', gs);
+    sel = toggleOption(sel, tercih, 'o-sossuz', gs);
+    expect(sel).toEqual({ 'g-tercih': { 'o-sossuz': 1 }, 'g-tur': {}, 'g-aci': {} });
+    // Koşul tekrar sağlanınca önceki seçim değil, varsayılan gelir (Sos türünün varsayılanı yok).
+    sel = toggleOption(sel, tercih, 'o-soslu', gs);
+    expect(sel['g-tur']).toEqual({});
+  });
+
+  it('gizli grupta kalmış seçim (eski kayıt) sayılmaz, gönderilmez, fiyata katılmaz', () => {
+    const sel = { 'g-tercih': { 'o-sossuz': 1 }, 'g-tur': { 'o-bbq2': 1 }, 'g-aci': { 'o-cok': 1 } };
+    expect(activeGroupIds(gs, sel).size).toBe(1);
+    expect(optionPicks(gs, sel)).toEqual([{ optionId: 'o-sossuz' }]);
+    expect(itemUnitPrice({ price: 20_000 }, gs, sel)).toBe(20_000);
+  });
+
+  it('set menüde bileşenin koşullu grubu (bileşen `conditions`)', () => {
+    const slotGroups = new Map([...groups, ...map]);
+    const set: SaleItem = {
+      ...menu,
+      slots: [{ id: 's-ana', name: 'Ana yemek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null, components: [
+        { menuItemId: 'burger', name: 'Burger', listPrice: 25_000, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: ['g-tercih', 'g-tur'], conditions: { 'g-tur': ['o-soslu'] } },
+      ] }],
+    };
+    let sel = defaultSetSelection(set, slotGroups);
+    expect(validateSet(set, sel, slotGroups).valid).toBe(true);
+    sel = setComponentOptions(sel, 's-ana', 'burger', toggleOption(sel.slots['s-ana'][0].options, tercih, 'o-soslu', resolveGroups(['g-tercih', 'g-tur'], slotGroups, { 'g-tur': ['o-soslu'] })));
+    expect(validateSet(set, sel, slotGroups).firstMissing).toEqual({ stepKey: 's-ana', message: 'Burger: Sos türü seçilmeli' });
+    expect(componentPicks(set, sel, slotGroups)).toEqual([{ slotId: 's-ana', menuItemId: 'burger', options: [{ optionId: 'o-soslu' }] }]);
+  });
+
+  it('eski paket koşulsuz ve dağıtmasız gelir', () => {
+    const old = { version: 'v0', terminal: {}, categories: [], paymentMethods: [], items: [{ id: 'a', name: 'Çay', price: 1500, slots: [{ id: 's', components: [{ menuItemId: 'x' }] }] }] } as unknown as SalePackage;
+    const it0 = normalizePackage(old).items[0];
+    expect(it0).toMatchObject({ conditions: {}, splitOptionsPerUnit: false, printAsSingleLine: false });
+    expect(it0.slots[0].components[0]).toMatchObject({ groupIds: [], conditions: {} });
+  });
+});
+
+describe('adet boyunca dağıtma ve pencere tercihi (POS-2b)', () => {
+  afterEach(() => localStorage.clear());
+
+  it('adet sayısı değişince adetler eklenir (yeni adet varsayılanla) ya da sondan atılır', () => {
+    const units = resizeUnits(['a'], 3, () => 'v');
+    expect(units).toEqual(['a', 'v', 'v']);
+    expect(resizeUnits(units, 2, () => 'v')).toEqual(['a', 'v']);
+    expect(resizeUnits(units, 0, () => 'v')).toEqual(['a']);
+  });
+
+  it('aynı seçimli ve aynı notlu adetler birleşir (sıra korunur)', () => {
+    const merged = mergeUnits([
+      { options: [{ optionId: 'o-inek' }] },
+      { options: [{ optionId: 'o-yulaf' }] },
+      { options: [{ optionId: 'o-inek' }], note: null },
+      { options: [{ optionId: 'o-inek' }], note: 'Sıcak' },
+    ]);
+    expect(merged.map((m) => [m.unit.options?.[0].optionId, m.unit.note ?? null, m.quantity])).toEqual([
+      ['o-inek', null, 2],
+      ['o-yulaf', null, 1],
+      ['o-inek', 'Sıcak', 1],
+    ]);
+  });
+
+  it('"eklemeden sonra açık kalsın" terminalde hatırlanır; depolama bozuksa kapalı', () => {
+    expect(readKeepOpen()).toBe(false);
+    writeKeepOpen(true);
+    expect(readKeepOpen()).toBe(true);
+    expect(localStorage.getItem(KEEP_OPEN_KEY)).toBe('1');
+    writeKeepOpen(false);
+    expect(readKeepOpen()).toBe(false);
   });
 });

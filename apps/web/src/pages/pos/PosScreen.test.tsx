@@ -1,6 +1,6 @@
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -65,11 +65,33 @@ const G_PISME: SaleOptionGroup = {
     { id: 'o-iyi', name: 'İyi pişmiş', priceDelta: 0, isDefault: false },
   ],
 };
-const GROUPS = [G_BOY, G_SUT, G_EKSTRA, G_PISME];
+// POS-2b: koşullu grup ("Soslu" seçilince "Sos türü") ve adet boyunca dağıtılan ürün.
+const G_TERCIH: SaleOptionGroup = {
+  id: 'g-tercih', name: 'Sos tercihi', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-sossuz', name: 'Sossuz', priceDelta: 0, isDefault: true },
+    { id: 'o-soslu', name: 'Soslu', priceDelta: 0, isDefault: false },
+  ],
+};
+const G_TUR: SaleOptionGroup = {
+  id: 'g-tur', name: 'Sos türü', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-bbq', name: 'Barbekü', priceDelta: 500, isDefault: false },
+    { id: 'o-ranch', name: 'Ranch', priceDelta: 500, isDefault: false },
+  ],
+};
+const G_BUZ: SaleOptionGroup = {
+  id: 'g-buz', name: 'Buz', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-buzlu', name: 'Buzlu', priceDelta: 0, isDefault: true },
+    { id: 'o-buzsuz', name: 'Buzsuz', priceDelta: 0, isDefault: false },
+  ],
+};
+const GROUPS = [G_BOY, G_SUT, G_EKSTRA, G_PISME, G_TERCIH, G_TUR, G_BUZ];
 const PM_CASH = '0b000000-0000-4000-8000-000000000001';
 const PM_CARD = '0b000000-0000-4000-8000-000000000002';
 
-const pkg: SalePackage = {
+const basePkg: SalePackage = {
   version: 'v1',
   terminal,
   categories: [
@@ -108,7 +130,7 @@ const pkg: SalePackage = {
 };
 
 /** Durumlu sahte POS sunucusu: adisyon sürümü, birleştirme, tekrar eden clientOpId. */
-function posServer() {
+function posServer(pkg: SalePackage = basePkg) {
   let ticket: Ticket | null = null;
   const seen = new Map<string, Ticket>();
   const commands: FakeRequest[] = [];
@@ -123,9 +145,15 @@ function posServer() {
   const err = (code: string, message: string) => reply(400, { statusCode: 400, code, message });
 
   /** Basit seçim çözümü (sunucunun kurallarının bu testlere yeten kısmı). */
-  function resolveOpts(groupIds: string[], picks: { optionId: string; quantity?: number }[] | undefined, owner: string, qty: number) {
-    const gs = GROUPS.filter((g) => groupIds.includes(g.id));
-    const chosen: { optionId: string; quantity?: number }[] = picks ?? gs.flatMap((g) => g.options.filter((o) => o.isDefault).map((o) => ({ optionId: o.id })));
+  function resolveOpts(groupIds: string[], picks: { optionId: string; quantity?: number }[] | undefined, owner: string, qty: number, conditions: Record<string, string[]> = {}) {
+    const all = GROUPS.filter((g) => groupIds.includes(g.id));
+    const chosen0: { optionId: string; quantity?: number }[] = picks ?? all.filter((g) => !conditions[g.id]).flatMap((g) => g.options.filter((o) => o.isDefault).map((o) => ({ optionId: o.id })));
+    // POS-2b: koşulu sağlanmayan grup sorulmaz; ondan seçim gelirse 400.
+    const ids = new Set(chosen0.map((p) => p.optionId));
+    const hiddenPick = all.find((g) => conditions[g.id] && !conditions[g.id].some((id) => ids.has(id)) && g.options.some((o) => ids.has(o.id)));
+    if (hiddenPick) return { error: err('POS_OPTION_CONDITION', `${hiddenPick.name} bu seçimle sorulmaz.`) };
+    const gs = all.filter((g) => !conditions[g.id] || conditions[g.id].some((id) => ids.has(id)));
+    const chosen = chosen0;
     const kids: TicketChildLine[] = [];
     let portion = 0;
     const names: string[] = [];
@@ -162,7 +190,7 @@ function posServer() {
       }
       return { ...plainLine(item, qty), id, kind: 'SET', unitPrice: 0, total: 0, note, children: kids, configKey: JSON.stringify(comps), displayUnitPrice: unit, displayTotal: lineTotal(unit, qty) };
     }
-    const r = resolveOpts(item.groupIds, body.options, item.name, qty);
+    const r = resolveOpts(item.groupIds, body.options, item.name, qty, item.conditions);
     if ('error' in r) return r.error!;
     const unitPrice = item.price + r.portion;
     const unit = unitPrice + r.kids.reduce((a, k) => a + k.unitPrice * k.unitQuantity, 0);
@@ -188,16 +216,34 @@ function posServer() {
     let next: Ticket = { ...t, lines: [...t.lines] };
     switch (body.type) {
       case 'ADD_ITEM': {
-        const item = body.menuItemId ? pkg.items.find((i) => i.id === body.menuItemId) : pkg.items.find((i) => i.barcode === body.barcode);
+        const item = body.menuItemId ? pkg.items.find((i) => i.id === body.menuItemId) : pkg.items.find((i) => i.barcode === body.barcode || i.barcodes?.includes(body.barcode));
         if (!item) return reply(400, { statusCode: 400, code: 'POS_ITEM_NOT_FOUND', message: `Barkod bulunamadı: ${body.barcode}` });
         const qty = body.quantity ?? 1;
         const note = body.note?.trim() || null;
+        // POS-2b: adet boyunca dağıtılmış seçim; aynı seçimli ve notlu adetler birleşir.
+        if (body.units) {
+          if (body.quantity !== undefined && body.quantity !== body.units.length) return err('POS_QUANTITY_INVALID', 'Adet, adet adet seçim sayısına eşit olmalı.');
+          for (const u of body.units) {
+            const n = u.note?.trim() || null;
+            const line = configured(item, u, 1, `line-${item.id}-${next.lines.length + 1}`, n);
+            if ('status' in line) return line;
+            const i = next.lines.findIndex((l) => l.menuItemId === item.id && l.configKey === line.configKey && l.note === n);
+            if (i >= 0) next.lines[i] = scale(next.lines[i], next.lines[i].quantity + 1);
+            else next.lines.push(line);
+          }
+          break;
+        }
         if (item.kind === 'SET' || item.groupIds.length) {
           const line = configured(item, body, qty, `line-${item.id}-${next.lines.length + 1}`, note);
           if ('status' in line) return line;
           const i = next.lines.findIndex((l) => l.menuItemId === item.id && l.configKey === line.configKey && !l.note && !note);
           if (i >= 0) next.lines[i] = scale(next.lines[i], next.lines[i].quantity + qty);
           else next.lines.push(line);
+          break;
+        }
+        // Kg kalemleri birleşmez: her tartım ayrı satır.
+        if (item.saleUnit === 'KG') {
+          next.lines.push({ ...mkLine(item.id, qty), id: `line-${item.id}-${next.lines.length + 1}` });
           break;
         }
         const i = next.lines.findIndex((l) => l.menuItemId === item.id);
@@ -503,7 +549,7 @@ describe('satış ekranı (/satis)', () => {
 
   it('boş katalogda yönlendirme gösterilir; ürün yokken ödeme kapalı', async () => {
     const server = posServer();
-    server.routes['GET /pos/menu/terminal'] = { ...pkg, items: [] };
+    server.routes['GET /pos/menu/terminal'] = { ...basePkg, items: [] };
     renderPos(server.routes, { signedIn: true });
     expect(await screen.findByText('Satışta ürün yok')).toBeInTheDocument();
     expect(screen.getByText(/Panel › Satış ekranı › Katalog/)).toBeInTheDocument();
@@ -711,6 +757,353 @@ describe('satış ekranı (/satis)', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle/ }));
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('Yulaf sütü şu an seçilemiyor.');
       expect(screen.getByRole('dialog', { name: 'Latte' })).toBeInTheDocument();
+    });
+  });
+
+  describe('seçenek ekleri (POS-2b)', () => {
+    const ITEM_EVBURGER = '0a000000-0000-4000-8000-00000000000b';
+    const ITEM_LIMON = '0a000000-0000-4000-8000-00000000000c';
+    const pkg2b: SalePackage = {
+      ...basePkg,
+      items: [
+        ...basePkg.items,
+        { id: ITEM_EVBURGER, categoryId: 'c-yemek', name: 'Ev burgeri', code: null, barcode: null, price: 20_000, taxRateBp: 1000, color: null, sortOrder: 10, kind: 'ITEM', groupIds: ['g-tercih', 'g-tur'], conditions: { 'g-tur': ['o-soslu'] }, slots: [] },
+        { id: ITEM_LIMON, categoryId: 'c-icecek', name: 'Limonata', code: null, barcode: null, price: 5000, taxRateBp: 1000, color: null, sortOrder: 11, kind: 'ITEM', groupIds: ['g-buz'], splitOptionsPerUnit: true, slots: [] },
+      ],
+    };
+    const lastCmd = (server: ReturnType<typeof posServer>) => server.commands.at(-1)!.body;
+    afterEach(() => localStorage.clear());
+
+    it('koşullu grup: koşul sağlanınca belirir ve söylenir, zorunlu olur; koşul kalkınca gizlenir ve seçimi gitmez', async () => {
+      const server = posServer(pkg2b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Ev burgeri,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Ev burgeri' });
+      expect(within(dialog).queryByRole('radiogroup', { name: 'Sos türü' })).not.toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: /^Ekle · ₺200,00/ })).toBeEnabled();
+
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Soslu' }));
+      const tur = await within(dialog).findByRole('radiogroup', { name: 'Sos türü' });
+      expect(within(dialog).getByText('Sos türü soruluyor.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: /^Ekle · ₺200,00/ })).toBeDisabled();
+      expect(within(dialog).getAllByText('Sos türü seçilmeli').length).toBeGreaterThan(0);
+      await userEvent.click(within(tur).getByRole('radio', { name: 'Barbekü, +₺5,00' }));
+      expect(within(dialog).getByRole('button', { name: /^Ekle · ₺205,00/ })).toBeEnabled();
+
+      // Koşul kalkınca grup gizlenir, seçimi temizlenir, fiyat geri döner.
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Sossuz' }));
+      await waitFor(() => expect(within(dialog).queryByRole('radiogroup', { name: 'Sos türü' })).not.toBeInTheDocument());
+      expect(within(dialog).getByText('Sos türü artık sorulmuyor.')).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Soslu' }));
+      expect(within(await within(dialog).findByRole('radiogroup', { name: 'Sos türü' })).getByRole('radio', { name: 'Barbekü, +₺5,00' })).toHaveAttribute('aria-checked', 'false');
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Ranch, +₺5,00' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺205,00/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ev burgeri' })).not.toBeInTheDocument());
+      expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_EVBURGER, options: [{ optionId: 'o-soslu' }, { optionId: 'o-ranch' }] });
+    });
+
+    it('adet boyunca dağıt: her adet ayrı sekmede, "Hepsine aynısını uygula"; tek ADD_ITEM + units, aynı seçimler tek kalem', async () => {
+      const server = posServer(pkg2b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Limonata,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Limonata' });
+      // Tek adette sekme yok.
+      expect(within(dialog).queryByRole('tablist', { name: 'Adetler' })).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Adet artır' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Adet artır' }));
+      const tabs = within(dialog).getByRole('tablist', { name: 'Adetler' });
+      expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['1. adet', '2. adet', '3. adet']);
+      expect(within(tabs).getByRole('tab', { name: '1. adet, tamam' })).toHaveAttribute('aria-selected', 'true');
+
+      // 1. adet buzsuz, hepsine uygula; 3. adet buzlu.
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Buzsuz' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Hepsine aynısını uygula' }));
+      await userEvent.click(within(tabs).getByRole('tab', { name: /^3\. adet/ }));
+      expect(within(dialog).getByRole('tabpanel')).toBeInTheDocument();
+      expect(within(dialog).getByRole('radio', { name: 'Buzsuz' })).toHaveAttribute('aria-checked', 'true');
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Buzlu' }));
+      // Klavye: sola ok önceki adede geçer.
+      within(tabs).getByRole('tab', { name: /^3\. adet/ }).focus();
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(within(tabs).getByRole('tab', { name: /^2\. adet/ })).toHaveAttribute('aria-selected', 'true');
+      expect(within(dialog).getByRole('radio', { name: 'Buzsuz' })).toHaveAttribute('aria-checked', 'true');
+
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺150,00/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Limonata' })).not.toBeInTheDocument());
+      const cmd = lastCmd(server);
+      expect(server.commands.filter((c) => c.body.type === 'ADD_ITEM')).toHaveLength(1);
+      expect(cmd).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_LIMON, units: [{ options: [{ optionId: 'o-buzsuz' }] }, { options: [{ optionId: 'o-buzsuz' }] }, { options: [{ optionId: 'o-buzlu' }] }] });
+      expect(cmd.options).toBeUndefined();
+      expect(cmd.quantity).toBeUndefined();
+      const lines = screen.getByRole('list', { name: 'Kalemler' });
+      expect(await within(lines).findByRole('button', { name: /^Limonata, 2 adet, ₺100,00, \+ Buzsuz/ })).toBeInTheDocument();
+      expect(within(lines).getByRole('button', { name: /^Limonata, 1 adet, ₺50,00, \+ Buzlu/ })).toBeInTheDocument();
+    });
+
+    it('eksik adet: Ekle hangi adedin eksik olduğunu söyler ve o adede geçer', async () => {
+      const LIMON_SUT: SalePackage = { ...pkg2b, items: pkg2b.items.map((i) => (i.id === ITEM_LIMON ? { ...i, groupIds: ['g-sut'] } : i)) };
+      const server = posServer(LIMON_SUT);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Limonata,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Limonata' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Adet artır' }));
+      // 1. adet tamamlanınca sıradaki eksik adede geçilir.
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'İnek sütü' }));
+      await waitFor(() => expect(within(dialog).getByRole('tab', { name: '2. adet, eksik' })).toHaveAttribute('aria-selected', 'true'));
+      expect(within(dialog).getAllByText('2. adet: Süt seçilmeli').length).toBeGreaterThan(0);
+      // Geri dönüp Enter: eksik adede geçer, gönderilmez.
+      await userEvent.click(within(dialog).getByRole('tab', { name: '1. adet, tamam' }));
+      act(() => within(dialog).getByRole('radio', { name: 'İnek sütü' }).focus());
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(within(dialog).getByRole('tab', { name: /^2\. adet/ })).toHaveAttribute('aria-selected', 'true'));
+      expect(within(dialog).getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+      expect(server.commands).toHaveLength(0);
+    });
+
+    it('"Eklemeden sonra açık kalsın": pencere aynı ürünle varsayılanlara döner; tercih terminalde hatırlanır', async () => {
+      const server = posServer(pkg2b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Ev burgeri,/ }));
+      let dialog = await screen.findByRole('dialog', { name: 'Ev burgeri' });
+      const keep = within(dialog).getByLabelText('Eklemeden sonra açık kalsın');
+      expect(keep).not.toBeChecked();
+      await userEvent.click(keep);
+      expect(localStorage.getItem('ik.pos.keepChoiceOpen')).toBe('1');
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Soslu' }));
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Barbekü, +₺5,00' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺205,00/ }));
+      await waitFor(() => expect(server.commands).toHaveLength(1));
+      dialog = await screen.findByRole('dialog', { name: 'Ev burgeri' });
+      expect(await within(dialog).findByText('Ev burgeri eklendi. Yeni seçim yapabilirsiniz.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('radio', { name: 'Sossuz' })).toHaveAttribute('aria-checked', 'true');
+      expect(within(dialog).queryByRole('radiogroup', { name: 'Sos türü' })).not.toBeInTheDocument();
+      expect(within(dialog).getByLabelText('Eklemeden sonra açık kalsın')).toBeChecked();
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺200,00/ }));
+      await waitFor(() => expect(server.commands).toHaveLength(2));
+      expect(server.ticket!.lines).toHaveLength(2);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ev burgeri' })).not.toBeInTheDocument());
+    });
+
+    it('düzenlemede adet değişir (UPDATE_LINE quantity)', async () => {
+      const server = posServer(pkg2b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Ev burgeri,/ }));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Ev burgeri' })).getByRole('button', { name: /^Ekle/ }));
+      const lines = screen.getByRole('list', { name: 'Kalemler' });
+      await userEvent.click(await within(lines).findByRole('button', { name: /^Ev burgeri, 1 adet/ }));
+      const edit = await screen.findByRole('dialog', { name: 'Ev burgeri' });
+      expect(within(edit).queryByLabelText('Eklemeden sonra açık kalsın')).not.toBeInTheDocument();
+      await userEvent.click(within(edit).getByRole('button', { name: 'Adet artır' }));
+      await userEvent.click(within(edit).getByRole('button', { name: /^Kaydet · ₺400,00/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'UPDATE_LINE', quantity: 2, options: [{ optionId: 'o-sossuz' }] }));
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺400,00'));
+    });
+
+    it('gönderilmekte olan kalemin seçenek alt satırları yanıt beklenmeden girintili görünür', async () => {
+      const server = posServer(pkg2b);
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      renderPos(server.routes, {
+        signedIn: true,
+        wrapFetch: (f) =>
+          (async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (String(input).endsWith('/commands')) await gate;
+            return f(input, init);
+          }) as typeof fetch,
+      });
+      await userEvent.click(await screen.findByRole('button', { name: /^Latte,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Latte' });
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Yulaf sütü, +₺12,00' }));
+      await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Ekstra shot, +₺9,00' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle/ }));
+      // Pencere yanıtı bekler (hata olursa açık kalır); arkadaki adisyon bekleyen kalemi alt satırlarıyla gösterir.
+      const lines = await screen.findByRole('list', { name: 'Kalemler', hidden: true });
+      const pending = await within(lines).findByRole('button', { name: /^Latte \(Orta\), 1 adet, ₺111,00, \+ Yulaf sütü, \+ Ekstra shot/, hidden: true });
+      expect(pending.closest('li')).toHaveAttribute('aria-busy', 'true');
+      expect(within(lines).getByText('+ Yulaf sütü')).toBeInTheDocument();
+      expect(within(lines).getByText('· gönderiliyor', { exact: false })).toBeInTheDocument();
+      expect(server.commands).toHaveLength(0);
+      release();
+      await waitFor(() => expect(server.commands).toHaveLength(1));
+      await waitFor(() => expect(within(lines).getByRole('button', { name: /^Latte \(Orta\), 1 adet/ }).closest('li')).not.toHaveAttribute('aria-busy'));
+      expect(within(lines).getByText('+ Ekstra shot')).toBeInTheDocument();
+    });
+  });
+
+  describe('katalog ekleri (POS-1b)', () => {
+    const ITEM_PEYNIR = '0a000000-0000-4000-8000-000000000009';
+    const ITEM_LIMONATA = '0a000000-0000-4000-8000-000000000010';
+    const ITEM_PERSONEL = '0a000000-0000-4000-8000-000000000011';
+    const plain = { kind: 'ITEM' as const, groupIds: [], slots: [], color: null, code: null, barcode: null, taxRateBp: 1000, imageUrl: null, barcodes: [] };
+    const pkg1b: SalePackage = {
+      ...basePkg,
+      version: 'v1b',
+      categories: [
+        { id: 'c-icecek', name: 'İçecekler', color: '#2F7DD1', sortOrder: 0, parentId: null, showOnPos: true },
+        { id: 'c-yemek', name: 'Yiyecekler', color: null, sortOrder: 1, parentId: null, showOnPos: true },
+        { id: 'c-soguk', name: 'Soğuk içecekler', color: null, sortOrder: 2, parentId: 'c-icecek', showOnPos: true },
+        { id: 'c-personel', name: 'Personel', color: null, sortOrder: 3, parentId: null, showOnPos: false },
+      ],
+      items: [
+        ...basePkg.items.map((i) => (i.id === ITEM_CAY ? { ...i, barcodes: ['2000000000015'], imageUrl: '/pos/images/acc/cay.webp', saleUnit: 'PIECE' as const } : i)),
+        { ...plain, id: ITEM_PEYNIR, categoryId: 'c-yemek', name: 'Beyaz peynir', price: 12_000, sortOrder: 5, saleUnit: 'KG' },
+        { ...plain, id: ITEM_LIMONATA, categoryId: 'c-soguk', name: 'Limonata', price: 4000, sortOrder: 6, saleUnit: 'PIECE' },
+        { ...plain, id: ITEM_PERSONEL, categoryId: 'c-personel', name: 'Personel yemeği', price: 10_000, sortOrder: 7, saleUnit: 'PIECE' },
+      ],
+      paymentMethods: [
+        { id: PM_CASH, kind: 'CASH', name: 'Nakit', terminalType: 'CASH', printReceipt: false, openDrawer: true, showChangeCalculator: false, allowCloseWithoutIntegration: true },
+        { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı', terminalType: 'CARD', printReceipt: true, openDrawer: false, showChangeCalculator: false, allowCloseWithoutIntegration: true },
+      ],
+    };
+    const lastCmd = (server: ReturnType<typeof posServer>) => server.commands.at(-1)!.body;
+
+    it('gizli kategori listelenmez ama aranır; üst kategoride alt kategori çipleri', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      const rail = await screen.findByRole('navigation', { name: 'Kategoriler' });
+      await screen.findByRole('button', { name: /^Çay,/ });
+      expect(within(rail).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'İçecekler', 'Yiyecekler']);
+      // "Tümü"nde gizli kategorinin ürünü yok; alt kategorinin ürünü var.
+      expect(screen.queryByRole('button', { name: /^Personel yemeği,/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Limonata,/ })).toBeInTheDocument();
+
+      await userEvent.click(within(rail).getByRole('button', { name: 'İçecekler' }));
+      const chips = screen.getByRole('navigation', { name: 'İçecekler alt kategorileri' });
+      expect(within(chips).getByRole('button', { name: 'İçecekler' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: /^Çay,/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Limonata,/ })).not.toBeInTheDocument();
+      await userEvent.click(within(chips).getByRole('button', { name: 'Soğuk içecekler' }));
+      expect(screen.getByRole('button', { name: /^Limonata, ₺40,00/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Çay,/ })).not.toBeInTheDocument();
+      // Başka üst kategoride çip yok.
+      await userEvent.click(within(rail).getByRole('button', { name: 'Yiyecekler' }));
+      expect(screen.queryByRole('navigation', { name: /alt kategorileri/ })).not.toBeInTheDocument();
+
+      // Arama gizli kategorideki ürünü de bulur.
+      await userEvent.type(screen.getByRole('textbox', { name: 'Ürün ara' }), 'personel');
+      await userEvent.click(await screen.findByRole('button', { name: /^Personel yemeği,/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PERSONEL }));
+    });
+
+    it('ek barkod okutulunca ürün eklenir; görsel tembel yüklenir, yüklenemezse renkli kutu', async () => {
+      const server = posServer(pkg1b);
+      const { container } = renderPos(server.routes, { signedIn: true });
+      await screen.findByRole('button', { name: /^Çay,/ });
+      const img = container.querySelector('img[alt="Çay"]')!;
+      expect(img.getAttribute('src')).toMatch(/\/pos\/images\/acc\/cay\.webp$/);
+      expect(img).toHaveAttribute('loading', 'lazy');
+      fireEvent.error(img);
+      expect(container.querySelector('img[alt="Çay"]')).toBeNull();
+      expect(screen.getByTestId('tile-image-fallback')).toHaveTextContent('Ç');
+
+      await userEvent.keyboard('2000000000015{Enter}');
+      await waitFor(() => expect(server.commands).toHaveLength(1));
+      expect(server.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY });
+      // Okuyucunun rakamları çarpan taslağı olarak kalmaz.
+      expect(screen.queryByRole('status', { name: /Yazılan adet/ })).not.toBeInTheDocument();
+    });
+
+    it('kg ürünü: miktar penceresi canlı tutar gösterir, Enter ekler; kalemde miktar düzenlenir', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Beyaz peynir, ₺120,00 \/ kg, kilogramla/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Beyaz peynir: miktar' });
+      const field = within(dialog).getByLabelText(/Miktar \(kg\)/);
+      expect(field).toHaveFocus();
+      // Tuş takımı ve klavye birlikte.
+      await userEvent.click(within(dialog).getByRole('button', { name: '0' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Virgül' }));
+      await userEvent.type(field, '35');
+      expect(field).toHaveValue('0,35');
+      expect(within(dialog).getByLabelText('Tutar')).toHaveTextContent('₺42,00');
+      await userEvent.type(field, '0{Enter}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Beyaz peynir: miktar' })).not.toBeInTheDocument());
+      expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PEYNIR, quantity: 0.35 });
+      const lines = screen.getByRole('list', { name: 'Kalemler' });
+      expect(await within(lines).findByText('0,350 kg × ₺120,00')).toBeInTheDocument();
+      expect(within(lines).queryByRole('button', { name: 'Beyaz peynir adedini artır' })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺42,00'));
+
+      // Kalemde +/− yerine miktar düzenleme; geçersiz miktar uyarılır, Esc kapatır.
+      await userEvent.click(within(lines).getByRole('button', { name: 'Beyaz peynir miktarını düzenle (0,350 kg)' }));
+      const edit = await screen.findByRole('dialog', { name: 'Beyaz peynir: miktar' });
+      const f2 = within(edit).getByLabelText(/Miktar \(kg\)/);
+      await userEvent.clear(f2);
+      await userEvent.type(f2, '1,23456');
+      expect(within(edit).getByText(/en çok 3 ondalık/)).toBeInTheDocument();
+      expect(within(edit).getByRole('button', { name: /Miktarı güncelle/ })).toBeDisabled();
+      await userEvent.clear(f2);
+      await userEvent.type(f2, '500 g{Enter}');
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'SET_QUANTITY', quantity: 0.5 }));
+      expect(await within(lines).findByText('0,500 kg × ₺120,00')).toBeInTheDocument();
+
+      // İkinci tartım ayrı satır olur.
+      await userEvent.click(within(screen.getByRole('list', { name: 'Ürünler' })).getByRole('button', { name: /^Beyaz peynir,/ }));
+      const again = await screen.findByRole('dialog', { name: 'Beyaz peynir: miktar' });
+      await userEvent.type(within(again).getByLabelText(/Miktar \(kg\)/), '0,2');
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Beyaz peynir: miktar' })).not.toBeInTheDocument());
+      expect(server.commands.filter((c) => c.body.type === 'ADD_ITEM')).toHaveLength(1);
+    });
+
+    it('toplu kalem: sayı ve * sonraki ürünü o adetle ekler; kg ürününde ondalık çarpan doğrudan kg olur; Esc iptal', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      await screen.findByRole('button', { name: /^Çay,/ });
+      await userEvent.keyboard('12*');
+      expect(screen.getByRole('status', { name: /Çarpan 12 ×/ })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /^Çay,/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 12 }));
+      expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺180,00'));
+
+      // Kg ürününde ondalık çarpan: pencere açılmadan o kg ile.
+      await userEvent.keyboard('0,25*');
+      await userEvent.click(screen.getByRole('button', { name: /^Beyaz peynir,/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PEYNIR, quantity: 0.25 }));
+      expect(screen.queryByRole('dialog', { name: 'Beyaz peynir: miktar' })).not.toBeInTheDocument();
+
+      // Barkod okutması da çarpanı kullanır.
+      await userEvent.keyboard('3*');
+      // Kişi yazdıktan sonra okutur (okuyucu tamponu 35 ms'den uzun aradan sonra sıfırlanır).
+      await new Promise((r) => setTimeout(r, 150));
+      await userEvent.keyboard('2000000000015{Enter}');
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 3 }));
+
+      // Esc ve Temizle iptal eder.
+      await userEvent.keyboard('5*');
+      expect(screen.getByRole('status', { name: /Çarpan 5 ×/ })).toBeInTheDocument();
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
+      // Dokunmatik: tuş takımıyla.
+      await userEvent.click(screen.getByRole('button', { name: '× Toplu adet' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Toplu adet' });
+      await userEvent.click(within(dialog).getByRole('button', { name: '2' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: '5' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: '× Çarpanı ayarla' }));
+      expect(await screen.findByRole('status', { name: /Çarpan 25 ×/ })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Çarpanı temizle' }));
+      expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
+      // Adetli üründe ondalık çarpan reddedilir.
+      await userEvent.keyboard('1,5*');
+      const count = server.commands.length;
+      await userEvent.click(screen.getByRole('button', { name: /^Kaşarlı tost,/ }));
+      expect(await screen.findByText('Kaşarlı tost adetle satılır; çarpan tam sayı olmalı.')).toBeInTheDocument();
+      expect(server.commands).toHaveLength(count);
+    });
+
+    it('para üstü hesaplayıcısı kapalı nakit tam tutarı tek dokunuşla alır', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+      await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
+      await userEvent.click(payButton('Nakit ile öde'));
+      expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).not.toBeInTheDocument();
+      const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+      expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺0,00');
+      expect(lastCmd(server)).toMatchObject({ type: 'PAY', paymentMethodId: PM_CASH, amount: 1500 });
+      expect(lastCmd(server).tendered).toBeUndefined();
     });
   });
 });

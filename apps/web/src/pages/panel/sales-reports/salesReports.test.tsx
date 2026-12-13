@@ -486,3 +486,21 @@ describe('POS-2: seçim grubu raporları', () => {
     await waitFor(() => expect(api.find('GET', '/sales-reports/option-sales').at(-1)!.query.get('groupBy')).toBe('portion'));
   });
 });
+
+describe('POS-2b: satış adetlerinde "Menü ek ücreti"', () => {
+  it('API sütunu gönderince tabloda ve toplamda para olarak görünür', async () => {
+    const sellCatalog: CatalogEntry[] = [...catalog, { slug: 'sell-counts', title: 'Satış adetleri', group: 'Ürün', description: 'Ürün ürün satış adetleri.', filters: ['range'] }];
+    const report = base('ledger', {
+      slug: 'sell-counts', title: 'Satış adetleri',
+      columns: [{ key: 'product', label: 'Ürün', kind: 'text' }, { key: 'qty', label: 'Adet', kind: 'number' }, { key: 'bundleExtra', label: 'Menü ek ücreti', kind: 'money' }],
+      rows: [{ product: 'Sufle', qty: 3, bundleExtra: 9_000 }, { product: 'Kola', qty: 2, bundleExtra: 0 }],
+      totals: { qty: 5, bundleExtra: 9_000 },
+    });
+    renderApp('/panel/satis-raporlari/sell-counts', { ...signedIn, routes: routes({ 'GET /sales-reports': sellCatalog, 'GET /sales-reports/sell-counts': report }) });
+    const table = await screen.findByRole('table', { name: 'Satış adetleri' });
+    expect(within(table).getByRole('columnheader', { name: /Menü ek ücreti/ })).toBeInTheDocument();
+    const sufle = within(table).getByText('Sufle').closest('tr')!;
+    expect(sufle).toHaveTextContent(/90,00/);
+    expect(within(table).getAllByRole('row').at(-1)!).toHaveTextContent(/90,00/);
+  });
+});

@@ -1,0 +1,427 @@
+/**
+ * POS-1b: satış kataloğunun toplu araçları.
+ *
+ * - İleri tarihli fiyat: ürüne (varsayılan ya da şube fiyatı) gelecekteki bir
+ *   anda geçerli olacak fiyat; zamanı gelince `price-schedule.ts` uygular.
+ * - Toplu fiyat/KDV: bütün kataloğun fiyat ve KDV'si tek istekte (hemen ya da
+ *   ileri tarihle); fiyat değişiklikleri kendiliğinden raporlanır.
+ * - Excel ile fiyat: dışa aktarılan listeyi düzenleyip geri yükleme. Dosya
+ *   tarayıcıda okunur, satırlar gönderilir; önce ön izleme (`dryRun`), sonra
+ *   uygulama. Hatalı satırlar satır numarasıyla raporlanır, geçerliler uygulanır.
+ * - Fiyat geçmişi, iç barkod üretimi, ürün görseli.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn, toCsv } from '../reports/csv';
+import { actorName } from '../stock/stock-common';
+import { buildXlsx } from '../timesheet/xlsx';
+import { detectImage } from '../workforce/task-photo-storage';
+import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
+import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
+import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
+
+const PERM = 'POS_MANAGE';
+const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ImageUpload {
+  buffer: Buffer;
+  size: number;
+}
+
+type ImportStatus = 'change' | 'same' | 'error' | 'notFound';
+export interface ImportRowResult {
+  row: number;
+  status: ImportStatus;
+  itemId: string | null;
+  name: string | null;
+  oldPrice: number | null;
+  newPrice: number | null;
+  oldTaxRateBp: number | null;
+  newTaxRateBp: number | null;
+  message: string | null;
+}
+
+@Injectable()
+export class PosCatalogToolsService {
+  constructor(private readonly db: PrismaService) {}
+
+  private assertBusiness(access: Access, businessId: string) {
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+  }
+
+  /** İşletme bu hesapta mı (hesap ayrımı başka hesabın işletmesini göstermez). */
+  private async ownBusiness(tx: Tx, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, archivedAt: true } });
+    if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+    return b;
+  }
+
+  private async item(tx: Tx, id: string) {
+    const item = await tx.posMenuItem.findUnique({ where: { id }, include: { prices: true } });
+    if (!item) throw new NotFoundException('Ürün bulunamadı.');
+    return item;
+  }
+
+  private async actor(tx: Tx, access: Access, businessId: string): Promise<PriceActor> {
+    return { accountId: access.accountId, businessId, changedById: access.membershipId, changedByName: await actorName(tx, access) };
+  }
+
+  private future(at: string | null | undefined, now: Date): Date | null {
+    if (!at) return null;
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) throw bad('POS_SCHEDULE_PAST', 'Geçerli bir tarih ve saat girin.');
+    if (d.getTime() <= now.getTime()) throw bad('POS_SCHEDULE_PAST', 'İleri tarihli fiyatın zamanı gelecekte olmalı.');
+    if (d.getTime() > now.getTime() + 366 * 24 * 3600_000) throw bad('POS_SCHEDULE_PAST', 'İleri tarihli fiyat en çok bir yıl sonrası için girilir.');
+    return d;
+  }
+
+  // ---- İleri tarihli fiyat ----
+
+  schedulePrice(access: Access, itemId: string, dto: SchedulePriceDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const item = await this.item(tx, itemId);
+      if (item.archivedAt) throw bad('POS_ITEM_ARCHIVED', 'Arşivdeki ürüne fiyat girilmez.');
+      if (dto.branchId) {
+        const branch = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { id: true, businessId: true, archivedAt: true } });
+        if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
+        if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
+      } else this.assertBusiness(access, item.businessId);
+      const at = this.future(dto.effectiveFrom, now)!;
+      const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
+      if (clash) throw bad('POS_SCHEDULE_DUPLICATE', 'Bu ürüne aynı an için bekleyen bir fiyat zaten var; önce onu iptal edin.');
+      const a = await this.actor(tx, access, item.businessId);
+      const row = await tx.posMenuPriceSchedule.create({
+        data: { accountId: access.accountId, businessId: item.businessId, itemId, branchId: dto.branchId ?? null, price: dto.price, effectiveFrom: at, reason: dto.reason?.trim() || null, createdById: a.changedById, createdByName: a.changedByName },
+      });
+      await audit(tx, access, { action: 'pos.price_scheduled', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom } });
+      return { id: row.id, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom, reason: row.reason, createdByName: row.createdByName };
+    });
+  }
+
+  cancelSchedule(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const s = await tx.posMenuPriceSchedule.findUnique({ where: { id }, include: { item: { select: { name: true } } } });
+      if (!s) throw new NotFoundException('İleri tarihli fiyat bulunamadı.');
+      if (s.branchId) {
+        const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { id: true, businessId: true } });
+        if (!branch || !access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
+      } else this.assertBusiness(access, s.businessId);
+      if (s.appliedAt) throw bad('POS_SCHEDULE_APPLIED', 'Bu fiyat uygulandı; yeni bir fiyat girin.');
+      if (!s.cancelledAt) {
+        await tx.posMenuPriceSchedule.update({ where: { id }, data: { cancelledAt: new Date() } });
+        await audit(tx, access, { action: 'pos.price_schedule_cancelled', entityType: 'PosMenuItem', entityId: s.itemId, meta: { name: s.item.name, price: s.price, effectiveFrom: s.effectiveFrom } });
+      }
+      return { ok: true };
+    });
+  }
+
+  // ---- Toplu fiyat ve KDV ----
+
+  bulkUpdate(access: Access, dto: BulkPriceDto, now = new Date()) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.ownBusiness(tx, dto.businessId);
+      const at = this.future(dto.effectiveFrom, now);
+      const ids = [...new Set(dto.items.map((i) => i.id))];
+      if (ids.length !== dto.items.length) throw bad('POS_BULK_INVALID', 'Bir ürün listede iki kez geçiyor.');
+      const items = await tx.posMenuItem.findMany({ where: { id: { in: ids }, businessId: dto.businessId }, include: { prices: true } });
+      if (items.length !== ids.length) throw bad('POS_BULK_INVALID', 'Listede bu işletmeye ait olmayan ürün var.');
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const a = await this.actor(tx, access, dto.businessId);
+      const r = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now);
+      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at } });
+      return r;
+    });
+  }
+
+  /** Fiyat ve KDV değişikliklerini uygular; `at` verilirse fiyatı ileri tarihe yazar. */
+  private async applyChanges(
+    tx: Tx,
+    access: Access,
+    a: PriceActor,
+    list: { item: Awaited<ReturnType<PosCatalogToolsService['item']>>; price?: number; taxRateBp?: number }[],
+    reason: string | null,
+    at: Date | null,
+    now: Date,
+  ) {
+    let updated = 0;
+    let scheduled = 0;
+    let unchanged = 0;
+    for (const { item, price, taxRateBp } of list) {
+      let touched = false;
+      let later = false;
+      if (taxRateBp !== undefined && taxRateBp !== item.taxRateBp) {
+        await tx.posMenuItem.update({ where: { id: item.id }, data: { taxRateBp, updatedByName: a.changedByName } });
+        touched = true;
+      }
+      if (price !== undefined && price !== item.price) {
+        if (at) {
+          // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
+          await tx.posMenuPriceSchedule.updateMany({ where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+          await tx.posMenuPriceSchedule.create({ data: { accountId: access.accountId, businessId: a.businessId, itemId: item.id, branchId: null, price, effectiveFrom: at, reason, createdById: a.changedById, createdByName: a.changedByName } });
+          scheduled += 1;
+          later = true;
+        } else {
+          await applyDefaultPrice(tx, a, item, price, reason, now, `bulk-${now.getTime()}`);
+          touched = true;
+        }
+      }
+      if (touched) updated += 1;
+      else if (!later) unchanged += 1;
+    }
+    return { updated, scheduled, unchanged };
+  }
+
+  // ---- Excel ile fiyat ----
+
+  exportPriceList(access: Access, q: PriceListQueryDto) {
+    this.assertBusiness(access, q.businessId);
+    return this.db.run(access, async (tx) => {
+      const business = await this.ownBusiness(tx, q.businessId);
+      await applyDuePrices(tx, access.accountId, q.businessId);
+      const cats = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, parentId: true, sortOrder: true } });
+      const catOf = new Map(cats.map((c) => [c.id, c]));
+      const scope = q.categoryId ? new Set([q.categoryId, ...cats.filter((c) => c.parentId === q.categoryId).map((c) => c.id)]) : null;
+      const items = await tx.posMenuItem.findMany({
+        where: { businessId: q.businessId, archivedAt: null, ...(scope ? { menuCategoryId: { in: [...scope] } } : {}) },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: { id: true, name: true, code: true, barcode: true, price: true, taxRateBp: true, saleUnit: true, menuCategoryId: true },
+      });
+      const catName = (id: string | null) => {
+        const c = id ? catOf.get(id) : undefined;
+        if (!c) return '';
+        const p = c.parentId ? catOf.get(c.parentId) : undefined;
+        return p ? `${p.name} › ${c.name}` : c.name;
+      };
+      // Kategori sırasıyla (üst kategori, sonra alt kategorileri), kategori içinde ürün sırasıyla.
+      const order = (id: string | null) => {
+        const c = id ? catOf.get(id) : undefined;
+        if (!c) return [Number.MAX_SAFE_INTEGER, 0];
+        const p = c.parentId ? catOf.get(c.parentId) : undefined;
+        return p ? [p.sortOrder, c.sortOrder + 1] : [c.sortOrder, 0];
+      };
+      const rows = items
+        .map((i, idx) => ({ i, idx, o: order(i.menuCategoryId) }))
+        .sort((x, y) => x.o[0] - y.o[0] || x.o[1] - y.o[1] || x.idx - y.idx)
+        .map(({ i }) => i);
+      const columns: CsvColumn<(typeof rows)[number]>[] = [
+        { header: 'Kimlik', value: (r) => r.id },
+        { header: 'Kategori', value: (r) => catName(r.menuCategoryId) },
+        { header: 'Ürün', value: (r) => r.name },
+        { header: 'Kod', value: (r) => r.code },
+        { header: 'Barkod', value: (r) => r.barcode },
+        { header: 'Birim', value: (r) => (r.saleUnit === 'KG' ? 'kg' : 'adet') },
+        { header: 'Fiyat (TL)', value: (r) => r.price / 100 },
+        { header: 'KDV (%)', value: (r) => r.taxRateBp / 100 },
+      ];
+      const base = `satis-fiyatlari-${slug(business.name)}`;
+      await audit(tx, access, { action: 'pos.price_list_exported', entityType: 'Business', entityId: q.businessId, meta: { rows: rows.length, categoryId: q.categoryId ?? null } });
+      if ((q.format ?? 'xlsx') === 'xlsx') {
+        const cells = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as string | number | null))];
+        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Fiyatlar', rows: cells, widths: [38, 24, 36, 10, 16, 8, 12, 8] }]) as Buffer | string };
+      }
+      return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string };
+    });
+  }
+
+  importPrices(access: Access, dto: PriceImportDto, now = new Date()) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.ownBusiness(tx, dto.businessId);
+      const at = this.future(dto.effectiveFrom, now);
+      await applyDuePrices(tx, access.accountId, dto.businessId);
+      const items = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null }, include: { prices: true, barcodes: { select: { barcode: true } } } });
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const byCode = new Map<string, (typeof items)[number]>();
+      const byBarcode = new Map<string, (typeof items)[number]>();
+      const byName = new Map<string, (typeof items)[number][]>();
+      for (const i of items) {
+        if (i.code) byCode.set(i.code.toLocaleLowerCase('tr'), i);
+        if (i.barcode) byBarcode.set(i.barcode, i);
+        for (const b of i.barcodes) byBarcode.set(b.barcode, i);
+        const k = i.name.trim().toLocaleLowerCase('tr');
+        byName.set(k, [...(byName.get(k) ?? []), i]);
+      }
+      const seen = new Map<string, number>();
+      const results: ImportRowResult[] = [];
+      const changes: { item: (typeof items)[number]; price?: number; taxRateBp?: number }[] = [];
+      for (const r of dto.rows) {
+        const out: ImportRowResult = { row: r.row, status: 'error', itemId: null, name: r.name?.trim() || null, oldPrice: null, newPrice: null, oldTaxRateBp: null, newTaxRateBp: null, message: null };
+        results.push(out);
+        const id = r.id?.trim();
+        let item: (typeof items)[number] | undefined;
+        if (id && UUID_RE.test(id)) item = byId.get(id.toLowerCase());
+        if (!item && r.code?.trim()) item = byCode.get(r.code.trim().toLocaleLowerCase('tr'));
+        if (!item && r.barcode?.trim()) item = byBarcode.get(r.barcode.trim());
+        if (!item && r.name?.trim()) {
+          const hits = byName.get(r.name.trim().toLocaleLowerCase('tr')) ?? [];
+          if (hits.length > 1) {
+            out.message = 'Bu adla birden çok ürün var; Kimlik, Kod ya da Barkod sütununu doldurun.';
+            continue;
+          }
+          item = hits[0];
+        }
+        if (!item) {
+          if (id || r.code?.trim() || r.barcode?.trim() || r.name?.trim()) {
+            out.status = 'notFound';
+            out.message = 'Katalogda eşleşen ürün yok.';
+          } else out.message = 'Satırda ürünü tanıtan bir alan yok (Kimlik, Kod, Barkod ya da Ürün).';
+          continue;
+        }
+        out.itemId = item.id;
+        out.name = item.name;
+        out.oldPrice = item.price;
+        out.oldTaxRateBp = item.taxRateBp;
+        const dup = seen.get(item.id);
+        if (dup !== undefined) {
+          out.message = `Bu ürün ${dup}. satırda da var.`;
+          continue;
+        }
+        seen.set(item.id, r.row);
+        const price = priceCellToKurus(r.price);
+        const tax = taxCellToBp(r.taxPercent);
+        if (price === null) {
+          out.message = `Fiyat okunamadı: "${String(r.price)}". Örnek: 45,50`;
+          continue;
+        }
+        if (tax === null) {
+          out.message = `KDV okunamadı: "${String(r.taxPercent)}". Örnek: 10`;
+          continue;
+        }
+        out.newPrice = price ?? item.price;
+        out.newTaxRateBp = tax ?? item.taxRateBp;
+        const change = { item, ...(price !== undefined && price !== item.price ? { price } : {}), ...(tax !== undefined && tax !== item.taxRateBp ? { taxRateBp: tax } : {}) };
+        if (change.price === undefined && change.taxRateBp === undefined) {
+          out.status = 'same';
+          continue;
+        }
+        out.status = 'change';
+        changes.push(change);
+      }
+      const summary = {
+        changes: results.filter((x) => x.status === 'change').length,
+        same: results.filter((x) => x.status === 'same').length,
+        errors: results.filter((x) => x.status === 'error').length,
+        notFound: results.filter((x) => x.status === 'notFound').length,
+      };
+      if (dto.dryRun) return { summary, rows: results, applied: 0 };
+      const a = await this.actor(tx, access, dto.businessId);
+      const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
+      const r = await this.applyChanges(tx, access, a, changes, reason, at, now);
+      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at } });
+      return { summary, rows: results, applied: r.updated + r.scheduled };
+    });
+  }
+
+  // ---- Fiyat geçmişi ----
+
+  priceHistory(access: Access, itemId: string) {
+    return this.db.run(access, async (tx) => {
+      const item = await this.item(tx, itemId);
+      const branches = await tx.branch.findMany({ where: { businessId: item.businessId }, select: { id: true, name: true, businessId: true } });
+      const visible = branches.filter((b) => access.coversBranch(PERM, b));
+      if (!access.coversBusiness(PERM, item.businessId) && !visible.length) throw new ForbiddenException('Bu ürünün fiyatlarını görme yetkiniz yok.');
+      const nameOf = new Map(branches.map((b) => [b.id, b.name]));
+      const rows = await tx.salePriceChange.findMany({
+        where: { businessId: item.businessId, branchId: { in: visible.map((b) => b.id) }, externalId: { startsWith: `pos:${item.id}:` } },
+        orderBy: [{ changedAt: 'desc' }, { createdAt: 'desc' }],
+        take: 100,
+      });
+      return {
+        changes: rows.map((r) => ({ id: r.id, branchId: r.branchId, branchName: nameOf.get(r.branchId) ?? null, oldPrice: r.oldPrice, newPrice: r.newPrice, reason: r.reason, changedByName: r.changedByName, changedAt: r.changedAt })),
+      };
+    });
+  }
+
+  // ---- İç barkod ----
+
+  generateBarcode(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      await this.ownBusiness(tx, businessId);
+      for (let i = 0; i < 20; i++) {
+        const code = internalBarcode();
+        if (!(await barcodeOwner(tx, businessId, code, null))) return { barcode: code };
+      }
+      throw new BadRequestException('Boş bir iç barkod bulunamadı; yeniden deneyin.');
+    });
+  }
+
+  // ---- Ürün görseli ----
+
+  async setImage(access: Access, itemId: string, file: ImageUpload | undefined) {
+    if (!file || !file.buffer?.length) throw new BadRequestException('Görsel seçin.');
+    if (file.size > MAX_ITEM_IMAGE_BYTES || file.buffer.length > MAX_ITEM_IMAGE_BYTES) {
+      throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Ürün görseli en fazla 2 MB olabilir.' });
+    }
+    const image = detectImage(file.buffer);
+    if (!image) throw bad('PHOTO_TYPE', 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.');
+    const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
+    // Önce yetki ve ürün denetlenir, dosya sonra yazılır.
+    const before = await this.db.run(access, async (tx) => {
+      const item = await this.item(tx, itemId);
+      this.assertBusiness(access, item.businessId);
+      return item;
+    });
+    await saveImage(key, file.buffer);
+    let old: string | null = null;
+    try {
+      await this.db.run(access, async (tx) => {
+        const now = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { imageKey: true } });
+        old = now?.imageKey ?? null;
+        await tx.posMenuItem.update({ where: { id: itemId }, data: { imageKey: key } });
+        await audit(tx, access, { action: 'pos.item_image_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: before.name } });
+      });
+    } catch (e) {
+      await removeImage(key);
+      throw e;
+    }
+    await removeImage(old);
+    return { imageUrl: imageUrlOf(key) };
+  }
+
+  async removeItemImage(access: Access, itemId: string) {
+    const old = await this.db.run(access, async (tx) => {
+      const item = await this.item(tx, itemId);
+      this.assertBusiness(access, item.businessId);
+      if (!item.imageKey) return null;
+      await tx.posMenuItem.update({ where: { id: itemId }, data: { imageKey: null } });
+      await audit(tx, access, { action: 'pos.item_image_removed', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name } });
+      return item.imageKey;
+    });
+    await removeImage(old);
+    return { imageUrl: null };
+  }
+
+  /** Herkese açık görsel: adres hesabın ve dosyanın tahmin edilemeyen kimliklerini taşır. */
+  async imageFile(accountId: string, file: string) {
+    const m = /^([0-9a-f-]{36})\.(jpg|png|webp)$/i.exec(file);
+    if (!UUID_RE.test(accountId) || !m || !UUID_RE.test(m[1])) throw new NotFoundException('Görsel bulunamadı.');
+    try {
+      const data = await readImage(`pos-items/${accountId.toLowerCase()}/${m[1].toLowerCase()}.${m[2].toLowerCase()}`);
+      const mime = m[2].toLowerCase() === 'png' ? 'image/png' : m[2].toLowerCase() === 'webp' ? 'image/webp' : 'image/jpeg';
+      return { data, mime };
+    } catch {
+      throw new NotFoundException('Görsel bulunamadı.');
+    }
+  }
+}
+
+function slug(name: string) {
+  const s = name
+    .toLocaleLowerCase('tr')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ş/g, 's')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return s.slice(0, 40) || 'katalog';
+}

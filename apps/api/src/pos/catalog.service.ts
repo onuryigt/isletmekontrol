@@ -13,6 +13,7 @@
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -23,7 +24,9 @@ import { saleProducts } from '../stock/stock-recipe-data';
 import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
-import { activePaymentMethods } from './payment-methods.service';
+import { activePaymentMethods, methodFlags } from './payment-methods.service';
+import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
+import { applyDuePrices } from './price-schedule';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import type { CatalogGroup, CatalogItem } from './selection';
@@ -44,6 +47,19 @@ export function marginBp(price: number, taxRateBp: number, cost: number | null):
 }
 
 const dupMessage = (field: string) => `Bu ${field} katalogda başka bir üründe kullanılıyor.`;
+
+const badCategory = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_CATEGORY_INVALID', message });
+
+/** POS-1b: çok dilli ad girdisi; hatalı girdi 400. */
+function i18nInput(v: unknown) {
+  try {
+    return normalizeI18n(v);
+  } catch (e) {
+    if (e instanceof I18nError) throw new BadRequestException(e.message);
+    throw e;
+  }
+}
+const jsonOrNull = (v: object | null) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
 @Injectable()
 export class PosCatalogService {
@@ -66,11 +82,18 @@ export class PosCatalogService {
   menu(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       const { business, branches, editable } = await this.business(tx, access, businessId);
+      await applyDuePrices(tx, access.accountId, businessId);
       const [categories, items, productCategories] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({
           where: { businessId },
-          include: { prices: true, optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true } }, setSlots: { orderBy: { sortOrder: 'asc' }, select: { slotId: true, alternativeGroup: true } } },
+          include: {
+            prices: true,
+            optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true, showWhenOptionIds: true } },
+            setSlots: { orderBy: { sortOrder: 'asc' }, select: { slotId: true, alternativeGroup: true } },
+            barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } },
+            priceSchedules: { where: { appliedAt: null, cancelledAt: null }, orderBy: { effectiveFrom: 'asc' } },
+          },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
@@ -89,6 +112,9 @@ export class PosCatalogService {
           color: c.color,
           sortOrder: c.sortOrder,
           productCategoryId: c.productCategoryId,
+          parentId: c.parentId,
+          showOnPos: c.showOnPos,
+          nameI18n: i18nOf(c.nameI18n),
           archived: !!c.archivedAt,
           itemCount: items.filter((i) => i.menuCategoryId === c.id && !i.archivedAt).length,
         })),
@@ -112,10 +138,21 @@ export class PosCatalogService {
             updatedAt: i.updatedAt,
             kind: i.kind,
             optionGroupIds: i.optionGroups.map((g) => g.groupId),
+            // POS-2b
+            optionGroupConditions: Object.fromEntries(i.optionGroups.filter((g) => g.showWhenOptionIds.length).map((g) => [g.groupId, g.showWhenOptionIds])),
+            splitOptionsPerUnit: i.splitOptionsPerUnit,
+            printAsSingleLine: i.printAsSingleLine,
             setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
             marginBp: marginBp(i.price, i.taxRateBp, recipe?.cost ?? null),
             setCost: setCost.get(i.id) ?? null,
+            saleUnit: i.saleUnit,
+            imageUrl: imageUrlOf(i.imageKey),
+            barcodes: i.barcodes.map((b) => b.barcode),
+            nameI18n: i18nOf(i.nameI18n),
+            scheduledPrices: i.priceSchedules
+              .filter((p) => p.branchId === null || visible.has(p.branchId))
+              .map((p) => ({ id: p.id, branchId: p.branchId, price: p.price, effectiveFrom: p.effectiveFrom, reason: p.reason, createdByName: p.createdByName })),
             branchPrices: i.prices.filter((p) => visible.has(p.branchId)).map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, marginBp: p.price !== null ? marginBp(p.price, i.taxRateBp, recipe?.cost ?? null) : null })),
           };
         }),
@@ -211,18 +248,36 @@ export class PosCatalogService {
     }
   }
 
-  private async checkUnique(tx: Tx, businessId: string, exceptId: string | null, f: { code?: string | null; barcode?: string | null }) {
+  private async checkUnique(tx: Tx, businessId: string, exceptId: string | null, f: { code?: string | null; barcode?: string | null; barcodes?: string[] }) {
     const not = exceptId ? { id: { not: exceptId } } : {};
     if (f.code) {
       const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, code: { equals: f.code, mode: 'insensitive' }, ...not }, select: { name: true } });
       if (hit) throw new BadRequestException(`${dupMessage('kod')} (${hit.name})`);
     }
-    if (f.barcode) {
-      const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, barcode: f.barcode, ...not }, select: { name: true } });
-      if (hit) throw new BadRequestException(`${dupMessage('barkod')} (${hit.name})`);
-      const portion = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: f.barcode, group: { businessId } }, select: { name: true } });
-      if (portion) throw new BadRequestException(`Bu barkod "${portion.name}" porsiyonunda kullanılıyor.`);
+    // POS-1b: asıl ve ek barkodlar, porsiyon barkodlarıyla birlikte işletmede tekil (409 BARCODE_TAKEN).
+    const codes = [...(f.barcode ? [f.barcode] : []), ...(f.barcodes ?? [])];
+    if (codes.length) await assertBarcodesFree(tx, businessId, exceptId, codes);
+  }
+
+  /** POS-1b: kategori ağacı tek alt seviye; üst kategori kök, alt kategorisi olan kategori alta inemez. */
+  private async checkParent(tx: Tx, businessId: string, selfId: string | null, parentId: string | null | undefined) {
+    if (!parentId) return;
+    if (parentId === selfId) throw badCategory('Kategori kendisinin alt kategorisi olamaz.');
+    const p = await tx.posMenuCategory.findUnique({ where: { id: parentId }, select: { businessId: true, archivedAt: true, parentId: true, name: true } });
+    if (!p || p.businessId !== businessId || p.archivedAt) throw badCategory('Üst kategori bulunamadı.');
+    if (p.parentId) throw badCategory(`"${p.name}" zaten bir alt kategori; alt kategorinin altına kategori açılmaz (tek seviye).`);
+    if (selfId) {
+      const kids = await tx.posMenuCategory.count({ where: { parentId: selfId, archivedAt: null } });
+      if (kids) throw badCategory('Bu kategorinin alt kategorileri var; önce onları taşıyın ya da arşivleyin.');
     }
+  }
+
+  /** POS-1b: ek barkodları tam liste olarak yazar. */
+  private async writeBarcodes(tx: Tx, accountId: string, businessId: string, itemId: string, codes: string[]) {
+    await tx.posMenuItemBarcode.deleteMany({ where: { itemId } });
+    // Arşivdeki bir ürünün ek barkodu yeni ürüne geçer (arşivdeki ürün geri alınırsa o barkodsuz döner).
+    if (codes.length) await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: codes }, item: { archivedAt: { not: null } } } });
+    if (codes.length) await tx.posMenuItemBarcode.createMany({ data: codes.map((barcode) => ({ accountId, businessId, itemId, barcode })) });
   }
 
   // ---- Kategoriler ----
@@ -232,9 +287,21 @@ export class PosCatalogService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
       await this.checkRefs(tx, dto.businessId, { productCategoryId: dto.productCategoryId });
+      await this.checkParent(tx, dto.businessId, null, dto.parentId);
+      const names = i18nInput(dto.nameI18n);
       const max = await tx.posMenuCategory.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const c = await tx.posMenuCategory.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, color: dto.color ?? null, productCategoryId: dto.productCategoryId ?? null, sortOrder: (max._max.sortOrder ?? -1) + 1 },
+        data: {
+          accountId: access.accountId,
+          businessId: dto.businessId,
+          name: dto.name,
+          color: dto.color ?? null,
+          productCategoryId: dto.productCategoryId ?? null,
+          parentId: dto.parentId ?? null,
+          showOnPos: dto.showOnPos ?? true,
+          nameI18n: jsonOrNull(names),
+          sortOrder: (max._max.sortOrder ?? -1) + 1,
+        },
       });
       await audit(tx, access, { action: 'pos.menu_category_created', entityType: 'PosMenuCategory', entityId: c.id, meta: { name: c.name } });
       return c;
@@ -247,9 +314,21 @@ export class PosCatalogService {
       if (!c) throw new NotFoundException('Kategori bulunamadı.');
       this.assertBusiness(access, c.businessId);
       await this.checkRefs(tx, c.businessId, { productCategoryId: dto.productCategoryId });
+      if (dto.parentId !== undefined) await this.checkParent(tx, c.businessId, id, dto.parentId);
+      if (dto.archived === true && !c.archivedAt) {
+        const kids = await tx.posMenuCategory.count({ where: { parentId: id, archivedAt: null } });
+        if (kids) throw badCategory('Bu kategorinin açık alt kategorileri var; önce onları taşıyın ya da arşivleyin.');
+      }
+      if (dto.archived === false && c.archivedAt && c.parentId) {
+        const p = await tx.posMenuCategory.findUnique({ where: { id: c.parentId }, select: { archivedAt: true } });
+        if (p?.archivedAt) throw badCategory('Üst kategorisi arşivde; önce üst kategoriyi geri alın.');
+      }
       const row = await tx.posMenuCategory.update({
         where: { id },
         data: {
+          ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
+          ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
           ...(dto.productCategoryId !== undefined ? { productCategoryId: dto.productCategoryId } : {}),
@@ -278,7 +357,10 @@ export class PosCatalogService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
       await this.checkRefs(tx, dto.businessId, dto);
-      await this.checkUnique(tx, dto.businessId, null, dto);
+      const extraCodes = cleanBarcodes(dto.barcodes);
+      await this.checkUnique(tx, dto.businessId, null, { ...dto, barcodes: extraCodes });
+      if ((dto.kind ?? 'ITEM') === 'SET' && dto.saleUnit === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
+      const names = i18nInput(dto.nameI18n);
       const productKey = dto.productKey?.trim() || productKeyOf(dto.name, dto.code ?? null);
       const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: dto.businessId, productKey } }, select: { id: true, name: true, archivedAt: true } });
       if (clash) {
@@ -310,10 +392,15 @@ export class PosCatalogService {
           color: dto.color ?? null,
           active: dto.active ?? true,
           kind: dto.kind ?? 'ITEM',
+          saleUnit: dto.saleUnit ?? 'PIECE',
+          nameI18n: jsonOrNull(names),
+          splitOptionsPerUnit: dto.splitOptionsPerUnit ?? false,
+          printAsSingleLine: dto.printAsSingleLine ?? false,
           sortOrder: (max._max.sortOrder ?? -1) + 1,
           updatedByName: name,
         },
       });
+      if (extraCodes.length) await this.writeBarcodes(tx, access.accountId, dto.businessId, item.id, extraCodes);
       await audit(tx, access, { action: 'pos.item_created', entityType: 'PosMenuItem', entityId: item.id, meta: { name: item.name, price: item.price } });
       return item;
     });
@@ -326,10 +413,14 @@ export class PosCatalogService {
       this.assertBusiness(access, item.businessId);
       await this.checkRefs(tx, item.businessId, dto);
       const restoring = dto.archived === false && !!item.archivedAt;
+      const extraCodes = dto.barcodes !== undefined ? cleanBarcodes(dto.barcodes) : restoring ? (await tx.posMenuItemBarcode.findMany({ where: { itemId: id }, select: { barcode: true } })).map((b) => b.barcode) : undefined;
       await this.checkUnique(tx, item.businessId, id, {
         code: dto.code !== undefined ? dto.code : restoring ? item.code : undefined,
         barcode: dto.barcode !== undefined ? dto.barcode : restoring ? item.barcode : undefined,
+        barcodes: extraCodes,
       });
+      if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
+      if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
         if (clash) throw new BadRequestException(`Bu ürün anahtarı "${clash.name}" ürününde kullanılıyor.`);
@@ -350,6 +441,10 @@ export class PosCatalogService {
           ...(dto.active !== undefined ? { active: dto.active } : {}),
           ...(dto.productKey !== undefined ? { productKey: dto.productKey } : {}),
           ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
+          ...(dto.saleUnit !== undefined ? { saleUnit: dto.saleUnit } : {}),
+          ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
+          ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
         },
@@ -493,9 +588,11 @@ export class PosCatalogService {
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
   terminalPackage(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
+      await applyDuePrices(tx, ctx.accountId, ctx.businessId);
       const [categories, items, methods, notes, defs] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-        tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, include: { prices: { where: { branchId: ctx.branchId } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, include: { prices: { where: { branchId: ctx.branchId } }, barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
@@ -505,6 +602,7 @@ export class PosCatalogService {
       const groupIds = (groups: CatalogGroup[]) =>
         groups.map((g) => {
           optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
+          // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });
       const live = new Set(categories.map((c) => c.id));
@@ -524,15 +622,20 @@ export class PosCatalogService {
           // POS-3: şubede tükendi (ekranda pasif, eklenemez).
           soldOut: defs.soldOutItems.has(i.id),
           ...(defs.remaining.has(i.id) ? { remaining: defs.remaining.get(i.id) } : {}),
+          saleUnit: i.saleUnit,
+          imageUrl: imageUrlOf(i.imageKey),
+          barcodes: i.barcodes.map((b) => b.barcode),
+          splitOptionsPerUnit: i.splitOptionsPerUnit,
+          printAsSingleLine: i.printAsSingleLine,
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.
         .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
         items: sellable,
-        paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name })),
+        paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
         optionGroups: [...optionGroups.values()],
         notePresets: notes,
       };
@@ -544,8 +647,13 @@ export class PosCatalogService {
 
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
 function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
-  if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], slots: [] as ReturnType<typeof slotView>[] };
-  return { kind: def.kind, groupIds: groupIds(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+  if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
+  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+}
+
+/** POS-2b: koşullu gruplar { grup: [seçenekler] } (koşulsuz grup yazılmaz). */
+function conditionsOf(groups: CatalogGroup[]): Record<string, string[]> {
+  return Object.fromEntries(groups.filter((g) => g.showWhen?.length).map((g) => [g.id, g.showWhen!]));
 }
 
 function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGroup[]) => string[]) {
@@ -557,6 +665,6 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGro
     maxSelect: s.maxSelect,
     allowRepeat: s.allowRepeat,
     alternativeGroup: s.alternativeGroup,
-    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups) })),
+    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups), conditions: conditionsOf(c.groups) })),
   };
 }
