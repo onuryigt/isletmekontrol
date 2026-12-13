@@ -1,0 +1,309 @@
+# 39. aşama: personel kartı ve özlük dosyası
+
+Kişi kaydı artık yalnızca "ad, rol, şube" değil; işe girişinden ayrılışına kadar
+bir personel dosyası. Kişiler listesi aranır ve süzülür, her kişinin sekmeli bir
+kartı vardır, özlük bilgileri ayrı yetkiyle korunur, belge ve sertifikaların
+bitiş tarihi izlenir, çalışan kendi dosyasını telefondan görür ve düzeltme
+gönderir.
+
+Modül anahtarı yoktur: personel dosyası çekirdek özelliktir, her hesapta açıktır.
+Erişimi üç yeni izin belirler.
+
+## Kişiler listesi
+
+`/panel/kisiler`
+
+- Üstte özet kutuları: çalışan sayısı (mesaisi kapalı olanlarla), ayrılan ve
+  pasif kişi sayısı, bekleyen davet, özlük izni olan için belge uyarısı olan
+  kişi sayısı.
+- Sekmeler: **Çalışanlar**, **Pasif** (yalnızca pasif kişi varsa), **Ayrılanlar**
+  (arşiv), **Bekleyen davetler**, **Onay bekleyenler** (özlük yönetme izni olana).
+  Seçili sekme adrestedir (`?sekme=ayrilanlar`).
+- Arama (ad, e-posta, telefon; Türkçe harfe duyarsız), rol süzgeci, birden çok
+  şube varsa şube süzgeci, "3 / 18 kişi" sayacı, CSV indirme.
+- Satırda: ad (karta bağlantı), rol, birimler, işe giriş ve kıdem, ücret,
+  "Mesai kapalı", belge uyarısı ve "Düzeltme onay bekliyor" rozetleri.
+- Ayrılanlar sekmesinde ayrılış tarihi ve nedeni görünür.
+
+## Personel kartı
+
+`/panel/kisiler/:id` (sekme adreste: `?sekme=belgeler`)
+
+Başlıkta fotoğraf, ad, rol, birimler, durum, işe giriş ve kıdem. Sekmeleri
+sunucu belirler (`GET /personnel/people/:id` yanıtındaki `tabs`); izni olmayan
+sekme hiç gelmez, modülü kapalı olan kilitli görünür ve Modüller sayfasına
+yönlendirir.
+
+| Sekme | İçerik | Gereken |
+| --- | --- | --- |
+| Genel görünüm | Bu haftanın günleri (planlanan, çalışılan, mola), açık ve gecikmiş görev, bekleyen ve yaklaşan izin, belge ve düzeltme uyarıları, prim özeti | kişiyi görmek |
+| Vardiyalar | Dönem seçimli vardiya listesi, toplam süre | `SHIFT_VIEW` |
+| Giriş-çıkış | Dönem seçimli kayıtlar, çalışılan ve mola toplamı, açık kayıt | `ATTENDANCE_VIEW` |
+| İzinler | İzin istekleri ve durumları | `LEAVE_APPROVE` |
+| Görevler | Açık, gecikmiş ve tamamlanan görevler | `TASK_VIEW` |
+| Prim ve hedef | Kişinin planlardaki hakedişi | `BONUS_MANAGE`, Prim modülü |
+| Notlar ve uyarılar | Not, uyarı, kınama, teşekkür kayıtları | `PERSONNEL_VIEW` |
+| Belgeler | Kişinin belgeleri, eksik zorunlu belgeler | `PERSONNEL_VIEW` |
+| Özlük bilgileri | Kişisel, adres, banka, acil durum bilgileri; bekleyen düzeltme | `PERSONNEL_VIEW` |
+| Hesap | Rol ve birimler, işe giriş, mesai anahtarı, ücret, ayrılış, sahiplik devri | `MEMBER_VIEW` |
+
+Sekmeler `apps/web/src/pages/panel/person/tabRegistry.ts` içindeki kayıttan
+çizilir. Yeni bir sekme (ör. 46. aşamanın ödemeleri) kayda bir satır ekleyerek
+gelir: sunucu `tabs` listesinde anahtarını döndürür ya da sekme kendi `visible`
+işlevini verir. Kart başlığı ve diğer sekmeler değişmez.
+
+## İşe giriş, kıdem ve "mesai aktif"
+
+- **İşe giriş tarihi** üyelikte durur (`memberships.hired_on`), ileri tarih
+  olamaz. Kıdem bu tarihten türetilir ve saklanmaz (`seniority`: yıl, ay, gün,
+  toplam gün, okunur metin). 40. aşamadaki izin hakkı bu tarihe dayanabilir.
+- **Mesai aktif** anahtarı (`shift_enabled`) vardiyalı çalışmayan kişiler
+  içindir (ortak, muhasebeci). Kapalıyken:
+  - kişiye yeni vardiya yazılamaz (`400`, `SHIFT_DISABLED`), şablon kaydına ve
+    şablon uygulamasına girmez,
+  - açık vardiyaya başvuramaz, vardiya devri alamaz,
+  - vardiya seçeneklerinde, alternatif önerilerinde ve puantajın beklenen
+    kişileri arasında görünmez,
+  - hesaba girebilir; giriş-çıkış kaydı engellenmez (çalıştıysa kaydı kalsın),
+  - yazılmış ileri tarihli vardiyaları silinmez; sayısı yanıtta döner ve
+    ekranda söylenir.
+
+## Özlük bilgileri
+
+Ayrı tablo (`member_profiles`), her alan isteğe bağlı:
+
+- **Kişisel:** doğum tarihi (yaş türetilir), uyruk, cinsiyet (isteğe bağlı,
+  "belirtmek istemiyorum" seçeneğiyle), medeni durum, çocuk sayısı, öğrenim
+  durumu ve düzeyi, son okul, **kimlik numarası**, fotoğraf.
+- **Adres:** adres, ülke, şehir, ilçe, posta kodu, ev telefonu.
+- **Banka:** maaş ödeme günü, banka adı, hesap türü, **IBAN**, **hesap numarası**.
+- **Acil durum:** aranacak kişinin adı, telefonu, yakınlığı.
+
+Sağlık verisi (kan grubu, engel durumu, rapor, hastalık) tutulmaz ve bunun için
+alan yoktur.
+
+### Hassas alanlar
+
+Kimlik numarası, IBAN ve hesap numarası:
+
+- Veritabanında uygulama düzeyinde şifreli durur: AES-256-GCM, her değer için
+  ayrı rastgele IV, şifreli metin hesaba, kişiye ve alana bağlanır (başka satıra
+  kopyalanan değer açılmaz). Anahtar `PERSONNEL_DATA_KEY` ortam değişkeninden
+  HKDF ile türetilir; verilmemişse `JWT_SECRET` kullanılır.
+- Kaydedilirken doğrulanır: T.C. kimlik numarasında denetim haneleri, başka
+  uyruklarda 5-20 karakter harf ve rakam; IBAN'da mod 97 denetimi.
+- Yanıtlarda yalnızca maskeli gelir (`•••••••••46`, `TR•• •••• … ••13 26`).
+  Açık değer için `PERSONNEL_SENSITIVE` izni ve açık bir istek
+  (`?reveal=true`) gerekir; her açma işlem kaydına yazılır
+  (`personnel.sensitive_viewed`).
+- Günlüğe, işlem kaydına, bildirimlere ve hata iletilerine değer yazılmaz;
+  işlem kaydında yalnızca değişen alanların adı durur.
+- Formda kayıtlı değer hiç doldurulmaz: değiştirmek için yenisi yazılır,
+  silmek için ayrı düğme vardır.
+
+## Not, uyarı ve teşekkür kayıtları
+
+Dört tür: not, uyarı, kınama, teşekkür. Her kaydın tarihi (ileri olamaz),
+başlığı, açıklaması ve "kişiye açık" seçeneği vardır. Kişiye açık kayıt
+eklendiğinde kişiye bildirim gider ve kişi kaydı kendi dosyasında görür;
+kapalı kayıtlar yalnızca özlük dosyasını görebilen yöneticilere açıktır.
+Türe göre süzme ve tür başına sayı vardır.
+
+## Belge ve sertifika takibi
+
+- **Belge türleri** hesap düzeyinde tanımlanır (`/panel/belgeler?sekme=turler`):
+  ad, bitiş tarihi var mı, bitişten kaç gün önce uyarılacağı, her çalışan için
+  zorunlu mu. Kullanılan tür silinmez, arşivlenir.
+- **Kişinin belgesi:** tür, numara, veriliş ve bitiş tarihi, not, isteğe bağlı
+  dosya (PDF ya da görsel; görev fotoğraflarındaki yükleme düzeni, işletme
+  başına klasör, içerik türü denetimi). Aynı türden yeni belge eklenince eskisi
+  geçmiş olarak kalır.
+- **Durum:** geçerli, süresi yaklaşıyor (uyarı günü içinde), süresi doldu,
+  eksik (zorunlu tür için belge yok).
+- **Belge takibi sayfası** (`/panel/belgeler`): özet kutuları, durum, tür, şube
+  ve kişi süzgeci, CSV. Satır kişinin Belgeler sekmesine götürür. Şube
+  yöneticisi yalnızca kendi şubelerindeki kişileri görür.
+- **Bildirim:** zamanlanmış iş (`PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES`)
+  süresi yaklaşan ve dolan belgeler için kişiyi ve o kişinin dosyasını
+  görebilen yöneticileri bir kez uyarır (yaklaşırken bir, dolunca bir). Aynı
+  türden daha geç biten belgesi olan kişi eski belgesi için uyarılmaz. Bitiş
+  tarihi değişirse uyarı yeniden kurulur.
+
+Bu, kişinin kendi belgeleridir (hijyen eğitimi, sertifika, ehliyet).
+Çalışanlara okutulup onaylatılan şirket belgeleri 45. aşamanın konusudur.
+
+## İşten ayrılış ve yeniden işe alma
+
+- Ayrılış: tarih, neden (istifa, işten çıkarma, sözleşme bitimi, karşılıklı
+  anlaşma, emeklilik, diğer), not. Üyelik devre dışı kalır (kişi hesaba giremez),
+  ileri tarihli vardiyaları (istenirse) kaldırılır, bekleyen düzeltme isteği
+  kapanır. Geçmiş vardiya, giriş-çıkış, satış ve dosya kayıtları durur.
+- Ayrılanlar arşivde listelenir; kart salt okunur açılır.
+- **Yeniden işe alma** ayrılışı geri alır; istenirse yeni işe giriş tarihi
+  verilir. Eski dosya olduğu gibi durur.
+- Eski "Pasif" anahtarı aynen çalışır: pasif, ayrılış kaydı olmayan devre dışı
+  üyeliktir.
+
+## Çalışan tarafı
+
+- **Dosyam** (`/m/dosyam`, ana ekranda kart ve panel kullanıcı menüsünde):
+  künye (rol, birim, işe giriş, kıdem), fotoğraf, kendi özlük bilgileri
+  (hassas alanlar maskeli), belgeleri ve eksik zorunlu belgeler, kendisine açık
+  kayıtlar.
+- **Düzeltme gönderme:** kişi yalnızca değiştirdiği alanları gönderir; istek
+  yöneticinin onayına düşer. Kişi başına tek bekleyen istek vardır (yenisi
+  eskisiyle birleşir), kişi isteğini geri çekebilir, sonucu bildirimle öğrenir.
+- **Davette bilgi girişi:** davet kabul edilirken isteğe bağlı "Özlük
+  bilgilerimi şimdi gireyim" bölümü açılır; girilenler doğrudan karta yazılmaz,
+  onay kuyruğuna düşer.
+- **Onay:** yönetici kartın Özlük sekmesinde eski ve yeni değeri yan yana
+  görür, alan alan seçip onaylar ya da nedenini yazarak reddeder. Hassas veri
+  izni olmayan yönetici yalnızca hassas olmayan alanları onaylayabilir; hassas
+  alanlar izni olan yöneticiyi bekleyen ayrı bir isteğe taşınır. Kimse kendi
+  isteğini onaylayamaz. Karar sonrası istekteki değerler silinir (yalnızca
+  hangi alanların istendiği ve uygulandığı kalır).
+
+Mobil uygulamada (Expo) profil ekranı olmadığı için bu aşamada mobil tarafa
+ekran eklenmedi; bildirim türleri mobilde tanınır.
+
+## Hesap sahipliğinin devri
+
+Önceden böyle bir akış yoktu. `Hesap` sekmesinde, yalnızca hesap sahibine ve
+yalnızca başka bir etkin kişinin kartında görünür.
+
+- `POST /account/ownership-transfer`: yalnızca hesap sahibi, parola yeniden
+  girilir (parola onayı hız sınırıyla), hesap satırı kilitlenerek tek işlemde
+  yapılır.
+- Eski sahip seçtiği sahip olmayan role geçer; yeni sahip sahip rolünü alır.
+- Hesap kapatma süreci başlamışsa, hedef kişi etkin değilse ya da kişi
+  kendisini seçtiyse reddedilir.
+- İşlem kaydına yazılır (`account.ownership_transferred`), iki tarafa da
+  bildirim gider. Ekranda parola ve açık onay kutusu istenir.
+
+## Yetkiler
+
+| İzin | Ne sağlar | Hazır rollerde |
+| --- | --- | --- |
+| `PERSONNEL_VIEW` | Özlük bilgilerini (hassas alanlar maskeli), kayıtları, belgeleri ve belge takibini görmek | Hesap Sahibi, İşletme Yöneticisi, Şube Müdürü |
+| `PERSONNEL_MANAGE` | Bunları düzenlemek, düzeltme isteklerini sonuçlandırmak; belge türleri için hesap ya da işletme kapsamı gerekir | Hesap Sahibi, İşletme Yöneticisi, Şube Müdürü |
+| `PERSONNEL_SENSITIVE` | Kimlik numarası, IBAN ve hesap numarasını açık görmek, girmek, silmek, bu alanlardaki düzeltmeleri onaylamak | yalnızca Hesap Sahibi |
+
+- Kapsam her izinde geçerlidir: şube müdürü yalnızca kendi şubelerindeki
+  kişilerin dosyasını görür; başka şubedeki kişi için `404` döner.
+- İşe giriş tarihi, mesai anahtarı, ayrılış ve yeniden işe alma mevcut
+  `MEMBER_MANAGE` iznine bağlıdır.
+- Mevcut hesaplarda hazır roller göçle güncellenir; özel rollere izin
+  kendiliğinden eklenmez.
+
+## Kişisel veri (KVKK)
+
+- Kişinin kendi veri dışa aktarımı: özlük bilgileri açık halde (veri kişinin
+  kendisine aittir), belgeleri, kendisine açık kayıtlar, düzeltme isteklerinin
+  özeti.
+- Hesap dışa aktarımı: yeni tabloların tümü; hassas alanlar yalnızca maskeli,
+  dosya yolları ve bekleyen düzeltmelerdeki değerler çıkarılır.
+- Kişi hesabını silince ya da hesap kapanınca özlük satırları, belgeler,
+  kayıtlar, düzeltme istekleri ve diskteki dosyalar silinir.
+- Yeni tabloların beşinde de satır düzeyi yalıtım (RLS) zorunludur.
+
+## API
+
+| Yöntem ve yol | Açıklama |
+| --- | --- |
+| `GET /personnel/people?state=` | Zenginleştirilmiş kişi listesi ve sayılar |
+| `GET /personnel/people/:id` | Kart: kişi, haklar, sekmeler |
+| `GET /personnel/people/:id/overview` | Haftalık özet |
+| `PATCH /personnel/people/:id/employment` | İşe giriş tarihi, mesai anahtarı |
+| `POST /personnel/people/:id/departure`, `POST …/rehire` | Ayrılış, yeniden işe alma |
+| `GET`, `PUT /personnel/people/:id/profile` | Özlük bilgileri (`?reveal=true` hassas alanları açar) |
+| `GET`, `POST`, `DELETE /personnel/people/:id/photo` | Fotoğraf (yönetici ya da kişinin kendisi) |
+| `GET`, `POST /personnel/people/:id/records`; `PATCH`, `DELETE /personnel/records/:id` | Not ve uyarı kayıtları |
+| `GET`, `POST /personnel/document-types`; `PATCH`, `DELETE …/:id` | Belge türleri |
+| `GET /personnel/documents/tracking` | Belge takibi (durum, şube, tür, arama) |
+| `GET`, `POST /personnel/people/:id/documents`; `PATCH`, `DELETE /personnel/documents/:id` | Kişinin belgeleri |
+| `GET`, `POST`, `DELETE /personnel/documents/:id/file` | Belge dosyası |
+| `GET /personnel/change-requests`, `GET …/:id`, `POST …/:id/approve`, `POST …/:id/reject` | Düzeltme istekleri |
+| `GET /personnel/my-file`, `POST`, `DELETE /personnel/my-file/changes` | Çalışanın kendi dosyası ve düzeltme isteği |
+| `GET /account/ownership-transfer/options`, `POST /account/ownership-transfer` | Sahiplik devri |
+
+`POST /invitations/accept` isteğe bağlı `profile` alanı alır. `GET /members`
+yanıtına `hiredOn`, `shiftEnabled`, `leftOn`, `leaveReason` eklendi.
+
+## Ayarlar
+
+| Değişken | Açıklama |
+| --- | --- |
+| `PERSONNEL_DATA_KEY` | Hassas alanların şifreleme anahtarı (en az 32 karakter). Boşsa `JWT_SECRET`'tan türetilir. Sonradan değişirse kayıtlı hassas alanlar okunamaz; canlıda ayrı verin ve yedekleyin. |
+| `PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES` | Belge bitiş bildirimi döngüsü (dakika). Boş ya da 0: kapalı. Canlı kurulumda varsayılan 60. |
+| `PERSONNEL_FILE_MAX_MB` | Belge dosyası ve fotoğraf sınırı (1-25, varsayılan 8). |
+
+Göç: `20270115000000_personnel_file`.
+
+## Kararlar ve varsayımlar
+
+- **Hassas alan kapsamı:** görevde kimlik numarası ve IBAN istendi; hesap
+  numarası da aynı sınıfta sayıldı ve şifrelendi.
+- **Anahtar:** ayrı anahtar verilmezse `JWT_SECRET`'tan türetilir (kasa
+  anahtarları ve iki adımlı doğrulamadaki düzenle aynı). Canlıda
+  `PERSONNEL_DATA_KEY` verilmesi önerilir.
+- **Hassas veri izni yalnızca sahipte:** hazır rollerden yalnızca Hesap Sahibi
+  açık kimlik numarası ve IBAN görür. İşletme isterse özel role ekler.
+- **Kişi kendi kimlik numarasını ve IBAN'ını da maskeli görür.** Telefon başka
+  birinin elindeyken açık görünmesin; yanlışsa yenisini yazıp düzeltme gönderir.
+- **Kimse kendi dosyasını yönetici olarak düzenleyemez,** kendi ayrılışını
+  kaydedemez, kendi düzeltmesini onaylayamaz. Hesap sahibinin ayrılışı
+  kaydedilemez; önce sahiplik devredilir.
+- **Fotoğraf** yönetici tarafından ya da kişinin kendisi tarafından onaysız
+  değiştirilebilir (düşük riskli, kişinin kendi görseli).
+- **Mesai kapalıyken giriş-çıkış engellenmez.** Engellemek, yanlışlıkla kapalı
+  bırakılan birinin çalıştığı günü kayıtsız bırakırdı. Yazılmış ileri tarihli
+  vardiyalar da silinmez; sayısı söylenir, karar yöneticidedir.
+- **Ayrılışta ileri tarihli vardiyalar** varsayılan olarak kaldırılır; yönetici
+  işareti kaldırırsa durur.
+- **Toplam mola hakkı** kişi düzeyinde eklenmedi: uygulamada mola hakkı kavramı
+  henüz yok. Mola kuralları 41. aşamaya bırakıldı.
+- **Kasa PIN'i** kapsam dışı. **Maaş tutarı** özlükte tutulmaz; ücret mevcut
+  ücret kaydında durur. **Ödemeler** sekmesi 46. aşamanın işidir.
+- **Sağlık verisi yok.** Belge türleri serbest metin olduğu için işletme sağlık
+  raporu gibi bir tür tanımlayabilir; uygulama bunu önermez, örnek veride de
+  yoktur.
+- **Cinsiyet** isteğe bağlı bir alandır; hiçbir yerde adından tahmin edilmez.
+- **Belge türleri hesap düzeyindedir** (işletme başına ayrı liste yok); tür
+  yönetimi hesap ya da işletme kapsamı ister. Sınırlar: hesap başına 100 tür,
+  kişi başına 200 belge.
+- **Düzeltme istekleri:** kişi başına tek bekleyen istek; karar sonrası değerler
+  silinir (veri en aza indirme); reddetmek için neden zorunlu.
+- **Davette girilen bilgiler** doğrudan karta yazılmaz, onay kuyruğuna düşer.
+- **Sahiplik devri:** eski sahip hesapta kalır ve seçtiği role geçer; hesap
+  kapatma sürecinde devir yapılmaz.
+- **Kişiler listesi** temel listeyi `GET /members`'tan almaya devam eder; özlük
+  izni olan için `/personnel/people` ile zenginleşir. Böylece yalnızca
+  `MEMBER_VIEW` izni olan roller için liste eskisi gibi çalışır.
+- **Mobil uygulama:** profil ekranı olmadığı için ekran eklenmedi.
+- **Demo verisi:** `apps/api/src/demo/demo-personnel.ts` kurulumun sonunda işe
+  giriş tarihleri, üç belge türü, belgeler (biri dolmuş, biri dolmak üzere),
+  iki kayıt ve onay bekleyen bir düzeltme ekler. Kimlik numarası ve IBAN demo
+  verisinde bilerek yoktur.
+
+## Testler
+
+- `apps/api/test/personnel.e2e-spec.ts`: hesaplar arası yalıtım, şube kapsamı
+  reddi, hassas alanların şifreli saklanması ve maskelenmesi, açma kaydı,
+  mesai anahtarının vardiya uçlarına etkisi, ayrılış ve yeniden işe alma,
+  kayıtlar, belge durumu ve bildirimleri, düzeltme akışı (kısmi onay, hassas
+  alanın taşınması, ret, geri çekme), davette bilgi girişi, sahiplik devri,
+  dışa aktarım ve silme.
+- `apps/api/src/personnel/personnel.spec.ts`: şifreleme, maske, doğrulayıcılar,
+  kıdem ve belge durumu hesapları.
+- Web: `pages/panel/personnel.test.tsx` (liste ve yardımcılar),
+  `pages/panel/person/personCard.test.tsx` (kart sekmeleri),
+  `pages/panel/personnelDocuments.test.tsx`, `pages/staff/myFile.test.tsx`,
+  `pages/auth/inviteProfile.test.tsx`.
+
+## Açık kalanlar
+
+- Mobil uygulamada "Dosyam" ekranı.
+- Kişi düzeyinde mola hakkı (41. aşama), izin hakkının kıdemden hesaplanması
+  (40. aşama), ödemeler sekmesi (46. aşama).
+- Belge dosyalarının toplu indirilmesi ve belge takibinin yazdırılabilir dökümü.
+- Şifreleme anahtarının döndürülmesi (eski anahtarla açıp yenisiyle yazan betik).

@@ -125,6 +125,13 @@ Yapılanlar:
   çakışan vardiya ve onaylı izin ayrıntısıyla gösterilir, o saatte uygun
   kişiler önerilir; kısa dinlenme (11 saat), haftalık süre aşımı ve
   müsaitlik uyarıları kaydetmeden önce görünür (`docs/asama-36.md`).
+- **39. aşama:** personel kartı ve özlük dosyası: kişiler listesinde arama,
+  rol ve şube süzgeci, ayrılanlar arşivi; sekmeli personel kartı (vardiya,
+  giriş-çıkış, izin, görev, prim, notlar, belgeler, özlük); işe giriş tarihi
+  ve kıdem, "mesai aktif" anahtarı; şifreli saklanan kimlik numarası ve IBAN;
+  uyarı ve teşekkür kayıtları; belge ve sertifika bitiş takibi; işten ayrılış
+  ve yeniden işe alma; çalışanın kendi dosyası ve onaylı düzeltme; hesap
+  sahipliğinin devri (`docs/asama-39.md`).
 
 ## Yapı
 

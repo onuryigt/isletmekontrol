@@ -80,6 +80,10 @@ services:
       # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.
       UPLOAD_DIR: /data/uploads
       TASK_PHOTO_MAX_MB: ${TASK_PHOTO_MAX_MB:-8}
+      # Personel dosyası: belge bitiş bildirimi, hassas alan anahtarı, dosya sınırı (docs/asama-39.md).
+      PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES: ${PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
+      PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:-}
+      PERSONNEL_FILE_MAX_MB: ${PERSONNEL_FILE_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-log}
