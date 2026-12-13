@@ -56,7 +56,18 @@ export function BusinessSelect({ businesses, value, onChange }: { businesses: { 
 
 export function TagChip({ tag, onDelete }: { tag: LedgerTag; onDelete?: () => void }) {
   const c = TAG_COLOR[tag.color] ?? TAG_COLOR.gray;
-  return <Chip size="small" label={tag.archived ? `${tag.name} (arşivli)` : tag.name} onDelete={onDelete} sx={{ bgcolor: c.bg, color: c.fg, fontWeight: 600, '& .MuiChip-deleteIcon': { color: c.fg } }} />;
+  return (
+    <Chip
+      size="small"
+      label={tag.archived ? `${tag.name} (arşivli)` : tag.name}
+      onDelete={onDelete}
+      sx={(theme) => {
+        const dark = theme.palette.mode === 'dark';
+        const fg = dark ? c.bg : c.fg;
+        return { bgcolor: dark ? c.fg : c.bg, color: fg, fontWeight: 600, '& .MuiChip-deleteIcon': { color: fg } };
+      }}
+    />
+  );
 }
 
 export function TagChips({ tags }: { tags: LedgerTag[] }) {

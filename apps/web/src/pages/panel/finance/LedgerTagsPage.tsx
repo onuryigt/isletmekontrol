@@ -48,7 +48,7 @@ function TagDialog({ tag, businessId, onClose }: { tag: LedgerTagRow | null; bus
           <TextField select size="small" label="Renk" value={color} onChange={(e) => setColor(e.target.value)} fullWidth>
             {Object.entries(TAG_COLOR).map(([key, c]) => (
               <MenuItem key={key} value={key}>
-                <Box component="span" sx={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', bgcolor: c.fg, mr: 1, verticalAlign: 'middle' }} aria-hidden />
+                <Box component="span" sx={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', bgcolor: c.fg, border: '1px solid', borderColor: 'divider', mr: 1, verticalAlign: 'middle' }} aria-hidden />
                 {c.label}
               </MenuItem>
             ))}

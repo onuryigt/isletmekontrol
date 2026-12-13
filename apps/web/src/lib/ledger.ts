@@ -3,6 +3,7 @@
  * hesapları. Tutarlar kuruştur. Formdaki önizleme sunucudaki hesapla aynı
  * kuralları izler; kaydedilen tutar her zaman sunucunun hesabıdır.
  */
+import { amber as muiAmber, blue as muiBlue, green as muiGreen, grey as muiGrey, pink as muiPink, purple as muiPurple, red as muiRed, teal as muiTeal } from '@mui/material/colors';
 import { useQuery } from '@tanstack/react-query';
 
 import type { Status } from '../components/ui';
@@ -453,16 +454,22 @@ export function tagFitsKind(tag: { direction: TagDirection }, kind: InvoiceKind)
   return tag.direction === (income ? 'INCOME' : 'EXPENSE');
 }
 
-/** Etiket renkleri: açık ve koyu temada okunur, renge ek olarak ad da yazılır. */
+/**
+ * Etiket renkleri. Tasarım tokenlarında sekiz ayrı ton olmadığı için MUI'nin
+ * renk paletinden alınır (kaynakta sabit renk yazılmaz). Açık temada açık
+ * zemin ve koyu yazı, koyu temada tersi kullanılır; renge ek olarak etiketin
+ * adı her zaman yazılır.
+ */
+const tone = (c: { 100: string; 900: string }, label: string) => ({ bg: c[100], fg: c[900], label });
 export const TAG_COLOR: Record<string, { bg: string; fg: string; label: string }> = {
-  green: { bg: '#DCF5E3', fg: '#17603A', label: 'Yeşil' },
-  blue: { bg: '#DCEBFA', fg: '#1D4E89', label: 'Mavi' },
-  purple: { bg: '#EADFF7', fg: '#5B2D8E', label: 'Mor' },
-  pink: { bg: '#FADDEA', fg: '#8E2757', label: 'Pembe' },
-  red: { bg: '#FBE0DD', fg: '#8E2A22', label: 'Kırmızı' },
-  amber: { bg: '#FBEBCB', fg: '#7A4E08', label: 'Sarı' },
-  teal: { bg: '#D6F1EE', fg: '#17605A', label: 'Camgöbeği' },
-  gray: { bg: '#E7E9EC', fg: '#3F4650', label: 'Gri' },
+  green: tone(muiGreen, 'Yeşil'),
+  blue: tone(muiBlue, 'Mavi'),
+  purple: tone(muiPurple, 'Mor'),
+  pink: tone(muiPink, 'Pembe'),
+  red: tone(muiRed, 'Kırmızı'),
+  amber: tone(muiAmber, 'Sarı'),
+  teal: tone(muiTeal, 'Camgöbeği'),
+  gray: tone(muiGrey, 'Gri'),
 };
 
 /** Cari sayfası ve fatura ekranı adresleri: bildirimler ve bağlantılar aynı adresi kullanır. */
