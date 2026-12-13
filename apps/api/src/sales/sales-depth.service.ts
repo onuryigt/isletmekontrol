@@ -27,6 +27,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { DepthQueryDto, DepthReport } from './dto';
+import { OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
 
@@ -82,7 +83,7 @@ export interface CatalogEntry {
   hidden?: boolean;
 }
 
-const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 'Karşılaştırma', floor: 'Masa ve misafir', audit: 'Denetim', staff: 'Personel' };
+const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 'Karşılaştırma', floor: 'Masa ve misafir', audit: 'Denetim', staff: 'Personel', options: 'Seçenek ve menü' };
 
 export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'ledger', title: 'Gün defteri', group: GROUPS.records, description: 'Her iş gününün hesabı: ciro, KDV dökümü, indirim, ikram, iptal, silinen ve atık tutarları, ödeme tipleri. Güne tıklayınca o günün fişleri açılır.', filters: ['range'] },
@@ -105,6 +106,11 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'price-changes', title: 'Fiyat değişiklikleri', group: GROUPS.audit, description: 'Kasada değiştirilen fiyatlar: eski ve yeni fiyat, fark, değiştiren kişi.', filters: ['range', 'q'], paged: true },
   { slug: 'discounts', title: 'İndirimler', group: GROUPS.audit, description: 'İndirimler adına, sebebine ya da garsona göre: kaç fişte, ne kadar.', filters: ['range', 'groupBy'] },
   { slug: 'treats', title: 'İkramlar', group: GROUPS.audit, description: 'İkram edilen ürünler: ürüne, garsona ya da güne göre adet ve liste değeri.', filters: ['range', 'groupBy'] },
+  // POS-2 (satış ekranı): seçim grubu, ürün opsiyonu, menü bileşeni ve seçim grubu özeti.
+  { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'q'] },
+  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'q'] },
+  { slug: 'set-components', title: 'Menü bileşenleri', group: GROUPS.options, description: 'Set menülerde hangi bölümde hangi bileşen seçildi: adet, bölüm içi pay, fiyat farkı ve paylaştırılan ciro.', filters: ['range', 'q'] },
+  { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'q'] },
   { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı; seçtiğiniz ürünlerle de.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
 ];
 
@@ -296,7 +302,27 @@ export class SalesDepthService {
         return this.treats(ctx);
       case 'staff-matrix':
         return this.staffMatrix(ctx);
+      case 'option-sales':
+        return optionSales(this.optionCtx(ctx));
+      case 'product-options':
+        return productOptions(this.optionCtx(ctx));
+      case 'set-components':
+        return setComponents(this.optionCtx(ctx));
+      case 'option-groups':
+        return optionGroups(this.optionCtx(ctx));
     }
+  }
+
+  /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). */
+  private optionCtx(ctx: Ctx): OptionReportCtx {
+    return {
+      tx: ctx.tx,
+      where: and([this.ids(ctx.scope), this.days(this.range(ctx)), DONE]),
+      businessIds: [...new Set(ctx.scope.branches.map((b) => b.businessId))],
+      groupBy: ctx.q.groupBy,
+      q: ctx.q.q,
+      limit: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS,
+    };
   }
 
   run(access: Access, slug: string, q: DepthQueryDto) {

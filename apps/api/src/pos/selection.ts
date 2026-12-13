@@ -39,6 +39,7 @@ export interface CatalogOption {
 export interface CatalogGroup {
   id: string;
   name: string;
+  prompt?: string | null;
   kind: GroupKind;
   minSelect: number;
   /** null: sınırsız. */
@@ -64,6 +65,7 @@ export interface CatalogComponent {
 export interface CatalogSlot {
   id: string;
   name: string;
+  prompt?: string | null;
   minSelect: number;
   maxSelect: number;
   allowRepeat: boolean;

@@ -5,9 +5,18 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { PosCatalogService } from './catalog.service';
+import { PosOptionsService } from './options.service';
 import { PosPaymentMethodsService } from './payment-methods.service';
 import {
   BranchPriceDto,
+  CreateNotePresetDto,
+  CreateOptionGroupDto,
+  CreateSlotDto,
+  ItemOptionGroupsDto,
+  ItemSetSlotsDto,
+  UpdateNotePresetDto,
+  UpdateOptionGroupDto,
+  UpdateSlotDto,
   CreateCategoryDto,
   CreateItemDto,
   CreatePaymentMethodDto,
@@ -46,7 +55,113 @@ export class PosAdminController {
     private readonly staff: PosStaffService,
     private readonly catalog: PosCatalogService,
     private readonly methods: PosPaymentMethodsService,
+    private readonly options: PosOptionsService,
   ) {}
+
+  // ---- POS-2: seçim grupları ----
+  @Get('option-groups')
+  @RequirePermission('POS_MANAGE')
+  optionGroups(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.options.groups(access, q.businessId);
+  }
+
+  @Get('option-groups/stock-options')
+  @RequirePermission('POS_MANAGE')
+  stockOptions(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.options.stockOptions(access, q.businessId);
+  }
+
+  @Post('option-groups')
+  @RequirePermission('POS_MANAGE')
+  createOptionGroup(@CurrentAccess() access: Access, @Body() dto: CreateOptionGroupDto) {
+    return this.options.createGroup(access, dto);
+  }
+
+  @Put('option-groups/order')
+  @RequirePermission('POS_MANAGE')
+  reorderOptionGroups(@CurrentAccess() access: Access, @Body() dto: ReorderDto) {
+    return this.options.reorderGroups(access, dto);
+  }
+
+  @Patch('option-groups/:id')
+  @RequirePermission('POS_MANAGE')
+  updateOptionGroup(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateOptionGroupDto) {
+    return this.options.updateGroup(access, id, dto);
+  }
+
+  @Post('option-groups/:id/copy')
+  @RequirePermission('POS_MANAGE')
+  copyOptionGroup(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.options.copyGroup(access, id);
+  }
+
+  @Put('menu/items/:id/option-groups')
+  @RequirePermission('POS_MANAGE')
+  itemOptionGroups(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ItemOptionGroupsDto) {
+    return this.options.setItemGroups(access, id, dto);
+  }
+
+  // ---- POS-2: set menü bölümleri ----
+  @Get('set-slots')
+  @RequirePermission('POS_MANAGE')
+  setSlots(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.options.slots(access, q.businessId);
+  }
+
+  @Post('set-slots')
+  @RequirePermission('POS_MANAGE')
+  createSetSlot(@CurrentAccess() access: Access, @Body() dto: CreateSlotDto) {
+    return this.options.createSlot(access, dto);
+  }
+
+  @Put('set-slots/order')
+  @RequirePermission('POS_MANAGE')
+  reorderSetSlots(@CurrentAccess() access: Access, @Body() dto: ReorderDto) {
+    return this.options.reorderSlots(access, dto);
+  }
+
+  @Patch('set-slots/:id')
+  @RequirePermission('POS_MANAGE')
+  updateSetSlot(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateSlotDto) {
+    return this.options.updateSlot(access, id, dto);
+  }
+
+  @Post('set-slots/:id/copy')
+  @RequirePermission('POS_MANAGE')
+  copySetSlot(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.options.copySlot(access, id);
+  }
+
+  @Put('menu/items/:id/set-slots')
+  @RequirePermission('POS_MANAGE')
+  itemSetSlots(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ItemSetSlotsDto) {
+    return this.options.setItemSlots(access, id, dto);
+  }
+
+  // ---- POS-2: hazır notlar ----
+  @Get('note-presets')
+  @RequirePermission('POS_MANAGE')
+  notePresets(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.options.notes(access, q.businessId);
+  }
+
+  @Post('note-presets')
+  @RequirePermission('POS_MANAGE')
+  createNotePreset(@CurrentAccess() access: Access, @Body() dto: CreateNotePresetDto) {
+    return this.options.createNote(access, dto);
+  }
+
+  @Put('note-presets/order')
+  @RequirePermission('POS_MANAGE')
+  reorderNotePresets(@CurrentAccess() access: Access, @Body() dto: ReorderDto) {
+    return this.options.reorderNotes(access, dto);
+  }
+
+  @Patch('note-presets/:id')
+  @RequirePermission('POS_MANAGE')
+  updateNotePreset(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateNotePresetDto) {
+    return this.options.updateNote(access, id, dto);
+  }
 
   // ---- Terminaller ----
   @Get('terminals')

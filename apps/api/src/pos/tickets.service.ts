@@ -10,6 +10,12 @@
  *
  * Komutlar: ADD_ITEM, SET_QUANTITY, REMOVE_LINE, SET_CUSTOMER, PAY (tek
  * ödeme, adisyonu kapatır; nakitte para üstü), DISCARD (boş adisyonu kapatır).
+ *
+ * POS-2: ADD_ITEM seçimlerle (seçenek, porsiyon, set menü bileşeni) ve notla
+ * gelir; seçimler üst satırın alt satırları olarak yazılır. UPDATE_LINE bir
+ * kalemin seçimini/notunu değiştirir, SET_NOTE yalnız notu. Alt satırlar üst
+ * satırla birlikte silinir ve adedi üst satırın adediyle değişir; doğrudan
+ * hedeflenemez.
  */
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -20,6 +26,8 @@ import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/cu
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
+import { loadMenuDefs } from './option-defs';
+import { ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
@@ -31,8 +39,47 @@ const TICKET_INCLUDE = {
 } satisfies Prisma.PosTicketInclude;
 type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }>;
 
+type LineRow = TicketRow['lines'][number];
+
+function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
+  return {
+    id: l.id,
+    kind: l.kind,
+    name: l.name,
+    groupName: l.groupName,
+    slotName: l.slotName,
+    optionId: l.optionId,
+    menuItemId: l.menuItemId,
+    unitPrice: l.unitPrice,
+    priceDelta: l.priceDelta,
+    quantity: Number(l.quantity),
+    unitQuantity: l.unitQuantity === null ? 1 : Number(l.unitQuantity),
+    total: l.total,
+    children: (kids.get(l.id) ?? []).map((c) => childView(c, kids)),
+  };
+}
+interface ChildView {
+  id: string;
+  kind: string;
+  name: string;
+  groupName: string | null;
+  slotName: string | null;
+  optionId: string | null;
+  menuItemId: string | null;
+  unitPrice: number;
+  priceDelta: number;
+  quantity: number;
+  unitQuantity: number;
+  total: number;
+  children: ChildView[];
+}
+const subtreeTotal = (c: { total: number; children: { total: number; children: unknown[] }[] }): number => c.total + c.children.reduce((a, x) => a + subtreeTotal(x as typeof c), 0);
+
 export function ticketView(t: TicketRow) {
-  const active = t.lines.filter((l) => !l.removedAt);
+  const live = t.lines.filter((l) => !l.removedAt);
+  const active = live.filter((l) => !l.parentLineId);
+  const kids = new Map<string, LineRow[]>();
+  for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
   return {
     id: t.id,
     number: t.number,
@@ -52,18 +99,30 @@ export function ticketView(t: TicketRow) {
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
-    lines: active.map((l) => ({
-      id: l.id,
-      menuItemId: l.menuItemId,
-      name: l.name,
-      code: l.code,
-      categoryName: l.categoryName,
-      unitPrice: l.unitPrice,
-      quantity: Number(l.quantity),
-      total: l.total,
-      taxRateBp: l.taxRateBp,
-      addedByName: l.addedByName,
-    })),
+    lines: active.map((l) => {
+      const children = (kids.get(l.id) ?? []).map((c) => childView(c, kids));
+      const lineTotal = l.total + children.reduce((a, c) => a + subtreeTotal(c), 0);
+      const qty = Number(l.quantity);
+      return {
+        id: l.id,
+        menuItemId: l.menuItemId,
+        kind: l.kind,
+        name: l.name,
+        code: l.code,
+        categoryName: l.categoryName,
+        unitPrice: l.unitPrice,
+        quantity: qty,
+        total: l.total,
+        taxRateBp: l.taxRateBp,
+        addedByName: l.addedByName,
+        note: l.note,
+        configKey: l.configKey,
+        children,
+        /** Bir adedin seçimlerle birlikte fiyatı ve kalemin toplamı (ekranda gösterilen). */
+        displayUnitPrice: qty > 0 ? Math.round(lineTotal / qty) : l.unitPrice,
+        displayTotal: lineTotal,
+      };
+    }),
     payments: t.payments.map((p) => ({ id: p.id, kind: p.kind, name: p.name, amount: p.amount, tendered: p.tendered, change: p.change, takenByName: p.takenByName, createdAt: p.createdAt })),
   };
 }
@@ -162,6 +221,86 @@ export class PosTicketsService {
     }
   }
 
+  /** Ürünün şubedeki tanımıyla seçimi çözer; seçim hatası 400 ve açıklamalı kod. */
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto) {
+    const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
+    const def = defs.items.get(menuItemId);
+    if (!def) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+    try {
+      return resolveSelection(def, { options: dto.options, components: dto.components });
+    } catch (e) {
+      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: e.code, message: e.message, ...e.details });
+      throw e;
+    }
+  }
+
+  /** Alt satırları (ve bileşenlerin seçeneklerini) yazar. */
+  private async createChildren(tx: Tx, ctx: StaffCtx, ticketId: string, parentId: string, categoryName: string | null, children: ResolvedChild[], parentQty: number, order: number): Promise<number> {
+    let n = order;
+    for (const c of children) {
+      const qty = roundQty(parentQty * c.unitQuantity);
+      const row = await tx.posTicketLine.create({
+        data: {
+          accountId: ctx.accountId,
+          ticketId,
+          parentLineId: parentId,
+          menuItemId: c.menuItemId ?? null,
+          kind: c.kind,
+          name: c.name,
+          code: c.code,
+          productKey: c.productKey,
+          categoryName: c.categoryName ?? categoryName,
+          taxRateBp: c.taxRateBp,
+          unitPrice: c.unitPrice,
+          priceDelta: c.priceDelta,
+          quantity: new Prisma.Decimal(qty),
+          unitQuantity: new Prisma.Decimal(c.unitQuantity),
+          total: lineTotal(c.unitPrice, qty),
+          optionGroupId: c.groupId ?? null,
+          groupName: c.groupName ?? null,
+          optionId: c.optionId ?? null,
+          slotId: c.slotId ?? null,
+          slotName: c.slotName ?? null,
+          asSaleLine: c.asSaleLine,
+          addedByMembershipId: ctx.membershipId,
+          addedByName: ctx.staffName,
+          sortOrder: n++,
+        },
+      });
+      if (c.children.length) n = await this.createChildren(tx, ctx, ticketId, row.id, c.categoryName ?? categoryName, c.children, qty, n);
+    }
+    return n;
+  }
+
+  /** Üst satırın adedi değişince alt satırlar da (kendi birim miktarlarıyla) değişir. */
+  private async setLineQuantity(tx: Tx, line: TicketRow['lines'][number], live: TicketRow['lines'], qty: number) {
+    await tx.posTicketLine.update({ where: { id: line.id }, data: { quantity: new Prisma.Decimal(qty), total: lineTotal(line.unitPrice, qty) } });
+    for (const c of live.filter((x) => x.parentLineId === line.id)) {
+      const q = roundQty(qty * (c.unitQuantity === null ? 1 : Number(c.unitQuantity)));
+      await this.setLineQuantity(tx, c, live, q);
+    }
+  }
+
+  private async removeDescendants(tx: Tx, parentId: string, live: TicketRow['lines'], at: Date, by: string) {
+    const ids: string[] = [];
+    const walk = (pid: string) => {
+      for (const c of live.filter((x) => x.parentLineId === pid)) {
+        ids.push(c.id);
+        walk(c.id);
+      }
+    };
+    walk(parentId);
+    if (ids.length) await tx.posTicketLine.updateMany({ where: { id: { in: ids } }, data: { removedAt: at, removedByName: by } });
+  }
+
+  /** Komutun hedeflediği üst satır; seçenek ya da bileşen satırı doğrudan hedeflenemez. */
+  private topLine(top: TicketRow['lines'], live: TicketRow['lines'], lineId: string | undefined) {
+    const line = top.find((l) => l.id === lineId);
+    if (line) return line;
+    if (live.some((l) => l.id === lineId)) throw bad('POS_LINE_CHILD', 'Seçenek satırı ayrıca değiştirilemez; kalemi düzenleyin.');
+    throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
+  }
+
   private async apply(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
     if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
@@ -177,6 +316,8 @@ export class PosTicketsService {
     const now = new Date();
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
+    const live = active;
+    const top = active.filter((l) => !l.parentLineId);
     const ticketData: Prisma.PosTicketUpdateInput = {};
 
     switch (dto.type) {
@@ -191,52 +332,78 @@ export class PosTicketsService {
         if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
         const e = effectivePrice(item, item.prices[0]);
         if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
-        const same = active.find((l) => l.menuItemId === item.id && l.unitPrice === e.price && !l.note);
+        const r = await this.resolve(tx, ctx, item.id, dto);
+        const note = dto.note?.trim() || null;
+        const same = top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
         if (same) {
           const q = Number(same.quantity) + qty;
           if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
-          await tx.posTicketLine.update({ where: { id: same.id }, data: { quantity: new Prisma.Decimal(q), total: lineTotal(same.unitPrice, q) } });
-          payload = { lineId: same.id, menuItemId: item.id, name: item.name, quantity: qty, merged: true };
+          await this.setLineQuantity(tx, same, live, q);
+          payload = { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
         } else {
           const line = await tx.posTicketLine.create({
             data: {
               accountId: ctx.accountId,
               ticketId: t.id,
               menuItemId: item.id,
-              name: item.name,
+              kind: item.kind === 'SET' ? 'SET' : 'ITEM',
+              name: r.name,
               code: item.code,
               productKey: item.productKey,
               categoryName: item.menuCategory?.name ?? null,
               taxRateBp: item.taxRateBp,
-              unitPrice: e.price,
+              unitPrice: r.unitPrice,
               quantity: new Prisma.Decimal(qty),
-              total: lineTotal(e.price, qty),
+              total: lineTotal(r.unitPrice, qty),
+              note,
+              configKey: r.configKey,
               addedByMembershipId: ctx.membershipId,
               addedByName: ctx.staffName,
               sortOrder: t.lines.length,
             },
           });
-          payload = { lineId: line.id, menuItemId: item.id, name: item.name, quantity: qty, unitPrice: e.price };
+          await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
+          payload = { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
         }
         break;
       }
+      case 'UPDATE_LINE': {
+        const line = this.topLine(top, live, dto.lineId);
+        if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', 'Bu kalemin seçimi değiştirilemez.');
+        const qty = dto.quantity ?? Number(line.quantity);
+        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        const r = await this.resolve(tx, ctx, line.menuItemId, dto);
+        const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
+        await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
+        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
+        await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
+        payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note };
+        break;
+      }
+      case 'SET_NOTE': {
+        const line = this.topLine(top, live, dto.lineId);
+        const note = dto.note?.trim() || null;
+        await tx.posTicketLine.update({ where: { id: line.id }, data: { note } });
+        payload = { lineId: line.id, name: line.name, from: line.note, note };
+        break;
+      }
       case 'SET_QUANTITY': {
-        const line = active.find((l) => l.id === dto.lineId);
-        if (!line) throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
+        const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
         if (qty === 0) {
+          await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
           payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: 0 };
           break;
         }
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
-        await tx.posTicketLine.update({ where: { id: line.id }, data: { quantity: new Prisma.Decimal(qty), total: lineTotal(line.unitPrice, qty) } });
+        await this.setLineQuantity(tx, line, live, qty);
         payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: qty };
         break;
       }
       case 'REMOVE_LINE': {
-        const line = active.find((l) => l.id === dto.lineId);
-        if (!line) throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
+        const line = this.topLine(top, live, dto.lineId);
+        await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
         payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total };
         break;
@@ -286,7 +453,7 @@ export class PosTicketsService {
         break;
       }
       case 'DISCARD': {
-        if (active.length) throw bad('POS_TICKET_NOT_EMPTY', 'Adisyonda ürün var; önce ürünleri çıkarın.');
+        if (top.length) throw bad('POS_TICKET_NOT_EMPTY', 'Adisyonda ürün var; önce ürünleri çıkarın.');
         Object.assign(ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName });
         break;
       }
@@ -294,8 +461,8 @@ export class PosTicketsService {
 
     // Toplamlar kalemlerden yeniden hesaplanır.
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: t.id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-    const live = lines.filter((l) => !l.removedAt);
-    const totals = totalsOf(live.map((l) => ({ unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp })));
+    const after = lines.filter((l) => !l.removedAt);
+    const totals = totalsOf(after.map((l) => ({ unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp })));
     const version = t.version + 1;
     const updated = await tx.posTicket.update({ where: { id: t.id }, data: { ...ticketData, version, total: totals.total, taxTotal: totals.taxTotal } });
     await tx.posTicketEvent.create({
@@ -303,14 +470,17 @@ export class PosTicketsService {
     });
 
     // Satış kaydı: kalemi olan adisyon yazılır; kalemi kalmayan açık adisyonun kaydı silinir.
-    if (live.length || updated.saleId) {
+    if (after.length || updated.saleId) {
       const payments = await tx.posTicketPayment.findMany({ where: { ticketId: t.id }, orderBy: { createdAt: 'asc' } });
-      const itemIds = [...new Set(live.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+      const itemIds = [...new Set(after.map((l) => l.menuItemId).filter((x): x is string => !!x))];
       const items = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, productCategoryId: true } }) : [];
       const catOf = new Map(items.map((i) => [i.id, i.productCategoryId]));
+      // Seçenek satırının rapor kategorisi üst ürününkidir.
+      const byId = new Map(after.map((l) => [l.id, l]));
+      const ownerItem = (l: (typeof after)[number]): string | null => (l.menuItemId ? l.menuItemId : l.parentLineId && byId.get(l.parentLineId) ? ownerItem(byId.get(l.parentLineId)!) : null);
       const staff = new Map<string, string>();
       if (updated.openedByMembershipId) staff.set(updated.openedByMembershipId, updated.openedByName);
-      for (const l of live) if (l.addedByMembershipId) staff.set(l.addedByMembershipId, l.addedByName);
+      for (const l of after) if (l.addedByMembershipId) staff.set(l.addedByMembershipId, l.addedByName);
       for (const p of payments) if (p.takenByMembershipId) staff.set(p.takenByMembershipId, p.takenByName);
       const sale = ticketToSale(
         { ...updated, status: updated.status },
@@ -324,7 +494,15 @@ export class PosTicketsService {
         { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: ctx.currency },
         sale,
         {
-          products: live.map((l) => ({ productKey: l.productKey, label: l.name, productCategoryId: (l.menuItemId && catOf.get(l.menuItemId)) || null })),
+          products: [
+            ...new Map(
+              sale.items.map((it) => {
+                const l = after.find((x) => x.productKey === it.productKey && x.name === it.name) ?? after.find((x) => x.productKey === it.productKey);
+                const owner = l ? ownerItem(l) : null;
+                return [it.productKey!, { productKey: it.productKey!, label: it.name, productCategoryId: (owner && catOf.get(owner)) || null }] as const;
+              }),
+            ).values(),
+          ],
           payments: payments.map((p) => ({ label: p.name, kind: p.kind })),
           staff: [...staff].map(([membershipId, name]) => ({ membershipId, name })),
         },
@@ -337,6 +515,14 @@ export class PosTicketsService {
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
   }
 }
+
+/** Olay günlüğü için seçimin kısa dökümü. */
+function selectionLog(children: ResolvedChild[]): unknown[] {
+  return children.map((c) => ({ kind: c.kind, name: c.name, ...(c.groupName ? { group: c.groupName } : {}), ...(c.slotName ? { slot: c.slotName } : {}), ...(c.unitQuantity !== 1 ? { quantity: c.unitQuantity } : {}), ...(c.priceDelta ? { priceDelta: c.priceDelta } : {}), ...(c.children.length ? { options: selectionLog(c.children) } : {}) }));
+}
+
+/** Binde bire yuvarlanmış adet (alt satır = üst adet × birim miktar). */
+const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 
 function shortName(name: string) {
   const parts = name.trim().split(/\s+/);

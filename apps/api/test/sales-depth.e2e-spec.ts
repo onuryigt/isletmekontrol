@@ -508,7 +508,8 @@ describe('satış derinliği', () => {
   describe('yalıtım ve kapsam', () => {
     const query = (slug: string) => (slug === 'ledger-day' ? { ...range, day: D } : slug === 'day-compare' ? { day: D, day2: D1 } : slug === 'days-side' ? { days: `${D},${D1}` } : range);
 
-    it.each([...DEPTH_REPORTS])('%s: başka hesap hiçbir şey görmez, şube müdürü yalnızca kendi şubesini görür', async (slug) => {
+    // POS-2 seçenek raporları satış ekranı verisi ister; yalıtımları test/pos-options.e2e-spec.ts'te.
+    it.each([...DEPTH_REPORTS].filter((s) => !['option-sales', 'product-options', 'set-components', 'option-groups'].includes(s)))('%s: başka hesap hiçbir şey görmez, şube müdürü yalnızca kendi şubesini görür', async (slug) => {
       const mine = (await api(A).get(`/sales-reports/${slug}`).query(query(slug)).expect(200)).body;
       expect(mine.rows.length).toBeGreaterThan(0);
 
