@@ -1,0 +1,10 @@
+/** 41. aşamanın denetleyici ve sağlayıcı kayıtları (app.module.ts tek satırla ekler). */
+import { AttendanceCorrectionsService } from './attendance-corrections.service';
+import { BreakMonitorScheduler } from './break-monitor.scheduler';
+import { BreakPolicyService } from './break-policy.service';
+import { OVERTIME_CONTROLLERS } from './overtime.controller';
+import { OvertimeService } from './overtime.service';
+import { PHASE41_CONTROLLERS as BREAK_CONTROLLERS } from './phase41.controller';
+
+export const PHASE41_CONTROLLERS = [...BREAK_CONTROLLERS, ...OVERTIME_CONTROLLERS];
+export const PHASE41_PROVIDERS = [BreakPolicyService, BreakMonitorScheduler, OvertimeService, AttendanceCorrectionsService];

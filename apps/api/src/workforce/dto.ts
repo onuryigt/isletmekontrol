@@ -71,6 +71,11 @@ export class PositionDto {
   @IsOptional() @IsLatitude() latitude?: number;
   @IsOptional() @IsLongitude() longitude?: number;
   @IsOptional() @IsNumber() @Min(0) @Max(100_000) accuracyM?: number;
+  /** İkinci onay (41. aşama): çalışanın kabul ettiği durum. */
+  @IsOptional() @IsIn(['EARLY_IN', 'LATE_OUT', 'EARLY_OUT']) confirm?: 'EARLY_IN' | 'LATE_OUT' | 'EARLY_OUT';
+  /** Geç çıkış onaylanırken: vardiya sonrası süre fazla mesai olarak bildirilsin. */
+  @IsOptional() @IsBoolean() overtime?: boolean;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) overtimeNote?: string;
 }
 
 export class ClockInDto extends PositionDto {
@@ -84,6 +89,8 @@ export class QrScanDto extends PositionDto {
   @IsString() @Length(10, 500) token: string;
   /** Varsayılan `auto`: açık giriş varsa çıkış, yoksa giriş. */
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
+  /** Mola kodu okutulduysa başlayan molanın türü (isteğe bağlı; sonradan da seçilebilir). */
+  @IsOptional() @IsUUID() breakTypeId?: string;
 }
 
 export class KioskQueryDto {
@@ -116,12 +123,16 @@ export class CreateAttendanceDto {
   @IsISO8601() clockInAt: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  /** Düzeltme geçmişine yazılır (41. aşama). */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
 }
 
 export class UpdateAttendanceDto {
   @IsOptional() @IsISO8601() clockInAt?: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+  /** Saatler değişiyorsa zorunlu; düzeltme geçmişine yazılır (41. aşama). */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
 }
 
 // ---- Görev ----

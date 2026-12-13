@@ -194,7 +194,7 @@ describe('genel bakış: saatlik ciro, şu an içeride, dikkat isteyenler', () =
     });
 
     it('çıkış yapılınca satır düşer', async () => {
-      await api(A).patch(`/attendance/${missingId}`).send({ clockOutAt: new Date(Date.now() - 12 * HOUR).toISOString() }).expect(200);
+      await api(A).patch(`/attendance/${missingId}`).send({ clockOutAt: new Date(Date.now() - 12 * HOUR).toISOString(), reason: 'Çıkışı unutmuş' }).expect(200);
       const res = await api(A).get('/overview/today').expect(200);
       expect(res.body.attention.items.map((i: any) => i.kind)).not.toContain('MISSING_CLOCK_OUT');
     });

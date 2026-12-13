@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -20,6 +20,11 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   { code: 'SHIFTS', label: 'Vardiyalar', description: 'Size yazılan, değişen ya da iptal edilen vardiyalar.' },
   { code: 'TASKS', label: 'Görevler', description: 'Size verilen ve tamamlanan görevler.' },
   { code: 'LEAVES', label: 'İzinler', description: 'İzin talepleri ve sonuçları.' },
+  {
+    code: 'ATTENDANCE',
+    label: 'Mesai, mola ve onaylar',
+    description: 'Mola hakkı aşımı, açık kalan mola, fazla mesai kayıtları, mesai düzeltmeleri ve vardiya içi talepler (mola uzatma, erken çıkış gibi).',
+  },
   {
     code: 'COUNTS',
     label: 'Gün sonu sayımları',
@@ -52,6 +57,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';
+  if (kind.startsWith('ATTENDANCE_') || kind.startsWith('OVERTIME_') || kind.startsWith('OPREQ_')) return 'ATTENDANCE';
   if (kind.startsWith('COUNT_')) return 'COUNTS';
   if (kind.startsWith('PERSONNEL_')) return 'PERSONNEL';
   if (kind.startsWith('DOCACK_')) return 'DOC_ACKS';
