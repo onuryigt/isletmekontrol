@@ -13,7 +13,7 @@ import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
 import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, UnitFamily } from './stock';
 
-export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'] as const;
+export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
 export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
 
 /** Bakiye, fiyat ve hareketleri görenler. */
@@ -253,4 +253,13 @@ export async function warehousesOf(tx: Tx, branches: readonly StockBranch[], opt
   });
   const order = new Map(branches.map((b, i) => [b.id, i]));
   return rows.sort((a, b) => (order.get(a.branchId) ?? 0) - (order.get(b.branchId) ?? 0));
+}
+
+/** Birim çevirisi: girilen birim ürünün stok birimiyle aynı aileden olmalı. */
+export function unitsFor(units: Map<string, UnitRow>, unitId: string, productUnitId: string, productName: string): { from: UnitRow; to: UnitRow } {
+  const from = units.get(unitId);
+  const to = units.get(productUnitId)!;
+  if (!from || from.archivedAt) throw new BadRequestException(`${productName}: birim bulunamadı ya da arşivlenmiş.`);
+  if (from.family !== to.family) throw new BadRequestException(`${productName}: ${from.name} birimi ürünün stok birimine (${to.name}) çevrilemez.`);
+  return { from, to };
 }

@@ -1,0 +1,255 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+
+import { MAX_PRICE, MAX_QUANTITY } from './stock';
+import { MAX_GROUP_OPTIONS, MAX_RECIPE_GROUPS, MAX_RECIPE_LINES } from './stock-calc';
+import { RangeQueryDto, ScopeQueryDto } from './stock.dto';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
+const nullable = (_: unknown, v: unknown) => v !== null;
+const QTY = { maxDecimalPlaces: 4 } as const;
+const QTY_MSG = { message: 'Miktar en çok 4 ondalık haneli bir sayı olmalı.' };
+
+// --- Reçeteler ---
+
+export class RecipeLineDto {
+  @IsUUID() productId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  @IsUUID() unitId!: string;
+}
+
+export class RecipeOptionDto {
+  @IsString() @Length(1, 80) name!: string;
+  /** Kasadaki satırın ürün anahtarı (bkz. GET recipes/sale-products). */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 220) saleKey?: string | null;
+  @IsOptional() @IsBoolean() isDefault?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_PRICE) extraPrice?: number;
+  @IsArray() @ArrayMaxSize(MAX_RECIPE_LINES) @ValidateNested({ each: true }) @Type(() => RecipeLineDto) lines!: RecipeLineDto[];
+}
+
+export class RecipeGroupDto {
+  @IsString() @Length(1, 80) name!: string;
+  @IsOptional() @IsBoolean() required?: boolean;
+  @IsArray() @ArrayMinSize(1, { message: 'Opsiyon grubunda en az bir seçenek olmalı.' }) @ArrayMaxSize(MAX_GROUP_OPTIONS) @ValidateNested({ each: true }) @Type(() => RecipeOptionDto) options!: RecipeOptionDto[];
+}
+
+class RecipeBodyDto {
+  @IsOptional() @IsString() @Length(1, 160) name?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 100) category?: string | null;
+  @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) yieldQuantity?: number;
+  @IsOptional() @IsBoolean() explodeOnSale?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) salePrice?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+  @IsArray() @ArrayMaxSize(MAX_RECIPE_LINES) @ValidateNested({ each: true }) @Type(() => RecipeLineDto) lines!: RecipeLineDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_RECIPE_GROUPS) @ValidateNested({ each: true }) @Type(() => RecipeGroupDto) groups?: RecipeGroupDto[];
+}
+
+export class CreateRecipeDto extends RecipeBodyDto {
+  @IsUUID() businessId!: string;
+  @IsIn(['MENU', 'SEMI']) kind!: 'MENU' | 'SEMI';
+  /** Menü: kasadaki ürün anahtarı. Verilmezse addan (ve koddan) üretilir. */
+  @IsOptional() @IsString() @Length(1, 220) productKey?: string;
+  @IsOptional() @IsString() @Length(1, 100) productCode?: string;
+  /** Yarı mamul: reçetesi yazılan stok kartı. */
+  @IsOptional() @IsUUID() stockProductId?: string;
+}
+
+export class UpdateRecipeDto extends RecipeBodyDto {}
+
+export class RecipeQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
+  @IsOptional() @IsIn(['all', 'recipe', 'missing', 'ignored']) status?: 'all' | 'recipe' | 'missing' | 'ignored';
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class IgnoreProductDto {
+  @IsUUID() businessId!: string;
+  @IsString() @Length(1, 220) productKey!: string;
+  @IsString() @Length(1, 160) name!: string;
+  @IsBoolean() ignored!: boolean;
+}
+
+export class SaleProductQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+}
+
+// --- Maliyet ---
+
+export class CostQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class RecalculateDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() recipeId?: string;
+}
+
+export class CostRecordDto {
+  @IsUUID() unitId!: string;
+  /** Girilen birim başına kuruş. */
+  @IsInt() @Min(1, { message: 'Maliyet 0\'dan büyük olmalı.' }) @Max(MAX_PRICE) unitCost!: number;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) effectiveDate?: string;
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}
+
+// --- Satıştan düşüm ---
+
+export class SaleSettingsDto {
+  @IsUUID() businessId!: string;
+  @IsBoolean() saleDeduction!: boolean;
+  @IsBoolean() allowNegative!: boolean;
+  @IsBoolean() restockReturns!: boolean;
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) deductSince?: string | null;
+}
+
+export class SaleSyncQueryDto extends RangeQueryDto {
+  @IsOptional() @IsIn(['DEDUCTED', 'PARTIAL', 'NO_RECIPE', 'SKIPPED', 'REVERSED']) status?: string;
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+}
+
+export class BackfillDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @Matches(DAY_RE, DAY_MSG) from!: string;
+  @Matches(DAY_RE, DAY_MSG) to!: string;
+  /** Önizleme: hiçbir şey yazılmaz, kaç fişin işleneceği döner. */
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+  /** Daha önce düşülmüş fişler de yeniden hesaplansın (reçete değiştiyse). */
+  @IsOptional() @IsBoolean() recompute?: boolean;
+}
+
+// --- Sayım ---
+
+export class CountQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsIn(['OPEN', 'SUBMITTED', 'APPROVED']) status?: 'OPEN' | 'SUBMITTED' | 'APPROVED';
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+}
+
+export class CreateCountsDto {
+  /** Bir ya da birden çok depo (aynı gün için her depoya bir kart). */
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @IsUUID('all', { each: true }) warehouseIds!: string[];
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) countDate?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+  /** Önizleme: kartlar açılmaz, kaç satır olacağı döner. */
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+}
+
+export class CountEntryDto {
+  @IsUUID() productId!: string;
+  /** Boş: sayımı temizle. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) quantity?: number | null;
+  @IsOptional() @IsUUID() unitId?: string;
+  @IsOptional() @IsBoolean() outOfStock?: boolean;
+  /** Var olan sayımın üstüne ekle (barkodla art arda okutma). */
+  @IsOptional() @IsBoolean() add?: boolean;
+}
+
+export class CountEntriesDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => CountEntryDto) entries!: CountEntryDto[];
+}
+
+export class CountApproveLinesDto {
+  @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) productIds!: string[];
+  @IsBoolean() approved!: boolean;
+}
+
+export class CountApproveDto {
+  /** Onaylanmamış sayılan satırları da onayla ve eşitle. */
+  @IsOptional() @IsBoolean() approveAll?: boolean;
+}
+
+export class CountCheckQueryDto {
+  @IsUUID() branchId!: string;
+  @Matches(DAY_RE, DAY_MSG) date!: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class ReasonDto {
+  @IsString() @Length(5, 300, { message: 'Gerekçe en az 5 karakter olmalı.' }) reason!: string;
+}
+
+// --- Transfer ---
+
+export class TransferLineDto {
+  @IsUUID() productId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  @IsUUID() unitId!: string;
+  /** Girilen birim başına kuruş (KDV hariç). Verilmezse kartın maliyeti. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
+  /** İndirim oranı, on binde. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) discountBp?: number;
+}
+
+export class TransferBodyDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(100) vatRate?: number;
+  @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TransferLineDto) lines!: TransferLineDto[];
+  /** Kaynak depoda yeterli stok yoksa da gönder (bakiye eksiye düşer). */
+  @IsOptional() @IsBoolean() force?: boolean;
+}
+
+export class CreateTransferDto extends TransferBodyDto {
+  @IsUUID() sourceWarehouseId!: string;
+  @IsUUID() targetWarehouseId!: string;
+  /** Hedefte hemen teslim alınmış say (aynı şubede varsayılan). */
+  @IsOptional() @IsBoolean() receiveNow?: boolean;
+  /** İrsaliye ve faturaları da oluştur (Gider ve kasa modülü gerekir). */
+  @IsOptional() @IsBoolean() invoiced?: boolean;
+}
+
+export class TransferQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsIn(['IN', 'OUT']) direction?: 'IN' | 'OUT';
+  @IsOptional() @IsIn(['IN_TRANSIT', 'RECEIVED', 'CANCELLED']) status?: 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() groupByProduct?: boolean;
+}
+
+export class TransferTargetsQueryDto {
+  @IsUUID() sourceWarehouseId!: string;
+}
+
+// --- Raporlar ---
+
+export class ConsumptionQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @IsUUID() productId?: string;
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+}
+
+export class UsageQueryDto extends ConsumptionQueryDto {
+  @IsOptional() @IsIn(['day', 'week', 'month', 'year']) period?: 'day' | 'week' | 'month' | 'year';
+}
+
+export class ProductInsightQueryDto extends ScopeQueryDto {}

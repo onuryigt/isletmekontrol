@@ -63,6 +63,38 @@ import {
   UpdateInvoiceDto,
 } from './ledger.dto';
 
+/** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
+const TRANSFER_LOCKED = 'Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.';
+
+/** 50. aşama: kalemin stok kartı işletmeye ait olmalı; birim kartın birimiyle aynı aileden olmalı. */
+async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto[]) {
+  const linked = lines.filter((l) => l.stockProductId);
+  if (!linked.length) return;
+  const ids = [...new Set(linked.map((l) => l.stockProductId as string))];
+  const cards = await tx.stockProduct.findMany({ where: { id: { in: ids }, businessId }, select: { id: true, name: true, unit: { select: { family: true } } } });
+  const cardOf = new Map(cards.map((c) => [c.id, c]));
+  const unitIds = [...new Set(linked.map((l) => l.stockUnitId).filter((u): u is string => !!u))];
+  const units = unitIds.length ? await tx.stockUnit.findMany({ where: { id: { in: unitIds } }, select: { id: true, name: true, family: true } }) : [];
+  const unitOf = new Map(units.map((u) => [u.id, u]));
+  for (const l of linked) {
+    const card = cardOf.get(l.stockProductId as string);
+    if (!card) throw new BadRequestException(`${l.productName}: stok kartı bu işletmeye ait değil.`);
+    if (l.stockUnitId) {
+      const unit = unitOf.get(l.stockUnitId);
+      if (!unit) throw new BadRequestException(`${l.productName}: stok birimi bulunamadı.`);
+      if (unit.family !== card.unit.family) throw new BadRequestException(`${l.productName}: ${unit.name} birimi ${card.name} kartının birimine çevrilemez.`);
+    }
+  }
+}
+
+async function validStockWarehouse(tx: Tx, businessId: string, warehouseId: string | null): Promise<string | null> {
+  if (!warehouseId) return null;
+  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true } });
+  if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depo seçilemez.');
+  return warehouseId;
+}
+
 const INVOICE_INCLUDE = {
   branch: { select: { name: true } },
   party: { select: { id: true, name: true, archivedAt: true, isSupplier: true, isCustomer: true, paymentTermDays: true } },
@@ -530,7 +562,12 @@ export class InvoicesService {
         vat: l.vat,
         total: l.total,
         tags: lineTags.get(l.id) ?? [],
+        stockProductId: l.stockProductId,
+        stockUnitId: l.stockUnitId,
       })),
+      stockWarehouseId: row.stockWarehouseId,
+      stockTransferId: row.stockTransferId,
+      stockEntryId: (await tx.stockEntry.findFirst({ where: { invoiceId: row.id }, orderBy: { createdAt: 'desc' }, select: { id: true } }))?.id ?? null,
       documents: docs.get(row.id) ?? [],
       /** Ödeme / tahsilatın kapattığı faturalar. */
       allocations: asPayment.map((a) => ({
@@ -595,6 +632,7 @@ export class InvoicesService {
       if (groups.length !== groupIds.length) throw new BadRequestException('KDV grubu bu işletmeye ait değil.');
     }
     await this.validTags(tx, businessId, kind, lines.flatMap((l) => l.tagIds ?? []));
+    await validStockLinks(tx, businessId, lines);
     const created = await tx.ledgerInvoiceLine.createManyAndReturn({
       data: lines.map((l, i) => ({
         accountId,
@@ -607,6 +645,8 @@ export class InvoicesService {
         vatIncluded: !!l.vatIncluded,
         vatRate: l.vatRate,
         vatGroupId: l.vatGroupId ?? null,
+        stockProductId: l.stockProductId ?? null,
+        stockUnitId: l.stockProductId ? (l.stockUnitId ?? null) : null,
         ...calc.lines[i],
       })),
       select: { id: true, sortOrder: true },
@@ -781,6 +821,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
+          stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
           ...t.data,
           createdById: access.membershipId,
           createdByName: actor,
@@ -809,6 +850,7 @@ export class InvoicesService {
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
+      if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       const status = row.status as InvoiceStatus;
       if (status === 'APPROVED') throw new ConflictException('Onaylı belge düzeltilemez. Düzeltmek için önce onayı kaldırın.');
       if (status === 'CANCELLED') throw new ConflictException('İptal edilen belge düzeltilemez.');
@@ -847,6 +889,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
+          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, row.businessId, dto.stockWarehouseId) } : {}),
           ...t.data,
           updatedById: access.membershipId,
           updatedByName: actor,
@@ -902,6 +945,7 @@ export class InvoicesService {
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_DELETE']);
+      if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status === 'APPROVED') throw new ConflictException('Onaylı belge silinemez. Önce onayı kaldırın ya da belgeyi iptal edin.');
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge kayıt olarak durur; silinemez.');
       const actor = await actorName(tx, access);
@@ -1002,7 +1046,20 @@ export class InvoicesService {
       description: row.description,
       grandTotal: row.grandTotal,
       expenseCategoryId: row.expenseCategoryId,
-      lines: lines.map((l) => ({ id: l.id, productName: l.productName, quantity: Number(l.quantity), unit: l.unit, unitPrice: Number(l.unitPrice), base: l.base, vat: l.vat, total: l.total })),
+      stockWarehouseId: row.stockWarehouseId,
+      stockTransferId: row.stockTransferId,
+      lines: lines.map((l) => ({
+        id: l.id,
+        productName: l.productName,
+        quantity: Number(l.quantity),
+        unit: l.unit,
+        unitPrice: Number(l.unitPrice),
+        base: l.base,
+        vat: l.vat,
+        total: l.total,
+        stockProductId: l.stockProductId,
+        stockUnitId: l.stockUnitId,
+      })),
     };
   }
 
@@ -1134,6 +1191,7 @@ export class InvoicesService {
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
+      if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
       const reason = clean(dto.reason) as string;
       const actor = await actorName(tx, access);

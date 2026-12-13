@@ -89,7 +89,10 @@ export const PERMISSIONS = [
   { key: 'STOCK_MANAGE', label: 'Depo, birim, kategori, ürün kartı ve zayi nedenlerini yönet; içe aktar', group: 'Stok', scopes: ABR },
   { key: 'STOCK_ENTRY', label: 'Stok girişi yap ve girişi iptal et', group: 'Stok', scopes: ABR },
   { key: 'STOCK_WASTE', label: 'Atık / zayi kaydı gir', group: 'Stok', scopes: ABR },
-  { key: 'STOCK_ADJUST', label: 'Stok miktarını elle düzelt, depo stoğunu sıfırla, açılış miktarı yükle', group: 'Stok', scopes: ABR },
+  { key: 'STOCK_ADJUST', label: 'Stok miktarını elle düzelt, depo stoğunu sıfırla, açılış miktarı yükle; sayımı onayla, satıştan geriye dönük düş', group: 'Stok', scopes: ABR },
+  // 50. aşama: envanter sayımı girme ve depo transferi ayrı izinlerdir.
+  { key: 'STOCK_COUNT', label: 'Envanter sayımı aç, say ve onaya gönder', group: 'Stok', scopes: ABR },
+  { key: 'STOCK_TRANSFER', label: 'Depo transferi gönder, teslim al ve iptal et', group: 'Stok', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },

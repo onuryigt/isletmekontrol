@@ -184,6 +184,18 @@ model Account {
   stockEntryLines       StockEntryLine[]
   stockWasteReasons     StockWasteReason[]
   stockWastes           StockWaste[]
+  stockSettings         StockSettings[]
+  stockRecipes          StockRecipe[]
+  stockRecipeGroups     StockRecipeGroup[]
+  stockRecipeOptions    StockRecipeOption[]
+  stockRecipeLines      StockRecipeLine[]
+  stockRecipeCosts      StockRecipeCost[]
+  stockCostRecords      StockCostRecord[]
+  stockSaleSyncs        StockSaleSync[]
+  stockCounts           StockCount[]
+  stockCountLines       StockCountLine[]
+  stockTransfers        StockTransfer[]
+  stockTransferLines    StockTransferLine[]
   memberProfiles        MemberProfile[]
   memberRecords         MemberRecord[]
   documentTypes         PersonnelDocumentType[]
@@ -3983,6 +3995,10 @@ model LedgerInvoice {
   paymentMethod     ExpensePaymentMethod? @map("payment_method")
   /// Gider faturasında: onayda bu kategoriye gider kaydı açılır.
   expenseCategoryId String?               @map("expense_category_id") @db.Uuid
+  /// 50. aşama: stok kartına bağlı kalemlerin onayda gireceği depo (boşsa şubenin satış deposu).
+  stockWarehouseId  String?               @map("stock_warehouse_id") @db.Uuid
+  /// 50. aşama: depo transferinden kendiliğinden oluşan belge (elle değiştirilemez).
+  stockTransferId   String?               @map("stock_transfer_id") @db.Uuid
   /// Kalemlerin iskonto sonrası KDV hariç toplamı.
   subtotal          Int                   @default(0)
   lineDiscountTotal Int                   @default(0) @map("line_discount_total")
@@ -4048,6 +4064,9 @@ model LedgerInvoiceLine {
   vatIncluded   Boolean  @default(false) @map("vat_included")
   vatRate       Int      @map("vat_rate")
   vatGroupId    String?  @map("vat_group_id") @db.Uuid
+  /// 50. aşama: kalemin bağlı olduğu stok kartı ve miktarın birimi (boşsa kartın stok birimi).
+  stockProductId String? @map("stock_product_id") @db.Uuid
+  stockUnitId    String? @map("stock_unit_id") @db.Uuid
   /// miktar x birim fiyat (kuruş).
   gross         Int
   /// Satır iskontosu (fiyatla aynı esasta).
@@ -4409,8 +4428,8 @@ enum StockProductType {
   FINISHED
 }
 
-/// Hareket türü. SALE, SALE_REVERSAL, COUNT_CORRECTION, TRANSFER_OUT ve TRANSFER_IN
-/// 50. aşama için ayrılmıştır (satıştan düşme, onaylı sayım, depo transferi).
+/// Hareket türü. SALE, SALE_REVERSAL, COUNT_CORRECTION, TRANSFER_OUT, TRANSFER_IN ve
+/// TRANSFER_REVERSAL 50. aşamada kullanılır (satıştan düşme, onaylı sayım, depo transferi).
 enum StockMovementType {
   OPENING
   PURCHASE
@@ -4424,6 +4443,8 @@ enum StockMovementType {
   COUNT_CORRECTION
   TRANSFER_OUT
   TRANSFER_IN
+  /// 50. aşama: transferin iptali (kaynakta geri giriş, hedefte geri çıkış).
+  TRANSFER_REVERSAL
 }
 
 enum StockRecordStatus {
@@ -4452,6 +4473,8 @@ model StockUnit {
   movements       StockMovement[]
   entryLines      StockEntryLine[]
   wastes          StockWaste[]
+  recipeLines     StockRecipeLine[]
+  transferLines   StockTransferLine[]
 
   @@unique([accountId, id])
   @@unique([accountId, systemKey])
@@ -4480,6 +4503,9 @@ model StockWarehouse {
   movements StockMovement[]
   entries   StockEntry[]
   wastes    StockWaste[]
+  counts       StockCount[]
+  transfersOut StockTransfer[] @relation("StockTransferSource")
+  transfersIn  StockTransfer[] @relation("StockTransferTarget")
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4547,6 +4573,12 @@ model StockProduct {
   movements   StockMovement[]
   entryLines  StockEntryLine[]
   wastes      StockWaste[]
+  recipeLines         StockRecipeLine[]
+  semiRecipe          StockRecipe?
+  costRecords         StockCostRecord[]
+  countLines          StockCountLine[]
+  transferLines       StockTransferLine[] @relation("StockTransferLineProduct")
+  transferTargetLines StockTransferLine[] @relation("StockTransferLineTargetProduct")
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -4645,6 +4677,9 @@ model StockEntry {
   /// Tedarikçi adı ve fatura numarası serbest metindir; 50. aşama karta ve faturaya bağlar.
   supplierName    String?           @map("supplier_name")
   invoiceNo       String?           @map("invoice_no")
+  /// 50. aşama: onaylı gider faturasından oluşan giriş faturaya ve tedarikçi kartına bağlıdır.
+  invoiceId       String?           @map("invoice_id") @db.Uuid
+  supplierId      String?           @map("supplier_id") @db.Uuid
   note            String?
   /// Fiyatı girilen satırların toplamı (kuruş).
   totalAmount     Int               @default(0) @map("total_amount")
@@ -4763,4 +4798,403 @@ model StockWaste {
   @@index([branchId, wasteDate])
   @@index([productId])
   @@map("stock_wastes")
+}
+
+// ---------------------------------------------------------------------------
+// Stok 2 (50. aşama, STOCK modülü): reçete, satıştan düşüm, maliyet geçmişi,
+// onaylı envanter sayımı ve depo transferi.
+// ---------------------------------------------------------------------------
+
+enum StockRecipeKind {
+  /// Kasadaki (menü) ürünün reçetesi: satış satırının ürün anahtarıyla eşleşir.
+  MENU
+  /// Yarı mamul stok kartının reçetesi.
+  SEMI
+}
+
+enum StockCountStatus {
+  /// Sayım sürüyor: satırlar girilir ve kaydedilir.
+  OPEN
+  /// Onaya gönderildi: sayım kilitli, yönetici farkı inceler.
+  SUBMITTED
+  /// Onaylandı: onaylanan satırların farkı sayım düzeltmesi olarak yazıldı.
+  APPROVED
+}
+
+enum StockTransferStatus {
+  /// Kaynaktan çıktı, hedefte teslim alınmadı (yoldaki stok).
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+/// İşletmenin satıştan düşüm ayarları. Kayıt yoksa düşüm kapalıdır.
+model StockSettings {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @unique @map("business_id") @db.Uuid
+  /// Satışta reçeteye göre stoktan düş.
+  saleDeduction  Boolean   @default(false) @map("sale_deduction")
+  /// Stok yetmese de düş (bakiye eksiye iner). Kapalıysa yetmeyen satır "stok yetersiz" kalır.
+  allowNegative  Boolean   @default(true) @map("allow_negative")
+  /// İade fişi stoğa geri yazılsın mı (perakende için). Varsayılan: hayır.
+  restockReturns Boolean   @default(false) @map("restock_returns")
+  /// Bu iş gününden itibaren gelen satışlar kendiliğinden düşülür.
+  deductSince    DateTime? @map("deduct_since") @db.Date
+  updatedById    String?   @map("updated_by_id") @db.Uuid
+  updatedByName  String?   @map("updated_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("stock_settings")
+}
+
+/// Reçete. Menü reçetesi kasadaki ürün anahtarına, yarı mamul reçetesi stok kartına bağlıdır.
+model StockRecipe {
+  id             String          @id @default(uuid()) @db.Uuid
+  accountId      String          @map("account_id") @db.Uuid
+  businessId     String          @map("business_id") @db.Uuid
+  kind           StockRecipeKind
+  /// Menü reçetesi: satış satırının ürün anahtarı (bkz. sales/normalized.ts productKeyOf).
+  productKey     String?         @map("product_key")
+  name           String
+  category       String?
+  /// Yarı mamul reçetesi: üretilen stok kartı.
+  stockProductId String?         @unique @map("stock_product_id") @db.Uuid
+  /// Yarı mamul: reçetenin bir seferde verdiği miktar (kartın stok birimiyle).
+  yieldQuantity  Decimal         @default(1) @map("yield_quantity") @db.Decimal(18, 4)
+  /// Yarı mamul: satışta hammaddelerine açılır (kapalıysa yarı mamulün kendi stoğu düşer).
+  explodeOnSale  Boolean         @default(true) @map("explode_on_sale")
+  /// Satış fiyatı (kuruş, KDV dahil). Boşsa son satış fiyatı kullanılır.
+  salePrice      Int?            @map("sale_price")
+  /// Stoktan düşülmez (ör. hizmet, deneme ürünü); eşleşmeyenler listesinde görünmez.
+  ignored        Boolean         @default(false)
+  note           String?
+  archivedAt     DateTime?       @map("archived_at")
+  createdById    String?         @map("created_by_id") @db.Uuid
+  createdByName  String          @map("created_by_name")
+  updatedByName  String?         @map("updated_by_name")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  account      Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  stockProduct StockProduct?       @relation(fields: [stockProductId], references: [id], onDelete: Cascade)
+  groups       StockRecipeGroup[]
+  options      StockRecipeOption[]
+  lines        StockRecipeLine[]
+  costs        StockRecipeCost[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, productKey])
+  @@index([accountId])
+  @@index([businessId, kind])
+  @@map("stock_recipes")
+}
+
+/// Opsiyon grubu (ör. "Boy", "Ekstralar"). Zorunlu grubun bir seçimi maliyete girer.
+model StockRecipeGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  recipeId  String   @map("recipe_id") @db.Uuid
+  name      String
+  required  Boolean  @default(false)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  account Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recipe  StockRecipe         @relation(fields: [accountId, recipeId], references: [accountId, id], onDelete: Cascade)
+  options StockRecipeOption[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([recipeId])
+  @@map("stock_recipe_groups")
+}
+
+/// Opsiyon. Kasada ayrı satır olarak satılıyorsa o satırın anahtarıyla eşleşir.
+model StockRecipeOption {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  recipeId   String   @map("recipe_id") @db.Uuid
+  groupId    String   @map("group_id") @db.Uuid
+  name       String
+  /// Kasadaki satırın ürün anahtarı (boşsa kasada ayrı satır olarak gelmez).
+  saleKey    String?  @map("sale_key")
+  /// Zorunlu grupta kasadan seçim gelmezse bu seçim düşülür; maliyet de bununla hesaplanır.
+  isDefault  Boolean  @default(false) @map("is_default")
+  /// Ek fiyat (kuruş, KDV dahil).
+  extraPrice Int      @default(0) @map("extra_price")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recipe  StockRecipe       @relation(fields: [accountId, recipeId], references: [accountId, id], onDelete: Cascade)
+  group   StockRecipeGroup  @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+  lines   StockRecipeLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([recipeId])
+  @@index([saleKey])
+  @@map("stock_recipe_options")
+}
+
+/// Reçete satırı: ana reçetede (optionId boş) ya da bir opsiyonda.
+model StockRecipeLine {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  recipeId     String   @map("recipe_id") @db.Uuid
+  optionId     String?  @map("option_id") @db.Uuid
+  productId    String   @map("product_id") @db.Uuid
+  /// Girilen miktar ve birim.
+  quantity     Decimal  @db.Decimal(18, 4)
+  unitId       String   @map("unit_id") @db.Uuid
+  /// Stok birimine çevrilmiş miktar.
+  baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recipe  StockRecipe        @relation(fields: [accountId, recipeId], references: [accountId, id], onDelete: Cascade)
+  option  StockRecipeOption? @relation(fields: [accountId, optionId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct       @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  unit    StockUnit          @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([recipeId])
+  @@index([productId])
+  @@map("stock_recipe_lines")
+}
+
+/// Reçete maliyetinin geçmişi: yeniden hesaplamada ya da bir hammaddenin maliyeti değişince yazılır.
+model StockRecipeCost {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  recipeId   String   @map("recipe_id") @db.Uuid
+  /// Kuruş: ana reçete + zorunlu grupların varsayılan seçimi.
+  cost       Int
+  costMin    Int      @map("cost_min")
+  costMax    Int      @map("cost_max")
+  salePrice  Int?     @map("sale_price")
+  incomplete Boolean  @default(false)
+  /// Neden yazıldı (ör. "Domates maliyeti 30,00 → 35,00 TL/kg").
+  reason     String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recipe  StockRecipe @relation(fields: [accountId, recipeId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([recipeId, createdAt])
+  @@map("stock_recipe_costs")
+}
+
+/// Stok kartının maliyet geçmişi: giriş, onaylı fatura, transfer ya da elle maliyet kaydı.
+model StockCostRecord {
+  id            String            @id @default(uuid()) @db.Uuid
+  accountId     String            @map("account_id") @db.Uuid
+  businessId    String            @map("business_id") @db.Uuid
+  productId     String            @map("product_id") @db.Uuid
+  /// Stok birimi başına kuruş.
+  unitCost      Decimal           @map("unit_cost") @db.Decimal(18, 6)
+  /// Kayıttan önceki maliyet.
+  previousCost  Decimal?          @map("previous_cost") @db.Decimal(18, 6)
+  effectiveDate DateTime          @map("effective_date") @db.Date
+  /// ENTRY, INVOICE, TRANSFER, MANUAL
+  source        String
+  sourceId      String?           @map("source_id") @db.Uuid
+  status        StockRecordStatus @default(ACTIVE)
+  note          String?
+  createdById   String?           @map("created_by_id") @db.Uuid
+  createdByName String            @map("created_by_name")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([productId, effectiveDate])
+  @@index([source, sourceId])
+  @@map("stock_cost_records")
+}
+
+/// Bir satış fişinin stoktan düşümü. Fiş başına tektir (yeniden gelen fiş farkla düzeltilir).
+model StockSaleSync {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  branchId          String   @map("branch_id") @db.Uuid
+  /// Satış fişi (yabancı anahtar yok: fiş silinse de düşüm kaydı ve geri alma izi durur).
+  saleId            String   @unique @map("sale_id") @db.Uuid
+  warehouseId       String?  @map("warehouse_id") @db.Uuid
+  businessDate      DateTime @map("business_date") @db.Date
+  receiptNo         String?  @map("receipt_no")
+  /// DEDUCTED, PARTIAL, NO_RECIPE, SKIPPED, REVERSED
+  status            String
+  /// Fiş içeriğinin özeti: değişmediyse yeniden hesaplanmaz.
+  contentHash       String   @map("content_hash")
+  /// Satır sonuçları: [{ name, productKey, quantity, status, recipeId }]
+  lines             Json     @default("[]")
+  missingCount      Int      @default(0) @map("missing_count")
+  insufficientCount Int      @default(0) @map("insufficient_count")
+  syncedAt          DateTime @default(now()) @map("synced_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, businessDate])
+  @@index([businessId, status])
+  @@map("stock_sale_syncs")
+}
+
+/// Envanter sayımı (depo başına sayım kartı). Kör sayımdan (CountSession) ayrı bir türdür.
+model StockCount {
+  id              String           @id @default(uuid()) @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  businessId      String           @map("business_id") @db.Uuid
+  branchId        String           @map("branch_id") @db.Uuid
+  warehouseId     String           @map("warehouse_id") @db.Uuid
+  countDate       DateTime         @map("count_date") @db.Date
+  status          StockCountStatus @default(OPEN)
+  /// Yalnızca bu kategoriler sayılır (boş: hepsi).
+  categoryIds     String[]         @default([]) @map("category_ids") @db.Uuid
+  note            String?
+  /// Sayımın stokla karşılaştırıldığı an (onaya gönderilme anı).
+  snapshotAt      DateTime?        @map("snapshot_at")
+  /// Onayda yazılan farkların toplam tutarı (kuruş).
+  diffAmount      Int?             @map("diff_amount")
+  createdById     String?          @map("created_by_id") @db.Uuid
+  createdByName   String           @map("created_by_name")
+  submittedAt     DateTime?        @map("submitted_at")
+  submittedByName String?          @map("submitted_by_name")
+  approvedAt      DateTime?        @map("approved_at")
+  approvedById    String?          @map("approved_by_id") @db.Uuid
+  approvedByName  String?          @map("approved_by_name")
+  reopenedAt      DateTime?        @map("reopened_at")
+  reopenedByName  String?          @map("reopened_by_name")
+  reopenReason    String?          @map("reopen_reason")
+  archivedAt      DateTime?        @map("archived_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse StockWarehouse   @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  lines     StockCountLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, countDate])
+  @@index([warehouseId, countDate])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  countId          String    @map("count_id") @db.Uuid
+  productId        String    @map("product_id") @db.Uuid
+  /// Sayılan miktar (stok birimi). Boş: sayılmadı.
+  countedQuantity  Decimal?  @map("counted_quantity") @db.Decimal(18, 4)
+  enteredQuantity  Decimal?  @map("entered_quantity") @db.Decimal(18, 4)
+  enteredUnitId    String?   @map("entered_unit_id") @db.Uuid
+  /// "Stokta yok" ile sıfır girildi.
+  outOfStock       Boolean   @default(false) @map("out_of_stock")
+  countedAt        DateTime? @map("counted_at")
+  countedByName    String?   @map("counted_by_name")
+  /// Yönetici satırı onayladı: eşitlemede yalnızca onaylı satırların farkı yazılır.
+  approved         Boolean   @default(false)
+  /// Onay anında sabitlenen beklenen miktar, birim maliyet ve yazılan düzeltme.
+  expectedQuantity Decimal?  @map("expected_quantity") @db.Decimal(18, 4)
+  unitCost         Decimal?  @map("unit_cost") @db.Decimal(18, 6)
+  correction       Decimal?  @db.Decimal(18, 4)
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  count   StockCount   @relation(fields: [accountId, countId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([countId, productId])
+  @@index([accountId])
+  @@index([productId])
+  @@map("stock_count_lines")
+}
+
+/// Depo transferi. Kaynakta çıkış, hedefte (teslim alınınca) giriş.
+model StockTransfer {
+  id                String              @id @default(uuid()) @db.Uuid
+  accountId         String              @map("account_id") @db.Uuid
+  documentNo        String              @map("document_no")
+  sourceBusinessId  String              @map("source_business_id") @db.Uuid
+  sourceBranchId    String              @map("source_branch_id") @db.Uuid
+  sourceWarehouseId String              @map("source_warehouse_id") @db.Uuid
+  targetBusinessId  String              @map("target_business_id") @db.Uuid
+  targetBranchId    String              @map("target_branch_id") @db.Uuid
+  targetWarehouseId String              @map("target_warehouse_id") @db.Uuid
+  transferDate      DateTime            @map("transfer_date") @db.Date
+  status            StockTransferStatus @default(IN_TRANSIT)
+  note              String?
+  /// İrsaliye ve faturalar oluşturuldu.
+  invoiced          Boolean             @default(false)
+  /// Faturada kullanılan KDV oranı (yüzde).
+  vatRate           Int                 @default(0) @map("vat_rate")
+  /// İndirim sonrası satır tutarları toplamı (kuruş, KDV hariç).
+  totalAmount       Int                 @default(0) @map("total_amount")
+  sentById          String?             @map("sent_by_id") @db.Uuid
+  sentByName        String              @map("sent_by_name")
+  receivedAt        DateTime?           @map("received_at")
+  receivedByName    String?             @map("received_by_name")
+  cancelledAt       DateTime?           @map("cancelled_at")
+  cancelledByName   String?             @map("cancelled_by_name")
+  cancelReason      String?             @map("cancel_reason")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  account         Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sourceWarehouse StockWarehouse      @relation("StockTransferSource", fields: [accountId, sourceWarehouseId], references: [accountId, id], onDelete: Cascade)
+  targetWarehouse StockWarehouse      @relation("StockTransferTarget", fields: [accountId, targetWarehouseId], references: [accountId, id], onDelete: Cascade)
+  lines           StockTransferLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([sourceBranchId, transferDate])
+  @@index([targetBranchId, transferDate])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id              String   @id @default(uuid()) @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  transferId      String   @map("transfer_id") @db.Uuid
+  productId       String   @map("product_id") @db.Uuid
+  /// Hedef deponun işletmesindeki kart (aynı işletmede productId ile aynı).
+  targetProductId String   @map("target_product_id") @db.Uuid
+  quantity        Decimal  @db.Decimal(18, 4)
+  unitId          String   @map("unit_id") @db.Uuid
+  /// Kaynak kartın stok birimiyle miktar.
+  baseQuantity    Decimal  @map("base_quantity") @db.Decimal(18, 4)
+  /// Hedef kartın stok birimiyle miktar.
+  targetQuantity  Decimal  @map("target_quantity") @db.Decimal(18, 4)
+  /// Girilen birim başına kuruş (KDV hariç).
+  unitPrice       Int      @map("unit_price")
+  /// İndirim oranı, on binde (1250 = %12,5).
+  discountBp      Int      @default(0) @map("discount_bp")
+  lineTotal       Int      @map("line_total")
+  /// Stok birimi başına kuruş (indirim sonrası).
+  baseCost        Decimal? @map("base_cost") @db.Decimal(18, 6)
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transfer      StockTransfer @relation(fields: [accountId, transferId], references: [accountId, id], onDelete: Cascade)
+  product       StockProduct  @relation("StockTransferLineProduct", fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  targetProduct StockProduct  @relation("StockTransferLineTargetProduct", fields: [accountId, targetProductId], references: [accountId, id], onDelete: Cascade)
+  unit          StockUnit     @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([transferId])
+  @@index([productId])
+  @@map("stock_transfer_lines")
 }

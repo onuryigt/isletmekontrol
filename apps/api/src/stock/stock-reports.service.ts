@@ -1,0 +1,212 @@
+/**
+ * Stok 2 (50. aşama): tüketim raporları.
+ *
+ * Tüketim raporu: ürün başına dönem başı bakiye, hareket türüne göre giriş
+ * ve çıkış miktarları, dönem sonu bakiye ve maliyet tutarları (hareketin
+ * yazıldığı andaki birim maliyetle). Kullanım raporu: satıştan (reçeteden)
+ * düşülen, zayi ve sayımla bulunan tüketim dönem dönem (gün, hafta, ay,
+ * yıl); sayım farkı reçete sapmasını gösterir.
+ */
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { MOVEMENT_TYPE_KEYS, MOVEMENT_TYPES, MovementType } from './stock';
+import { iso, requireAny, resolveRange, STOCK_READERS, unitMap, visibleBranches, warehousesOf } from './stock-common';
+import { ExportFile, exportFile } from './stock-products.service';
+import { ConsumptionQueryDto, UsageQueryDto } from './stock2.dto';
+
+const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+const SALE_TYPES = ['SALE', 'SALE_REVERSAL'];
+const WASTE_TYPES = ['WASTE', 'WASTE_REVERSAL'];
+
+interface Agg {
+  productId: string;
+  type: MovementType;
+  quantity: number;
+  value: number;
+  unpriced: number;
+}
+
+@Injectable()
+export class StockReportsService {
+  constructor(private readonly db: PrismaService) {}
+
+  private async scope(tx: Tx, access: Access, q: ConsumptionQueryDto) {
+    const branches = await visibleBranches(tx, access, STOCK_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const warehouses = (await warehousesOf(tx, branches, { includeArchived: true })).filter((w) => !q.warehouseId || w.id === q.warehouseId);
+    const range = resolveRange(q.from, q.to, iso(new Date()), 30, 731);
+    const text = q.q?.trim() ? `%${q.q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+    const filter = Prisma.sql`
+      ${q.categoryId ? Prisma.sql`AND p."category_id" = ${q.categoryId}::uuid` : Prisma.empty}
+      ${q.productId ? Prisma.sql`AND m."product_id" = ${q.productId}::uuid` : Prisma.empty}
+      ${text ? Prisma.sql`AND (p."name" ILIKE ${text} OR p."code" ILIKE ${text})` : Prisma.empty}`;
+    const wh = warehouses.length ? Prisma.join(warehouses.map((w) => Prisma.sql`${w.id}::uuid`)) : null;
+    return { branches, warehouses, range, filter, wh };
+  }
+
+  private async rows(tx: Tx, access: Access, q: ConsumptionQueryDto) {
+    const s = await this.scope(tx, access, q);
+    if (!s.wh) return { ...s, items: [], types: [] as MovementType[] };
+    const [opening, moves] = await Promise.all([
+      tx.$queryRaw<{ product_id: string; quantity: Prisma.Decimal; value: Prisma.Decimal }[]>(Prisma.sql`
+        SELECT m."product_id", SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
+        FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+        WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" < ${s.range.from} ${s.filter}
+        GROUP BY m."product_id"`),
+      tx.$queryRaw<{ product_id: string; type: MovementType; quantity: Prisma.Decimal; value: Prisma.Decimal; unpriced: bigint }[]>(Prisma.sql`
+        SELECT m."product_id", m."type", SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value,
+               SUM(CASE WHEN m."unit_cost" IS NULL THEN 1 ELSE 0 END) AS unpriced
+        FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+        WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" BETWEEN ${s.range.from} AND ${s.range.to} ${s.filter}
+        GROUP BY m."product_id", m."type"`),
+    ]);
+    const aggs: Agg[] = moves.map((m) => ({ productId: m.product_id, type: m.type, quantity: Number(m.quantity), value: Math.round(Number(m.value)), unpriced: Number(m.unpriced) }));
+    const ids = [...new Set([...opening.map((o) => o.product_id), ...aggs.map((a) => a.productId)])];
+    const products = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, unitId: true, lastCost: true, category: { select: { name: true } } } }) : [];
+    const units = await unitMap(tx);
+    const openOf = new Map(opening.map((o) => [o.product_id, o]));
+    const types = MOVEMENT_TYPE_KEYS.filter((t) => aggs.some((a) => a.type === t));
+    const items = products
+      .map((p) => {
+        const mine = aggs.filter((a) => a.productId === p.id);
+        const byType = Object.fromEntries(types.map((t) => [t, { in: 0, out: 0, value: 0 }])) as Record<MovementType, { in: number; out: number; value: number }>;
+        for (const a of mine) {
+          const cell = byType[a.type];
+          if (a.quantity >= 0) cell.in = r4(cell.in + a.quantity);
+          else cell.out = r4(cell.out - a.quantity);
+          cell.value += a.value;
+        }
+        const openQty = Number(openOf.get(p.id)?.quantity ?? 0);
+        const net = mine.reduce((sum, a) => sum + a.quantity, 0);
+        const sum = (list: string[]) => mine.filter((a) => list.includes(a.type));
+        const consumed = sum([...SALE_TYPES, ...WASTE_TYPES, 'COUNT_CORRECTION']);
+        return {
+          productId: p.id,
+          productName: p.name,
+          productCode: p.code,
+          categoryName: p.category.name,
+          unit: units.get(p.unitId)?.abbreviation ?? '',
+          opening: r4(openQty),
+          openingValue: Math.round(Number(openOf.get(p.id)?.value ?? 0)),
+          byType,
+          totalIn: r4(mine.filter((a) => a.quantity > 0).reduce((x, a) => x + a.quantity, 0)),
+          totalOut: r4(-mine.filter((a) => a.quantity < 0).reduce((x, a) => x + a.quantity, 0)),
+          closing: r4(openQty + net),
+          consumption: r4(-consumed.reduce((x, a) => x + a.quantity, 0)),
+          consumptionValue: -consumed.reduce((x, a) => x + a.value, 0),
+          purchaseValue: sum(['PURCHASE', 'PURCHASE_REVERSAL']).reduce((x, a) => x + a.value, 0),
+          closingValue: p.lastCost ? Math.round((openQty + net) * Number(p.lastCost)) : null,
+          unpriced: mine.reduce((x, a) => x + a.unpriced, 0) > 0,
+        };
+      })
+      .sort((a, b) => a.categoryName.localeCompare(b.categoryName, 'tr') || a.productName.localeCompare(b.productName, 'tr'));
+    return { ...s, items, types };
+  }
+
+  consumption(access: Access, q: ConsumptionQueryDto) {
+    requireAny(access, STOCK_READERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.rows(tx, access, q);
+      return {
+        from: r.range.fromDay,
+        to: r.range.toDay,
+        types: r.types.map((t) => ({ key: t, label: MOVEMENT_TYPES[t].label, direction: MOVEMENT_TYPES[t].direction })),
+        warehouses: r.warehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId })),
+        items: r.items,
+        total: {
+          products: r.items.length,
+          consumptionValue: r.items.reduce((s, i) => s + i.consumptionValue, 0),
+          purchaseValue: r.items.reduce((s, i) => s + i.purchaseValue, 0),
+          closingValue: r.items.reduce((s, i) => s + (i.closingValue ?? 0), 0),
+          byType: Object.fromEntries(r.types.map((t) => [t, r.items.reduce((s, i) => s + i.byType[t].value, 0)])),
+        },
+      };
+    });
+  }
+
+  async exportConsumption(access: Access, q: ConsumptionQueryDto): Promise<ExportFile> {
+    requireAny(access, STOCK_READERS);
+    const r = await this.db.run(access, (tx) => this.rows(tx, access, q));
+    type Row = (typeof r.items)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Kategori', value: (x) => x.categoryName },
+      { header: 'Stok kodu', value: (x) => x.productCode },
+      { header: 'Ürün', value: (x) => x.productName },
+      { header: 'Birim', value: (x) => x.unit },
+      { header: 'Dönem başı', value: (x) => x.opening },
+      ...r.types.flatMap((t) => {
+        const label = MOVEMENT_TYPES[t].label;
+        const dir = MOVEMENT_TYPES[t].direction;
+        const cols: CsvColumn<Row>[] = [];
+        if (dir !== 'OUT') cols.push({ header: `${label} giriş`, value: (x) => x.byType[t].in });
+        if (dir !== 'IN') cols.push({ header: `${label} çıkış`, value: (x) => x.byType[t].out });
+        return cols;
+      }),
+      { header: 'Dönem sonu', value: (x) => x.closing },
+      { header: 'Tüketim', value: (x) => x.consumption },
+      { header: 'Tüketim maliyeti (TL)', value: (x) => tl(x.consumptionValue) },
+      { header: 'Alış tutarı (TL)', value: (x) => tl(x.purchaseValue) },
+      { header: 'Dönem sonu değeri (TL)', value: (x) => tl(x.closingValue) },
+    ];
+    return exportFile(`stok-tuketim-${r.range.fromDay}_${r.range.toDay}`, 'Tüketim', q.format, columns, r.items, { from: r.range.fromDay, to: r.range.toDay });
+  }
+
+  /** Kullanım raporu: dönem dönem reçeteden, zayi ve sayımla bulunan tüketim. */
+  usage(access: Access, q: UsageQueryDto) {
+    requireAny(access, STOCK_READERS);
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const period = q.period ?? 'day';
+      if (!s.wh) return { from: s.range.fromDay, to: s.range.toDay, period, periods: [], items: [], total: null };
+      const rows = await tx.$queryRaw<{ period: string; product_id: string; type: string; quantity: Prisma.Decimal; value: Prisma.Decimal }[]>(Prisma.sql`
+        SELECT to_char(date_trunc(${period}, m."business_date"::timestamp), 'YYYY-MM-DD') AS period, m."product_id", m."type",
+               SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
+        FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+        WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" BETWEEN ${s.range.from} AND ${s.range.to}
+          AND m."type" IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'COUNT_CORRECTION') ${s.filter}
+        GROUP BY 1, m."product_id", m."type"
+        ORDER BY 1`);
+      const bucket = (type: string) => (SALE_TYPES.includes(type) ? 'recipe' : WASTE_TYPES.includes(type) ? 'waste' : 'count');
+      const blank = () => ({ recipe: 0, waste: 0, count: 0, recipeValue: 0, wasteValue: 0, countValue: 0 });
+      const periods = new Map<string, ReturnType<typeof blank>>();
+      const byProduct = new Map<string, ReturnType<typeof blank>>();
+      for (const r of rows) {
+        const k = bucket(r.type);
+        const qty = -Number(r.quantity);
+        const val = -Math.round(Number(r.value));
+        for (const [map, key] of [
+          [periods, r.period],
+          [byProduct, r.product_id],
+        ] as const) {
+          const cur = map.get(key) ?? blank();
+          cur[k] = r4(cur[k] + qty);
+          cur[`${k}Value`] += val;
+          map.set(key, cur);
+        }
+      }
+      const products = byProduct.size ? await tx.stockProduct.findMany({ where: { id: { in: [...byProduct.keys()] } }, select: { id: true, name: true, code: true, unitId: true } }) : [];
+      const units = await unitMap(tx);
+      const rate = (count: number, recipe: number) => (recipe > 0 ? Math.round((count / recipe) * 1000) / 10 : null);
+      const items = products
+        .map((p) => {
+          const v = byProduct.get(p.id)!;
+          return { productId: p.id, productName: p.name, productCode: p.code, unit: units.get(p.unitId)?.abbreviation ?? '', ...v, actual: r4(v.recipe + v.waste + v.count), actualValue: v.recipeValue + v.wasteValue + v.countValue, deviation: rate(v.count, v.recipe) };
+        })
+        .sort((a, b) => b.actualValue - a.actualValue);
+      const list = [...periods.entries()].map(([p, v]) => ({ period: p, ...v, actual: r4(v.recipe + v.waste + v.count), actualValue: v.recipeValue + v.wasteValue + v.countValue, deviation: rate(v.countValue, v.recipeValue) }));
+      const sum = (k: 'recipeValue' | 'wasteValue' | 'countValue') => list.reduce((x, p) => x + p[k], 0);
+      return {
+        from: s.range.fromDay,
+        to: s.range.toDay,
+        period,
+        periods: list,
+        items,
+        total: { recipeValue: sum('recipeValue'), wasteValue: sum('wasteValue'), countValue: sum('countValue'), actualValue: sum('recipeValue') + sum('wasteValue') + sum('countValue'), deviation: rate(sum('countValue'), sum('recipeValue')) },
+      };
+    });
+  }
+}

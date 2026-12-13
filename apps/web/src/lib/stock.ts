@@ -25,7 +25,8 @@ export type MovementType =
   | 'SALE_REVERSAL'
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
-  | 'TRANSFER_IN';
+  | 'TRANSFER_IN'
+  | 'TRANSFER_REVERSAL';
 export type RecordStatus = 'ACTIVE' | 'CANCELLED';
 
 export interface UnitRef {

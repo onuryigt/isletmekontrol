@@ -20,6 +20,7 @@ import { PosMappingKind, Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { paymentMethodOf, taxRateFromLabel } from '../sales/normalized';
+import { runSalesAfterWrite } from '../sales/sales-hooks';
 
 export const MAPPING_KINDS: PosMappingKind[] = ['PRODUCT', 'CATEGORY', 'TAX', 'PAYMENT', 'STAFF'];
 
@@ -188,6 +189,8 @@ export async function afterWrite(tx: Tx, scope: Scope): Promise<void> {
   if (scope.saleIds && scope.saleIds.length === 0) return;
   await discover(tx, scope);
   await resolve(tx, scope);
+  // 50. aşama: satıştan stok düşümü gibi eklentiler.
+  if (scope.saleIds) await runSalesAfterWrite(tx, scope.accountId, scope.saleIds);
   // Tazelik: bu kaynaktan veri geldi; gecikme uyarısı yeniden kurulabilir.
   await tx.$executeRaw(Prisma.sql`
     UPDATE sales_sources SET last_data_at = now(), stale_notified_at = NULL WHERE id = ${scope.sourceId}::uuid`);

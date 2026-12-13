@@ -1,0 +1,156 @@
+/**
+ * Stok 2 (50. aşama): reçete verisinin okunması. Maliyet hesabı, satıştan
+ * düşüm ve raporlar aynı yükleyiciyi kullanır: işletmenin ürün kartları
+ * (maliyetleriyle), yarı mamul reçeteleri ve menü reçeteleri bir kez okunur.
+ */
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { Dec } from './stock';
+import { CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
+
+export const RECIPE_INCLUDE = {
+  groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
+  lines: { orderBy: { sortOrder: 'asc' } },
+} satisfies Prisma.StockRecipeInclude;
+
+export type RecipeRow = Prisma.StockRecipeGetPayload<{ include: typeof RECIPE_INCLUDE }>;
+
+export function toShape(r: RecipeRow): RecipeShape {
+  return {
+    id: r.id,
+    yieldQuantity: r.yieldQuantity.gt(0) ? r.yieldQuantity : new Prisma.Decimal(1),
+    explodeOnSale: r.explodeOnSale,
+    lines: r.lines.map((l) => ({ productId: l.productId, baseQuantity: l.baseQuantity, optionId: l.optionId })),
+    groups: r.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      required: g.required,
+      options: g.options.map((o) => ({ id: o.id, name: o.name, isDefault: o.isDefault, saleKey: o.saleKey })),
+    })),
+  };
+}
+
+export interface ProductCostRow {
+  id: string;
+  name: string;
+  code: string;
+  type: string;
+  unitId: string;
+  categoryId: string;
+  lastCost: Dec | null;
+  archivedAt: Date | null;
+}
+
+export interface RecipeData {
+  products: Map<string, ProductCostRow>;
+  /** Yarı mamul kartı → reçetesi (arşivdekiler hariç). */
+  semiByProduct: Map<string, RecipeRow>;
+  /** Menü reçeteleri (kasadaki ürün anahtarıyla; arşivdekiler hariç). */
+  menuByKey: Map<string, RecipeRow>;
+  /** Kasadan ayrı satır olarak gelen opsiyonlar: satış anahtarı → (reçete, opsiyon). */
+  optionsByKey: Map<string, { recipe: RecipeRow; optionId: string }[]>;
+  lookup: CostLookup;
+  semi: SemiLookup;
+}
+
+/** İşletmenin reçete ve maliyet verisi. */
+export async function loadRecipeData(tx: Tx, businessId: string): Promise<RecipeData> {
+  const [products, recipes] = await Promise.all([
+    tx.stockProduct.findMany({ where: { businessId }, select: { id: true, name: true, code: true, type: true, unitId: true, categoryId: true, lastCost: true, archivedAt: true } }),
+    tx.stockRecipe.findMany({ where: { businessId, archivedAt: null }, include: RECIPE_INCLUDE }),
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const semiByProduct = new Map<string, RecipeRow>();
+  const menuByKey = new Map<string, RecipeRow>();
+  const optionsByKey = new Map<string, { recipe: RecipeRow; optionId: string }[]>();
+  for (const r of recipes) {
+    if (r.kind === 'SEMI' && r.stockProductId) semiByProduct.set(r.stockProductId, r);
+    if (r.kind === 'MENU' && r.productKey) menuByKey.set(r.productKey, r);
+    if (r.kind === 'MENU' && !r.ignored) {
+      for (const g of r.groups)
+        for (const o of g.options) {
+          if (!o.saleKey) continue;
+          const list = optionsByKey.get(o.saleKey) ?? [];
+          list.push({ recipe: r, optionId: o.id });
+          optionsByKey.set(o.saleKey, list);
+        }
+    }
+  }
+  const shapes = new Map<string, RecipeShape>();
+  const shapeOf = (r: RecipeRow) => {
+    let s = shapes.get(r.id);
+    if (!s) shapes.set(r.id, (s = toShape(r)));
+    return s;
+  };
+  const lookup: CostLookup = (id) => {
+    const p = productMap.get(id);
+    if (!p) return undefined;
+    const r = semiByProduct.get(id);
+    const info: CostInfo = { name: p.name, unitCost: p.lastCost && p.lastCost.gt(0) ? p.lastCost : null, recipe: r && r.lines.length ? shapeOf(r) : null };
+    return info;
+  };
+  const semi: SemiLookup = (id) => {
+    const r = semiByProduct.get(id);
+    return r ? shapeOf(r) : null;
+  };
+  return { products: productMap, semiByProduct, menuByKey, optionsByKey, lookup, semi };
+}
+
+/** Yarı mamul reçetesinde döngü var mı: `productId` kendi reçetesine (dolaylı) giriyor mu? */
+export function createsCycle(productId: string, lineProductIds: string[], semiByProduct: Map<string, RecipeRow>, depth = 0): boolean {
+  if (depth > 8) return true;
+  for (const id of lineProductIds) {
+    if (id === productId) return true;
+    const r = semiByProduct.get(id);
+    if (r && createsCycle(productId, r.lines.map((l) => l.productId), semiByProduct, depth + 1)) return true;
+  }
+  return false;
+}
+
+/** Satış ürünü: son 90 günde kasadan gelen ürün anahtarları. */
+export interface SaleProductRow {
+  key: string;
+  name: string;
+  category: string | null;
+  price: number;
+  quantity: number;
+  lastSoldAt: Date;
+}
+
+export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: string): Promise<SaleProductRow[]> {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const text = q?.trim() ? `%${q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+  const rows = await tx.$queryRaw<{ key: string; name: string; category: string | null; price: number; quantity: Prisma.Decimal; last: Date }[]>(Prisma.sql`
+    SELECT si."product_key" AS key,
+           (array_agg(si."name" ORDER BY s."sold_at" DESC))[1] AS name,
+           (array_agg(si."category" ORDER BY s."sold_at" DESC))[1] AS category,
+           (array_agg(si."unit_price" ORDER BY s."sold_at" DESC))[1] AS price,
+           SUM(si."quantity") AS quantity,
+           MAX(s."sold_at") AS last
+    FROM "sale_items" si
+    JOIN "sales" s ON s."id" = si."sale_id"
+    WHERE s."business_id" = ${businessId}::uuid
+      AND s."sold_at" >= ${since}
+      AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
+      AND si."product_key" IS NOT NULL
+      ${text ? Prisma.sql`AND si."name" ILIKE ${text}` : Prisma.empty}
+    GROUP BY si."product_key"
+    ORDER BY SUM(si."quantity") DESC
+    LIMIT 3000`);
+  return rows.map((r) => ({ key: r.key, name: r.name, category: r.category, price: Number(r.price), quantity: Number(r.quantity), lastSoldAt: r.last }));
+}
+
+/** Kasadaki son satış fiyatları (kuruş, KDV dahil): ürün anahtarı → fiyat. */
+export async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+  if (!keys.length) return new Map();
+  const rows = await tx.$queryRaw<{ key: string; price: number }[]>(Prisma.sql`
+    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."unit_price" AS price
+    FROM "sale_items" si
+    JOIN "sales" s ON s."id" = si."sale_id"
+    WHERE s."business_id" = ${businessId}::uuid
+      AND s."status" = 'COMPLETED' AND s."type" = 'SALE' AND si."treat" = false AND si."unit_price" > 0
+      AND si."product_key" IN (${Prisma.join(keys)})
+    ORDER BY si."product_key", s."sold_at" DESC`);
+  return new Map(rows.map((r) => [r.key, Number(r.price)]));
+}
