@@ -8,7 +8,7 @@ import { PrismaService } from '../db/prisma.service';
 import type { Tx } from '../db/prisma.service';
 import { moduleNotPurchased } from './errors';
 import { loadModuleState } from './module-state';
-import { ModuleKey, MODULES } from './modules';
+import { ModuleKey, moduleCategoryLabel, MODULES } from './modules';
 
 @Injectable()
 export class ModulesService {
@@ -55,6 +55,8 @@ export class ModulesService {
     return MODULES.map((m) => ({
       key: m.key,
       label: m.label,
+      category: m.category,
+      categoryLabel: moduleCategoryLabel(m.category),
       description: m.description,
       /** Çalışıyor mu (açık ve hakkı var). */
       enabled: active.has(m.key),

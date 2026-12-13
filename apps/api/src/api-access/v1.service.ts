@@ -1,0 +1,477 @@
+/**
+ * Veri API'si okuma ve yazma uçları (52. aşama, `/v1/...`).
+ *
+ * Her uç anahtarın hesabında, RLS altında çalışır; şube kapsamı olan
+ * anahtar yalnızca o şubelerin verisini görür. Uç, ilgili modül kapalıysa
+ * 403 MODULE_DISABLED döner. Liste uçları sayfalıdır (`limit` en çok 200,
+ * `nextCursor`), tarih aralığı en çok 93 gündür. Hassas alanlar (e-posta,
+ * telefon, kimlik numarası, konum, ücret) dönmez.
+ */
+import { BadRequestException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { moduleDisabled } from '../modules/errors';
+import { isModuleEnabled } from '../modules/module-state';
+import type { ModuleKey } from '../modules/modules';
+import { NotificationsService } from '../notifications/notifications.service';
+import { auditExternalWrite, countOf, describeError, recordSourceEvent, validateBody, wantsDryRun } from '../pos-hub/source-events';
+import { PushSalesDto } from '../sales/dto';
+import { normalizePush } from '../sales/ingest';
+import { notifySuspicious } from '../sales/sale-alerts.service';
+import { existingIds, upsert } from '../sales/sales-writer';
+import { V1BranchQueryDto, V1PageQueryDto, V1RangeQueryDto, V1StaffQueryDto } from './api-access.dto';
+import { ApiKeyContext, assertBranchInScope } from './api-key.guard';
+
+export const V1_MAX_RANGE_DAYS = 93;
+export const V1_DEFAULT_LIMIT = 100;
+/** /v1 ile yazılan satışlar işletmede bu adlı kaynağa düşer. */
+export const DATA_API_SOURCE_NAME = "Veri API'si";
+const WRITE_TIMEOUT_MS = 60_000;
+
+const DAY_MS = 86_400_000;
+
+function range(q: V1RangeQueryDto) {
+  const from = new Date(`${q.from}T00:00:00Z`);
+  const to = new Date(`${q.to}T00:00:00Z`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+    throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: 'Tarihler YYYY-AA-GG biçiminde olmalı.' });
+  }
+  if (from > to) throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: 'from, to tarihinden sonra olamaz.' });
+  if ((to.getTime() - from.getTime()) / DAY_MS + 1 > V1_MAX_RANGE_DAYS) {
+    throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: `En çok ${V1_MAX_RANGE_DAYS} günlük aralık istenebilir; daha uzun dönemi parça parça çekin.` });
+  }
+  return { from, to, toExclusive: new Date(to.getTime() + DAY_MS) };
+}
+
+function decodeCursor(c?: string): { at: Date | null; id: string } | null {
+  if (!c) return null;
+  const s = Buffer.from(c, 'base64url').toString('utf8');
+  const [a, id] = s.includes('|') ? s.split('|') : ['', s];
+  if (!/^[0-9a-f-]{36}$/i.test(id ?? '')) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'Geçersiz sayfa imleci.' });
+  const at = a ? new Date(a) : null;
+  if (at && Number.isNaN(at.getTime())) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'Geçersiz sayfa imleci.' });
+  return { at, id };
+}
+
+const encodeCursor = (id: string, at?: Date) => Buffer.from(at ? `${at.toISOString()}|${id}` : id, 'utf8').toString('base64url');
+
+function page<T extends { id: string }>(rows: T[], limit: number, at?: (r: T) => Date) {
+  const more = rows.length > limit;
+  const items = more ? rows.slice(0, limit) : rows;
+  const last = items[items.length - 1];
+  return { items, nextCursor: more && last ? encodeCursor(last.id, at?.(last)) : null };
+}
+
+const tl = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? null : Math.round(kurus) / 100);
+
+@Injectable()
+export class DataApiService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  private run<T>(key: ApiKeyContext, modules: ModuleKey[], fn: (tx: Tx) => Promise<T>, timeoutMs?: number) {
+    return this.db.run(
+      { accountId: key.accountId },
+      async (tx) => {
+        for (const m of modules) if (!(await isModuleEnabled(tx, m))) throw moduleDisabled(m);
+        return fn(tx);
+      },
+      timeoutMs ? { timeoutMs } : undefined,
+    );
+  }
+
+  /** İstenen şube kapsamda mı; değilse 403. Şube verilmezse anahtarın kapsamı (boş: hepsi). */
+  private branchFilter(key: ApiKeyContext, branchId?: string): string[] | null {
+    if (branchId) {
+      assertBranchInScope(key, branchId);
+      return [branchId];
+    }
+    return key.branchIds.length ? key.branchIds : null;
+  }
+
+  me(key: ApiKeyContext) {
+    return this.run(key, [], async (tx) => {
+      const account = await tx.account.findUnique({ where: { id: key.accountId }, select: { name: true } });
+      const mods: Record<string, boolean> = {};
+      for (const m of ['SALES', 'STOCK'] as ModuleKey[]) mods[m] = await isModuleEnabled(tx, m);
+      return {
+        account: { name: account?.name ?? '' },
+        key: { prefix: key.prefix, scope: key.scope, branchIds: key.branchIds, allBranches: key.branchIds.length === 0 },
+        readOnly: key.readOnly,
+        modules: mods,
+        limits: { maxPageSize: 200, maxRangeDays: V1_MAX_RANGE_DAYS },
+        serverTime: new Date().toISOString(),
+      };
+    });
+  }
+
+  branches(key: ApiKeyContext, q: V1PageQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const scope = this.branchFilter(key);
+    return this.run(key, [], async (tx) => {
+      const rows = await tx.branch.findMany({
+        where: { ...(scope ? { id: { in: scope } } : {}), ...(cursor ? { id: { gt: cursor.id } } : {}) },
+        orderBy: { id: 'asc' },
+        take: limit + 1,
+        select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { name: true, timezone: true, currency: true } } },
+      });
+      const p = page(rows, limit);
+      return {
+        items: p.items.map((b) => ({
+          id: b.id,
+          name: b.name,
+          businessId: b.businessId,
+          businessName: b.business.name,
+          timezone: b.timezone ?? b.business.timezone,
+          currency: b.business.currency,
+          archived: !!b.archivedAt,
+        })),
+        nextCursor: p.nextCursor,
+      };
+    });
+  }
+
+  staff(key: ApiKeyContext, q: V1StaffQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, [], async (tx) => {
+      let unitFilter: Prisma.MembershipWhereInput = {};
+      if (scope) {
+        const businesses = await tx.branch.findMany({ where: { id: { in: scope } }, select: { businessId: true } });
+        const businessIds = [...new Set(businesses.map((b) => b.businessId))];
+        unitFilter = { units: { some: { OR: [{ branchId: { in: scope } }, { businessId: { in: businessIds } }] } } };
+      }
+      const rows = await tx.membership.findMany({
+        where: {
+          ...unitFilter,
+          ...(q.status === 'ALL' ? {} : { status: 'ACTIVE' }),
+          ...(cursor ? { id: { gt: cursor.id } } : {}),
+        },
+        orderBy: { id: 'asc' },
+        take: limit + 1,
+        select: {
+          id: true,
+          status: true,
+          hiredOn: true,
+          leftOn: true,
+          shiftEnabled: true,
+          user: { select: { fullName: true } },
+          role: { select: { name: true } },
+          units: { select: { businessId: true, branchId: true } },
+        },
+      });
+      const p = page(rows, limit);
+      return {
+        items: p.items.map((m) => ({
+          id: m.id,
+          fullName: m.user.fullName,
+          role: m.role.name,
+          status: m.status,
+          shiftEnabled: m.shiftEnabled,
+          hiredOn: m.hiredOn?.toISOString().slice(0, 10) ?? null,
+          leftOn: m.leftOn?.toISOString().slice(0, 10) ?? null,
+          units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
+        })),
+        nextCursor: p.nextCursor,
+      };
+    });
+  }
+
+  shifts(key: ApiKeyContext, q: V1RangeQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const r = range(q);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, [], async (tx) => {
+      const rows = await tx.shift.findMany({
+        where: {
+          startsAt: { gte: r.from, lt: r.toExclusive },
+          ...(scope ? { branchId: { in: scope } } : {}),
+          ...(cursor?.at ? { OR: [{ startsAt: { gt: cursor.at } }, { startsAt: cursor.at, id: { gt: cursor.id } }] } : {}),
+        },
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+        select: { id: true, branchId: true, membershipId: true, startsAt: true, endsAt: true, stationId: true, confirmedAt: true },
+      });
+      const p = page(rows, limit, (s) => s.startsAt);
+      return { items: p.items, nextCursor: p.nextCursor };
+    });
+  }
+
+  attendance(key: ApiKeyContext, q: V1RangeQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const r = range(q);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, [], async (tx) => {
+      const rows = await tx.attendanceRecord.findMany({
+        where: {
+          clockInAt: { gte: r.from, lt: r.toExclusive },
+          ...(scope ? { branchId: { in: scope } } : {}),
+          ...(cursor?.at ? { OR: [{ clockInAt: { gt: cursor.at } }, { clockInAt: cursor.at, id: { gt: cursor.id } }] } : {}),
+        },
+        orderBy: [{ clockInAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+        // Konum ve cihaz alanları dönmez.
+        select: { id: true, branchId: true, membershipId: true, clockInAt: true, clockOutAt: true, clockInMethod: true, clockOutMethod: true, clockOutMissing: true, source: true },
+      });
+      const p = page(rows, limit, (a) => a.clockInAt);
+      return { items: p.items, nextCursor: p.nextCursor };
+    });
+  }
+
+  salesSummary(key: ApiKeyContext, q: V1RangeQueryDto) {
+    const r = range(q);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, ['SALES'], async (tx) => {
+      const rows = await tx.$queryRaw<
+        { branch_id: string; day: Date; receipts: number; gross: number; returns: number; return_count: number; discount: number; cancelled: number; cancelled_total: number; guests: number }[]
+      >(Prisma.sql`
+        SELECT s.branch_id::text AS branch_id, s.business_date AS day,
+          COUNT(*) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
+          COUNT(*) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN')::int AS return_count,
+          COALESCE(SUM(s.discount_total) FILTER (WHERE s.status = 'COMPLETED'), 0)::float8 AS discount,
+          COUNT(*) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'CANCELLED'), 0)::float8 AS cancelled_total,
+          COALESCE(SUM(s.guest_count) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::int AS guests
+        FROM sales s
+        WHERE s.business_date >= ${r.from}::date AND s.business_date <= ${r.to}::date
+          ${scope ? Prisma.sql`AND s.branch_id = ANY(${scope}::uuid[])` : Prisma.empty}
+        GROUP BY s.branch_id, s.business_date
+        ORDER BY s.business_date, s.branch_id`);
+      return {
+        from: q.from,
+        to: q.to,
+        currency: 'TRY',
+        items: rows.map((x) => ({
+          branchId: x.branch_id,
+          businessDate: x.day.toISOString().slice(0, 10),
+          receipts: x.receipts,
+          grossTotal: tl(x.gross),
+          returnsTotal: tl(x.returns),
+          returnCount: x.return_count,
+          netTotal: tl(x.gross - x.returns),
+          discountTotal: tl(x.discount),
+          cancelledCount: x.cancelled,
+          cancelledTotal: tl(x.cancelled_total),
+          guests: x.guests,
+        })),
+      };
+    });
+  }
+
+  receipts(key: ApiKeyContext, q: V1RangeQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const r = range(q);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, ['SALES'], async (tx) => {
+      const rows = await tx.sale.findMany({
+        where: {
+          soldAt: { gte: r.from, lt: r.toExclusive },
+          ...(scope ? { branchId: { in: scope } } : {}),
+          ...(cursor?.at ? { OR: [{ soldAt: { gt: cursor.at } }, { soldAt: cursor.at, id: { gt: cursor.id } }] } : {}),
+        },
+        orderBy: [{ soldAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+        select: {
+          id: true,
+          branchId: true,
+          sourceId: true,
+          externalId: true,
+          receiptNo: true,
+          soldAt: true,
+          businessDate: true,
+          type: true,
+          status: true,
+          total: true,
+          discountTotal: true,
+          taxTotal: true,
+          currency: true,
+          tableName: true,
+          guestCount: true,
+          channel: true,
+          orderType: true,
+          staffName: true,
+          items: { select: { name: true, category: true, productCode: true, quantity: true, unitPrice: true, total: true, taxRateBp: true, discountTotal: true } },
+          payments: { select: { method: true, label: true, amount: true } },
+        },
+      });
+      const p = page(rows, limit, (s) => s.soldAt);
+      return {
+        items: p.items.map((s) => ({
+          id: s.id,
+          branchId: s.branchId,
+          sourceId: s.sourceId,
+          externalId: s.externalId,
+          receiptNo: s.receiptNo,
+          soldAt: s.soldAt,
+          businessDate: s.businessDate?.toISOString().slice(0, 10) ?? null,
+          type: s.type,
+          status: s.status,
+          total: tl(s.total),
+          discountTotal: tl(s.discountTotal),
+          taxTotal: tl(s.taxTotal),
+          currency: s.currency,
+          tableName: s.tableName,
+          guestCount: s.guestCount,
+          channel: s.channel,
+          orderType: s.orderType,
+          staffName: s.staffName,
+          items: s.items.map((i) => ({
+            name: i.name,
+            category: i.category,
+            code: i.productCode,
+            quantity: Number(i.quantity),
+            unitPrice: tl(i.unitPrice),
+            total: tl(i.total),
+            discountTotal: tl(i.discountTotal),
+            taxRate: i.taxRateBp === null ? null : i.taxRateBp / 100,
+          })),
+          payments: s.payments.map((x) => ({ method: x.method, label: x.label, amount: tl(x.amount) })),
+        })),
+        nextCursor: p.nextCursor,
+      };
+    });
+  }
+
+  stockLevels(key: ApiKeyContext, q: V1BranchQueryDto) {
+    const limit = q.limit ?? V1_DEFAULT_LIMIT;
+    const cursor = decodeCursor(q.cursor);
+    const scope = this.branchFilter(key, q.branchId);
+    return this.run(key, ['STOCK'], async (tx) => {
+      const rows = await tx.stockLevel.findMany({
+        where: {
+          warehouse: { archivedAt: null, ...(scope ? { branchId: { in: scope } } : {}) },
+          ...(cursor ? { id: { gt: cursor.id } } : {}),
+        },
+        orderBy: { id: 'asc' },
+        take: limit + 1,
+        select: {
+          id: true,
+          quantity: true,
+          updatedAt: true,
+          warehouse: { select: { id: true, name: true, branchId: true } },
+          product: { select: { id: true, code: true, name: true, archivedAt: true, criticalLevel: true, unit: { select: { abbreviation: true } } } },
+        },
+      });
+      const p = page(rows, limit);
+      return {
+        items: p.items.map((l) => ({
+          id: l.id,
+          branchId: l.warehouse.branchId,
+          warehouseId: l.warehouse.id,
+          warehouseName: l.warehouse.name,
+          productId: l.product.id,
+          productCode: l.product.code,
+          productName: l.product.name,
+          productArchived: !!l.product.archivedAt,
+          quantity: l.quantity.toString(),
+          unit: l.product.unit.abbreviation,
+          criticalLevel: l.product.criticalLevel?.toString() ?? null,
+          updatedAt: l.updatedAt,
+        })),
+        nextCursor: p.nextCursor,
+      };
+    });
+  }
+
+  /**
+   * Satış yazma (okuma ve yazma anahtarı): gövde kasa bağlantısıyla aynı
+   * biçimdir; `branchId` sorguda verilir. Satışlar işletmenin "Veri API'si"
+   * kaynağına yazılır (yoksa açılır), her yazım olay günlüğüne ve işlem
+   * geçmişine düşer.
+   */
+  writeSales(key: ApiKeyContext, branchId: string | undefined, body: unknown, dryRunParam?: string) {
+    if (!branchId || !/^[0-9a-f-]{36}$/i.test(branchId)) {
+      throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'branchId sorgu parametresi gerekli.' });
+    }
+    assertBranchInScope(key, branchId);
+    const dryRun = wantsDryRun(dryRunParam);
+    const started = Date.now();
+    return this.run(
+      key,
+      ['SALES'],
+      async (tx) => {
+        const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true, business: { select: { currency: true, archivedAt: true } } } });
+        if (!branch) throw new HttpException({ statusCode: 404, code: 'NOT_FOUND', message: 'Şube bulunamadı.' }, 404);
+        if (branch.archivedAt || branch.business.archivedAt) throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_ARCHIVED', message: 'Şube kapatılmış; kayıt kabul edilmiyor.' });
+        let source = await tx.salesSource.findFirst({ where: { businessId: branch.businessId, kind: 'API', name: DATA_API_SOURCE_NAME, archivedAt: null }, orderBy: { createdAt: 'asc' } });
+        if (source?.pausedAt) throw new HttpException({ statusCode: 423, code: 'SOURCE_PAUSED', message: `"${DATA_API_SOURCE_NAME}" kaynağı panelden duraklatılmış.` }, 423);
+        const dto = await validateBody(PushSalesDto, body);
+        const sales = dto.sales.map((s) => normalizePush(s, branchId));
+        if (!source && !dryRun) {
+          source = await tx.salesSource.create({ data: { accountId: key.accountId, businessId: branch.businessId, name: DATA_API_SOURCE_NAME, kind: 'API' } });
+          await audit(tx, { accountId: key.accountId, userId: null }, { action: 'sales.source_created', entityType: 'SALES_SOURCE', entityId: source.id, meta: { name: source.name, kind: 'API', via: 'API', keyPrefix: key.prefix } });
+        }
+        if (dryRun) {
+          const existing = source ? await existingIds(tx, source.id, sales.map((s) => s.externalId)) : new Map<string, string>();
+          const unique = new Set(sales.map((s) => s.externalId));
+          const wouldUpdate = [...unique].filter((id) => existing.has(id)).length;
+          if (source) {
+            await recordSourceEvent(tx, { accountId: key.accountId, sourceId: source.id, branchId, keyId: key.keyId, keyPrefix: key.prefix, kind: 'API_WRITE', outcome: 'DRY_RUN', rowCount: dto.sales.length, createdCount: unique.size - wouldUpdate, updatedCount: wouldUpdate, httpStatus: 200, durationMs: Date.now() - started });
+          }
+          return { received: dto.sales.length, dryRun: true, created: unique.size - wouldUpdate, updated: wouldUpdate };
+        }
+        const { watch, ...result } = await upsert(tx, { accountId: key.accountId, businessId: branch.businessId, sourceId: source!.id, currency: branch.business.currency }, sales);
+        await notifySuspicious(tx, this.notifications, key.accountId, watch);
+        await tx.salesSource.update({ where: { id: source!.id }, data: { lastDataAt: new Date(), staleNotifiedAt: null, downNotifiedAt: null } });
+        await recordSourceEvent(tx, {
+          accountId: key.accountId,
+          sourceId: source!.id,
+          branchId,
+          keyId: key.keyId,
+          keyPrefix: key.prefix,
+          kind: 'API_WRITE',
+          outcome: 'ACCEPTED',
+          rowCount: dto.sales.length,
+          createdCount: result.created,
+          updatedCount: result.updated,
+          httpStatus: 200,
+          durationMs: Date.now() - started,
+        });
+        await auditExternalWrite(tx, {
+          accountId: key.accountId,
+          keyType: 'API_KEY',
+          keyId: key.keyId,
+          keyPrefix: key.prefix,
+          kind: 'API_WRITE',
+          sourceId: source!.id,
+          branchId,
+          received: dto.sales.length,
+          created: result.created,
+          updated: result.updated,
+        });
+        return { received: dto.sales.length, sourceId: source!.id, ...result };
+      },
+      WRITE_TIMEOUT_MS,
+    ).catch(async (e: unknown) => {
+      // Ret, kaynak varsa olay günlüğüne de düşer (istek kaydına zaten düşüyor).
+      await this.rejectEvent(key, branchId, countOf(body, 'sales'), e, started);
+      throw e;
+    });
+  }
+
+  private async rejectEvent(key: ApiKeyContext, branchId: string, rows: number, e: unknown, started: number) {
+    try {
+      const d = describeError(e);
+      await this.db.run({ accountId: key.accountId }, async (tx) => {
+        const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { businessId: true } });
+        if (!branch) return;
+        const source = await tx.salesSource.findFirst({ where: { businessId: branch.businessId, kind: 'API', name: DATA_API_SOURCE_NAME, archivedAt: null }, select: { id: true } });
+        if (!source) return;
+        await recordSourceEvent(tx, { accountId: key.accountId, sourceId: source.id, branchId, keyId: key.keyId, keyPrefix: key.prefix, kind: 'API_WRITE', outcome: 'REJECTED', rowCount: rows, errorCode: d.code, message: d.message, httpStatus: d.status, durationMs: Date.now() - started });
+      });
+    } catch {
+      // Günlüğe yazılamaması asıl yanıtı değiştirmez.
+    }
+  }
+}

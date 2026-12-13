@@ -69,6 +69,7 @@ const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) =>
 const StaffPaymentsPage = lazy(() => import('./pages/panel/staffPayments/StaffPaymentsPage').then((m) => ({ default: m.StaffPaymentsPage })));
 const PayEstimatePage = lazy(() => import('./pages/panel/staffPayments/PayEstimatePage').then((m) => ({ default: m.PayEstimatePage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
+const ApiAccessPage = lazy(() => import('./pages/panel/ApiAccessPage').then((m) => ({ default: m.ApiAccessPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
@@ -116,6 +117,7 @@ const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').th
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const RecurringCostsPage = lazy(() => import('./pages/panel/finance/RecurringCostsPage').then((m) => ({ default: m.RecurringCostsPage })));
+const RecurringCostDetailPage = lazy(() => import('./pages/panel/finance/RecurringCostDetailPage').then((m) => ({ default: m.RecurringCostDetailPage })));
 const OtherPaymentsPage = lazy(() => import('./pages/panel/finance/OtherPaymentsPage').then((m) => ({ default: m.OtherPaymentsPage })));
 const ManualRevenuePage = lazy(() => import('./pages/panel/finance/ManualRevenuePage').then((m) => ({ default: m.ManualRevenuePage })));
 const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
@@ -344,6 +346,7 @@ export function AppRoutes() {
           <Route path="finans/kasa-kapanisi" element={<RequireAnyPermission anyOf={CLOSING_READERS}><CashClosingPage /></RequireAnyPermission>} />
           <Route path="finans/giderler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ExpensesPage /></RequireAnyPermission>} />
           <Route path="finans/sabit-maliyetler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostsPage /></RequireAnyPermission>} />
+          <Route path="finans/sabit-maliyetler/:id" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostDetailPage /></RequireAnyPermission>} />
           <Route path="finans/diger-odemeler" element={<RequireAnyPermission anyOf={OTHER_PAYMENT_READERS}><OtherPaymentsPage /></RequireAnyPermission>} />
           <Route path="finans/elle-ciro" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ManualRevenuePage /></RequireAnyPermission>} />
           <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
@@ -377,6 +380,7 @@ export function AppRoutes() {
           <Route path="denetimler/formlar" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionFormsPage /></RequireAnyPermission>} />
           <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
+          <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

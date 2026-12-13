@@ -53,6 +53,30 @@ function exportFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: 
 const firstOfMonth = (day: string) => `${day.slice(0, 8)}01`;
 const lastOfMonth = (day: string) => dayOf(new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)));
 
+/**
+ * Fire (stok zayisi) maliyeti şube-gün bazında. STOCK modülü kapalıysa
+ * `enabled: false` döner ve özet sütunu gizler. İptal edilen zayi sayılmaz;
+ * maliyeti olmayan (alış fiyatı bilinmeyen) kayıt sayıda görünür, tutara girmez.
+ */
+async function wasteDays(tx: Tx, access: Access, branchIds: string[], from: string, to: string) {
+  const byDay = new Map<string, { cost: number; count: number; unpriced: number }>();
+  if (!access.moduleEnabled('STOCK')) return { enabled: false, byDay };
+  if (!branchIds.length) return { enabled: true, byDay };
+  const rows = await tx.stockWaste.findMany({
+    where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: dbDate(from), lte: dbDate(to) } },
+    select: { branchId: true, wasteDate: true, costAmount: true },
+  });
+  for (const r of rows) {
+    const key = dayKey(r.branchId, dayOf(r.wasteDate));
+    const cur = byDay.get(key) ?? { cost: 0, count: 0, unpriced: 0 };
+    cur.count += 1;
+    if (r.costAmount === null) cur.unpriced += 1;
+    else cur.cost += r.costAmount;
+    byDay.set(key, cur);
+  }
+  return { enabled: true, byDay };
+}
+
 /** Gider ve kasa raporları: günlük işletme özeti, gider grafiği, kasa kapanış giderleri, tahmini kâr. */
 @Injectable()
 export class FinanceReportsService {
@@ -85,6 +109,7 @@ export class FinanceReportsService {
       : [];
     const closingOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c]));
     const settings = await settingsOf(tx, ids);
+    const waste = await wasteDays(tx, access, ids, range.from, range.to);
 
     const cell = (b: FinBranch, day: string) => {
       const key = dayKey(b.id, day);
@@ -118,16 +143,20 @@ export class FinanceReportsService {
         closingId: c?.id ?? null,
         diff,
         verdict,
+        wasteCost: waste.enabled ? (waste.byDay.get(key)?.cost ?? 0) : null,
+        wasteCount: waste.byDay.get(key)?.count ?? 0,
+        wasteUnpriced: waste.byDay.get(key)?.unpriced ?? 0,
       };
     };
-    return { branches, range, cell };
+    return { branches, range, cell, wasteEnabled: waste.enabled };
   }
 
   /** Gün gün ciro (kaynağıyla), giderler, kasa farkı ve ciro − gider; şube karşılaştırmasıyla. */
   daily(access: Access, q: RangeQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { branches, range, cell } = await this.dailyData(tx, access, q);
+      const { branches, range, cell, wasteEnabled } = await this.dailyData(tx, access, q);
+      const sumWaste = (cells: { wasteCost: number | null }[]) => (wasteEnabled ? cells.reduce((a, c) => a + (c.wasteCost ?? 0), 0) : null);
       const days = eachDay(range.from, range.to)
         .reverse()
         .map((date) => {
@@ -145,6 +174,8 @@ export class FinanceReportsService {
             net: revenue - expenses,
             diff: diffs.length ? diffs.reduce((a, c) => a + (c.diff ?? 0), 0) : null,
             closingsEntered: cells.filter((c) => c.closingStatus === 'SUBMITTED' || c.closingStatus === 'APPROVED').length,
+            wasteCost: sumWaste(cells),
+            wasteCount: cells.reduce((a, c) => a + c.wasteCount, 0),
             branches: cells,
           };
         });
@@ -152,6 +183,7 @@ export class FinanceReportsService {
         const cells = days.map((d) => d.branches.find((c) => c.branchId === b.id)!);
         const revenue = cells.reduce((a, c) => a + (c.revenue ?? 0), 0);
         const expenses = cells.reduce((a, c) => a + c.expenses, 0);
+        const wasteCost = sumWaste(cells);
         return {
           branchId: b.id,
           branchName: b.name,
@@ -164,30 +196,49 @@ export class FinanceReportsService {
           daysWithRevenue: cells.filter((c) => c.revenueSource !== 'NONE').length,
           manualDays: cells.filter((c) => c.revenueSource === 'MANUAL').length,
           closingsEntered: cells.filter((c) => c.closingStatus === 'SUBMITTED' || c.closingStatus === 'APPROVED').length,
+          wasteCost,
+          wasteRatioPct: wasteCost === null ? null : ratioPct(wasteCost, revenue),
+          wasteCount: cells.reduce((a, c) => a + c.wasteCount, 0),
         };
       });
       const revenue = byBranch.reduce((a, b) => a + b.revenue, 0);
       const expenses = byBranch.reduce((a, b) => a + b.expenses, 0);
+      const wasteCost = wasteEnabled ? byBranch.reduce((a, b) => a + (b.wasteCost ?? 0), 0) : null;
+      const wasteUnpriced = days.reduce((a, d) => a + d.branches.reduce((x, c) => x + c.wasteUnpriced, 0), 0);
       return {
         from: range.from,
         to: range.to,
         branches: branches.map((b) => ({ id: b.id, name: b.name, businessName: b.businessName })),
         days,
         byBranch,
-        total: { revenue, expenses, net: revenue - expenses, expenseRatioPct: ratioPct(expenses, revenue), diff: byBranch.reduce((a, b) => a + b.diff, 0) },
+        total: {
+          revenue,
+          expenses,
+          net: revenue - expenses,
+          expenseRatioPct: ratioPct(expenses, revenue),
+          diff: byBranch.reduce((a, b) => a + b.diff, 0),
+          wasteCost,
+          wasteRatioPct: wasteCost === null ? null : ratioPct(wasteCost, revenue),
+          wasteCount: byBranch.reduce((a, b) => a + b.wasteCount, 0),
+          wasteUnpriced,
+        },
         sourceLabels: REVENUE_SOURCE_LABEL,
-        /** Zayi sütunu stok modülüyle (49. aşama) gelecek; bu özette yok. */
-        wasteIncluded: false,
+        /**
+         * Fire (stok zayisi) maliyeti: STOCK modülü açıksa iptal edilmemiş zayi
+         * kayıtlarının kayıt anındaki maliyetiyle girer. Ciro − giderden düşülmez
+         * (malın alışı zaten gider ya da fatura olarak yazıldı); ayrı gösterilir.
+         */
+        wasteIncluded: wasteEnabled,
       };
     });
   }
 
   async dailyExport(access: Access, q: RangeQueryDto): Promise<ExportFile> {
     requireAny(access, ['FINANCE_VIEW']);
-    const { rows, range } = await this.db.run(access, async (tx) => {
-      const { branches, range, cell } = await this.dailyData(tx, access, q);
+    const { rows, range, wasteEnabled } = await this.db.run(access, async (tx) => {
+      const { branches, range, cell, wasteEnabled } = await this.dailyData(tx, access, q);
       const rows = eachDay(range.from, range.to).flatMap((date) => branches.map((b) => ({ date, branchName: b.name, ...cell(b, date) })));
-      return { rows, range };
+      return { rows, range, wasteEnabled };
     });
     type R = (typeof rows)[number];
     const columns: CsvColumn<R>[] = [
@@ -200,6 +251,12 @@ export class FinanceReportsService {
       { header: 'Ciro - gider (TL)', value: (r) => r.net / 100 },
       { header: 'Kasa kapanışı', value: (r) => CLOSING_STATUS_LABEL[r.closingStatus] },
       { header: 'Kasa farkı (TL)', value: (r) => (r.diff === null ? null : r.diff / 100) },
+      ...(wasteEnabled
+        ? ([
+            { header: 'Fire maliyeti (TL)', value: (r) => (r.wasteCost ?? 0) / 100 },
+            { header: 'Zayi kaydı', value: (r) => r.wasteCount },
+          ] as CsvColumn<R>[])
+        : []),
     ];
     return exportFile(q.format, `gunluk-ozet-${range.from}_${range.to}`, 'Günlük özet', columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
   }
@@ -290,8 +347,40 @@ export class FinanceReportsService {
         })),
         closing: closingView,
         net: (resolved.net ?? 0) - expenseTotal,
+        waste: await this.dayWaste(tx, access, branch.id, day),
       };
     });
+  }
+
+  /** Güne inince zayi satırları (STOCK modülü açıksa). */
+  private async dayWaste(tx: Tx, access: Access, branchId: string, day: string) {
+    if (!access.moduleEnabled('STOCK')) return null;
+    const rows = await tx.stockWaste.findMany({
+      where: { branchId, wasteDate: dbDate(day), status: 'ACTIVE' },
+      include: {
+        product: { select: { name: true, code: true } },
+        unit: { select: { abbreviation: true } },
+        reason: { select: { name: true } },
+        warehouse: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      total: rows.reduce((a, r) => a + (r.costAmount ?? 0), 0),
+      unpriced: rows.filter((r) => r.costAmount === null).length,
+      items: rows.map((r) => ({
+        id: r.id,
+        productName: r.product.name,
+        productCode: r.product.code,
+        quantity: Number(r.quantity),
+        unit: r.unit.abbreviation,
+        reasonName: r.reason.name,
+        warehouseName: r.warehouse.name,
+        costAmount: r.costAmount,
+        note: r.note,
+        createdByName: r.createdByName,
+      })),
+    };
   }
 
   // -------------------------------------------------------------------------

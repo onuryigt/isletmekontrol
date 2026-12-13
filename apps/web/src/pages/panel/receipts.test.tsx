@@ -279,6 +279,46 @@ describe('fişler sekmesi', () => {
     expect(lastQuery(api, '/sales').get('from')).toBe(yesterday.from);
   });
 
+  it('masa, kişi ve açılış-kapanış sütunları; başlığa basınca sıralanır, adres ve dışa aktarma sıralamayı taşır (57. aşama)', async () => {
+    const rows = [
+      row({ tableName: 'B4', tableSection: 'Bahçe', guestCount: 3, openedAt: '2026-12-12T08:40:00Z', closedAt: '2026-12-12T10:15:00Z', openMinutes: 95 }),
+      row({ id: SALE_2, externalId: 'K-1043', receiptNo: '1043', tableName: null, orderType: 'TAKEAWAY', guestCount: null, openedAt: null, closedAt: '2026-12-12T11:00:00Z', openMinutes: null }),
+    ];
+    const list = { ...salesList(rows), sums: { total: 90_000, discountTotal: 0, guests: 3 } };
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': list, 'GET /sales/receipts/export': 'x' }) });
+    const table = await screen.findByRole('table', { name: 'Fişler' });
+    const body = within(table).getAllByRole('row');
+    expect(body[1]).toHaveTextContent('Bahçe / B4');
+    expect(body[1]).toHaveTextContent('1 sa 35 dk');
+    expect(body[2]).toHaveTextContent('Gel-al');
+    expect(screen.getByText(/yeniden eskiye/)).toBeInTheDocument();
+
+    await userEvent.click(within(table).getByRole('button', { name: 'Kişi' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('sort')).toBe('guests'));
+    expect(lastQuery(api, '/sales').get('dir')).toBeNull();
+    expect(searchOf().get('sirala')).toBe('kisi');
+    await userEvent.click(within(table).getByRole('button', { name: 'Kişi' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('dir')).toBe('asc'));
+    expect(searchOf().get('yon')).toBe('artan');
+    // Masa sütunu ilk basışta A'dan Z'ye sıralar.
+    await userEvent.click(within(table).getByRole('button', { name: 'Masa' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('sort')).toBe('table'));
+    expect(lastQuery(api, '/sales').get('dir')).toBe('asc');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(api.find('GET', '/sales/receipts/export')).toHaveLength(1));
+    const q = api.find('GET', '/sales/receipts/export')[0].query;
+    expect([q.get('sort'), q.get('dir'), q.get('format'), q.get('limit')]).toEqual(['table', 'asc', 'xlsx', null]);
+  });
+
+  it('adresteki sıralama ilk açılışta uygulanır', async () => {
+    const { api } = renderApp('/panel/fisler?sirala=tutar&yon=artan', { ...signedIn, routes: routes() });
+    await screen.findByRole('table', { name: 'Fişler' });
+    const q = lastQuery(api, '/sales');
+    expect([q.get('sort'), q.get('dir')]).toEqual(['total', 'asc']);
+    expect(screen.getByText(/toplam sütununa göre küçükten büyüğe/)).toBeInTheDocument();
+  });
+
   it('sayfalama sonraki 50 fişi ister', async () => {
     const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList(undefined, 120) }) });
     await screen.findByRole('table', { name: 'Fişler' });

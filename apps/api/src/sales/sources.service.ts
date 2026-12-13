@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { sourceCounters } from '../pos-hub/agent-status';
 import { CreateKeyDto, CreateSourceDto, FileRowsDto, UpdateSourceDto } from './dto';
 import { mappingProblems, mapRows, MapResult, parseMapping, SalesMapping, tableProblem } from './mapping';
 import type { Cell } from './parse';
@@ -73,6 +74,8 @@ export class SalesSourcesService {
         },
         orderBy: { createdAt: 'asc' },
       });
+      // 52. aşama: son 24 saatte kabul edilen / reddedilen gönderim sayıları.
+      const counters = await sourceCounters(tx, sources.map((s) => s.id), new Date(Date.now() - 86_400_000));
       return sources.map((s) => ({
         id: s.id,
         name: s.name,
@@ -86,6 +89,9 @@ export class SalesSourcesService {
         lastImport: s.imports[0] ?? null,
         apiKeys: s.apiKeys.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, branchId: k.branchId, branchName: k.branch.name, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt })),
         createdAt: s.createdAt,
+        paused: !!s.pausedAt,
+        pauseReason: s.pauseReason,
+        today: counters.get(s.id) ?? null,
       }));
     });
   }
