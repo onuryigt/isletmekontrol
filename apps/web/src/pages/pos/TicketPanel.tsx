@@ -4,6 +4,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import RemoveIcon from '@mui/icons-material/Remove';
+import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import { Box, Button, ButtonBase, IconButton, Stack, Typography } from '@mui/material';
@@ -12,7 +13,8 @@ import { useEffect, useRef } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import type { PaymentKind, SalePackage, TicketChildLine } from '../../lib/pos';
+import type { PaymentKind, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
+import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
@@ -35,6 +37,8 @@ export function TicketPanel({
   onEdit,
   onNote,
   isEditable,
+  unitOf,
+  onEditQuantity,
   onPay,
   onCustomer,
   onHold,
@@ -53,6 +57,10 @@ export function TicketPanel({
   onNote?(line: ViewLine): void;
   /** Kalemin seçim penceresi var mı (ürün seçimli ya da menü). */
   isEditable?(line: ViewLine): boolean;
+  /** Kalemin satış birimi (kg kaleminde +/− yerine miktar düzenlenir). */
+  unitOf?(line: ViewLine): SaleUnit;
+  /** Kg kaleminin miktar penceresi. */
+  onEditQuantity?(line: ViewLine): void;
   onPay(method: Method): void;
   onCustomer(): void;
   onHold(): void;
@@ -115,6 +123,9 @@ export function TicketPanel({
               const editable = !!onEdit && !!isEditable?.(l) && !l.pending;
               const rows = childRows(l.children ?? []);
               const summary = rows.map((r) => r.text).join(', ');
+              const unit = unitOf?.(l) ?? 'PIECE';
+              const isKg = unit === 'KG';
+              const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} adet`;
               return (
                 <Box
                   component="li"
@@ -143,7 +154,7 @@ export function TicketPanel({
                       } else onSelectLine(selected ? null : l.id);
                     }}
                     disabled={l.pending}
-                    aria-label={`${l.name}, ${qtyText(l.quantity)} adet, ${fmtMoney(shownTotal(l))}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
+                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
                     <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>
@@ -170,21 +181,37 @@ export function TicketPanel({
                       </Box>
                     )}
                     <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                      {qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
+                      {isKg ? quantityText(l.quantity, 'KG') : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
                       {l.pending ? ' · gönderiliyor' : ''}
                     </Typography>
                   </ButtonBase>
                   <Typography sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>{fmtMoney(shownTotal(l))}</Typography>
                   <Stack direction="row" alignItems="center" spacing={0.5} sx={{ gridColumn: '1 / -1' }}>
-                    <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
-                      <RemoveIcon fontSize="small" />
-                    </IconButton>
-                    <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                      {qtyText(l.quantity)}
-                    </Typography>
-                    <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
-                      <AddIcon fontSize="small" />
-                    </IconButton>
+                    {isKg ? (
+                      <Button
+                        variant="outlined"
+                        color="inherit"
+                        startIcon={<ScaleOutlinedIcon />}
+                        disabled={l.pending || !onEditQuantity}
+                        onClick={() => onEditQuantity?.(l)}
+                        aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}
+                        sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {qtyLabel}
+                      </Button>
+                    ) : (
+                      <>
+                        <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
+                          <RemoveIcon fontSize="small" />
+                        </IconButton>
+                        <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {qtyText(l.quantity)}
+                        </Typography>
+                        <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
+                          <AddIcon fontSize="small" />
+                        </IconButton>
+                      </>
+                    )}
                     <Box sx={{ flex: 1 }} />
                     {selected && (
                       <Typography variant="caption" sx={{ color: ds.ink3, display: { xs: 'none', lg: 'flex' }, gap: 0.5, alignItems: 'center', mr: 0.5 }}>
@@ -203,7 +230,7 @@ export function TicketPanel({
                         <TuneIcon />
                       </IconButton>
                     )}
-                    <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending} onClick={() => onRemove(l)} sx={{ color: ds.crit }}>
+                    <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
                       <DeleteOutlineIcon />
                     </IconButton>
                   </Stack>

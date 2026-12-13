@@ -51,6 +51,11 @@ const item = (over: Partial<PosMenuItem> = {}): PosMenuItem => ({
   optionGroupIds: [],
   setSlots: [],
   setCost: null,
+  saleUnit: 'PIECE',
+  imageUrl: null,
+  barcodes: [],
+  nameI18n: {},
+  scheduledPrices: [],
   ...over,
 });
 
@@ -59,7 +64,7 @@ const menu = (items: PosMenuItem[] = defaultItems()): MenuAdmin => ({
   canEditCatalog: true,
   branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: true }],
   productCategories: [],
-  categories: [{ id: CAT_ID, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: items.length }],
+  categories: [{ id: CAT_ID, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: items.length, parentId: null, showOnPos: true, nameI18n: {} }],
   items,
 });
 

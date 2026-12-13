@@ -104,7 +104,8 @@ export function applyOptimistic(
       const qty = cmd.quantity ?? 1;
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       // Seçimsiz ürün aynı seçimsiz kalemle birleşir; seçimli kalemin birleşmesine sunucu karar verir.
-      const same = configured ? -1 : lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price && !l.children?.length && !l.note);
+      // Kg kalemleri birleşmez: her tartım ayrı satır (POS-1b).
+      const same = configured || item.saleUnit === 'KG' ? -1 : lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price && !l.children?.length && !l.note);
       if (same >= 0) {
         const l = lines[same];
         const quantity = l.quantity + qty;
