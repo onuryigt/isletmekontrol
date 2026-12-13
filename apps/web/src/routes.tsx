@@ -8,6 +8,7 @@ import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
+import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -116,6 +117,15 @@ const StockLevelsPage = lazy(() => import('./pages/panel/stock/LevelsPage').then
 const StockMovementsPage = lazy(() => import('./pages/panel/stock/MovementsPage').then((m) => ({ default: m.StockMovementsPage })));
 const StockWastesPage = lazy(() => import('./pages/panel/stock/WastesPage').then((m) => ({ default: m.StockWastesPage })));
 const StockSettingsPage = lazy(() => import('./pages/panel/stock/SettingsPage').then((m) => ({ default: m.StockSettingsPage })));
+const InspectionsPage = lazy(() => import('./pages/panel/inspections/InspectionsPage').then((m) => ({ default: m.InspectionsPage })));
+const InspectionDetailPage = lazy(() => import('./pages/panel/inspections/InspectionDetailPage').then((m) => ({ default: m.InspectionDetailPage })));
+const InspectionPrintPage = lazy(() => import('./pages/panel/inspections/InspectionPrintPage').then((m) => ({ default: m.InspectionPrintPage })));
+const InspectionQuestionsPage = lazy(() => import('./pages/panel/inspections/QuestionBankPage').then((m) => ({ default: m.QuestionBankPage })));
+const InspectionFormsPage = lazy(() => import('./pages/panel/inspections/FormsPage').then((m) => ({ default: m.FormsPage })));
+const InspectionPlanPage = lazy(() => import('./pages/panel/inspections/PlanPage').then((m) => ({ default: m.PlanPage })));
+const InspectionReportPage = lazy(() => import('./pages/panel/inspections/ReportPage').then((m) => ({ default: m.ReportPage })));
+const MyInspectionsPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionsPage })));
+const MyInspectionPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -323,6 +333,12 @@ export function AppRoutes() {
           <Route path="stok/urunler/:id" element={<RequirePermission permission="STOCK_VIEW"><StockProductDetailPage /></RequirePermission>} />
           <Route path="stok/hareketler" element={<RequirePermission permission="STOCK_VIEW"><StockMovementsPage /></RequirePermission>} />
           <Route path="stok/tanimlar" element={<RequireAnyPermission anyOf={STOCK_ALL}><StockSettingsPage /></RequireAnyPermission>} />
+          <Route path="denetimler" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionsPage /></RequireAnyPermission>} />
+          <Route path="denetimler/rapor" element={<RequireAnyPermission anyOf={INSPECTION_REPORT}><InspectionReportPage /></RequireAnyPermission>} />
+          <Route path="denetimler/plan" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionPlanPage /></RequireAnyPermission>} />
+          <Route path="denetimler/formlar" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionFormsPage /></RequireAnyPermission>} />
+          <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
+          <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
@@ -391,6 +407,21 @@ export function AppRoutes() {
               <Staff>
                 <RequireAnyPermission anyOf={['SHIFT_VIEW']}>
                   <ShiftListPrintPage />
+                </RequireAnyPermission>
+              </Staff>
+            </FixedColorMode>
+          }
+        />
+        <Route path="/m/denetimler" element={<Staff><MyInspectionsPage /></Staff>} />
+        <Route path="/m/denetimler/:id" element={<Staff><MyInspectionPage /></Staff>} />
+        <Route
+          path="/denetim-raporu/:id"
+          element={
+            // Yazdırılabilir denetim raporu: kâğıda açık zeminde çıkar.
+            <FixedColorMode mode="light">
+              <Staff>
+                <RequireAnyPermission anyOf={INSPECTION_ANY}>
+                  <InspectionPrintPage />
                 </RequireAnyPermission>
               </Staff>
             </FixedColorMode>

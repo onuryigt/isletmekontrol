@@ -49,7 +49,10 @@ export type PermissionKey =
   | 'STOCK_MANAGE'
   | 'STOCK_ENTRY'
   | 'STOCK_WASTE'
-  | 'STOCK_ADJUST';
+  | 'STOCK_ADJUST'
+  | 'INSPECTION_MANAGE'
+  | 'INSPECTION_PERFORM'
+  | 'INSPECTION_VIEW';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -115,6 +118,8 @@ const MANAGEMENT: PermissionKey[] = [
   'STOCK_ENTRY',
   'STOCK_WASTE',
   'STOCK_ADJUST',
+  'INSPECTION_MANAGE',
+  'INSPECTION_VIEW',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

@@ -35,6 +35,7 @@ import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { financeExport } from '../finance/finance-export';
 import { stockExport } from '../stock/stock-export';
+import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 
@@ -332,6 +333,7 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
+      const inspections = await inspectionExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
@@ -390,6 +392,7 @@ export class PrivacyService {
         modules,
         finance,
         stock,
+        inspections,
         businesses,
         branches,
         roles,

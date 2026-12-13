@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'INSPECTIONS' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -53,6 +53,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     description: 'Kritik seviyenin altına düşen stok ürünleri.',
     permission: 'STOCK_VIEW',
   },
+  {
+    code: 'INSPECTIONS',
+    label: 'Operasyon denetimleri',
+    description: 'Size atanan ya da süresi geçen denetimler, tamamlanan denetimlerin sonucu ve kritik maddeler.',
+    permission: 'INSPECTION_PERFORM',
+  },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
 
@@ -69,6 +75,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('DOCACK_')) return 'DOC_ACKS';
   if (kind.startsWith('FINANCE_')) return 'FINANCE';
   if (kind.startsWith('STOCK_')) return 'STOCK';
+  if (kind.startsWith('INSPECTION_')) return 'INSPECTIONS';
   return 'ACCOUNT';
 }
 
