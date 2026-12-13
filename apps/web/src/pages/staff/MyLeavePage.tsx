@@ -5,6 +5,7 @@ import type { Leave, LeaveType } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDate, LEAVE_STATUS, LEAVE_TYPE_LABEL } from '../../lib/format';
 import { useAccountMutation, useMyLeaves } from '../../lib/queries';
+import { myLeaveSummary, overlapping, rangeDays } from './myLeaveInsights';
 import { StaffShell } from './StaffShell';
 
 export function LeaveStatusChip({ leave }: { leave: Leave }) {
@@ -26,6 +27,8 @@ export function MyLeavePage() {
   const create = useAccountMutation((api, body: object) => api.post<Leave>('/leaves', body), ['leaves-mine', 'leaves']);
   const cancel = useAccountMutation((api, id: string) => api.post<Leave>(`/leaves/${id}/cancel`), ['leaves-mine', 'leaves']);
   const invalid = !startDate || !endDate || endDate < startDate;
+  const selectedDays = rangeDays(startDate, endDate);
+  const clashes = overlapping(leaves.data ?? [], startDate, endDate);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -43,6 +46,7 @@ export function MyLeavePage() {
 
   return (
     <StaffShell title="İzin talebi">
+      {(leaves.data ?? []).length > 0 && <LeaveSummary leaves={leaves.data!} today={today} />}
       <Card component="form" onSubmit={submit} noValidate>
         <CardContent>
           <Stack spacing={2}>
@@ -76,6 +80,16 @@ export function MyLeavePage() {
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
+            {selectedDays > 0 && (
+              <Typography variant="body2" color="text.secondary" aria-live="polite">
+                Seçilen aralık {selectedDays} gün.
+              </Typography>
+            )}
+            {clashes.length > 0 && (
+              <Alert severity="warning">
+                Bu tarihlerde zaten {clashes.map((l) => `${l.status === 'APPROVED' ? 'onaylı' : 'onay bekleyen'} ${LEAVE_TYPE_LABEL[l.type].toLocaleLowerCase('tr')} (${leaveRange(l)})`).join(', ')} var.
+              </Alert>
+            )}
             <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} />
             <ErrorAlert error={create.error} />
             {sent && <Alert severity="success">Talebiniz gönderildi. Onaylanınca burada görürsünüz.</Alert>}
@@ -125,5 +139,29 @@ export function MyLeavePage() {
         </Card>
       )}
     </StaffShell>
+  );
+}
+
+function LeaveSummary({ leaves, today }: { leaves: Leave[]; today: string }) {
+  const s = myLeaveSummary(leaves, today);
+  if (!s.usedDays && !s.pendingCount && !s.next) return null;
+  return (
+    <Card component="section" aria-label="İzin özeti" sx={{ mb: 2 }}>
+      <CardContent>
+        {s.next && (
+          <Typography fontWeight={700} sx={{ mb: 1 }}>
+            {s.next.daysUntil === 0 ? 'İzindesiniz' : `Sıradaki izniniz ${s.next.daysUntil} gün sonra`}: {LEAVE_TYPE_LABEL[s.next.leave.type]}, {leaveRange(s.next.leave)}
+          </Typography>
+        )}
+        <Typography variant="body2">
+          Bu yıl onaylanan: {s.usedDays ? s.usedByType.map((u) => `${LEAVE_TYPE_LABEL[u.type]} ${u.days} gün`).join(', ') : 'henüz yok'}
+        </Typography>
+        {s.pendingCount > 0 && (
+          <Typography variant="body2" color="text.secondary">
+            Onay bekleyen: {s.pendingCount} talep, {s.pendingDays} gün
+          </Typography>
+        )}
+      </CardContent>
+    </Card>
   );
 }
