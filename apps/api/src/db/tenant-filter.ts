@@ -166,6 +166,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  // 53. aşama
+  WeeklySummarySend: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

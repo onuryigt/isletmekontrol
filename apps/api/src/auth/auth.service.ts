@@ -28,7 +28,7 @@ import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 
-const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true } as const;
+const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
 @Injectable()
 export class AuthService {
@@ -407,7 +407,7 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null }) {
+function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
     email: u.email,
@@ -416,6 +416,8 @@ function publicUser(u: { id: string; email: string; fullName: string; phone: str
     emailVerified: !!u.emailVerifiedAt,
     emailVerifiedAt: u.emailVerifiedAt,
     phoneVerified: !!(u.phone && u.phoneVerifiedAt),
+    /** Profil fotoğrafının yüklenme zamanı (53. aşama); fotoğraf yoksa null. */
+    avatarUpdatedAt: u.avatarUpdatedAt ?? null,
   };
 }
 

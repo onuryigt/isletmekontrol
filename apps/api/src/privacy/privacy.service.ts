@@ -33,6 +33,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel-export';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
+import { AvatarStorage } from '../auth/avatar-storage';
 import { financeExport } from '../finance/finance-export';
 import { stockExport } from '../stock/stock-export';
 import { inspectionExport } from '../inspections/inspection-export';
@@ -59,6 +60,7 @@ export class PrivacyService {
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     private readonly photos: TaskPhotoStorage,
     private readonly personnelFiles: PersonnelFileStorage,
+    private readonly avatars: AvatarStorage,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -79,6 +81,9 @@ export class PrivacyService {
           createdAt: true,
           updatedAt: true,
           passwordChangedAt: true,
+          // Profil fotoğrafı (53. aşama): dosyanın kendisi değil, türü ve yüklenme zamanı.
+          avatarMime: true,
+          avatarUpdatedAt: true,
           legalAcceptances: { select: { document: true, version: true, acceptedAt: true, ip: true }, orderBy: { acceptedAt: 'asc' } },
         },
       }),
@@ -437,6 +442,8 @@ export class PrivacyService {
       const taskRecurrences = await tx.taskRecurrence.findMany({ orderBy: { createdAt: 'asc' } });
       const taskTemplates = await tx.taskTemplate.findMany({ orderBy: { createdAt: 'asc' } });
       const taskPoolItems = await tx.taskPoolItem.findMany({ orderBy: { createdAt: 'asc' } });
+      // Haftalık özet gönderimleri (53. aşama).
+      const weeklySummarySends = await tx.weeklySummarySend.findMany({ orderBy: [{ weekStart: 'asc' }, { createdAt: 'asc' }] });
       // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
       const personnel = await accountPersonnelExport(tx, access.accountId);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
@@ -524,6 +531,7 @@ export class PrivacyService {
         taskRecurrences,
         taskTemplates,
         taskPoolItems,
+        weeklySummarySends,
         leaveRequests: leaves,
         shiftRequests,
         availability,
@@ -703,12 +711,15 @@ export class PrivacyService {
         await tx.memberProfileChange.deleteMany({ where: { membershipId: own.id } });
         await tx.memberDocument.deleteMany({ where: { membershipId: own.id } });
         await tx.memberProfile.deleteMany({ where: { membershipId: own.id } });
+        await tx.weeklySummarySend.deleteMany({ where: { membershipId: own.id } });
         ownMemberships.push({ accountId: m.accountId, membershipId: own.id });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });
     }
     // Veritabanı satırları silindi: diskteki fotoğraf ve belge dosyaları da gider.
     for (const o of ownMemberships) await this.personnelFiles.removeMember(o.accountId, o.membershipId);
+    // Profil fotoğrafı (53. aşama) kişiye aittir: dosyaları da gider.
+    await this.avatars.removeUser(userId);
     await this.db.run({ userId }, async (tx) => {
       await tx.passwordResetToken.deleteMany({ where: { userId } });
       await tx.phoneVerification.deleteMany({ where: { userId } });
@@ -719,6 +730,9 @@ export class PrivacyService {
           email: `silindi+${userId}@invalid.local`,
           phone: null,
           phoneVerifiedAt: null,
+          avatarKey: null,
+          avatarMime: null,
+          avatarUpdatedAt: null,
           passwordHash: await hashPassword(randomBytes(32).toString('hex')),
           // Var olan oturumlar geçersiz olur (jeton zamanı saniye hassasiyetinde: aynı saniyede verilenler de).
           passwordChangedAt: new Date(now.getTime() + 1000),

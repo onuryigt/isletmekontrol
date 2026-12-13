@@ -180,7 +180,7 @@ describe('gün içi ciro uyarıları ve bildirim tercihleri', () => {
 
   it('bildirim tercihleri: kategori kapatılır, telefona gönderim ayrıca kapatılır', async () => {
     const ownPrefs = (await api(A).get('/notifications/preferences').expect(200)).body;
-    expect(ownPrefs.categories.map((c: any) => c.code)).toEqual(['SALES', 'SHIFTS', 'TASKS', 'LEAVES', 'ATTENDANCE', 'COUNTS', 'PERSONNEL', 'DOC_ACKS', 'INSPECTIONS', 'REMINDERS', 'ANNOUNCEMENTS', 'ACCOUNT']);
+    expect(ownPrefs.categories.map((c: any) => c.code)).toEqual(['SALES', 'SHIFTS', 'TASKS', 'LEAVES', 'ATTENDANCE', 'COUNTS', 'PERSONNEL', 'DOC_ACKS', 'INSPECTIONS', 'REMINDERS', 'ANNOUNCEMENTS', 'WEEKLY_SUMMARY', 'ACCOUNT']);
     expect(ownPrefs.categories.every((c: any) => c.inApp && c.push)).toBe(true);
     expect(ownPrefs).toMatchObject({ devices: 1, pushEnabled: true });
     // Personel satışları göremez: satış kategorisi gösterilmez.
