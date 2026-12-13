@@ -8,14 +8,14 @@ afterEach(() => localStorage.clear());
 
 describe('D1-10 kısayollar ve hızlı ödeme', () => {
   const methods = [
-    { id: 'meal', kind: 'MEAL_CARD' as const, shortcut: 'F4' },
+    { id: 'meal', kind: 'MEAL_CARD' as const, shortcut: 'F3' },
     { id: 'cash', kind: 'CASH' as const },
     { id: 'card', kind: 'CARD' as const, shortcut: 'F8' },
     { id: 'card2', kind: 'CARD' as const },
   ];
   it('panelde verilen tuşlar esas; boşta kalan F8/F9 ilk nakit/karta', () => {
     const keys = methodKeys(methods);
-    expect(Object.fromEntries(keys)).toEqual({ meal: 'F4', card: 'F8', card2: 'F9' });
+    expect(Object.fromEntries(keys)).toEqual({ meal: 'F3', card: 'F8', card2: 'F9' });
     expect(methodForKey(methods, 'F9')?.id).toBe('card2');
     expect(methodForKey(methods, 'F2')).toBeUndefined();
     expect(Object.fromEntries(methodKeys([{ id: 'c', kind: 'CASH' }, { id: 'k', kind: 'CARD' }]))).toEqual({ c: 'F8', k: 'F9' });

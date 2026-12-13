@@ -16,6 +16,11 @@ atlanmaz. Yapılamayan her şey §5 "Yapılmayanlar"da nedeniyle yazılıdır.
 > oylama sayıları §6'da. 1.A…1.E blokları ve §2–§4 ilk hâliyle duruyor; bir blok §6.1 ya da
 > §6.5'te geçiyorsa oradaki hâl geçerlidir. Güncel dağılım: main **8 / 1 / 148**,
 > açık POS PR'ları birleşince **21 / 1 / 135** (biz / berabere / Kardo).
+>
+> **Güncelleme 2 (14 Aralık): canlı yakalama ve mobil uygulamalar.** `pos/15`, `pos/16`,
+> `kod/E` (mobil POS), `kod/F` (Boss, HR) §7'de işlendi: 4 yeni blok (F·…), 71 yeni madde,
+> 33 plan eksiği, 20 yeni iş. POS-1b/2b/3 (#108) ve POS-4 (#111) artık main'de. #108 sonrası
+> taban 161 blokta **21 / 1 / 139**. POS-4'ün etkisi henüz sayılmadı (§7.7).
 
 ## 0. Okuma kılavuzu
 
@@ -4183,3 +4188,639 @@ Kaynak: `K pos/14:117-122`.
       kuyruğu için doğrulandı.
     - `useIdleLock`'un rol ekranlarında (KDS, müşteri ekranı) da kilitlediği
       okunarak çıkarıldı (`TerminalApp.tsx:59`); test edilmedi.
+
+## 7. Canlı yakalama ve telefon uygulamalarıyla düzeltmeler (pos/15, pos/16, kod/E, kod/F)
+
+### 7.0 Kaynak ve atıf biçimi
+
+- **Kardo kaynağı:** `origin/kardo-canli-inceleme` dalı, commit'ler `8eac59e`
+  (pos/15, kod/E, kod/F) ve `dc5a96d` (pos/16). Fark `git diff 46bbdb4
+  origin/kardo-canli-inceleme`: 7 dosya, +587 satır. Okunan dosyaların hepsi
+  baştan sona okundu: `pos/15-canli-ve-mobil.md` (63 satır),
+  `kod/E-mobil-pos.md` (170), `kod/F-boss-hr.md` (170),
+  `pos/16-canli-adisyon-ve-panel.md` (95), `ozet-pos-asamalari.md` (yeni
+  satırlar 51–68), `kaynak-kaydi.md` (yeni satırlar 73–139) ve
+  `pos/14-kod-incelemesi.md`'ye eklenen iki satır (117).
+- **Kardo atıfları** (satır numaraları rapor dosyalarınındır):
+  - `K pos/15:28` = `pos/15-canli-ve-mobil.md` 28. satır.
+  - `K kod/E:31` = `kod/E-mobil-pos.md` (Android POS kabuğu, KardoPOS 2.2.0).
+  - `K kod/F:33` = `kod/F-boss-hr.md` (Boss ve HR uygulamaları).
+  - `K pos/16:20` = `pos/16-canli-adisyon-ve-panel.md`.
+  - `K özet:52` = `ozet-pos-asamalari.md`; `K kaynak:131` = `kaynak-kaydi.md`.
+  - Kardo'nun kendi satırları (`pos.js:391896`, `boss.js:517335`,
+    `hr.js:912703`) raporların içinde yazılı; bu çalışmada denetlenemedi.
+- **Bizim kod:**
+  - `(M)` = `origin/main` `1666d69`. #108 birleşti; POS-1b, POS-2b ve POS-3
+    main'de. Yollar `apps/...:satır`.
+  - `(P4)` = `origin/pos/04-islemler` `0f6ff3d` (bu bölüm yazılırken birleşmemişti; sonra #111 ile
+    main'e girdi), `git show` ile okundu.
+  - **plan** = main `docs/pos-plan.md` (bugün 1271 satır). §1–§6'daki plan
+    satır numaraları daha eski bir sürüme aittir. #108 planı değiştirdi;
+    aynı madde bugün yaklaşık 20–30 satır aşağıda. Bu bölümdeki plan
+    satırları bugünkü main'e göredir.
+  - **P4 plan** = POS-4 dalındaki `docs/pos-plan.md` (1783 satır). Yalnız
+    "dalda karşılığı var" notu için anıldı; PLANLI etiketi main plana göre
+    verildi.
+  - Testler koşulmadı, tarayıcıda bakılmadı.
+- **Hangisi esas:**
+  - Kod incelemesi (pos/14, kod/A–F) ve canlı yakalama (pos/15, pos/16)
+    birlikte esastır. Aynı konuda çelişirlerse en yeni kaynak geçerlidir:
+    pos/16 > pos/15 = kod/E, kod/F > pos/14 ve kod/A–D > pos/10–13.
+  - Bir istisna var: canlı yakalama istemcinin **ne gönderdiğini** gösterir,
+    sunucunun ne yaptığını göstermez. İkisi farklı şey söylüyorsa sunucu
+    davranışı "doğrulanamadı" sayılır (7.7).
+- **Açık çelişkiler ve kararı:**
+  1. **Bahşiş.** pos/14:54, 97, `K pos/15:37`, `K kod/F:85` ve `K özet:44`
+     "bahşiş yok" diyor. `K pos/16:70, 76`'ya göre `mobile_app_tips` ayarı
+     var, yani **müşteri mobil uygulamasında bahşiş var**. Karar: "yok"
+     bulgusu yalnız satış ekranı, Boss ve HR için doğru. `K özet:71` bahşişi
+     "görülemedi" listesinde tutuyor; tutarlı.
+  2. **Çevrimdışı.** `K pos/15:52` ve `K özet:57`: "hiçbir istemcide
+     çevrimdışı kuyruk yok". `K kod/C:16-19` ise yerel ağ sunucusu kipini
+     (KardoOffline) gösteriyor; `K pos/16:69, 77`'ye göre de sunucuda
+     `offline_configuration` ve `offline_test_active` var. Karar: "kuyruk
+     yok" doğru, "çevrimdışı çalışma yok" yanlış. Windows kabuğu hiç
+     incelenmedi (`K pos/15:61`); yerel sunucu büyük olasılıkla orada.
+  3. **`pos_device_command`.** pos/14 "ana uygulamada" diyordu. `K kod/E:51`'e
+     göre Android kabuğunda tanımlı değil. Karar: komut, varsa Windows
+     kabuğunda.
+  4. **Yazdırma onayı.** pos/14 ve §6.1 E·S-06: "iş ana uygulamaya verilince
+     onaylanıyor". `K pos/15:41` ve `K kod/E:31-32`: Android kabuğu işi hiç
+     işlemiyor. Karar: Android'de fiş sessizce kaybolabilir. Fişin bulut ya
+     da ağ yazıcısından basıldığı bir çıkarım (`K kod/E:48`).
+  5. **Satır fiyatı.** `K kod/A:40`: istemci satır fiyatını gönderiyor; pos/14
+     "sunucu tarafı tutar" diyor. `K pos/16:19, 74` canlıda gördü: `price`
+     istemciden gidiyor. Karar: sunucunun bu fiyatı kullanıp kullanmadığı
+     bilinmiyor (`K pos/16:93`).
+  6. **Onayın uygulanamama sebepleri.** `K kod/C:147-150` üç değer sayıyor.
+     `K kod/F:33` hata sözlüğünde on kod sayıyor. Karar: on kod geçerli.
+  7. **İndirimde not zorunluluğu.** §6.6 madde 14: "bayrak görülmedi". `K
+     pos/16:61`: `note_required_on_discount` var. Karar: madde kapanır.
+  8. **"Her sayfada yeni soket".** REA her ekrana tam sayfa yüklemesiyle
+     gitti; gözlem yöntemden doğdu (`K pos/15:24`). Kardo davranışı
+     sayılmadı.
+  9. **Karar kanalları.** D·P2 "Boss push, POS push, SMS" diyordu. `K
+     kod/F:32`'ye göre beş kanal var: `boss_app`, `sms_link`, `pos_pin`,
+     `shop_panel` ve `venue_panel`. Karar: beş kanal geçerli.
+  10. **`wifi_bell`.** Adisyonda bir alan (`K pos/16:39`) ve bir ayar
+      (`K pos/16:68`) olarak var. Anlamı hâlâ belirsiz (§6.6 madde 10).
+
+### 7.1 Düzeltilen maddeler
+
+| Blok | Eski ifade (kısa) | Yeni doğrusu | Kaynak | Oylamaya etkisi |
+| --- | --- | --- | --- | --- |
+| D·E9; §6.1 bahşiş satırı; §6.4.3 3.2 Fazla 4 | "Bahşiş Kardo'da yok; bizim için saf fazla" | Satış ekranında bahşiş girişi yok; **müşteri mobil uygulamasında var** (`mobile_app_tips`). POS'ta bahşiş girişi ve personele dağıtımı Kardo POS'una göre fazla olmayı sürdürür, ama "Kardo'da hiç yok" denemez. Madde E·P-19'a yazıldı (7.2). | K pos/16:70, 76; K kod/F:85; K pos/15:37 | **değişmez (Kardo).** Fazla 4'ün gerekçesi yeniden yazılır (7.5). |
+| E·S-09; §6.1 E·S-09 satırı | "İstemci kuyruğu bilinçli olarak yok" | Doğru, ama eksik. Android kabuğunda çevrimdışı katman yok; yalnız HTTP önbelleği var, `NetInfo` kullanılmıyor (K kod/E:124-126). Sunucuda `offline_configuration` ve `offline_test_active` ayarları var. Yerel sunucu kipi (K kod/C:16-19) duruyor. | K pos/15:52; K pos/16:69, 77; K kod/E:124-126 | **değişmez (Kardo).** Blokta iki yeni EKSİK madde var (7.2); nedeni KISMİ'den EKSİK'e geçer. |
+| E·S-06; §6.1 E·S-06 satırı; §6.3.2 madde 6 | "İş ana uygulamaya verilince onaylanıyor; fiziksel hata kayboluyor" | Android kabuğu `print_job`, `pos_device_command`, `toggle_top_most` ve `new_order` mesajlarını **hiç işlemiyor**; bu adlar pakette hiç geçmiyor. Web işi verince başarılı saydığı için fiş basılmadan kaybolabilir. Yazıcı SDK'sı, ESC/POS üretimi ve USB ya da Bluetooth izni yok. | K pos/15:28, 41; K kod/E:7, 31-32, 45-48 | **değişmez (Kardo; PLANLI POS-6).** Fazla güçlenir (7.2.2 madde 30). |
+| C·P3-18, A·S-10; §6.1 C·P3-18 satırı | "Üç kabuk; giden mesajlar zil, en üstte tutma ve kamera barkodu; tartı WebView2'den" | Android kabuğu yalnız `ring_bell` ve `scan_barcode` mesajını işliyor. Web'e bildirilen tek yerel yetenek `barcodeScanner`. Tartı, kiosk ve ÖKC kodu yok. WebView2 ve CefSharp kabukları incelenmedi. | K kod/E:23, 28-33, 54-56, 71, 97-98 | **değişmez (Kardo).** |
+| E·S-07; §6.6 madde 6 | "`pos_device_command` türleri ana uygulamada; liste çıkarılamadı" | Android'de bu komut tanımlı değil. Liste yalnız Windows kabuğundan çıkarılabilir. | K kod/E:51; K pos/15:40, 61 | **değişmez.** §6.6 madde 4 ve 6 Android için kapanır, Windows için açık kalır. |
+| D·P1, E·S-08; §6.1 D·P1 satırı | "`failure_reason`: `targets_changed`, `receipt_closed`, `apply_error`" | Hata sözlüğünde on kod var: `not_approver`, `already_decided`, `targets_changed`, `receipt_closed`, `receipt_locked` (adisyon ÖKC'ye kilitli), `paid_amount_exceeded`, `note_required` (zayi), `price_change_failed`, `payment_removal_failed`, `apply_error`. Talep bir **snapshot** taşıyor. Karar ve uygulama ayrı aşamalar: `approved` → `applied` ya da `failed`. | K kod/F:25, 31, 33 | **değişmez (Kardo; PLANLI POS-10).** |
+| D·P2 | Kanallar: Boss push, POS cihazına push, SMS yedeği | Karar beş kanaldan verilebiliyor: `boss_app`, `sms_link`, `pos_pin`, `shop_panel`, `venue_panel`; kanal `decided_via` alanına yazılıyor. Karar notu isteğe bağlı, en çok 500 karakter. Reddetmede ek onay penceresi var. Boss'ta süre sayacı yok. Onay politikası Boss'ta görünmüyor. | K kod/F:26-27, 32, 62 | **değişmez (Kardo).** |
+| E·S-07 (§6.2 "Pavo iade ön izni") | "Pavo iade ön izni: onaylanan talep cihaz iptali bekler" | Kural genel: **kartlı her ödemenin** silinmesi onaylanınca durum `awaiting_pos_cancel` olur. Onay ÖKC'deki iptali kendiliğinden yapmaz; kasiyerin cihazda iptal etmesi beklenir. | K kod/F:34; K kod/C:171-175 | **değişmez (EKSİK kalır).** Madde adı "kartlı ödeme silmede cihazda iptal bekleniyor" olur. |
+| D·A2; §6.1 D·A2 satırı; §6.6 madde 14 | "Dört bayrak; indirim için not bayrağı görülmedi" | Sunucu ayarında beş bayrak var: `note_required_on_cancel`, `_discount`, `_price_change`, `_treat` ve `_wasted_product`. Ayrıca `note_visible_on_print` var. | K pos/16:61 | **değişmez (Kardo; main'de beşi de PLANLI POS-4, plan:582-583).** (P4)'te altı anahtar var: `noteOnTreat`, `noteOnVoid`, `noteOnWaste`, `noteOnCancel`, `noteOnDiscount`, `noteOnPriceChange` ((P4) `apps/api/src/pos/settings.ts:79-84`). |
+| C·P3-17 | "Kardo'da işaret yok" | Satış ekranında işaret yok, bu doğru. Ama panel ana sayfasının `dashboard_alerts` ucu eşiği ayarlanabilen **uzun açık masa** uyarısı veriyor. | K pos/16:55 | **değişmez (biz), yoruma bağlı.** Madde F·P-01'de sayıldı. C·P3-17'ye yazılırsa blok Kardo'ya geçer: bizde eşik 12 saate sabit ((M) `apps/web/src/lib/posFloor.ts:421`) ve rozet panele düşmüyor. Geri kazanma işi Y-7. |
+| C·P3-14 | "Bulutta ActionCable, iki abonelik" | Canlıda doğrulandı: abonelikler şube anahtarıyla ve `terminal_id` ile kuruluyor; sunucu 3 sn'de bir ping atıyor. Abonelik kimliğinde bağlantı anahtarı ve erişim anahtarı WebSocket çerçevesinde düz metin gidiyor. | K pos/15:20-21 | **değişmez (biz).** Fazla güçlenir: bizde kimlik çerçevede değil başlıkta ((M) `apps/api/src/pos/pos.controller.ts:564-565`; `apps/web/src/pages/pos/liveStream.ts:99`). |
+| E·S-01 | KDS yoklaması (kod) | Canlıda doğrulandı: `kitchen_displays/:id` ve `activities` 6 sn içinde ikişer kez çağrılıyor. Canlı kanal açıkken de yoklama sürüyor. | K pos/15:18, 23 | **değişmez.** |
+| D·E11 | "Gider listesi + Gider Ekle" | Canlıda doğrulandı: kasa kapanışı ekranı `register_closings` ve `expenses`'i birlikte yüklüyor. | K pos/15:15 | **değişmez.** |
+| D·E13 | "Varsayılan aralık sunucudan" | Canlıda doğrulandı: tarih boş giderse sunucu varsayılan aralığı uyguluyor. | K pos/15:16 | **değişmez.** |
+| §6.3.2 madde 2; A·S-06 | "İstemci satır fiyatını ondalıklı gönderiyor" | Canlıda doğrulandı (`POST receipt_items`, alanlar `product_id`, `table_id`, `amount`, `price`, `receipt_item_options_attributes`). Sunucunun bu fiyatı kullanıp kullanmadığı bilinmiyor. pos/14'teki "sunucu tarafı tutar" kesin değil. | K pos/16:19, 74, 93 | **değişmez.** Bizde komutta fiyat alanı yok ((M) `apps/api/src/pos/pos.dto.ts:405-440`). |
+| D·A1; §6.1 D·A1 satırı | "`skip_pos_validation` yöntem başına POS cihazı adımını atlıyor" | Bu bayrağı istemci **her ödeme isteğinde** (`restaurant_transactions` gövdesi) boolean olarak gönderiyor. Karar istemcide. | K pos/16:25, 73 | **değişmez.** Kardo zayıflığı olarak yazıldı (7.2.2 madde 38). |
+| D·E7 | "Ödeme isteğinin üç biçimi" | Canlıda doğrulandı. Kalem bazlı ödemede `receipt_item_ids` gidiyor. `amount` metin, `total_amount` sayı olarak ayrı alanlar. Ödemeden hemen sonra `DELETE receipts/:id {from_summary: true}` çağrılıyor; anlamı bilinmiyor. | K pos/16:21-26 | **değişmez (Kardo).** |
+| E·S-02 | Müşteri ekranı | Android'de harici ekran varsa ikinci bir WebView açılıyor (`/pos_react/customer-display?v=`). Bu ekranda dokunma ve kaydırma kapalı. İki ekran arasında yerel bağ yok. Ödeme ekranına girerken ve çıkarken `POST receipts/:id/back_screens {show}` çağrılıyor; müşteri ekranına sinyal olduğu bir çıkarım. | K kod/E:74-77; K pos/16:27 | **değişmez.** |
+| E·S-13 | "React Native kabuğu ve kamera barkodu — PLANLI (POS-10), PWA ile" (§6.2) | Kardo APK'sı ince bir WebView kabuğu. Ayrıntı F·K-01'de. Main planda "kamera" geçmiyor; kamera barkodu planda yok. | K kod/E:7, 61-68 | **değişmez.** §6.2'deki "PLANLI" kamera için yanlış; F·K-01'de KISMİ. |
+| E·P-17 | "e-Adisyon — EKSİK" | Adisyonda `etab_status` ve `etab_doc_id` alanları var: e-Adisyon POS adisyonuna bağlı. | K pos/16:35 | **değişmez (EKSİK).** |
+| C·P3-06 | "Kardo'da ayarlar işletme geneli, yaklaşık 30 anahtar" | `restaurant_settings` 127 alan taşıyor; satış ekranına dokunanların eşlemesi 7.2'de. | K pos/16:60-70 | **değişmez.** Profil kalıtımı fazlası sürer. |
+| A·P-129 | Satış ekranı PIN'i panelden | PIN, HR uygulamasında personel eklenirken de atanıyor; personel kendi profilinden değiştirebiliyor. | K kod/F:90 | **değişmez (Kardo).** |
+| E·S-11, E·S-05 | "PIN ekranındaki QR mesai içindir" (§6.1) | Doğrulandı. HR'ın tek kamera ekranı QR önekine göre dallanıyor: `shift-qr`, `shift-qr-break-mode` ve `car-plate:`. İstek `POST staffs/shift_check` ve `staffs/break_with_qr`, gövde `{uuid, access_<jeton>}`. `qr_break_only` açıksa mola yalnız QR ile alınabiliyor. | K kod/F:73-75 | **değişmez.** HR bloğu yalnız not (F·H-01). |
+
+### 7.2 Yeni Kardo maddeleri
+
+Durumlar `(M)`'ye göredir; `(P4)` notu ayrıca yazıldı. Yeni bloklardaki
+(F·…) maddeler 7.3'te blok biçiminde de duruyor; sayımda bir kez sayıldı.
+
+#### 7.2.1 Madde tablosu
+
+| Blok | Kardo maddesi | Kaynak | Bizdeki durum (kanıt) |
+| --- | --- | --- | --- |
+| C·P3-06 | Satışta stoktan düş (`drop_stock_on_sale`) | K pos/16:68 | **VAR.** İşletme ayarı `StockSettings.saleDeduction` (`apps/api/prisma/schema.prisma:5656`). POS satışı da aynı yoldan düşülür (`apps/api/src/pos/mirror.ts:1-4`, `apps/api/src/stock/stock-sales.service.ts:2-10`). |
+| C·P3-06 | İş günü başlangıç ve bitiş saati (`work_start_hour` / `work_end_hour`) | K pos/16:68; K kod/F:57 | **VAR.** Şube iş günü kesim saati `Branch.dayCutoffHour` (`schema.prisma:371-372`, panel `DayRulePage`). Açılış ve kapanış saati `openHour`/`closeHour` olarak ciro hedefinde (`schema.prisma:2128-2129`). |
+| C·P3-06 | Adisyon numarasını göster (`show_receipt_id`) | K pos/16:65 | **VAR** (her zaman açık). `Adisyon #n` adisyon başlığında ve açık adisyon satırında (`apps/web/src/pages/pos/TicketPanel.tsx:120`, `FloorScreen.tsx:558`). |
+| C·P3-11 | Masaya girerken önceki masanın kilidi bırakılır (`DELETE tables/:id/lock`, ardından `POST`) | K pos/16:14-18 | **VAR.** Adisyondan çıkınca kira bırakılır (`POST /pos/tickets/:id/unlock`, `pos.controller.ts:538-542`; `useLease.ts`). |
+| C·P3-14 | Terminale özel canlı kanal (şube aboneliğine ek `terminal_id` aboneliği) | K pos/15:20 | **VAR.** `takeover` olayı yalnız kaybeden terminale gidiyor (§1.C C·P3-11; e2e `pos-stream`). |
+| D·E2 | Adisyonda sahip (`owner_staff_id`) ve son işlemi yapan (`staff_id`) ayrı | K pos/16:34 | **VAR.** Açan, garson ve kilit sahibi ayrı alanlar (`schema.prisma:7309-7336`); her komutun yapanı olay günlüğünde (`PosTicketEvent`, `schema.prisma:7450`; yazım `tickets.service.ts:713-715`). |
+| D·A1 | Ücretsiz ürün sınırı (`free_item_limit`) | K pos/16:62 | **PLANLI (POS-4)**, plan:584-585 (rol limiti "ikram ₺/gün"). (P4)'te `PosRoleLimit.maxTreatDaily` var. Kardo alanının anlamı doğrulanamadı (7.7). |
+| D·E7 | Ödeme penceresinde varsayılan tutar ayarı (`default_payment_amount`) | K pos/16:64 | **KISMİ.** Boş tutar tam tutar sayılıyor, ama bu sabit bir davranış; ayar yok (`PaymentDialog.tsx:42, 90`). Planda yok. |
+| D·E9 | Personel alımı QR'la: POS QR gösterir, personel telefonundan okutup puanıyla onaylar (`shoppings/new`, `pay_with_staff_points`); "Gerekli / Mevcut / Yetersiz puan" | K kod/F:89 | **PLANLI (POS-5)**, plan:641-642 ("personel puanıyla ürün"). QR ve telefondan onay adımı planda yazılı değil (7.4). |
+| D·P11 | Şubeler personel puanını kendisi belirleyebilir (`branches_can_set_staff_points`) | K pos/16:67 | **PLANLI (POS-5)**, plan:641-642. Şube düzeyi yetki yazılı değil. |
+| D·P1 | Uygulanamama ve hata kodlarının sözlüğü (10 kod) | K kod/F:33 | **PLANLI (POS-10)**, plan:914-915 yalnız "sürüm değişti" ve "ÖKC'ye kilitli"yi yazıyor. Öteki 8 kod planda yok. (P4) `PosApproval.status` yalnız `APPROVED` ve `PIN_FAILED` alıyor (P4 `schema.prisma:8017-8018`). |
+| E·S-08 | Onaylanan talebi POS uygular ve sonucu bildirir (`applied` / `failed`) | K kod/F:31; K pos/15:34 | **PLANLI (POS-10)**, plan:912-915. |
+| E·A-01 | Fiş kopya sayısı (`receipt_print_count`) | K pos/16:63 | **EKSİK.** Plan:702-704'teki kural tablosunda kopya sayısı yok. |
+| E·A-01 | Gel-al siparişinde yazdır (`take_away_print_enabled`) | K pos/16:63 | **PLANLI (POS-6)**, plan:702-704 (olay × hedef × **kanal**). |
+| E·A-01 | Yeni kuver eklenince yazdır (`print_on_new_couvert`) | K pos/16:63 | **PLANLI (POS-6)**, plan:702-704. "Kuver" olayı yazılı değil (1.E plan eksiği 10 ile aynı aile). |
+| E·A-01 | Ürünün kendi yazıcısı istasyon yönlendirmesinden önce gelir (`use_own_printers_on_products`) | K pos/16:63 | **PLANLI (POS-6)**, plan:696 ("ürün ve kategori başına çoklu yazıcı"). |
+| E·A-01 | Adisyon fişini kendiliğinden yazdır (`print_receipt`) | K pos/16:63 | **PLANLI (POS-6)**, plan:702-703. Anlam doğrulanamadı (7.7). |
+| B·S8, E·A-02 | Marş adları işletmeye göre (`course_names`, `courses_enabled`) | K pos/16:66 | **PLANLI (POS-6)**, plan:697-698. Marş adlarının özelleştirilmesi yazılı değil. |
+| E·S-02 | Ödeme ekranına giriş ve çıkışta müşteri ekranına göster/gizle sinyali (`back_screens {show}`) | K pos/16:27 | **PLANLI (POS-6)**, plan:707-708 (müşteri ekranında canlı adisyon). Altyapı hazır: `SET_STAGE PAYING` ((M) `tickets.service.ts:696-700`). |
+| E·S-07 | ÖKC'ye gönderme kararı sipariş onayında verilir (`POST receipts/:id/approvals {send_to_tsm}`) | K pos/16:20, 75 | **PLANLI (POS-9)**, plan:830-832. Kararın onay (kayda geçirme) adımında verilmesi yazılı değil. |
+| E·S-07 | Kısmi ödemede tek ÖKC fişi (`single_pos_receipt_on_partial_payment`) | K pos/16:64 | **EKSİK.** Planda yok. |
+| E·S-07 | ÖKC kilidinin sahibi adisyonda (`tsm_locked_by`; ayrıca `pavo_id`) | K pos/16:35 | **PLANLI (POS-9)**, plan:848-850 ("kilit nedeni ve belge numarası adisyonda görünür"). |
+| E·S-07 | Ödeme isteğinde cihaz doğrulamasını atlama (`skip_pos_validation`) | K pos/16:25 | **PLANLI (POS-9)**, plan:859-861: bizde entegrasyonsuz kapatma yöntem bayrağı, yetki ve zorunlu nedenle olur. İstemci bayrağı kabul edilmez; bu Kardo'ya göre fazla. |
+| E·S-09 | Sunucuda çevrimdışı yapılandırma ayarı (`offline_configuration`) | K pos/16:69 | **EKSİK.** Kodda ve planda (plan:881-940) yok. |
+| E·S-09 | Çevrimdışı test kipi (`offline_test_active`) | K pos/16:69, 87 | **EKSİK.** Kodda ve planda yok. |
+| E·P-13 | En az sepet tutarı (`minimum_cart_amount`) | K pos/16:68 | **EKSİK.** Planda yok (POS-7). Kapsamı (paket mi, QR mi, mobil mi) doğrulanamadı. |
+| E·P-19 | Müşteri mobil uygulamasında bahşiş (`mobile_app_tips`) | K pos/16:70, 76 | **EKSİK.** Müşteri mobil uygulamamız yok; planda müşteri uygulaması yok. Bizim Kardo bağlantı adaptörü Kardo açık API'sindeki `tip_amount` alanını okuyor ((M) `apps/api/src/pos-hub/adapters/kardo.ts:296`) ve fiş detayında "Bahşiş (toplama girmez)" diye gösteriyor (`apps/web/src/pages/panel/sales-reports/ReceiptDepth.tsx:31`). |
+| F·P-01 | Ortalama adisyon | K pos/16:48 | **VAR.** "Sepet ortalaması" (`apps/web/src/pages/panel/pano/PanoSection.tsx:152`); "Ortalama sepet" (`DailyOverview.tsx:330`). |
+| F·P-01 | Açık masa sayısı ve tutarı | K pos/16:48 | **EKSİK** panelde. Veri var: açık adisyon her komutta `Sale` (durum OPEN) olarak yazılıyor ((M) `tickets.service.ts:716-735`). Gösterge yok; satış ekranında açık toplam var (C·P3-06). Planda panel göstergesi yok. |
+| F·P-01 | Ödenmemiş tutar | K pos/16:48 | **EKSİK.** Kısmi ödeme yok (POS-5); panel göstergesi planda yok. |
+| F·P-01 | Karşılaştırma aralığı | K pos/16:48 | **VAR.** "Önceki döneme göre" (`PanoSection.tsx:142-146`); dün ve geçen hafta aynı saate kadar (`DailyOverview.tsx:121-122`). |
+| F·P-01 | Kanal kırılımı: doğrudan satış ile pazar yerleri ayrı (`dashboard_channel_breakdown`) | K pos/16:49 | **KISMİ.** `Sale.channel` alanı ve rapor süzgeci var (`SalesReportPage.tsx:224`). POS satışları `channel: 'Satış ekranı'` ile yazılıyor (`mirror.ts:98`). Ana sayfada kırılım yok. |
+| F·P-01 | Saatlik dağılım ve en yoğun saat (`dashboard_hourly_sales`) | K pos/16:50 | **VAR.** Ana sayfada "Saatlere göre ciro" (`DailyOverview.tsx:146-148`; `apps/api/src/overview/overview.service.ts:164`; test `overview.test.tsx:180`). En yoğun hücreler Satışlar › Saatler ve yoğunluk'ta (`SalesInsights.tsx:74`). |
+| F·P-01 | En çok satanlar (`dashboard_top_products`) | K pos/16:51 | **VAR.** `PeriodSales.tsx:133-135` (ana sayfada `DailyOverview.tsx:448`; test `overview.test.tsx:497`). |
+| F·P-01 | Ödeme kırılımı (`dashboard_payment_breakdown`) | K pos/16:52 | **VAR.** "Ödeme dağılımı" (`PeriodSales.tsx:167-170`). |
+| F·P-01 | Stok nabzı: kritik stok | K pos/16:53 | **VAR.** `PanoSection.tsx:326`; dikkat listesinde `STOCK_CRITICAL` (`apps/api/src/overview/attention.ts:34`). |
+| F·P-01 | Stok nabzı: fire sayısı ve değeri | K pos/16:53 | **VAR.** "Bu hafta n zayi · ₺" (`PanoSection.tsx:327`). |
+| F·P-01 | Stok nabzı: stok takibi olmayan ürün sayısı | K pos/16:53 | **KISMİ.** "Reçetesiz satılan ürünler" stok düşümü sayfasında var (`apps/web/src/pages/panel/stock/SaleDeductionPage.tsx:227`); ana sayfada yok. |
+| F·P-01 | İzin talepleri (`dashboard_leave_requests`) | K pos/16:54 | **VAR.** Dikkat listesinde `LEAVE_REQUESTS` (`attention.ts:32`). |
+| F·P-01 | Uyarı: uzun süre açık masa (eşik ayarlı) | K pos/16:55 | **EKSİK** panelde. POS'ta 12 saatlik sabit rozet var (`posFloor.ts:421, 433`); ayar ve panel uyarısı yok. `docs/pos-3.md`'de POS-8 adayı; aşama metninde yok. |
+| F·P-01 | Uyarı: ikram oranı eşikleri (`treat_rate_min_points`, `treat_rate_relative_margin_pct`) | K pos/16:55 | **EKSİK.** Şüpheli işlem türleri yalnız iptal, kapanış sonrası iptal, iade ve yüksek indirim (`apps/api/src/sales/suspicious.ts:15`). Planda yok. |
+| F·M-01 | Bekleyenler ve Geçmiş sekmeleri; geçmiş 30 gün | K kod/F:21 | **PLANLI (POS-10)**, plan:892-894 (mobilde "Onay bekleyenler"), 916-917 (panel süzgeci). |
+| F·M-01 | Liste kartı: işlem tipi, tutar, özet, şube ve masa, durum, "İade izni verildi" | K kod/F:23 | **PLANLI (POS-10)**, plan:916-919. |
+| F·M-01 | Detay: talep eden, zaman, sebep, istenen indirim, kalemler, yeni birim fiyat, adisyon indirimi, ödeme, karar veren, kanal, zaman, not ve sonuç | K kod/F:24 | **PLANLI (POS-10)**, plan:917-919 (bağlam kartı). |
+| F·M-01 | Onay ve ret düğmeleri yalnız `pending` iken | K kod/F:26 | **PLANLI (POS-10)**, plan:897, 916-917. |
+| F·M-01 | Karar notu (isteğe bağlı, ≤ 500 karakter) | K kod/F:26 | **EKSİK.** Planda yok. |
+| F·M-01 | Reddetmede ek onay penceresi ("POS'ta uygulanmayacak") | K kod/F:26 | **EKSİK.** Planda yok. |
+| F·M-01 | Tipli push (`pos_action_request` + `id`) doğrudan detaya açılır; aynı id 3 sn içinde yok sayılır | K kod/F:38 | **PLANLI (POS-10)**, plan:882, 908. Altyapı var: mobilde tür ve kimlikle yönlendirme (`apps/mobile/src/lib/usePush.ts:48`). |
+| F·M-01 | Ön planda gelen push açık listeyi yeniler | K kod/F:22, 39 | **PLANLI (POS-10)**, plan:908. |
+| F·M-01 | İki aşamalı durum: karar (`pending`, `approved`, `rejected`, `withdrawn`, `canceled`), ardından uygulama (`applied`, `failed`) | K kod/F:31 | **PLANLI (POS-10)**, plan:912-915. |
+| F·M-01 | Karar kanalı kaydı: beş kanal (`decided_via`) | K kod/F:32 | **PLANLI (POS-10)**, plan:890 (`method REMOTE`), 898-899 ("onay veren ve yöntem rapora girer"). (P4)'te `method` yalnız `PIN` ve `REMOTE` alıyor. |
+| F·M-01 | Kartlı ödeme silme onayında "POS'tan iptal bekleniyor" ara durumu | K kod/F:34 | **EKSİK.** Planda yok (§6.2 E·S-07 "Pavo iade ön izni" ile aynı iş; orada sayıldığı için buradaki madde rozet ve gösterim içindir). |
+| F·M-01 | Çok şubede her talep şube adıyla; "Tüm şubeler" seçici | K kod/F:100 | **PLANLI (POS-10).** Yönetici uygulamasında şube seçimi başka ekranlarda var (`apps/mobile/src/screens/manager/SalesSummaryScreen.tsx`). |
+| F·M-02 | Özet: ciro, adisyon sayısı, ortalama hesap | K kod/F:52, 56 | **VAR.** Mobil yönetici "Satış özeti" (`SalesSummaryScreen.tsx`, `useDailyOverview`); panel ana sayfası. |
+| F·M-02 | Açık adisyon sayısı ve tutarı, açık adisyon listesi | K kod/F:52 | **EKSİK** (mobilde ve panelde; F·P-01 ile aynı iş). |
+| F·M-02 | İptal, zayi, indirim ve ikram kartları; kişi bazlı listeler (`removed_by`, atık notu, indirim sebebi, personel alımı) | K kod/F:52, 54 | **KISMİ.** Panelde satış derinliği raporları kasa ajanı verisiyle var (D·R1, D·R3, D·R4). Mobilde yok. POS kaynaklı indirim ve ikram main'de 0 yazılıyor (`mirror.ts:90, 103-104`; (P4)'te düzeltildi). |
+| F·M-02 | Paket siparişleri listesi | K kod/F:46, 52 | **PLANLI (POS-7).** |
+| F·M-02 | Adisyon detayında ödeme geçmişi (başarılı ve başarısız, maskeli kart no), servis ücreti, personel alımı | K kod/F:53 | **PLANLI (POS-5)**, plan:619-621 (ödeme durumu ve terminal yanıtı). |
+| F·M-02 | Satış kanalı raporu (`pos`, Yemeksepeti, Getir, Trendyol, Migros) | K kod/F:55 | **KISMİ.** Kanal alanı ve süzgeci var, kanal kırılımı raporu yok (F·P-01 ile aynı). |
+| F·M-02 | Tarih süzgeci: Bugün, Dün, Hafta, Ay, özel aralık (≤ 45 gün) | K kod/F:57 | **VAR.** Pano dönem düğmeleri ve `DateRangeField maxDays` (`PanoSection.tsx:443-484`). |
+| F·M-02 | İş günü başlangıç saati | K kod/F:57 | **VAR.** `Branch.dayCutoffHour` (`schema.prisma:371-372`). |
+| F·M-02 | Şube seçici ve "Tüm şubeler" | K kod/F:100 | **VAR.** `BranchSelect allLabel="Bütün şubeler"` (`PanoSection.tsx:487`). |
+| F·K-01 | Web'e yerel yetenek bildirimi (`window.KardoNative.barcodeScanner`) | K kod/E:23 | **EKSİK.** Yerel kabuk yok; planda yok. |
+| F·K-01 | Kamerayla barkod okuma: 12 tür, fener, 8 dilde izin ekranı, "Ayarları Aç", çift okuma kilidi, 80 ms titreşim | K kod/E:61-68 | **KISMİ.** Tarayıcının kamera okuyucusu stok ekranlarında var (`apps/web/src/pages/panel/stock/common.tsx:458-460`, `apps/web/src/lib/qr.ts:43`). Satış ekranında yok; satış ekranında yalnız HID okuyucu var (`useBarcode.ts`). Planda "kamera" geçmiyor. |
+| F·K-01 | Zil (`ring_bell` → `bell.wav`) | K kod/E:28, 80 | **PLANLI (POS-6)**, plan:728-729. `orderBell` ayarı saklanıyor, davranışı yok ((M) `apps/api/src/pos/settings.ts:72`). |
+| F·K-01 | Yeni sipariş push bildirimi (FCM, uygulama kapalıyken; aynı `messageId` bir kez gösterilir) | K kod/E:84-87 | **EKSİK.** POS cihazına push yok, planda yok. Personel ve yönetici mobil uygulamasında push var. |
+| F·K-01 | Aynı cihazın harici ekranında müşteri ekranı (dokunmasız ikinci görünüm) | K kod/E:74-77 | **PLANLI (POS-6)**, plan:707-708 (müşteri ekranı ayrı terminal rolüyle: `CUSTOMER_DISPLAY`, `settings.ts:11`). Aynı cihazın ikinci ekranı yazılı değil. |
+| F·K-01 | Ekranı açık tutma (`FLAG_KEEP_SCREEN_ON`) | K kod/E:90 | **EKSİK.** Satış ekranında Wake Lock kullanımı yok (grep boş); planda yok. |
+| F·K-01 | Tablette serbest yön | K kod/E:91-93 | **KISMİ.** Tarayıcı sekmesinde serbest. Kurulu PWA dikeye kilitli ve `/m` adresine açılıyor (`apps/web/public/manifest.webmanifest:6, 9`). |
+| F·K-01 | Eşleştirme bekleme ekranı ("Cihaz Eşleştiriliyor" + "Yenile") | K kod/E:107 | **VAR.** `apps/web/src/pages/pos/PairScreen.tsx` (A·P-97). |
+| F·K-01 | Kalıcı cihaz kimliği | K kod/E:103-106 | **VAR**, daha iyi. Eşleme anahtarı başlıkta gidiyor ve sunucuda yalnız özetle saklanıyor (`docs/pos-1.md:14-19`). Kardo'da kimlik User-Agent'ta ve yeniden kurulumda değişiyor. |
+
+Sayım: 27 madde mevcut bloklarda, 44 madde yeni bloklarda (F·P-01 14,
+F·M-01 12, F·M-02 9, F·K-01 9); toplam **71**. Silinen madde yok. D·E9'dan
+§6.1'de çıkan bahşiş E·P-19'a farklı bir anlamla girdi.
+
+#### 7.2.2 Kardo'nun yeni zayıflıkları → bizim fazlamız
+
+§6.3.2'nin devamı (numara 30'dan).
+
+| # | Kardo zayıflığı | Kaynak | Bizde bugün (kanıt) | Gidecek iş |
+| --- | --- | --- | --- | --- |
+| 30 | Android kabuğu `print_job`, `pos_device_command`, `toggle_top_most` ve `new_order`'ı sessizce düşürüyor; web teslimde onaylıyor | K kod/E:31-32; K pos/15:28 | **Yok** (yazdırma yok, PLANLI POS-6). | Y-1, Y-2 |
+| 31 | Yetenek bildirimi yalnız `barcodeScanner`; bilinmeyen mesaja cevap yok; uygulamadan web'e onay ya da durum dönmüyor | K kod/E:23, 31, 37 | **Yok.** | Y-1 |
+| 32 | Ön plana her dönüşte WebView yeniden yükleniyor; açık sepet kaybolabilir | K kod/E:38; K pos/15:32 | **VAR.** Adisyon ilk komutta sunucuda açılıyor ve her komutta sunucuya yazılıyor (`commandQueue.ts:1-12`; `tickets.service.ts:712-735`). Yenilemede kaybolmaz. | Y-16'ya bileşen testi: yenilemeden sonra açık adisyon "Bekleyenler"de. |
+| 33 | Sürüm derlemesinde WebView hata ayıklaması açık; `mixedContentMode: compatibility`; gezinme beyaz listesi yok | K kod/E:21, 138 | Yerel kabuk yok; ilke yazılı değil. | Y-17 (kabuk kararı) kabul ölçütüne girer. |
+| 34 | Cihaz kimliği User-Agent'ta, yeniden kurulumda değişiyor; FCM jeton kaydı başarısız olursa yeniden denenmiyor; `onError` yalnız konsola yazıyor | K kod/E:25, 103-113 | **VAR** (kimlik). Eşleme anahtarı başlıkta ve özetle saklanıyor (A·P-97). Push yok. | Y-15 |
+| 35 | Soket aboneliğinde bağlantı anahtarı ve erişim anahtarı düz metin | K pos/15:21 | **VAR.** SSE kimliği `Authorization` ve `x-pos-session` başlıklarında (`pos.controller.ts:564-565`; `liveStream.ts:4-5, 99`). | Korunur. |
+| 36 | Kasa ekranı her sayfa için GA4'e `page_view` ve `scroll` gönderiyor (adres, çözünürlük) | K pos/15:22 | **VAR.** Üçüncü taraf analitik yok. Yalnız isteğe bağlı, kendi barındırılabilen hata raporu var; DSN boşsa hiçbir şey gitmiyor (`apps/web/src/lib/error-reporting.ts:2-5`). | Y-16: güvence testi ve CSP. |
+| 37 | İstemci satır fiyatını gönderiyor | K pos/16:19 | **VAR.** Komutta fiyat alanı yok (`pos.dto.ts:405-440`). | Korunur (§6.3.2 madde 2). |
+| 38 | İstemci her ödemede `skip_pos_validation` gönderiyor | K pos/16:25 | **Yok** (cihaz entegrasyonu yok). Plan sunucu kuralı diyor (plan:859-861). | Y-11 kabulüne: istemciden gelen atlama alanı `400`. |
+| 39 | Boss'taki bildirim ayarları sahte: sabit kodlu, yerel durum, API'ye yazılmıyor | K kod/F:41 | **VAR.** Tercihler sunucuda (`PUT /notifications/preferences`, `apps/mobile/src/screens/NotificationSettingsScreen.tsx:36`). | Korunur. |
+| 40 | Boss'ta canlı akış yok; veri 2 dk önbellekli; elle yenileme dakikada en çok 2 | K kod/F:47-49 | **KISMİ.** Yönetici uygulamasında çekip yenileme sınırsız; canlı akış yok. | Y-5 |
+| 41 | Boss'ta kasa kapanışı, Z ya da gün sonu ekranı yok | K kod/F:58 | **Yok** (mobilde). Panelde kasa kapanışı var. | Y-14 |
+| 42 | HR erişim jetonunu sorgu dizesinde ve gövdede taşıyor | K kod/F:98 | **VAR.** Mobilde `Authorization: Bearer` (`apps/mobile/src/api/client.ts:85`). | Korunur. |
+| 43 | Panelin `profile` ucu banka hesabı, kan grubu, eğitim ve engellilik durumu taşıyor | K pos/16:58 | **VAR.** Özlük ayrı kayıtta; sağlık verisi bilerek tutulmuyor; kimlik no ve IBAN şifreli, ayrı izinle açık (`schema.prisma:3308-3312`; `apps/api/src/access/permissions.ts:47-49`). | Korunur. |
+
+### 7.3 Yeni bloklar
+
+Yeni harf **F** = pos/15 ve pos/16 kaynaklı bloklar. Alt önekler: `P` panel,
+`M` yönetici (Boss) uygulaması, `K` kabuk, `H` HR. F·H-01 yalnız nottur;
+oylamaya ve sayıma girmez.
+
+#### F·P-01 Venue paneli ana sayfası (8 gösterge ucu)
+
+- **Kaynak:** K pos/16:42-55; K özet:65. Kanıt `ev_463fef39` (K kaynak:139).
+- **Kardo özellikleri ve durum** (14 madde; ayrıntı 7.2.1):
+  - `dashboard_overview`: ortalama adisyon **VAR**; açık masa sayısı ve
+    tutarı **EKSİK**; ödenmemiş tutar **EKSİK**; karşılaştırma aralığı **VAR**.
+  - `dashboard_channel_breakdown`: **KISMİ**.
+  - `dashboard_hourly_sales`: **VAR**.
+  - `dashboard_top_products`: **VAR**.
+  - `dashboard_payment_breakdown`: **VAR**.
+  - `dashboard_stock_pulse`: kritik stok **VAR**; fire sayısı ve değeri
+    **VAR**; stok takibi olmayan ürün **KISMİ**.
+  - `dashboard_leave_requests`: **VAR**.
+  - `dashboard_alerts`: uzun açık masa eşiği **EKSİK**; ikram oranı eşiği
+    **EKSİK**.
+- **Satış ekranı verisi göstergelere düşüyor mu:**
+  - Evet: ciro, fiş, sepet ortalaması, saatlik, ödeme ve en çok satan.
+    Satış ekranı adisyonu kasadan gelen fişle aynı yoldan `Sale` olarak
+    yazılıyor (`mirror.ts:1-4`; yazım her komutta,
+    `tickets.service.ts:716-735`).
+  - Eksik kalanlar: main'de indirim, ikram, servis ve bahşiş 0 yazılıyor
+    (`mirror.ts:90, 103-104`; (P4)'te indirim, servis ve ikram düzeltildi,
+    (P4) `mirror.ts:111, 127-128`). Açık adisyonlar `Sale` tablosunda OPEN
+    durumda duruyor ama hiçbir göstergede kullanılmıyor.
+- **Bizdeki fazlası (kodda):**
+  - ciro hedefi ve "şu saate kadar beklenen" (`DailyOverview.tsx:126-137`);
+  - personel maliyetinin ciroya oranı ve "şu an içeride"
+    (`DailyOverview.tsx:344-359`);
+  - haftalık eğilim, kasa verisi tazeliği, faturalar, durum akışı
+    (`PanoSection.tsx:253-432`);
+  - 12 türlü dikkat listesi (`attention.ts:16-40`);
+  - şubelere göre tablo.
+- **Bugün kazanan: Kardo.** Açık masa, ödenmemiş tutar ve iki uyarı EKSİK;
+  kanal ve stok takibi KISMİ.
+- **Kazanmak için iş:** Y-6, Y-7, Y-8, Y-9 (7.5). Ölçüt: açık adisyon
+  göstergesi satış ekranındaki açık toplamla kuruşu kuruşuna aynı (e2e).
+- **Kullanılabilirlik:** ana sayfa iki bölümlü: günlük özet ve dönem
+  panosu. Göstergeler kart, rozet ve tablo görünümüyle sunuluyor; saatlik
+  grafiğin tablo karşılığı var (`overview.test.tsx:186`).
+
+#### F·M-01 Yönetici uygulaması: POS onayları (Kardo Boss "POS Onayları")
+
+- **Kaynak:** K kod/F:13-41; K pos/15:33-35; K özet:53.
+- **Kardo özellikleri ve durum** (12 madde): bekleyen ve geçmiş sekmeleri,
+  liste kartı, detay, düğmeler, tipli push, push'la yenileme, iki aşamalı
+  durum, karar kanalı ve çok şube **PLANLI (POS-10)**. Karar notu, ret onay
+  penceresi ve "POS'tan iptal bekleniyor" ara durumu **EKSİK** (7.2.1).
+- **Bizdeki karşılık:**
+  - Mobil yönetici uygulamasında onaylar ekranı var, ama yalnız İK talepleri
+    için (`apps/mobile/src/screens/manager/ApprovalsScreen.tsx`,
+    `LeaveApprovalsScreen.tsx`).
+  - Tipli push yönlendirmesi var (`usePush.ts:48`).
+  - POS-4 dalında yerinde PIN onayı ve `PosApproval` kaydı var ((P4)
+    `schema.prisma:8004-8034`); uzaktan onay yok.
+- **Bizdeki fazlası (kodda):** gerçek bildirim tercihleri (7.2.2 madde 39);
+  İK onaylarıyla aynı uygulama.
+- **Bugün kazanan: Kardo.**
+- **Kazanmak için iş:** Y-3 ve Y-5. Fazla olarak:
+  - süre sayacı (`expiresAt`; Kardo'da yok, K kod/F:27);
+  - liste canlı: push ve SSE ile kendiliğinden yenilenir, elle yenileme
+    sınırı yok;
+  - bağlam kartı.
+- **Kullanılabilirlik:** ekran yok (POS için).
+
+#### F·M-02 Yönetici uygulaması: canlı satış ve kayıp raporları (Kardo Boss özet ve satış sekmeleri)
+
+- **Kaynak:** K kod/F:43-58, 100-110.
+- **Kardo özellikleri ve durum** (9 madde):
+  - özet **VAR**;
+  - açık adisyon **EKSİK**;
+  - kayıp kartları ve kişi bazlı listeler **KISMİ**;
+  - paket **PLANLI (POS-7)**;
+  - ödeme geçmişi **PLANLI (POS-5)**;
+  - kanal raporu **KISMİ**;
+  - tarih süzgeci, iş günü başlangıcı ve şube seçici **VAR**.
+- **Bizdeki fazlası (kodda):**
+  - mobilde hedef ilerlemesi ve dün ve geçen haftayla kıyas
+    (`SalesSummaryScreen.tsx:16-30`);
+  - "Canlı durum" ekranı (`LiveStatusScreen.tsx`);
+  - panelde Kardo'nun 45 günlük sınırından uzun dönem (`PANO_MAX_DAYS`);
+  - personel maliyeti.
+- **Bugün kazanan: Kardo.**
+- **Kazanmak için iş:**
+  - Y-6: açık adisyon göstergesi mobilde de.
+  - POS-4 birleşince kayıp kartları POS verisiyle dolar.
+  - Mobil yönetici uygulamasına iptal, zayi, ikram ve indirim kartı.
+  - Y-14: Z ve kapanış özeti (Boss'ta yok; fazla).
+- **Kullanılabilirlik:** mobil özet çekip yenilemeli; elle yenileme sınırı
+  yok (Kardo'da dakikada 2).
+
+#### F·K-01 Android POS kabuğu ve yerel köprü
+
+- **Kaynak:** K kod/E (tamamı); K pos/15:27-32; K özet:52.
+- **Kardo özellikleri ve durum** (9 madde): yetenek bildirimi **EKSİK**;
+  kamera barkodu **KISMİ**; zil **PLANLI (POS-6)**; yeni sipariş push'u
+  **EKSİK**; harici ekranda müşteri ekranı **PLANLI (POS-6)**; ekranı açık
+  tutma **EKSİK**; tablette serbest yön **KISMİ**; eşleştirme bekleme ekranı
+  **VAR**; kalıcı cihaz kimliği **VAR**.
+- **Çakışma notu:** "Android kabuğu (APK)" maddesi E·S-13'te sayılı; burada
+  tekrar sayılmadı. Tartı (A·S-10), yazdırma (E·S-06) ve ÖKC (E·S-07)
+  kendi bloklarında.
+- **Bizdeki karşılık:**
+  - PWA: manifest ve uygulama kabuğu önbelleği (`apps/web/public/sw.js:16`,
+    test `pwa.test.ts`).
+  - Kasa ajanında diske yazan kalıcı kuyruk (`apps/kasa-ajani/src/queue.js:1-2`).
+    Bu kuyruk bugün satış verisi içindir, yazdırma için değil.
+- **Bizdeki fazlası (kodda):** kimlik başlıkta; açık adisyon yenilemede
+  kaybolmuyor; üçüncü taraf analitik yok (7.2.2 madde 32, 34, 36).
+- **Bugün kazanan: Kardo.**
+- **Kazanmak için iş:** Y-1, Y-2, Y-15, Y-17, Y-18, Y-19. Ölçüt: yetenek
+  bildirmeyen ortamda yazdırma isteği köprüye gitmez ve terminalde "yazıcı
+  köprüsü yok" uyarısı çıkar (bileşen testi).
+
+#### F·H-01 HR personel uygulaması (yalnız not; oylamaya girmez)
+
+- **Kaynak:** K kod/F:64-94, 112-116.
+- **Kardo'da olanlar ve bizdeki karşılığı** (satış ekranı dışı; durum
+  etiketi verilmedi):
+  - QR ile mesai ve mola, şube `uuid`'li QR: bizde kiosk QR'ı 20 sn'de bir
+    dönüyor, ayrıca mola kipi var (E·S-05).
+  - `qr_break_only` ("mola yalnız QR'la"): bizde karşılığı yok. Bizde konum
+    sınırı (`Branch.geofenceRadiusM`, `schema.prisma:369`) var.
+  - Mola hakkı ve aşımı: bizde `BreakAllowance` ve mola kuralları var.
+  - Görevler (fotoğraf ve cevap zorunluluğu; bireysel, ekip ya da rol
+    hedefi): bizde görevler daha derin (E·S-04).
+  - Kademeli satış primi (`bonus_steps`): bizde `BonusPlan.tiers`,
+    ürün, kategori ve ödeme tipi hedefi, puan kuralları
+    (`schema.prisma:2762-2815`; mobil `BonusScreen.tsx`).
+  - Personel puanıyla alım: POS-5 (D·E9 satırı, 7.2.1).
+  - Satış ekranı PIN'inin HR'dan atanması: A·P-129 (7.1).
+  - Vardiya planlama, hızlı stok sayımı: bizde var (mobil
+    `ShiftPlanScreen.tsx`, `CountScreen.tsx`).
+  - Servis aracı ve davetle IBAN ödülü: bizde yok, kapsam dışı.
+  - Biyometrik giriş: bizde `apps/mobile/src/lib/lock.tsx` var.
+- **İlgili ayarlar:** `staff_break_active`, `remind_unapproved_shifts`,
+  `bonus_percentage` (K pos/16:67). Satış ekranını etkilemiyor; madde
+  yazılmadı.
+
+### 7.4 Plan eksikleri
+
+Plan satırları main `docs/pos-plan.md`'ye göredir. "P4 planında var" =
+POS-4 dalındaki plan bu maddeyi kapsıyor; birleşince eksik kapanır.
+
+**POS-4** (plan:552-609)
+
+1. Onay kaydının ileride uzaktan onaya göç gerektirmeden genişleyebilmesi.
+   Gereken alanlar: karar durumu, uygulama durumu (`applied` / `failed`),
+   hata kodu, snapshot, karar kanalı. Plan:559-561 yalnız "durum" ve
+   "yöntem PIN/uzaktan" diyor; (P4) `PosApproval.status` iki değer alıyor.
+   K özet:53 iki aşamayı POS-4'e koyuyor.
+2. Not zorunluluğuyla `note_visible_on_print`'in bağı. Plan:582-583 notu
+   yazıyor ama fişte görünmesini yazmıyor; POS-6 fiş tasarımcısındaki
+   "Notları göster" (E·A-01 madde 14) ile bağlanmalı.
+3. `free_item_limit`: işletme geneli ücretsiz ürün sınırı. Plan:585 rol
+   başına ikram ₺/gün diyor; anlamı doğrulanınca yazılır.
+
+**POS-5** (plan:611-667)
+
+4. Kısmi ödemede tek ÖKC fişi seçeneği (`single_pos_receipt_on_partial_payment`).
+5. Ödeme penceresinin varsayılan tutarı ayarı (`default_payment_amount`):
+   kalan mı, boş mu.
+6. Personel alımı QR akışı: POS QR gösterir, personel telefonundan onaylar,
+   puan yetmezse uyarı. Ayrıca personel puanının şube düzeyinde belirlenmesi
+   yetkisi. Plan:641-642 yalnız "personel puanıyla ürün" diyor.
+7. Kartlı ödeme silme onayında "cihazda iptal bekleniyor" görevi. §6.4.3'teki
+   "Pavo iade ön izni" genelleşir (K kod/F:34).
+8. Kabul ölçütü: ödeme isteğinde istemciden gelen cihaz doğrulamasını atlama
+   alanı reddedilir. Plan:646-649 bunu ilke olarak yazıyor ama kabulü yok.
+9. Plan dışı karar: müşteri mobil uygulamasında bahşiş. Planda müşteri
+   uygulaması yok (plan:614 bahşişi POS'a yazıyor); §12:1268-1271'e "plan
+   dışı" diye yazılmalı.
+
+**POS-6** (plan:669-731)
+
+10. Cihaz köprüsü sözleşmesi: yetenek bildirimi (yazdırma, ÖKC, tartı,
+    barkod, müşteri ekranı, sürüm), `{id, type, payload}` → `{id, ok, error}`
+    yanıtı, bilinmeyen türe `unsupported`, zaman aşımı. Plan:678-681 ve
+    729-730'da yok. P4 planı:1036-1038 yalnız "komutlar tipli" diyor.
+11. Yazdırma onayının fiziksel baskıdan sonra gelmesi. Plan:683-685 yalnız
+    "basılamayan iş yeniden denenir" diyor. P4 planında var (1015-1017).
+12. Cihaz tarafında kalıcı yazdırma kuyruğu (kasa ajanının `FileQueue`
+    deseni). Plan:676 yalnız sunucu `PosPrintJob`'unu yazıyor.
+13. Yazdırma kural tablosuna olaylar: kuver eklendi, gel-al; ayrıca kopya
+    sayısı ve "ürünün kendi yazıcısı önce" önceliği. Plan:702-704'te bunlar
+    yok.
+14. Marş adlarının özelleştirilmesi (`course_names`). Plan:697-698 yalnız
+    marşı yazıyor.
+15. Müşteri ekranı: ödeme kipine geçiş sinyali ve aynı cihazın ikinci
+    ekranında açılma. Plan:707-708 yalnız "canlı adisyon, boşta slayt"
+    diyor.
+16. Uygulama kapalıyken zil ya da yeni sipariş bildirimi (push). Plan:728-729
+    yalnız ekrandaki sesli bildirimi yazıyor.
+17. KDS'te canlı kanal ve yedek yoklama: §6.4.3 3.3'te zaten var; P4
+    planında var (1025-1027). Yeni değil, tekrar edildi.
+
+**POS-7** (plan:733-783)
+
+18. En az sepet tutarı (`minimum_cart_amount`).
+19. Yeni paket siparişinde POS cihazına push (uygulama kapalıyken).
+20. `validate_product_request` ve `show_request_price` (QR ya da mobil
+    siparişte istek onayı ve fiyat gösterimi olabilir). Anlamı doğrulanınca
+    plan:764-770'e bağlanır.
+
+**POS-8** (plan:785-827)
+
+21. Panel ana sayfasında açık adisyon göstergesi: sayı, tutar, ödenmemiş
+    tutar ve en uzun açık adisyon. Plan:801-802 yalnız gün sonu bildirimi
+    diyor.
+22. Uyarı eşikleri: uzun açık masa (ayarlı; bugün sabit 12 sa) ve ikram
+    oranı. Planda yok; `docs/pos-3.md` uzun açık eşiğini yalnız "POS-8
+    adayı" diye anıyor.
+23. Ana sayfada kanal kırılımı: satış ekranı, kasa ve pazar yerleri.
+24. Yönetici mobil uygulamasında Z ve kasa kapanışı özeti. Boss'ta yok
+    (K kod/F:58); fazla olur.
+25. Ana sayfa stok nabzında "stok takibi olmayan (reçetesiz) satılan ürün"
+    sayısı.
+
+**POS-9** (plan:829-879)
+
+26. ÖKC'ye gönderme kararının sipariş onayında, yani kayda geçirmede
+    verilmesi (Kardo `send_to_tsm`). Plan:830-832 zamanlamayı yazmıyor.
+27. Cihazın desteklediği komutların bildirilmesi ve yanıt kodu sözlüğü.
+    Plan:838-839 yalnız arayüz yöntemlerini sayıyor.
+28. `pos_device_command` komut kümesi: Windows kabuğu incelenmeden
+    bilinemez (7.7).
+
+**POS-10** (plan:881-940)
+
+29. Çevrimdışı yapılandırma ayarı (açık mı, en çok süre, nakit izni) ve
+    çevrimdışı test kipi.
+30. İki aşamalı onayın ayrıntısı:
+    - 10 kodlu hata sözlüğü (plan:914-915 yalnız ikisini yazıyor);
+    - beş kanallı karar kaydı (plan:890 `PIN/REMOTE`);
+    - karar notu (≤ 500);
+    - ret onay penceresi;
+    - "Tüm şubeler" süzgeci;
+    - tipli push ve 3 sn tekrar engeli.
+31. Yerel kabuk kararı. Plan:884 ve 904 PWA diyor. Yazdırma, ÖKC, tartı ve
+    kamera köprüsünün kasa ajanında mı yerel kabukta mı olacağı yazılı
+    değil. Kabuk olursa ilkeler de yazılmalı: hata ayıklama kapalı,
+    gezinme beyaz listesi, ön plana dönüşte körlemesine yenileme yok.
+32. Satış ekranı için ayrı PWA manifesti (`start_url=/satis`, yön serbest),
+    ekranı açık tutma (Wake Lock) ve satış ekranında kamera barkodu. Planda
+    "kamera" hiç geçmiyor. §6.2'nin E·S-13 satırındaki "PLANLI (POS-10),
+    PWA ile" bu yüzden kamera için tutmuyor.
+33. Kasa ekranında üçüncü taraf analitik yok ilkesi. §3 mimari kararlarına
+    ya da §12'ye yazılmalı.
+34. §11:1243 ve §12:1253 "Kardo'da çevrimdışı yok" diyor; bu satırlar
+    güncellenmeli. Yerel sunucu kipi var (K kod/C:16-19), sunucu ayarı var
+    (K pos/16:69); kuyruk yok.
+
+**Aşama başına yeni plan eksiği sayısı:** POS-4 3, POS-5 6, POS-6 7 (madde 17
+tekrar, sayılmadı), POS-7 3, POS-8 5, POS-9 3, POS-10 6.
+
+### 7.5 İş listelerine etki
+
+**Kimlik:** `Y-n` = bu bölümün yeni işleri. Aşamasına göre §2'ye ya da §3'e
+girer.
+
+#### 7.5.1 Değişen iş kalemleri
+
+| Kimlik | Değişiklik |
+| --- | --- |
+| D1-15 (üç parçalı gösterge) | Kapsam eki: yazıcı ve cihaz parçaları Y-1'in yetenek ve yanıt bilgisiyle dolar; çevrimdışıyken "kuyrukta N işlem" (§3.7 fazla 1). Kabul eki: yetenek bildirilmemişse yazıcı parçası "köprü yok" gösterir. Büyüklük S kalır. |
+| §3.2 POS-5 Fazla 4 (bahşiş) | Metin: "Bahşiş Kardo'nun satış ekranında yok, müşteri mobil uygulamasında var (`K pos/16:70`). POS'ta bahşiş girişi, personele dağıtım kuralı ve kasa kapanışına etkisi fazladır." |
+| §3.3 POS-6 Fazla 2 | Gerekçe eki: Kardo'nun Android kabuğu yazdırma işini hiç işlemiyor (`K kod/E:31`). Kabule Y-1'in ölçütleri eklenir. |
+| §3.7 POS-10 Fazla 1 (çevrimdışı) | Ek: sunucu ayarıyla açılan çevrimdışı kip ve test kipi (Y-10). Kardo'da ayar var; test kipinin içeriği bilinmiyor. Bizde fazla: sınama raporu. |
+| §3.7 POS-10 Fazla 2 (onay) | Ek: iki aşamalı durum, hata sözlüğü, karar kanalı ve süre sayacı (Y-3, Y-5). |
+| §6.3.2 madde 12 (süre aşımı) | Kabul eki: süresi dolan talep `expired` olur. Uygulama aşaması `failed` ve hata koduyla ayrı görünür. |
+| §6.4.3 POS-9 plan eksiği "Pavo iade ön izni" | "Kartlı ödeme silme onayında cihazda iptal bekleniyor" olarak genelleşir (Y-4). |
+
+#### 7.5.2 Yeni iş kalemleri
+
+| Kimlik | Aşama | Başlık | Kapsam (blok) | Kabul ölçütü | Büyüklük |
+| --- | --- | --- | --- | --- | --- |
+| Y-1 | POS-6 (POS-9 ortak) | Cihaz köprüsü sözleşmesi | F·K-01, E·S-06, C·P3-18. Köprü (kasa ajanı ya da yerel kabuk) bağlanınca yeteneklerini bildirir: `print[]`, `ecr[]`, `scale`, `barcode`, `customerDisplay`, `version`. Her mesaj `{id, type, payload}`, her yanıt `{id, ok, error}`. Bilinmeyen türe `unsupported`. Yazdırmada yanıt fiziksel baskıdan sonra gelir: `printed` ya da `failed` + kod. | Birim (sahte köprü): yetenek yoksa iş köprüye gönderilmez ve terminalde uyarı çıkar. Bilinmeyen tür ≤ 1 sn'de `unsupported` alır. 5 sn yanıtsızlıkta iş `FAILED` olur ve rozet ≤ 2 sn'de görünür (e2e). | M |
+| Y-2 | POS-6 | Köprüde kalıcı yazdırma kuyruğu | E·S-06. Kasa ajanının `FileQueue` deseni (`apps/kasa-ajani/src/queue.js`) yazdırmada kullanılır. Durumlar: bekliyor, gönderildi, basıldı ya da hata. Artan beklemeyle yeniden dener. | Birim: ajan yeniden başlatılınca bekleyen iş kaybolmaz. e2e: yeniden bağlanmada aynı iş iki kez basılmaz (iş kimliği idempotent). | M |
+| Y-3 | POS-10 (veri POS-4) | İki aşamalı onay durum makinesi | D·P1, E·S-08, F·M-01. `PosApproval`'a karar durumu (`pending`, `approved`, `rejected`, `withdrawn`, `canceled`, `expired`) ve uygulama durumu (`applied`, `failed`) eklenir. Ayrıca `failureCode` (Kardo'nun 10 kodu + `expired`), `snapshot` (kalemler, adet, fiyat, ödemeler, sürüm), `decidedVia` (`APP`, `SMS_LINK`, `POS_PIN`, `PANEL`) ve karar notu (≤ 500). | e2e: onaydan önce kalem eklenirse `failed/targets_changed`; ödenmişi aşan iptal `paid_amount_exceeded`; ikinci karar `409 already_decided`; onaycı olmayan `403 not_approver`; zayide notsuz karar `422 note_required`. Bileşen: ret onay penceresi. | L |
+| Y-4 | POS-5 / POS-9 | Kartlı ödeme silmede "cihazda iptal bekleniyor" | E·S-07, F·M-01. Onaylanan silme ödemeyi `PENDING_DEVICE_VOID` yapar. Kasiyer terminalinde görev çıkar. Cihaz iptali gelince ödeme `VOIDED` olur. | e2e: bekleyen iptal varken Z alınamaz (`409`). Bileşen: görev rozeti. | M |
+| Y-5 | POS-10 | Yönetici mobil uygulamasında POS onayları | F·M-01. Var olan `ApprovalsScreen` yapısına POS sekmesi eklenir. Push `kind=POS_APPROVAL` + kimlikle derin bağlantı açar; 3 sn tekrar engeli. Liste push ve SSE ile canlı yenilenir. Süre sayacı görünür. | Mobil bileşen testi: push açılınca detay açılır; aynı push 3 sn içinde ikinci kez açılmaz. e2e: karar ≤ 2 sn'de garson ekranında. | M |
+| Y-6 | POS-8 (bugün yapılabilir) | Açık adisyon göstergesi (panel ve mobil) | F·P-01, F·M-02. Açık masa sayısı, açık tutar, en uzun açık adisyon; POS-5'ten sonra ödenmemiş tutar. Kaynak `PosTicket OPEN`. Tıklayınca açık adisyon listesine gider. | e2e: gösterge satış ekranındaki açık toplamla aynı. Bileşen: sıfır açık adisyonda boş durum. | S |
+| Y-7 | POS-8 (ikram POS-4'ten sonra) | Uzun açık masa ve ikram oranı uyarıları | F·P-01, C·P3-17. `STALE_MINUTES` işletme ayarına çevrilir (varsayılan 12 sa). Dikkat listesine `POS_LONG_OPEN` eklenir. Şüpheli işlem kurallarına ikram oranı eklenir: en az puan ve son 4 haftaya göre yüzde sapma. | Birim: eşik hesabı (saat sahte). e2e: eşiği aşan adisyon dikkat listesinde. C·P3-17 yoruma bağlılıktan çıkar. | S |
+| Y-8 | POS-8 | Ana sayfada kanal kırılımı | F·P-01, F·M-02. Satış ekranı, kasa ve pazar yeri (platform) ayrı. Kaynak `Sale.channel` / `orderType`. | Bileşen: üç kanal ve yüzdeleri. e2e: POS satışı "Satış ekranı" diliminde. | S |
+| Y-9 | POS-8 | Stok nabzında reçetesiz satılan ürün sayısı | F·P-01. `stock_sale_syncs` içindeki `NO_RECIPE` satırları sayılır ve stok düşümü sayfasına bağlanır. | Bileşen: sayı ve bağlantı. | XS |
+| Y-10 | POS-10 | Çevrimdışı ayarı ve test kipi | E·S-09. İşletme veya profil ayarı: çevrimdışı açık mı, en çok süre, nakit izni. "Çevrimdışı sınama" anahtarı terminalde istekleri kuyruğa yönlendirir ve sonunda rapor verir. | e2e: test kipinde 10 komut kuyruğa yazılır; kip kapanınca sırayla gider; çift kayıt yok. Bileşen: "kuyrukta N işlem" sayacı. | M |
+| Y-11 | POS-9 | Kayda geçirmede ÖKC'ye gönder kararı | E·S-07. Profil ayarı `fiscalOnSend`: `auto`, `skip` ya da `ask`. İstemciden gelen cihaz doğrulaması atlama alanı kabul edilmez. | e2e (sahte ÖKC): `auto` profilde kaydedince ÖKC'ye gider; `skip`'te gitmez ve adisyonda "ÖKC'ye gönderilmedi" rozeti çıkar; istemciden `skipDeviceValidation` gelirse `400`. | S |
+| Y-12 | POS-5 / POS-9 | Kısmi ödemede tek ÖKC fişi | E·S-07, D·E7. Ayar açıksa mali fiş adisyon kapanınca bir kez kesilir. | e2e: 3 kısmi ödeme → 1 mali fiş, 3 ödeme satırı. | S |
+| Y-13 | POS-6 | Yazdırma kural tablosuna eksik satırlar | E·A-01, B·S8. Kuver eklendi ve gel-al olayları; kopya sayısı; ürünün kendi yazıcısının önceliği; marş adları. | Birim: kural tablosu (her yeni satır bir fiş üretir, kopya sayısı kadar). | S |
+| Y-14 | POS-8 | Mobilde Z ve kasa kapanışı özeti (Kardo Boss'ta yok) | F·M-02. Günün kapanışları, kasa farkı ve onay bekleyen kapanış. | Mobil bileşen testi; e2e uç. | S |
+| Y-15 | POS-7 | Uygulama kapalıyken yeni sipariş ve çağrı bildirimi | F·K-01. Web push ya da yerel kabuk push'u. Jeton yenilenince yeniden kayıt; başarısızsa yeniden deneme; aynı kimlik bir kez gösterilir. | e2e (bellek sürücüsü): yeni paket siparişi terminale push olur; jeton kaydı hatasında 3 deneme. | M |
+| Y-16 | D1 (POS-1 eki) | Kasa ekranında üçüncü taraf betik yok güvencesi | A·S-02, 7.2.2 madde 32 ve 36. `/satis` için CSP `script-src 'self'` (hata raporu kendi alanında). Ek test: sayfa yenilenince açık adisyon "Bekleyenler"de. | Birim: CSP başlığı. Bileşen: yenileme testi. | XS |
+| Y-17 | POS-10 | Yerel kabuk kararı ve ilkeleri | F·K-01, E·S-13. Karar belgesi: PWA + kasa ajanı köprüsü ya da yerel kabuk. Kabuk olursa: hata ayıklama kapalı, gezinme beyaz listesi, ön plana dönüşte yenileme yok, cihaz anahtarı güvenli depoda. | Plan satırı ve `docs/` karar notu; kabuk varsa derleme denetimi (debug kapalı). | S |
+| Y-18 | POS-10 | Satış ekranı manifesti ve ekranı açık tutma | F·K-01. Ayrı manifest (`start_url=/satis`, yön serbest); terminal ayarıyla Wake Lock. | Birim: manifest alanları. Bileşen: ayar açıkken `wakeLock.request` çağrılır, sekme gizlenince bırakılır. | XS |
+| Y-19 | POS-10 | Satış ekranında kamera barkodu | F·K-01, B·S5. Stoktaki `BarcodeDetector` yolu satış ekranına alınır. Çift okuma kilidi, titreşim ve fener; desteklenmeyen tarayıcıda gizlenir. | Bileşen (sahte dedektör): aynı kod 1 sn içinde iki kez eklenmez. | S |
+| Y-20 | POS-5 | Personel alımı QR akışı | D·E9, D·P11. POS'ta "Personel alımı" QR'ı gösterilir. Personel `/m` ya da mobil uygulamada okutur ve puanla onaylar. Şube düzeyinde puan yetkisi ayarı eklenir. | e2e: yetersiz puan `422`; onay sonrası adisyon kapanır ve personel tüketimi raporuna düşer. | M |
+
+### 7.6 Oylama sayılarına etkisi
+
+**Taban:** #108 birleşmiş main = 157 blokta **21 / 1 / 135** (biz /
+berabere / Kardo); §6.5.2'deki "açık PR'lar birleşince" satırı.
+
+#### 7.6.1 Kazananı değişen bloklar
+
+Mevcut 157 bloğun hiçbirinin kazananı değişmedi. Bu bölümün yeni maddeleri
+ve düzeltmeleri hep zaten Kardo'da olan bloklara düşüyor. "Biz" blokları
+tek tek denetlendi (A·P-97, C·P3-08, 11, 12, 13, 14, 17); hepsinde ya yeni
+madde yok ya da yeni madde VAR.
+
+| Blok | Önce | Sonra | Neden |
+| --- | --- | --- | --- |
+| — | — | — | Kazananı değişen mevcut blok yok. |
+| F·P-01 (yeni) | — | **Kardo** | Açık masa, ödenmemiş tutar, uzun açık ve ikram oranı uyarıları EKSİK. |
+| F·M-01 (yeni) | — | **Kardo** | 9 madde PLANLI (POS-10), 3 madde EKSİK. |
+| F·M-02 (yeni) | — | **Kardo** | Açık adisyon EKSİK; kayıp kartları ve kanal KISMİ. |
+| F·K-01 (yeni) | — | **Kardo** | Yetenek bildirimi, push ve ekranı açık tutma EKSİK. |
+
+**Yoruma bağlı:** C·P3-17. Panel uyarısı F·P-01'de sayıldı. C·P3-17'ye
+yazılırsa blok "biz"den Kardo'ya geçer (eşik sabit, panelde yok). Y-7 bu
+riski kapatır.
+
+#### 7.6.2 Yeni toplamlar
+
+| Kod durumu | Blok | biz | berabere | Kardo |
+| --- | --- | --- | --- | --- |
+| Main (#108 birleşik), bu bölümden önce | 157 | 21 | 1 | 135 |
+| Main, bu bölümle | **161** | **21** | **1** | **139** |
+
+- **Madde:** yaklaşık 831 (§6.2) + 71 (7.2.1) = **yaklaşık 902**. Kesin
+  sayım blok metinleri güncellenince yapılmalı. F·H-01 sayılmadı.
+- **Kardo'nun önde olduğu 139 bloğun nedeni** (§6.5.2 tablosunun
+  güncellemesi):
+
+  | Neden | Önce | Sonra | Değişen bloklar |
+  | --- | --- | --- | --- |
+  | En az bir madde EKSİK | 50 | 56 | + E·S-09 (çevrimdışı ayarı ve test kipi); + E·A-01 (fiş kopya sayısı); + F·P-01, F·M-01, F·M-02, F·K-01 |
+  | EKSİK yok, en az bir madde KISMİ | 30 | 29 | − E·S-09 |
+  | Eksiği yalnız PLANLI maddeler | 54 | 53 | − E·A-01 |
+  | Madde etiketi yok (A·S-12) | 1 | 1 | — |
+
+- **§4.3 için:** "Plan bugünkü hâliyle uygulanır" satırı yaklaşık 82'den
+  yaklaşık **81**'e iner (E·A-01 artık yalnız PLANLI değil). Dört yeni
+  blok planla kapanmıyor: F·M-01 en yakın aday; 3 EKSİK maddesi plana
+  yazılırsa POS-10 ile kapanır. Hedef satırı 155'ten **159**'a çıkar.
+  Kiosk (E·S-14) ve E·P-19 (müşteri uygulaması) bilinçli olarak dışarıda.
+- **§1.0 özet tablosu:** 158–161. satırlar eklenir:
+  - F·P-01 Venue ana sayfası (8 gösterge);
+  - F·M-01 Yönetici uygulaması: POS onayları;
+  - F·M-02 Yönetici uygulaması: canlı satış ve kayıp;
+  - F·K-01 Android POS kabuğu ve yerel köprü.
+
+  Aşama sütunu sırasıyla POS-8, POS-10, POS-8, POS-6/10; dördünde de
+  kazanan "Kardo".
+- **POS-4 birleşince:** hesaplanmadı (7.7).
+
+### 7.7 Yapılmayanlar / doğrulanamayanlar
+
+**Kardo tarafı**
+
+1. **Windows kabuğu incelenmedi** (`K pos/15:61`). WebView2 ve CefSharp
+   kabukları ile yerel sunucu orada olmalı. Bu yüzden şunlar hâlâ
+   bilinmiyor:
+   - `pos_device_command` komut kümesi;
+   - ÖKC ve yazıcı mantığı;
+   - KardoOffline'ın kapsamı (§6.6 madde 17 sürüyor).
+2. **Anlamı doğrulanamayan çağrılar:** `DELETE receipts/:id {from_summary}`
+   ve `back_screens {show}` (`K pos/16:26-27, 92`). Gereken: kaynak
+   haritasında bu çağrıların bileşenini okumak.
+3. **Sunucunun istemci fiyatını kullanıp kullanmadığı** test edilmedi
+   (`K pos/16:93`). Ajan istek üretmiyor.
+4. **`restaurant_settings` eksik görüldü.** 127 alanın yalnız yaklaşık 75'i
+   pos/16'da adıyla yazılı; kalan yaklaşık 52 alan ve hiçbir alanın değeri
+   görülmedi (`K pos/16:60, 91`). Eşleme yalnız adlara dayanıyor.
+5. **Anlamı belirsiz ayarlar:** `allow_cash_installation` (madde
+   yazılmadı), `validate_product_request`, `show_request_price` (madde
+   yazılmadı; plan eksiği 20 olarak not), `free_item_limit`, `print_receipt`
+   ve `minimum_cart_amount` (madde yazıldı ama kapsamı belirsiz).
+   `wifi_bell` (§6.6 madde 10) da hâlâ belirsiz.
+6. **`offline_configuration` ve `offline_test_active`'in içeriği** görülmedi.
+7. **Müşteri mobil uygulamasında bahşiş:** yalnız ayar adı görüldü. Akış,
+   personele dağıtım ve kasaya etkisi bilinmiyor; müşteri uygulamasının kodu
+   incelenmedi. Bizim Kardo adaptörünün `tip_amount` okuması Kardo'nun açık
+   API belgesine dayanıyor; gerçek veride doğrulanmadı.
+8. **Boss'un "maliyet" ve "hesap başı ürün" kartları** karşılaştırılmadı.
+   Bizde birebir karşılık doğrulanamadı, madde yazılmadı.
+9. **Panelin satış ekranı dışı bulguları** madde yazılmadı: ayrı alanda API,
+   JSON:API benzeri zarf, CORS ön isteği, Cloudflare RUM, `guide/states`,
+   yapay zekâ kredisi ve `ai_byok_active`, `subscription`, `tickets`
+   (`K pos/16:42-46, 56-57`). Yalnız `profile` ucundaki kişisel veri
+   zayıflık olarak yazıldı (7.2.2 madde 43). Gezilmeyen panel sayfaları ve
+   kapsam dışı 204 istek görülmedi (`K pos/16:94`).
+10. **Android kabuğunun öteki ayrıntıları** madde yazılmadı; Kardo maddesi
+    değil, yapılandırma: geri tuşu, derin bağlantı şemaları, izin listesi,
+    `SYSTEM_ALERT_WINDOW`, güncelleme denetiminin olmaması (`K kod/E:94,
+    115-121`). Güvenlik yanları 7.2.2'de.
+11. **HR** yalnız not olarak yazıldı (F·H-01); durum etiketi ve oylama yok.
+12. **Kardo satır numaraları** (`pos.js`, `boss.js`, `hr.js`) denetlenemedi;
+    kaynak depoda değil.
+13. **Bu oturumun anlık kanal çerçeveleri** görülmedi (`K pos/16:28, 95`).
+    Kanal yapısı pos/15'e dayanıyor.
+
+**Bizim tarafımız**
+
+14. **Testler bu bölüm için koşulmadı.** (P4) yalnız `git show` ile okundu. "VAR" kanıtları
+    dosya:satır ve test adlarıdır.
+15. **Tarayıcıda bakılmadı.** Ana sayfa göstergeleri, PWA manifesti ve
+    satış ekranı davranışı koddan çıkarıldı.
+16. **POS-4 birleşince oluşacak dağılım hesaplanmadı.** (P4) D·A1 (izinli
+    oranlar, yalnız tanımlı indirim), D·A2 (altı not anahtarı), D·A3
+    (servis ücreti, kişi başı dahil), D·E1…E6 ve D·P1'in bir kısmını
+    karşılıyor ((P4) `schema.prisma:7924-7949`, `settings.ts:79-84`,
+    `docs/pos-4.md`). Bu blokların yeniden oylanması POS-4 dalının ayrı
+    incelemesini ister.
+17. **Plan satır numaraları farklı sürümlerden.** §1–§6'daki plan satırları
+    eski sürüme göre; bu bölümdekiler bugünkü main'e göre (1271 satır).
+    İki sürüm arasında madde yerleri yaklaşık 20–30 satır kaymış. §1–§6'nın
+    atıfları bu bölümde düzeltilmedi.
+18. **Mobil yönetici uygulamasının ekranları** yalnız dosya adı ve sorgu
+    düzeyinde okundu (`SalesSummaryScreen`, `LiveStatusScreen`,
+    `ApprovalsScreen`). Görsel ve davranış ayrıntısı doğrulanmadı.

@@ -80,7 +80,8 @@ export async function writeMirror(
   opts: { existingSaleId: string | null },
 ): Promise<{ saleId: string | null; businessDate: Date | null }> {
   const sourceId = await ensurePosSource(tx, t.accountId, t.businessId, t.branchId);
-  if (!sale.items.length) {
+  // POS-4: kalemi kalmamış ama iptal/zayi izi olan adisyonun kaydı silinmez.
+  if (!sale.items.length && !sale.removedItems?.length) {
     if (opts.existingSaleId) {
       await runSalesBeforeDelete(tx, t.accountId, [opts.existingSaleId]);
       await tx.sale.deleteMany({ where: { id: opts.existingSaleId } });

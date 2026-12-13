@@ -1,0 +1,344 @@
+/**
+ * Satış ekranı işlem kuralları (POS-4) — panel: servis ücreti ve izinli
+ * indirim oranları, indirim türleri, sebep listeleri, onay kuralları, rol
+ * limitleri ve işlem günlüğü ("şüpheli işlemler"). Tutarlar kuruş; yüzdeli
+ * servis ücreti ve yüzdeli indirim türü on binde (1000 = %10); rol
+ * limitlerindeki ve izinli oranlardaki yüzdeler tam yüzde.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { financeQs } from './finance';
+import { fmtMoney } from './format';
+import { parseTl } from './posHub';
+import { useSession } from './session';
+
+// ---- Tipler ----
+
+export type ServiceChargeKind = 'NONE' | 'FIXED' | 'PERCENT' | 'PER_GUEST';
+export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+export type ReasonKindKey = 'VOID' | 'WASTE' | 'TREAT' | 'CANCEL' | 'DISCOUNT' | 'PRICE';
+export type OpsDiscountType = 'PERCENT' | 'AMOUNT';
+export type DiscountScope = 'ANY' | 'LINE' | 'TICKET';
+export type ApprovalActionKey = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND';
+
+export interface OpsPolicy {
+  serviceChargeType: ServiceChargeKind;
+  /** FIXED, PER_GUEST: kuruş; PERCENT: on binde. */
+  serviceChargeValue: number;
+  serviceChargeAuto: boolean;
+  serviceChargeOrderTypes: OrderType[];
+  /** Tam yüzde (10 = %10). */
+  allowedDiscountRates: number[];
+  onlyDefinedDiscounts: boolean;
+  updatedByName?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface OpsReason {
+  id: string;
+  kind: ReasonKindKey;
+  name: string;
+  needsNote: boolean;
+  sortOrder: number;
+  archived: boolean;
+}
+
+export interface OpsDiscount {
+  id: string;
+  name: string;
+  type: OpsDiscountType;
+  /** PERCENT: on binde; AMOUNT: kuruş. */
+  value: number;
+  scope: DiscountScope;
+  sortOrder: number;
+  archived: boolean;
+}
+
+export interface OpsRule {
+  action: ApprovalActionKey;
+  label: string;
+  enabled: boolean;
+  /** Kuruş; bu tutar ve üstü onay ister. 0 = her zaman. */
+  threshold: number;
+  permission: string;
+  laterStage: 'POS-5' | null;
+}
+
+export interface RoleLimitValues {
+  /** Tam yüzde. */
+  maxDiscountPercent: number | null;
+  /** Kuruş. */
+  maxDiscountAmount: number | null;
+  /** Kuruş (günlük ikram toplamı). */
+  maxTreatDaily: number | null;
+  /** Adet (günlük iptal/zayi). */
+  maxVoidCountDaily: number | null;
+  /** Kuruş (günlük iptal/zayi toplamı). */
+  maxVoidAmountDaily: number | null;
+  /** Tam yüzde. */
+  maxPriceDropPercent: number | null;
+}
+
+export interface OpsRoleLimit extends RoleLimitValues {
+  roleId: string;
+  roleName: string;
+  /** Rol POS_APPROVE taşıyor: limit ve kural uygulanmaz. */
+  approver: boolean;
+}
+
+export interface OpsAdmin {
+  business: { id: string; name: string };
+  policy: OpsPolicy;
+  reasonKinds: { key: ReasonKindKey; label: string }[];
+  reasons: OpsReason[];
+  defaultReasons: Partial<Record<ReasonKindKey, string[]>>;
+  discounts: OpsDiscount[];
+  rules: OpsRule[];
+  limits: OpsRoleLimit[];
+  mergeUndoMinutes: number;
+}
+
+export interface OpsLogFlag {
+  key: string;
+  label: string;
+}
+
+export interface OpsLogEvent {
+  id: string;
+  at: string;
+  type: string;
+  label: string;
+  branchName: string | null;
+  ticketId: string | null;
+  ticketNumber: number | string | null;
+  tableName: string | null;
+  actorName: string;
+  amount: number | null;
+  reason: string | null;
+  note: string | null;
+  detail: Record<string, unknown> | null;
+  approverName: string | null;
+  approvalReasons: string[];
+  flags: OpsLogFlag[];
+}
+
+export interface OpsStaffSummary {
+  name: string;
+  counts: Record<string, number>;
+  amounts: Record<string, number>;
+  approved: number;
+  flagged: number;
+}
+
+export interface OpsLog {
+  from: string;
+  to: string;
+  events: OpsLogEvent[];
+  truncated: boolean;
+  byStaff: OpsStaffSummary[];
+  flagLabels: Record<string, string>;
+  typeLabels: Record<string, string>;
+}
+
+// ---- Adresler ve sorgular ----
+
+/** Kural değişince panel verisi yeniden okunur. */
+export const POS_OPS_INVALIDATE = ['pos-ops'];
+
+export function usePosOps(businessId: string | undefined) {
+  const { api, accountId } = useSession();
+  const path = `/pos/ops${financeQs({ businessId })}`;
+  return useQuery({ queryKey: ['pos-ops', accountId, path], queryFn: () => api.get<OpsAdmin>(path), enabled: !!accountId && !!businessId });
+}
+
+export interface OpsLogParams {
+  businessId: string | undefined;
+  branchId?: string;
+  /** "YYYY-MM-DD" (yerel gün). */
+  from: string;
+  to: string;
+  suspicious?: boolean;
+}
+
+/** Günlük sorgusunun adresi: günler yerel gün başı/sonu olarak gönderilir. */
+export function opsLogPath(p: OpsLogParams): string {
+  return `/pos/ops/log${financeQs({ businessId: p.businessId, branchId: p.branchId, from: dayStartIso(p.from), to: dayEndIso(p.to), suspicious: p.suspicious ? 'true' : undefined })}`;
+}
+
+export function usePosOpsLog(p: OpsLogParams, enabled = true) {
+  const { api, accountId } = useSession();
+  const path = opsLogPath(p);
+  return useQuery({
+    queryKey: ['pos-ops-log', accountId, path],
+    queryFn: () => api.get<OpsLog>(path),
+    enabled: !!accountId && !!p.businessId && enabled,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
+  });
+}
+
+function dayStartIso(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
+}
+
+function dayEndIso(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
+}
+
+// ---- Etiketler ----
+
+export const SERVICE_CHARGE_LABEL: Record<ServiceChargeKind, string> = {
+  NONE: 'Servis ücreti yok',
+  FIXED: 'Sabit tutar (adisyon başına)',
+  PERCENT: 'Yüzde (adisyon tutarından)',
+  PER_GUEST: 'Kişi başı tutar',
+};
+
+export const SERVICE_CHARGE_HINT: Record<ServiceChargeKind, string> = {
+  NONE: 'Adisyonlara servis ücreti eklenmez.',
+  FIXED: 'Her adisyona bir kez eklenir.',
+  PERCENT: 'İndirimlerden sonraki adisyon tutarı üzerinden hesaplanır.',
+  PER_GUEST: 'Adisyondaki kişi sayısıyla çarpılır; kişi sayısı girilmemişse satış ekranı sorar.',
+};
+
+export const ORDER_TYPES: OrderType[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
+export const ORDER_TYPE_TEXT: Record<OrderType, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
+
+export const DISCOUNT_SCOPE_LABEL: Record<DiscountScope, string> = {
+  ANY: 'Kalemde ve adisyonda',
+  LINE: 'Yalnız kalemde',
+  TICKET: 'Yalnız adisyonun tamamında',
+};
+
+export const LIMIT_FIELDS: { key: keyof RoleLimitValues; label: string; unit: 'percent' | 'money' | 'count'; hint: string }[] = [
+  { key: 'maxDiscountPercent', label: 'İndirim en çok', unit: 'percent', hint: 'Tek seferde yapılabilecek en yüksek indirim yüzdesi.' },
+  { key: 'maxDiscountAmount', label: 'İndirim tutarı en çok', unit: 'money', hint: 'Tek seferde yapılabilecek en yüksek indirim tutarı.' },
+  { key: 'maxTreatDaily', label: 'Günlük ikram', unit: 'money', hint: 'Kişinin bir günde yapabileceği ikramların toplam tutarı.' },
+  { key: 'maxVoidCountDaily', label: 'Günlük iptal adedi', unit: 'count', hint: 'Kalem iptali, zayi ve adisyon iptali birlikte sayılır.' },
+  { key: 'maxVoidAmountDaily', label: 'Günlük iptal tutarı', unit: 'money', hint: 'Kalem iptali, zayi ve adisyon iptalinin günlük toplamı.' },
+  { key: 'maxPriceDropPercent', label: 'Fiyat düşürme en çok', unit: 'percent', hint: 'Satışta fiyat bu yüzdeden fazla düşürülemez.' },
+];
+
+export const LIMIT_KEYS = LIMIT_FIELDS.map((f) => f.key);
+
+// ---- Para ve yüzde ----
+
+/** Kuruş → giriş metni: 2500 → "25", 1250 → "12,50", 0 → "0". */
+export function kurusInput(kurus: number): string {
+  const whole = Math.trunc(kurus / 100);
+  const rest = Math.abs(kurus % 100);
+  return `${whole}${rest ? `,${String(rest).padStart(2, '0')}` : ''}`;
+}
+
+/** TL girişi → kuruş (eksi olamaz); boş ya da geçersizse null. */
+export function kurusOf(text: string): number | null {
+  const tl = parseTl(text);
+  if (tl === null || tl < 0) return null;
+  return Math.round(tl * 100);
+}
+
+/** On binde → giriş metni: 1000 → "10", 1250 → "12,5". */
+export function bpInput(bp: number): string {
+  return String(bp / 100).replace('.', ',');
+}
+
+/** Yüzde girişi ("%12,5", "10") → on binde; 0 < değer ≤ 100 değilse null. */
+export function bpOf(text: string): number | null {
+  const t = text.trim().replace('%', '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const v = Math.round(Number(t) * 100);
+  return v > 0 && v <= 10_000 ? v : null;
+}
+
+/** On binde → "%12,5". */
+export function bpText(bp: number): string {
+  return `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+}
+
+/** Tam yüzde girişi (0-100) → sayı; geçersizse null. */
+export function wholePercentOf(text: string, min = 0): number | null {
+  const t = text.trim().replace('%', '');
+  if (!/^\d{1,3}$/.test(t)) return null;
+  const v = Number(t);
+  return v >= min && v <= 100 ? v : null;
+}
+
+/** Servis ücreti değeri metni: "%10", "₺25,00", "kişi başı ₺15,00". */
+export function serviceChargeText(p: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue'>): string {
+  switch (p.serviceChargeType) {
+    case 'NONE':
+      return 'Yok';
+    case 'PERCENT':
+      return bpText(p.serviceChargeValue);
+    case 'FIXED':
+      return fmtMoney(p.serviceChargeValue);
+    case 'PER_GUEST':
+      return `kişi başı ${fmtMoney(p.serviceChargeValue)}`;
+  }
+}
+
+/** İndirim türünün değeri: "%10" ya da "₺25,00". */
+export function discountValueText(d: Pick<OpsDiscount, 'type' | 'value'>): string {
+  return d.type === 'PERCENT' ? bpText(d.value) : fmtMoney(d.value);
+}
+
+/** Onay kuralının eşik metni. */
+export function thresholdText(threshold: number): string {
+  return threshold > 0 ? `${fmtMoney(threshold)} ve üstü onay ister` : 'Her zaman onay ister';
+}
+
+// ---- Günlük ----
+
+/** Onay nedeni (sunucudaki ApprovalReason). */
+export const APPROVAL_REASON_TEXT: Record<string, string> = {
+  PERMISSION: 'yetkisi yok',
+  LIMIT: 'rol limiti',
+  RULE: 'işletme kuralı',
+};
+
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+/** Olay ayrıntısının kısa metni: "2 × Latte", "₺85,00 → ₺60,00", "Bahçe 3 → Salon 5". */
+export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string {
+  const d = obj(e.detail);
+  if (!d) return '';
+  const parts: string[] = [];
+  const name = typeof d.name === 'string' ? d.name : null;
+  const qty = typeof d.quantity === 'number' ? d.quantity : null;
+  if (name) parts.push(qty && qty !== 1 ? `${qty.toLocaleString('tr-TR')} × ${name}` : name);
+  if (e.type === 'PRICE_OVERRIDE' && typeof d.from === 'number' && typeof d.to === 'number') parts.push(`${fmtMoney(d.from)} → ${fmtMoney(d.to)}`);
+  if (e.type === 'DISCOUNT') {
+    if (typeof d.discountName === 'string') parts.push(d.discountName);
+    if (typeof d.percent === 'number') parts.push(`%${d.percent.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`);
+    if (d.scope === 'TICKET' && !name) parts.push('adisyonun tamamı');
+  }
+  if (e.type === 'MOVE_TABLE') {
+    const from = obj(d.from);
+    const to = obj(d.to);
+    const toName = to && typeof to.name === 'string' ? to.name : null;
+    if (toName) parts.push(`${from && typeof from.name === 'string' ? from.name : 'Masasız'} → ${toName}`);
+  }
+  if (e.type === 'MERGE') {
+    const into = obj(d.into);
+    if (into && into.number != null) parts.push(`#${String(into.number)} adisyonuna`);
+  }
+  if (e.type === 'MOVE_LINES') {
+    const to = obj(d.to);
+    if (to && to.number != null) parts.push(`#${String(to.number)}${typeof to.tableName === 'string' ? ` (${to.tableName})` : ''} adisyonuna`);
+  }
+  if (e.type === 'TAKEOVER') {
+    const from = obj(d.from);
+    if (from && typeof from.name === 'string') parts.push(`${from.name} kişisinden`);
+  }
+  return parts.join(' · ');
+}
+
+/** İşlemin gerektirdiği yetkinin adı (onay kuralı satırında). */
+export const OPS_PERMISSION_TEXT: Record<string, string> = {
+  POS_VOID: 'iptal yetkisi',
+  POS_TREAT: 'ikram yetkisi',
+  POS_PRICE_OVERRIDE: 'fiyat değiştirme yetkisi',
+  POS_WASTE: 'zayi yetkisi',
+  POS_DISCOUNT: 'indirim yetkisi',
+};

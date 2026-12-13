@@ -347,7 +347,7 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
                 label="Kısayol tuşu"
                 value={flags.shortcut ?? ''}
                 onChange={(e) => setFlag('shortcut', e.target.value || null)}
-                helperText="Satış ekranında bu tuş yöntemi seçer. Bir tuş tek yönteme verilebilir; F2 aramaya ayrılmıştır."
+                helperText="Satış ekranında bu tuş yöntemi seçer. Bir tuş tek yönteme verilebilir; F2 aramaya, F4 ve F6 adisyon işlemlerine ayrılmıştır."
                 sx={{ mt: 1 }}
               >
                 <MenuItem value="">Yok</MenuItem>

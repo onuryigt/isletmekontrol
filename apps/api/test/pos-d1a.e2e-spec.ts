@@ -140,20 +140,23 @@ describe('D1a satış ekranı', () => {
     await api(cashier).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [cash.id] }).expect(403);
     await api(B, B).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [cash.id] }).expect(403);
 
-    await api(A).patch(`/pos/payment-methods/${card.id}`).send({ fastPayment: true, shortcut: 'F4' }).expect(200);
-    const clash = await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F4' }).expect(409);
+    await api(A).patch(`/pos/payment-methods/${card.id}`).send({ fastPayment: true, shortcut: 'F3' }).expect(200);
+    const clash = await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F3' }).expect(409);
     expect(clash.body).toMatchObject({ code: 'POS_SHORTCUT_TAKEN' });
     expect(clash.body.message).toContain('Kredi kartı');
-    await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', shortcut: 'F4' }).expect(409);
+    await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', shortcut: 'F3' }).expect(409);
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F2' }).expect(400);
+    // POS-4: F4 kalem, F6 adisyon işlemleri.
+    await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F4' }).expect(400);
+    await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F6' }).expect(400);
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F13' }).expect(400);
     pkg = (await terminal(deviceToken, session).get('/pos/menu/terminal').expect(200)).body;
-    expect(pkg.paymentMethods.find((m: any) => m.id === card.id)).toMatchObject({ fastPayment: true, shortcut: 'F4' });
+    expect(pkg.paymentMethods.find((m: any) => m.id === card.id)).toMatchObject({ fastPayment: true, shortcut: 'F3' });
     expect(pkg.paymentMethods.find((m: any) => m.id === meal.id)).toMatchObject({ fastPayment: false, shortcut: null });
     // Arşivlenen yöntemin tuşu başkasına verilebilir; arşivden dönen çakışırsa 409.
-    const havale = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', shortcut: 'F6' }).expect(201)).body;
+    const havale = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', shortcut: 'F5' }).expect(201)).body;
     await api(A).patch(`/pos/payment-methods/${havale.id}`).send({ archived: true }).expect(200);
-    await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F6' }).expect(200);
+    await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F5' }).expect(200);
     await api(A).patch(`/pos/payment-methods/${havale.id}`).send({ archived: false }).expect(409);
     // Kısayol kaldırılır.
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: null }).expect(200);

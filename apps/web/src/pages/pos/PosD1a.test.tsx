@@ -39,7 +39,7 @@ const pkgOf = (methods: SalePackage['paymentMethods']): SalePackage => ({
   paymentMethods: methods,
 });
 const METHODS: SalePackage['paymentMethods'] = [
-  { id: PM_MEAL, kind: 'MEAL_CARD', name: 'Multinet', fastPayment: true, shortcut: 'F4' } as SalePackage['paymentMethods'][number],
+  { id: PM_MEAL, kind: 'MEAL_CARD', name: 'Multinet', fastPayment: true, shortcut: 'F3' } as SalePackage['paymentMethods'][number],
   { id: PM_CASH, kind: 'CASH', name: 'Nakit' },
   { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' },
 ];
@@ -331,7 +331,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     await addTea();
     const buttons = within(screen.getByRole('complementary', { name: 'Adisyon' })).getAllByRole('button', { name: / ile öde/ });
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Multinet ile öde (tek dokunuşla tam tutar)', 'Nakit ile öde', 'Kredi kartı ile öde']);
-    expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F4');
+    expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F3');
     expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
     await userEvent.click(buttons[0]);
     await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 }));

@@ -11,6 +11,10 @@
  *
  * POS-3: terminal profilleri (Kasa, Salon el terminali), her şubede Salon ve
  * Bahçe bölümleri, masalar ve krokide kasa/kapı; ilk şubeye bir el terminali.
+ *
+ * POS-4: indirim türleri (Öğrenci, Personel, Sadık müşteri), izinli indirim
+ * oranları, masada otomatik %10 servis ücreti, onay kuralları (iptal ve
+ * zayi 250 ₺ üstü, adisyon iptali her zaman), Vardiya Sorumlusu rolüne limit.
  */
 
 interface DemoSession {
@@ -56,7 +60,8 @@ export async function seedDemoPos(ctx: DemoPosContext) {
   }
   const extras = await seedDemoOptions(ctx);
   const floor = await seedDemoFloor(ctx);
-  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}, ${floor}`);
+  const ops = await seedDemoOps(ctx);
+  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}, ${floor}, ${ops}`);
 }
 
 type MenuRow = { id: string; name: string; menuCategoryId: string | null };
@@ -132,4 +137,37 @@ async function seedDemoFloor(ctx: DemoPosContext): Promise<string> {
   }
   ctx.bump('posTables', tables);
   return `${tables} masa, 2 terminal profili`;
+}
+
+/** POS-4 demo: indirim türleri, servis ücreti, onay kuralları, rol limiti, açıklama zorunluluğu. */
+async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
+  const { call, owner, businessId } = ctx;
+  for (const d of [
+    { name: 'Öğrenci', type: 'PERCENT', value: 1000, scope: 'TICKET' },
+    { name: 'Personel', type: 'PERCENT', value: 2000, scope: 'TICKET' },
+    { name: 'Sadık müşteri', type: 'AMOUNT', value: 5000, scope: 'ANY' },
+  ]) {
+    await call(owner, 'POST', '/pos/ops/discounts', { businessId, ...d });
+  }
+  await call(owner, 'PUT', '/pos/ops/policy', { businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [5, 10, 15, 20], onlyDefinedDiscounts: false });
+  await call(owner, 'PUT', '/pos/ops/rules', {
+    businessId,
+    rules: [
+      { action: 'LINE_VOID', enabled: true, threshold: 25_000 },
+      { action: 'WASTE', enabled: true, threshold: 25_000 },
+      { action: 'TICKET_CANCEL', enabled: true, threshold: 0 },
+    ],
+  });
+  const roles = await call<{ id: string; name: string }[]>(owner, 'GET', '/roles');
+  const lead = roles.find((r) => r.name === 'Vardiya Sorumlusu');
+  if (lead) await call(owner, 'PUT', '/pos/ops/limits', { businessId, limits: [{ roleId: lead.id, maxDiscountPercent: 10, maxTreatDaily: 50_000, maxVoidCountDaily: 10 }] });
+  // Ayar katmanı bütün olarak yazılır: işletmenin var olan anahtarları korunur.
+  const current = await call<{ settings: Record<string, unknown> }>(owner, 'GET', `/pos/settings?businessId=${businessId}`);
+  await call(owner, 'PUT', '/pos/settings', { businessId, settings: { ...current.settings, noteOnCancel: true, noteOnWaste: true } });
+  // Promosyon motoru: hafta içi happy hour (içecek kategorileri) ve 3 al 2 öde.
+  const menu = await call<{ categories: { id: string; name: string }[] }>(owner, 'GET', `/pos/menu?businessId=${businessId}`);
+  const drinks = menu.categories.filter((c) => /içecek|kahve|çay|meşrubat/i.test(c.name)).map((c) => c.id);
+  await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'Happy hour', description: 'Hafta içi 17:00–19:00 içeceklerde %20', priority: 10, categoryIds: drinks, weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: 2000 });
+  await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'İçecekte 3 al 2 öde', priority: 5, categoryIds: drinks, effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2, active: false });
+  return '3 indirim türü, 2 promosyon, servis ücreti ve onay kuralları';
 }

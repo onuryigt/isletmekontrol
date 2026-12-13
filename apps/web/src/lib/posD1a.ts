@@ -165,7 +165,7 @@ export function diffBadge(diff: number): { kind: 'over' | 'under'; label: string
 
 // ---- D1-10: kısayol tuşları ve hızlı ödeme ----
 
-export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 
 type KeyedMethod = { id: string; kind: PaymentKind; shortcut?: string | null };
 

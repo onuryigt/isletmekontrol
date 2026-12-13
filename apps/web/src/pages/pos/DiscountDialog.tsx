@@ -1,0 +1,548 @@
+/**
+ * POS-4: indirim penceresi (kalem ya da adisyon) ve fiyat girişi (fiyat
+ * değiştirme, açık fiyatlı ürün). İndirim: Yüzde / Tutar / Tanımlı sekmeleri,
+ * dokunmatik tuş takımı, canlı önizleme (indirim tutarı, yeni tutar), sebep.
+ * İşletme "yalnız tanımlı indirim" dediyse elle sekmeler gizlenir; izinli
+ * oranlar tanımlıysa yüzde yalnız o oranlardan seçilir.
+ */
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
+
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
+import { type DiscountType, type LineDiscount, lineTotal } from '../../lib/pos';
+import type { PosSettingsValues } from '../../lib/posFloor';
+import {
+  approvalHint,
+  definedDiscountsFor,
+  discountLabel,
+  discountPreview,
+  errorCode,
+  noteRequired,
+  opsErrorText,
+  type OpsDiscount,
+  type OpsReason,
+  parsePercentInput,
+  percentText,
+  reasonError,
+  type TerminalOps,
+} from '../../lib/posTicketOps';
+import { applyKey, Numpad } from './QuantityDialogs';
+import { parseMoneyInput } from './ticketModel';
+import { displayNumberSx, Kbd, useFocusRing } from './ui';
+
+type DiscountTab = 'PERCENT' | 'AMOUNT' | 'DEFINED';
+const TAB_LABEL: Record<DiscountTab, string> = { PERCENT: 'Yüzde', AMOUNT: 'Tutar', DEFINED: 'Tanımlı' };
+const QUICK_PERCENTS = [5, 10, 15, 20, 25, 50];
+
+export type DiscountChoice = { discountId: string } | { discountType: DiscountType; discountValue: number };
+
+/** Sekmeler: yalnız tanımlı indirimde tek sekme; tanımlı indirim yoksa o sekme yok. */
+export function discountTabs(ops: Pick<TerminalOps, 'policy' | 'discounts'>, scope: 'LINE' | 'TICKET'): DiscountTab[] {
+  const defined = definedDiscountsFor(ops, scope).length > 0;
+  if (ops.policy.onlyDefinedDiscounts) return ['DEFINED'];
+  return defined ? ['PERCENT', 'AMOUNT', 'DEFINED'] : ['PERCENT', 'AMOUNT'];
+}
+
+/** Ortak: sebep çipleri. */
+function ReasonChips({ id, label, options, value, onChange, optional }: { id: string; label: string; options: OpsReason[]; value: string | null; onChange(v: string | null): void; optional?: boolean }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+    <Box>
+      <Typography fontWeight={600} id={id} sx={{ mb: 1 }}>
+        {label}
+        {optional ? ' (isteğe bağlı)' : ''}
+      </Typography>
+      <Box role="radiogroup" aria-labelledby={id} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+        {options.map((o) => {
+          const on = value === o.name;
+          return (
+            <ButtonBase
+              key={o.name}
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(on ? null : o.name)}
+              sx={{ minHeight: 44, px: 2, borderRadius: '22px', fontWeight: 600, fontSize: 15, border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, color: on ? ds.accent : ds.ink, ...ring }}
+            >
+              {o.name}
+            </ButtonBase>
+          );
+        })}
+      </Box>
+    </Box>
+  );
+}
+
+export function DiscountDialog({
+  title,
+  scope,
+  base,
+  ops,
+  settings,
+  current,
+  promo,
+  blocked,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  scope: 'LINE' | 'TICKET';
+  /** İndirimin tabanı (kuruş): kalemde brüt tutar, adisyonda kalem indirimleri ve ikram sonrası. */
+  base: number;
+  ops: TerminalOps;
+  settings?: Partial<PosSettingsValues>;
+  /** Var olan indirim (yenisi onun yerine geçer). */
+  current?: LineDiscount | null;
+  /** Kalemdeki otomatik promosyon (elle indirim onun yerine geçer). */
+  promo?: { name: string; amount: number } | null;
+  blocked?: string | null;
+  onSubmit(choice: DiscountChoice, reason: string | null, note: string | null): Promise<void>;
+  onClose(): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  const noteRef = useRef<HTMLInputElement>(null);
+  const tabs = discountTabs(ops, scope);
+  const defined = definedDiscountsFor(ops, scope);
+  const rates = ops.policy.allowedDiscountRates ?? [];
+  const [tab, setTab] = useState<DiscountTab>(tabs[0]);
+  const [pctText, setPercentText] = useState('');
+  const [amountText, setAmountText] = useState('');
+  const [definedId, setDefinedId] = useState<string | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const [options, setOptions] = useState<OpsReason[]>(ops.reasons.DISCOUNT ?? []);
+  const [forceNote, setForceNote] = useState(false);
+
+  const picked: { type: DiscountType; value: number; def?: OpsDiscount } | null = useMemo(() => {
+    if (tab === 'PERCENT') {
+      const bp = parsePercentInput(pctText);
+      return bp ? { type: 'PERCENT', value: bp } : null;
+    }
+    if (tab === 'AMOUNT') {
+      const k = parseMoneyInput(amountText);
+      return k && k > 0 ? { type: 'AMOUNT', value: k } : null;
+    }
+    const d = defined.find((x) => x.id === definedId);
+    return d ? { type: d.type, value: d.value, def: d } : null;
+  }, [tab, pctText, amountText, definedId, defined]);
+
+  const preview = picked ? discountPreview(base, picked.type, picked.value) : null;
+  const tooBig = !!picked && picked.type === 'AMOUNT' && picked.value > base;
+  const percentNotAllowed = tab === 'PERCENT' && !!picked && rates.length > 0 && (picked.value % 100 !== 0 || !rates.includes(picked.value / 100));
+  // Tanımlı indirim kendi sebebidir; elle indirimde sebep zorunlu.
+  const reasonOptional = tab === 'DEFINED';
+  const needsNote = forceNote || noteRequired('DISCOUNT', reason, options, settings);
+  const missingReason = !reasonOptional && !reason;
+  const missingNote = needsNote && !note.trim();
+  const percentWhole = preview && base > 0 ? Math.ceil((preview.amount * 100) / base - 1e-9) : 0;
+  const hint = preview ? approvalHint(ops, 'DISCOUNT', preview.amount, percentWhole) : null;
+  const invalid = !picked || !preview || preview.amount <= 0 || tooBig || percentNotAllowed;
+
+  const submit = async () => {
+    setTried(true);
+    if (busy || blocked || invalid || missingReason || missingNote) {
+      if (!invalid && !missingReason && missingNote) noteRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const choice: DiscountChoice = picked!.def ? { discountId: picked!.def.id } : { discountType: picked!.type, discountValue: picked!.value };
+      await onSubmit(choice, reason, note.trim() || null);
+    } catch (err) {
+      const re = reasonError(err);
+      if (re?.options.length) setOptions(re.options);
+      if (re) setReason(null);
+      if (errorCode(err) === 'NOTE_REQUIRED') {
+        setForceNote(true);
+        setTimeout(() => noteRef.current?.focus(), 0);
+      }
+      setError(opsErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKey = (k: string) => {
+    if (tab === 'PERCENT') setPercentText((t) => applyKey(t, k, 5));
+    else if (tab === 'AMOUNT') setAmountText((t) => applyKey(t, k, 9));
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={busy ? undefined : onClose}
+      aria-labelledby={titleId}
+      fullWidth
+      maxWidth="sm"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          void submit();
+        }
+      }}
+    >
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
+        {title}
+      </DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {scope === 'LINE' ? 'Kalem tutarı' : 'İndirim öncesi tutar'} {fmtMoney(base)}
+          {current ? ` · mevcut indirim ${discountLabel(current)} (${fmtMoney(current.amount)}) yerine geçer` : ''}
+        </Typography>
+
+        {promo && promo.amount > 0 && (
+          <Alert severity="info" sx={{ mb: 1.5, py: 0 }}>
+            Bu kalemde otomatik promosyon var ({promo.name}, −{fmtMoney(promo.amount)}). Elle indirim promosyonun yerine geçer; ikisi birlikte uygulanmaz.
+          </Alert>
+        )}
+        {tabs.length > 1 && (
+          <Tabs value={tab} onChange={(_, v: DiscountTab) => setTab(v)} variant="fullWidth" aria-label="İndirim türü" sx={{ mb: 2, borderBottom: `1px solid ${ds.line}` }}>
+            {tabs.map((t) => (
+              <Tab key={t} value={t} label={TAB_LABEL[t]} sx={{ minHeight: 48, fontWeight: 700 }} />
+            ))}
+          </Tabs>
+        )}
+
+        <Stack spacing={2}>
+          {tab === 'PERCENT' &&
+            (rates.length ? (
+              <Box>
+                <Typography fontWeight={600} id={`${titleId}-rates`} sx={{ mb: 1 }}>
+                  İzinli oranlar
+                </Typography>
+                <Box role="radiogroup" aria-labelledby={`${titleId}-rates`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 1 }}>
+                  {rates.map((r) => {
+                    const on = parsePercentInput(pctText) === r * 100;
+                    return (
+                      <ButtonBase
+                        key={r}
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => setPercentText(String(r))}
+                        sx={{ minHeight: 56, borderRadius: '10px', fontWeight: 700, fontSize: 18, border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, ...ring }}
+                      >
+                        %{r}
+                      </ButtonBase>
+                    );
+                  })}
+                </Box>
+              </Box>
+            ) : (
+              <KeypadEntry
+                label="Yüzde"
+                value={pctText}
+                onChange={setPercentText}
+                onKey={onKey}
+                suffix="%"
+                error={pctText.trim() !== '' && parsePercentInput(pctText) === null ? '0 ile 100 arasında bir yüzde yazın.' : null}
+                quick={
+                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+                    {QUICK_PERCENTS.map((p) => (
+                      <Button key={p} variant={parsePercentInput(pctText) === p * 100 ? 'contained' : 'outlined'} color="inherit" onClick={() => setPercentText(String(p))} sx={{ minHeight: 44, minWidth: 64, borderColor: ds.line2, fontWeight: 700 }}>
+                        %{p}
+                      </Button>
+                    ))}
+                  </Stack>
+                }
+              />
+            ))}
+
+          {tab === 'AMOUNT' && (
+            <KeypadEntry
+              label="Tutar"
+              value={amountText}
+              onChange={setAmountText}
+              onKey={onKey}
+              suffix="₺"
+              error={amountText.trim() !== '' && parseMoneyInput(amountText) === null ? 'Tutarı yazın (ör. 25 ya da 12,50).' : tooBig ? `İndirim en çok ${fmtMoney(base)} olabilir.` : null}
+            />
+          )}
+
+          {tab === 'DEFINED' &&
+            (defined.length ? (
+              <Box role="radiogroup" aria-label="Tanımlı indirimler" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 1 }}>
+                {defined.map((d) => {
+                  const on = d.id === definedId;
+                  const amt = discountPreview(base, d.type, d.value).amount;
+                  return (
+                    <ButtonBase
+                      key={d.id}
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={`${d.name}, ${d.type === 'PERCENT' ? percentText(d.value) : fmtMoney(d.value)}, indirim ${fmtMoney(amt)}`}
+                      onClick={() => setDefinedId(d.id)}
+                      sx={{ display: 'block', textAlign: 'left', p: 1.25, minHeight: 64, borderRadius: '10px', border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, ...ring }}
+                    >
+                      <Typography fontWeight={700}>{d.name}</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {d.type === 'PERCENT' ? percentText(d.value) : fmtMoney(d.value)} · −{fmtMoney(amt)}
+                      </Typography>
+                    </ButtonBase>
+                  );
+                })}
+              </Box>
+            ) : (
+              <Alert severity="info">Tanımlı indirim yok. Panel › Satış ekranı › İşlemler'den tanımlanır.</Alert>
+            ))}
+
+          {percentNotAllowed && (
+            <Typography role="alert" variant="body2" sx={{ color: ds.crit }}>
+              İzinli oranlar: {rates.map((r) => `%${r}`).join(', ')}.
+            </Typography>
+          )}
+
+          <Box aria-live="polite" sx={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
+            <Typography color="text.secondary">İndirim</Typography>
+            <Typography aria-label="İndirim tutarı" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'right', color: preview?.amount ? ds.good : ds.ink3 }}>
+              {preview?.amount ? `−${fmtMoney(preview.amount)}` : '—'}
+              {preview?.amount && picked?.type === 'AMOUNT' && base > 0 ? ` (%${(preview.percent).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
+            </Typography>
+            <Typography color="text.secondary">Yeni tutar</Typography>
+            <Typography aria-label="Yeni tutar" sx={{ ...displayNumberSx, fontSize: 24, textAlign: 'right' }}>
+              {fmtMoney(preview ? preview.after : base)}
+            </Typography>
+          </Box>
+
+          {options.length > 0 && <ReasonChips id={`${titleId}-reason`} label="Sebep" options={options} value={reason} onChange={setReason} optional={reasonOptional} />}
+          {tried && missingReason && (
+            <Typography role="alert" variant="body2" sx={{ color: ds.crit, mt: -1 }}>
+              Bir sebep seçin.
+            </Typography>
+          )}
+          <TextField
+            inputRef={noteRef}
+            label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, 200))}
+            fullWidth
+            required={needsNote}
+            error={tried && missingNote}
+            helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
+          />
+
+          {hint && (
+            <Alert severity="info" icon={<LockOutlinedIcon fontSize="small" />} sx={{ py: 0 }}>
+              {hint}
+            </Alert>
+          )}
+          {blocked && <Alert severity="warning">{blocked}</Alert>}
+          {error && (
+            <Alert severity="error" role="alert">
+              {error}
+            </Alert>
+          )}
+          <Stack direction="row" spacing={1}>
+            <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
+              Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+            </Button>
+            <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}>
+              {preview?.amount && !invalid ? `İndirim uygula · −${fmtMoney(preview.amount)}` : 'İndirim uygula'}
+            </Button>
+          </Stack>
+        </Stack>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Metin alanı + dokunmatik tuş takımı. */
+function KeypadEntry({ label, value, onChange, onKey, suffix, error, quick }: { label: string; value: string; onChange(v: string): void; onKey(k: string): void; suffix: string; error: string | null; quick?: ReactNode }) {
+  const ds = useDs();
+  return (
+    <Box>
+      <TextField
+        label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoFocus
+        fullWidth
+        autoComplete="off"
+        error={!!error}
+        helperText={error ?? ' '}
+        slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>{suffix}</Box> } }}
+      />
+      {quick && <Box sx={{ mb: 1.5 }}>{quick}</Box>}
+      <Numpad label={`${label} tuş takımı`} onKey={onKey} />
+    </Box>
+  );
+}
+
+/**
+ * Fiyat penceresi: kalemin fiyatını değiştirme (sebep ister; düşüş onay
+ * kuralına tabi) ya da açık fiyatlı ürünü eklerken fiyat girişi.
+ */
+export function PriceDialog({
+  mode,
+  name,
+  current,
+  listPrice,
+  quantity = 1,
+  ops,
+  settings,
+  blocked,
+  onSubmit,
+  onClose,
+}: {
+  mode: 'override' | 'add';
+  name: string;
+  /** Şimdiki birim fiyat (eklemede önerilen fiyat). */
+  current: number;
+  /** Liste (katalog) fiyatı; değiştirilmişse gösterilir. */
+  listPrice?: number | null;
+  quantity?: number;
+  ops?: TerminalOps | null;
+  settings?: Partial<PosSettingsValues>;
+  blocked?: string | null;
+  onSubmit(unitPrice: number, reason: string | null, note: string | null): Promise<void>;
+  onClose(): void;
+}) {
+  const ds = useDs();
+  const titleId = useId();
+  const noteRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(mode === 'add' && current > 0 ? (current / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\./g, '') : '');
+  const [reason, setReason] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const [options, setOptions] = useState<OpsReason[]>(ops?.reasons.PRICE ?? []);
+  const [forceNote, setForceNote] = useState(false);
+  const price = parseMoneyInput(text);
+  const override = mode === 'override';
+  const same = override && price === current;
+  const drop = override && price !== null && price < current ? current - price : 0;
+  const dropPercent = drop && current > 0 ? Math.ceil((drop * 100) / current - 1e-9) : 0;
+  const needsNote = override && (forceNote || noteRequired('PRICE', reason, options, settings));
+  const missingReason = override && !reason;
+  const missingNote = needsNote && !note.trim();
+  const invalid = price === null || (mode === 'add' && price <= 0) || same;
+  const hint = override && ops && price !== null && !same ? (drop ? approvalHint(ops, 'PRICE_DROP', lineTotal(current, quantity) - lineTotal(price, quantity), dropPercent) : !ops.can.priceOverride ? 'Yetkiniz yok: yönetici onayı gerekir.' : null) : null;
+
+  const submit = async () => {
+    setTried(true);
+    if (busy || blocked || invalid || missingReason || missingNote) {
+      if (!invalid && !missingReason && missingNote) noteRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(price!, reason, note.trim() || null);
+    } catch (err) {
+      const re = reasonError(err);
+      if (re?.options.length) setOptions(re.options);
+      if (re) setReason(null);
+      if (errorCode(err) === 'NOTE_REQUIRED') {
+        setForceNote(true);
+        setTimeout(() => noteRef.current?.focus(), 0);
+      }
+      setError(opsErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={busy ? undefined : onClose}
+      aria-labelledby={titleId}
+      fullWidth
+      maxWidth="xs"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          void submit();
+        }
+      }}
+    >
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
+        {override ? `${name}: fiyat değiştir` : `${name}: fiyat`}
+      </DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {override ? (
+            <>
+              Şimdiki birim fiyat {fmtMoney(current)}
+              {listPrice && listPrice !== current ? ` · liste fiyatı ${fmtMoney(listPrice)}` : ''}
+              {quantity !== 1 ? ` · ${quantity.toLocaleString('tr-TR')} adet` : ''}
+            </>
+          ) : (
+            <>Açık fiyatlı ürün: satış fiyatını girin{current > 0 ? ` (önerilen ${fmtMoney(current)})` : ''}.</>
+          )}
+        </Typography>
+        <Stack spacing={2}>
+          <Box>
+            <TextField
+              label={override ? 'Yeni birim fiyat' : 'Birim fiyat'}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              autoFocus
+              fullWidth
+              autoComplete="off"
+              error={(text.trim() !== '' && price === null) || (tried && invalid)}
+              helperText={text.trim() !== '' && price === null ? 'Fiyatı yazın (ör. 45 ya da 42,50).' : same ? 'Fiyat aynı.' : drop ? `−${fmtMoney(drop)} (%${dropPercent}) düşüş` : ' '}
+              onFocus={(e) => e.target.select()}
+              slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>₺</Box> } }}
+            />
+            <Numpad label="Fiyat tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+          </Box>
+          {override && options.length > 0 && <ReasonChips id={`${titleId}-reason`} label="Sebep" options={options} value={reason} onChange={setReason} />}
+          {tried && missingReason && (
+            <Typography role="alert" variant="body2" sx={{ color: ds.crit, mt: -1 }}>
+              Bir sebep seçin.
+            </Typography>
+          )}
+          {override && (
+            <TextField
+              inputRef={noteRef}
+              label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+              value={note}
+              onChange={(e) => setNote(e.target.value.slice(0, 200))}
+              fullWidth
+              required={needsNote}
+              error={tried && missingNote}
+              helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
+            />
+          )}
+          {override && price !== null && !same && (
+            <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
+              <Typography color="text.secondary">Yeni kalem tutarı</Typography>
+              <Typography aria-label="Yeni kalem tutarı" sx={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>
+                {fmtMoney(lineTotal(price, quantity))}
+              </Typography>
+            </Stack>
+          )}
+          {hint && (
+            <Alert severity="info" icon={<LockOutlinedIcon fontSize="small" />} sx={{ py: 0 }}>
+              {hint}
+            </Alert>
+          )}
+          {blocked && <Alert severity="warning">{blocked}</Alert>}
+          {error && (
+            <Alert severity="error" role="alert">
+              {error}
+            </Alert>
+          )}
+          <Stack direction="row" spacing={1}>
+            <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
+              Vazgeç
+            </Button>
+            <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}>
+              {override ? 'Fiyatı değiştir' : 'Adisyona ekle'}
+            </Button>
+          </Stack>
+        </Stack>
+      </DialogContent>
+    </Dialog>
+  );
+}

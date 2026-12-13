@@ -82,6 +82,13 @@ export interface PosSettingsValues {
   afterPayment: 'AUTO' | 'TABLES' | 'PIN';
   /** Dokunmatik terminalde uygulamanın ekran klavyesi (arama, müşteri, tutar alanları). */
   onScreenKeyboard: boolean;
+  // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
 }
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
@@ -112,6 +119,12 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   confirmPayment: true,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
 };
 
 export type SettingKey = keyof PosSettingsValues;

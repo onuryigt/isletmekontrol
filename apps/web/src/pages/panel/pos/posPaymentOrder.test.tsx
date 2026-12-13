@@ -17,7 +17,7 @@ const flags = { terminalType: 'NONE' as const, printReceipt: false, openDrawer: 
 const data: PosPaymentMethodsResponse = {
   methods: [
     { id: 'pm1', kind: 'CASH', kindLabel: 'Nakit', name: 'Nakit', sortOrder: 0, archived: false, closingLine: null, ...flags, showChangeCalculator: true },
-    { id: 'pm2', kind: 'CARD', kindLabel: 'Kart', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null, ...flags, fastPayment: true, shortcut: 'F4' },
+    { id: 'pm2', kind: 'CARD', kindLabel: 'Kart', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null, ...flags, fastPayment: true, shortcut: 'F3' },
     { id: 'pm3', kind: 'MEAL_CARD', kindLabel: 'Yemek kartı', name: 'Multinet', sortOrder: 2, archived: false, closingLine: null, ...flags },
   ],
   closingLines: [],
@@ -35,7 +35,7 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
     const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'PUT /pos/payment-methods/order': { ok: true } }) });
     const table = await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
     expect(within(table).getByText('Hızlı ödeme')).toBeInTheDocument();
-    expect(within(table).getByText('Tuş F4')).toBeInTheDocument();
+    expect(within(table).getByText('Tuş F3')).toBeInTheDocument();
     const handle = within(table).getByRole('button', { name: 'Multinet: sırasını değiştir' });
     handle.focus();
     await user.keyboard(' ');
@@ -54,21 +54,21 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
       ...signedIn,
       routes: routes({
         'PATCH /pos/payment-methods/pm3': (req: FakeRequest) =>
-          ++calls === 1 ? reply(409, { statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: 'F6 tuşu "Havale" yöntemine verilmiş.' }) : { id: 'pm3', ...req.body },
+          ++calls === 1 ? reply(409, { statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: 'F5 tuşu "Havale" yöntemine verilmiş.' }) : { id: 'pm3', ...req.body },
       }),
     });
     await user.click(await screen.findByRole('button', { name: 'Multinet yöntemini düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
     await user.click(within(dialog).getByRole('switch', { name: 'Hızlı ödeme' }).closest('label')!.querySelector('input')!);
     await user.click(within(dialog).getByLabelText('Kısayol tuşu'));
-    const taken = await screen.findByRole('option', { name: /F4/ });
+    const taken = await screen.findByRole('option', { name: /F3/ });
     expect(taken).toHaveAttribute('aria-disabled', 'true');
     expect(taken).toHaveTextContent('Kredi kartı yönteminde');
-    await user.click(screen.getByRole('option', { name: 'F6' }));
+    await user.click(screen.getByRole('option', { name: 'F5' }));
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    expect(await within(dialog).findByText('F6 tuşu "Havale" yöntemine verilmiş.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('F5 tuşu "Havale" yöntemine verilmiş.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm3')).toHaveLength(2));
-    expect(api.find('PATCH', '/pos/payment-methods/pm3')[1].body).toMatchObject({ fastPayment: true, shortcut: 'F6' });
+    expect(api.find('PATCH', '/pos/payment-methods/pm3')[1].body).toMatchObject({ fastPayment: true, shortcut: 'F5' });
   });
 });

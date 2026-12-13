@@ -61,6 +61,13 @@ export interface PosSettingsValues {
   confirmPayment: boolean;
   afterPayment: 'AUTO' | 'TABLES' | 'PIN';
   onScreenKeyboard: boolean;
+  // POS-4 (eski sunucuda yok: varsayılan kapalı)
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -93,10 +100,16 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   confirmPayment: true,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
-export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' }[] = [
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' }[] = [
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
@@ -121,6 +134,12 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'confirmPayment', label: 'Ödemede onay penceresi sor', hint: 'Kapalıysa yöntem düğmesi tutarın tamamını tek dokunuşla kapatır (nakitte para üstü hesaplayıcı açıksa pencere yine açılır).', group: 'Akış' },
   { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
   { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Dokunmatik kasada arama, müşteri ve tutar alanlarına dokununca ekran klavyesi açılır; sistem klavyesi açılmaz. Barkod okutmak klavyeyi açmaz.', group: 'Cihaz' },
+  { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },
+  { key: 'noteOnVoid', label: 'İptalde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnWaste', label: 'Zayide açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;

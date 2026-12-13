@@ -7,6 +7,7 @@ import { ApiError, createApi } from '../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
+import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -52,6 +53,11 @@ export function createPosApi(deps: PosApiDeps) {
     directLogin: (pin: string) => api.post<StaffSession>('/pos/session/pin', { pin }, NO_ACCOUNT),
     receipts: (query: string) => api.get<ReceiptPage>(`/pos/receipts?${query}`, staff()),
     receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
+    // ---- POS-4 ----
+    /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
+    ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
+    /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
+    approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
