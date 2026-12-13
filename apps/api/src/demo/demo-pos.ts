@@ -8,6 +8,9 @@
  *
  * POS-2: kahvelere boy (porsiyon), süt ve ekstralar; köfteye pişme derecesi;
  * "Öğle menüsü" set menüsü (ana yemek + içecek ya da tatlı) ve hazır notlar.
+ *
+ * POS-3: terminal profilleri (Kasa, Salon el terminali), her şubede Salon ve
+ * Bahçe bölümleri, masalar ve krokide kasa/kapı; ilk şubeye bir el terminali.
  */
 
 interface DemoSession {
@@ -52,7 +55,8 @@ export async function seedDemoPos(ctx: DemoPosContext) {
     ctx.bump('posTerminals');
   }
   const extras = await seedDemoOptions(ctx);
-  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}`);
+  const floor = await seedDemoFloor(ctx);
+  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}, ${floor}`);
 }
 
 type MenuRow = { id: string; name: string; menuCategoryId: string | null };
@@ -92,4 +96,40 @@ async function seedDemoOptions(ctx: DemoPosContext): Promise<string> {
   const notes = ['Soğansız', 'Acısız', 'Sos ayrı', 'Buzsuz', 'Paket olacak'];
   for (const text of notes) await call(owner, 'POST', '/pos/note-presets', { businessId, text });
   return `4 seçim grubu, ${sets} set menü, ${notes.length} hazır not`;
+}
+
+/** POS-3 demo: profiller, bölümler, masalar, kroki aksesuarları, el terminali. */
+async function seedDemoFloor(ctx: DemoPosContext): Promise<string> {
+  const { call, owner, businessId } = ctx;
+  await call(owner, 'PUT', '/pos/settings', { businessId, settings: { askGuestCount: true, colorRules: [{ minutes: 45, color: '#E6A700' }, { minutes: 90, color: '#D14343' }] } });
+  const kasa = await call<{ id: string }>(owner, 'POST', '/pos/terminal-profiles', { businessId, name: 'Kasa', role: 'CASHIER', settings: { startPage: 'TABLES' } });
+  const el = await call<{ id: string }>(owner, 'POST', '/pos/terminal-profiles', { businessId, name: 'Salon el terminali', role: 'ORDER', settings: { startPage: 'TABLES', afterOrder: 'TABLES', autoLockSec: 30, quickSales: false } });
+  let tables = 0;
+  for (const [n, branchId] of ctx.branchIds.entries()) {
+    const terminals = await call<{ id: string; branchId: string }[]>(owner, 'GET', `/pos/terminals?branchId=${branchId}`);
+    for (const t of terminals) await call(owner, 'PATCH', `/pos/terminals/${t.id}`, { profileId: kasa.id });
+    if (n === 0) {
+      const added = await call<{ terminal: { id: string } }>(owner, 'POST', '/pos/terminals', { branchId, name: 'El terminali 1' });
+      await call(owner, 'PATCH', `/pos/terminals/${added.terminal.id}`, { profileId: el.id });
+      ctx.bump('posTerminals');
+    }
+    const bahce = await call<{ id: string }>(owner, 'POST', '/pos/areas', { branchId, name: 'Bahçe', gridCols: 8, gridRows: 5 });
+    await call(owner, 'POST', `/pos/areas/${bahce.id}/tables`, { count: 6, prefix: 'B', seats: 4 });
+    const salon = await call<{ id: string }>(owner, 'POST', '/pos/areas', { branchId, name: 'Salon', gridCols: 10, gridRows: 5 });
+    const filled = await call<{ layoutVersion: number; tables: { id: string; name: string; shape: string; x: number; y: number; w: number; h: number; rotation: number; seats: number }[] }>(owner, 'POST', `/pos/areas/${salon.id}/tables`, { count: 8, prefix: 'Masa', seats: 4 });
+    // Masaları iki sıraya aralıklı diz, kapı ve kasa ekle.
+    const placed = filled.tables.map((t, i) => ({ id: t.id, name: t.name, shape: i % 4 === 3 ? 'ROUND' : 'RECT', x: (i % 4) * 2, y: i < 4 ? 0 : 2, w: 1, h: 1, rotation: 0, seats: i % 4 === 3 ? 2 : 4 }));
+    await call(owner, 'PUT', `/pos/areas/${salon.id}/layout`, {
+      layoutVersion: filled.layoutVersion,
+      tables: placed,
+      fixtures: [
+        { id: 'kasa', kind: 'CASHIER', x: 9, y: 0, w: 1, h: 2, rotation: 0 },
+        { id: 'kapi', kind: 'DOOR_OPEN', x: 9, y: 4, w: 1, h: 1, rotation: 0 },
+        { id: 'wc', kind: 'WC', x: 8, y: 4, w: 1, h: 1, rotation: 0 },
+      ],
+    });
+    tables += 14;
+  }
+  ctx.bump('posTables', tables);
+  return `${tables} masa, 2 terminal profili`;
 }
