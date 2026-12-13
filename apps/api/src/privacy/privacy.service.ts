@@ -120,7 +120,19 @@ export class PrivacyService {
             }),
             tx.task.findMany({
               where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }] },
-              select: { title: true, description: true, status: true, dueAt: true, completedAt: true, createdAt: true, branch: { select: { name: true } } },
+              select: {
+                title: true,
+                description: true,
+                status: true,
+                dueAt: true,
+                completedAt: true,
+                completionNote: true,
+                rating: true,
+                reviewComment: true,
+                reviewedAt: true,
+                createdAt: true,
+                branch: { select: { name: true } },
+              },
               orderBy: { createdAt: 'asc' },
             }),
             tx.leaveRequest.findMany({
@@ -346,6 +358,10 @@ export class PrivacyService {
       const ackDocumentConfirmations = await tx.ackDocumentConfirmation.findMany({ orderBy: { confirmedAt: 'asc' } });
       const ackDocumentResponses = await tx.ackDocumentResponse.findMany({ orderBy: { createdAt: 'asc' } });
       const ackDocumentMarks = await tx.ackDocumentMark.findMany({ orderBy: { createdAt: 'asc' } });
+      // Görev tanımları (43. aşama): tekrar kuralları, kontrol listesi şablonları ve madde havuzu.
+      const taskRecurrences = await tx.taskRecurrence.findMany({ orderBy: { createdAt: 'asc' } });
+      const taskTemplates = await tx.taskTemplate.findMany({ orderBy: { createdAt: 'asc' } });
+      const taskPoolItems = await tx.taskPoolItem.findMany({ orderBy: { createdAt: 'asc' } });
       // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
       const personnel = await accountPersonnelExport(tx, access.accountId);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
@@ -403,6 +419,9 @@ export class PrivacyService {
         ackDocumentResponses,
         ackDocumentMarks,
         tasks,
+        taskRecurrences,
+        taskTemplates,
+        taskPoolItems,
         leaveRequests: leaves,
         shiftRequests,
         availability,

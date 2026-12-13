@@ -6,16 +6,25 @@
  * günleri" ya da "haftada bir (seçilen gün)". Kurala uyan her gün için o
  * güne ait tek bir görev üretilir; son saat verilmişse görevin son zamanı
  * o günün o saatidir (şubenin saat dilimiyle).
+ *
+ * 43. aşama: "ayın günleri" (1–31; ay kısaysa ayın son günü sayılır) ve
+ * "günlük çoklu" (günde 1–24 kez, her biri kendi saatinde; isteğe bağlı
+ * olarak yalnızca seçilen hafta günlerinde). Günlük çokluda her saat ayrı
+ * bir görevdir; sıra numarası (1, 2, …) o günün anahtarına girer.
  */
 import { dayStartIn } from '../reports/period';
 import { parseDay } from './dates';
 
-export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'MULTI_DAILY';
+
+export const MAX_DAILY_TIMES = 24;
 
 export interface RecurrenceRule {
   frequency: RecurrenceFrequency;
   /** ISO hafta günleri: 1 = Pazartesi … 7 = Pazar. */
   weekdays: number[];
+  /** MONTHLY: ayın günleri (1–31). */
+  monthDays?: number[];
   /** "YYYY-MM-DD" */
   startsOn: string;
   endsOn: string | null;
@@ -41,7 +50,37 @@ export function occursOn(rule: RecurrenceRule, day: string): boolean {
   if (day < rule.startsOn) return false;
   if (rule.endsOn && day > rule.endsOn) return false;
   if (rule.frequency === 'DAILY') return true;
+  if (rule.frequency === 'MONTHLY') {
+    const days = rule.monthDays ?? [];
+    const dom = Number(day.slice(8, 10));
+    if (days.includes(dom)) return true;
+    // Ay kısaysa (ör. 31 seçili, ay 30 çekiyor) görev ayın son gününe düşer.
+    return dom === lastDayOfMonth(day) && days.some((d) => d > dom);
+  }
+  // Günlük çoklu: gün seçilmediyse her gün.
+  if (rule.frequency === 'MULTI_DAILY' && rule.weekdays.length === 0) return true;
   return rule.weekdays.includes(isoWeekday(day));
+}
+
+/** "YYYY-MM-DD" gününün ayındaki son gün (28–31). */
+export function lastDayOfMonth(day: string): number {
+  const y = Number(day.slice(0, 4));
+  const m = Number(day.slice(5, 7));
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/**
+ * Kuralın bir günde açtığı görevler: tek görev (sıra 0, kuralın son saatiyle)
+ * ya da günlük çokluda her saat için bir görev (sıra 1, 2, …).
+ */
+export function slotsOf(rule: { frequency: RecurrenceFrequency; dueTime: string | null; times?: string[] }): { slot: number; time: string | null }[] {
+  if (rule.frequency !== 'MULTI_DAILY') return [{ slot: 0, time: rule.dueTime }];
+  return (rule.times ?? []).map((time, i) => ({ slot: i + 1, time }));
+}
+
+/** Görevin o güne ait anahtarı: "gün|sıra|kişi" (kişi yoksa "-"). */
+export function occurrenceKey(day: string, slot: number, assigneeId: string | null): string {
+  return `${day}|${slot}|${assigneeId ?? '-'}`;
 }
 
 /** Gün + "SS:DD" → şubenin saat dilimindeki an. Saat yoksa null. */
@@ -56,16 +95,28 @@ export function dueAtFor(day: string, dueTime: string | null, timeZone: string):
 export interface RuleInput {
   frequency: RecurrenceFrequency;
   weekdays?: number[];
+  monthDays?: number[];
+  times?: string[];
   dueTime?: string | null;
   startsOn: string;
   endsOn?: string | null;
+}
+
+export interface NormalizedRule {
+  frequency: RecurrenceFrequency;
+  weekdays: number[];
+  monthDays: number[];
+  times: string[];
+  dueTime: string | null;
+  startsOn: string;
+  endsOn: string | null;
 }
 
 /**
  * Kuralı denetler ve düzenler. Hata varsa kullanıcıya gösterilecek Türkçe
  * metinle `Error` fırlatır (servis bunu 400'e çevirir).
  */
-export function normalizeRule(input: RuleInput): { frequency: RecurrenceFrequency; weekdays: number[]; dueTime: string | null; startsOn: string; endsOn: string | null } {
+export function normalizeRule(input: RuleInput): NormalizedRule {
   if (!parseDay(input.startsOn)) throw new Error('Başlangıç günü geçersiz.');
   if (input.endsOn && !parseDay(input.endsOn)) throw new Error('Bitiş günü geçersiz.');
   if (input.endsOn && input.endsOn < input.startsOn) throw new Error('Bitiş günü başlangıçtan önce olamaz.');
@@ -73,9 +124,29 @@ export function normalizeRule(input: RuleInput): { frequency: RecurrenceFrequenc
   const days = [...new Set(input.weekdays ?? [])].filter((d) => Number.isInteger(d)).sort((a, b) => a - b);
   if (days.some((d) => d < 1 || d > 7)) throw new Error('Hafta günü geçersiz.');
   let weekdays: number[];
+  let monthDays: number[] = [];
+  let times: string[] = [];
+  let dueTime = input.dueTime || null;
   switch (input.frequency) {
     case 'DAILY':
       weekdays = [];
+      break;
+    case 'MONTHLY':
+      monthDays = [...new Set(input.monthDays ?? [])].filter((d) => Number.isInteger(d)).sort((a, b) => a - b);
+      if (monthDays.length === 0) throw new Error('Ayın en az bir gününü seçin.');
+      if (monthDays.some((d) => d < 1 || d > 31)) throw new Error('Ayın günü 1 ile 31 arasında olmalı.');
+      weekdays = [];
+      break;
+    case 'MULTI_DAILY':
+      times = [...new Set((input.times ?? []).map((t) => (typeof t === 'string' ? t.trim() : t)))];
+      if (times.length === 0) throw new Error('Günlük çoklu görev için en az bir saat girin.');
+      if (times.length > MAX_DAILY_TIMES) throw new Error(`Bir günde en fazla ${MAX_DAILY_TIMES} saat girilebilir.`);
+      if (times.some((t) => typeof t !== 'string' || !TIME_RE.test(t))) throw new Error('Saatler SS:DD biçiminde olmalı (ör. 09:30).');
+      if (times.length !== (input.times ?? []).length) throw new Error('Aynı saat iki kez girilemez.');
+      times.sort();
+      // Gün seçilmediyse her gün.
+      weekdays = days.length === 7 ? [] : days;
+      dueTime = null;
       break;
     case 'WEEKDAYS':
       if (days.length === 0) throw new Error('En az bir gün seçin.');
@@ -88,16 +159,27 @@ export function normalizeRule(input: RuleInput): { frequency: RecurrenceFrequenc
     default:
       throw new Error('Tekrar türü geçersiz.');
   }
-  return { frequency: input.frequency, weekdays, dueTime: input.dueTime || null, startsOn: input.startsOn, endsOn: input.endsOn || null };
+  return { frequency: input.frequency, weekdays, monthDays, times, dueTime, startsOn: input.startsOn, endsOn: input.endsOn || null };
+}
+
+function weekdaysText(weekdays: number[]): string {
+  if (weekdays.join() === '1,2,3,4,5') return 'Hafta içi her gün';
+  if (weekdays.join() === '6,7') return 'Hafta sonu';
+  return weekdays.map((d) => WEEKDAY_SHORT[d - 1]).join(', ');
 }
 
 /** Ekranda gösterilen kısa açıklama: "Her gün · 09:00", "Pzt, Çar, Cum", "Her Pazartesi". */
-export function describeRule(rule: { frequency: RecurrenceFrequency; weekdays: number[]; dueTime: string | null }): string {
+export function describeRule(rule: { frequency: RecurrenceFrequency; weekdays: number[]; dueTime: string | null; monthDays?: number[]; times?: string[] }): string {
   let text: string;
+  if (rule.frequency === 'MULTI_DAILY') {
+    const times = rule.times ?? [];
+    const days = rule.weekdays.length ? weekdaysText(rule.weekdays) : 'Her gün';
+    const shown = times.length > 4 ? `${times.slice(0, 4).join(', ')} …` : times.join(', ');
+    return `${days} · günde ${times.length} kez${shown ? ` (${shown})` : ''}`;
+  }
   if (rule.frequency === 'DAILY') text = 'Her gün';
+  else if (rule.frequency === 'MONTHLY') text = `Her ayın ${(rule.monthDays ?? []).join(', ')}. günü`;
   else if (rule.frequency === 'WEEKLY') text = `Her ${WEEKDAY_NAMES[(rule.weekdays[0] ?? 1) - 1]}`;
-  else if (rule.weekdays.join() === '1,2,3,4,5') text = 'Hafta içi her gün';
-  else if (rule.weekdays.join() === '6,7') text = 'Hafta sonu';
-  else text = rule.weekdays.map((d) => WEEKDAY_SHORT[d - 1]).join(', ');
+  else text = weekdaysText(rule.weekdays);
   return rule.dueTime ? `${text} · ${rule.dueTime}` : text;
 }

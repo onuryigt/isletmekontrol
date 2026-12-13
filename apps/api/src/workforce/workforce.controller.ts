@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseIntPipe, 
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { KioskService } from './kiosk.service';
@@ -43,7 +44,20 @@ import {
   CreateShiftDto,
   CreateShiftRequestDto,
   CreateTaskDto,
+  CreateUrgentTaskDto,
   CreateTaskRecurrenceDto,
+  CreateTaskPoolItemsDto,
+  CreateTaskTemplateDto,
+  ChecklistItemUpdateDto,
+  ReviewTaskDto,
+  SingleTaskStatsQueryDto,
+  TaskDayQueryDto,
+  TaskLibraryQueryDto,
+  TaskPhotoQueryDto,
+  TaskQueueQueryDto,
+  TaskStatsQueryDto,
+  UpdateTaskPoolItemDto,
+  UpdateTaskTemplateDto,
   TaskRecurrenceQueryDto,
   UpdateTaskRecurrenceDto,
   DecideLeaveDto,
@@ -71,7 +85,9 @@ import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
 import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
 import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
+import { TaskLibraryService } from './task-library.service';
 import { TaskRecurrencesService } from './task-recurrences.service';
+import { TaskExportFile, TaskReportsService } from './task-reports.service';
 import { TasksService, UploadedPhoto } from './tasks.service';
 
 const Id = () => Param('id', ParseUUIDPipe);
@@ -478,10 +494,44 @@ export class TasksController {
     return this.service.list(access, q);
   }
 
+  /** Günün görevleri (43. aşama): gün, hedef türü ve rol süzgeciyle. */
+  @RequirePermission('TASK_VIEW')
+  @Get('day')
+  day(@CurrentAccess() access: Access, @Query() q: TaskDayQueryDto) {
+    return this.service.day(access, q);
+  }
+
+  /** Değerlendirme bekleyen tamamlanmış görevler. */
+  @RequirePermission('TASK_MANAGE')
+  @Get('review-queue')
+  reviewQueue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.service.reviewQueue(access, q);
+  }
+
+  /** Süresi geçmiş açık görevler ve geciken değerlendirmeler (hatırlatma verisi). */
+  @RequirePermission('TASK_MANAGE')
+  @Get('overdue')
+  overdue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.service.overdue(access, q);
+  }
+
   @RequirePermission('TASK_MANAGE')
   @Post()
   create(@CurrentAccess() access: Access, @Body() dto: CreateTaskDto) {
     return this.service.create(access, dto);
+  }
+
+  /** Yeni acil görev: tek seferlik açılır, hedefteki herkese hemen bildirilir. */
+  @RequirePermission('TASK_MANAGE')
+  @Post('urgent')
+  createUrgent(@CurrentAccess() access: Access, @Body() dto: CreateUrgentTaskDto) {
+    return this.service.create(access, dto, { urgentShortcut: true });
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Get(':id')
+  get(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.get(access, id);
   }
 
   @RequirePermission('TASK_MANAGE')
@@ -499,7 +549,27 @@ export class TasksController {
   @RequirePermission('TASK_VIEW')
   @Post(':id/complete')
   complete(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TaskDoneDto) {
-    return this.service.setDone(access, id, dto.done);
+    return this.service.setDone(access, id, dto.done, dto.note);
+  }
+
+  /** Yönetici değerlendirmesi: 1 ile 5 arası puan ve yorum. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/review')
+  review(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReviewTaskDto) {
+    return this.service.review(access, id, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Delete(':id/review')
+  clearReview(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.clearReview(access, id);
+  }
+
+  /** Süresi geçmiş görevi sorumlularına hatırlatır. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/remind')
+  remind(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.remind(access, id);
   }
 
   @RequirePermission('TASK_VIEW')
@@ -508,17 +578,17 @@ export class TasksController {
     @CurrentAccess() access: Access,
     @Id() id: string,
     @Param('index', ParseIntPipe) index: number,
-    @Body() dto: TaskDoneDto,
+    @Body() dto: ChecklistItemUpdateDto,
   ) {
-    return this.service.setChecklistItem(access, id, index, dto.done);
+    return this.service.setChecklistItem(access, id, index, { done: dto.done, note: dto.note });
   }
 
-  /** Fotoğraf ekler (multipart, alan adı `photo`). Görevi tamamlayabilen kişi. */
+  /** Fotoğraf ekler (multipart, alan adı `photo`). Görevi tamamlayabilen kişi. `itemId` verilirse o maddeye bağlanır. */
   @RequirePermission('TASK_VIEW')
   @Post(':id/photos')
   @UseInterceptors(TaskPhotoUploadInterceptor)
-  addPhoto(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedPhoto | undefined) {
-    return this.service.addPhoto(access, id, file);
+  addPhoto(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedPhoto | undefined, @Query() q: TaskPhotoQueryDto) {
+    return this.service.addPhoto(access, id, file, q.itemId);
   }
 
   @RequirePermission('TASK_VIEW')
@@ -570,10 +640,146 @@ export class TaskRecurrencesController {
     return this.service.update(access, id, dto);
   }
 
+  /** Arşivler: yeni görev açmaz, açılmış görevler ve geçmiş kalır. Geri alınabilir. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/archive')
+  @HttpCode(200)
+  archive(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.archive(access, id);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  restore(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.restore(access, id);
+  }
+
   @RequirePermission('TASK_MANAGE')
   @Delete(':id')
   remove(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.remove(access, id);
+  }
+}
+
+/** Kontrol listesi şablonları (43. aşama). Hesap geneli; görev yöneticileri. */
+@Controller('task-templates')
+export class TaskTemplatesController {
+  constructor(private readonly service: TaskLibraryService) {}
+
+  @RequirePermission('TASK_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: TaskLibraryQueryDto) {
+    return this.service.templates(access, q);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post()
+  create(@CurrentAccess() access: Access, @Body() dto: CreateTaskTemplateDto) {
+    return this.service.createTemplate(access, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateTaskTemplateDto) {
+    return this.service.updateTemplate(access, id, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/archive')
+  @HttpCode(200)
+  archive(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.archiveTemplate(access, id);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  restore(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.restoreTemplate(access, id);
+  }
+}
+
+/** Madde havuzu (43. aşama): şablon ve görevlerde yeniden kullanılan maddeler. */
+@Controller('task-pool-items')
+export class TaskPoolItemsController {
+  constructor(private readonly service: TaskLibraryService) {}
+
+  @RequirePermission('TASK_MANAGE')
+  @Get()
+  list(@CurrentAccess() access: Access, @Query() q: TaskLibraryQueryDto) {
+    return this.service.poolItems(access, q);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post()
+  add(@CurrentAccess() access: Access, @Body() dto: CreateTaskPoolItemsDto) {
+    return this.service.addPoolItems(access, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Patch(':id')
+  update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateTaskPoolItemDto) {
+    return this.service.updatePoolItem(access, id, dto);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/archive')
+  @HttpCode(200)
+  archive(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.archivePoolItem(access, id, true);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  restore(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.archivePoolItem(access, id, false);
+  }
+}
+
+/** Görev raporları (43. aşama): genel rapor ve tek görev raporu; Excel ve CSV dışa aktarım. */
+@Controller('task-reports')
+export class TaskReportsController {
+  constructor(
+    private readonly service: TaskReportsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async send(access: Access, res: Response, report: string, file: TaskExportFile) {
+    await this.audit.record(
+      { accountId: access.accountId, userId: access.userId },
+      { action: 'report.exported', entityType: 'REPORT', entityId: report, meta: { ...file.meta, format: file.filename.endsWith('.csv') ? 'csv' : 'xlsx' } },
+    );
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(file.body);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Get('general')
+  general(@CurrentAccess() access: Access, @Query() q: TaskStatsQueryDto) {
+    return this.service.general(access, q);
+  }
+
+  /** Genel raporun bir tablosu (`table`: people, tasks, branches, reviewers) Excel ya da CSV olarak. */
+  @RequirePermission('TASK_MANAGE')
+  @Get('general/export')
+  async generalExport(@CurrentAccess() access: Access, @Query() q: TaskStatsQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'tasks-general', this.service.generalExport(await this.service.general(access, q), q));
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Get('single')
+  single(@CurrentAccess() access: Access, @Query() q: SingleTaskStatsQueryDto) {
+    return this.service.single(access, q);
+  }
+
+  @RequirePermission('TASK_MANAGE')
+  @Get('single/export')
+  async singleExport(@CurrentAccess() access: Access, @Query() q: SingleTaskStatsQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'tasks-single', this.service.singleExport(await this.service.single(access, q), q));
   }
 }
 
@@ -705,6 +911,9 @@ export const WORKFORCE_CONTROLLERS = [
   BreakTypesController,
   TasksController,
   TaskRecurrencesController,
+  TaskTemplatesController,
+  TaskPoolItemsController,
+  TaskReportsController,
   LeavesController,
   BranchStaffController,
   MyBranchesController,
@@ -721,6 +930,8 @@ export const WORKFORCE_PROVIDERS = [
   BreaksService,
   TasksService,
   TaskRecurrencesService,
+  TaskLibraryService,
+  TaskReportsService,
   TaskRecurrenceScheduler,
   TaskPhotoStorage,
   LeavesService,

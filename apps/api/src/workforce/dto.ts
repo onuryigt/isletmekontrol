@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -126,9 +127,41 @@ export class UpdateAttendanceDto {
 
 // ---- Görev ----
 
+const TARGET_KINDS = ['TEAM', 'PERSON', 'ROLE'] as const;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const FREQUENCIES = ['DAILY', 'WEEKDAYS', 'WEEKLY', 'MONTHLY', 'MULTI_DAILY'] as const;
+
 export class ChecklistItemDto {
+  /** Var olan maddenin kimliği: notu, işareti ve fotoğrafları korunur. */
+  @IsOptional() @IsString() @MaxLength(40) id?: string;
   @Transform(trim) @IsString() @Length(1, 200) text: string;
-  @IsBoolean() done: boolean;
+  @IsOptional() @IsBoolean() done?: boolean;
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+}
+
+/** Yeni görev, kural ya da şablon için madde tanımı (43. aşama). */
+export class ChecklistDefDto {
+  @Transform(trim) @IsString() @Length(1, 200) text: string;
+  /** İşaretlemeden önce bu maddeye fotoğraf eklenmeli mi. */
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+}
+
+/** Madde listesi düz metin ("Zemin") ya da nesne ({ text, photoRequired }) olarak gelebilir. */
+const toDefs = ({ value }: { value: unknown }) =>
+  Array.isArray(value)
+    ? value.map((v) => (typeof v === 'string' ? Object.assign(new ChecklistDefDto(), { text: v.trim() }) : v))
+    : value;
+
+export class TaskAssigneeDto {
+  @IsUUID() membershipId: string;
+  /** false: bu kişiye görev bildirimi gitmez (acil görev hariç). */
+  @IsOptional() @IsBoolean() notify?: boolean;
+}
+
+export class TaskRoleDto {
+  @IsUUID() roleId: string;
+  /** false: bu roldeki kişilere görev bildirimi gitmez (acil görev hariç). */
+  @IsOptional() @IsBoolean() notify?: boolean;
 }
 
 export class TaskQueryDto {
@@ -142,47 +175,117 @@ export class CreateTaskDto {
   @IsUUID() branchId: string;
   @Transform(trim) @IsString() @Length(2, 160) title: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string;
+  /** Hedef (43. aşama). Verilmezse: kişi seçildiyse bireysel, rol seçildiyse rol tabanlı, yoksa ekip. */
+  @IsOptional() @IsIn(TARGET_KINDS) targetKind?: (typeof TARGET_KINDS)[number];
+  /** Tek kişi (eski alan). Birden çok kişi için `assignees`. */
   @IsOptional() @IsUUID() assigneeId?: string;
+  /** Bireysel: her kişiye ayrı görev açılır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TaskAssigneeDto)
+  assignees?: TaskAssigneeDto[];
+  /** Rol tabanlı: bu rolleri taşıyan, şubede çalışan kişiler. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TaskRoleDto)
+  roles?: TaskRoleDto[];
   @IsOptional() @IsISO8601() dueAt?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(({ value }) => (Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)) : value))
-  @IsString({ each: true }) @Length(1, 200, { each: true })
-  checklist?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
+  checklist?: ChecklistDefDto[];
   /** Tamamlarken fotoğraf zorunlu mu (31. aşama). */
   @IsOptional() @IsBoolean() photoRequired?: boolean;
+  /** Tamamlarken açıklama zorunlu mu (43. aşama). */
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  /** Acil görev: hedefteki herkese hemen bildirim gider. */
+  @IsOptional() @IsBoolean() urgent?: boolean;
+  /** Şablondan açılıyorsa şablon; `checklist` verilmezse maddeler şablondan gelir. */
+  @IsOptional() @IsUUID() templateId?: string;
 }
+
+/** "Yeni acil görev" kısayolu: yalnızca başlık ve şube zorunlu; ekip görevi, tek seferlik, acil. */
+export class CreateUrgentTaskDto extends CreateTaskDto {}
 
 export class UpdateTaskDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 160) title?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string | null;
   /** null: atamayı kaldırır (şubedeki herkese açık). */
   @IsOptional() @IsUUID() assigneeId?: string | null;
+  /** Rol tabanlı görevde roller değiştirilebilir (hedef türü değişmez). */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID(undefined, { each: true }) roleIds?: string[];
   @IsOptional() @IsISO8601() dueAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto)
   checklist?: ChecklistItemDto[];
   @IsOptional() @IsBoolean() photoRequired?: boolean;
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  @IsOptional() @IsBoolean() urgent?: boolean;
 }
 
 export class TaskDoneDto {
   @IsBoolean() done: boolean;
+  /** Tamamlayan kişinin açıklaması (görev "açıklama zorunlu" ise gerekli). */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) note?: string;
+}
+
+export class ChecklistItemUpdateDto {
+  @IsOptional() @IsBoolean() done?: boolean;
+  /** Maddeye not; boş metin ya da null notu siler. */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string | null;
+}
+
+export class TaskPhotoQueryDto {
+  /** Fotoğrafın bağlanacağı kontrol listesi maddesi. Verilmezse görevin geneline eklenir. */
+  @IsOptional() @IsString() @MaxLength(40) itemId?: string;
+}
+
+export class ReviewTaskDto {
+  @IsInt() @Min(1) @Max(5) rating: number;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) comment?: string;
+}
+
+export class TaskQueueQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class TaskDayQueryDto {
+  /** "YYYY-MM-DD"; verilmezse bugün. */
+  @IsOptional() @Matches(DAY) day?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(TARGET_KINDS) targetKind?: (typeof TARGET_KINDS)[number];
+  @IsOptional() @IsUUID() roleId?: string;
 }
 
 const trimList = ({ value }: { value: unknown }) => (Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)) : value);
+
+/** `trimList` gibi; boş satırları da atar (toplu yapıştırma için). */
+const trimLines = ({ value }: { value: unknown }) =>
+  Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== '') : value;
 
 /** Tekrarlı görev kuralı (31. aşama). Gün ve saatler şubenin yerel saatiyle. */
 export class CreateTaskRecurrenceDto {
   @IsUUID() branchId: string;
   @Transform(trim) @IsString() @Length(2, 160) title: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsIn(TARGET_KINDS) targetKind?: (typeof TARGET_KINDS)[number];
   @IsOptional() @IsUUID() assigneeId?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(trimList) @IsString({ each: true }) @Length(1, 200, { each: true })
-  checklist?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TaskAssigneeDto)
+  assignees?: TaskAssigneeDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TaskRoleDto)
+  roles?: TaskRoleDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
+  checklist?: ChecklistDefDto[];
   @IsOptional() @IsBoolean() photoRequired?: boolean;
-  @IsIn(['DAILY', 'WEEKDAYS', 'WEEKLY']) frequency: 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  /** Acil: her açılan görevde hedefteki herkese bildirim gider. */
+  @IsOptional() @IsBoolean() urgent?: boolean;
+  @IsOptional() @IsUUID() templateId?: string;
+  @IsIn(FREQUENCIES) frequency: (typeof FREQUENCIES)[number];
   /** 1 = Pazartesi … 7 = Pazar */
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true })
   weekdays?: number[];
+  /** MONTHLY: ayın günleri (1–31). */
+  @IsOptional() @IsArray() @ArrayMaxSize(31) @IsInt({ each: true }) @Min(1, { each: true }) @Max(31, { each: true })
+  monthDays?: number[];
+  /** MULTI_DAILY: günün saatleri ("SS:DD", 1–24 adet). */
+  @IsOptional() @IsArray() @ArrayMaxSize(24) @Transform(trimList) @Matches(TIME, { each: true, message: 'times must match' })
+  times?: string[];
   /** "SS:DD" */
-  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'dueTime must match' }) dueTime?: string;
+  @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string;
   /** "YYYY-MM-DD"; verilmezse bugün. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string;
@@ -191,16 +294,28 @@ export class CreateTaskRecurrenceDto {
 export class UpdateTaskRecurrenceDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 160) title?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string | null;
-  /** null: şubedeki herkes. */
+  /** null: şubedeki herkes (eski alan). */
   @IsOptional() @IsUUID() assigneeId?: string | null;
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @Transform(trimList) @IsString({ each: true }) @Length(1, 200, { each: true })
-  checklist?: string[];
+  /** Bireysel kuralda kişiler ve bildirim seçimi (hedef türü değişmez). */
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TaskAssigneeDto)
+  assignees?: TaskAssigneeDto[];
+  /** Rol tabanlı kuralda roller ve bildirim seçimi. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TaskRoleDto)
+  roles?: TaskRoleDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
+  checklist?: ChecklistDefDto[];
   @IsOptional() @IsBoolean() photoRequired?: boolean;
-  @IsOptional() @IsIn(['DAILY', 'WEEKDAYS', 'WEEKLY']) frequency?: 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  @IsOptional() @IsBoolean() urgent?: boolean;
+  @IsOptional() @IsIn(FREQUENCIES) frequency?: (typeof FREQUENCIES)[number];
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true })
   weekdays?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(31) @IsInt({ each: true }) @Min(1, { each: true }) @Max(31, { each: true })
+  monthDays?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(24) @Transform(trimList) @Matches(TIME, { each: true, message: 'times must match' })
+  times?: string[];
   /** null: saat yok. */
-  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'dueTime must match' }) dueTime?: string | null;
+  @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string | null;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   /** null: bitiş yok. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string | null;
@@ -210,6 +325,65 @@ export class UpdateTaskRecurrenceDto {
 
 export class TaskRecurrenceQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
+  /** true: arşivdeki kurallar. */
+  @IsOptional() @IsIn(['true', 'false']) archived?: 'true' | 'false';
+}
+
+// ---- Görev şablonları ve madde havuzu (43. aşama) ----
+
+export class TaskLibraryQueryDto {
+  /** true: arşivdekiler. */
+  @IsOptional() @IsIn(['true', 'false']) archived?: 'true' | 'false';
+}
+
+export class CreateTaskTemplateDto {
+  @Transform(trim) @IsString() @Length(2, 120) name: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string;
+  @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
+  items: ChecklistDefDto[];
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+}
+
+export class UpdateTaskTemplateDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(2, 120) name?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
+  items?: ChecklistDefDto[];
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+}
+
+/** Havuza madde ekleme: bir ya da birden çok madde ("her satır ayrı madde"). */
+export class CreateTaskPoolItemsDto {
+  /** Her satır bir madde. Boş satırlar atlanır. */
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @Transform(trimLines) @IsString({ each: true }) @Length(1, 200, { each: true })
+  texts: string[];
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(60) category?: string;
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+}
+
+export class UpdateTaskPoolItemDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 200) text?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(60) category?: string | null;
+  @IsOptional() @IsBoolean() photoRequired?: boolean;
+}
+
+// ---- Görev raporları (43. aşama) ----
+
+export class TaskStatsQueryDto {
+  /** "YYYY-MM-DD" (dahil). Verilmezse son 30 gün. */
+  @IsOptional() @Matches(DAY) from?: string;
+  @IsOptional() @Matches(DAY) to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(['xlsx', 'csv']) format?: 'xlsx' | 'csv';
+  /** Dışa aktarılacak tablo (genel rapor): kişiler, görevler, şubeler ya da değerlendirenler. */
+  @IsOptional() @IsIn(['people', 'tasks', 'branches', 'reviewers']) table?: 'people' | 'tasks' | 'branches' | 'reviewers';
+}
+
+export class SingleTaskStatsQueryDto extends TaskStatsQueryDto {
+  /** Raporu istenen görev: "recurrence:<kimlik>", "group:<kimlik>" ya da "task:<kimlik>". */
+  @Matches(/^(recurrence|group|task):[0-9a-f-]{36}$/i, { message: 'Geçerli bir görev anahtarı verin.' }) key: string;
 }
 
 // ---- İzin ----

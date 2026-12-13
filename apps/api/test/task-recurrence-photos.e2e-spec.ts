@@ -92,7 +92,9 @@ describe('tekrarlı görevler ve fotoğraflı tamamlama', () => {
       let mine = (await tasksOf(staff)).filter((t) => t.recurrenceId === created.body.id);
       expect(mine).toHaveLength(1);
       expect(mine[0]).toMatchObject({ title: 'Açılış kontrolü', occurrenceDate: today, recurrenceLabel: 'Her gün', photoRequired: true, dueAt: null });
-      expect(mine[0].checklist).toEqual([{ text: 'Işıklar', done: false }, { text: 'Kasa', done: false }]);
+      // 43. aşama: maddeler kimlik, fotoğraf zorunluluğu, not ve işaretleyen bilgisiyle döner.
+      const item = (text: string) => ({ id: expect.any(String), text, done: false, photoRequired: false, note: null, doneAt: null, doneByName: null, photoCount: 0 });
+      expect(mine[0].checklist).toEqual([item('Işıklar'), item('Kasa')]);
 
       // Zamanlayıcı aynı gün tekrar çalışır: ikinci görev yok.
       await recurrences.generateAccount(A.accountId);
