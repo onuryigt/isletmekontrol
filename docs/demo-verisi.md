@@ -17,9 +17,13 @@ Panelin dolu hâlini göstermek için gerçekçi bir işletme kurar: **Kıyı Ka
 - **Görevler:** açılış / kapanış listeleri, fotoğraflı haftalık temizlik, tamamlanmış ve gecikmiş görevler.
 - **Personel dosyası:** işe giriş tarihleri (kıdem), üç belge türü, kişilerin belgeleri (biri süresi dolmuş, biri dolmak
   üzere, biri eksik), bir teşekkür ve bir uyarı kaydı, onay bekleyen bir özlük düzeltmesi. Kimlik numarası ve IBAN yoktur.
+- **Stok:** her şubede satış deposu, ilk şubede ayrıca Kuru Depo; altı kategoride 41 ürün kartı (birkaçı barkodlu),
+  şube başına üç teslimatlık stok girişi (serbest metin tedarikçi ve fatura numarası, zamanla artan alış fiyatı), son
+  haftaya yayılmış 12 zayi kaydı ve dört ürünü kritik seviyenin altına düşüren sayım düzeltmesi (kritik stok bildirimi
+  buradan doğar). Tedarikçi adları, fatura numaraları ve barkodlar uydurmadır.
 - **Diğer:** müsaitlik, açık vardiya ve başvurular, bir vardiya devri isteği.
 
-Hesap 60 günlük denemede, Satış, Prim ve Kasa bağlantısı modülleri açık.
+Hesap 60 günlük denemede, Satış, Prim, Kasa bağlantısı ve Stok modülleri açık.
 
 ## Giriş
 

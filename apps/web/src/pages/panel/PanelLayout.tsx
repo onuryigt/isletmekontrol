@@ -31,6 +31,13 @@ import InsightsIcon from '@mui/icons-material/Insights';
 import PriceCheckIcon from '@mui/icons-material/PriceCheck';
 import SavingsIcon from '@mui/icons-material/Savings';
 import TuneIcon from '@mui/icons-material/Tune';
+import CategoryIcon from '@mui/icons-material/Category';
+import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
+import Inventory2Icon from '@mui/icons-material/Inventory2';
+import MoveToInboxIcon from '@mui/icons-material/MoveToInbox';
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
+import WarehouseIcon from '@mui/icons-material/Warehouse';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
@@ -78,6 +85,7 @@ import { BRAND } from '../../config';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
+import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
@@ -181,6 +189,18 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
+    ],
+  },
+  {
+    label: 'Stok',
+    items: [
+      { to: STOCK_PATHS.overview, label: 'Stok genel bakış', icon: <SpaceDashboardIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK_PATHS.levels, label: 'Stok durumu', icon: <Inventory2Icon />, permission: 'STOCK_VIEW' },
+      { to: STOCK_PATHS.entries, label: 'Stok girişi', icon: <MoveToInboxIcon />, anyOf: STOCK_ENTRY_READERS },
+      { to: STOCK_PATHS.wastes, label: 'Zayi', icon: <DeleteSweepIcon />, anyOf: STOCK_WASTE_READERS },
+      { to: STOCK_PATHS.products, label: 'Ürün kartları', icon: <CategoryIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK_PATHS.movements, label: 'Stok hareketleri', icon: <ReceiptLongIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL },
     ],
   },
   {

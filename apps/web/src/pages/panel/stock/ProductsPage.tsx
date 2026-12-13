@@ -1,0 +1,569 @@
+/**
+ * Ürün kartları: aranabilir ve süzülebilir liste, arşiv sekmesi, ekleme ve
+ * düzenleme penceresi (barkodlar okuyucuyla eklenebilir), Excel ve CSV dışa
+ * aktarma, ön izlemeli içe aktarma. Satıra tıklayınca ürün ayrıntısı açılır.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import CameraAltOutlinedIcon from '@mui/icons-material/CameraAltOutlined';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import {
+  Alert,
+  Button,
+  Card,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Grid,
+  IconButton,
+  InputAdornment,
+  MenuItem,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { StatTile, StatusBadge } from '../../../components/ui';
+import { fmtMoney } from '../../../lib/format';
+import { useAccountMutation } from '../../../lib/queries';
+import {
+  fmtUnitCost,
+  parseQty,
+  type Product,
+  productPath,
+  type ProductRow,
+  type ProductType,
+  qtyInput,
+  showQty,
+  STOCK_INVALIDATE,
+  stockQs,
+  useCategories,
+  useProducts,
+  useStockMeta,
+  useUnits,
+} from '../../../lib/stock';
+import {
+  BranchSelect,
+  BusinessSelect,
+  cameraScanSupported,
+  ExportButtons,
+  Filters,
+  ImportDialog,
+  kurusOf,
+  Money,
+  MoneyField,
+  numCell,
+  QtyField,
+  ScanDialog,
+  SearchField,
+  SortCell,
+  sortRows,
+  tlInput,
+  useSort,
+  useStockScope,
+  useUrlParam,
+} from './common';
+
+const MAX_BARCODES = 10;
+
+/** Barkod listesi: okuyucu barkodu yazıp Enter gönderir, her Enter bir barkod ekler. */
+function BarcodeInput({ value, onChange }: { value: string[]; onChange(v: string[]): void }) {
+  const [text, setText] = useState('');
+  const [scan, setScan] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const add = (raw: string) => {
+    const code = raw.replace(/\s+/g, '');
+    if (!code) return;
+    if (!/^[\x21-\x7e]{3,64}$/.test(code)) return setError('Barkod 3 ile 64 karakter arasında olmalı ve Türkçe harf içermemeli.');
+    if (value.includes(code)) return setError('Bu barkod zaten ekli.');
+    if (value.length >= MAX_BARCODES) return setError(`Bir ürüne en çok ${MAX_BARCODES} barkod eklenebilir.`);
+    setError(null);
+    onChange([...value, code]);
+    setText('');
+  };
+  return (
+    <div>
+      <TextField
+        size="small"
+        label="Barkod ekle"
+        placeholder="Okutun ya da yazıp Enter'a basın"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            add(text);
+          }
+        }}
+        onBlur={() => text.trim() && add(text)}
+        error={!!error}
+        helperText={error ?? 'Bir ürünün birden çok barkodu olabilir (farklı ambalaj ya da tedarikçi).'}
+        fullWidth
+        slotProps={{
+          htmlInput: { maxLength: 64, 'aria-label': 'Barkod ekle' },
+          input: {
+            endAdornment: cameraScanSupported() ? (
+              <InputAdornment position="end">
+                <Tooltip title="Barkodu kamerayla okut">
+                  <IconButton size="small" aria-label="Barkodu kamerayla okut" onClick={() => setScan(true)}>
+                    <CameraAltOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </InputAdornment>
+            ) : undefined,
+          },
+        }}
+      />
+      {value.length > 0 && (
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }} aria-label="Ekli barkodlar">
+          {value.map((b) => (
+            <Chip key={b} size="small" label={b} onDelete={() => onChange(value.filter((x) => x !== b))} />
+          ))}
+        </Stack>
+      )}
+      {scan && (
+        <ScanDialog
+          onClose={() => setScan(false)}
+          onText={(t) => {
+            setScan(false);
+            add(t);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+interface Draft {
+  name: string;
+  code: string;
+  categoryId: string;
+  type: ProductType;
+  unitId: string;
+  displayUnitId: string;
+  criticalLevel: string;
+  maxLevel: string;
+  listPrice: string;
+  barcodes: string[];
+  brand: string;
+  notes: string;
+}
+
+export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
+  const meta = useStockMeta();
+  const units = useUnits();
+  const categories = useCategories(businessId);
+  const [d, setD] = useState<Draft>(() => ({
+    name: product?.name ?? '',
+    code: product?.code ?? '',
+    categoryId: product?.category.id ?? '',
+    type: product?.type ?? 'RAW',
+    unitId: product?.unit.id ?? '',
+    displayUnitId: product?.displayUnit?.id ?? '',
+    criticalLevel: qtyInput(product?.criticalLevel),
+    maxLevel: qtyInput(product?.maxLevel),
+    listPrice: tlInput(product?.listPrice),
+    barcodes: product?.barcodes ?? [],
+    brand: product?.brand ?? '',
+    notes: product?.notes ?? '',
+  }));
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
+
+  const allUnits = (units.data?.items ?? []).filter((u) => !u.archived || u.id === product?.unit.id || u.id === product?.displayUnit?.id);
+  const unit = allUnits.find((u) => u.id === d.unitId);
+  const family = allUnits.filter((u) => unit && u.family === unit.family);
+  const active = categories.data?.items ?? [];
+  const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: `${product.category.name} (arşivli)` }] : active;
+
+  const submit = () => {
+    const critical = d.criticalLevel.trim() ? parseQty(d.criticalLevel) : null;
+    const max = d.maxLevel.trim() ? parseQty(d.maxLevel) : null;
+    const price = d.listPrice.trim() ? kurusOf(d.listPrice) : null;
+    if (!d.name.trim()) return setError('Ürün adını yazın.');
+    if (!d.categoryId) return setError('Kategoriyi seçin.');
+    if (!d.unitId) return setError('Stok birimini seçin.');
+    if (d.criticalLevel.trim() && critical === null) return setError('Kritik seviye geçerli bir sayı olmalı.');
+    if (d.maxLevel.trim() && max === null) return setError('Azami seviye geçerli bir sayı olmalı.');
+    if (critical !== null && max !== null && max < critical) return setError('Azami seviye kritik seviyeden küçük olamaz.');
+    if (d.listPrice.trim() && price === null) return setError('Liste fiyatı geçerli bir tutar olmalı.');
+    setError(null);
+    const body: Record<string, unknown> = {
+      name: d.name.trim(),
+      type: d.type,
+      displayUnitId: d.displayUnitId || null,
+      criticalLevel: critical,
+      maxLevel: max,
+      listPrice: price,
+      barcodes: d.barcodes,
+      brand: d.brand.trim() || null,
+      notes: d.notes.trim() || null,
+    };
+    if (d.code.trim()) body.code = d.code.trim();
+    if (!product) Object.assign(body, { businessId, categoryId: d.categoryId, unitId: d.unitId });
+    else {
+      if (d.categoryId !== product.category.id) body.categoryId = d.categoryId;
+      if (d.unitId !== product.unit.id) body.unitId = d.unitId;
+    }
+    save.mutate(body, { onSuccess: (saved) => onClose(saved) });
+  };
+
+  return (
+    <Dialog open onClose={() => onClose()} maxWidth="md" fullWidth>
+      <DialogTitle>{product ? 'Ürün kartını düzenle' : 'Ürün kartı ekle'}</DialogTitle>
+      <DialogContent>
+        <Grid container spacing={2} sx={{ mt: 0 }}>
+          <Grid size={{ xs: 12, sm: 8 }}>
+            <TextField size="small" label="Ürün adı" value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <TextField size="small" label="Stok kodu" value={d.code} onChange={(e) => set({ code: e.target.value })} fullWidth helperText={product ? undefined : 'Boş bırakılırsa kendiliğinden verilir.'} slotProps={{ htmlInput: { maxLength: 40 } }} />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <TextField select size="small" label="Kategori" value={categoryOptions.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
+              {categoryOptions.map((c) => (
+                <MenuItem key={c.id} value={c.id}>
+                  {c.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <TextField select size="small" label="Tip" value={d.type} onChange={(e) => set({ type: e.target.value as ProductType })} fullWidth>
+              {(meta.data?.productTypes ?? []).map((t) => (
+                <MenuItem key={t.key} value={t.key}>
+                  {t.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <TextField size="small" label="Marka" value={d.brand} onChange={(e) => set({ brand: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <TextField
+              select
+              size="small"
+              label="Stok birimi"
+              value={allUnits.some((u) => u.id === d.unitId) ? d.unitId : ''}
+              onChange={(e) => set({ unitId: e.target.value, displayUnitId: '' })}
+              required
+              fullWidth
+              helperText="Bakiye bu birimle tutulur. İlk hareketten sonra değiştirilemez."
+            >
+              {allUnits.map((u) => (
+                <MenuItem key={u.id} value={u.id}>
+                  {u.name} ({u.abbreviation})
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <TextField select size="small" label="Gösterim birimi" value={family.some((u) => u.id === d.displayUnitId) ? d.displayUnitId : ''} onChange={(e) => set({ displayUnitId: e.target.value })} fullWidth disabled={!unit} helperText="Listelerde miktar bu birimle gösterilir (ör. stok g, gösterim kg).">
+              <MenuItem value="">Stok birimiyle aynı</MenuItem>
+              {family
+                .filter((u) => u.id !== d.unitId)
+                .map((u) => (
+                  <MenuItem key={u.id} value={u.id}>
+                    {u.name} ({u.abbreviation})
+                  </MenuItem>
+                ))}
+            </TextField>
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <QtyField label="Kritik seviye" value={d.criticalLevel} onChange={(criticalLevel) => set({ criticalLevel })} unit={unit?.abbreviation} fullWidth helperText="Şubedeki toplam bu seviyeye inince bildirim gider." />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <QtyField label="Azami seviye" value={d.maxLevel} onChange={(maxLevel) => set({ maxLevel })} unit={unit?.abbreviation} fullWidth helperText="İsteğe bağlı: sipariş için hedef seviye." />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 4 }}>
+            <MoneyField label="Liste fiyatı" value={d.listPrice} onChange={(listPrice) => set({ listPrice })} fullWidth helperText={unit ? `1 ${unit.abbreviation} için beklenen alış fiyatı.` : 'Beklenen alış fiyatı.'} />
+          </Grid>
+          <Grid size={12}>
+            <BarcodeInput value={d.barcodes} onChange={(barcodes) => set({ barcodes })} />
+          </Grid>
+          <Grid size={12}>
+            <TextField size="small" label="Not" value={d.notes} onChange={(e) => set({ notes: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          </Grid>
+          {(error || save.error || units.error || categories.error) && (
+            <Grid size={12}>
+              {error && <Alert severity="error">{error}</Alert>}
+              <ErrorAlert error={save.error ?? units.error ?? categories.error} />
+            </Grid>
+          )}
+        </Grid>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => onClose()}>Vazgeç</Button>
+        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const SORT_KEYS = ['code', 'name', 'category', 'quantity', 'lastCost', 'stockValue'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+export function StockProductsPage() {
+  const scope = useStockScope();
+  const meta = useStockMeta();
+  const navigate = useNavigate();
+  const [tab, setTab] = useUrlParam('sekme', 'acik');
+  const [categoryId, setCategoryId] = useUrlParam('kategori');
+  const [type, setType] = useUrlParam('tip');
+  const [critical, setCritical] = useUrlParam('kritik');
+  const [q, setQ] = useUrlParam('ara');
+  const [sort, toggleSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
+  const [editing, setEditing] = useState<Product | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [confirm, setConfirm] = useState<{ p: ProductRow; action: 'archive' | 'restore' } | null>(null);
+  const archived = tab === 'arsiv';
+  const filter = { businessId: scope.businessId, branchId: scope.branchId, categoryId, type, q: q.trim(), archived, critical: critical === '1' && !archived };
+  const list = useProducts(filter);
+  const act = useAccountMutation((api, v: { p: ProductRow; action: 'archive' | 'restore' }) => api.post(`/stock/products/${v.p.id}/${v.action}`, {}), STOCK_INVALIDATE);
+  const data = list.data;
+  const rows = data
+    ? sortRows(data.items, sort, (p, key) => (key === 'category' ? p.category.name : key === 'quantity' ? p.quantity : key === 'lastCost' ? p.lastCost : key === 'stockValue' ? p.stockValue : p[key]))
+    : [];
+  const filtered = !!(categoryId || type || q.trim() || critical === '1');
+
+  return (
+    <>
+      <PageHeader
+        title="Ürün kartları"
+        subtitle="Stokta izlenen ürünler: birim, kritik seviye, barkod ve son alış fiyatıyla."
+        action={
+          data?.canManage && (
+            <Stack direction="row" spacing={1}>
+              <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
+                İçe aktar
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                Ürün ekle
+              </Button>
+            </Stack>
+          )
+        }
+      />
+      <Tabs value={archived ? 'arsiv' : 'acik'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} aria-label="Ürün kartları">
+        <Tab value="acik" label="Açık" />
+        <Tab value="arsiv" label={data && data.total.archivedCount > 0 ? `Arşiv (${data.total.archivedCount})` : 'Arşiv'} />
+      </Tabs>
+      <Filters>
+        <BusinessSelect scope={scope} />
+        <BranchSelect branches={scope.branches.filter((b) => b.businessId === scope.businessId)} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
+        <TextField select size="small" label="Kategori" value={data?.categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">Bütün kategoriler</MenuItem>
+          {(data?.categories ?? []).map((c) => (
+            <MenuItem key={c.id} value={c.id}>
+              {c.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Tip" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">Bütün tipler</MenuItem>
+          {(meta.data?.productTypes ?? []).map((t) => (
+            <MenuItem key={t.key} value={t.key}>
+              {t.label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <SearchField value={q} onChange={setQ} placeholder="Ad, stok kodu, marka ya da barkod" />
+        {!archived && <Chip label="Yalnızca kritik seviyedekiler" variant={critical === '1' ? 'filled' : 'outlined'} color={critical === '1' ? 'primary' : 'default'} onClick={() => setCritical(critical === '1' ? '' : '1')} />}
+      </Filters>
+      {((list.isPending && !!scope.businessId) || scope.list.isPending) && <Loading />}
+      <ErrorAlert error={list.error ?? scope.list.error} />
+      {scope.list.data && scope.branches.length === 0 && <EmptyState title="Görebildiğiniz şube yok" text="Stok depoları şubelere bağlıdır. Önce bir şube ekleyin ya da yetkinizi kontrol edin." />}
+
+      {data && (
+        <>
+          {!archived && (
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label="Ürün" value={data.total.count} />
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label="Kritik seviyede" value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} />
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label="Stok değeri" value={fmtMoney(data.total.stockValue)} note="Son alış fiyatıyla" />
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label="Alış fiyatı olmayan" value={data.total.unpricedCount} note="Değere katılmaz" />
+              </Grid>
+            </Grid>
+          )}
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              {rows.length} ürün{data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
+            </Typography>
+            <ExportButtons path={`/stock/products/export${stockQs(filter)}`} name="urun-kartlari" disabled={rows.length === 0} />
+          </Stack>
+          {rows.length === 0 ? (
+            archived ? (
+              <EmptyState title="Arşivde ürün yok" text="Arşivlenen ürün kartları burada görünür ve geri alınabilir." />
+            ) : filtered ? (
+              <EmptyState title="Süzgeçlere uyan ürün yok" text="Süzgeçleri değiştirin ya da aramayı temizleyin." />
+            ) : (
+              <EmptyState
+                title="Henüz ürün kartı yok"
+                text={data.canManage ? 'İlk ürünü ekleyin ya da listenizi Excel dosyasından içe aktarın.' : 'Ürün kartlarını stok yöneticisi ekler.'}
+                action={
+                  data.canManage && (
+                    <Stack direction="row" spacing={1} justifyContent="center">
+                      <Button variant="contained" onClick={() => setEditing('new')}>
+                        Ürün ekle
+                      </Button>
+                      <Button variant="outlined" onClick={() => setImporting(true)}>
+                        Excel'den içe aktar
+                      </Button>
+                    </Stack>
+                  )
+                }
+              />
+            )
+          ) : (
+            <TableContainer component={Card}>
+              <Table size="small" aria-label="Ürün kartları">
+                <TableHead>
+                  <TableRow>
+                    <SortCell id="code" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Stok kodu
+                    </SortCell>
+                    <SortCell id="name" sort={sort} onSort={toggleSort}>
+                      Ürün
+                    </SortCell>
+                    <SortCell id="category" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Kategori
+                    </SortCell>
+                    <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Tip</TableCell>
+                    <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
+                      Miktar
+                    </SortCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Kritik seviye
+                    </TableCell>
+                    <SortCell id="lastCost" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Son alış
+                    </SortCell>
+                    <SortCell id="stockValue" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Stok değeri
+                    </SortCell>
+                    <TableCell>Durum</TableCell>
+                    {data.canManage && <TableCell align="right">İşlemler</TableCell>}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.map((p) => (
+                    <TableRow key={p.id} hover sx={{ cursor: 'pointer' }} onClick={() => navigate(productPath(p.id))}>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.code}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2" component="a" href={productPath(p.id)} onClick={(e) => e.preventDefault()} sx={{ color: 'inherit', textDecoration: 'none', fontWeight: 500 }}>
+                          {p.name}
+                        </Typography>
+                        {p.brand && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {p.brand}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.category.name}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{p.typeLabel}</TableCell>
+                      <TableCell align="right" sx={numCell}>
+                        {showQty(p.quantity, p.unit, p.displayUnit)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
+                        {p.criticalLevel === null ? '–' : showQty(p.criticalLevel, p.unit, p.displayUnit)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
+                        {p.lastCost === null ? '–' : `${fmtUnitCost(p.lastCost)} / ${p.unit.abbreviation}`}
+                      </TableCell>
+                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                        <Money v={p.stockValue} />
+                      </TableCell>
+                      <TableCell>
+                        {p.archived ? <StatusBadge status="locked" label="Arşivli" /> : p.critical ? <StatusBadge status="critical" label="Kritik" /> : p.quantity < 0 ? <StatusBadge status="behind" label="Eksi bakiye" /> : <StatusBadge status="ontrack" label="Yeterli" />}
+                      </TableCell>
+                      {data.canManage && (
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                          {p.archived ? (
+                            <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })}>
+                              Geri al
+                            </Button>
+                          ) : (
+                            <>
+                              <Button size="small" onClick={() => setEditing(p)}>
+                                Düzenle
+                              </Button>
+                              <Button size="small" color="error" onClick={() => setConfirm({ p, action: 'archive' })}>
+                                Arşivle
+                              </Button>
+                            </>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+
+      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {importing && scope.businessId && (
+        <ImportDialog
+          title="Ürün kartlarını içe aktar"
+          intro="Stok kodu eşleşen ürünler güncellenir, eşleşmeyenler yeni kart olarak eklenir. Güncellemede boş bırakılan hücre eski değerini korur. Dosyada olmayan kategoriler kendiliğinden açılır."
+          columns={meta.data?.productColumns ?? []}
+          required={['name']}
+          endpoint="/stock/products/import"
+          body={{ businessId: scope.businessId }}
+          templatePath={`/stock/products/export${stockQs({ businessId: scope.businessId, format: 'xlsx' })}`}
+          templateName="urun-kartlari.xlsx"
+          onClose={() => setImporting(false)}
+        />
+      )}
+      {confirm && (
+        <ConfirmDialog
+          open
+          title={confirm.action === 'archive' ? 'Ürün kartı arşivlensin mi?' : 'Ürün kartı geri alınsın mı?'}
+          text={
+            confirm.action === 'archive'
+              ? `"${confirm.p.name}" listelerden ve ürün seçeneklerinden kalkar; hareket geçmişi korunur. Bakiyesi sıfır olmayan ürün arşivlenemez.`
+              : `"${confirm.p.name}" yeniden listelerde ve ürün seçeneklerinde görünür.`
+          }
+          confirmLabel={confirm.action === 'archive' ? 'Arşivle' : 'Geri al'}
+          danger={confirm.action === 'archive'}
+          busy={act.isPending}
+          error={act.error}
+          onConfirm={() => act.mutate(confirm, { onSuccess: () => setConfirm(null) })}
+          onClose={() => {
+            act.reset();
+            setConfirm(null);
+          }}
+        />
+      )}
+    </>
+  );
+}

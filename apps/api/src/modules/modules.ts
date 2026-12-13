@@ -70,6 +70,15 @@ export const MODULES = [
     permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'],
     requires: [],
   },
+  {
+    key: 'STOCK',
+    label: 'Stok',
+    description:
+      'Şube depoları, stok birimleri ve çevrimleri, kategorili ürün kartları (hammadde, yarı mamul, mamul; kritik seviye, barkod), fiyatlı stok girişi, depo bazında stok durumu ve değeri, tek hareket defteri, nedenli elle düzeltme, atık / zayi kaydı, kritik stok bildirimi, barkod okutma ve Excel ile içe-dışa aktarma. Başka modül gerektirmez. Kapatınca kayıtlar silinmez.',
+    defaultEnabled: false,
+    permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'],
+    requires: [],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];

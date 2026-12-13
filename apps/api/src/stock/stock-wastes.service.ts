@@ -1,0 +1,366 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
+import { convertQuantity, dec, valueOf } from './stock';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, StockBranch, unitMap, visibleBranches } from './stock-common';
+import { unitsFor } from './stock-entries.service';
+import { StockLedger } from './stock-ledger';
+import { StockPhotoStorage } from './stock-photo-storage';
+import { ExportFile, exportFile } from './stock-products.service';
+import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
+
+const PAGE_SIZE = 100;
+const EXPORT_LIMIT = 20_000;
+const WASTE_READERS = ['STOCK_VIEW', 'STOCK_WASTE'] as const;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+export interface UploadedPhoto {
+  buffer: Buffer;
+  size: number;
+}
+
+const WASTE_INCLUDE = {
+  product: { select: { name: true, code: true, unit: { select: { abbreviation: true } } } },
+  unit: { select: { abbreviation: true } },
+  reason: { select: { name: true } },
+  warehouse: { select: { name: true } },
+} satisfies Prisma.StockWasteInclude;
+type WasteRow = Prisma.StockWasteGetPayload<{ include: typeof WASTE_INCLUDE }>;
+
+/** Atık / zayi: stoktan düşer, nedeni kayıtlıdır, iptal edilirse ters hareket yazılır. */
+@Injectable()
+export class StockWastesService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly ledger: StockLedger,
+    private readonly photos: StockPhotoStorage,
+  ) {}
+
+  /**
+   * Bir ya da birkaç zayi satırını birlikte kaydeder. Depodaki miktardan
+   * fazlası 409 INSUFFICIENT_STOCK döner; `force` ile yine de kaydedilir
+   * (bakiye eksiye düşer ve eksik girişi gösterir).
+   */
+  create(access: Access, dto: CreateWastesDto) {
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_WASTE'], { active: true });
+      const wasteDate = documentDay(dto.wasteDate, branch.tz);
+      await ensureWasteReasons(tx, access.accountId, warehouse.businessId);
+      const units = await unitMap(tx);
+      const [cards, reasons] = await Promise.all([
+        tx.stockProduct.findMany({ where: { id: { in: [...new Set(dto.lines.map((l) => l.productId))] } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } }),
+        tx.stockWasteReason.findMany({ where: { id: { in: [...new Set(dto.lines.map((l) => l.reasonId))] } }, select: { id: true, name: true, businessId: true, archivedAt: true } }),
+      ]);
+      const cardOf = new Map(cards.map((p) => [p.id, p]));
+      const reasonOf = new Map(reasons.map((r) => [r.id, r]));
+      const batchId = dto.lines.length > 1 ? randomUUID() : null;
+      const prepared = dto.lines.map((l, i) => {
+        const p = cardOf.get(l.productId);
+        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+        if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; zayi girilemez.`);
+        const reason = reasonOf.get(l.reasonId);
+        if (!reason || reason.businessId !== warehouse.businessId) throw new BadRequestException(`${p.name}: zayi nedeni bulunamadı.`);
+        if (reason.archivedAt) throw new BadRequestException(`"${reason.name}" nedeni arşivde; başka bir neden seçin.`);
+        const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+        const base = convertQuantity(l.quantity, from, to);
+        if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+        return { id: randomUUID(), line: l, product: p, reason, base };
+      });
+      const name = await actorName(tx, access);
+      await this.ledger.post(
+        tx,
+        { accountId: access.accountId, userId: access.userId, name },
+        prepared.map((p) => ({
+          warehouseId: warehouse.id,
+          productId: p.product.id,
+          type: 'WASTE' as const,
+          quantity: p.base.neg(),
+          enteredQuantity: dec(p.line.quantity),
+          enteredUnitId: p.line.unitId,
+          businessDate: wasteDate,
+          sourceType: 'WASTE',
+          sourceId: p.id,
+          reasonCode: p.reason.id,
+          note: p.line.note,
+        })),
+        { allowNegative: !!dto.force },
+      );
+      // Ürün kartları kilitli: zayi tutarı o andaki son alış fiyatıyla hesaplanır.
+      const costs = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...cardOf.keys()] } }, select: { id: true, lastCost: true } })).map((c) => [c.id, c.lastCost]));
+      await tx.stockWaste.createMany({
+        data: prepared.map((p) => ({
+          id: p.id,
+          accountId: access.accountId,
+          businessId: warehouse.businessId,
+          branchId: branch.id,
+          warehouseId: warehouse.id,
+          productId: p.product.id,
+          reasonId: p.reason.id,
+          wasteDate,
+          quantity: p.line.quantity,
+          unitId: p.line.unitId,
+          baseQuantity: p.base,
+          costAmount: valueOf(p.base, costs.get(p.product.id)),
+          note: p.line.note?.trim() || null,
+          batchId,
+          createdById: access.userId,
+          createdByName: name,
+        })),
+      });
+      for (const p of prepared) {
+        await audit(tx, access, {
+          action: 'stock.waste_created',
+          entityType: 'STOCK_WASTE',
+          entityId: p.id,
+          meta: { branchId: branch.id, warehouse: warehouse.name, product: p.product.name, quantity: p.line.quantity, unit: units.get(p.line.unitId)!.abbreviation, reason: p.reason.name, wasteDate: iso(wasteDate), forced: !!dto.force },
+        });
+      }
+      const rows = await tx.stockWaste.findMany({ where: { id: { in: prepared.map((p) => p.id) } }, include: WASTE_INCLUDE, orderBy: { createdAt: 'asc' } });
+      const seesCost = access.coversBranch('STOCK_VIEW', branch);
+      return { items: rows.map((w) => this.view(w, new Map([[branch.id, branch]]), () => seesCost, access)) };
+    });
+  }
+
+  private async where(tx: Tx, access: Access, q: WasteQueryDto) {
+    const branches = await visibleBranches(tx, access, WASTE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const text = q.q?.trim();
+    const where: Prisma.StockWasteWhereInput = {
+      branchId: { in: branches.map((b) => b.id) },
+      wasteDate: { gte: range.from, lte: range.to },
+      ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
+      ...(q.productId ? { productId: q.productId } : {}),
+      ...(q.reasonId ? { reasonId: q.reasonId } : {}),
+      ...(q.status ? { status: q.status } : {}),
+      ...(text
+        ? {
+            OR: [
+              { product: { name: { contains: text, mode: 'insensitive' } } },
+              { product: { code: { contains: text, mode: 'insensitive' } } },
+              { note: { contains: text, mode: 'insensitive' } },
+              { createdByName: { contains: text, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    return { where, branches, range };
+  }
+
+  private view(w: WasteRow, branches: Map<string, StockBranch>, seesCost: (branchId: string) => boolean, access: Access) {
+    const branch = branches.get(w.branchId);
+    return {
+      id: w.id,
+      wasteDate: iso(w.wasteDate),
+      status: w.status,
+      productId: w.productId,
+      productName: w.product.name,
+      productCode: w.product.code,
+      quantity: Number(w.quantity),
+      unit: w.unit.abbreviation,
+      baseQuantity: Number(w.baseQuantity),
+      baseUnit: w.product.unit.abbreviation,
+      // Maliyeti yalnızca stok görme yetkisi olan görür.
+      costAmount: seesCost(w.branchId) ? w.costAmount : null,
+      reasonId: w.reasonId,
+      reasonName: w.reason.name,
+      note: w.note,
+      warehouseId: w.warehouseId,
+      warehouseName: w.warehouse.name,
+      branchId: w.branchId,
+      branchName: branch?.name ?? '',
+      hasPhoto: !!w.photoKey,
+      batchId: w.batchId,
+      createdByName: w.createdByName,
+      createdAt: w.createdAt,
+      cancelledAt: w.cancelledAt,
+      cancelledByName: w.cancelledByName,
+      cancelReason: w.cancelReason,
+      canCancel: w.status === 'ACTIVE' && !!branch && access.coversBranch('STOCK_WASTE', branch),
+    };
+  }
+
+  /** Zayi kayıtları: sayfalı liste, toplamlar ve seçilen kırılıma göre özet. */
+  list(access: Access, q: WasteQueryDto) {
+    requireAny(access, WASTE_READERS);
+    return this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.where(tx, access, q);
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      for (const id of businessIds) await ensureWasteReasons(tx, access.accountId, id);
+      const page = q.page ?? 1;
+      const active: Prisma.StockWasteWhereInput = { ...where, status: q.status ?? 'ACTIVE' };
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const costBranches = new Set(branches.filter((b) => access.coversBranch('STOCK_VIEW', b)).map((b) => b.id));
+      const seesCost = (branchId: string) => costBranches.has(branchId);
+      const seesAllCost = branches.every((b) => costBranches.has(b.id));
+      const [rows, count, sum, unpriced, reasons] = await Promise.all([
+        tx.stockWaste.findMany({ where, include: WASTE_INCLUDE, orderBy: [{ wasteDate: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+        tx.stockWaste.count({ where }),
+        tx.stockWaste.aggregate({ where: active, _sum: { costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.count({ where: { ...active, costAmount: null } }),
+        tx.stockWasteReason.findMany({ where: { businessId: { in: businessIds } }, select: { id: true, name: true, businessId: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
+      ]);
+      const groupBy = q.groupBy ?? 'reason';
+      const groups = await this.groups(tx, active, groupBy, seesAllCost);
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        page,
+        pageSize: PAGE_SIZE,
+        count,
+        items: rows.map((w) => this.view(w, branchOf, seesCost, access)),
+        total: { count: sum._count._all, cost: seesAllCost ? (sum._sum.costAmount ?? 0) : null, unpricedCount: seesAllCost ? unpriced : null },
+        groupBy,
+        groups,
+        reasons: reasons.map((r) => ({ id: r.id, name: r.name, businessId: r.businessId, archived: !!r.archivedAt })),
+        canCreate: access.has('STOCK_WASTE'),
+        seesCost: seesAllCost,
+      };
+    });
+  }
+
+  /** Kırılım özeti (nedene, ürüne ya da güne göre). Miktar yalnızca ürün kırılımında anlamlıdır. */
+  private async groups(tx: Tx, where: Prisma.StockWasteWhereInput, groupBy: 'reason' | 'product' | 'day', seesCost: boolean) {
+    const cost = (v: number | null | undefined) => (seesCost ? (v ?? 0) : null);
+    if (groupBy === 'product') {
+      const g = await tx.stockWaste.groupBy({ by: ['productId'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true } });
+      const products = await tx.stockProduct.findMany({ where: { id: { in: g.map((x) => x.productId) } }, select: { id: true, name: true, unit: { select: { abbreviation: true } } } });
+      const of = new Map(products.map((p) => [p.id, p]));
+      return g
+        .map((x) => ({ key: x.productId, label: of.get(x.productId)?.name ?? '', count: x._count._all, quantity: Number(x._sum.baseQuantity ?? 0) as number | null, unit: of.get(x.productId)?.unit.abbreviation ?? (null as string | null), cost: cost(x._sum.costAmount) }))
+        .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
+    }
+    if (groupBy === 'day') {
+      const g = await tx.stockWaste.groupBy({ by: ['wasteDate'], where, _sum: { costAmount: true }, _count: { _all: true }, orderBy: { wasteDate: 'desc' } });
+      return g.map((x) => ({ key: iso(x.wasteDate), label: iso(x.wasteDate), count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }));
+    }
+    const g = await tx.stockWaste.groupBy({ by: ['reasonId'], where, _sum: { costAmount: true }, _count: { _all: true } });
+    const reasons = await tx.stockWasteReason.findMany({ where: { id: { in: g.map((x) => x.reasonId) } }, select: { id: true, name: true } });
+    const of = new Map(reasons.map((r) => [r.id, r.name]));
+    return g
+      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }))
+      .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
+  }
+
+  async export(access: Access, q: WasteQueryDto): Promise<ExportFile> {
+    requireAny(access, WASTE_READERS);
+    const { rows, range } = await this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.where(tx, access, q);
+      const list = await tx.stockWaste.findMany({ where, include: WASTE_INCLUDE, orderBy: [{ wasteDate: 'desc' }, { createdAt: 'desc' }], take: EXPORT_LIMIT });
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const costBranches = new Set(branches.filter((b) => access.coversBranch('STOCK_VIEW', b)).map((b) => b.id));
+      return { rows: list.map((w) => this.view(w, branchOf, (id) => costBranches.has(id), access)), range };
+    });
+    type Row = (typeof rows)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tarih', value: (r) => r.wasteDate },
+      { header: 'Şube', value: (r) => r.branchName },
+      { header: 'Depo', value: (r) => r.warehouseName },
+      { header: 'Stok kodu', value: (r) => r.productCode },
+      { header: 'Ürün adı', value: (r) => r.productName },
+      { header: 'Miktar', value: (r) => r.quantity },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Neden', value: (r) => r.reasonName },
+      { header: 'Tutar (TL)', value: (r) => tl(r.costAmount) },
+      { header: 'Not', value: (r) => r.note ?? '' },
+      { header: 'Durum', value: (r) => (r.status === 'CANCELLED' ? 'İptal' : 'Geçerli') },
+      { header: 'Kaydeden', value: (r) => r.createdByName },
+    ];
+    return exportFile(`zayi-kayitlari-${range.fromDay}_${range.toDay}`, 'Zayi kayıtları', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+  }
+
+  /** Zayi kaydını iptal eder: miktar ters hareketle stoka geri yazılır. */
+  cancel(access: Access, id: string, dto: CancelDto) {
+    return this.db.run(access, async (tx) => {
+      const w = await tx.stockWaste.findUnique({ where: { id } });
+      if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
+      const { warehouse, branch } = await coveredWarehouse(tx, access, w.warehouseId, ['STOCK_WASTE']);
+      if (w.status !== 'ACTIVE') throw new ConflictException('Bu kayıt zaten iptal edilmiş.');
+      const name = await actorName(tx, access);
+      await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, [
+        {
+          warehouseId: w.warehouseId,
+          productId: w.productId,
+          type: 'WASTE_REVERSAL',
+          quantity: w.baseQuantity,
+          enteredQuantity: w.quantity,
+          enteredUnitId: w.unitId,
+          businessDate: w.wasteDate,
+          sourceType: 'WASTE',
+          sourceId: w.id,
+          reasonCode: w.reasonId,
+          note: dto.reason,
+        },
+      ]);
+      await tx.stockWaste.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: access.userId, cancelledByName: name, cancelReason: dto.reason.trim() } });
+      await audit(tx, access, { action: 'stock.waste_cancelled', entityType: 'STOCK_WASTE', entityId: id, meta: { branchId: branch.id, warehouse: warehouse.name, quantity: Number(w.quantity), reason: dto.reason.trim() } });
+      const row = await tx.stockWaste.findUniqueOrThrow({ where: { id }, include: WASTE_INCLUDE });
+      return this.view(row, new Map([[branch.id, branch]]), () => access.coversBranch('STOCK_VIEW', branch), access);
+    });
+  }
+
+  // --- Fotoğraf (isteğe bağlı, kayıt başına bir tane) ---
+
+  async setPhoto(access: Access, id: string, file: UploadedPhoto | undefined) {
+    requireAny(access, ['STOCK_WASTE']);
+    if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    const kind = detectImage(file.buffer);
+    if (!kind) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.' });
+    const key = StockPhotoStorage.keyFor(access.accountId, id, randomUUID(), kind.ext);
+    let written = false;
+    let oldKey: string | null = null;
+    try {
+      await this.db.run(access, async (tx) => {
+        const w = await tx.stockWaste.findUnique({ where: { id }, select: { id: true, branchId: true, status: true, photoKey: true, createdById: true } });
+        if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
+        await coveredBranch(tx, access, w.branchId, ['STOCK_WASTE']);
+        if (w.status !== 'ACTIVE') throw new ConflictException('İptal edilmiş kayda fotoğraf eklenemez.');
+        oldKey = w.photoKey;
+        await tx.stockWaste.update({ where: { id }, data: { photoKey: key, photoMime: kind.mime, photoSize: file.size } });
+        // Dosya işlem içinde yazılır: yazılamazsa kayıt da geri alınır.
+        await this.photos.save(key, file.buffer);
+        written = true;
+      });
+    } catch (e) {
+      if (written) await this.photos.remove(key);
+      throw e;
+    }
+    if (oldKey) await this.photos.remove(oldKey);
+    return { hasPhoto: true };
+  }
+
+  async photo(access: Access, id: string): Promise<{ data: Buffer; mimeType: string }> {
+    requireAny(access, WASTE_READERS);
+    const row = await this.db.run(access, async (tx) => {
+      const w = await tx.stockWaste.findUnique({ where: { id }, select: { branchId: true, photoKey: true, photoMime: true } });
+      if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
+      await coveredBranch(tx, access, w.branchId, WASTE_READERS);
+      return w;
+    });
+    if (!row.photoKey || !row.photoMime) throw new NotFoundException('Bu kaydın fotoğrafı yok.');
+    try {
+      return { data: await this.photos.read(row.photoKey), mimeType: row.photoMime };
+    } catch {
+      throw new NotFoundException('Fotoğraf dosyası bulunamadı.');
+    }
+  }
+
+  async removePhoto(access: Access, id: string) {
+    requireAny(access, ['STOCK_WASTE']);
+    const key = await this.db.run(access, async (tx) => {
+      const w = await tx.stockWaste.findUnique({ where: { id }, select: { branchId: true, photoKey: true } });
+      if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
+      const branch = await coveredBranch(tx, access, w.branchId, ['STOCK_WASTE']);
+      if (!branch) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
+      if (w.photoKey) await tx.stockWaste.update({ where: { id }, data: { photoKey: null, photoMime: null, photoSize: null } });
+      return w.photoKey;
+    });
+    if (key) await this.photos.remove(key);
+  }
+}

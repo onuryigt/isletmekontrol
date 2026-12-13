@@ -1,0 +1,627 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import {
+  ADJUST_REASONS,
+  AdjustReason,
+  cellText,
+  convertQuantity,
+  convertUnitPrice,
+  Dec,
+  dec,
+  ImportCell,
+  isCritical,
+  MOVEMENT_TYPES,
+  MovementType,
+  nameKey,
+  normalizeCode,
+  num,
+  OPENING_COLUMNS,
+  parsePriceCell,
+  parseQuantityCell,
+  RESET_CONFIRM_WORD,
+  UnitMismatchError,
+  valueOf,
+  ZERO,
+} from './stock';
+import {
+  actorName,
+  coveredWarehouse,
+  dbDay,
+  ensureUnits,
+  ensureWarehouses,
+  iso,
+  requireAny,
+  resolveRange,
+  StockBranch,
+  todayIn,
+  unitMap,
+  UnitRow,
+  unitView,
+  visibleBranches,
+  warehousesOf,
+} from './stock-common';
+import { StockLedger } from './stock-ledger';
+import { ExportFile, exportFile } from './stock-products.service';
+import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
+
+const PAGE_SIZE = 100;
+const EXPORT_LIMIT = 20_000;
+const PRODUCT_LIMIT = 3000;
+const tlCost = (cost: number | null) => (cost === null ? '' : Math.round(cost) / 100);
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+interface OpeningPlanRow {
+  row: number;
+  action: 'CREATE' | 'SKIP' | 'ERROR';
+  name: string;
+  code: string;
+  messages: string[];
+  quantity: number | null;
+  unit: string;
+  data?: { productId: string; base: Dec; entered: Dec; unitId: string; baseCost: Dec | null; setCost: boolean };
+}
+
+/** Stok durumu, elle düzeltme, sıfırlama, hareket listesi, açılış miktarları ve genel bakış. */
+@Injectable()
+export class StockLevelsService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly ledger: StockLedger,
+  ) {}
+
+  /**
+   * Görünen şubelerden tek işletmeyi seçer: ürün kartları işletmeye aittir,
+   * durum tablosu bir işletmenin ürünlerini gösterir.
+   */
+  private async scope(tx: Tx, access: Access, q: ScopeQueryDto) {
+    const all = await visibleBranches(tx, access, ['STOCK_VIEW'], { branchId: q.branchId });
+    const businesses = [...new Map(all.map((b) => [b.businessId, { id: b.businessId, name: b.businessName }])).values()];
+    if (q.businessId && !businesses.some((b) => b.id === q.businessId)) {
+      if (q.branchId) throw new BadRequestException('Şube bu işletmeye ait değil.');
+      throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
+    }
+    const businessId = q.businessId ?? businesses[0]?.id ?? null;
+    const branches = all.filter((b) => b.businessId === businessId);
+    return { businessId, businesses, branches };
+  }
+
+  private async loadStatus(tx: Tx, access: Access, q: LevelQueryDto) {
+    const { businessId, businesses, branches } = await this.scope(tx, access, q);
+    await ensureUnits(tx, access.accountId);
+    await ensureWarehouses(tx, branches);
+    const units = await unitMap(tx);
+    const allWarehouses = await warehousesOf(tx, branches);
+    const warehouses = q.warehouseId ? allWarehouses.filter((w) => w.id === q.warehouseId) : allWarehouses;
+    if (q.warehouseId && !warehouses.length) throw new BadRequestException('Depo bu kapsamda değil ya da arşivlenmiş.');
+    if (!businessId) return { businessId, businesses, branches, warehouses, allWarehouses, units, rows: [], truncated: false };
+    const text = q.q?.trim();
+    const products = await tx.stockProduct.findMany({
+      where: {
+        businessId,
+        ...(q.includeArchived ? {} : { archivedAt: null }),
+        ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        ...(text
+          ? { OR: [{ name: { contains: text, mode: 'insensitive' } }, { code: { contains: text, mode: 'insensitive' } }, { brand: { contains: text, mode: 'insensitive' } }, { barcodes: { some: { barcode: { contains: text } } } }] }
+          : {}),
+      },
+      select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, criticalLevel: true, maxLevel: true, lastCost: true, lastCostAt: true, archivedAt: true, category: { select: { id: true, name: true, sortOrder: true } } },
+      orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+      take: PRODUCT_LIMIT + 1,
+    });
+    // Kritik seviye şube toplamına bakar: süzülen depo değil, şubenin bütün depoları sayılır.
+    const levels = await tx.stockLevel.findMany({ where: { warehouseId: { in: allWarehouses.map((w) => w.id) }, product: { businessId } }, select: { productId: true, warehouseId: true, quantity: true } });
+    const byProduct = new Map<string, Map<string, Dec>>();
+    for (const l of levels) {
+      const m = byProduct.get(l.productId) ?? new Map<string, Dec>();
+      m.set(l.warehouseId, l.quantity);
+      byProduct.set(l.productId, m);
+    }
+    const shown = new Set(warehouses.map((w) => w.id));
+    const activeBranches = branches.filter((b) => allWarehouses.some((w) => w.branchId === b.id));
+    let rows = products.slice(0, PRODUCT_LIMIT).map((p) => {
+      const per = byProduct.get(p.id) ?? new Map<string, Dec>();
+      const quantity = [...per.entries()].filter(([w]) => shown.has(w)).reduce((s, [, v]) => s.add(v), ZERO);
+      const criticalBranchIds = activeBranches
+        .filter((b) => {
+          if (q.warehouseId && warehouses[0].branchId !== b.id) return false;
+          const own = allWarehouses.filter((w) => w.branchId === b.id);
+          // Şube ürünü hiç taşımadıysa (hareketi yoksa) o şubede kritik sayılmaz.
+          return own.some((w) => per.has(w.id)) && isCritical(own.reduce((s, w) => s.add(per.get(w.id) ?? ZERO), ZERO), p.criticalLevel);
+        })
+        .map((b) => b.id);
+      const unit = units.get(p.unitId)!;
+      const display = p.displayUnitId ? units.get(p.displayUnitId) : undefined;
+      return {
+        productId: p.id,
+        name: p.name,
+        code: p.code,
+        category: { id: p.category.id, name: p.category.name },
+        unit: unitView(unit),
+        displayUnit: display ? unitView(display) : null,
+        criticalLevel: num(p.criticalLevel),
+        maxLevel: num(p.maxLevel),
+        lastCost: num(p.lastCost),
+        lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
+        archived: !!p.archivedAt,
+        quantity: Number(quantity),
+        byWarehouse: warehouses.map((w) => ({ warehouseId: w.id, quantity: Number(per.get(w.id) ?? ZERO) })),
+        stockValue: valueOf(quantity, p.lastCost),
+        hasLevel: [...per.keys()].some((w) => shown.has(w)),
+        criticalBranchIds,
+        critical: criticalBranchIds.length > 0,
+      };
+    });
+    if (q.critical) rows = rows.filter((r) => r.critical);
+    if (q.hideZero) rows = rows.filter((r) => r.quantity !== 0);
+    return { businessId, businesses, branches, warehouses, allWarehouses, units, rows, truncated: products.length > PRODUCT_LIMIT };
+  }
+
+  /** Stok durumu: ürün başına depo depo bakiye, kritik işareti, son alış fiyatıyla değer. */
+  status(access: Access, q: LevelQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const s = await this.loadStatus(tx, access, q);
+      const categories = s.businessId
+        ? await tx.stockCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        : [];
+      const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
+      return {
+        businessId: s.businessId,
+        businesses: s.businesses,
+        branches: s.branches.map((b) => ({ id: b.id, name: b.name, canAdjust: access.coversBranch('STOCK_ADJUST', b) })),
+        warehouses: s.allWarehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId, branchName: branchName.get(w.branchId) ?? '', isSales: w.isSales })),
+        shownWarehouseIds: s.warehouses.map((w) => w.id),
+        categories,
+        items: s.rows,
+        truncated: s.truncated,
+        total: {
+          count: s.rows.length,
+          criticalCount: s.rows.filter((r) => r.critical).length,
+          zeroCount: s.rows.filter((r) => r.quantity === 0).length,
+          negativeCount: s.rows.filter((r) => r.byWarehouse.some((w) => w.quantity < 0)).length,
+          stockValue: s.rows.reduce((sum, r) => sum + (r.stockValue ?? 0), 0),
+          unpricedCount: s.rows.filter((r) => r.lastCost === null && r.quantity !== 0).length,
+        },
+      };
+    });
+  }
+
+  async statusExport(access: Access, q: LevelQueryDto): Promise<ExportFile> {
+    requireAny(access, ['STOCK_VIEW']);
+    const s = await this.db.run(access, (tx) => this.loadStatus(tx, access, q));
+    type Row = (typeof s.rows)[number];
+    const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
+    const multiBranch = new Set(s.warehouses.map((w) => w.branchId)).size > 1;
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Stok kodu', value: (r) => r.code },
+      { header: 'Ürün adı', value: (r) => r.name },
+      { header: 'Kategori', value: (r) => r.category.name },
+      { header: 'Birim', value: (r) => r.unit.abbreviation },
+      ...s.warehouses.map((w, i): CsvColumn<Row> => ({ header: multiBranch ? `${branchName.get(w.branchId)} / ${w.name}` : w.name, value: (r) => r.byWarehouse[i].quantity })),
+      { header: 'Toplam', value: (r) => r.quantity },
+      { header: 'Kritik seviye', value: (r) => r.criticalLevel ?? '' },
+      { header: 'Durum', value: (r) => (r.critical ? 'Kritik' : 'Yeterli') },
+      { header: 'Son alış fiyatı (TL)', value: (r) => tlCost(r.lastCost) },
+      { header: 'Stok değeri (TL)', value: (r) => tl(r.stockValue) },
+    ];
+    return exportFile(`stok-durumu-${iso(new Date())}`, 'Stok durumu', q.format, columns, s.rows, { businessId: s.businessId, branchId: q.branchId ?? null, warehouseId: q.warehouseId ?? null });
+  }
+
+  // --- Elle düzeltme ve sıfırlama ---
+
+  /**
+   * Depodaki miktarı elle düzeltir. Bakiyenin üzerine yazılmaz: eski ile yeni
+   * arasındaki fark, gerekçesiyle birlikte ayrı bir hareket olarak yazılır.
+   */
+  adjust(access: Access, dto: AdjustDto) {
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
+      const product = await tx.stockProduct.findUnique({ where: { id: dto.productId }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+      if (!product || product.businessId !== warehouse.businessId) throw new NotFoundException('Ürün bulunamadı.');
+      if (product.archivedAt) throw new BadRequestException('Arşivlenmiş ürünün stoğu düzeltilemez.');
+      if (dto.reasonCode === 'OTHER' && !dto.note?.trim()) throw new BadRequestException('"Diğer" nedeni için açıklama yazın.');
+      const units = await unitMap(tx);
+      const target = this.toBase(units, dto.newQuantity, dto.unitId ?? product.unitId, product.unitId);
+      const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
+      const { movements } = await this.ledger.post(tx, actor, [
+        {
+          warehouseId: warehouse.id,
+          productId: product.id,
+          type: 'ADJUSTMENT',
+          setTo: target,
+          businessDate: dbDay(todayIn(branch.tz)),
+          sourceType: 'ADJUSTMENT',
+          reasonCode: dto.reasonCode,
+          note: dto.note,
+        },
+      ]);
+      const m = movements[0];
+      if (!m) return { changed: false, quantity: Number(target), difference: 0 };
+      await audit(tx, access, {
+        action: 'stock.adjusted',
+        entityType: 'STOCK_PRODUCT',
+        entityId: product.id,
+        meta: { product: product.name, warehouse: warehouse.name, branchId: branch.id, before: Number(m.balanceAfter.sub(m.quantity)), after: Number(m.balanceAfter), difference: Number(m.quantity), reason: ADJUST_REASONS[dto.reasonCode as AdjustReason], note: dto.note?.trim() || null },
+      });
+      return { changed: true, movementId: m.id, quantity: Number(m.balanceAfter), difference: Number(m.quantity) };
+    });
+  }
+
+  private toBase(units: Map<string, UnitRow>, quantity: number, unitId: string, productUnitId: string): Dec {
+    const from = units.get(unitId);
+    const to = units.get(productUnitId)!;
+    if (!from || from.archivedAt) throw new BadRequestException('Birim bulunamadı ya da arşivlenmiş.');
+    try {
+      return convertQuantity(quantity, from, to);
+    } catch (e) {
+      if (e instanceof UnitMismatchError) throw new BadRequestException(`${from.name} birimi bu ürünün stok birimine (${to.name}) çevrilemez.`);
+      throw e;
+    }
+  }
+
+  /**
+   * Bir depodaki bütün bakiyeleri sıfırlar. Tehlikeli toplu işlem: onay
+   * sözcüğü elle yazılır, gerekçe zorunludur, her ürün için ayrı hareket
+   * yazılır ve işlem kayıtlarına düşer.
+   */
+  reset(access: Access, dto: ResetDto) {
+    return this.db.run(
+      access,
+      async (tx) => {
+        const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST']);
+        if (dto.confirm.trim() !== RESET_CONFIRM_WORD) throw new BadRequestException(`Onay için kutuya ${RESET_CONFIRM_WORD} yazın.`);
+        const levels = await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, quantity: { not: 0 } }, select: { productId: true, quantity: true, product: { select: { lastCost: true } } }, orderBy: { productId: 'asc' } });
+        if (!levels.length) throw new ConflictException('Bu depoda sıfırlanacak bakiye yok.');
+        const batchId = randomUUID();
+        const today = dbDay(todayIn(branch.tz));
+        const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
+        const { movements } = await this.ledger.post(
+          tx,
+          actor,
+          levels.map((l) => ({ warehouseId: warehouse.id, productId: l.productId, type: 'RESET' as const, setTo: ZERO, businessDate: today, sourceType: 'RESET', sourceId: batchId, reasonCode: 'RESET', note: dto.reason })),
+        );
+        const valueBefore = levels.reduce((s, l) => s + (valueOf(l.quantity, l.product.lastCost) ?? 0), 0);
+        const count = movements.filter(Boolean).length;
+        await audit(tx, access, { action: 'stock.reset', entityType: 'STOCK_WAREHOUSE', entityId: warehouse.id, meta: { warehouse: warehouse.name, branchId: branch.id, branch: branch.name, productCount: count, valueBefore, reason: dto.reason.trim(), batchId } });
+        return { productCount: count, valueBefore, batchId };
+      },
+      { timeoutMs: 120_000 },
+    );
+  }
+
+  // --- Hareketler ---
+
+  private async movementWhere(tx: Tx, access: Access, q: MovementQueryDto) {
+    const branches = await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const today = iso(new Date());
+    const range = resolveRange(q.from, q.to, today, 30);
+    const text = q.q?.trim();
+    const where: Prisma.StockMovementWhereInput = {
+      branchId: { in: branches.map((b) => b.id) },
+      businessDate: { gte: range.from, lte: range.to },
+      ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
+      ...(q.productId ? { productId: q.productId } : {}),
+      ...(q.types?.length ? { type: { in: q.types } } : {}),
+      ...(text
+        ? {
+            OR: [
+              { product: { name: { contains: text, mode: 'insensitive' } } },
+              { product: { code: { contains: text, mode: 'insensitive' } } },
+              { note: { contains: text, mode: 'insensitive' } },
+              { createdByName: { contains: text, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    return { where, branches, range };
+  }
+
+  private async movementRows(tx: Tx, where: Prisma.StockMovementWhereInput, branches: StockBranch[], opts: { skip?: number; take: number }) {
+    const rows = await tx.stockMovement.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: opts.skip,
+      take: opts.take,
+      include: {
+        product: { select: { name: true, code: true, unit: { select: { abbreviation: true } } } },
+        warehouse: { select: { name: true } },
+        enteredUnit: { select: { abbreviation: true } },
+      },
+    });
+    const branchName = new Map(branches.map((b) => [b.id, b.name]));
+    return rows.map((m) => ({
+      id: m.id,
+      createdAt: m.createdAt,
+      businessDate: iso(m.businessDate),
+      type: m.type as MovementType,
+      typeLabel: MOVEMENT_TYPES[m.type as MovementType].label,
+      productId: m.productId,
+      productName: m.product.name,
+      productCode: m.product.code,
+      unit: m.product.unit.abbreviation,
+      warehouseId: m.warehouseId,
+      warehouseName: m.warehouse.name,
+      branchId: m.branchId,
+      branchName: branchName.get(m.branchId) ?? '',
+      quantity: Number(m.quantity),
+      balanceAfter: Number(m.balanceAfter),
+      enteredQuantity: Number(m.enteredQuantity),
+      enteredUnit: m.enteredUnit.abbreviation,
+      unitCost: num(m.unitCost),
+      value: valueOf(m.quantity, m.unitCost),
+      sourceType: m.sourceType,
+      sourceId: m.sourceId,
+      reasonCode: m.reasonCode,
+      reasonLabel: m.type === 'ADJUSTMENT' && m.reasonCode ? (ADJUST_REASONS[m.reasonCode as AdjustReason] ?? m.reasonCode) : null,
+      note: m.note,
+      createdByName: m.createdByName,
+    }));
+  }
+
+  /** Hareket defteri: en yeni üstte, sayfalı. */
+  movements(access: Access, q: MovementQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.movementWhere(tx, access, q);
+      const page = q.page ?? 1;
+      const [items, grouped] = await Promise.all([
+        this.movementRows(tx, where, branches, { skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+        tx.stockMovement.groupBy({ by: ['type'], where, _count: { _all: true }, _sum: { quantity: true } }),
+      ]);
+      const count = grouped.reduce((s, g) => s + g._count._all, 0);
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        page,
+        pageSize: PAGE_SIZE,
+        count,
+        items,
+        // Miktar toplamı yalnızca tek ürün süzülmüşse anlamlıdır (birimler karışmaz).
+        byType: grouped
+          .map((g) => ({ type: g.type as MovementType, label: MOVEMENT_TYPES[g.type as MovementType].label, count: g._count._all, quantity: q.productId ? Number(g._sum.quantity ?? 0) : null }))
+          .sort((a, b) => b.count - a.count),
+        types: (Object.keys(MOVEMENT_TYPES) as MovementType[]).map((t) => ({ type: t, label: MOVEMENT_TYPES[t].label, reserved: !!MOVEMENT_TYPES[t].reserved })),
+      };
+    });
+  }
+
+  async movementsExport(access: Access, q: MovementQueryDto): Promise<ExportFile> {
+    requireAny(access, ['STOCK_VIEW']);
+    const { rows, range } = await this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.movementWhere(tx, access, q);
+      return { rows: await this.movementRows(tx, where, branches, { take: EXPORT_LIMIT }), range };
+    });
+    type Row = (typeof rows)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Kayıt zamanı', value: (r) => r.createdAt.toISOString().replace('T', ' ').slice(0, 19) },
+      { header: 'Belge tarihi', value: (r) => r.businessDate },
+      { header: 'Hareket', value: (r) => r.typeLabel },
+      { header: 'Stok kodu', value: (r) => r.productCode },
+      { header: 'Ürün adı', value: (r) => r.productName },
+      { header: 'Şube', value: (r) => r.branchName },
+      { header: 'Depo', value: (r) => r.warehouseName },
+      { header: 'Miktar', value: (r) => r.quantity },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Sonraki bakiye', value: (r) => r.balanceAfter },
+      { header: 'Birim maliyet (TL)', value: (r) => tlCost(r.unitCost) },
+      { header: 'Tutar (TL)', value: (r) => tl(r.value) },
+      { header: 'Neden', value: (r) => r.reasonLabel ?? '' },
+      { header: 'Not', value: (r) => r.note ?? '' },
+      { header: 'Kaydeden', value: (r) => r.createdByName },
+    ];
+    return exportFile(`stok-hareketleri-${range.fromDay}_${range.toDay}`, 'Stok hareketleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay, productId: q.productId ?? null });
+  }
+
+  // --- Açılış miktarları ---
+
+  /** Açılış dosyası şablonu: deponun işletmesindeki ürünler, miktar sütunu boş. */
+  async openingTemplate(access: Access, warehouseId: string, format: 'csv' | 'xlsx' | undefined): Promise<ExportFile> {
+    requireAny(access, ['STOCK_ADJUST']);
+    const rows = await this.db.run(access, async (tx) => {
+      const { warehouse } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_ADJUST']);
+      return tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null }, select: { code: true, name: true, unit: { select: { abbreviation: true } } }, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: PRODUCT_LIMIT });
+    });
+    type Row = (typeof rows)[number];
+    const value: Record<(typeof OPENING_COLUMNS)[number]['key'], (r: Row) => string> = { code: (r) => r.code, name: (r) => r.name, quantity: () => '', unit: (r) => r.unit.abbreviation, unitPrice: () => '' };
+    return exportFile('stok-acilis-sablonu', 'Açılış miktarları', format, OPENING_COLUMNS.map((c) => ({ header: c.header, value: value[c.key] })), rows, { warehouseId });
+  }
+
+  /**
+   * Açılış miktarlarını dosyadan yazar. `dryRun` ise yalnızca önizleme döner.
+   * Yalnızca o depoda hiç hareketi olmayan ürünlere açılış yazılır; hareketi
+   * olan ürün satırı hata olarak raporlanır (stok durumundan düzeltilir).
+   */
+  importOpening(access: Access, dto: ImportOpeningDto) {
+    return this.db.run(
+      access,
+      async (tx) => {
+        const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
+        await ensureUnits(tx, access.accountId);
+        const rows = await this.planOpening(tx, warehouse.businessId, warehouse.id, dto.rows);
+        const valid = rows.filter((r) => r.data);
+        const summary = {
+          total: rows.length,
+          create: valid.length,
+          skip: rows.filter((r) => r.action === 'SKIP').length,
+          error: rows.filter((r) => r.action === 'ERROR').length,
+        };
+        if (!dto.dryRun && valid.length) {
+          const batchId = randomUUID();
+          const today = dbDay(todayIn(branch.tz));
+          const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
+          await this.ledger.post(
+            tx,
+            actor,
+            valid.map((r) => ({
+              warehouseId: warehouse.id,
+              productId: r.data!.productId,
+              type: 'OPENING' as const,
+              quantity: r.data!.base,
+              enteredQuantity: r.data!.entered,
+              enteredUnitId: r.data!.unitId,
+              unitCost: r.data!.baseCost ?? undefined,
+              businessDate: today,
+              sourceType: 'IMPORT',
+              sourceId: batchId,
+            })),
+          );
+          for (const r of valid) {
+            if (r.data!.setCost) await tx.stockProduct.update({ where: { id: r.data!.productId }, data: { lastCost: r.data!.baseCost, lastCostAt: today } });
+          }
+          await audit(tx, access, { action: 'stock.opening_imported', entityType: 'STOCK_WAREHOUSE', entityId: warehouse.id, meta: { warehouse: warehouse.name, branchId: branch.id, created: valid.length, skipped: rows.length - valid.length, batchId } });
+        }
+        return { dryRun: dto.dryRun, summary, rows: rows.map(({ data: _data, ...r }) => r) };
+      },
+      { timeoutMs: 120_000 },
+    );
+  }
+
+  private async planOpening(tx: Tx, businessId: string, warehouseId: string, input: Record<string, ImportCell>[]): Promise<OpeningPlanRow[]> {
+    const [units, products, moved] = await Promise.all([
+      unitMap(tx),
+      tx.stockProduct.findMany({ where: { businessId }, select: { id: true, name: true, code: true, unitId: true, lastCost: true, archivedAt: true } }),
+      tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId }, _count: { _all: true } }),
+    ]);
+    const hasMovement = new Set(moved.map((m) => m.productId));
+    const byCode = new Map(products.map((p) => [p.code, p]));
+    const byName = new Map(products.filter((p) => !p.archivedAt).map((p) => [nameKey(p.name), p]));
+    const unitByKey = new Map<string, UnitRow>();
+    for (const u of units.values()) {
+      if (u.archivedAt) continue;
+      unitByKey.set(nameKey(u.abbreviation), u);
+      if (!unitByKey.has(nameKey(u.name))) unitByKey.set(nameKey(u.name), u);
+    }
+    const seen = new Map<string, number>();
+    return input.map((cells, i) => {
+      const rowNo = i + 2;
+      const messages: string[] = [];
+      const codeText = cellText(cells.code);
+      const name = cellText(cells.name);
+      const code = codeText ? normalizeCode(codeText) : null;
+      const product = (code && byCode.get(code)) || (name ? byName.get(nameKey(name)) : undefined);
+      const out: OpeningPlanRow = { row: rowNo, action: 'ERROR', name: product?.name ?? name, code: product?.code ?? code ?? '', messages, quantity: null, unit: '' };
+      if (!codeText && !name) messages.push('Stok kodu ya da ürün adı zorunlu.');
+      else if (!product) messages.push('Bu kod ya da adla bir stok ürünü yok. Önce ürün kartını ekleyin.');
+      else if (product.archivedAt) messages.push('Bu ürün arşivde.');
+      const quantity = parseQuantityCell(cells.quantity);
+      if (quantity === 'invalid') messages.push('Miktar sıfırdan küçük olmayan bir sayı olmalı.');
+      const price = parsePriceCell(cells.unitPrice);
+      if (price === 'invalid') messages.push('Birim fiyat okunamadı.');
+      if (!product || product.archivedAt) return out;
+      if (seen.has(product.id)) messages.push(`Bu ürün dosyada ${seen.get(product.id)}. satırda da var.`);
+      else seen.set(product.id, rowNo);
+      const productUnit = units.get(product.unitId)!;
+      const unitText = cellText(cells.unit);
+      const unit = unitText ? unitByKey.get(nameKey(unitText)) : productUnit;
+      if (!unit) messages.push(`"${unitText}" adında ya da kısaltmasında bir stok birimi yok.`);
+      else if (unit.family !== productUnit.family) messages.push(`${unit.name} birimi bu ürünün stok birimine (${productUnit.name}) çevrilemez.`);
+      out.unit = (unit ?? productUnit).abbreviation;
+      if (quantity !== 'invalid' && quantity) out.quantity = Number(quantity);
+      if (hasMovement.has(product.id)) messages.push('Bu ürünün bu depoda hareketi var. Miktarı stok durumu sayfasından düzeltin.');
+      if (messages.length) return out;
+      if (quantity === null || (quantity as Dec).isZero()) {
+        out.action = 'SKIP';
+        messages.push('Miktar boş ya da 0: satır atlanır.');
+        return out;
+      }
+      const base = convertQuantity(quantity as Dec, unit!, productUnit);
+      if (base.isZero()) {
+        out.action = 'SKIP';
+        messages.push('Miktar stok birimine çevrilince 0 kalıyor: satır atlanır.');
+        return out;
+      }
+      const baseCost = typeof price === 'number' ? convertUnitPrice(price, unit!, productUnit) : null;
+      out.action = 'CREATE';
+      out.data = { productId: product.id, base, entered: quantity as Dec, unitId: unit!.id, baseCost, setCost: baseCost !== null && product.lastCost === null };
+      return out;
+    });
+  }
+
+  // --- Genel bakış ---
+
+  /** Stok genel bakışı: kritik ürünler, son hareketler, bu haftanın zayisi, stok değeri. */
+  overview(access: Access, q: ScopeQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId, branchId: q.branchId });
+      await ensureWarehouses(tx, branches);
+      const branchIds = branches.map((b) => b.id);
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      const today = iso(new Date());
+      const todayDate = dbDay(today);
+      const dow = (todayDate.getUTCDay() + 6) % 7; // Pazartesi = 0
+      const weekStart = new Date(todayDate.getTime() - dow * 86_400_000);
+      const prevWeekStart = new Date(weekStart.getTime() - 7 * 86_400_000);
+      const monthStart = dbDay(`${today.slice(0, 7)}-01`);
+
+      const [products, levels, recent, wasteWeek, wastePrev, wasteByReason, entryMonth, warehouseCount] = await Promise.all([
+        tx.stockProduct.findMany({ where: { businessId: { in: businessIds }, archivedAt: null }, select: { id: true, name: true, code: true, businessId: true, criticalLevel: true, lastCost: true, unit: { select: { abbreviation: true } } } }),
+        tx.stockLevel.findMany({ where: { warehouse: { branchId: { in: branchIds } }, product: { archivedAt: null } }, select: { productId: true, quantity: true, warehouse: { select: { branchId: true } } } }),
+        this.movementRows(tx, { branchId: { in: branchIds } }, branches, { take: 10 }),
+        tx.stockWaste.aggregate({ where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: weekStart, lte: todayDate } }, _sum: { costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.aggregate({ where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: prevWeekStart, lt: weekStart } }, _sum: { costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.groupBy({ by: ['reasonId'], where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: weekStart, lte: todayDate } }, _sum: { costAmount: true }, _count: { _all: true } }),
+        tx.stockEntry.aggregate({ where: { branchId: { in: branchIds }, status: 'ACTIVE', entryDate: { gte: monthStart, lte: todayDate } }, _sum: { totalAmount: true }, _count: { _all: true } }),
+        tx.stockWarehouse.count({ where: { branchId: { in: branchIds }, archivedAt: null } }),
+      ]);
+      const reasons = wasteByReason.length ? await tx.stockWasteReason.findMany({ where: { id: { in: wasteByReason.map((w) => w.reasonId) } }, select: { id: true, name: true } }) : [];
+      const reasonName = new Map(reasons.map((r) => [r.id, r.name]));
+
+      const totals = new Map<string, Map<string, Dec>>();
+      for (const l of levels) {
+        const m = totals.get(l.productId) ?? new Map<string, Dec>();
+        m.set(l.warehouse.branchId, (m.get(l.warehouse.branchId) ?? ZERO).add(l.quantity));
+        totals.set(l.productId, m);
+      }
+      const critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string }[] = [];
+      const valueByBranch = new Map<string, number>();
+      let unpriced = 0;
+      for (const p of products) {
+        const per = totals.get(p.id) ?? new Map<string, Dec>();
+        let stocked = false;
+        for (const b of branches) {
+          if (b.businessId !== p.businessId) continue;
+          const total = per.get(b.id) ?? ZERO;
+          if (!total.isZero()) stocked = true;
+          const v = valueOf(total, p.lastCost);
+          if (v !== null) valueByBranch.set(b.id, (valueByBranch.get(b.id) ?? 0) + v);
+          if (per.has(b.id) && isCritical(total, p.criticalLevel)) {
+            critical.push({ productId: p.id, name: p.name, code: p.code, branchId: b.id, branchName: b.name, quantity: Number(total), criticalLevel: Number(p.criticalLevel), unit: p.unit.abbreviation });
+          }
+        }
+        if (stocked && p.lastCost === null) unpriced++;
+      }
+      // En çok açığı olan üstte: kalan / kritik oranı küçük olan.
+      critical.sort((a, b) => a.quantity / a.criticalLevel - b.quantity / b.criticalLevel || a.name.localeCompare(b.name, 'tr'));
+      return {
+        branches: branches.map((b) => ({ id: b.id, name: b.name, stockValue: valueByBranch.get(b.id) ?? 0 })),
+        productCount: products.length,
+        warehouseCount,
+        stockValue: [...valueByBranch.values()].reduce((a, b) => a + b, 0),
+        unpricedCount: unpriced,
+        criticalCount: critical.length,
+        critical: critical.slice(0, 12),
+        recentMovements: recent,
+        wasteWeek: {
+          from: iso(weekStart),
+          to: today,
+          count: wasteWeek._count._all,
+          cost: wasteWeek._sum.costAmount ?? 0,
+          previousCount: wastePrev._count._all,
+          previousCost: wastePrev._sum.costAmount ?? 0,
+          byReason: wasteByReason.map((w) => ({ reasonId: w.reasonId, name: reasonName.get(w.reasonId) ?? '', count: w._count._all, cost: w._sum.costAmount ?? 0 })).sort((a, b) => b.cost - a.cost || b.count - a.count),
+        },
+        entryMonth: { from: iso(monthStart), to: today, count: entryMonth._count._all, total: entryMonth._sum.totalAmount ?? 0 },
+        can: { entry: access.has('STOCK_ENTRY'), waste: access.has('STOCK_WASTE'), adjust: access.has('STOCK_ADJUST'), manage: access.has('STOCK_MANAGE') },
+      };
+    });
+  }
+}
+
+export { dec };
