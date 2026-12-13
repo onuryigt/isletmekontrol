@@ -31,6 +31,7 @@ import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from 
 import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
+import { applyDuePrices } from './price-schedule';
 
 const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -331,10 +332,17 @@ export class PosTicketsService {
         const qty = dto.quantity ?? 1;
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
+        // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
+        await applyDuePrices(tx, ctx.accountId, ctx.businessId);
         let item = await tx.posMenuItem.findFirst({
           where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
           include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
         });
+        // POS-1b: ek barkod.
+        if (!item && dto.barcode && !dto.menuItemId) {
+          const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: ctx.businessId, barcode: dto.barcode, item: { archivedAt: null } }, select: { itemId: true } });
+          if (extra) item = await tx.posMenuItem.findFirst({ where: { id: extra.itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+        }
         // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
         let portionPick: string | null = null;
         if (!item && dto.barcode && !dto.menuItemId) {
@@ -351,7 +359,8 @@ export class PosTicketsService {
         if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
         const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
         const note = dto.note?.trim() || null;
-        const same = top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
+        // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir.
+        const same = item.saleUnit === 'KG' ? undefined : top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
         if (same) {
           const q = Number(same.quantity) + qty;
           if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');

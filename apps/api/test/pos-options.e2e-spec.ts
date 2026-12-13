@@ -443,7 +443,8 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       ).body.id;
       await api(A).put(`/pos/menu/items/${filtre.id}/option-groups`).send({ groupIds: [gid] }).expect(200);
       // Boy barkodu ürün barkodu olarak verilemez.
-      await api(A).patch(`/pos/menu/items/${ids.ayran}`).send({ barcode: '8690000000555' }).expect(400);
+      // POS-1b: barkod çakışması 409 BARCODE_TAKEN.
+      await api(A).patch(`/pos/menu/items/${ids.ayran}`).send({ barcode: '8690000000555' }).expect(409);
 
       let t = await open();
       t = (await cmd(T(), t, { type: 'ADD_ITEM', barcode: '8690000000555' })).ticket;

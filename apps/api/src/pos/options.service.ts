@@ -154,6 +154,9 @@ export class PosOptionsService {
     const g = await tx.posOptionGroup.findUnique({ where: { id: groupId }, select: { businessId: true } });
     const item = await tx.posMenuItem.findFirst({ where: { businessId: g!.businessId, archivedAt: null, barcode: { in: codes } }, select: { name: true, barcode: true } });
     if (item) throw bad(`${item.barcode} barkodu "${item.name}" ürününde kullanılıyor.`);
+    // POS-1b: ürünlerin ek barkodları da aynı ad alanında.
+    const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: g!.businessId, barcode: { in: codes }, item: { archivedAt: null } }, select: { barcode: true, item: { select: { name: true } } } });
+    if (extra) throw bad(`${extra.barcode} barkodu "${extra.item.name}" ürününde (ek barkod) kullanılıyor.`);
     const keep = input.map((o) => o.id).filter((x): x is string => !!x);
     const other = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: { in: codes }, group: { businessId: g!.businessId }, ...(keep.length ? { id: { notIn: keep } } : {}) }, select: { name: true, barcode: true } });
     if (other) throw bad(`${other.barcode} barkodu "${other.name}" seçeneğinde kullanılıyor.`);

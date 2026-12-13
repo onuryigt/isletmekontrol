@@ -227,6 +227,8 @@ model Account {
   posMenuCategories       PosMenuCategory[]
   posMenuItems            PosMenuItem[]
   posMenuItemPrices       PosMenuItemPrice[]
+  posMenuItemBarcodes     PosMenuItemBarcode[]
+  posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
   posTickets              PosTicket[]
   posTicketLines          PosTicketLine[]
@@ -335,6 +337,8 @@ model Business {
   reminderPolicy       ReminderPolicy?
   posMenuCategories    PosMenuCategory[]
   posMenuItems         PosMenuItem[]
+  posMenuItemBarcodes  PosMenuItemBarcode[]
+  posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods    PosPaymentMethod[]
   posTickets           PosTicket[]
   posOptionGroups      PosOptionGroup[]
@@ -7075,13 +7079,22 @@ model PosMenuCategory {
   sortOrder         Int       @default(0) @map("sort_order")
   /// Bu kategorideki ürünlerin varsayılan rapor kategorisi.
   productCategoryId String?   @map("product_category_id") @db.Uuid
+  // ---- POS-1b ----
+  /// Üst kategori (tek alt seviye: üst kategori köktür).
+  parentId          String?   @map("parent_id") @db.Uuid
+  /// false: satış ekranında listelenmez (ürünleri arama ve barkodla satılır).
+  showOnPos         Boolean   @default(true) @map("show_on_pos")
+  /// Diğer dillerde ad: { "en": "...", "ru": "..." }.
+  nameI18n          Json?     @map("name_i18n")
   archivedAt        DateTime? @map("archived_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business        Business         @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  productCategory ProductCategory? @relation("PosMenuCategoryReport", fields: [productCategoryId], references: [id], onDelete: SetNull)
+  account         Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business        Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  productCategory ProductCategory?  @relation("PosMenuCategoryReport", fields: [productCategoryId], references: [id], onDelete: SetNull)
+  parent          PosMenuCategory?  @relation("PosMenuCategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children        PosMenuCategory[] @relation("PosMenuCategoryTree")
   items           PosMenuItem[]
 
   @@unique([accountId, id])
@@ -7114,6 +7127,13 @@ model PosMenuItem {
   active            Boolean   @default(true)
   /// POS-2: ITEM (ürün) ya da SET (menü ürünü: fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden).
   kind              String    @default("ITEM")
+  // ---- POS-1b ----
+  /// Satış birimi: PIECE (adet) ya da KG (ondalıklı miktar, tartılı satış).
+  saleUnit          String    @default("PIECE") @map("sale_unit")
+  /// Ürün görseli (yükleme klasöründe `pos-items/<hesap>/<dosya>.<uzantı>`).
+  imageKey          String?   @map("image_key")
+  /// Diğer dillerde ad: { "en": "...", "ru": "..." }.
+  nameI18n          Json?     @map("name_i18n")
   archivedAt        DateTime? @map("archived_at")
   updatedByName     String?   @map("updated_by_name")
   createdAt         DateTime  @default(now()) @map("created_at")
@@ -7124,6 +7144,8 @@ model PosMenuItem {
   menuCategory    PosMenuCategory?   @relation(fields: [menuCategoryId], references: [id], onDelete: SetNull)
   productCategory ProductCategory?   @relation("PosMenuItemReport", fields: [productCategoryId], references: [id], onDelete: SetNull)
   prices          PosMenuItemPrice[]
+  barcodes        PosMenuItemBarcode[]
+  priceSchedules  PosMenuPriceSchedule[]
   optionGroups    PosMenuItemOptionGroup[]
   setSlots        PosSetMenuItemSlot[]
   slotEntries     PosSetMenuSlotItem[]
@@ -7158,6 +7180,53 @@ model PosMenuItemPrice {
   @@map("pos_menu_item_prices")
 }
 
+/// POS-1b: ürünün ek barkodları (asıl barkod `PosMenuItem.barcode`). İşletmede tekil.
+model PosMenuItemBarcode {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  barcode    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item     PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([businessId, barcode])
+  @@index([accountId])
+  @@index([itemId])
+  @@map("pos_menu_item_barcodes")
+}
+
+/// POS-1b: ileri tarihli fiyat. Zamanı gelince ürünün varsayılan (şube boşsa) ya da şube fiyatı olur ve fiyat değişikliği kaydı yazılır.
+model PosMenuPriceSchedule {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  itemId        String    @map("item_id") @db.Uuid
+  /// Boş: işletmenin varsayılan fiyatı.
+  branchId      String?   @map("branch_id") @db.Uuid
+  price         Int
+  effectiveFrom DateTime  @map("effective_from")
+  reason        String?
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String?   @map("created_by_name")
+  appliedAt     DateTime? @map("applied_at")
+  cancelledAt   DateTime? @map("cancelled_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item     PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, effectiveFrom])
+  @@index([itemId])
+  @@map("pos_menu_price_schedules")
+}
+
 /// Satış ekranının ödeme yöntemi: tür (rapor), ad (fişte ve kasada görünen) ve
 /// gün sonu kasa kapanışındaki karşılığı (47. aşama kalemi).
 model PosPaymentMethod {
@@ -7167,6 +7236,17 @@ model PosPaymentMethod {
   kind          SalePaymentMethod
   name          String
   closingLineId String?           @map("closing_line_id") @db.Uuid
+  // ---- POS-1b: davranış bayrakları (uygulanışı POS-5/6/9) ----
+  /// POS cihazına gönderim: NONE, CASH, CARD, MOBILE, MEAL_CARD_APP.
+  terminalType  String            @default("NONE") @map("terminal_type")
+  /// Ödemeden sonra fiş/POS çıktısı alınır.
+  printReceipt  Boolean           @default(false) @map("print_receipt")
+  /// Ödemeden sonra para çekmecesi açılır.
+  openDrawer    Boolean           @default(false) @map("open_drawer")
+  /// Satış ekranında "alınan / para üstü" hesaplayıcısı gösterilir.
+  showChangeCalculator         Boolean @default(false) @map("show_change_calculator")
+  /// Cihaz entegrasyonuna ulaşılamasa da bu yöntemle ödeme kapatılabilir.
+  allowCloseWithoutIntegration Boolean @default(true) @map("allow_close_without_integration")
   sortOrder     Int               @default(0) @map("sort_order")
   archivedAt    DateTime?         @map("archived_at")
   createdAt     DateTime          @default(now()) @map("created_at")
