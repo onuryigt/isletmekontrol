@@ -44,7 +44,7 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   {
     code: 'FINANCE',
     label: 'Gider ve kasa',
-    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, onay bekleyen ve sonuçlanan faturalar.',
+    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
     permission: 'CASH_CLOSE_SUBMIT',
   },
   {
