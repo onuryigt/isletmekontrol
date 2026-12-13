@@ -53,6 +53,8 @@ Tarih: 2026-12-13/14. Önceki tur: [pos/14](14-kod-incelemesi.md). Bu tur pos/14
 - **Genel:** kasa ekranında üçüncü taraf analitik olmasın. Soket kanal yetkisi kısa ömürlü olsun.
 
 ## Yapılmayanlar
+> Güncelleme: madde 1 ve 2 [pos/16](16-canli-adisyon-ve-panel.md) ile kapandı (işletme sahibi tıkladı, ajan edilgin izledi).
+
 1. **Masa açma, ürün ekleme ve ödeme ekranının canlı yakalanması:** yapılmadı. Bu adımlar tıklama ister. Masa açmak kilit ve taslak adisyon yazabilir; işletme sahibinin yazma izni yalnız açıkça söylediği kayıtlar için geçerli. Bu yüzden yalnız salt okunur ekranlara adresle gidildi. Gereken: işletme sahibi bu adımları kendisi yaparken edilgin kayıt (`inspect_web_page`), ya da demo hesabında açık izin.
 2. **Yeni panel (venue.kardopos.com) canlı yakalaması:** yapılmadı. Panel giriş istiyor; ajan giriş yapmıyor. İkinci sekme şu an satış ekranında. Gereken: işletme sahibinin panele girmesi.
 3. **Yanıt gövdelerinin yapısı:** alınmadı. Senaryo yalnız istek ve yanıt meta verisini kaydetti (gövde kapalıydı; müşteri ve personel verisi içerir). Kaynak haritası alan adlarını zaten veriyor.

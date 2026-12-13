@@ -57,6 +57,16 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - POS-10: Kardo'nun hiçbir istemcisinde çevrimdışı kuyruk yok; açık fark alanı.
 - Genel: kasa ekranında üçüncü taraf analitik yok; soket kanal yetkisi kısa ömürlü.
 
+## Canlı adisyon ve panelden (pos/16) aşamalara ekler
+- POS-2/3: onaylı ve taslak kalem ayrı okunur; kilit al/sürdür/bırak döngüsü; adisyonda sahip ve son işlem yapan personel ayrı.
+- POS-4: gerekçe zorunluluğu işlem türü başına ayar (iptal, indirim, fiyat, ikram, fire).
+- POS-5: kaleme bağlı ödeme; POS doğrulamasını atlama yalnız yetkili ve kayıtlı; kısmi ödemede tek ÖKC fişi seçeneği.
+- POS-6: yazdırma tetikleri ayar (iptal, masa değişimi/birleştirme/kapanış, kuver).
+- POS-8: panel ana sayfası 8 ayrı gösterge ucu; uyarı eşikleri (uzun açık masa, ikram oranı).
+- POS-9: ÖKC'ye gönderme kararı sipariş onayında.
+- POS-10: çevrimdışı yapılandırma ve test kipi sunucu ayarı.
+- Güvenlik: fiyat ve doğrulama atlama istemciye bırakılmaz.
+
 ## Görülemedi
 - **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.

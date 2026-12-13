@@ -130,3 +130,10 @@ Kaynak yollar `pos_react` kaynak haritasındaki uygulama yollarıdır (ör. `sto
 |---|---|
 | REA ev_a4c58be3 (istek adresleri) | ekran başına çağrılan uç adları |
 | REA ev_a4c58be3 (WebSocket çerçeveleri) | kanal adı `ReactPosChannel`, ping aralığı; anahtar değerleri alınmadı |
+
+## Canlı adisyon ve panel → `pos/16-canli-adisyon-ve-panel.md`
+
+| kaynak | ne için |
+|---|---|
+| REA ev_42a91cb9 (istek adresleri ve gövde yapıları) | masa, kilit, kalem, onay ve ödeme uçları; alan adları (değer yok) |
+| REA ev_463fef39 (panel istekleri ve gövde yapıları) | venue_api uç listesi, zarf biçimi, restaurant_settings alan adları (değer yok) |
