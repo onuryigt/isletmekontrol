@@ -191,7 +191,7 @@ describe('D1b katalog ekleri', () => {
     const later = new Date(Date.now() + 2 * DAY).toISOString();
     const r2 = (await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, effectiveFrom: later, items: [{ id: a.id, price: 1_200 }, { id: c.id, price: 3_300 }] }).expect(200)).body;
     expect(r2).toMatchObject({ scheduled: 2 });
-    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = now() - interval '1 minute' WHERE item_id = $1 AND cancelled_at IS NULL AND applied_at IS NULL`, [c.id]);
+    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE item_id = $1 AND cancelled_at IS NULL AND applied_at IS NULL`, [c.id]);
     m = await menu();
     expect(m.items.find((i: any) => i.id === c.id).price).toBe(3_300);
     // Başka bir işletme sahibi geri alamaz; daha eski bir değişiklik geri alınamaz.
