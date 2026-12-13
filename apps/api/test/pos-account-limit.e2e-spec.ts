@@ -95,6 +95,11 @@ describe('POS-5 cari hesap ve limit', () => {
     expect((await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod }, 400)).code).toBe('ACCOUNT_REQUIRED');
     const limit = await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, partyId }, 422);
     expect(limit).toMatchObject({ code: 'ACCOUNT_LIMIT', balance: 0, remainingLimit: 0, amount: 30_000, approvable: true });
+    const approvers = (await C().get('/pos/terminal/approvers').query({ action: 'ACCOUNT_LIMIT' }).expect(200)).body;
+    expect(approvers.map((a: any) => a.name)).toEqual(['Mine Müdür']);
+    const ops = (await C().get('/pos/terminal/ops').expect(200)).body;
+    expect(ops.can).toMatchObject({ takePayment: true, accountManage: false, unpaid: false });
+    expect(ops.reasons.PAYMENT_EDIT.map((r: any) => r.name)).toContain('Yanlış yöntem');
     const ok = await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, partyId, ...approve });
     expect(ok.ticket.status).toBe('PAID');
     expect(await balanceOf(partyId)).toBe(-30_000);

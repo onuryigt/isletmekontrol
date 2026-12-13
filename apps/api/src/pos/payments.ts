@@ -751,7 +751,7 @@ async function writeReturnSale(env: PayEnv, rf: { seq: number; amount: number; l
     sale,
     {
       products: [],
-      payments: rf.parts.map((p) => ({ label: p.name, kind: p.kind as NormalizedSale['payments'][number]['method'] })),
+      payments: [...new Map(rf.parts.map((p) => [`${p.kind}|${p.name}`, { label: p.name, kind: p.kind as NormalizedSale['payments'][number]['method'] }])).values()],
       staff: [{ membershipId: ctx.membershipId, name: ctx.staffName }],
     },
     { existingSaleId: null },

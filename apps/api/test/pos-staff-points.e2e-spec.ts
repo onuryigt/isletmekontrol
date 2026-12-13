@@ -139,6 +139,7 @@ describe('POS-5 personel puanı', () => {
     const t = await ticketWith([[ids.cay, 2]]);
     const req = (await C().post(`/pos/tickets/${t.id}/staff-purchase`).send({ lines: [{ lineId: lineOf(t, 'Çay').id }] }).expect(200)).body;
     expect(req).toMatchObject({ points: 20, amount: 4_000, url: `/m/puanim/onay/${req.token}` });
+    expect(req.svg).toMatch(/^<svg/);
     expect((await C().get(`/pos/staff-purchases/${req.id}`).expect(200)).body.status).toBe('PENDING');
     expect((await C().post(`/pos/staff-purchases/${req.id}/complete`).expect(409)).body.code).toBe('STAFF_PURCHASE_NOT_CONFIRMED');
     const me = kit.api(waiter);

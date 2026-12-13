@@ -13,6 +13,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
+import QRCode from 'qrcode';
+
+import { appUrl } from '../mail/mail';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -158,7 +161,11 @@ export class PosStaffPointsService {
           expiresAt: new Date(Date.now() + STAFF_PURCHASE_TTL_MS),
         },
       });
-      return { id: row.id, token, url: `/m/puanim/onay/${token}`, expiresAt: row.expiresAt, points, amount, items };
+      const url = `/m/puanim/onay/${token}`;
+      // QR tam adresi taşır (telefon kamerasıyla açılır).
+      const full = `${appUrl()}${url}`;
+      const svg = await QRCode.toString(full, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+      return { id: row.id, token, url, qrText: full, svg, expiresAt: row.expiresAt, points, amount, items };
     });
   }
 

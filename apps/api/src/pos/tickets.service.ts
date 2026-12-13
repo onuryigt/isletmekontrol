@@ -31,6 +31,7 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import QRCode from 'qrcode';
 
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -64,8 +65,8 @@ const TICKET_INCLUDE = {
   table: { select: { id: true, name: true, area: { select: { name: true } } } },
   refunds: { orderBy: { seq: 'asc' } },
 } satisfies Prisma.PosTicketInclude;
-/** POS-5: `load` cari adlarını ekler (adisyon ve cari ödemeleri). */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string> };
+/** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string> };
 
 type LineRow = TicketRow['lines'][number];
 
@@ -261,6 +262,9 @@ export function ticketView(t: TicketRow) {
       referenceNo: p.referenceNo,
       failureCode: p.failureCode,
       failureMessage: p.failureMessage,
+      /** Banka QR: QR içeriği ve (bekleyen ödemede) sunucuda üretilmiş SVG. */
+      qrPayload: p.qrPayload,
+      qrSvg: t.qrSvgs?.[p.id] ?? null,
       requestedAt: p.requestedAt,
       settledAt: p.settledAt,
       partyId: p.partyId,
@@ -362,6 +366,8 @@ export class PosTicketsService {
     const t: TicketRow | null = await tx.posTicket.findUnique({ where: { id }, include: TICKET_INCLUDE });
     if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
     const partyIds = [...new Set([t.partyId, ...t.payments.map((p) => p.partyId)].filter((x): x is string => !!x))];
+    const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
+    if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     return t;
   }
@@ -615,7 +621,10 @@ export class PosTicketsService {
       const p = t.payments.find((x) => x.id === paymentId);
       if (!p) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_NOT_FOUND', message: 'Ödeme bulunamadı.' });
       const now = new Date();
-      if (!(await applyChargeResult(tx, p, r, now))) return { ticket: ticketView(t), changed: false };
+      // Banka QR: terminalin verdiği QR içeriği ödemeye yazılır (satış ekranı gösterir).
+      const qr = r.qrPayload && r.qrPayload !== p.qrPayload && p.status === 'PENDING';
+      if (qr) await tx.posTicketPayment.update({ where: { id: p.id }, data: { qrPayload: r.qrPayload } });
+      if (!(await applyChargeResult(tx, p, r, now))) return { ticket: qr ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), changed: false };
       const cfg = await this.settingsFor(tx, ctx);
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       const effects = { menu: false, floor: false, others: [] };
@@ -1205,7 +1214,8 @@ export class PosTicketsService {
               }),
             ).values(),
           ],
-          payments: payments.map((p) => ({ label: p.name, kind: p.kind })),
+          // Aynı ad + türle birden çok ödeme (kısmi ödemeler) eşlemede tek satırdır.
+          payments: [...new Map(payments.map((p) => [`${p.kind}|${p.name}`, { label: p.name, kind: p.kind }])).values()],
           staff: [...staff].map(([membershipId, name]) => ({ membershipId, name })),
         },
         { existingSaleId: updated.saleId },

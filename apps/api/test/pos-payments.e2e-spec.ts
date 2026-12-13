@@ -7,6 +7,7 @@
  * doğrulamasını atlama reddi, yetki, satış kaydına yansıma ve 38. aşamanın
  * "tutar hatalı" listesi. Gerçek PostgreSQL ve kısıtlı uygulama rolüyle.
  */
+import { signup } from './helpers';
 import { pos5Setup, istDay, Pos5 } from './pos5-kit';
 
 jest.setTimeout(120_000);
@@ -66,6 +67,20 @@ describe('POS-5 ödeme', () => {
     // Kısayol işletmede tekil.
     const dup = await k.kit.api(k.A).patch(`/pos/payment-methods/${k.methods.meal.id}`).send({ shortcutKey: 'F2' }).expect(400);
     expect(dup.body.code).toBe('POS_SHORTCUT_TAKEN');
+  });
+
+  it('panel: ödeme yöntemleri sürükle-bırakla sıralanır; başka işletmenin kimliği 400', async () => {
+    const api = k.kit.api(k.A);
+    const before = (await api.get('/pos/payment-methods').query({ businessId: k.A.businessId }).expect(200)).body.methods.filter((m: any) => !m.archived);
+    const ids = before.map((m: any) => m.id).reverse();
+    const after = (await api.put('/pos/payment-methods/order').send({ businessId: k.A.businessId, ids: ids.slice(0, 2) }).expect(200)).body.methods;
+    expect(after.slice(0, 2).map((m: any) => m.id)).toEqual(ids.slice(0, 2));
+    expect(after.map((m: any) => m.sortOrder)).toEqual(after.map((_: any, i: number) => i));
+    const B = await signup(k.app, 'Başka İşletme');
+    await k.kit.api(B, B).put('/modules/POS').send({ enabled: true }).expect(200);
+    const foreign = (await k.kit.api(B, B).get('/pos/payment-methods').query({ businessId: B.businessId }).expect(200)).body.methods[0].id;
+    const res = await api.put('/pos/payment-methods/order').send({ businessId: k.A.businessId, ids: [foreign] }).expect(400);
+    expect(res.body.code).toBe('POS_PAYMENT_METHOD_INVALID');
   });
 
   it('kalem bazlı (ITEMS) ödeme ödenen adedi işaretler; ödenmiş kalem korunur (409 LINE_PAID); fazla ödeme 422', async () => {
