@@ -106,6 +106,8 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       maxSelect: g.maxSelect,
       allowRepeat: g.allowRepeat,
       options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).
+      ...(l.showWhenOptionIds.length ? { showWhen: l.showWhenOptionIds } : {}),
     });
     groupsOf.set(l.itemId, list);
   }

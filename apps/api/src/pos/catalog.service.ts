@@ -89,7 +89,7 @@ export class PosCatalogService {
           where: { businessId },
           include: {
             prices: true,
-            optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true } },
+            optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true, showWhenOptionIds: true } },
             setSlots: { orderBy: { sortOrder: 'asc' }, select: { slotId: true, alternativeGroup: true } },
             barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } },
             priceSchedules: { where: { appliedAt: null, cancelledAt: null }, orderBy: { effectiveFrom: 'asc' } },
@@ -138,6 +138,10 @@ export class PosCatalogService {
             updatedAt: i.updatedAt,
             kind: i.kind,
             optionGroupIds: i.optionGroups.map((g) => g.groupId),
+            // POS-2b
+            optionGroupConditions: Object.fromEntries(i.optionGroups.filter((g) => g.showWhenOptionIds.length).map((g) => [g.groupId, g.showWhenOptionIds])),
+            splitOptionsPerUnit: i.splitOptionsPerUnit,
+            printAsSingleLine: i.printAsSingleLine,
             setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
             marginBp: marginBp(i.price, i.taxRateBp, recipe?.cost ?? null),
@@ -390,6 +394,8 @@ export class PosCatalogService {
           kind: dto.kind ?? 'ITEM',
           saleUnit: dto.saleUnit ?? 'PIECE',
           nameI18n: jsonOrNull(names),
+          splitOptionsPerUnit: dto.splitOptionsPerUnit ?? false,
+          printAsSingleLine: dto.printAsSingleLine ?? false,
           sortOrder: (max._max.sortOrder ?? -1) + 1,
           updatedByName: name,
         },
@@ -436,6 +442,8 @@ export class PosCatalogService {
           ...(dto.productKey !== undefined ? { productKey: dto.productKey } : {}),
           ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.saleUnit !== undefined ? { saleUnit: dto.saleUnit } : {}),
+          ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
+          ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
@@ -594,6 +602,7 @@ export class PosCatalogService {
       const groupIds = (groups: CatalogGroup[]) =>
         groups.map((g) => {
           optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault })) });
+          // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });
       const live = new Set(categories.map((c) => c.id));
@@ -613,6 +622,8 @@ export class PosCatalogService {
           saleUnit: i.saleUnit,
           imageUrl: imageUrlOf(i.imageKey),
           barcodes: i.barcodes.map((b) => b.barcode),
+          splitOptionsPerUnit: i.splitOptionsPerUnit,
+          printAsSingleLine: i.printAsSingleLine,
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.
@@ -633,8 +644,13 @@ export class PosCatalogService {
 
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
 function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
-  if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], slots: [] as ReturnType<typeof slotView>[] };
-  return { kind: def.kind, groupIds: groupIds(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+  if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
+  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+}
+
+/** POS-2b: koşullu gruplar { grup: [seçenekler] } (koşulsuz grup yazılmaz). */
+function conditionsOf(groups: CatalogGroup[]): Record<string, string[]> {
+  return Object.fromEntries(groups.filter((g) => g.showWhen?.length).map((g) => [g.id, g.showWhen!]));
 }
 
 function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGroup[]) => string[]) {
@@ -646,6 +662,6 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGro
     maxSelect: s.maxSelect,
     allowRepeat: s.allowRepeat,
     alternativeGroup: s.alternativeGroup,
-    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups) })),
+    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups), conditions: conditionsOf(c.groups) })),
   };
 }

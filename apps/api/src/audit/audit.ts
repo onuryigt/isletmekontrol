@@ -430,6 +430,8 @@ export const AUDIT_ACTIONS = {
   'pos.prices_imported': 'Excel ile fiyat içe alındı',
   'pos.item_image_set': 'Ürün görseli yüklendi',
   'pos.item_image_removed': 'Ürün görseli kaldırıldı',
+  // POS-2b: seçenek ekleri
+  'pos.stock_option_added': 'Stok kartı ürünlere seçenek olarak eklendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

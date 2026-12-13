@@ -308,6 +308,74 @@ export class PosTicketsService {
     throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
   }
 
+  /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
+  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto): Promise<Record<string, unknown>> {
+    const live = t.lines.filter((l) => !l.removedAt);
+    const top = live.filter((l) => !l.parentLineId);
+    const qty = dto.quantity ?? 1;
+    if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+    if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
+    // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
+    await applyDuePrices(tx, ctx.accountId, ctx.businessId);
+    let item = await tx.posMenuItem.findFirst({
+      where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
+      include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
+    });
+    // POS-1b: ek barkod.
+    if (!item && dto.barcode && !dto.menuItemId) {
+      const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: ctx.businessId, barcode: dto.barcode, item: { archivedAt: null } }, select: { itemId: true } });
+      if (extra) item = await tx.posMenuItem.findFirst({ where: { id: extra.itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+    }
+    // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
+    let portionPick: string | null = null;
+    if (!item && dto.barcode && !dto.menuItemId) {
+      const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
+      const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
+      if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
+      if (opt && links.length === 1) {
+        portionPick = opt.id;
+        item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+      }
+    }
+    if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    const e = effectivePrice(item, item.prices[0]);
+    if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
+    const note = dto.note?.trim() || null;
+    // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir.
+    const same = item.saleUnit === 'KG' ? undefined : top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
+    if (same) {
+      const q = Number(same.quantity) + qty;
+      if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
+      await this.setLineQuantity(tx, same, live, q);
+      return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
+    } else {
+      const line = await tx.posTicketLine.create({
+        data: {
+          accountId: ctx.accountId,
+          ticketId: t.id,
+          menuItemId: item.id,
+          kind: item.kind === 'SET' ? 'SET' : 'ITEM',
+          name: r.name,
+          code: item.code,
+          productKey: item.productKey,
+          categoryName: item.menuCategory?.name ?? null,
+          taxRateBp: item.taxRateBp,
+          unitPrice: r.unitPrice,
+          quantity: new Prisma.Decimal(qty),
+          total: lineTotal(r.unitPrice, qty),
+          note,
+          configKey: r.configKey,
+          addedByMembershipId: ctx.membershipId,
+          addedByName: ctx.staffName,
+          sortOrder: t.lines.length,
+        },
+      });
+      await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
+      return { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
+    }
+  }
+
   private async apply(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
     if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
@@ -329,68 +397,19 @@ export class PosTicketsService {
 
     switch (dto.type) {
       case 'ADD_ITEM': {
-        const qty = dto.quantity ?? 1;
-        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
-        if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
-        // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
-        await applyDuePrices(tx, ctx.accountId, ctx.businessId);
-        let item = await tx.posMenuItem.findFirst({
-          where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
-          include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
-        });
-        // POS-1b: ek barkod.
-        if (!item && dto.barcode && !dto.menuItemId) {
-          const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: ctx.businessId, barcode: dto.barcode, item: { archivedAt: null } }, select: { itemId: true } });
-          if (extra) item = await tx.posMenuItem.findFirst({ where: { id: extra.itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+        // POS-2b: "seçenekleri adet boyunca dağıt" — her adet kendi seçimiyle (aynı seçimler tek kalemde birleşir).
+        const units = dto.units?.length ? dto.units : null;
+        if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', 'Adet, adet adet seçim sayısına eşit olmalı.');
+        if (!units) {
+          payload = await this.addItem(tx, ctx, t, dto);
+          break;
         }
-        // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
-        let portionPick: string | null = null;
-        if (!item && dto.barcode && !dto.menuItemId) {
-          const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
-          const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
-          if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
-          if (opt && links.length === 1) {
-            portionPick = opt.id;
-            item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
-          }
+        const logs: Record<string, unknown>[] = [];
+        for (const [k, u] of units.entries()) {
+          const cur = k === 0 ? t : await this.load(tx, ctx, t.id);
+          logs.push(await this.addItem(tx, ctx, cur, { ...dto, quantity: 1, options: u.options, components: u.components, note: u.note, units: undefined }));
         }
-        if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
-        const e = effectivePrice(item, item.prices[0]);
-        if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
-        const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
-        const note = dto.note?.trim() || null;
-        // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir.
-        const same = item.saleUnit === 'KG' ? undefined : top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
-        if (same) {
-          const q = Number(same.quantity) + qty;
-          if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
-          await this.setLineQuantity(tx, same, live, q);
-          payload = { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
-        } else {
-          const line = await tx.posTicketLine.create({
-            data: {
-              accountId: ctx.accountId,
-              ticketId: t.id,
-              menuItemId: item.id,
-              kind: item.kind === 'SET' ? 'SET' : 'ITEM',
-              name: r.name,
-              code: item.code,
-              productKey: item.productKey,
-              categoryName: item.menuCategory?.name ?? null,
-              taxRateBp: item.taxRateBp,
-              unitPrice: r.unitPrice,
-              quantity: new Prisma.Decimal(qty),
-              total: lineTotal(r.unitPrice, qty),
-              note,
-              configKey: r.configKey,
-              addedByMembershipId: ctx.membershipId,
-              addedByName: ctx.staffName,
-              sortOrder: t.lines.length,
-            },
-          });
-          await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
-          payload = { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
-        }
+        payload = { menuItemId: dto.menuItemId ?? null, quantity: units.length, units: logs };
         break;
       }
       case 'UPDATE_LINE': {

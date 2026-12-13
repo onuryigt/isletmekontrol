@@ -7134,6 +7134,11 @@ model PosMenuItem {
   imageKey          String?   @map("image_key")
   /// Diğer dillerde ad: { "en": "...", "ru": "..." }.
   nameI18n          Json?     @map("name_i18n")
+  // ---- POS-2b ----
+  /// Seçenekler adet boyunca dağıtılır: 3 adet eklenirken her adedin seçimi ayrı sorulur.
+  splitOptionsPerUnit Boolean @default(false) @map("split_options_per_unit")
+  /// Menü ürünü fişte tek satır basılır (bileşenler yazılmaz; basım POS-6).
+  printAsSingleLine   Boolean @default(false) @map("print_as_single_line")
   archivedAt        DateTime? @map("archived_at")
   updatedByName     String?   @map("updated_by_name")
   createdAt         DateTime  @default(now()) @map("created_at")
@@ -7314,6 +7319,8 @@ model PosTicket {
   @@unique([branchId, number])
   @@index([accountId])
   @@index([branchId, status, openedAt])
+  /// POS-2b: satış raporundan adisyona (menü ek ücreti).
+  @@index([saleId])
   @@map("pos_tickets")
 }
 
@@ -7439,6 +7446,8 @@ model PosOptionGroup {
   maxSelect     Int?      @default(1) @map("max_select")
   /// Aynı seçenek birden çok kez seçilebilir (ör. 2 × ekstra shot).
   allowRepeat   Boolean   @default(false) @map("allow_repeat")
+  /// POS-2b: diğer dillerde ad.
+  nameI18n      Json?     @map("name_i18n")
   sortOrder     Int       @default(0) @map("sort_order")
   archivedAt    DateTime? @map("archived_at")
   updatedByName String?   @map("updated_by_name")
@@ -7472,6 +7481,8 @@ model PosOption {
   saleKey    String    @map("sale_key")
   /// Porsiyon barkodu: okutulunca ürün bu boyla eklenir.
   barcode    String?
+  /// POS-2b: diğer dillerde ad.
+  nameI18n   Json?     @map("name_i18n")
   sortOrder  Int       @default(0) @map("sort_order")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
@@ -7493,6 +7504,8 @@ model PosMenuItemOptionGroup {
   itemId    String   @map("item_id") @db.Uuid
   groupId   String   @map("group_id") @db.Uuid
   sortOrder Int      @default(0) @map("sort_order")
+  /// POS-2b koşullu seçim: doluysa grup yalnız bu seçeneklerden biri (üründeki önceki gruplardan) seçilince sorulur.
+  showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -7517,6 +7530,8 @@ model PosSetMenuSlot {
   allowRepeat      Boolean   @default(false) @map("allow_repeat")
   /// Doluysa bileşenler bu satış kategorisinin ürünleridir (elle liste yok sayılır).
   sourceCategoryId String?   @map("source_category_id") @db.Uuid
+  /// POS-2b: diğer dillerde ad.
+  nameI18n         Json?     @map("name_i18n")
   sortOrder        Int       @default(0) @map("sort_order")
   archivedAt       DateTime? @map("archived_at")
   updatedByName    String?   @map("updated_by_name")

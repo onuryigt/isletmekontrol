@@ -170,3 +170,43 @@ describe('POS-2 paylaştırma', () => {
     expect(allocate(1000, [1, 1])).toEqual([500, 500]);
   });
 });
+
+describe('POS-2b koşullu seçim grubu', () => {
+  // Köfte: "Sos" grubu yalnız "Soslu" seçilince sorulur; "Acı" ancak "Acılı sos" seçilince.
+  const servis: CatalogGroup = { id: 'g-servis', name: 'Servis', kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [opt('sade', 'Sade', 0, { isDefault: true }), opt('soslu', 'Soslu')] };
+  const sos: CatalogGroup = { id: 'g-sos', name: 'Sos', kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, showWhen: ['soslu'], options: [opt('bbq', 'Barbekü', 0, { isDefault: true }), opt('aci', 'Acılı sos', 300)] };
+  const derece: CatalogGroup = { id: 'g-aci', name: 'Acı derecesi', kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, showWhen: ['aci'], options: [opt('az', 'Az'), opt('cok', 'Çok')] };
+  const kofte: CatalogItem = { id: 'kofte', name: 'Köfte', kind: 'ITEM', price: 20_000, taxRateBp: 1000, groups: [servis, sos, derece], slots: [] };
+
+  it('koşulu sağlanmayan zorunlu grup sorulmaz; varsayılanı da uygulanmaz', () => {
+    const r = resolveSelection(kofte);
+    expect(r.children.map((c) => c.name)).toEqual(['Sade']);
+    expect(resolveSelection(kofte, { options: [{ optionId: 'sade' }] }).children).toHaveLength(1);
+  });
+
+  it('koşul sağlanınca grup zorunlu olur; zincirli koşul', () => {
+    expect(code(() => resolveSelection(kofte, { options: [{ optionId: 'soslu' }] }))).toBe('POS_OPTION_REQUIRED');
+    expect(resolveSelection(kofte, { options: [{ optionId: 'soslu' }, { optionId: 'bbq' }] }).children.map((c) => c.name)).toEqual(['Soslu', 'Barbekü']);
+    expect(code(() => resolveSelection(kofte, { options: [{ optionId: 'soslu' }, { optionId: 'aci' }] }))).toBe('POS_OPTION_REQUIRED');
+    const r = resolveSelection(kofte, { options: [{ optionId: 'soslu' }, { optionId: 'aci' }, { optionId: 'cok' }] });
+    expect(r.unitTotal).toBe(20_300);
+  });
+
+  it('koşulu sağlanmayan gruptan seçim reddedilir', () => {
+    const e = (() => {
+      try {
+        resolveSelection(kofte, { options: [{ optionId: 'sade' }, { optionId: 'bbq' }] });
+      } catch (x) {
+        return x as SelectionError;
+      }
+    })();
+    expect(e?.code).toBe('POS_OPTION_CONDITION');
+    expect(e?.message).toMatch(/Sos.*Soslu/);
+  });
+
+  it('varsayılanla koşul sağlanırsa koşullu grubun varsayılanı da gelir', () => {
+    const servis2 = { ...servis, options: [opt('sade', 'Sade'), opt('soslu', 'Soslu', 0, { isDefault: true })] };
+    const r = resolveSelection({ ...kofte, groups: [servis2, sos, derece] });
+    expect(r.children.map((c) => c.name)).toEqual(['Soslu', 'Barbekü']);
+  });
+});

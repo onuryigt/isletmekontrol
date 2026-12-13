@@ -337,6 +337,10 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       // Satış sayılarında "Menü içinde" adedi.
       const counts = await report('sell-counts');
       expect(counts.rows.find((r: any) => r.label === 'Burger')).toMatchObject({ quantity: 2, bundleQty: 2 });
+      // POS-2b: "Menü ek ücreti" sütunu (bölümdeki fiyat farkı × adet).
+      expect(counts.rows.find((r: any) => r.label === 'Sufle')).toMatchObject({ bundleQty: 1, bundleExtra: 3_000 });
+      expect(counts.rows.find((r: any) => r.label === 'Burger')).toMatchObject({ bundleExtra: 0 });
+      expect(counts.columns.map((c: any) => c.key)).toContain('bundleExtra');
     });
 
     it('menü bölümündeki bileşen şubede satışa kapanınca menüde seçilemez', async () => {

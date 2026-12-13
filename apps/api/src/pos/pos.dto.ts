@@ -106,6 +106,10 @@ export class CreateItemDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   /** POS-1b: ek barkodlar (tam liste). */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Matches(BARCODE, BARCODE_MSG) barcodes?: string[];
+  /** POS-2b: seçenekler adet boyunca dağıtılır. */
+  @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
+  /** POS-2b: menü ürünü fişte tek satır. */
+  @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
 }
 
 export class UpdateItemDto {
@@ -126,6 +130,8 @@ export class UpdateItemDto {
   @IsOptional() @IsIn(SALE_UNITS) saleUnit?: SaleUnit;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Matches(BARCODE, BARCODE_MSG) barcodes?: string[];
+  @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
+  @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
@@ -256,6 +262,8 @@ export class OptionInputDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
+  /** POS-2b: diğer dillerde ad. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class CreateOptionGroupDto {
@@ -268,6 +276,7 @@ export class CreateOptionGroupDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(50) maxSelect?: number | null;
   @IsOptional() @IsBoolean() allowRepeat?: boolean;
   @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options!: OptionInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateOptionGroupDto {
@@ -281,11 +290,34 @@ export class UpdateOptionGroupDto {
   @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options?: OptionInputDto[];
   /** Bu gruba bağlı ürünler (verilirse tam liste; ürünün grup sırasının sonuna eklenir). */
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+}
+
+/** POS-2b koşullu seçim: grup yalnız bu seçeneklerden biri seçilince sorulur. */
+export class GroupConditionDto {
+  @IsUUID() groupId!: string;
+  @IsArray() @ArrayMaxSize(60) @IsUUID('all', { each: true }) showWhenOptionIds!: string[];
+}
+
+/** POS-2b: stok kartından ürünlere seçenek olarak ekle. */
+export class StockOptionToItemsDto {
+  @IsUUID() businessId!: string;
+  @IsUUID() stockProductId!: string;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(100_000) quantity!: number;
+  @IsUUID() unitId!: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80) optionName?: string;
+  @IsInt() @Min(0) @Max(100_000_000) priceDelta!: number;
+  /** Var olan seçenek grubu; yoksa `groupName` ile bulunur ya da açılır (varsayılan "Ekstralar"). */
+  @IsOptional() @IsUUID() groupId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) groupName?: string;
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
 }
 
 export class ItemOptionGroupsDto {
   /** Ürünün seçim grupları, satış ekranındaki sırasıyla. */
   @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
+  /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
 }
 
 export class SlotItemInputDto {
@@ -305,6 +337,7 @@ export class CreateSlotDto {
   /** Bileşenler bu satış kategorisinin ürünlerinden gelir. */
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateSlotDto {
@@ -316,6 +349,7 @@ export class UpdateSlotDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class SetSlotLinkDto {
@@ -347,6 +381,13 @@ export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
 }
 
+/** POS-2b: bir adedin seçimi. */
+export class UnitSelectionDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionPickDto) options?: OptionPickDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ComponentPickDto) components?: ComponentPickDto[];
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+}
+
 export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -373,4 +414,6 @@ export class TicketCommandDto {
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ComponentPickDto) components?: ComponentPickDto[];
   /** ADD_ITEM / UPDATE_LINE / SET_NOTE: kalem notu (boş: notu kaldırır). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+  /** POS-2b ADD_ITEM: "seçenekleri adet boyunca dağıt" — her adedin seçimi ayrı (adet = liste uzunluğu). */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => UnitSelectionDto) units?: UnitSelectionDto[];
 }
