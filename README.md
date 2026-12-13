@@ -217,6 +217,13 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **56. aşama:** yapay zekâ asistanı (AI modülü, varsayılan kapalı): panelin
+  sağından açılan asistan, kredisiz hazır sorular ve kaynak bağlantıları,
+  model seçimi, belge ekleme, konuşma geçmişi; yapay zekâ ayarları, aylık
+  kredi ve kullanım geçmişi; ChatGPT ve Claude için salt okunur dış asistan
+  bağlantısı (MCP); kişi ve rol planlama sınırları, kural tabanlı "Plan öner",
+  hazır vardiya şeridi ve haftalık hedef (`docs/asama-56.md`,
+  `docs/yapay-zeka-saglayici.md`).
 - **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
   fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
   aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız
