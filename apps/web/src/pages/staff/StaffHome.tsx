@@ -4,6 +4,7 @@ import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
 import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
+import ChecklistRtlIcon from '@mui/icons-material/ChecklistRtl';
 import BeachAccessIcon from '@mui/icons-material/BeachAccess';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
@@ -65,6 +66,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'approvals', title: 'Onay kutusu', text: 'İzin, vardiya, fazla mesai ve gün içi talepleri yanıtlayın.', icon: <InboxIcon />, permission: 'ATTENDANCE_MANAGE', anyOf: ['ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'LEAVE_APPROVE'], to: '/panel/onaylar' },
   // Zayi kaydı panelde açılır; dar ekranda tam ekran çalışır (49. aşama).
   { key: 'waste', title: 'Zayi kaydı', text: 'Bozulan ya da dökülen ürünü kaydedin.', icon: <DeleteSweepIcon />, permission: 'STOCK_WASTE', to: '/panel/stok/zayi' },
+  { key: 'inspections', title: 'Denetimlerim', text: 'Şube denetimini telefondan yapın: yanıt, not ve fotoğraf.', icon: <ChecklistRtlIcon />, permission: 'INSPECTION_PERFORM', to: '/m/denetimler' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 
