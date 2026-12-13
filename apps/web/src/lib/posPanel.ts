@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
 import type { MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
+import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
 import { parseTl } from './posHub';
 import { useSession } from './session';
 
@@ -18,6 +19,10 @@ export const POS_PATHS = {
   paymentMethods: '/panel/satis-ekrani/odeme-yontemleri',
   terminals: '/panel/satis-ekrani/terminaller',
   myPin: '/panel/satis-ekrani/pinim',
+  /** POS-3: salon bölümleri ve masa krokisi. */
+  floor: '/panel/satis-ekrani/salon',
+  /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
+  settings: '/panel/satis-ekrani/ayarlar',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;
@@ -45,6 +50,10 @@ export const POS_STAFF_INVALIDATE = ['pos-staff'];
 export const POS_GROUPS_INVALIDATE = ['pos-option-groups', 'pos-menu'];
 export const POS_SLOTS_INVALIDATE = ['pos-set-slots', 'pos-menu'];
 export const POS_NOTES_INVALIDATE = ['pos-note-presets'];
+/** POS-3: salon planı (bölüm, masa yerleşimi). */
+export const POS_FLOOR_INVALIDATE = ['pos-floor-plan'];
+/** POS-3: işletme ayarı ya da profil değişince terminal listesindeki profil adı ve rol de değişebilir. */
+export const POS_SETTINGS_INVALIDATE = ['pos-settings', 'pos-terminals'];
 /** Ürünün grup ya da bölüm bağları: katalog, grup ve bölüm listelerindeki "kullanan" sayıları. */
 export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-slots'];
 
@@ -135,6 +144,12 @@ export const usePosSetSlots = (businessId: string | undefined, enabled = true) =
   usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ notes: NotePresetAdmin[] }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+
+/** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
+export const usePosFloorPlan = (branchId: string | undefined) =>
+  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true })}`, !!branchId);
+/** POS-3: işletme geneli ayarlar ve terminal profilleri. */
+export const usePosSettings = (businessId: string | undefined) => usePosQuery<PosSettingsAdmin>('pos-settings', `/pos/settings${financeQs({ businessId })}`, !!businessId);
 
 // ---- POS-2: seçim grupları ve menü bölümleri ----
 

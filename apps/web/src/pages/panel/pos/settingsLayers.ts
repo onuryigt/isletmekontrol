@@ -1,0 +1,117 @@
+/**
+ * Satış ekranı ayar katmanları (POS-3, saf mantık): varsayılan → işletme →
+ * profil → terminal. Her katman yalnız değiştirdiği anahtarları saklar; bu
+ * dosya paneldeki düzenleyicinin hesaplarıdır (sunucu `pos/settings.ts` ile
+ * aynı birleştirme ve tutarlılık kuralları).
+ */
+import { POS_TILE_COLORS } from '../../../design/tokens';
+import {
+  AFTER_ORDER_LABEL,
+  autoLockText,
+  type ColorRule,
+  DEFAULT_SETTINGS,
+  LAYOUT_LABEL,
+  type PosSettingsValues,
+  type SettingKey,
+  START_PAGE_LABEL,
+  type TerminalRole,
+} from '../../../lib/posFloor';
+
+export type Layer = Partial<PosSettingsValues>;
+
+const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Katmanları birleştirir ve sunucudaki tutarlılık kurallarını uygular. */
+export function effectiveOf(defaults: PosSettingsValues, ...layers: (Layer | null | undefined)[]): PosSettingsValues {
+  const v: PosSettingsValues = { ...defaults, colorRules: [...defaults.colorRules] };
+  for (const layer of layers) if (layer) Object.assign(v, layer);
+  if (!v.tableSales && !v.quickSales) v.quickSales = true;
+  if (v.startPage === 'TABLES' && !v.tableSales) v.startPage = 'QUICK';
+  if (v.startPage === 'QUICK' && !v.quickSales) v.startPage = 'TABLES';
+  if (v.guestCountRequired) v.askGuestCount = true;
+  return v;
+}
+
+/** Anahtarı katmana yazar; üstteki değerle aynıysa anahtar silinir (yalnız değişen saklanır). */
+export function setKey<K extends SettingKey>(layer: Layer, key: K, value: PosSettingsValues[K], inherited: PosSettingsValues): Layer {
+  const out = { ...layer };
+  if (equal(value, inherited[key])) delete out[key];
+  else out[key] = value;
+  return out;
+}
+
+export function dropKey(layer: Layer, key: SettingKey): Layer {
+  const out = { ...layer };
+  delete out[key];
+  return out;
+}
+
+export const sameLayer = (a: Layer, b: Layer) => {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return equal(ka, kb) && ka.every((k) => equal(a[k as SettingKey], b[k as SettingKey]));
+};
+
+export const overrideCount = (layer: Layer | null | undefined) => Object.keys(layer ?? {}).length;
+
+/** Renk kuralı adları (önizleme ve ekran okuyucu). */
+const COLOR_NAMES: Record<string, string> = Object.fromEntries([
+  ...DEFAULT_SETTINGS.colorRules.map((r, i) => [r.color.toUpperCase(), i === 0 ? 'Sarı' : 'Kırmızı'] as const),
+  ...POS_TILE_COLORS.map((c, i) => [c.toUpperCase(), ['Mavi', 'Yeşil', 'Koyu kırmızı', 'Hardal', 'Mor', 'Turkuaz', 'Pembe', 'Gri'][i]] as const),
+]);
+/** Renk kuralında seçilebilen hazır renkler (varsayılan sarı ve kırmızı başta). */
+export const RULE_COLORS: string[] = [...new Set([...DEFAULT_SETTINGS.colorRules.map((r) => r.color.toUpperCase()), ...POS_TILE_COLORS.map((c) => c.toUpperCase())])];
+export const colorName = (hex: string) => COLOR_NAMES[hex.toUpperCase()] ?? hex.toUpperCase();
+
+export function rulesText(rules: readonly ColorRule[]): string {
+  if (!rules.length) return 'Kural yok';
+  return [...rules]
+    .sort((a, b) => a.minutes - b.minutes)
+    .map((r) => `${r.minutes} dk ${colorName(r.color).toLocaleLowerCase('tr')}`)
+    .join(', ');
+}
+
+/** Renk kurallarının sorunu (sunucudaki normalizeColorRules ile aynı kurallar); uygunsa null. */
+export function colorRulesProblem(rules: readonly ColorRule[]): string | null {
+  if (rules.length > 10) return 'En çok 10 renk kuralı tanımlanabilir.';
+  const seen = new Set<number>();
+  for (const r of rules) {
+    if (!Number.isInteger(r.minutes) || r.minutes < 0 || r.minutes > 1440) return 'Dakika 0 ile 1440 arasında tam sayı olmalı.';
+    if (!/^#[0-9A-Fa-f]{6}$/.test(r.color)) return 'Renk seçin.';
+    if (seen.has(r.minutes)) return `${r.minutes}. dakika için iki renk tanımlanmış.`;
+    seen.add(r.minutes);
+  }
+  return null;
+}
+
+export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => ({ minutes: r.minutes, color: r.color.toUpperCase() })).sort((a, b) => a.minutes - b.minutes);
+
+/** Ayarın okunur değeri: "Açık", "Masa planı", "30 sn". */
+export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
+  if (typeof value === 'boolean') return value ? 'Açık' : 'Kapalı';
+  switch (key) {
+    case 'startPage':
+      return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
+    case 'afterOrder':
+      return AFTER_ORDER_LABEL[value as PosSettingsValues['afterOrder']];
+    case 'layout':
+      return LAYOUT_LABEL[value as PosSettingsValues['layout']];
+    case 'autoLockSec':
+      return autoLockText(value as number);
+    case 'colorRules':
+      return rulesText(value as ColorRule[]);
+    default:
+      return String(value);
+  }
+}
+
+/** Hazır profil önerileri (tek tıkla eklenir). */
+export const PROFILE_PRESETS: { name: string; role: TerminalRole; settings: Layer; hint: string }[] = [
+  { name: 'Kasa', role: 'CASHIER', settings: {}, hint: 'Sipariş ve ödeme; işletme ayarlarıyla çalışır.' },
+  { name: 'Salon el terminali', role: 'ORDER', settings: { startPage: 'TABLES', afterOrder: 'TABLES', autoLockSec: 30 }, hint: 'Garson: masa planıyla açılır, kaydedince masalara döner, 30 sn sonra kilitlenir.' },
+  { name: 'Bar', role: 'CASHIER', settings: { startPage: 'QUICK', tableSales: true }, hint: 'Hızlı satışla açılır; masalı satış da açık.' },
+  { name: 'Mutfak ekranı', role: 'KDS', settings: {}, hint: 'Sipariş kartları POS-6 ile gelir.' },
+];
+
+/** Terminal kartında gösterilen özet ayarlar. */
+export const PREVIEW_KEYS: SettingKey[] = ['startPage', 'afterOrder', 'autoLockSec', 'tableSales', 'quickSales'];
