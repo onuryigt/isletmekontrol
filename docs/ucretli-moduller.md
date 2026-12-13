@@ -35,7 +35,7 @@ modülleri yazar: kimse hiçbir şey kaybetmez.
 
 Varsayılan modül fiyatları **öneridir** (şube başına aylık, KDV hariç):
 Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
-Gider ve kasa ₺340.
+Gider ve kasa ₺340, Stok ₺360.
 Gerçek fiyatlar `BILLING_PRICING_JSON` içinde `modulePricesKurus` ile verilir,
 ör. `{"modulePricesKurus":{"SALES":34900}}` (verilmeyenler varsayılanda kalır).
 
@@ -50,3 +50,14 @@ modülü yoksa yalnızca elle girilen ciroyla çalışır.
 Fiyatı **yer tutucudur**: şube başına aylık ₺340 (KDV hariç). Gerçek fiyat
 belirlenince `BILLING_PRICING_JSON` içinde
 `{"modulePricesKurus":{"FINANCE":…}}` ile verilir.
+
+## Stok modülü (49. aşama)
+
+`STOCK` anahtarlı **Stok** modülü (depo, ürün kartı, stok girişi, stok
+durumu, hareket defteri, zayi; `docs/asama-49.md`) diğer modüllerle aynı
+kurallara uyar: varsayılan kapalıdır, denemede denenebilir, abonelikte satın
+alınmadıysa kilitlidir. Başka bir modül gerektirmez.
+
+Fiyatı **yer tutucudur**: şube başına aylık ₺360 (KDV hariç). Gerçek fiyatı
+hesap sahibi belirler; belirlenince `BILLING_PRICING_JSON` içinde
+`{"modulePricesKurus":{"STOCK":…}}` ile verilir.

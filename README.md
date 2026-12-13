@@ -148,6 +148,13 @@ Yapılanlar:
   ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
   takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
   tahmini kâr raporları (`docs/asama-47.md`).
+- **49. aşama:** stok modülü (varsayılan kapalı, ücretli): şube başına depolar
+  ve satış deposu, stok birimleri ve birim çevirimi, kategoriler ve ürün
+  kartı (tip, kritik seviye, liste fiyatı, barkod, arşiv, sekmeli detay), tek
+  yazma noktası olan hareket defteri, çok satırlı stok girişi, depo bazında
+  stok durumu ve gerekçeli düzeltme, zayi kayıtları, kritik stok bildirimi,
+  barkod okuyucu ve kamera ile ürün seçimi, ürün kartı ve açılış miktarı için
+  ön izlemeli içe aktarma, stok genel bakış sayfası (`docs/asama-49.md`).
 
 ## Yapı
 

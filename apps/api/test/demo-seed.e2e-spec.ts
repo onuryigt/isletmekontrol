@@ -92,6 +92,18 @@ describe('Demo verisi', () => {
     expect(tracking.body.summary.valid).toBeGreaterThan(15);
     const pending = await api.get('/personnel/change-requests?status=PENDING').expect(200);
     expect(pending.body.changes).toHaveLength(1);
+
+    // Stok (49. aşama): depolar, ürün kartları, girişler, zayi ve kritik ürünler.
+    expect(res.counts['stok ürünü']).toBeGreaterThanOrEqual(40);
+    expect(res.counts['depo']).toBe(4);
+    const stock = await api.get('/stock/overview').expect(200);
+    expect(JSON.stringify(stock.body).length).toBeGreaterThan(500);
+    const levels = await api.get('/stock/levels?critical=true').expect(200);
+    expect(JSON.stringify(levels.body)).toContain('Yulaf sütü');
+    const wastes = await api.get(`/stock/wastes?from=${demoInternals.addDays(today, -7)}&to=${today}`).expect(200);
+    expect(JSON.stringify(wastes.body)).toContain('Simit');
+    const bell = await api.get('/notifications').expect(200);
+    expect(JSON.stringify(bell.body)).toContain('STOCK_CRITICAL');
   }, 600_000);
 
   it('ikinci çalıştırma hesaba dokunmaz', async () => {

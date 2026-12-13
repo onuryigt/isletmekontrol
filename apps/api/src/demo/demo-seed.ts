@@ -16,6 +16,7 @@
  */
 import { PrismaService } from '../db/prisma.service';
 import { seedDemoPersonnel } from './demo-personnel';
+import { seedDemoStock } from './demo-stock';
 import {
   BRANCHES,
   BUSINESS_MANAGER,
@@ -893,6 +894,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   }
 
   await seedDemoPersonnel({ call, owner, members: [...members, businessManager], today, addDays, bump, log });
+  await seedDemoStock({ call, owner, businessId, branchIds: BRANCHES.map((b) => branchIds.get(b.key)!), today, addDays, bump, log });
 
   // Kurulumun bittiğini işaretle: bir sonraki çalıştırma hesaba dokunmaz.
   await db.run({ accountId }, (tx) =>
