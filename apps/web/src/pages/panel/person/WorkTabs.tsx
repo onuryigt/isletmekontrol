@@ -8,7 +8,6 @@ import {
   Box,
   Button,
   Card,
-  Grid,
   Link,
   MenuItem,
   Stack,
@@ -27,7 +26,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { BonusMemberResult, BonusPlan, BonusResults, Leave, Task } from '../../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { SectionCard, StatTile, StatusBadge, type Status } from '../../../components/ui';
+import { SectionCard, StatusBadge, type Status } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtMetric, fmtNum, fmtTl } from '../../../lib/bonus';
 import { fmtDate, fmtDateTime, fmtDay, fmtDuration, LEAVE_STATUS, LEAVE_TYPE_LABEL, minutesBetween, timeOf } from '../../../lib/format';
@@ -35,7 +34,8 @@ import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, usePersonOverview } from '../../../lib/personnel';
 import { useAttendance, useBonusPlans, useShifts } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
-import { Fact, FactGrid, type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
+import { PersonMonthPanel } from '../PersonProfilePage';
+import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
 
 const WEEKDAY = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
 const DAY_MONTH = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
@@ -90,130 +90,68 @@ export function OverviewTab({ id, card, goTo }: PersonTabProps) {
       )}
 
       <ErrorAlert error={overview.error} onRetry={() => void overview.refetch()} />
-      {overview.isPending ? (
-        <Loading />
-      ) : (
-        o && (
-          <>
-            <Grid container spacing={2}>
-              {o.week.plannedMinutes !== null && (
-                <Grid size={{ xs: 6, md: 3 }}>
-                  <StatTile label="Bu hafta planlanan" value={fmtDuration(o.week.plannedMinutes)} note={`${o.week.days.filter((d) => d.shifts.length > 0).length} gün vardiya`} />
-                </Grid>
-              )}
-              {o.week.workedMinutes !== null && (
-                <Grid size={{ xs: 6, md: 3 }}>
-                  <StatTile
-                    label="Bu hafta çalışılan"
-                    value={fmtDuration(o.week.workedMinutes)}
-                    note={o.week.breakMinutes ? `${fmtDuration(o.week.breakMinutes)} mola` : undefined}
-                  />
-                </Grid>
-              )}
-              {o.tasks && (
-                <Grid size={{ xs: 6, md: 3 }}>
-                  <StatTile
-                    label="Açık görev"
-                    value={String(o.tasks.open)}
-                    change={o.tasks.overdue > 0 ? `${o.tasks.overdue} gecikmiş` : undefined}
-                    trend={o.tasks.overdue > 0 ? 'bad' : 'neutral'}
-                  />
-                </Grid>
-              )}
-              {o.leaves && (
-                <Grid size={{ xs: 6, md: 3 }}>
-                  <StatTile
-                    label="Bekleyen izin talebi"
-                    value={String(o.leaves.pending)}
-                    note={o.leaves.upcoming[0] ? `Sıradaki izin ${fmtDate(o.leaves.upcoming[0].startDate)}` : 'Yaklaşan izin yok'}
-                  />
-                </Grid>
-              )}
-            </Grid>
-
-            {(o.week.plannedMinutes !== null || o.week.workedMinutes !== null) && (
-              <SectionCard
-                title="Bu hafta"
-                subtitle={`${fmtDate(o.week.from)} - ${fmtDate(o.week.to)}`}
-                action={
-                  tabHas(card, 'shifts') && (
-                    <Button size="small" onClick={() => goTo('vardiyalar')}>
-                      Tüm vardiyalar
-                    </Button>
-                  )
-                }
-              >
+      {o && (o.week.plannedMinutes !== null || o.week.workedMinutes !== null) && (
+        <SectionCard
+          title="Bu hafta"
+          subtitle={[
+            `${fmtDate(o.week.from)} - ${fmtDate(o.week.to)}`,
+            o.week.plannedMinutes !== null ? `planlanan ${fmtDuration(o.week.plannedMinutes)}` : '',
+            o.week.workedMinutes !== null ? `çalışılan ${fmtDuration(o.week.workedMinutes)}` : '',
+            o.week.breakMinutes ? `mola ${fmtDuration(o.week.breakMinutes)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          action={
+            tabHas(card, 'shifts') && (
+              <Button size="small" onClick={() => goTo('vardiyalar')}>
+                Tüm vardiyalar
+              </Button>
+            )
+          }
+        >
+          <Box role="list" aria-label="Haftanın günleri" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)', lg: 'repeat(7, 1fr)' }, gap: 1 }}>
+            {o.week.days.map((d) => {
+              const isToday = d.date === o.today;
+              return (
                 <Box
-                  role="list"
-                  aria-label="Haftanın günleri"
-                  sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)', lg: 'repeat(7, 1fr)' }, gap: 1 }}
+                  key={d.date}
+                  role="listitem"
+                  sx={{ border: '1px solid', borderColor: isToday ? ds.accent : ds.line, borderRadius: 1.5, p: 1.25, bgcolor: d.shifts.length ? ds.surface : ds.surface2, minHeight: 92 }}
                 >
-                  {o.week.days.map((d) => {
-                    const isToday = d.date === o.today;
-                    return (
-                      <Box
-                        key={d.date}
-                        role="listitem"
-                        sx={{ border: '1px solid', borderColor: isToday ? ds.accent : ds.line, borderRadius: 1.5, p: 1.25, bgcolor: d.shifts.length ? ds.surface : ds.surface2, minHeight: 92 }}
-                      >
-                        <Typography sx={{ fontSize: 12, fontWeight: 600, color: isToday ? ds.accent : ds.ink2 }}>
-                          {WEEKDAY.format(dayOf(d.date))} {DAY_MONTH.format(dayOf(d.date))}
-                          {isToday ? ' · bugün' : ''}
-                        </Typography>
-                        {d.shifts.length === 0 ? (
-                          <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.5 }}>
-                            Vardiya yok
-                          </Typography>
-                        ) : (
-                          d.shifts.map((s) => (
-                            <Box key={s.id} sx={{ mt: 0.5 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                {timeOf(s.startsAt)}–{timeOf(s.endsAt)}
-                              </Typography>
-                              <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{s.branchName}</Typography>
-                            </Box>
-                          ))
-                        )}
-                        {d.open ? (
-                          <Typography sx={{ fontSize: 12, color: ds.good, fontWeight: 600, mt: 0.5 }}>Şu an içeride</Typography>
-                        ) : (
-                          !!d.workedMinutes && <Typography sx={{ fontSize: 12, color: ds.ink2, mt: 0.5 }}>Çalıştı: {fmtDuration(d.workedMinutes)}</Typography>
-                        )}
-                      </Box>
-                    );
-                  })}
-                </Box>
-              </SectionCard>
-            )}
-
-            {o.leaves && o.leaves.upcoming.length > 0 && (
-              <SectionCard title="Yaklaşan izinler">
-                <Stack spacing={0.75}>
-                  {o.leaves.upcoming.map((l) => (
-                    <Typography key={l.id} variant="body2">
-                      {LEAVE_TYPE_LABEL[l.type]}: {fmtDate(l.startDate)}
-                      {l.endDate !== l.startDate ? ` - ${fmtDate(l.endDate)}` : ''}
+                  <Typography sx={{ fontSize: 12, fontWeight: 600, color: isToday ? ds.accent : ds.ink2 }}>
+                    {WEEKDAY.format(dayOf(d.date))} {DAY_MONTH.format(dayOf(d.date))}
+                    {isToday ? ' · bugün' : ''}
+                  </Typography>
+                  {d.shifts.length === 0 ? (
+                    <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.5 }}>
+                      Vardiya yok
                     </Typography>
-                  ))}
-                </Stack>
-              </SectionCard>
-            )}
-          </>
-        )
+                  ) : (
+                    d.shifts.map((s) => (
+                      <Box key={s.id} sx={{ mt: 0.5 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {timeOf(s.startsAt)}–{timeOf(s.endsAt)}
+                        </Typography>
+                        <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{s.branchName}</Typography>
+                      </Box>
+                    ))
+                  )}
+                  {d.open ? (
+                    <Typography sx={{ fontSize: 12, color: ds.good, fontWeight: 600, mt: 0.5 }}>Şu an içeride</Typography>
+                  ) : (
+                    !!d.workedMinutes && <Typography sx={{ fontSize: 12, color: ds.ink2, mt: 0.5 }}>Çalıştı: {fmtDuration(d.workedMinutes)}</Typography>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+        </SectionCard>
       )}
 
-      {tabHas(card, 'bonus') && <BonusSummary id={id} compact onMore={() => goTo('prim')} />}
+      {/* Ay görünümü: saatler, dakiklik, takvim, izinler, ücret, satış ve görevler. */}
+      <PersonMonthPanel id={id} />
 
-      <SectionCard title="Künye">
-        <FactGrid>
-          <Fact label="E-posta">{p.user.email}</Fact>
-          <Fact label="Telefon">{p.user.phone}</Fact>
-          <Fact label="Rol">{p.role.name}</Fact>
-          <Fact label="Çalıştığı yerler">{p.allBranches ? 'Bütün hesap' : p.branches.map((b) => b.name).join(', ')}</Fact>
-          <Fact label="İşe giriş">{p.hiredOn ? fmtDate(p.hiredOn) : ''}</Fact>
-          <Fact label="Kıdem">{p.seniority?.text}</Fact>
-        </FactGrid>
-      </SectionCard>
+      {tabHas(card, 'bonus') && <BonusSummary id={id} compact onMore={() => goTo('prim')} />}
     </Stack>
   );
 }

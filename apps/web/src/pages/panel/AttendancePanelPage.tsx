@@ -3,6 +3,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import QrCodeIcon from '@mui/icons-material/QrCode2';
+import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
   Box,
@@ -15,6 +16,8 @@ import {
   DialogTitle,
   Grid,
   IconButton,
+  InputAdornment,
+  Link,
   MenuItem,
   Stack,
   Table,
@@ -24,25 +27,41 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { FormEvent, Fragment, useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import type { AttendanceRecord } from '../../api/types';
+import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile, StatusBadge } from '../../components/ui';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
+import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses, useMissedShifts } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import {
+  activeAttendancePreset,
+  ATTENDANCE_PRESETS,
+  attendancePreset,
+  filterRecords,
+  groupByDay,
+  minutesText,
+  personTotals,
+  planStats,
+  RECORD_KINDS,
+  type RecordKind,
+} from './attendanceInsights';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
+import { Row, SimpleTable } from './SalesInsights';
 
 export function AttendancePanelPage() {
   const { data: access } = useAccess();
+  const navigate = useNavigate();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const today = dayKey(new Date());
@@ -52,41 +71,44 @@ export function AttendancePanelPage() {
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [breaksOf, setBreaksOf] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState<RecordKind>('ALL');
   const canManage = can(access, 'ATTENDANCE_MANAGE');
   const params = useMemo(
     () => ({ from: combine(from, '00:00').toISOString(), to: addDays(combine(to, '00:00'), 1).toISOString(), branchId: branchId || undefined }),
     [from, to, branchId],
   );
-  const records = useAttendance(params, !!from && !!to && to >= from);
+  const validRange = !!from && !!to && to >= from;
+  const records = useAttendance(params, validRange);
+  const missedQuery = useMissedShifts(params, validRange);
   const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/${id}`), ['attendance']);
   const list = records.data ?? [];
+  // Gelmeyenler ek bilgidir: alınamazsa ekran onsuz çalışır.
+  const missed = missedQuery.data ?? [];
   const now = new Date();
   const inside = list.filter((r) => !r.clockOutAt && !isForgotten(r, now));
   const onBreak = inside.filter((r) => r.openBreak);
   const breakRecord = breaksOf ? list.find((r) => r.id === breaksOf) : undefined;
   const businessOf = (branchId: string) => branches.data?.find((b) => b.id === branchId)?.businessId;
   const editable = (r: AttendanceRecord) => canManage && (r.membershipId !== access?.membershipId || access?.role.isOwner);
+  const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
   const forgotten = list.filter((r) => isForgotten(r, now));
-  const totals = useMemo(() => {
-    const m = new Map<string, { name: string; minutes: number; count: number }>();
-    for (const r of records.data ?? []) {
-      if (!r.clockOutAt || r.missingClockOut) continue;
-      const t = m.get(r.membershipId) ?? { name: r.personName, minutes: 0, count: 0 };
-      // Net süre: ücretsiz molalar düşülür.
-      t.minutes += r.netMinutes;
-      t.count += 1;
-      m.set(r.membershipId, t);
-    }
-    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  }, [records.data]);
+  const plan = useMemo(() => planStats(list), [list]);
+  const hasPlanInfo = list.some((r) => r.plan !== undefined);
+  const totals = useMemo(() => personTotals(list, missed), [list, missed]);
   const totalMinutes = totals.reduce((a, t) => a + t.minutes, 0);
+  const shown = filterRecords(list, { q, kind }, (r) => isForgotten(r, now));
+  const days = groupByDay(shown);
+  const absent = missed.filter((m) => m.state === 'ABSENT');
+  const waiting = missed.filter((m) => m.state === 'NOT_ARRIVED');
+  const preset = activeAttendancePreset({ from, to });
 
   return (
     <>
       <PageHeader
         title="Giriş-çıkış"
-        subtitle="Personelin telefondan yaptığı girişler. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz."
+        subtitle="Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz."
         action={
           canManage && (
             <Stack direction="row" spacing={1}>
@@ -100,6 +122,23 @@ export function AttendancePanelPage() {
           )
         }
       />
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır aralıklar">
+        {ATTENDANCE_PRESETS.map((p) => (
+          <Chip
+            key={p.value}
+            label={p.label}
+            clickable
+            aria-pressed={preset === p.value}
+            color={preset === p.value ? 'primary' : 'default'}
+            variant={preset === p.value ? 'filled' : 'outlined'}
+            onClick={() => {
+              const r = attendancePreset(p.value);
+              setFrom(r.from);
+              setTo(r.to);
+            }}
+          />
+        ))}
+      </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
         {(branches.data?.length ?? 0) > 1 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
@@ -107,40 +146,98 @@ export function AttendancePanelPage() {
         <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
-      {list.length > 0 && (
-        <Grid container spacing={2} sx={{ mb: 2.5 }}>
-          <Grid size={{ xs: 6, md: 3 }}>
+      {waiting.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label="Vardiyası başladı, giriş yok">
+          <strong>Vardiyası başladı, giriş yapmadı:</strong>{' '}
+          {waiting.map((w) => `${w.personName} (${timeOf(w.startsAt)}, ${w.branchName})`).join(', ')}
+        </Alert>
+      )}
+      {(list.length > 0 || missed.length > 0) && (
+        <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
+          <Grid size={{ xs: 6, md: 4, lg: 2 }}>
             <StatTile label="Şu an içeride" value={`${inside.length} kişi`} note={names(inside) || 'kimse yok'} />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
+          <Grid size={{ xs: 6, md: 4, lg: 2 }}>
             <StatTile label="Şu an molada" value={`${onBreak.length} kişi`} note={names(onBreak) || 'kimse yok'} />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
+          <Grid size={{ xs: 6, md: 4, lg: 2 }}>
             <StatTile
               label="Çıkış yapmamış"
               value={`${forgotten.length} kayıt`}
+              trend={forgotten.length ? 'bad' : 'neutral'}
               note={forgotten.length ? `Çıkış saati girilmeli: ${names(forgotten)}` : `${MISSING_OUT_HOURS} saatten uzun açık kayıt yok`}
             />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Bu aralıkta net çalışma" value={fmtDuration(totalMinutes)} note={`${totals.length} kişi, kapanmış kayıtlar`} />
+          <Grid size={{ xs: 6, md: 4, lg: 2 }}>
+            <StatTile label="Bu aralıkta net çalışma" value={fmtDuration(totalMinutes)} note={`${totals.filter((t) => t.minutes > 0).length} kişi, kapanmış kayıtlar`} />
           </Grid>
+          {hasPlanInfo && (
+            <>
+              <Grid size={{ xs: 6, md: 4, lg: 2 }}>
+                <StatTile
+                  label="Geç giriş"
+                  value={`${plan.late} kez`}
+                  trend={plan.late ? 'bad' : 'neutral'}
+                  change={plan.onTimeRate !== null ? `vardiyaların %${plan.onTimeRate}'i zamanında` : undefined}
+                  note={[
+                    plan.late ? `toplam ${minutesText(plan.lateMinutes)} gecikme` : plan.planned ? 'herkes zamanında' : 'vardiyalı kayıt yok',
+                    plan.early ? `${plan.early} erken çıkış` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                />
+              </Grid>
+              <Grid size={{ xs: 6, md: 4, lg: 2 }}>
+                <StatTile
+                  label="Gelmedi"
+                  value={`${absent.length} vardiya`}
+                  trend={absent.length ? 'bad' : 'neutral'}
+                  note={absent.length ? names2(absent) : 'gelmeyen yok'}
+                />
+              </Grid>
+            </>
+          )}
         </Grid>
       )}
       <ErrorAlert error={records.error ?? remove.error} />
       {records.isPending ? (
         <Loading />
-      ) : list.length === 0 ? (
+      ) : list.length === 0 && missed.length === 0 ? (
         <EmptyState title="Bu aralıkta kayıt yok" />
       ) : (
         <>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ md: 'center' }}>
+            <TextField
+              size="small"
+              placeholder="Kişi ya da şube ara"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              slotProps={{
+                htmlInput: { 'aria-label': 'Kişi ya da şube ara' },
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            <ToggleButtonGroup exclusive size="small" value={kind} onChange={(_, v) => v && setKind(v)} aria-label="Kayıt türü" sx={{ flexWrap: 'wrap' }}>
+              {RECORD_KINDS.filter((k) => hasPlanInfo || !['LATE', 'EARLY', 'UNPLANNED'].includes(k.value)).map((k) => (
+                <ToggleButton key={k.value} value={k.value}>
+                  {k.label}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Stack>
           <TableContainer component={Card}>
             <Table size="small" aria-label="Giriş-çıkış kayıtları">
               <TableHead>
                 <TableRow>
                   <TableCell>Kişi</TableCell>
                   <TableCell>Şube</TableCell>
-                  <TableCell>Gün</TableCell>
+                  {hasPlanInfo && <TableCell>Vardiya</TableCell>}
                   <TableCell>Giriş</TableCell>
                   <TableCell>Çıkış</TableCell>
                   <TableCell>Mola</TableCell>
@@ -149,88 +246,173 @@ export function AttendancePanelPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {list.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>{r.personName}</TableCell>
-                    <TableCell>{r.branchName}</TableCell>
-                    <TableCell>{fmtDay(r.clockInAt)}</TableCell>
-                    <TableCell>
-                      {timeOf(r.clockInAt)}
-                      {r.clockInDistanceM != null && (
-                        <Typography component="span" variant="caption" color="text.secondary">
-                          {' '}
-                          ({r.clockInDistanceM} m)
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {isForgotten(r, now) ? (
-                        <StatusBadge status="behind" label="Çıkış yok" />
-                      ) : r.clockOutAt ? (
-                        timeOf(r.clockOutAt)
-                      ) : (
-                        <StatusBadge status="ontrack" label="İçeride" />
-                      )}
-                    </TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
-                        {r.openBreak && <StatusBadge status="info" label="Molada" />}
-                        {r.longBreaks > 0 && <StatusBadge status="behind" label="Uzun mola" />}
-                      </Stack>
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
-                        <Tooltip title={qrTitle(r)}>
-                          <Chip size="small" variant="outlined" label="QR" sx={{ mr: 1 }} />
-                        </Tooltip>
-                      )}
-                      {(r.source === 'MANAGER' || r.edited) && (
-                        <Tooltip title={r.note ?? ''}>
-                          <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? 'Elle girildi' : 'Düzeltildi'} sx={{ mr: 1 }} />
-                        </Tooltip>
-                      )}
-                      {editable(r) && (
-                        <>
-                          <IconButton size="small" aria-label={`${r.personName} molaları`} onClick={() => setBreaksOf(r.id)}>
-                            <BreakIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton size="small" aria-label={`${r.personName} kaydını düzenle`} onClick={() => setEditing(r)}>
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton size="small" aria-label={`${r.personName} kaydını sil`} onClick={() => setDeleting(r)}>
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </>
-                      )}
+                {days.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8}>
+                      <Typography color="text.secondary">Bu süzgece uyan kayıt yok.</Typography>
                     </TableCell>
                   </TableRow>
+                )}
+                {days.map((d) => (
+                  <Fragment key={d.day}>
+                    <TableRow sx={{ bgcolor: 'action.hover' }}>
+                      <TableCell colSpan={hasPlanInfo ? 8 : 7} sx={{ py: 0.75 }}>
+                        <Typography variant="body2" fontWeight={700} component="span">
+                          {d.label}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" component="span">
+                          {' '}
+                          · {d.people} kişi · {fmtDuration(d.netMinutes)} net
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                    {d.records.map((r) => (
+                      <TableRow key={r.id} hover>
+                        <TableCell>
+                          {openPerson ? (
+                            <Link component="button" type="button" underline="hover" onClick={() => openPerson(r.membershipId)} sx={{ color: 'text.primary', fontWeight: 600 }}>
+                              {r.personName}
+                            </Link>
+                          ) : (
+                            r.personName
+                          )}
+                        </TableCell>
+                        <TableCell>{r.branchName}</TableCell>
+                        {hasPlanInfo && (
+                          <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            {r.plan ? (
+                              `${timeOf(r.plan.startsAt)}–${timeOf(r.plan.endsAt)}`
+                            ) : (
+                              <Typography component="span" variant="body2" color="text.secondary">
+                                Vardiyasız
+                              </Typography>
+                            )}
+                          </TableCell>
+                        )}
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <span>{timeOf(r.clockInAt)}</span>
+                            {r.clockInDistanceM != null && (
+                              <Typography component="span" variant="caption" color="text.secondary">
+                                ({r.clockInDistanceM} m)
+                              </Typography>
+                            )}
+                            {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={`${minutesText(r.plan!.lateMinutes)} geç`} />}
+                          </Stack>
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          {isForgotten(r, now) ? (
+                            <StatusBadge status="behind" label="Çıkış yok" />
+                          ) : r.clockOutAt ? (
+                            <Stack direction="row" spacing={0.75} alignItems="center">
+                              <span>{timeOf(r.clockOutAt)}</span>
+                              {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={`${minutesText(r.plan!.earlyLeaveMinutes)} erken`} />}
+                            </Stack>
+                          ) : (
+                            <StatusBadge status="ontrack" label="İçeride" />
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
+                            {r.openBreak && <StatusBadge status="info" label="Molada" />}
+                            {r.longBreaks > 0 && <StatusBadge status="behind" label="Uzun mola" />}
+                          </Stack>
+                        </TableCell>
+                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
+                            <Tooltip title={qrTitle(r)}>
+                              <Chip size="small" variant="outlined" label="QR" sx={{ mr: 1 }} />
+                            </Tooltip>
+                          )}
+                          {(r.source === 'MANAGER' || r.edited) && (
+                            <Tooltip title={r.note ?? ''}>
+                              <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? 'Elle girildi' : 'Düzeltildi'} sx={{ mr: 1 }} />
+                            </Tooltip>
+                          )}
+                          {editable(r) && (
+                            <>
+                              <IconButton size="small" aria-label={`${r.personName} molaları`} onClick={() => setBreaksOf(r.id)}>
+                                <BreakIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton size="small" aria-label={`${r.personName} kaydını düzenle`} onClick={() => setEditing(r)}>
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton size="small" aria-label={`${r.personName} kaydını sil`} onClick={() => setDeleting(r)}>
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </Fragment>
                 ))}
               </TableBody>
             </Table>
           </TableContainer>
+          {absent.length > 0 && (
+            <Box sx={{ mt: 3 }}>
+              <SectionCard title="Gelmeyen vardiyalar" subtitle="Vardiyası vardı, hiç giriş yapmadı. Onaylı izindekiler sayılmaz.">
+                <SimpleTable label="Gelmeyen vardiyalar" head={['Kişi', 'Şube', 'Gün', 'Vardiya']} empty={false} emptyText="">
+                  {absent.map((m) => (
+                    <Row
+                      key={m.shiftId}
+                      onClick={openPerson ? () => openPerson(m.membershipId) : undefined}
+                      cells={[m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`]}
+                    />
+                  ))}
+                </SimpleTable>
+              </SectionCard>
+            </Box>
+          )}
           {totals.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
                 Toplam net çalışma
               </Typography>
-              <Card>
+              <TableContainer component={Card}>
                 <Table size="small" aria-label="Kişi bazında toplam">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Kişi</TableCell>
+                      <TableCell>Gün</TableCell>
+                      {hasPlanInfo && <TableCell>Geç giriş</TableCell>}
+                      {hasPlanInfo && <TableCell>Erken çıkış</TableCell>}
+                      {hasPlanInfo && <TableCell>Gelmedi</TableCell>}
+                      <TableCell align="right">Net süre</TableCell>
+                    </TableRow>
+                  </TableHead>
                   <TableBody>
                     {totals.map((t) => (
-                      <TableRow key={t.name}>
-                        <TableCell>{t.name}</TableCell>
-                        <TableCell>{t.count} gün</TableCell>
-                        <TableCell align="right">{fmtDuration(t.minutes)}</TableCell>
+                      <TableRow key={t.membershipId} hover>
+                        <TableCell>
+                          {openPerson ? (
+                            <Link component="button" type="button" underline="hover" onClick={() => openPerson(t.membershipId)} sx={{ color: 'text.primary' }}>
+                              {t.name}
+                            </Link>
+                          ) : (
+                            t.name
+                          )}
+                        </TableCell>
+                        <TableCell>{t.days} gün</TableCell>
+                        {hasPlanInfo && <TableCell>{t.late ? `${t.late} kez · ${minutesText(t.lateMinutes)}` : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell>{t.early ? `${t.early} kez` : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell>{t.absent ? <StatusBadge status="critical" label={`${t.absent} vardiya`} /> : '—'}</TableCell>}
+                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {fmtDuration(t.minutes)}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-              </Card>
+              </TableContainer>
             </Box>
           )}
-          <BreaksSection params={params} enabled={!!from && !!to && to >= from} />
+          <BreaksSection params={params} enabled={validRange} />
         </>
       )}
       {breakRecord && <RecordBreaksDialog record={breakRecord} businessId={businessOf(breakRecord.branchId)} onClose={() => setBreaksOf(null)} />}
@@ -256,6 +438,12 @@ export function AttendancePanelPage() {
       />
     </>
   );
+}
+
+/** Gelmeyenlerin ilk üç adı. */
+function names2(ms: MissedShift[]): string {
+  const list = [...new Set(ms.map((m) => m.personName))];
+  return list.length > 3 ? `${list.slice(0, 3).join(', ')} ve ${list.length - 3} kişi` : list.join(', ');
 }
 
 /** Bu kadar saattir açık kayıt büyük ihtimalle unutulmuş çıkıştır (Genel bakıştaki uyarıyla aynı sınır). */

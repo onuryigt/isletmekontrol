@@ -6,6 +6,7 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LockIcon from '@mui/icons-material/LockOutlined';
 import { Avatar, Box, Button, Chip, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Suspense } from 'react';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
@@ -15,7 +16,10 @@ import { dsOf, useDs } from '../../../design/ds';
 import { fmtDate } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, initialsOf, PERSON_STATE, usePersonCard, usePersonPhoto } from '../../../lib/personnel';
+import { useMemberProfile } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
+import { tenureText } from '../PersonProfilePage';
+import { NowBadge } from '../personShared';
 import { LockedTab } from './parts';
 import { visibleTabs } from './tabRegistry';
 
@@ -23,6 +27,9 @@ export function PersonDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { data: access } = useAccess();
   const card = usePersonCard(id);
+  // Şu anki durum, birim adları ve ekipteki süre ay görünümünün yanıtından gelir. İstek kartla birlikte
+  // çıkar ve "Genel görünüm" sekmesiyle ortak önbelleği kullanır; gelmezse künye karttaki bilgiyle çizilir.
+  const month = useMemberProfile(id, undefined);
   const [params, setParams] = useSearchParams();
   const ds = useDs();
   const photo = usePersonPhoto(card.data?.person.hasPhoto ? `/personnel/people/${id}/photo` : null, card.dataUpdatedAt);
@@ -33,7 +40,8 @@ export function PersonDetailPage() {
     </Button>
   );
 
-  if (card.isPending) {
+  // Künye iki yanıt da belli olunca çizilir: birim adları ve durum rozeti sonradan yer değiştirmesin.
+  if (card.isPending || month.isLoading) {
     return (
       <>
         {back}
@@ -93,18 +101,29 @@ export function PersonDetailPage() {
             {p.self && <Chip size="small" label="Siz" />}
             <StatusBadge status={PERSON_STATE[p.state].status} label={PERSON_STATE[p.state].label} />
             {p.state === 'ACTIVE' && !p.shiftEnabled && <StatusBadge status="info" label="Mesai kapalı" />}
+            {p.state === 'ACTIVE' && <NowBadge now={month.data?.now} />}
           </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {p.role.name}
+            <strong>{p.role.name}</strong>
             {' · '}
-            {p.allBranches ? 'Bütün hesap' : p.branches.map((b) => b.name).join(', ')}
+            {p.allBranches
+              ? 'Bütün şubeler'
+              : (month.data?.person.units.length ? month.data.person.units.map((u) => u.label) : p.branches.map((b) => b.name)).join(', ') || 'Şube atanmamış'}
           </Typography>
           <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.25 }}>
-            {p.state === 'DEPARTED'
-              ? `${p.leftOn ? fmtDate(p.leftOn) : ''} tarihinde ayrıldı${p.leaveReason ? ` · ${DEPARTURE_REASON_LABEL[p.leaveReason]}` : ''}${p.seniority ? ` · ${p.seniority.text} çalıştı` : ''}`
-              : p.hiredOn
-                ? `İşe giriş ${fmtDate(p.hiredOn)}${p.seniority ? ` · kıdem ${p.seniority.text}` : ''}`
-                : 'İşe giriş tarihi girilmemiş'}
+            {[
+              p.user.email,
+              p.user.phone,
+              p.state === 'DEPARTED'
+                ? `${p.leftOn ? fmtDate(p.leftOn) : ''} tarihinde ayrıldı${p.leaveReason ? ` · ${DEPARTURE_REASON_LABEL[p.leaveReason]}` : ''}${p.seniority ? ` · ${p.seniority.text} çalıştı` : ''}`
+                : p.hiredOn
+                  ? `İşe giriş ${fmtDate(p.hiredOn)}${p.seniority ? ` · kıdem ${p.seniority.text}` : ''}`
+                  : month.data
+                    ? tenureText(month.data.person.memberSince, month.data.today)
+                    : 'İşe giriş tarihi girilmemiş',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </Typography>
         </Box>
       </Stack>
@@ -144,7 +163,11 @@ export function PersonDetailPage() {
           (current.state === 'locked' ? (
             <LockedTab module={current.module} canManage={can(access, 'ACCOUNT_MANAGE')} />
           ) : (
-            Current && <Current key={`${id}-${current.def.key}`} id={id} card={card.data} goTo={goTo} />
+            Current && (
+              <Suspense fallback={<Loading />}>
+                <Current key={`${id}-${current.def.key}`} id={id} card={card.data} goTo={goTo} />
+              </Suspense>
+            )
           ))}
       </Box>
     </>

@@ -3,7 +3,7 @@
  * Testler ayrı dosyalarda durur: tek dosyada biriken jsdom stilleri
  * form ağırlıklı testleri yavaşlatıyor.
  */
-import type { Member, MemberDocument, MyAccess, PersonCard, PersonnelProfile, PersonOverview, ProfileChangeRow } from '../api/types';
+import type { Member, MemberDocument, MemberProfile, MyAccess, PersonCard, PersonnelProfile, PersonOverview, ProfileChangeRow } from '../api/types';
 import { ACCOUNT_ID, BRANCH_ID, signedInRoutes, STAFF_ROLE } from './fakeApi';
 
 export const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -57,7 +57,7 @@ export function card(over: Partial<PersonCard['person']> = {}, extra: Partial<Om
   };
 }
 
-const overview: PersonOverview = {
+export const overview: PersonOverview = {
   timeZone: 'Europe/Istanbul',
   today: '2026-12-09',
   week: {
@@ -161,11 +161,41 @@ export const change = (over: Partial<ProfileChangeRow> = {}): ProfileChangeRow =
   ...over,
 });
 
+/** Ay görünümü (`GET /members/:id/profile`): kartın künyesindeki durum rozeti ve "Genel görünüm" sekmesi. */
+export const monthProfile = (over: Partial<MemberProfile> = {}): MemberProfile => ({
+  month: '2026-12',
+  today: '2026-12-09',
+  timeZone: 'Europe/Istanbul',
+  person: {
+    id: ID,
+    fullName: 'Ali Demir',
+    email: 'ali@ornek.com',
+    phone: '+90 555 111 22 33',
+    status: 'ACTIVE',
+    role: { id: STAFF_ROLE, name: 'Personel', isOwner: false },
+    units: [{ businessId: null, branchId: BRANCH_ID, label: 'Yılmaz Kafe · Kadıköy' }],
+    allBranches: false,
+    memberSince: '2026-01-10T08:00:00Z',
+    self: false,
+  },
+  visible: { attendance: false, shifts: false, leaves: false, pay: false, sales: false, tasks: true },
+  now: { state: 'WORKING', since: '2026-12-09T06:02:00Z', branchName: 'Kadıköy', leaveType: null },
+  attendance: null,
+  recent: null,
+  upcoming: null,
+  leaves: null,
+  pay: null,
+  sales: null,
+  tasks: { doneThisMonth: 4, open: 3, overdue: 1 },
+  ...over,
+});
+
 export function detailRoutes(access: MyAccess, c: PersonCard = card()) {
   return {
     ...signedInRoutes(access),
     [`GET /personnel/people/${ID}`]: c,
     [`GET /personnel/people/${ID}/overview`]: overview,
+    [`GET /members/${ID}/profile`]: monthProfile(),
     [`GET /personnel/people/${ID}/profile`]: profile(),
     [`GET /personnel/people/${ID}/documents`]: { documents: [doc()], missing: [{ typeId: 't-ehliyet', typeName: 'Ehliyet' }] },
     [`GET /personnel/people/${ID}/records`]: { counts: { NOTE: 0, WARNING: 1, REPRIMAND: 0, COMMENDATION: 0 }, records: [] },

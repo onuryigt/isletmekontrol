@@ -62,7 +62,7 @@ export class SalesSummaryQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) top?: number;
 }
 
-export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories'] as const;
+export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number];
 
 export class SalesExportQueryDto extends SalesQueryDto {
@@ -74,6 +74,13 @@ export class SalesListQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['ALL', 'CANCELLED', 'RETURN']) kind?: 'ALL' | 'CANCELLED' | 'RETURN';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+  /** Fiş numarasında ya da kasadaki fiş kimliğinde arar. */
+  @IsOptional() @IsString() @MaxLength(60) q?: string;
+}
+
+/** Tek ürünün satış ayrıntısı: ad, satış satırındaki adla birebir. */
+export class SalesProductQueryDto extends SalesQueryDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
 }
 
 // ---- Kasa bağlantısı (push) ----

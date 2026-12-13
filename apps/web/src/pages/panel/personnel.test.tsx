@@ -7,7 +7,7 @@ import { daysLeftText, formFromProfile, profileFormError, profilePatch, profileV
 import { BRANCH_ID, BUSINESS_ID, branch, ownerAccess, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { BRANCH2, card, change, ID, member, profile, signedIn } from '../../test/personnelFixtures';
 import { renderApp } from '../../test/render';
-import { matchesSearch, memberBranchIds, memberState } from './PeoplePage';
+import { filterMembers, matchesSearch, memberBranchIds, memberState } from './PeoplePage';
 import type { PersonTabDef } from './person/tabRegistry';
 import { PERSON_TABS, visibleTabs } from './person/tabRegistry';
 
@@ -30,6 +30,14 @@ describe('personel dosyası: yardımcılar', () => {
     expect(matchesSearch(m, 'ornek.com')).toBe(true);
     expect(matchesSearch(m, '123 45')).toBe(true);
     expect(matchesSearch(m, 'mehmet')).toBe(false);
+
+    // Durum çipleri: mesaisi kapalı olanlar ve belge uyarısı olanlar personel dosyasından süzülür.
+    const team = [member('a', 'Ali Demir'), member('b', 'Bora Can', { shiftEnabled: false }), member('c', 'Işıl Çağlar', { status: 'DISABLED', shiftEnabled: false })];
+    const f = { query: '', branchId: '', roleId: '', state: 'all' as const };
+    const extra = new Map([['a', { ...card().person, id: 'a', documents: { total: 1, expired: 0, expiring: 1, missing: 0 } }]]);
+    expect(filterMembers(team, { ...f, state: 'shiftOff' }, new Map()).map((x) => x.id)).toEqual(['b']);
+    expect(filterMembers(team, { ...f, state: 'docs' }, new Map(), [], extra).map((x) => x.id)).toEqual(['a']);
+    expect(filterMembers(team, { ...f, query: 'CAGLAR' }, new Map()).map((x) => x.id)).toEqual(['c']);
   });
 
   it('özlük formu yalnızca değişen alanları gönderir; hassas alan yalnızca yazılınca ya da silinince gider', () => {
@@ -90,33 +98,41 @@ describe('kişiler listesi', () => {
     people: [{ ...card().person, documents: { total: 1, expired: 1, expiring: 0, missing: 1 }, pendingChange: true }],
   };
 
-  it('sekmeler, sayaçlar, arama ve rol süzgeciyle çalışır; kişi kartına bağlanır', async () => {
+  it('ekip listesi: sekmeler, durum çipleri, arama ve rol süzgeci; dosya bilgisiyle zenginleşir', async () => {
     renderApp('/panel/kisiler', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /members': members, 'GET /personnel/people': people } });
-    expect(await screen.findByRole('tab', { name: 'Çalışanlar (3)' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Pasif (1)' })).toBeInTheDocument();
+    // Ekip: çalışanlar ve pasifler. Ayrılanlar ayrı sekmede.
+    expect(await screen.findByRole('tab', { name: 'Ekip (4)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Ayrılanlar (1)' })).toBeInTheDocument();
-    const table = screen.getByRole('table', { name: 'Çalışanlar' });
-    expect(within(table).getByRole('link', { name: 'Ali Demir' })).toHaveAttribute('href', `/panel/kisiler/${ID}`);
-    expect(within(table).queryByText('Deniz Ak')).not.toBeInTheDocument();
-    expect(within(table).getByText('Mesai kapalı')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Ekip' });
+    const ali = within(list).getByRole('button', { name: /Ali Demir kartını aç/ });
+    expect(within(list).queryByText('Deniz Ak')).not.toBeInTheDocument();
+    expect(within(list).getByText('Mesai kapalı')).toBeInTheDocument();
     // Zenginleştirme: belge uyarısı, bekleyen düzeltme ve kıdem.
-    expect(await within(table).findByText('2 belge eksik ya da süresi dolmuş')).toBeInTheDocument();
-    expect(within(table).getByText('Düzeltme onay bekliyor')).toBeInTheDocument();
-    expect(within(table).getByText('2 yıl 9 ay')).toBeInTheDocument();
-    expect(screen.getByText('1 kişinin mesaisi kapalı')).toBeInTheDocument();
+    expect(await within(ali).findByText('2 belge eksik ya da süresi dolmuş')).toBeInTheDocument();
+    expect(within(ali).getByText('Düzeltme onay bekliyor')).toBeInTheDocument();
+    expect(ali).toHaveTextContent('İşe giriş 1 Mar 2024 · kıdem 2 yıl 9 ay');
+    expect(screen.getByText('4 kişi')).toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText('Kişi ara'), 'bora');
-    expect(within(table).queryByText('Ali Demir')).not.toBeInTheDocument();
-    expect(within(table).getByText('Bora Can')).toBeInTheDocument();
-    expect(screen.getByText('1 / 3 kişi')).toBeInTheDocument();
-    await userEvent.clear(screen.getByLabelText('Kişi ara'));
-    await userEvent.type(screen.getByLabelText('Kişi ara'), 'yok-böyle-biri');
-    expect(screen.getByText('Aramanıza uyan kişi yok')).toBeInTheDocument();
+    // Durum çipleri: pasif, mesaisi kapalı ve belge uyarısı olanlar.
+    expect(screen.getByRole('button', { name: 'Pasif 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mesai kapalı 1' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Belge uyarısı 1' }));
+    expect(within(screen.getByRole('list', { name: 'Ekip' })).getAllByRole('button', { name: /kartını aç/ })).toHaveLength(1);
+    expect(screen.getByText('1 / 4 kişi')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Belge uyarısı 1' }));
+
+    await userEvent.type(screen.getByLabelText('Ara'), 'bora');
+    expect(within(screen.getByRole('list', { name: 'Ekip' })).queryByText('Ali Demir')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Ekip' })).getByText('Bora Can')).toBeInTheDocument();
+    expect(screen.getByText('1 / 4 kişi')).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('Ara'));
+    await userEvent.type(screen.getByLabelText('Ara'), 'yok-böyle-biri');
+    expect(screen.getByText('Bu süzgece uyan kişi yok')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Süzgeçleri temizle' }));
 
     await userEvent.click(screen.getByLabelText('Rol'));
     await userEvent.click(await screen.findByRole('option', { name: 'Şube Müdürü' }));
-    const filtered = screen.getByRole('table', { name: 'Çalışanlar' });
+    const filtered = screen.getByRole('list', { name: 'Ekip' });
     expect(within(filtered).getByText('Bora Can')).toBeInTheDocument();
     expect(within(filtered).queryByText('Ali Demir')).not.toBeInTheDocument();
   });
@@ -142,7 +158,7 @@ describe('kişiler listesi', () => {
     access.role.isOwner = false;
     delete access.permissions.PERSONNEL_MANAGE;
     const second = renderApp('/panel/kisiler', { ...signedIn, routes: { ...signedInRoutes(access), 'GET /members': members } });
-    await screen.findByRole('tab', { name: 'Çalışanlar (3)' });
+    await screen.findByRole('tab', { name: 'Ekip (4)' });
     expect(screen.queryByRole('tab', { name: /Onay bekleyenler/ })).not.toBeInTheDocument();
     expect(second.api.find('GET', '/personnel/change-requests')).toHaveLength(0);
   });

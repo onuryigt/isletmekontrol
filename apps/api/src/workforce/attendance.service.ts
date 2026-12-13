@@ -5,11 +5,13 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BREAK_VIEW_INCLUDE, breakTypeView, breakView, endAfter } from './breaks.service';
-import { DAY, parseRange } from './dates';
+import { EARLY_WINDOW_MS } from '../reports/punctuality';
+import { missedShifts, planForRecords } from './attendance-plan';
+import { DAY, dayIn, parseDay, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
 import { extractQrToken, qrKeyFromEnv, verifyQr } from './kiosk-qr';
-import { isForgottenOpen, MISSING_CLOCK_OUT_HOURS } from './open-record';
+import { isForgottenOpen, isMissingClockOutRecord, MISSING_CLOCK_OUT_HOURS } from './open-record';
 import { shiftView } from './shifts.service';
 import {
   assertCoversBranch,
@@ -23,6 +25,8 @@ import {
 
 const MAX_RECORD_HOURS = 24;
 const MAX_RANGE_DAYS = 62;
+/** Geç giriş / erken çıkış toleransı (dakika): geç kalma raporunun varsayılanıyla aynı. */
+export const PLAN_GRACE_MINUTES = 5;
 /** Yöneticinin girdiği saatler için saat farkı payı. */
 const FUTURE_SLACK_MS = 5 * 60_000;
 /**
@@ -339,7 +343,93 @@ export class AttendanceService {
         orderBy: { clockInAt: 'desc' },
         take: 2000,
       });
-      return rows.map(recordView);
+      // Her kaydın planlanan vardiyası: geç giriş, erken çıkış (geç kalma raporuyla aynı kural).
+      const memberIds = [...new Set(rows.map((r) => r.membershipId))];
+      const shifts = memberIds.length
+        ? await tx.shift.findMany({
+            where: {
+              AND: [
+                { membershipId: { in: memberIds } },
+                { startsAt: { gte: new Date(range.from.getTime() - DAY), lt: new Date(range.to.getTime() + EARLY_WINDOW_MS) } },
+                vis.kind === 'own' ? {} : branchFilter(vis)!,
+              ],
+            },
+            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true },
+          })
+        : [];
+      const plans = planForRecords(
+        rows.map((r) => ({ id: r.id, membershipId: r.membershipId, clockInAt: r.clockInAt, clockOutAt: r.clockOutAt, missingClockOut: isMissingClockOutRecord(r, new Date(now)) })),
+        shifts,
+        { graceMinutes: PLAN_GRACE_MINUTES, now: new Date(now) },
+      );
+      return rows.map((r) => {
+        const p = plans.get(r.id);
+        return {
+          ...recordView(r),
+          plan: p
+            ? { shiftId: p.shiftId, startsAt: p.startsAt, endsAt: p.endsAt, lateMinutes: p.lateMinutes, earlyLeaveMinutes: p.earlyLeaveMinutes }
+            : null,
+        };
+      });
+    });
+  }
+
+  /**
+   * Başlamış ama girişi yapılmamış vardiyalar: gelmedi / henüz gelmedi.
+   * Kişi başka şubede giriş yaptıysa gelmiş sayılır; onaylı izindeyse dönmez.
+   */
+  async missed(access: Access, q: AttendanceQueryDto) {
+    const now = new Date();
+    const range = parseRange(q.from, q.to, { from: new Date(now.getTime() - 7 * DAY), to: new Date(now.getTime() + DAY) }, MAX_RANGE_DAYS);
+    return this.db.run(access, async (tx) => {
+      const vis = await visibility(tx, access, 'ATTENDANCE_VIEW');
+      if (vis.kind === 'none') return [];
+      const shifts = await tx.shift.findMany({
+        where: {
+          AND: [
+            { startsAt: { gte: range.from, lt: range.to < now ? range.to : now } },
+            vis.kind === 'own' ? { membershipId: access.membershipId } : branchFilter(vis)!,
+            q.branchId ? { branchId: q.branchId } : {},
+            q.membershipId ? { membershipId: q.membershipId } : {},
+          ],
+        },
+        include: { membership: { select: { user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
+        orderBy: { startsAt: 'desc' },
+        take: 1000,
+      });
+      if (!shifts.length) return [];
+      const memberIds = [...new Set(shifts.map((s) => s.membershipId))];
+      const minStart = new Date(Math.min(...shifts.map((s) => s.startsAt.getTime())) - EARLY_WINDOW_MS);
+      const maxEnd = new Date(Math.max(...shifts.map((s) => s.endsAt.getTime())));
+      const [records, leaves] = await Promise.all([
+        // Başka şubede yapılan giriş de sayılır.
+        tx.attendanceRecord.findMany({
+          where: { membershipId: { in: memberIds }, clockInAt: { gte: minStart, lt: maxEnd } },
+          select: { membershipId: true, clockInAt: true },
+        }),
+        tx.leaveRequest.findMany({
+          where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(maxEnd.getTime() + DAY) }, endDate: { gte: new Date(minStart.getTime() - DAY) } },
+          select: { membershipId: true, startDate: true, endDate: true },
+        }),
+      ]);
+      const byId = new Map(shifts.map((s) => [s.id, s]));
+      const onLeave = (s: { id: string; membershipId: string; startsAt: Date }) => {
+        const d = parseDay(dayIn(s.startsAt, byId.get(s.id)!.branch.timezone ?? 'Europe/Istanbul'))!;
+        return leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= d && l.endDate >= d);
+      };
+      return missedShifts(shifts, records, { graceMinutes: PLAN_GRACE_MINUTES, now, onLeave }).map(({ shift, state }) => {
+        const s = byId.get(shift.id)!;
+        return {
+          shiftId: s.id,
+          membershipId: s.membershipId,
+          personName: s.membership.user.fullName,
+          branchId: s.branchId,
+          branchName: s.branch.name,
+          startsAt: s.startsAt,
+          endsAt: s.endsAt,
+          state,
+        };
+      });
     });
   }
 

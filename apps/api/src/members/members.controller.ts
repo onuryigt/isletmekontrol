@@ -1,18 +1,36 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
-import { CreateInvitationDto, UpdateMemberDto } from './dto';
+import { CreateInvitationDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
+import { MemberProfileService } from './member-profile.service';
 import { MembersService } from './members.service';
 
 @Controller()
 export class MembersController {
-  constructor(private readonly service: MembersService) {}
+  constructor(
+    private readonly service: MembersService,
+    private readonly profiles: MemberProfileService,
+  ) {}
 
   @RequirePermission('MEMBER_VIEW')
   @Get('members')
   list(@CurrentAccess() access: Access) {
     return this.service.list(access);
+  }
+
+  /** Kişi listesi için şu anki durum ve ayın saatleri (mesaisi görülebilen kişiler). */
+  @RequirePermission('MEMBER_VIEW')
+  @Get('members/overview')
+  overview(@CurrentAccess() access: Access, @Query() q: MemberMonthQueryDto) {
+    return this.profiles.overview(access, q);
+  }
+
+  /** Personel kartı: kişinin seçilen aydaki mesaisi, izinleri, ücreti, satışı ve görevleri. */
+  @RequirePermission('MEMBER_VIEW')
+  @Get('members/:id/profile')
+  profile(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Query() q: MemberMonthQueryDto) {
+    return this.profiles.profile(access, id, q);
   }
 
   @RequirePermission('MEMBER_MANAGE')

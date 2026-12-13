@@ -6,18 +6,26 @@
  * sekmenin adını, adres çubuğundaki karşılığını ve ekranını verir.
  *
  * Yeni bir sekme eklemek için (ör. izin bakiyesi, ödemeler) bu listeye bir
- * satır eklemek yeter. Sunucunun henüz bilmediği bir sekme `visible` ile
+ * satır eklemek yeter (ekranı `lazy` ile verilir). Sunucunun henüz bilmediği bir sekme `visible` ile
  * kendi görünürlüğünü belirleyebilir.
  */
-import type { ComponentType } from 'react';
+import { type ComponentType, lazy } from 'react';
 
 import type { MyAccess, PersonCard } from '../../../api/types';
-import { AccountTab } from './AccountTab';
-import { DocumentsTab } from './DocumentsTab';
 import type { PersonTabProps } from './parts';
-import { ProfileTab } from './ProfileTab';
-import { RecordsTab } from './RecordsTab';
-import { AttendanceTab, BonusTab, LeavesTab, OverviewTab, ShiftsTab, TasksTab } from './WorkTabs';
+
+// Sekme ekranları ilk açıldıklarında yüklenir: kart açılırken yalnızca görünen sekmenin kodu iner.
+const work = () => import('./WorkTabs');
+const OverviewTab = lazy(() => work().then((m) => ({ default: m.OverviewTab })));
+const ShiftsTab = lazy(() => work().then((m) => ({ default: m.ShiftsTab })));
+const AttendanceTab = lazy(() => work().then((m) => ({ default: m.AttendanceTab })));
+const LeavesTab = lazy(() => work().then((m) => ({ default: m.LeavesTab })));
+const TasksTab = lazy(() => work().then((m) => ({ default: m.TasksTab })));
+const BonusTab = lazy(() => work().then((m) => ({ default: m.BonusTab })));
+const RecordsTab = lazy(() => import('./RecordsTab').then((m) => ({ default: m.RecordsTab })));
+const DocumentsTab = lazy(() => import('./DocumentsTab').then((m) => ({ default: m.DocumentsTab })));
+const ProfileTab = lazy(() => import('./ProfileTab').then((m) => ({ default: m.ProfileTab })));
+const AccountTab = lazy(() => import('./AccountTab').then((m) => ({ default: m.AccountTab })));
 
 export interface PersonTabDef {
   /** Sunucudaki sekme anahtarı. */

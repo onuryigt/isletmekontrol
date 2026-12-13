@@ -1,29 +1,31 @@
 /**
- * Kişiler (39. aşama): çalışanlar, pasifler, ayrılanlar, bekleyen davetler ve
- * onay bekleyen özlük düzeltmeleri. Hızlı arama, rol ve şube süzgeci; her
- * satır kişinin kartını açar.
+ * Kişiler: ekip (şu anki durum ve ayın saatleriyle), ayrılanlar arşivi,
+ * bekleyen davetler ve onay bekleyen özlük düzeltmeleri. Arama, şube ve rol
+ * süzgeci, durum çipleri; satıra basınca personel kartı açılır.
  *
- * Liste `GET /members` ile kurulur; belge özeti, kıdem ve bekleyen düzeltme
- * `GET /personnel/people` yanıtından eklenir. O yanıt gelmezse sayfa sade
- * haliyle çalışmaya devam eder.
+ * Liste `GET /members` ile kurulur. Şu anki durum ve ay özeti
+ * `GET /members/overview`, kıdem, belge özeti ve bekleyen düzeltme
+ * `GET /personnel/people` yanıtından eklenir; biri gelmezse sayfa o bilgi
+ * olmadan çalışmaya devam eder.
  */
-import ClearIcon from '@mui/icons-material/Clear';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined';
 import PersonAddIcon from '@mui/icons-material/PersonAddAlt1';
-import SearchIcon from '@mui/icons-material/Search';
 import {
   Avatar,
   Box,
   Button,
   Card,
   Chip,
-  Grid,
   IconButton,
-  InputAdornment,
   Link,
+  List,
+  ListItem,
+  ListItemAvatar,
+  ListItemButton,
+  ListItemText,
   MenuItem,
   Stack,
   Tab,
@@ -40,26 +42,37 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { Branch, CurrentPayRate, Member, PersonListItem, PersonState, ProfileChangeRow } from '../../api/types';
+import type { Branch, CurrentPayRate, Member, MemberOverviewRow, PersonListItem, PersonState, ProfileChangeRow } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile, StatusBadge } from '../../components/ui';
+import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, initialsOf, usePeople, useProfileChanges } from '../../lib/personnel';
-import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useRoles } from '../../lib/queries';
+import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useMembersOverview, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
+import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
 
-export { inviteLink } from './PeopleDialogs';
+export { inviteLink, MemberDialog } from './PeopleDialogs';
 
-type TabKey = 'active' | 'passive' | 'departed' | 'invitations' | 'changes';
-const TAB_SLUG: Record<TabKey, string> = { active: 'calisanlar', passive: 'pasif', departed: 'ayrilanlar', invitations: 'davetler', changes: 'onay' };
+type TabKey = 'team' | 'departed' | 'invitations' | 'changes';
+const TAB_SLUG: Record<TabKey, string> = { team: 'ekip', departed: 'ayrilanlar', invitations: 'davetler', changes: 'onay' };
+
+/** Durum çipleri. `shiftOff` ve `docs` personel dosyasından gelir (39. aşama). */
+export type PeopleStateFilter = 'all' | 'working' | 'leave' | 'disabled' | 'shiftOff' | 'docs';
+
+export interface PeopleFilter {
+  query: string;
+  branchId: string;
+  roleId: string;
+  state: PeopleStateFilter;
+}
 
 export function memberState(m: Pick<Member, 'status' | 'leftOn'>): PersonState {
   if (m.status === 'ACTIVE') return 'ACTIVE';
@@ -82,7 +95,7 @@ const fold = (s: string) =>
     .toLocaleLowerCase('tr')
     .replace(/ı/g, 'i')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
+    .replace(/[\u0300-\u036f]/g, '');
 
 /** Hızlı arama: ad, e-posta ve telefon; büyük-küçük harf ve Türkçe karakter ayrımı yapmaz. */
 export function matchesSearch(m: Pick<Member, 'user'>, q: string): boolean {
@@ -96,9 +109,49 @@ export function matchesSearch(m: Pick<Member, 'user'>, q: string): boolean {
   );
 }
 
+/** Belge uyarısı: eksik zorunlu belge, süresi dolmuş ya da dolmak üzere belge. */
+const docIssueCount = (p: PersonListItem | undefined) => (p?.documents ? p.documents.expired + p.documents.expiring + p.documents.missing : 0);
+
+/** Kişi listesini arama, şube, rol ve duruma göre süzer (saf mantık). */
+export function filterMembers(
+  members: Member[],
+  f: PeopleFilter,
+  overview: Map<string, MemberOverviewRow>,
+  branches: Branch[] = [],
+  extra: Map<string, PersonListItem> = new Map(),
+): Member[] {
+  return members.filter((m) => {
+    if (!matchesSearch(m, f.query)) return false;
+    if (f.branchId) {
+      const ids = memberBranchIds(m, branches);
+      if (ids && !ids.includes(f.branchId)) return false;
+    }
+    if (f.roleId && m.role.id !== f.roleId) return false;
+    const now = overview.get(m.id)?.now.state;
+    if (f.state === 'working' && now !== 'WORKING' && now !== 'ON_BREAK') return false;
+    if (f.state === 'leave' && now !== 'ON_LEAVE') return false;
+    if (f.state === 'disabled' && m.status !== 'DISABLED') return false;
+    if (f.state === 'shiftOff' && !(m.status === 'ACTIVE' && m.shiftEnabled === false)) return false;
+    if (f.state === 'docs' && !(m.status === 'ACTIVE' && docIssueCount(extra.get(m.id)) > 0)) return false;
+    return true;
+  });
+}
+
+/** Satırın ay özeti: "Bu ay 112 sa / 120 sa planlı · 2 geç · 1 gelmedi". */
+export function monthLine(r: MemberOverviewRow | undefined): string | null {
+  if (!r) return null;
+  if (!r.workedMinutes && !r.plannedMinutes) return 'Bu ay kayıt yok';
+  const parts = [`Bu ay ${hoursText(r.workedMinutes)}${r.plannedMinutes ? ` / ${hoursText(r.plannedMinutes)} planlı` : ''}`];
+  if (r.late) parts.push(`${r.late} geç`);
+  if (r.absent) parts.push(`${r.absent} gelmedi`);
+  return parts.join(' · ');
+}
+
 function csvCell(v: string) {
   return /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
+
+const EMPTY_FILTER: PeopleFilter = { query: '', branchId: '', roleId: '', state: 'all' };
 
 export function PeoplePage() {
   const { data: access } = useAccess();
@@ -111,10 +164,10 @@ export function PeoplePage() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const changes = useProfileChanges({ status: 'PENDING' }, canFile);
+  const overview = useMembersOverview(undefined, can(access, 'ATTENDANCE_VIEW'));
   const [params, setParams] = useSearchParams();
-  const [q, setQ] = useState('');
-  const [roleId, setRoleId] = useState('');
-  const [branchId, setBranchId] = useState('');
+  const navigate = useNavigate();
+  const [filter, setFilter] = useState<PeopleFilter>(EMPTY_FILTER);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -127,49 +180,54 @@ export function PeoplePage() {
     enabled: !!accountId && canPay,
   });
   const rateOf = new Map((rates.data ?? []).map((r) => [r.membershipId, r]));
+  const ov = useMemo(() => new Map((overview.data?.people ?? []).map((r) => [r.membershipId, r])), [overview.data]);
   const extraOf = useMemo(() => new Map((people.data?.people ?? []).map((p) => [p.id, p])), [people.data]);
   const remove = useAccountMutation<string>((api, id) => api.delete(`/members/${id}`), ['members', 'personnel-people']);
 
   const all = useMemo(() => members.data ?? [], [members.data]);
-  const byState = (s: PersonState) => all.filter((m) => memberState(m) === s);
-  const counts = { active: byState('ACTIVE').length, passive: byState('PASSIVE').length, departed: byState('DEPARTED').length };
+  // Ekip: çalışanlar ve pasifler. İşten ayrılanlar ayrı sekmede arşivlenir.
+  const team = useMemo(() => all.filter((m) => memberState(m) !== 'DEPARTED'), [all]);
+  const departed = useMemo(() => all.filter((m) => memberState(m) === 'DEPARTED'), [all]);
   const pendingInvites = invitations.data?.length ?? 0;
   const pendingChanges = changes.data?.changes ?? [];
 
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'active', label: `Çalışanlar (${counts.active})` },
-    ...(counts.passive > 0 ? [{ key: 'passive' as const, label: `Pasif (${counts.passive})` }] : []),
-    { key: 'departed', label: `Ayrılanlar (${counts.departed})` },
+    { key: 'team', label: `Ekip (${team.length})` },
+    ...(departed.length > 0 || params.get('sekme') === TAB_SLUG.departed ? [{ key: 'departed' as const, label: `Ayrılanlar (${departed.length})` }] : []),
     ...(canManage ? [{ key: 'invitations' as const, label: `Bekleyen davetler (${pendingInvites})` }] : []),
     ...(canFile ? [{ key: 'changes' as const, label: `Onay bekleyenler (${pendingChanges.length})` }] : []),
   ];
   const wanted = (Object.keys(TAB_SLUG) as TabKey[]).find((k) => TAB_SLUG[k] === params.get('sekme'));
-  const tab: TabKey = wanted && tabs.some((t) => t.key === wanted) ? wanted : 'active';
+  const tab: TabKey = wanted && tabs.some((t) => t.key === wanted) ? wanted : 'team';
   const setTab = (key: TabKey) => {
     const next = new URLSearchParams(params);
-    if (key === 'active') next.delete('sekme');
+    if (key === 'team') next.delete('sekme');
     else next.set('sekme', TAB_SLUG[key]);
     setParams(next, { replace: true });
   };
 
-  const listState: PersonState | null = tab === 'active' ? 'ACTIVE' : tab === 'passive' ? 'PASSIVE' : tab === 'departed' ? 'DEPARTED' : null;
-  const filtered = listState
-    ? byState(listState).filter((m) => {
-        if (!matchesSearch(m, q)) return false;
-        if (roleId && m.role.id !== roleId) return false;
-        if (branchId) {
-          const ids = memberBranchIds(m, branches.data ?? []);
-          if (ids && !ids.includes(branchId)) return false;
-        }
-        return true;
-      })
-    : [];
-  const filtering = !!q.trim() || !!roleId || !!branchId;
-  const clearFilters = () => {
-    setQ('');
-    setRoleId('');
-    setBranchId('');
+  const listing = tab === 'team' || tab === 'departed';
+  const base = tab === 'departed' ? departed : team;
+  // Durum çipleri yalnızca ekipte anlamlıdır; arşivde arama, şube ve rol kalır.
+  const shown = listing ? filterMembers(base, tab === 'team' ? filter : { ...filter, state: 'all' }, ov, branches.data, extraOf) : [];
+  const filtering = !!filter.query.trim() || !!filter.roleId || !!filter.branchId || (tab === 'team' && filter.state !== 'all');
+  const counts = {
+    working: team.filter((m) => ['WORKING', 'ON_BREAK'].includes(ov.get(m.id)?.now.state ?? '')).length,
+    leave: team.filter((m) => ov.get(m.id)?.now.state === 'ON_LEAVE').length,
+    disabled: team.filter((m) => m.status === 'DISABLED').length,
+    shiftOff: team.filter((m) => m.status === 'ACTIVE' && m.shiftEnabled === false).length,
+    docs: team.filter((m) => m.status === 'ACTIVE' && docIssueCount(extraOf.get(m.id)) > 0).length,
   };
+  const stateChip = (key: PeopleStateFilter, label: string) => (
+    <Chip
+      key={key}
+      label={label}
+      clickable
+      color={filter.state === key ? 'primary' : 'default'}
+      variant={filter.state === key ? 'filled' : 'outlined'}
+      onClick={() => setFilter((f) => ({ ...f, state: f.state === key && key !== 'all' ? 'all' : key }))}
+    />
+  );
   // Rol süzgeci: yetki varsa rol listesinden, yoksa listede görünen rollerden.
   const roleOptions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -179,31 +237,36 @@ export function PeoplePage() {
   }, [roles.data, all]);
 
   const label = (u: Member['units'][number]) => unitLabel(u, businesses.data, branches.data);
-  const docAlerts = (people.data?.people ?? []).filter((p) => p.state === 'ACTIVE' && p.documents && p.documents.expired + p.documents.expiring + p.documents.missing > 0).length;
-  const shiftOff = byState('ACTIVE').filter((m) => m.shiftEnabled === false).length;
 
   function exportCsv() {
-    const header = ['Ad soyad', 'E-posta', 'Telefon', 'Rol', 'Çalıştığı yerler', 'İşe giriş', 'Durum', 'Ayrılış tarihi', 'Ayrılış nedeni'];
-    const rows = filtered.map((m) => [
-      m.user.fullName,
-      m.user.email,
-      m.user.phone ?? '',
-      m.role.name,
-      m.units.length ? m.units.map(label).join(', ') : 'Bütün hesap',
-      m.hiredOn ? fmtDate(m.hiredOn) : '',
-      listState === 'ACTIVE' ? 'Çalışıyor' : listState === 'PASSIVE' ? 'Pasif' : 'Ayrıldı',
-      m.leftOn ? fmtDate(m.leftOn) : '',
-      m.leaveReason ? DEPARTURE_REASON_LABEL[m.leaveReason] : '',
-    ]);
+    const header = ['Ad soyad', 'E-posta', 'Telefon', 'Rol', 'Çalıştığı yerler', 'İşe giriş', 'Durum', 'Mesai', 'Bu ay çalışılan (dk)', 'Bu ay planlanan (dk)', 'Ayrılış tarihi', 'Ayrılış nedeni'];
+    const rows = shown.map((m) => {
+      const state = memberState(m);
+      const month = ov.get(m.id);
+      return [
+        m.user.fullName,
+        m.user.email,
+        m.user.phone ?? '',
+        m.role.name,
+        m.units.length ? m.units.map(label).join(', ') : 'Bütün hesap',
+        m.hiredOn ? fmtDate(m.hiredOn) : '',
+        state === 'ACTIVE' ? 'Çalışıyor' : state === 'PASSIVE' ? 'Pasif' : 'Ayrıldı',
+        m.shiftEnabled === false ? 'Kapalı' : 'Aktif',
+        month ? String(month.workedMinutes) : '',
+        month ? String(month.plannedMinutes) : '',
+        m.leftOn ? fmtDate(m.leftOn) : '',
+        m.leaveReason ? DEPARTURE_REASON_LABEL[m.leaveReason] : '',
+      ];
+    });
     const text = [header, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n');
-    saveBlob(new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' }), `kisiler-${TAB_SLUG[tab]}.csv`);
+    saveBlob(new Blob([`\ufeff${text}`], { type: 'text/csv;charset=utf-8' }), `kisiler-${TAB_SLUG[tab]}.csv`);
   }
 
   return (
     <>
       <PageHeader
         title="Kişiler"
-        subtitle="Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Kişinin adına dokununca kartı açılır."
+        subtitle="Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Satıra basınca personel kartı açılır."
         action={
           canManage && (
             <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
@@ -212,139 +275,226 @@ export function PeoplePage() {
           )
         }
       />
-      {members.data && all.length > 0 && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
-          <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Çalışan" value={String(counts.active)} note={shiftOff > 0 ? `${shiftOff} kişinin mesaisi kapalı` : undefined} />
-          </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Ayrılan" value={String(counts.departed)} note={counts.passive > 0 ? `${counts.passive} kişi pasif` : undefined} />
-          </Grid>
-          {canManage && (
-            <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Bekleyen davet" value={String(pendingInvites)} />
-            </Grid>
-          )}
-          {people.data && can(access, 'PERSONNEL_VIEW') && (
-            <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile
-                label="Belge uyarısı olan kişi"
-                value={String(docAlerts)}
-                note={
-                  <Link component={RouterLink} to="/panel/belgeler" underline="hover" color="inherit">
-                    Belge takibi
-                  </Link>
-                }
-              />
-            </Grid>
-          )}
-        </Grid>
+      {tabs.length > 1 && (
+        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
+          {tabs.map((t) => (
+            <Tab key={t.key} value={t.key} label={t.label} />
+          ))}
+        </Tabs>
       )}
-      <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
-        {tabs.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.label} />
-        ))}
-      </Tabs>
       <ErrorAlert error={members.error ?? remove.error} />
 
-      {listState && (
-        <>
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }}>
-            <TextField
-              label="Kişi ara"
-              placeholder="Ad, e-posta ya da telefon"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              sx={{ minWidth: { md: 280 }, flex: { md: '0 1 320px' } }}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                  endAdornment: q ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Aramayı temizle" onClick={() => setQ('')}>
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : undefined,
-                },
-              }}
-            />
-            <TextField select label="Rol" value={roleId} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: 180 }}>
-              <MenuItem value="">Tüm roller</MenuItem>
-              {roleOptions.map((r) => (
-                <MenuItem key={r.id} value={r.id}>
-                  {r.name}
-                </MenuItem>
-              ))}
-            </TextField>
-            {(branches.data?.length ?? 0) > 1 && (
-              <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Tüm şubeler" />
-            )}
-            <Box sx={{ flex: 1 }} />
-            <Typography variant="body2" color="text.secondary" aria-live="polite">
-              {filtering ? `${filtered.length} / ${byState(listState).length} kişi` : `${filtered.length} kişi`}
-            </Typography>
-            <Button startIcon={<DownloadIcon />} onClick={exportCsv} disabled={filtered.length === 0}>
-              CSV indir
-            </Button>
-          </Stack>
-          {members.isPending ? (
-            <Loading />
-          ) : filtered.length === 0 ? (
-            <Card>
-              {filtering ? (
-                <EmptyState title="Aramanıza uyan kişi yok" text="Süzgeçleri değiştirin ya da temizleyin." action={<Button onClick={clearFilters}>Süzgeçleri temizle</Button>} />
-              ) : listState === 'DEPARTED' ? (
-                <EmptyState title="Ayrılan kişi yok" text="İşten ayrılan kişiler, ayrılış tarihi ve nedeniyle burada arşivlenir." />
-              ) : listState === 'PASSIVE' ? (
-                <EmptyState title="Pasif kişi yok" />
-              ) : (
-                <EmptyState title="Henüz kişi yok" text="Ekibinizi davet ederek başlayın." />
+      {listing &&
+        (members.isPending ? (
+          <Loading />
+        ) : (
+          <>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+              <TextField
+                size="small"
+                label="Ara"
+                placeholder="İsim, e-posta ya da telefon"
+                value={filter.query}
+                onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
+                sx={{ flex: 1 }}
+              />
+              {(branches.data?.length ?? 0) > 1 && (
+                <BranchSelect
+                  branches={branches.data ?? []}
+                  businesses={businesses.data ?? []}
+                  value={filter.branchId}
+                  onChange={(branchId) => setFilter((f) => ({ ...f, branchId }))}
+                  allLabel="Bütün şubeler"
+                />
               )}
-            </Card>
-          ) : (
-            <Card>
-              <TableContainer>
-                <Table size="small" aria-label={listState === 'DEPARTED' ? 'Ayrılanlar' : listState === 'PASSIVE' ? 'Pasif kişiler' : 'Çalışanlar'}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Kişi</TableCell>
-                      <TableCell>Rol ve çalıştığı yer</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{listState === 'DEPARTED' ? 'Ayrılış' : 'İşe giriş'}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Durum</TableCell>
-                      <TableCell align="right" aria-label="İşlemler" />
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filtered.map((m) => {
-                      const self = m.id === access?.membershipId;
-                      const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
-                      const pay = rateOf.get(m.id);
-                      return (
-                        <PersonRow
-                          key={m.id}
-                          member={m}
-                          extra={extraOf.get(m.id)}
-                          self={self}
-                          units={m.units.length ? m.units.map(label).join(', ') : ''}
-                          payText={pay ? `${pay.current ? rateText(pay.current) : 'Ücret girilmemiş'}${pay.upcoming ? ` · ${fmtDate(pay.upcoming.effectiveFrom)} gününden yeni ücret` : ''}` : null}
-                          onWage={pay ? () => setWage(m) : undefined}
-                          onEdit={editable ? () => setEditing(m) : undefined}
-                          onRemove={editable && !self ? () => setRemoving(m) : undefined}
-                        />
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Card>
-          )}
-        </>
-      )}
+              {roleOptions.length > 0 && (
+                <TextField select size="small" label="Rol" value={filter.roleId} onChange={(e) => setFilter((f) => ({ ...f, roleId: e.target.value }))} sx={{ minWidth: 170 }}>
+                  <MenuItem value="">Bütün roller</MenuItem>
+                  {roleOptions.map((r) => (
+                    <MenuItem key={r.id} value={r.id}>
+                      {r.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Stack>
+            <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 2 }}>
+              {tab === 'team' && (
+                <>
+                  {stateChip('all', `Hepsi ${team.length}`)}
+                  {overview.data && stateChip('working', `Şu an işte ${counts.working}`)}
+                  {overview.data && stateChip('leave', `Bugün izinde ${counts.leave}`)}
+                  {counts.disabled > 0 && stateChip('disabled', `Pasif ${counts.disabled}`)}
+                  {counts.shiftOff > 0 && stateChip('shiftOff', `Mesai kapalı ${counts.shiftOff}`)}
+                  {counts.docs > 0 && stateChip('docs', `Belge uyarısı ${counts.docs}`)}
+                </>
+              )}
+              <Box sx={{ flex: 1 }} />
+              <Typography variant="body2" color="text.secondary" aria-live="polite">
+                {filtering ? `${shown.length} / ${base.length} kişi` : `${shown.length} kişi`}
+              </Typography>
+              <Button size="small" startIcon={<DownloadIcon />} onClick={exportCsv} disabled={shown.length === 0}>
+                CSV indir
+              </Button>
+            </Stack>
+            {shown.length === 0 ? (
+              base.length ? (
+                <EmptyState
+                  title="Bu süzgece uyan kişi yok"
+                  text="Aramayı ya da seçimleri değiştirerek tekrar bakabilirsiniz."
+                  action={<Button onClick={() => setFilter(EMPTY_FILTER)}>Süzgeçleri temizle</Button>}
+                />
+              ) : tab === 'departed' ? (
+                <EmptyState title="Ayrılan kişi yok" text="İşten ayrılan kişiler, ayrılış tarihi ve nedeniyle burada arşivlenir." />
+              ) : (
+                <EmptyState title="Henüz ekipte kimse yok" text="Kişi davet ederek ekibinizi kurabilirsiniz." />
+              )
+            ) : tab === 'departed' ? (
+              <Card>
+                <TableContainer>
+                  <Table size="small" aria-label="Ayrılanlar">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Kişi</TableCell>
+                        <TableCell>Rol ve çalıştığı yer</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ayrılış</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Durum</TableCell>
+                        <TableCell align="right" aria-label="İşlemler" />
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {shown.map((m) => {
+                        const self = m.id === access?.membershipId;
+                        const editable = canManage && !self && (!m.role.isOwner || access?.role.isOwner);
+                        return (
+                          <PersonRow
+                            key={m.id}
+                            member={m}
+                            extra={extraOf.get(m.id)}
+                            self={self}
+                            units={m.units.length ? m.units.map(label).join(', ') : ''}
+                            payText={null}
+                            onRemove={editable ? () => setRemoving(m) : undefined}
+                          />
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Card>
+            ) : (
+              <Card>
+                <List disablePadding aria-label="Ekip">
+                  {shown.map((m, i) => {
+                    const self = m.id === access?.membershipId;
+                    const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
+                    const pay = rateOf.get(m.id);
+                    const row = ov.get(m.id);
+                    const line = monthLine(row);
+                    const extra = extraOf.get(m.id);
+                    const docs = m.status === 'ACTIVE' ? extra?.documents : undefined;
+                    const docIssues = docs ? docs.expired + docs.missing : 0;
+                    return (
+                      <ListItem
+                        key={m.id}
+                        disablePadding
+                        divider={i < shown.length - 1}
+                        secondaryAction={
+                          (editable || pay) && (
+                            <Stack direction="row">
+                              {pay && (
+                                <Tooltip title="Ücret">
+                                  <IconButton onClick={() => setWage(m)} aria-label={`${m.user.fullName} ücreti`}>
+                                    <PaymentsIcon />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              {editable && (
+                                <Tooltip title="Düzenle">
+                                  <IconButton onClick={() => setEditing(m)} aria-label={`${m.user.fullName} düzenle`}>
+                                    <EditIcon />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              {editable && !self && (
+                                <Tooltip title="Hesaptan çıkar">
+                                  <IconButton onClick={() => setRemoving(m)} aria-label={`${m.user.fullName} çıkar`}>
+                                    <DeleteIcon />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                            </Stack>
+                          )
+                        }
+                      >
+                        <ListItemButton
+                          onClick={() => navigate(`/panel/kisiler/${m.id}`)}
+                          aria-label={`${m.user.fullName} kartını aç`}
+                          sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)), py: 1.25 }}
+                        >
+                          <ListItemAvatar>
+                            <Avatar
+                              sx={(t) => ({
+                                bgcolor: m.status === 'ACTIVE' ? dsOf(t).accentSoft : dsOf(t).surface2,
+                                color: m.status === 'ACTIVE' ? dsOf(t).accent : dsOf(t).ink3,
+                                fontSize: 14,
+                                fontWeight: 600,
+                              })}
+                            >
+                              {initialsOf(m.user.fullName)}
+                            </Avatar>
+                          </ListItemAvatar>
+                          <ListItemText
+                            primary={
+                              <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+                                <span>{m.user.fullName}</span>
+                                {self && <Chip size="small" label="Siz" />}
+                                {m.status === 'DISABLED' && <StatusBadge status="locked" label="Pasif" />}
+                                <NowBadge now={row?.now} />
+                                {m.status === 'ACTIVE' && m.shiftEnabled === false && <StatusBadge status="info" label="Mesai kapalı" />}
+                                {docIssues > 0 && <StatusBadge status="critical" label={`${docIssues} belge eksik ya da süresi dolmuş`} />}
+                                {docs && docs.expiring > 0 && <StatusBadge status="behind" label={`${docs.expiring} belgenin süresi yaklaşıyor`} />}
+                                {extra?.pendingChange && <StatusBadge status="behind" label="Düzeltme onay bekliyor" />}
+                              </Stack>
+                            }
+                            secondary={
+                              <>
+                                {m.user.email}
+                                <br />
+                                <strong>{m.role.name}</strong>
+                                {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
+                                {m.hiredOn && (
+                                  <>
+                                    <br />
+                                    {`İşe giriş ${fmtDate(m.hiredOn)}${extra?.seniority ? ` · kıdem ${extra.seniority.text}` : ''}`}
+                                  </>
+                                )}
+                                {line && (
+                                  <>
+                                    <br />
+                                    {line}
+                                  </>
+                                )}
+                                {pay && (
+                                  <>
+                                    <br />
+                                    {pay.current ? rateText(pay.current) : 'Ücret girilmemiş'}
+                                    {pay.upcoming && ` · ${fmtDate(pay.upcoming.effectiveFrom)} gününden yeni ücret`}
+                                  </>
+                                )}
+                              </>
+                            }
+                            secondaryTypographyProps={{ component: 'div' }}
+                          />
+                        </ListItemButton>
+                      </ListItem>
+                    );
+                  })}
+                </List>
+              </Card>
+            )}
+          </>
+        ))}
       {tab === 'invitations' && canManage && <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={roles.data ?? []} label={label} />}
       {tab === 'changes' && canFile && <PendingChanges changes={pendingChanges} loading={changes.isPending} />}
 

@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  MemberProfile,
+  MembersOverview,
   AccountModule,
   OnboardingState,
   AttendanceMe,
   AttendanceRecord,
+  MissedShift,
   BreakList,
   BreakType,
   Branch,
@@ -23,6 +26,7 @@ import type {
   ShiftRequest,
   ShiftRequestOptions,
   ShiftTemplate,
+  ShiftWeekSummary,
   StaffOpenShift,
   StaffPerson,
   Task,
@@ -50,6 +54,12 @@ function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey
 export const useBusinesses = (enabled = true) => useAccountQuery<Business[]>('businesses', '/businesses', enabled);
 export const useBranches = (enabled = true) => useAccountQuery<Branch[]>('branches', '/branches', enabled);
 export const useMembers = (enabled = true) => useAccountQuery<Member[]>('members', '/members', enabled);
+/** Kişi listesi için şu anki durum ve ayın saatleri. Mesai kayıtları değişince de yenilenir. */
+export const useMembersOverview = (month: string | undefined, enabled = true) =>
+  useAccountQuery<MembersOverview>('members', `/members/overview${qs({ month })}`, enabled, ['overview', month]);
+/** Personel kartı. */
+export const useMemberProfile = (id: string | undefined, month: string | undefined, enabled = true) =>
+  useAccountQuery<MemberProfile>('members', `/members/${id}/profile${qs({ month })}`, !!id && enabled, ['profile', id, month]);
 export const useInvitations = (enabled = true) => useAccountQuery<Invitation[]>('invitations', '/invitations', enabled);
 export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled);
 export const useOnboarding = (enabled = true) => useAccountQuery<OnboardingState>('onboarding', '/onboarding', enabled);
@@ -70,6 +80,9 @@ export const useShifts = (params: RangeParams, enabled = true) =>
   useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
 export const useAttendance = (params: RangeParams, enabled = true) =>
   useAccountQuery<AttendanceRecord[]>('attendance', `/attendance${qs(params)}`, enabled, [params]);
+/** Başlamış ama girişi yapılmamış vardiyalar (gelmedi / henüz gelmedi). */
+export const useMissedShifts = (params: RangeParams, enabled = true) =>
+  useAccountQuery<MissedShift[]>('attendance', `/attendance/missed${qs(params)}`, enabled, ['missed', params]);
 /** Şubelerin kiosk cihazları (dönen QR ekranı). Şube verilmezse yetkili olunan tüm şubeler. */
 export const useKiosks = (branchId?: string, enabled = true) =>
   useAccountQuery<KioskDevice[]>('kiosks', branchId ? `/kiosks?branchId=${encodeURIComponent(branchId)}` : '/kiosks', enabled, [branchId ?? '']);
@@ -106,6 +119,10 @@ export const useBranchAvailability = (branchId: string | undefined, from: string
 export const useOpenShifts = (state: 'OPEN' | 'DONE', enabled = true, branchId?: string) =>
   useAccountQuery<OpenShift[]>('open-shifts', `/open-shifts${qs({ state, branchId })}`, enabled, [state, branchId]);
 export const useAvailableOpenShifts = (enabled = true) => useAccountQuery<StaffOpenShift[]>('open-shifts-available', '/open-shifts/available', enabled);
+
+/** Vardiya planının haftalık özeti; anahtar "shifts" ile başlar, vardiya değişince yenilenir. */
+export const useShiftWeekSummary = (branchId: string | undefined, weekStart: string, enabled = true) =>
+  useAccountQuery<ShiftWeekSummary>('shifts', `/shifts/week-summary${qs({ branchId, weekStart })}`, !!branchId && enabled, ['week-summary', branchId, weekStart]);
 
 // ---- Vardiya şablonları (32. aşama) ----
 export const useShiftTemplates = (branchId: string | undefined, enabled = true) =>

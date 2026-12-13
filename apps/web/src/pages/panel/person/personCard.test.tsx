@@ -24,8 +24,13 @@ describe('personel kartı', () => {
       'Özlük bilgileri1',
       'Hesap',
     ]);
-    expect(await screen.findByRole('region', { name: 'Bu hafta planlanan' })).toHaveTextContent('8 sa');
-    expect(screen.getByRole('region', { name: 'Açık görev' })).toHaveTextContent('1 gecikmiş');
+    // Künye: şu anki durum ve birim adları ay görünümünün yanıtından gelir.
+    expect(screen.getByText(/İşte · Kadıköy · giriş/)).toBeInTheDocument();
+    expect(screen.getByText(/Yılmaz Kafe · Kadıköy/)).toBeInTheDocument();
+    // Genel görünüm: bu hafta ve ay görünümü birlikte.
+    expect(await screen.findByRole('region', { name: 'Bu hafta' })).toHaveTextContent('planlanan 8 sa · çalışılan 7 sa 35 dk · mola 30 dk');
+    expect(within(screen.getByRole('region', { name: 'Görevler' })).getByLabelText('Süresi geçen: 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Önceki ay' })).toBeInTheDocument();
     expect(screen.getByText(/özlük bilgisi düzeltmesi onayınızı bekliyor/)).toBeInTheDocument();
     expect(screen.getByText(/1 zorunlu belge eksik, 1 belgenin süresi yaklaşıyor/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Haftanın günleri' })).getAllByRole('listitem')).toHaveLength(7);
