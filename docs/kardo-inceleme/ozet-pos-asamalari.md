@@ -1,7 +1,7 @@
 # Kardo canlı inceleme: POS-1…10 aşamalarına eşleme
 
 Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…`pos/10` dosyaları ve `~/Downloads/kardo-apk-analiz.md`.
-**Sınır:** satış ekranı (`kardoapp.com/pos_react`, v1.94.0) ikinci turda açıldı ama **personel PIN ekranında** kaldı; PIN denenmedi. PIN kabuğu, alt menü, ⋮ menüsü ve terminal ayarları görüldü. Ekran içi akışlar POS JS paketindeki ekran/rota adları ve mesajlardan çıkarıldı (`pos/10`). Geri kalanı panel ayarlarından, yetki kataloğundan ve APK raporundan. REA kurulmadı; inceleme yalnız Chrome araçlarıyla yapıldı.
+**Sınır:** satış ekranı (`kardoapp.com/pos_react`, v1.94.0) üçüncü turda işletme sahibinin girdiği personel PIN'iyle açıldı ve salt okunur gezildi (`pos/11`); masa/ürün/adisyon açılmadı, Kardo API'sine yalnız GET gitti. Önceki turda PIN kabuğu ve JS paketinden çıkarılan akışlar `pos/10`'da. Geri kalanı panel ayarlarından, yetki kataloğundan ve APK raporundan. REA kurulmadı; inceleme yalnız Chrome araçlarıyla yapıldı.
 
 ## POS satış ekranından (pos/10) aşamalara ekler
 - **POS-1:** 6 terminal türü (Pos = yalnız sipariş, Servis = kasa, Müşteri Ekranı, Mutfak Ekranı, Kiosk, Yazıcı Servisi); terminal başına yazıcı ve POS servisi köprüsü, görünüm (bilgisayar/tablet/telefon), zil, yazılımsal klavye; PIN + süreli QR giriş ekranı; alt menü (Masalar, Görevler, QR Mesailer, Paket Servis, ⋮); tükenen ürünler ekranı; sürüm güncelleme uyarısı.
@@ -15,9 +15,18 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - **POS-9:** ÖKC'ye gönderme kilidi ve iptal isteği, TSM'ye gönder/kaldır, ÖKC fişi, Beko fiş kontrolü, fiş iptali, POS cihazına komut olayı.
 - **POS-10:** onay bekliyor (zamanlanmış dahil), onay güncellemesi olayı, **yerinde PIN kararı**; bağlantı göstergesi var ama çevrimdışı satış izi yok.
 
+## POS iç ekranlarından (pos/11) aşamalara ekler
+- **POS-1:** kabuk: üstte personel adı + kilit, altta işletme/cihaz adı, sekmeler ve bağlantı göstergesi; ⋮ menü PIN sonrası 8 öğe; Ürün Satış Durumu (ürün ve opsiyon düzeyinde ikili "Satışta" anahtarı, Tükenenler sayacı). Bazı yollar doğrudan URL'de 404.
+- **POS-3:** masa kartı = ad, toplam tutar, son sipariş süresi, açık kalma süresi; sıralama yalnız Varsayılan ↔ Son Sipariş Saati; bölümler arası masa arama; Self Servis = tanımlı bir self servis masası. Uzun açık/negatif adisyon masada işaretlenmiyor.
+- **POS-5:** Önceki Adisyonlar tablosu ürün toplamı, tutar ve ödeme toplamını ayrı sütunlarda gösteriyor; Cari ekranı (ad, telefon, cari) menüde değil ödeme akışında.
+- **POS-6:** Mutfak Ekranı: KDS seçici, Aktif/Tamamlananlar sayaçlı sekmeler, bildirim paneli, zil, gece kipi; açılışta cihaz kaydı oluşmuyor. Müşteri ekranı tanımsızsa bomboş.
+- **POS-7:** Paket Servis iki panelli: Tümü/Bekleyen/Hazırlanıyor/Yolda/Tamamlanan sayaçlı filtreler + detay paneli + elle yenile.
+- **POS-8:** Kasa Kapanışı POS'ta: açılış, nakit, kart, mobil + ekran tuş takımı, gider listesi, açık masa uyarısı (engellemiyor), Yazdır; kupür sayımı POS'ta yok. Giderler: yalnız açıklama + tutar. Raporlar: 05:00 gün sınırı, 10 özet kartı, kategori ve ödeme tipi kırılımı; X/Z ayrımı ve personel/saat kırılımı yok. QR Mesailer: personel giriş-çıkış-mola tablosu.
+- **POS-10:** bağlantı göstergesi her ekranda; çevrimdışı kip izi yine yok.
+
 ## Görülemedi
-- **PIN gerektirdiği için:** masa planının POS görünümü, adisyon paneli, ürün ızgarası ve arama, kısayollar, ödeme ve hesap bölme, bahşiş girişi, indirim/ikram/iptal/zayi pencereleri, taşıma/birleştirme etkileşimi, paket sipariş listesi, kasa ve X/Z ekranları, raporlar, cari ekranı, tükenen ürünler ekranı, boş/yükleniyor/hata durumları.
-- **Kayıt oluşturabileceği için açılmadı:** mutfak ve müşteri ekranları.
+- **Kayıt oluşturmadan açılamadığı için:** adisyon ekranı (ürün ızgarası, kalem satırları, opsiyon seçimi, indirim/ikram/iptal/zayi pencereleri, taşıma/birleştirme), ödeme ve hesap bölme, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası fark/özet, yazdırma çıktıları.
+- **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.
 - **Panelde yetki yok:** TSM ayarları, teslimat ayarları, paket siparişler, kasa açma geçmişi.
 
 | Aşama | Kardo'da görülen | Kaynak | Bizim için hedef |
