@@ -1,6 +1,7 @@
 import InboxIcon from '@mui/icons-material/InboxOutlined';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
 import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
 import BeachAccessIcon from '@mui/icons-material/BeachAccess';
@@ -27,6 +28,7 @@ import { useInstallPrompt } from '../../lib/install';
 import { dsOf } from '../../design/ds';
 import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
+import { MY_ANNOUNCEMENTS_PATH, useMyAnnouncements } from '../../lib/notices';
 import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
@@ -92,6 +94,10 @@ export function StaffHome() {
   const myDocs = useMyAckDocuments();
   const docCount = myDocs.data?.documents.length ?? 0;
   const docsPending = myDocs.data?.pendingCount ?? 0;
+  // Duyurular (42. aşama): kişiye gönderilmiş duyuru varsa görünür; izin istemez.
+  const myAnnouncements = useMyAnnouncements();
+  const announcementCount = myAnnouncements.data?.items.length ?? 0;
+  const announcementsUnread = myAnnouncements.data?.unread ?? 0;
   const myBranches = (branches.data ?? []).filter((b) => access?.units.branchIds.includes(b.id));
   const workplace = myBranches.length
     ? myBranches.map((b) => `${businesses.data?.find((x) => x.id === b.businessId)?.name ?? ''} ${b.name}`.trim()).join(', ')
@@ -177,6 +183,24 @@ export function StaffHome() {
                       İşletmeler, şubeler ve ekip
                     </Typography>
                   </Box>
+                </Stack>
+              </CardActionArea>
+            </Card>
+          )}
+          {announcementCount > 0 && (
+            <Card component="section" aria-label="Duyurular">
+              <CardActionArea onClick={() => navigate(MY_ANNOUNCEMENTS_PATH)} sx={{ p: 2 }}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <IconBox>
+                    <CampaignIcon />
+                  </IconBox>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography fontWeight={600}>Duyurular</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {announcementsUnread > 0 ? `${announcementsUnread} okunmamış duyuru var.` : 'Yöneticinizin gönderdiği duyurular.'}
+                    </Typography>
+                  </Box>
+                  {announcementsUnread > 0 && <StatusBadge status="info" label="Yeni" />}
                 </Stack>
               </CardActionArea>
             </Card>

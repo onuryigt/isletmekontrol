@@ -108,6 +108,11 @@ export function notificationTarget(
     return '/m/dosyam';
   }
   if (n.kind === 'OWNERSHIP_TRANSFERRED') return variant === 'panel' ? '/panel/kisiler' : null;
+  // Duyurular (42. aşama): duyuru ve okuma hatırlatması kişinin duyuru sayfasını açar.
+  if (n.kind === 'ANNOUNCEMENT' || n.kind === 'ANNOUNCEMENT_REMINDER') {
+    const annId = n.entityType === 'ANNOUNCEMENT' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return annId ? `/m/duyurular/${annId}` : '/m/duyurular';
+  }
   const personal: Record<string, string> = {
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',
@@ -119,11 +124,23 @@ export function notificationTarget(
     SHIFT_ASSIGNED: '/m/vardiya',
     SHIFT_CHANGED: '/m/vardiya',
     SHIFT_CANCELLED: '/m/vardiya',
+    // Kendiliğinden giden hatırlatmalar (42. aşama).
+    REMIND_SHIFT_TOMORROW: '/m/vardiya',
+    REMIND_SHIFT_SOON: '/m/giris-cikis',
+    REMIND_NOT_STARTED: '/m/giris-cikis',
+    REMIND_CLOCK_OUT: '/m/giris-cikis',
+    REMIND_TASK_DUE: '/m/gorevler',
+    REMIND_TASK_OVERDUE: '/m/gorevler',
   };
   const managerial: Record<string, string> = {
     LEAVE_REQUESTED: '/panel/izinler',
     TASK_COMPLETED: '/panel/gorevler',
     INVITATION_ACCEPTED: '/panel/kisiler',
+    ATTENDANCE_NOT_STARTED_TEAM: '/panel/gec-kalanlar',
+    ATTENDANCE_LATE_ARRIVAL_TEAM: '/panel/gec-kalanlar',
+    ATTENDANCE_CLOCKOUT_FORGOTTEN_TEAM: '/panel/giris-cikis',
+    TASK_OVERDUE_TEAM: '/panel/gorevler',
+    TASK_DIGEST: '/panel/gorevler',
   };
   if (personal[n.kind]) return personal[n.kind];
   if (managerial[n.kind]) return variant === 'panel' ? managerial[n.kind] : null;

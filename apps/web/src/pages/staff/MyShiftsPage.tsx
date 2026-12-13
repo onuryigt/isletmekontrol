@@ -13,6 +13,26 @@ import { useAccess } from '../../lib/session';
 import { hoursText, nextShift, shiftMinutes, untilText, weekTotals } from './myShiftInsights';
 import { StaffShell } from './StaffShell';
 
+/**
+ * Vardiyayı onaylama (42. aşama): kişi vardiyasını gördüğünü bildirir.
+ * Saat ya da şube değişirse onay kendiliğinden kalkar ve yeniden istenir.
+ */
+function ConfirmShift({ shift }: { shift: Shift }) {
+  const confirm = useAccountMutation((x, id: string) => x.post(`/shifts/${id}/confirm`), ['shifts', 'attendance-me']);
+  const label = `${fmtLongDay(shift.startsAt)} ${timeOf(shift.startsAt)}`;
+  if (shift.confirmedAt) {
+    return <Chip size="small" color="success" variant="outlined" label="Onayladınız" aria-label={`${label} vardiyasını onayladınız`} sx={{ mt: 0.5, mr: 1 }} />;
+  }
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', mr: 1 }}>
+      <Button size="small" variant="outlined" onClick={() => confirm.mutate(shift.id)} disabled={confirm.isPending} aria-label={`${label} vardiyasını onayla`} sx={{ mt: 0.5 }}>
+        Vardiyayı onayla
+      </Button>
+      <ErrorAlert error={confirm.error} />
+    </Box>
+  );
+}
+
 /** Bildirimden gelinen talebin kartı görünür olsun. */
 function useScrollIntoView(active: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -255,6 +275,7 @@ export function MyShiftsPage() {
                           {s.note}
                         </Typography>
                       )}
+                      {me && s.membershipId === me && new Date(s.endsAt).getTime() > now && <ConfirmShift shift={s} />}
                       {open ? (
                         <Chip size="small" color="warning" variant="outlined" label={`${SHIFT_REQUEST_TYPE_LABEL[open.type]} talebi açık`} sx={{ mt: 0.5 }} />
                       ) : canAsk ? (

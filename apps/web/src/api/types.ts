@@ -490,6 +490,8 @@ export interface Shift {
   note: string | null;
   /** 41. aşama: vardiyanın istasyonu. */
   stationId?: string | null;
+  /** 42. aşama: kişinin vardiyayı gördüğünü onayladığı an (saat değişince sıfırlanır). */
+  confirmedAt?: string | null;
   /** Yöneticiye: kişinin bildirdiği müsaitliğe göre bu vardiya (25. aşama). */
   availability?: AvailabilityCheck;
   /** Yalnız kaydetme yanıtında: onaylanarak yazılan uyarılar (36. aşama). */
