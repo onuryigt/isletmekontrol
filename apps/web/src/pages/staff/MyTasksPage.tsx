@@ -3,9 +3,11 @@ import { Box, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, Stack
 
 import type { Task } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { Meter } from '../../components/ui';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation, useTasks } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { dueText, sortByUrgency, taskCounts, urgencyOf } from './myTaskInsights';
 import { TaskPhotos } from './TaskPhotos';
 
 export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactNode }) {
@@ -34,9 +36,24 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
         <Typography variant="body2" color="text.secondary">
           {task.branchName}
           {task.dueAt && ` · son: ${fmtDateTime(task.dueAt)}`}
+          {task.dueAt && !done && (
+            <Typography component="span" variant="body2" color={overdue ? 'error.main' : urgencyOf(task) === 'today' ? 'warning.main' : 'text.secondary'} fontWeight={600}>
+              {` (${dueText(task.dueAt)})`}
+            </Typography>
+          )}
           {task.assigneeName ? ` · ${task.assigneeName}` : ' · şubedeki herkes'}
         </Typography>
         {task.description && <Typography sx={{ mt: 1, whiteSpace: 'pre-line' }}>{task.description}</Typography>}
+        {task.checklist.length > 0 && !done && (
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+            <Box sx={{ flex: 1 }}>
+              <Meter value={task.checklist.filter((c) => c.done).length} max={task.checklist.length} label={`${task.title} kontrol listesi`} height={6} />
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Kontrol listesi: {task.checklist.filter((c) => c.done).length} / {task.checklist.length}
+            </Typography>
+          </Stack>
+        )}
         {task.checklist.length > 0 && (
           <Box sx={{ mt: 1 }}>
             {task.checklist.map((item, index) => (
@@ -87,8 +104,9 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
 
 export function MyTasksPage() {
   const tasks = useTasks();
-  const open = (tasks.data ?? []).filter((t) => t.status === 'OPEN');
+  const open = sortByUrgency((tasks.data ?? []).filter((t) => t.status === 'OPEN'));
   const done = (tasks.data ?? []).filter((t) => t.status === 'DONE');
+  const counts = taskCounts(tasks.data ?? []);
   return (
     <StaffShell title="Görevlerim">
       <ErrorAlert error={tasks.error} />
@@ -98,6 +116,18 @@ export function MyTasksPage() {
         <EmptyState title="Açık görev yok" text="Size ya da şubenize görev verilince burada görünür." />
       ) : (
         <Stack spacing={1.5}>
+          {open.length > 0 && (
+            <Typography aria-label="Görev özeti" component="p" fontWeight={600}>
+              {[
+                `${counts.open} açık görev`,
+                counts.overdue && `${counts.overdue} gecikmiş`,
+                counts.today && `${counts.today} bugün bitmeli`,
+                counts.doneToday && `bugün ${counts.doneToday} tamamlandı`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Typography>
+          )}
           {open.length === 0 && <Typography color="text.secondary">Açık görev kalmadı.</Typography>}
           {open.map((t) => (
             <TaskCard key={t.id} task={t} />
