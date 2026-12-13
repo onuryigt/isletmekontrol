@@ -73,6 +73,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductCategory: 'accountId',
   PosMapping: 'accountId',
   PosDayClose: 'accountId',
+  AckDocumentType: 'accountId',
+  AckDocument: 'accountId',
+  AckDocumentAudience: 'accountId',
+  AckDocumentVersion: 'accountId',
+  AckDocumentConfirmation: 'accountId',
+  AckDocumentResponse: 'accountId',
+  AckDocumentMark: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

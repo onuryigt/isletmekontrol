@@ -24,7 +24,7 @@ import { isExpoPushToken } from './push';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
-export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE';
+export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'ACK_DOCUMENT';
 
 export interface NewNotification {
   kind: string;
