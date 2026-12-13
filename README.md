@@ -262,6 +262,12 @@ Yapılanlar:
   XML'den aktarma ve belgeden okuma arayüzü; yeni Sadakat modülü (damga,
   para puan ya da yüzde indirim, rızalı üye kaydı, SMS ya da kart koduyla
   ödül, satıştan puan, rapor) (`docs/asama-55.md`).
+- **POS-1:** kendi satış ekranımızın temeli (`/satis`, yeni Satış ekranı
+  modülü): terminal eşleme ve personel PIN'i, şubeye göre fiyatlı satış
+  kataloğu (reçete maliyeti ve marj, fiyat değişikliği kaydı, kasadan içe
+  alma), ödeme yöntemleri ve kasa kapanış karşılığı, masasız hızlı satış
+  (nakit/kart/yemek kartı, para üstü, barkod, bekletme). Her satış var olan
+  satış yolundan yazılır (`docs/pos-plan.md`, `docs/pos-1.md`).
 
 ## Yapı
 

@@ -126,3 +126,11 @@ belirlenince `BILLING_PRICING_JSON` içinde
 55. aşamanın e-Belge, fatura satırı eşleşmeleri ve belgeden okuma
 özellikleri Gider ve kasa modülünün içindedir; ayrı bir modül ya da ayrı bir
 fiyat yoktur. Satır eşleşmeleri ayrıca Stok modülünü ister.
+
+Satış ekranı modülü (`POS`, POS-1; terminal, PIN, satış kataloğu, ödeme
+yöntemleri, hızlı satış; `docs/pos-1.md`) diğer modüllerle aynı kurallara
+uyar: varsayılan kapalıdır, denemede denenebilir, abonelikte satın
+alınmadıysa kilitlidir. Satış ve kasa modülünü gerektirir; terminal iki
+modülden biri kapalıysa satış yapmaz (403 `MODULE_DISABLED`). Fiyatı
+**öneridir**: şube başına aylık ₺490 (KDV hariç);
+`{"modulePricesKurus":{"POS":…}}` ile değişir.
