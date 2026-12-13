@@ -162,6 +162,66 @@ export class LeavesService {
         ),
       );
       const visible = rows.filter((r) => covered.has(r.membershipId));
+      // Karar için bağlam: kişinin şubeleri, bu yıl kullandığı onaylı gün,
+      // aynı şubeden aynı günlerde izinli/izin isteyen başkaları.
+      // Aynı günlere düşen geçerli izinler (liste süzülmüş olsa da hepsine bakılır).
+      const liveHere = visible.filter((r) => r.status === 'PENDING' || r.status === 'APPROVED');
+      const candidates = liveHere.length
+        ? await tx.leaveRequest.findMany({
+            where: {
+              status: { in: ['PENDING', 'APPROVED'] },
+              startDate: { lte: new Date(Math.max(...liveHere.map((r) => r.endDate.getTime()))) },
+              endDate: { gte: new Date(Math.min(...liveHere.map((r) => r.startDate.getTime()))) },
+            },
+            include: LEAVE_INCLUDE,
+            take: 2000,
+          })
+        : [];
+      const extraIds = [...new Set(candidates.map((c) => c.membershipId))].filter((id) => !ids.includes(id));
+      if (extraIds.length) {
+        units.push(
+          ...(await tx.membershipUnit.findMany({
+            where: { membershipId: { in: extraIds } },
+            select: { membershipId: true, businessId: true, branchId: true },
+          })),
+        );
+        for (const id of extraIds) {
+          if (coversPerson(access, 'LEAVE_APPROVE', expandUnits(units.filter((u) => u.membershipId === id), branches))) covered.add(id);
+        }
+      }
+      const branchesOf = new Map<string, Set<string>>();
+      const branchName = new Map(branches.map((b) => [b.id, b.name]));
+      for (const id of covered) {
+        const wp = expandUnits(units.filter((u) => u.membershipId === id), branches);
+        branchesOf.set(id, new Set(wp.branches.map((b) => b.id)));
+      }
+      const years = [...new Set(visible.map((r) => r.startDate.getUTCFullYear()))];
+      const approvedInYears = years.length
+        ? await tx.leaveRequest.findMany({
+            where: {
+              membershipId: { in: [...covered] },
+              status: 'APPROVED',
+              OR: years.map((y) => ({
+                startDate: { lte: new Date(Date.UTC(y, 11, 31)) },
+                endDate: { gte: new Date(Date.UTC(y, 0, 1)) },
+              })),
+            },
+            select: { id: true, membershipId: true, startDate: true, endDate: true },
+          })
+        : [];
+      const usedInYear = (membershipId: string, year: number, exceptId: string) => {
+        const from = Date.UTC(year, 0, 1);
+        const to = Date.UTC(year, 11, 31);
+        let n = 0;
+        for (const a of approvedInYears) {
+          if (a.membershipId !== membershipId || a.id === exceptId) continue;
+          const s = Math.max(a.startDate.getTime(), from);
+          const e = Math.min(a.endDate.getTime(), to);
+          if (e >= s) n += Math.round((e - s) / DAY) + 1;
+        }
+        return n;
+      };
+      const live = candidates.filter((c) => covered.has(c.membershipId));
       const result = [];
       for (const r of visible) {
         let shiftConflicts = 0;
@@ -174,10 +234,26 @@ export class LeavesService {
             },
           });
         }
+        const mine = branchesOf.get(r.membershipId) ?? new Set<string>();
+        const overlaps =
+          r.status === 'PENDING' || r.status === 'APPROVED'
+            ? live
+                .filter(
+                  (o) =>
+                    o.membershipId !== r.membershipId &&
+                    o.startDate <= r.endDate &&
+                    o.endDate >= r.startDate &&
+                    [...(branchesOf.get(o.membershipId) ?? [])].some((b) => mine.has(b)),
+                )
+                .map((o) => ({ membershipId: o.membershipId, personName: o.membership.user.fullName, type: o.type, status: o.status, startDate: day(o.startDate), endDate: day(o.endDate) }))
+            : [];
         result.push({
           ...leaveView(r),
           shiftConflicts,
           canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
+          branchNames: [...mine].map((id) => branchName.get(id) ?? '').filter(Boolean),
+          usedDaysThisYear: usedInYear(r.membershipId, r.startDate.getUTCFullYear(), r.id),
+          overlaps,
         });
       }
       return result;
