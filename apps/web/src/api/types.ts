@@ -1216,7 +1216,8 @@ export interface AuditPage {
 
 export type SalesSourceKind = 'FILE' | 'API' | 'PULL';
 export type SaleType = 'SALE' | 'RETURN';
-export type SaleStatus = 'COMPLETED' | 'CANCELLED';
+/** OPEN: kasada henüz kapanmamış adisyon (38. aşama); ciroya girmez. */
+export type SaleStatus = 'COMPLETED' | 'CANCELLED' | 'OPEN';
 
 export interface SalesMappingDto {
   rowMode: 'RECEIPT' | 'ITEM';
@@ -1367,6 +1368,8 @@ export interface SalePaymentLine {
   method: string;
   label: string;
   amount: number;
+  /** Banka künyesi; yalnızca kasa gönderdiyse gelir (38. aşama). */
+  bank?: { bankName: string | null; authCode: string | null; referenceNo: string | null; terminalId: string | null; cardLast4: string | null; paidAt: string | null };
 }
 export interface ReportPeriodInfo {
   from: string;
@@ -1428,8 +1431,35 @@ export interface SaleDetail {
     /** KDV oranı, baz puan (1000 = %10). */
     taxRateBp: number | null;
     staffName: string | null;
+    /** 38. aşama: ikram, menü içi, liste tutarı, kalem indirimi ve notu. */
+    treat?: boolean;
+    inBundle?: boolean;
+    grossTotal?: number | null;
+    discountTotal?: number | null;
+    discountName?: string | null;
+    note?: string | null;
   }[];
   payments: SalePaymentLine[];
+  // ---- 38. aşama: kasa gönderdiyse dolan ayrıntılar ----
+  businessDate?: string | null;
+  tableName?: string | null;
+  tableSection?: string | null;
+  guestCount?: number | null;
+  channel?: string | null;
+  orderType?: string | null;
+  /** Bahşiş fiş toplamına girmez. */
+  tipTotal?: number | null;
+  serviceCharge?: number | null;
+  treatTotal?: number | null;
+  discountName?: string | null;
+  discountReason?: string | null;
+  cancelNote?: string | null;
+  cancelledByName?: string | null;
+  deviceName?: string | null;
+  openedAt?: string | null;
+  closedAt?: string | null;
+  removedItems?: { name: string; quantity: number; total: number; waste: boolean; sentToKitchen: boolean | null; reason: string | null; note: string | null; removedAt: string | null; removedByName: string | null }[];
+  voidPayments?: { method: string; label: string; amount: number; state: string; removedByName: string | null }[];
 }
 
 export interface SaleAlertRow {

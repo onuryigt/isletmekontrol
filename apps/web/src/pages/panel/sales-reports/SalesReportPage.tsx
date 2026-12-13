@@ -1,0 +1,406 @@
+/**
+ * Tek bir derin satış raporu (38. aşama). Bütün raporlar aynı kabuğu
+ * kullanır: adres çubuğunda duran süzgeçler, hazır tarih aralıkları, özet
+ * kartları, grafik, sıralanabilir tablo, toplam satırı, başka rapora ya da
+ * fişe inme, CSV / Excel ve yazdırma (PDF olarak kaydetme).
+ */
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import PrintIcon from '@mui/icons-material/Print';
+import {
+  Box,
+  Button,
+  Chip,
+  GlobalStyles,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFooter,
+  TableHead,
+  TablePagination,
+  TableRow,
+  TableSortLabel,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useEffect, useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+
+import { BarChart } from '../../../components/charts/BarChart';
+import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { StatTile } from '../../../components/ui';
+import { useDs } from '../../../design/ds';
+import { fmtDate } from '../../../lib/format';
+import { useBranches } from '../../../lib/queries';
+import {
+  BUCKETS,
+  type CatalogEntry,
+  cellText,
+  datePresets,
+  DIMS,
+  GROUP_BY,
+  isNumeric,
+  LINES,
+  MEASURES,
+  PAY_STATES,
+  type ReportCol,
+  type ReportOptions,
+  reportQs,
+  type ReportRow,
+  REPORTS_PATH,
+  type ReportSection,
+  sortRows,
+  STATES,
+  useSalesReport,
+  useSalesReportCatalog,
+  useSalesReportOptions,
+} from '../../../lib/salesReports';
+import { useDebounced } from '../../../lib/useDebounced';
+import { ExportButtons } from '../finance/common';
+import { ReceiptDetailDialog } from '../ReceiptDetail';
+
+const PRINT_ID = 'sales-report-print';
+/** Yazdırırken yalnızca rapor görünür; menü, süzgeçler ve düğmeler gizlenir. */
+const printStyles = (
+  <GlobalStyles
+    styles={{
+      '@media print': {
+        '@page': { size: 'A4 landscape', margin: '12mm' },
+        'body *': { visibility: 'hidden' },
+        [`#${PRINT_ID}, #${PRINT_ID} *`]: { visibility: 'visible' },
+        [`#${PRINT_ID}`]: { position: 'absolute', left: 0, top: 0, width: '100%' },
+        '.no-print': { display: 'none !important' },
+        [`#${PRINT_ID} .MuiTableContainer-root`]: { maxHeight: 'none', overflow: 'visible' },
+        [`#${PRINT_ID} table`]: { fontSize: '9pt' },
+      },
+    }}
+  />
+);
+
+type Setter = (patch: Record<string, string | undefined>) => void;
+
+function Pick(props: { label: string; value: string; onChange(v: string): void; options: { value: string; label: string }[]; all?: string; width?: number }) {
+  return (
+    <TextField select size="small" label={props.label} value={props.options.some((o) => o.value === props.value) ? props.value : ''} onChange={(e) => props.onChange(e.target.value)} sx={{ minWidth: props.width ?? 170 }}>
+      {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
+      {props.options.map((o) => (
+        <MenuItem key={o.value} value={o.value}>
+          {o.label}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+function Day(props: { label: string; value: string; onChange(v: string): void }) {
+  return <TextField size="small" type="date" label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />;
+}
+
+/** Yazılan metni kısa bir beklemeden sonra süzgece işler. */
+function TextFilter(props: { label: string; value: string; onCommit(v: string): void; type?: string; width?: number }) {
+  const [text, setText] = useState(props.value);
+  const settled = useDebounced(text, 350);
+  useEffect(() => setText(props.value), [props.value]);
+  useEffect(() => {
+    if (settled !== props.value) props.onCommit(settled);
+    // Yalnızca yazı durulunca çalışır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
+  return <TextField size="small" label={props.label} type={props.type} value={text} onChange={(e) => setText(e.target.value)} sx={{ width: props.width ?? 200 }} />;
+}
+
+function DaysPicker({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const days = value ? value.split(',') : [];
+  const [next, setNext] = useState('');
+  const add = () => {
+    if (!next || days.includes(next) || days.length >= 10) return;
+    onChange([...days, next].sort().join(','));
+    setNext('');
+  };
+  return (
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label="Karşılaştırılacak günler">
+      <Day label="Gün ekle" value={next} onChange={setNext} />
+      <Button size="small" variant="outlined" onClick={add} disabled={!next || days.length >= 10}>
+        Ekle
+      </Button>
+      {days.map((d) => (
+        <Chip key={d} size="small" label={fmtDate(d)} onDelete={() => onChange(days.filter((x) => x !== d).join(','))} />
+      ))}
+      <Typography variant="body2" color="text.secondary">
+        {days.length ? `${days.length} / 10 gün` : 'Gün seçilmezse son 7 gün gösterilir.'}
+      </Typography>
+    </Stack>
+  );
+}
+
+function Filters({ entry, params, set, options }: { entry: CatalogEntry; params: URLSearchParams; set: Setter; options: ReportOptions | undefined }) {
+  const branches = useBranches();
+  const has = (f: string) => entry.filters.includes(f);
+  const v = (k: string) => params.get(k) ?? '';
+  const one = (k: string) => (value: string) => set({ [k]: value || undefined });
+  const presets = datePresets();
+  const text = (list: string[] | undefined) => (list ?? []).map((x) => ({ value: x, label: x }));
+  return (
+    <Box className="no-print" sx={{ mb: 2.5 }}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" role="group" aria-label="Süzgeçler">
+        <Pick label="Şube" value={v('branchId')} onChange={one('branchId')} all="Bütün şubeler" options={(branches.data ?? []).filter((b) => !b.archivedAt || b.id === v('branchId')).map((b) => ({ value: b.id, label: b.name }))} />
+        {has('range') && <Day label="Başlangıç" value={v('from')} onChange={one('from')} />}
+        {has('range') && <Day label="Bitiş" value={v('to')} onChange={one('to')} />}
+        {has('range2') && <Day label="İkinci başlangıç" value={v('from2')} onChange={one('from2')} />}
+        {has('range2') && <Day label="İkinci bitiş" value={v('to2')} onChange={one('to2')} />}
+        {has('day') && <Day label="Gün" value={v('day')} onChange={one('day')} />}
+        {has('day2') && <Day label="Karşılaştırılan gün" value={v('day2')} onChange={one('day2')} />}
+        {has('until') && <TextField size="small" type="time" label="Bu saate kadar" value={v('until')} onChange={(e) => set({ until: e.target.value || undefined })} slotProps={{ inputLabel: { shrink: true } }} />}
+        {has('groupBy') && GROUP_BY[entry.slug] && <Pick label="Kırılım" value={v('groupBy') || GROUP_BY[entry.slug][0].value} onChange={one('groupBy')} options={GROUP_BY[entry.slug]} />}
+        {has('dim') && <Pick label="Satırlar" value={v('dim') || 'total'} onChange={one('dim')} options={DIMS} />}
+        {has('bucket') && BUCKETS[entry.slug] && <Pick label="Sütunlar" value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
+        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' ? MEASURES.slice(0, 2) : MEASURES} width={130} />}
+        {has('state') && <Pick label="Fiş durumu" value={v('state') || 'done'} onChange={one('state')} options={STATES} width={150} />}
+        {has('line') && LINES[entry.slug] && <Pick label="Kalem türü" value={v('line')} onChange={one('line')} all="Hepsi" options={LINES[entry.slug]} />}
+        {has('method') && <Pick label="Ödeme tipi" value={v('method')} onChange={one('method')} all="Hepsi" options={options?.methods ?? []} />}
+        {has('payState') && <Pick label="Ödeme durumu" value={v('payState')} onChange={one('payState')} all="Hepsi" options={PAY_STATES} width={150} />}
+        {has('staff') && <Pick label="Garson" value={v('staff')} onChange={one('staff')} all="Hepsi" options={options?.staff ?? []} />}
+        {has('category') && <Pick label="Kategori" value={v('category')} onChange={one('category')} all="Hepsi" options={text(options?.categories)} />}
+        {has('group') && <Pick label="Rapor grubu" value={v('groupId')} onChange={one('groupId')} all="Hepsi" options={(options?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))} />}
+        {has('channel') && <Pick label="Kanal" value={v('channel')} onChange={one('channel')} all="Hepsi" options={text(options?.channels)} width={140} />}
+        {has('device') && <Pick label="Cihaz" value={v('device')} onChange={one('device')} all="Hepsi" options={text(options?.devices)} width={140} />}
+        {has('table') && <Pick label="Masa" value={v('table')} onChange={one('table')} all="Bütün masalar" options={(options?.tables ?? []).map((t) => ({ value: t.value, label: t.label }))} />}
+        {has('minQty') && <TextFilter label="En az adet" type="number" value={v('minQty')} onCommit={one('minQty')} width={120} />}
+        {has('q') && <TextFilter label="Ara" value={v('q')} onCommit={one('q')} />}
+      </Stack>
+      {has('range') && (
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }} role="group" aria-label="Hazır aralıklar">
+          {presets.map((p) => (
+            <Chip key={p.key} size="small" label={p.label} variant={v('from') === p.from && v('to') === p.to ? 'filled' : 'outlined'} color={v('from') === p.from && v('to') === p.to ? 'primary' : 'default'} onClick={() => set({ from: p.from, to: p.to })} />
+          ))}
+        </Stack>
+      )}
+      {has('days') && (
+        <Box sx={{ mt: 1.5 }}>
+          <DaysPicker value={v('days')} onChange={one('days')} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; label: string }) {
+  const ds = useDs();
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const rows = useMemo(() => (sort ? sortRows(props.rows, sort.key, sort.dir) : props.rows), [props.rows, sort]);
+  const toggle = (col: ReportCol) => setSort((s) => (s?.key === col.key ? (s.dir === 'desc' ? { key: col.key, dir: 'asc' } : null) : { key: col.key, dir: isNumeric(col.kind) ? 'desc' : 'asc' }));
+  const align = (col: ReportCol) => (isNumeric(col.kind) ? 'right' : 'left');
+  const sticky = { position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 } as const;
+  return (
+    <TableContainer sx={{ maxHeight: 640, border: `1px solid ${ds.line}`, borderRadius: 2, bgcolor: 'background.paper' }}>
+      <Table size="small" stickyHeader aria-label={props.label}>
+        <TableHead>
+          <TableRow>
+            {props.columns.map((col, i) => (
+              <TableCell key={col.key} align={align(col)} sortDirection={sort?.key === col.key ? sort.dir : false} sx={{ whiteSpace: 'nowrap', fontWeight: 600, ...(i === 0 ? { ...sticky, zIndex: 3 } : {}) }}>
+                {props.sortable === false ? (
+                  col.label
+                ) : (
+                  <TableSortLabel active={sort?.key === col.key} direction={sort?.key === col.key ? sort.dir : 'asc'} onClick={() => toggle(col)}>
+                    {col.label}
+                  </TableSortLabel>
+                )}
+              </TableCell>
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((row, r) => {
+            const clickable = !!props.onRow && (!!row._link || !!row._saleId);
+            return (
+              <TableRow
+                key={r}
+                hover={clickable}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={clickable ? () => props.onRow!(row) : undefined}
+                onKeyDown={clickable ? (e) => e.key === 'Enter' && props.onRow!(row) : undefined}
+                sx={clickable ? { cursor: 'pointer' } : undefined}
+              >
+                {props.columns.map((col, i) => (
+                  <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}) }}>
+                    {cellText(col.kind, row[col.key], row._kind)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+        {props.totals && rows.length > 0 && (
+          <TableFooter>
+            <TableRow>
+              {props.columns.map((col, i) => (
+                <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, color: 'text.primary', fontVariantNumeric: 'tabular-nums', borderTop: `2px solid ${ds.line}`, ...(i === 0 ? sticky : {}) }}>
+                  {i === 0 ? 'Toplam' : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableFooter>
+        )}
+      </Table>
+    </TableContainer>
+  );
+}
+
+function SectionTable({ section }: { section: ReportSection }) {
+  if (section.rows.length === 0) return null;
+  return (
+    <Box component="section" aria-label={section.title} sx={{ minWidth: 280, flex: '1 1 320px', maxWidth: 560 }}>
+      <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
+        {section.title}
+      </Typography>
+      <DataTable columns={section.columns} rows={section.rows} sortable={false} label={section.title} />
+    </Box>
+  );
+}
+
+export function SalesReportPage() {
+  const { slug } = useParams();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const catalog = useSalesReportCatalog();
+  const entry = catalog.data?.find((e) => e.slug === slug);
+  const qs = reportQs(params);
+  const report = useSalesReport(slug, qs, !!entry);
+  const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, branchId: params.get('branchId') ?? undefined });
+  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method'].includes(f));
+  const options = useSalesReportOptions(optionQs, needsOptions);
+  const [saleId, setSaleId] = useState<string | null>(null);
+
+  const set: Setter = (patch) => {
+    const next = new URLSearchParams(params);
+    for (const [k, value] of Object.entries(patch)) {
+      if (value) next.set(k, value);
+      else next.delete(k);
+    }
+    if (!('offset' in patch)) next.delete('offset');
+    setParams(next, { replace: true });
+  };
+
+  const open = (row: ReportRow) => {
+    if (row._saleId) return setSaleId(row._saleId);
+    if (!row._link) return;
+    const next = new URLSearchParams();
+    for (const k of ['from', 'to', 'branchId']) {
+      const value = params.get(k);
+      if (value) next.set(k, value);
+    }
+    for (const [k, value] of Object.entries(row._link.params)) next.set(k, value);
+    navigate(`${REPORTS_PATH}/${row._link.slug}?${next.toString()}`);
+  };
+
+  if (catalog.isLoading) return <Loading />;
+  if (catalog.error) return <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />;
+  if (!entry) {
+    return <EmptyState title="Böyle bir rapor yok" text="Adres değişmiş olabilir." action={<Button component={RouterLink} to={REPORTS_PATH} variant="contained">Satış raporlarına dön</Button>} />;
+  }
+
+  const data = report.data && report.data.slug === entry.slug ? report.data : undefined;
+  const chart = data?.chart && data.chart.labels.length > 1 && data.chart.labels.length <= 62 ? data.chart : undefined;
+  const limit = Number(params.get('limit')) || 100;
+  const offset = Number(params.get('offset')) || 0;
+  const period = data?.range ? (data.range.fromDay === data.range.toDay ? fmtDate(data.range.fromDay) : `${fmtDate(data.range.fromDay)} – ${fmtDate(data.range.toDay)}`) : '';
+
+  return (
+    <Box>
+      {printStyles}
+      <Stack className="no-print" direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'flex-start' }} sx={{ mb: 2.5 }}>
+        <Box>
+          <Button component={RouterLink} to={REPORTS_PATH} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 0.5, ml: -0.5 }}>
+            Satış raporları
+          </Button>
+          <Typography variant="h5" component="h1">
+            {entry.title}
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>
+            {entry.description}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="flex-start">
+          <ExportButtons path={`/sales-reports/${entry.slug}/export${qs ? `?${qs}` : ''}`} name={`satis-${entry.slug}`} disabled={!data || data.rows.length === 0} />
+          <Button size="small" variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!data || data.rows.length === 0}>
+            Yazdır / PDF
+          </Button>
+        </Stack>
+      </Stack>
+
+      <Filters entry={entry} params={params} set={set} options={options.data} />
+
+      {report.isLoading && <Loading rows={5} />}
+      <ErrorAlert error={report.error} onRetry={() => void report.refetch()} />
+
+      {data && (
+        <Box id={PRINT_ID} sx={{ opacity: report.isPlaceholderData ? 0.6 : 1, transition: 'opacity 120ms' }}>
+          <Box sx={{ display: 'none', '@media print': { display: 'block', mb: 2 } }}>
+            <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{entry.title}</Typography>
+            <Typography sx={{ fontSize: 12 }}>{period}</Typography>
+          </Box>
+          {!!data.cards?.length && (
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: `repeat(${Math.min(data.cards.length, 6)}, 1fr)` }, mb: 2.5 }} role="group" aria-label="Özet">
+              {data.cards.map((card) => (
+                <StatTile key={card.key} label={card.label} value={cellText(card.kind, card.value)} note={card.hint} />
+              ))}
+            </Box>
+          )}
+          {data.rows.length === 0 ? (
+            <EmptyState
+              title="Bu süzgeçlerle kayıt yok"
+              text="Tarih aralığını genişletin ya da süzgeçleri kaldırın. Bazı raporlar, kasa ilgili bilgiyi (masa, kişi sayısı, silinen kalem gibi) gönderiyorsa dolar."
+            />
+          ) : (
+            <>
+              {chart && (
+                <Stack spacing={2} sx={{ mb: 2.5 }} className="no-print">
+                  {chart.series.slice(0, 3).map((s) => (
+                    <BarChart
+                      key={s.name}
+                      title={s.name}
+                      axis={(value) => cellText(chart.kind, Math.round(value))}
+                      points={chart.labels.map((label, i) => ({ key: `${i}`, label: label.length > 12 ? `${label.slice(0, 11)}…` : label, value: s.values[i] ?? 0, title: label, detail: cellText(chart.kind, s.values[i] ?? 0) }))}
+                    />
+                  ))}
+                </Stack>
+              )}
+              <DataTable columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} label={entry.title} />
+              {data.paged && data.count !== undefined && (
+                <TablePagination
+                  className="no-print"
+                  component="div"
+                  count={data.count}
+                  page={Math.floor(offset / limit)}
+                  rowsPerPage={limit}
+                  rowsPerPageOptions={[50, 100, 200]}
+                  onPageChange={(_, page) => set({ offset: page ? String(page * limit) : undefined })}
+                  onRowsPerPageChange={(e) => set({ limit: e.target.value === '100' ? undefined : String(e.target.value), offset: undefined })}
+                  labelRowsPerPage="Sayfa başına"
+                  labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
+                />
+              )}
+            </>
+          )}
+          {!!data.sections?.length && (
+            <Stack direction="row" spacing={3} useFlexGap flexWrap="wrap" sx={{ mt: 3 }}>
+              {data.sections.map((s) => (
+                <SectionTable key={s.title} section={s} />
+              ))}
+            </Stack>
+          )}
+          {!!data.notes?.length && (
+            <Box component="ul" sx={{ mt: 2.5, pl: 2.5, color: 'text.secondary', fontSize: 13 }}>
+              {data.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </Box>
+          )}
+        </Box>
+      )}
+      {saleId && <ReceiptDetailDialog saleId={saleId} onClose={() => setSaleId(null)} />}
+    </Box>
+  );
+}

@@ -52,6 +52,10 @@ const SalesPage = lazy(() => import('./pages/panel/SalesPage').then((m) => ({ de
 const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
+const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
+const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
+const ReportGroupsPage = lazy(() => import('./pages/panel/sales-reports/ReportGroupsPage').then((m) => ({ default: m.ReportGroupsPage })));
+const DayRulePage = lazy(() => import('./pages/panel/sales-reports/DayRulePage').then((m) => ({ default: m.DayRulePage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
 const ShiftRequestsPage = lazy(() => import('./pages/panel/ShiftRequestsPage').then((m) => ({ default: m.ShiftRequestsPage })));
 const ShiftRequestPage = lazy(() => import('./pages/staff/ShiftRequestPage').then((m) => ({ default: m.ShiftRequestPage })));
@@ -255,6 +259,10 @@ export function AppRoutes() {
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />
+          <Route path="satis-raporlari" element={<RequirePermission permission="SALES_VIEW"><SalesReportsHub /></RequirePermission>} />
+          <Route path="satis-raporlari/gruplar" element={<RequirePermission permission="SALES_VIEW"><ReportGroupsPage /></RequirePermission>} />
+          <Route path="satis-raporlari/is-gunu" element={<RequirePermission permission="SALES_VIEW"><DayRulePage /></RequirePermission>} />
+          <Route path="satis-raporlari/:slug" element={<RequirePermission permission="SALES_VIEW"><SalesReportPage /></RequirePermission>} />
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
           <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
           <Route path="kasa-merkezi" element={<RequirePermission permission="POS_HUB_MANAGE"><PosHubPage /></RequirePermission>} />
