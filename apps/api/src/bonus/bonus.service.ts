@@ -541,7 +541,8 @@ export class BonusService {
       }),
       items
         ? tx.saleItem.findMany({
-            where: { sale: { is: saleWhere } },
+            // İkram satırı satış değildir: adet ve ürün hedeflerine yazılmaz (38. aşama).
+            where: { sale: { is: saleWhere }, treat: false },
             select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true },
           })
         : Promise.resolve([]),

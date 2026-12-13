@@ -63,6 +63,9 @@ import { SalesController, SalesSourcesController } from './sales/sales.controlle
 import { SaleAlertsController } from './sales/sale-alerts.controller';
 import { SaleAlertsService } from './sales/sale-alerts.service';
 import { SalesReportsService } from './sales/sales-reports.service';
+import { SalesDepthAdminService } from './sales/sales-depth-admin.service';
+import { SalesDepthController, SalesReportGroupsController } from './sales/sales-depth.controller';
+import { SalesDepthService } from './sales/sales-depth.service';
 import { OverviewController } from './overview/overview.controller';
 import { OverviewService } from './overview/overview.service';
 import { TeamService } from './overview/team.service';
@@ -108,7 +111,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -136,6 +139,8 @@ function jwtSecret() {
     BonusService,
     SalesSourcesService,
     SalesReportsService,
+    SalesDepthService,
+    SalesDepthAdminService,
     SaleAlertsService,
     PayrollService,
     LaborReportService,

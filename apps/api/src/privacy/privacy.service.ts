@@ -339,6 +339,9 @@ export class PrivacyService {
       const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
       const saleAlertSettings = await tx.saleAlertSettings.findMany({ orderBy: { createdAt: 'asc' } });
       const saleReviews = await tx.saleReview.findMany({ orderBy: { reviewedAt: 'asc' } });
+      // Satış derinliği (38. aşama): rapor grupları ve fiyat değişiklikleri. Fişler gibi silinen kalemler ve sayılmayan ödemeler de dökümde yer almaz.
+      const productReportGroups = await tx.productReportGroup.findMany({ include: { items: true }, orderBy: { createdAt: 'asc' } });
+      const salePriceChanges = await tx.salePriceChange.findMany({ orderBy: { changedAt: 'asc' } });
       // Belge onayı (45. aşama). Ek dosyaların kendisi dökümde yer almaz; adı, boyutu ve özeti yer alır.
       const ackDocumentTypes = await tx.ackDocumentType.findMany({ orderBy: { createdAt: 'asc' } });
       const ackDocuments = await tx.ackDocument.findMany({ include: { audiences: true }, orderBy: { createdAt: 'asc' } });
@@ -396,6 +399,8 @@ export class PrivacyService {
         posDayCloses,
         saleAlertSettings,
         saleReviews,
+        productReportGroups,
+        salePriceChanges,
         ackDocumentTypes,
         ackDocuments,
         ackDocumentVersions,

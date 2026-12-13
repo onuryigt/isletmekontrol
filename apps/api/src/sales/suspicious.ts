@@ -47,7 +47,7 @@ export const DEFAULT_RULES: Readonly<AlertRules> = Object.freeze({
 
 export interface FlaggableSale {
   type: 'SALE' | 'RETURN';
-  status: 'COMPLETED' | 'CANCELLED';
+  status: 'COMPLETED' | 'CANCELLED' | 'OPEN';
   total: number;
   discountTotal: number;
   cancelledAfterClose?: boolean;
@@ -72,6 +72,8 @@ export function flagsOf(s: FlaggableSale, rules: AlertRules = DEFAULT_RULES): Su
     if (!rules.cancelEnabled || s.total < rules.cancelMinTotal) return [];
     return [s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'];
   }
+  // Açık adisyon henüz satış değildir; kapanınca değerlendirilir (38. aşama).
+  if (s.status === 'OPEN') return [];
   const out: SuspiciousKind[] = [];
   if (s.type === 'RETURN' && rules.returnEnabled && s.total >= rules.returnMinTotal) out.push('RETURN');
   if (s.type === 'SALE' && rules.discountEnabled && isHighDiscount(s.total, s.discountTotal, rules)) out.push('HIGH_DISCOUNT');

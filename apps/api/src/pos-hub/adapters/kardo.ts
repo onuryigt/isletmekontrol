@@ -15,8 +15,8 @@
  */
 import type { SalePaymentMethod } from '@prisma/client';
 
-import type { NormalizedItem, NormalizedPayment, NormalizedSale } from '../../sales/normalized';
-import { paymentMethodOf } from '../../sales/normalized';
+import type { NormalizedItem, NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../../sales/normalized';
+import { orderTypeOf, paymentMethodOf } from '../../sales/normalized';
 import { secretHint } from '../secret';
 import { AdapterError, Json, PullAdapter, PullContext, PullResult } from './types';
 
@@ -122,6 +122,52 @@ interface KardoStaff {
   name?: string | null;
 }
 
+// ---- 38. aşama: isteğe bağlı ek alanlar ----
+// Aşağıdaki alanlar Kardo yanıtında varsa okunur, yoksa boş kalır. Adlar açık
+// API'nin adlandırma düzenine göre seçildi; gelmeyen alan satışı bozmaz.
+
+/** İlk dolu metin alanı. Ad nesnesi ({ tr: ... }) ya da { name } de olabilir. */
+function firstText(o: Json, keys: string[]): string | null {
+  for (const k of keys) {
+    const v = o[k];
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'number') return String(v);
+    const t = kardoName(typeof v === 'object' && v && 'name' in (v as Json) ? (v as Json).name : v);
+    if (t) return t;
+  }
+  return null;
+}
+
+function firstNumber(o: Json, keys: string[]): number | null {
+  for (const k of keys) {
+    const v = o[k];
+    if (v === null || v === undefined || v === '') continue;
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function firstDate(o: Json, keys: string[]): Date | null {
+  for (const k of keys) {
+    const t = str(o[k]);
+    if (!t) continue;
+    const d = new Date(t);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return null;
+}
+
+/** Boş (null) alanları atar. */
+function present<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>;
+}
+
+const staffOf = (v: unknown): { id: string | null; name: string | null } => {
+  const st = (v ?? null) as KardoStaff | null;
+  return { id: st?.id !== undefined && st?.id !== null ? String(st.id) : null, name: st?.name ? String(st.name).trim() : null };
+};
+
 /** Kardo adisyon ayrıntısını ortak satış biçimine çevirir (saf). */
 export function kardoReceiptToSale(r: Json, branchId: string, categoryOf: (productId: string | null) => string | null): NormalizedSale | null {
   const id = str(r.id) || (typeof r.id === 'number' ? String(r.id) : '');
@@ -133,8 +179,33 @@ export function kardoReceiptToSale(r: Json, branchId: string, categoryOf: (produ
   const rawPayments = Array.isArray(r.payments) ? (r.payments as Json[]) : [];
   const staffTotals = new Map<string, { id: string; name: string | null; total: number }>();
   const items: NormalizedItem[] = [];
+  const removedItems: NormalizedRemovedItem[] = [];
   for (const it of rawItems) {
-    if (it.canceled === true) continue;
+    if (it.canceled === true) {
+      // Silinen kalem satış sayılmaz; silinen ürün raporu için ayrı saklanır (38. aşama).
+      const q = Math.abs(Number(it.amount ?? 0));
+      const up = Math.abs(kurus(it.unit_price));
+      const by = staffOf(it.canceled_by ?? it.removed_by);
+      const added = staffOf(it.staff);
+      removedItems.push({
+        name: (str(it.name) || 'Ürün').slice(0, 200),
+        category: categoryOf(it.product_id === null || it.product_id === undefined ? null : String(it.product_id)),
+        productCode: it.product_id === null || it.product_id === undefined ? null : String(it.product_id),
+        quantity: Number.isFinite(q) ? q : 0,
+        unitPrice: up,
+        total: Math.round(up * (Number.isFinite(q) ? q : 0)),
+        waste: it.waste === true || it.is_waste === true,
+        sentToKitchen: typeof it.sent_to_kitchen === 'boolean' ? it.sent_to_kitchen : null,
+        reason: firstText(it, ['cancel_reason', 'removal_reason']),
+        note: firstText(it, ['note']),
+        removedAt: firstDate(it, ['canceled_at', 'removed_at']),
+        removedById: by.id,
+        removedByName: by.name,
+        staffId: added.id,
+        staffName: added.name,
+      });
+      continue;
+    }
     const quantity = Math.abs(Number(it.amount ?? 0));
     const unitPrice = Math.abs(kurus(it.unit_price));
     const total = Math.round(unitPrice * quantity) - Math.abs(kurus(it.discount_amount ?? 0));
@@ -154,6 +225,13 @@ export function kardoReceiptToSale(r: Json, branchId: string, categoryOf: (produ
       taxRateBp: vat !== null && Number.isFinite(vat) && vat >= 0 && vat <= 100 ? Math.round(vat * 100) : null,
       staffId,
       staffName,
+      treat: it.complimentary === true || it.is_complimentary === true || it.is_gift === true,
+      inBundle: it.in_bundle === true || (it.bundle_id !== null && it.bundle_id !== undefined),
+      discountTotal: Math.abs(kurus(it.discount_amount ?? 0)),
+      grossTotal: kurus(it.discount_amount ?? 0) ? Math.round(unitPrice * quantity) : null,
+      discountName: firstText(it, ['discount_name']),
+      discountReason: firstText(it, ['discount_reason']),
+      note: firstText(it, ['note']),
     });
     if (staffId) {
       const cur = staffTotals.get(staffId) ?? { id: staffId, name: staffName, total: 0 };
@@ -168,7 +246,23 @@ export function kardoReceiptToSale(r: Json, branchId: string, categoryOf: (produ
     const pm = (p.payment_method ?? {}) as Json;
     const label = kardoName(pm.name) || str(pm.system_type) || 'Ödeme';
     const method = SYSTEM_TYPE[str(pm.system_type)] ?? paymentMethodOf(label);
-    payments.push({ method, label: label.slice(0, 60), amount: Math.abs(kurus(p.amount)) });
+    const payStaff = staffOf(p.staff);
+    // Ek alanlar yalnızca Kardo verdiyse eklenir (boş alan taşınmaz).
+    payments.push({
+      method,
+      label: label.slice(0, 60),
+      amount: Math.abs(kurus(p.amount)),
+      ...present({
+        bankName: firstText(p, ['bank', 'bank_name']),
+        authCode: firstText(p, ['auth_code', 'authorization_code']),
+        referenceNo: firstText(p, ['reference_no', 'reference', 'rrn']),
+        terminalId: firstText(p, ['terminal_id']),
+        batchNo: firstText(p, ['batch_no']),
+        origin: firstText(p, ['source', 'origin']),
+        paidAt: firstDate(p, ['paid_at']),
+        staffName: payStaff.name && (firstText(p, ['auth_code', 'reference_no', 'paid_at']) ? payStaff.name : null),
+      }),
+    });
     paymentStaff ??= (p.staff ?? null) as KardoStaff | null;
   }
   // Fişin garsonu: en çok satırı giren; satırlarda yoksa ödemeyi alan.
@@ -191,6 +285,23 @@ export function kardoReceiptToSale(r: Json, branchId: string, categoryOf: (produ
     payments,
     staffId,
     staffName,
+    tableName: firstText(r, ['table_name', 'table']),
+    tableSection: firstText(r, ['section_name', 'section']),
+    guestCount: (() => {
+      const g = firstNumber(r, ['customer_count', 'guest_count', 'cover_count']);
+      return g !== null && Number.isInteger(g) && g >= 0 && g <= 10_000 ? g : null;
+    })(),
+    channel: firstText(r, ['channel', 'platform', 'order_type']),
+    orderType: orderTypeOf(firstText(r, ['order_type'])) ?? orderTypeOf(firstText(r, ['channel'])),
+    tipTotal: Math.abs(kurus(r.tip_amount ?? 0)),
+    serviceCharge: Math.abs(kurus(r.service_charge_amount ?? r.service_fee ?? 0)),
+    discountName: firstText(r, ['discount_name']),
+    discountReason: firstText(r, ['discount_reason']),
+    cancelNote: firstText(r, ['cancel_note', 'cancel_reason']),
+    deviceName: firstText(r, ['device_name', 'device']),
+    openedAt: firstDate(r, ['opened_at', 'created_at']),
+    closedAt: soldAt,
+    removedItems,
   };
 }
 

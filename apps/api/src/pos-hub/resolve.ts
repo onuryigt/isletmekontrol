@@ -97,6 +97,11 @@ export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = 
         SELECT s.id, si.staff_ref, COALESCE(si.staff_name, si.staff_ref)
           FROM sale_items si JOIN ${from} ON s.id = si.sale_id
           WHERE s.source_id = ${scope.sourceId}::uuid AND si.staff_ref IS NOT NULL
+        UNION ALL
+        -- Kalem silen kişi (38. aşama): satışı olmasa da eşleme ekranında çıkar.
+        SELECT s.id, ri.removed_by_ref, COALESCE(ri.removed_by_name, ri.removed_by_ref)
+          FROM sale_removed_items ri JOIN ${from} ON s.id = ri.sale_id
+          WHERE s.source_id = ${scope.sourceId}::uuid AND ri.removed_by_ref IS NOT NULL
       ) x GROUP BY x.key
     )
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, updated_at)
@@ -165,6 +170,11 @@ export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MA
     await tx.$executeRaw(Prisma.sql`
       UPDATE sales s SET staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('s.staff_ref'))}
       WHERE s.source_id = ${scope.sourceId}::uuid ${scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty}`);
+  }
+  if (want.has('STAFF')) {
+    await tx.$executeRaw(Prisma.sql`
+      ${withSet} UPDATE sale_removed_items ri SET removed_by_membership_id = ${lookup('STAFF', raw('membership_id'), raw('ri.removed_by_ref'))}
+      FROM ${from} WHERE s.id = ri.sale_id AND s.source_id = ${scope.sourceId}::uuid`);
   }
   if (want.has('PAYMENT')) {
     await tx.$executeRaw(Prisma.sql`

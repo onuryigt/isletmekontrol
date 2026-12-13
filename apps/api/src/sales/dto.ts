@@ -21,6 +21,8 @@ import {
 } from 'class-validator';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Saat dilimi içeren ISO 8601 anı. */
+const TZ_RE = /(Z|[+-]\d{2}:?\d{2})$/;
 
 export class CreateSourceDto {
   @IsUUID() businessId!: string;
@@ -69,7 +71,7 @@ export class SalesExportQueryDto extends SalesQueryDto {
   @IsIn(EXPORT_TABLES) table!: ExportTable;
 }
 
-export const SALES_LIST_KINDS = ['ALL', 'SALE', 'CANCELLED', 'RETURN', 'DISCOUNTED'] as const;
+export const SALES_LIST_KINDS = ['ALL', 'SALE', 'CANCELLED', 'RETURN', 'DISCOUNTED', 'OPEN'] as const;
 export type SalesListKind = (typeof SALES_LIST_KINDS)[number];
 const PAYMENT_FILTERS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
 
@@ -158,12 +160,49 @@ export class PushItemDto {
   @IsOptional() @IsString() @MaxLength(60) taxLabel?: string;
   /** Satırı giren garson (fişin garsonundan farklıysa). */
   @IsOptional() @ValidateNested() @Type(() => PushStaffDto) staff?: PushStaffDto;
+  // ---- 38. aşama: isteğe bağlı ek alanlar ----
+  /** İkram: müşteriden alınmaz. Satır tutarı ikramın değeri olarak saklanır, ciroya girmez. */
+  @IsOptional() @IsBoolean() treat?: boolean;
+  /** Menü (set) içinde satıldı. */
+  @IsOptional() @IsBoolean() inBundle?: boolean;
+  /** Satır indirimi (TL), adı ve sebebi. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discount?: number;
+  @IsOptional() @IsString() @MaxLength(120) discountName?: string;
+  @IsOptional() @IsString() @MaxLength(200) discountReason?: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+  /** Fişten silinen kalem: satış sayılmaz; silinen ürün raporunda görünür. */
+  @IsOptional() @IsBoolean() removed?: boolean;
+  /** Silinen kalem atık mı (hazırlandıktan sonra silindi). */
+  @IsOptional() @IsBoolean() waste?: boolean;
+  @IsOptional() @IsBoolean() sentToKitchen?: boolean;
+  @IsOptional() @IsString() @MaxLength(200) removeReason?: string;
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) removedBy?: PushStaffDto;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(TZ_RE, { message: 'removedAt saat dilimi içermeli (Z ya da +03:00).' }) removedAt?: string;
 }
 
 export class PushPaymentDto {
   /** CASH, CARD, MEAL_CARD, ONLINE, OTHER ya da kasadaki ad ("Multinet"). */
   @IsString() @MinLength(1) @MaxLength(60) method!: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(-10_000_000) @Max(10_000_000) amount!: number;
+  // ---- 38. aşama: banka künyesi ve ödeme ayrıntısı (hepsi isteğe bağlı) ----
+  @IsOptional() @IsString() @MaxLength(80) bank?: string;
+  /** Yetki (provizyon) kodu. */
+  @IsOptional() @IsString() @MaxLength(40) authCode?: string;
+  /** Banka işlem / referans numarası. */
+  @IsOptional() @IsString() @MaxLength(60) reference?: string;
+  @IsOptional() @IsString() @MaxLength(40) terminalId?: string;
+  @IsOptional() @IsString() @MaxLength(40) batchNo?: string;
+  /** Kartın yalnızca son dört hanesi. Tam kart numarası gönderilmez. */
+  @IsOptional() @Matches(/^\d{4}$/, { message: 'cardLast4 dört hane olmalı.' }) cardLast4?: string;
+  /** Ödemenin kaynağı (ör. "POS cihazı", "QR", "Elle"). */
+  @IsOptional() @IsString() @MaxLength(60) origin?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(TZ_RE, { message: 'paidAt saat dilimi içermeli (Z ya da +03:00).' }) paidAt?: string;
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) staff?: PushStaffDto;
+  /** SUCCESS (varsayılan), PENDING ya da FAILED. Başarılı olmayan ödeme toplamlara girmez. */
+  @IsOptional() @IsIn(['SUCCESS', 'PENDING', 'FAILED']) status?: 'SUCCESS' | 'PENDING' | 'FAILED';
+  /** Silinmiş ödeme: toplamlara girmez, ödemeler listesinde "silinmiş" görünür. */
+  @IsOptional() @IsBoolean() removed?: boolean;
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) removedBy?: PushStaffDto;
 }
 
 export class PushSaleDto {
@@ -172,7 +211,8 @@ export class PushSaleDto {
   /** ISO 8601, saat dilimiyle (ör. 2026-12-11T13:45:00+03:00). */
   @IsDateString({ strict: true }) @Matches(/(Z|[+-]\d{2}:?\d{2})$/, { message: 'soldAt saat dilimi içermeli (Z ya da +03:00).' }) soldAt!: string;
   @IsOptional() @IsIn(['SALE', 'RETURN']) type?: 'SALE' | 'RETURN';
-  @IsOptional() @IsIn(['COMPLETED', 'CANCELLED']) status?: 'COMPLETED' | 'CANCELLED';
+  /** OPEN: açık adisyon (ciroya girmez; kapanınca aynı externalId ile COMPLETED gönderilir). */
+  @IsOptional() @IsIn(['COMPLETED', 'CANCELLED', 'OPEN']) status?: 'COMPLETED' | 'CANCELLED' | 'OPEN';
   /** TL, KDV dahil, indirim düşülmüş fiş toplamı. */
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(-10_000_000) @Max(10_000_000) total!: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discountTotal?: number;
@@ -181,6 +221,52 @@ export class PushSaleDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PushPaymentDto) payments?: PushPaymentDto[];
   /** Fişin garsonu/kasiyeri. Prim ve hedefte satış bu kişiye yazılır (eşlendiyse). */
   @IsOptional() @ValidateNested() @Type(() => PushStaffDto) staff?: PushStaffDto;
+  // ---- 38. aşama: isteğe bağlı ek alanlar ----
+  /** Masa adı ve bölümü (ör. "12", "Bahçe"). */
+  @IsOptional() @IsString() @MaxLength(80) table?: string;
+  @IsOptional() @IsString() @MaxLength(80) tableSection?: string;
+  /** Kişi sayısı (kuver). */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) guestCount?: number;
+  /** Satış kanalı: kasadaki adı (ör. "Salon", "Paket", platform adı). */
+  @IsOptional() @IsString() @MaxLength(80) channel?: string;
+  /** DINE_IN (masa), TAKEAWAY (gel-al), DELIVERY (paket) ya da kasadaki yazısı ("Paket servis"). */
+  @IsOptional() @IsString() @MaxLength(40) orderType?: string;
+  /** Bahşiş (TL); fiş toplamına dahil değildir. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) tip?: number;
+  /** Servis ücreti (TL); fiş toplamına dahildir. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) serviceCharge?: number;
+  /** İkramların liste değeri (TL). Verilmezse ikram satırlarından toplanır. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) treatTotal?: number;
+  @IsOptional() @IsString() @MaxLength(120) discountName?: string;
+  @IsOptional() @IsString() @MaxLength(200) discountReason?: string;
+  @IsOptional() @IsString() @MaxLength(300) cancelNote?: string;
+  /** Fişi iptal eden (silen) kişi. */
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) cancelledBy?: PushStaffDto;
+  /** Satışın yapıldığı cihaz (kasa, el terminali). */
+  @IsOptional() @IsString() @MaxLength(80) device?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(TZ_RE, { message: 'openedAt saat dilimi içermeli (Z ya da +03:00).' }) openedAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(TZ_RE, { message: 'closedAt saat dilimi içermeli (Z ya da +03:00).' }) closedAt?: string;
+  /** Kasanın kendi iş günü (YYYY-AA-GG). Verilmezse şubenin iş günü kuralıyla hesaplanır. */
+  @IsOptional() @Matches(DAY_RE, { message: 'businessDate YYYY-AA-GG biçiminde olmalı.' }) businessDate?: string;
+}
+
+/** Ürün fiyatı değişikliği gönderimi (38. aşama). */
+export class PushPriceChangeDto {
+  /** Kasadaki kayıt kimliği. Aynı kimlik ikinci kez gelirse atlanır. */
+  @IsString() @MinLength(1) @MaxLength(160) externalId!: string;
+  @IsString() @MinLength(1) @MaxLength(200) product!: string;
+  @IsOptional() @IsString() @MaxLength(100) code?: string;
+  @IsOptional() @IsString() @MaxLength(100) category?: string;
+  /** TL, KDV dahil. */
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) oldPrice!: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) newPrice!: number;
+  @IsOptional() @IsString() @MaxLength(200) reason?: string;
+  @IsOptional() @ValidateNested() @Type(() => PushStaffDto) changedBy?: PushStaffDto;
+  @IsDateString({ strict: true }) @Matches(TZ_RE, { message: 'changedAt saat dilimi içermeli (Z ya da +03:00).' }) changedAt!: string;
+}
+
+export class PushPriceChangesDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => PushPriceChangeDto) priceChanges!: PushPriceChangeDto[];
 }
 
 /** Gün sonu (Z) raporu gönderimi. 34. aşama. */
@@ -232,4 +318,94 @@ export class SetSalesTargetDto {
   @IsOptional() @IsInt() @Min(0) @Max(23) intradayFromHour?: number;
   /** Açık saatte bu kadar dakika satış gelmezse uyarı (0: kapalı, ya da 30-720). */
   @IsOptional() @IsInt() @Min(0) @Max(720) noSalesMinutes?: number;
+}
+
+// ---------------------------------------------------------------------------
+// 38. aşama: derin satış raporları
+// ---------------------------------------------------------------------------
+
+export const DEPTH_REPORTS = [
+  'items',
+  'payments',
+  'ledger',
+  'ledger-day',
+  'branches',
+  'register',
+  'open-checks',
+  'sell-counts',
+  'matrix',
+  'category-compare',
+  'day-compare',
+  'days-side',
+  'covers',
+  'tables',
+  'table-history',
+  'removed',
+  'price-changes',
+  'discounts',
+  'treats',
+  'staff-matrix',
+] as const;
+export type DepthReport = (typeof DEPTH_REPORTS)[number];
+
+/** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
+export class DepthQueryDto extends SalesQueryDto {
+  /** Karşılaştırmanın ikinci aralığı (kategori karşılaştırma). */
+  @IsOptional() @Matches(DAY_RE, { message: 'from2 YYYY-AA-GG olmalı.' }) from2?: string;
+  @IsOptional() @Matches(DAY_RE, { message: 'to2 YYYY-AA-GG olmalı.' }) to2?: string;
+  /** Tek gün (gün defteri ayrıntısı, gün karşılaştırma). */
+  @IsOptional() @Matches(DAY_RE, { message: 'day YYYY-AA-GG olmalı.' }) day?: string;
+  @IsOptional() @Matches(DAY_RE, { message: 'day2 YYYY-AA-GG olmalı.' }) day2?: string;
+  /** Yan yana günler: virgülle ayrılmış en fazla 10 gün. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}(,\d{4}-\d{2}-\d{2}){0,9}$/, { message: 'days virgülle ayrılmış en fazla 10 gün olmalı (YYYY-AA-GG).' }) days?: string;
+  /** "Bu saate kadar" (SS:DD, şubenin saatiyle). */
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'until SS:DD olmalı.' }) until?: string;
+  /** Kasadaki personel anahtarı (seçenekler ucundan gelir). */
+  @IsOptional() @IsString() @MaxLength(200) staff?: string;
+  @IsOptional() @IsString() @MaxLength(200) category?: string;
+  @IsOptional() @IsString() @MaxLength(200) product?: string;
+  @IsOptional() @IsUUID() groupId?: string;
+  @IsOptional() @IsString() @MaxLength(120) device?: string;
+  @IsOptional() @IsString() @MaxLength(120) channel?: string;
+  @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+  /** Masa anahtarı (masa raporundaki satırdan gelir). */
+  @IsOptional() @IsString() @MaxLength(200) table?: string;
+  @IsOptional() @IsIn(['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER']) method?: 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+  /** Ödeme durumu: geçerli, başarısız, bekleyen, silinen. */
+  @IsOptional() @IsIn(['ok', 'failed', 'pending', 'removed']) payState?: 'ok' | 'failed' | 'pending' | 'removed';
+  /** Fiş durumu: tamamlanan (varsayılan), hepsi, iptal, açık. */
+  @IsOptional() @IsIn(['done', 'all', 'cancelled', 'open']) state?: 'done' | 'all' | 'cancelled' | 'open';
+  /** Kalem türü: ikram, indirimli, menü içinde; silinenlerde atık ya da atık olmayan. */
+  @IsOptional() @IsIn(['treat', 'discounted', 'bundle', 'waste', 'plain']) line?: 'treat' | 'discounted' | 'bundle' | 'waste' | 'plain';
+  @IsOptional() @IsString() @MaxLength(30) groupBy?: string;
+  @IsOptional() @IsIn(['hour', 'weekday', 'day', 'week', 'month', 'year']) bucket?: 'hour' | 'weekday' | 'day' | 'week' | 'month' | 'year';
+  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'payment' | 'category' | 'product';
+  @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
+  /** Asgari satış adedi (satış sayıları). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
+  @IsOptional() @IsString() @MaxLength(80) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class DepthExportQueryDto extends DepthQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+/** Şubenin iş günü kesim saati: 0-12; boş bırakılırsa çalışma saatlerinden türetilir. */
+export class SetDayRuleDto {
+  @IsOptional() @IsInt() @Min(0) @Max(12) cutoffHour?: number | null;
+}
+
+export class ReportGroupItemDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
+  @IsOptional() @IsString() @MaxLength(100) code?: string;
+}
+
+export class SaveReportGroupDto {
+  @IsString() @MinLength(1) @MaxLength(80) name!: string;
+  /** Muhasebe grup kodu (ör. "600.01"). */
+  @IsOptional() @IsString() @MaxLength(40) accountingCode?: string;
+  @IsOptional() @IsString() @MaxLength(300) description?: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ReportGroupItemDto) items!: ReportGroupItemDto[];
 }

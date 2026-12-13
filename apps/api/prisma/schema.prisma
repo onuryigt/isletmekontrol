@@ -142,6 +142,11 @@ model Account {
   sales                 Sale[]
   saleAlertSettings     SaleAlertSettings[]
   saleReviews           SaleReview[]
+  saleRemovedItems        SaleRemovedItem[]
+  saleVoidPayments        SaleVoidPayment[]
+  salePriceChanges        SalePriceChange[]
+  productReportGroups     ProductReportGroup[]
+  productReportGroupItems ProductReportGroupItem[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
   payRates              MemberPayRate[]
@@ -202,6 +207,7 @@ model Business {
   units                MembershipUnit[]
   salesSources         SalesSource[]
   sales                Sale[]
+  salePriceChanges     SalePriceChange[]
   productCategories    ProductCategory[]
   posDayCloses         PosDayClose[]
   breakTypes           BreakType[]
@@ -237,6 +243,8 @@ model Branch {
   longitude       Float?
   geofenceRadiusM Int?      @map("geofence_radius_m")
   timezone        String?
+  /// İş günü kesim saati (0-12): gece yarısından sonra bu saate kadarki satışlar önceki güne yazılır (38. aşama).
+  dayCutoffHour   Int?      @map("day_cutoff_hour")
   archivedAt      DateTime? @map("archived_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
@@ -257,6 +265,7 @@ model Branch {
   salesSources         SalesSource[]
   salesApiKeys         SalesApiKey[]
   sales                Sale[]
+  salePriceChanges     SalePriceChange[]
   saleAlertSettings    SaleAlertSettings[]
   posDayCloses         PosDayClose[]
   salesTarget          BranchSalesTarget?
@@ -373,6 +382,7 @@ model Membership {
   posMappings          PosMapping[]
   staffSales           Sale[]
   saleReviews          SaleReview[]
+  saleRemovedItems     SaleRemovedItem[]       @relation("SaleRemovedItemBy")
   staffSaleItems       SaleItem[]
   profile              MemberProfile?
   records              MemberRecord[]
@@ -1351,6 +1361,8 @@ enum SaleType {
 enum SaleStatus {
   COMPLETED
   CANCELLED
+  /// Açık adisyon: henüz kapanmadı; ciroya girmez (38. aşama).
+  OPEN
 }
 
 enum SalePaymentMethod {
@@ -1407,6 +1419,7 @@ model SalesSource {
   sales     Sale[]
   mappings  PosMapping[]
   dayCloses PosDayClose[]
+  priceChanges SalePriceChange[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -1492,10 +1505,44 @@ model Sale {
   staffMembershipId   String?    @map("staff_membership_id") @db.Uuid
   /// Tamamlanmış olarak alındıktan sonra iptal edildi (37. aşama).
   cancelledAfterClose Boolean    @default(false) @map("cancelled_after_close")
+  // ---- 38. aşama: isteğe bağlı ek alanlar ----
+  /// İş günü (şubenin kesim saatine göre). Veritabanı tetikleyicisi her yazımda hesaplar.
+  businessDate        DateTime?  @map("business_date") @db.Date
+  /// Kasa iş gününü kendisi gönderdiyse o gün (hesaplananın yerine geçer).
+  givenBusinessDate   DateTime?  @map("given_business_date") @db.Date
+  tableName           String?    @map("table_name")
+  /// Masanın bölümü (ör. "Bahçe").
+  tableSection        String?    @map("table_section")
+  tableKey            String?    @map("table_key")
+  /// Kişi sayısı (kuver).
+  guestCount          Int?       @map("guest_count")
+  /// Satış kanalı: kasadaki adı (ör. "Salon", "Paket", bir platform adı) ve karşılaştırma anahtarı.
+  channel             String?
+  channelKey          String?    @map("channel_key")
+  /// Satış türü: DINE_IN (masa), TAKEAWAY (gel-al), DELIVERY (paket).
+  orderType           String?    @map("order_type")
+  /// Bahşiş (kuruş; fiş toplamına dahil değildir).
+  tipTotal            Int        @default(0) @map("tip_total")
+  /// Servis ücreti (kuruş; fiş toplamına dahildir).
+  serviceCharge       Int        @default(0) @map("service_charge")
+  /// İkram edilen ürünlerin liste değeri (kuruş; fiş toplamına dahil değildir).
+  treatTotal          Int        @default(0) @map("treat_total")
+  discountName        String?    @map("discount_name")
+  discountReason      String?    @map("discount_reason")
+  cancelNote          String?    @map("cancel_note")
+  /// Fişi iptal eden (silen) kişi: kasadaki kimliği/adı.
+  cancelledByRef      String?    @map("cancelled_by_ref")
+  cancelledByName     String?    @map("cancelled_by_name")
+  deviceName          String?    @map("device_name")
+  deviceKey           String?    @map("device_key")
+  openedAt            DateTime?  @map("opened_at")
+  closedAt            DateTime?  @map("closed_at")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
   review      SaleReview?
+  removedItems SaleRemovedItem[]
+  voidPayments SaleVoidPayment[]
   staffMember Membership?   @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
   account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business    Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -1510,6 +1557,8 @@ model Sale {
   @@index([accountId])
   @@index([branchId, soldAt])
   @@index([branchId, status, soldAt])
+  @@index([branchId, businessDate])
+  @@index([branchId, tableKey])
   @@index([importId])
   @@index([staffMembershipId])
   @@map("sales")
@@ -1542,6 +1591,18 @@ model SaleItem {
   staffRef          String? @map("staff_ref")
   staffName         String? @map("staff_name")
   staffMembershipId String? @map("staff_membership_id") @db.Uuid
+  // ---- 38. aşama ----
+  /// İkram: müşteriden alınmaz; `total` 0'dır, liste değeri `grossTotal`dadır.
+  treat             Boolean @default(false)
+  /// Menü (set) içinde satıldı.
+  inBundle          Boolean @default(false) @map("in_bundle")
+  /// İndirim ve ikram öncesi satır tutarı (kuruş); verilmediyse boş.
+  grossTotal        Int?    @map("gross_total")
+  /// Satır indirimi (kuruş), adı ve sebebi.
+  discountTotal     Int     @default(0) @map("discount_total")
+  discountName      String? @map("discount_name")
+  discountReason    String? @map("discount_reason")
+  note              String?
 
   account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale        Sale             @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
@@ -1564,6 +1625,21 @@ model SalePayment {
   labelKey  String?           @map("label_key")
   label     String?
   amount    Int
+  // ---- 38. aşama: banka künyesi ve ödeme ayrıntısı (hepsi isteğe bağlı) ----
+  bankName    String?           @map("bank_name")
+  /// Yetki (provizyon) kodu.
+  authCode    String?           @map("auth_code")
+  /// Banka işlem / referans numarası.
+  referenceNo String?           @map("reference_no")
+  terminalId  String?           @map("terminal_id")
+  batchNo     String?           @map("batch_no")
+  /// Kartın son dört hanesi (tam kart numarası hiçbir zaman alınmaz).
+  cardLast4   String?           @map("card_last4")
+  /// Ödemenin kaynağı: kasadaki adı (ör. "POS cihazı", "QR", "Elle").
+  origin      String?
+  paidAt      DateTime?         @map("paid_at")
+  staffRef    String?           @map("staff_ref")
+  staffName   String?           @map("staff_name")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
@@ -1571,6 +1647,144 @@ model SalePayment {
   @@index([accountId])
   @@index([saleId])
   @@map("sale_payments")
+}
+
+/// Fişten silinen kalem (38. aşama). Satış değildir: ciroya ve ürün adetlerine
+/// girmez; silinen ürün raporu, gün defteri ve kalem dökümü buradan okur.
+model SaleRemovedItem {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id") @db.Uuid
+  saleId                String    @map("sale_id") @db.Uuid
+  name                  String
+  category              String?
+  productCode           String?   @map("product_code")
+  productKey            String?   @map("product_key")
+  categoryKey           String?   @map("category_key")
+  quantity              Decimal   @db.Decimal(12, 3)
+  unitPrice             Int       @map("unit_price")
+  /// Silinen satırın tutarı (kuruş).
+  total                 Int
+  /// Atık (zayi): hazırlandıktan sonra silindi.
+  waste                 Boolean   @default(false)
+  sentToKitchen         Boolean?  @map("sent_to_kitchen")
+  reason                String?
+  note                  String?
+  removedAt             DateTime? @map("removed_at")
+  removedByRef          String?   @map("removed_by_ref")
+  removedByName         String?   @map("removed_by_name")
+  removedByMembershipId String?   @map("removed_by_membership_id") @db.Uuid
+  /// Kalemi giren garson.
+  staffRef              String?   @map("staff_ref")
+  staffName             String?   @map("staff_name")
+
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale      Sale        @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+  removedBy Membership? @relation("SaleRemovedItemBy", fields: [removedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([accountId])
+  @@index([saleId])
+  @@map("sale_removed_items")
+}
+
+/// Sayılmayan ödeme (38. aşama): başarısız, bekleyen ya da silinmiş ödeme kaydı.
+/// Ödeme toplamlarına girmez; ödemeler listesinde durumuyla görünür.
+model SaleVoidPayment {
+  id            String            @id @default(uuid()) @db.Uuid
+  accountId     String            @map("account_id") @db.Uuid
+  saleId        String            @map("sale_id") @db.Uuid
+  method        SalePaymentMethod
+  label         String?
+  amount        Int
+  /// FAILED, PENDING ya da REMOVED.
+  state         String
+  bankName      String?           @map("bank_name")
+  authCode      String?           @map("auth_code")
+  referenceNo   String?           @map("reference_no")
+  terminalId    String?           @map("terminal_id")
+  batchNo       String?           @map("batch_no")
+  cardLast4     String?           @map("card_last4")
+  origin        String?
+  paidAt        DateTime?         @map("paid_at")
+  staffName     String?           @map("staff_name")
+  removedByName String?           @map("removed_by_name")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([saleId])
+  @@map("sale_void_payments")
+}
+
+/// Kasadan gelen ürün fiyatı değişikliği (38. aşama).
+model SalePriceChange {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  sourceId      String   @map("source_id") @db.Uuid
+  /// Kaynağın kendi kayıt kimliği; aynı kaynakta tekildir.
+  externalId    String   @map("external_id")
+  productName   String   @map("product_name")
+  productCode   String?  @map("product_code")
+  productKey    String   @map("product_key")
+  category      String?
+  /// Kuruş, KDV dahil.
+  oldPrice      Int      @map("old_price")
+  newPrice      Int      @map("new_price")
+  reason        String?
+  changedByRef  String?  @map("changed_by_ref")
+  changedByName String?  @map("changed_by_name")
+  changedAt     DateTime @map("changed_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  source   SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([accountId])
+  @@index([branchId, changedAt])
+  @@map("sale_price_changes")
+}
+
+/// Ürün rapor grubu (38. aşama): özel ürün kümesi ve muhasebe grup kodu. Ürün
+/// raporlarında süzgeç ve kırılım olarak kullanılır.
+model ProductReportGroup {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  name           String
+  accountingCode String?   @map("accounting_code")
+  description    String?
+  createdById    String?   @map("created_by_id") @db.Uuid
+  archivedAt     DateTime? @map("archived_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  account Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  items   ProductReportGroupItem[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("product_report_groups")
+}
+
+model ProductReportGroupItem {
+  id          String @id @default(uuid()) @db.Uuid
+  accountId   String @map("account_id") @db.Uuid
+  groupId     String @map("group_id") @db.Uuid
+  /// Satış satırındaki ürün anahtarı (bkz. productKeyOf) ve görünen adı.
+  productKey  String @map("product_key")
+  productName String @map("product_name")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  group   ProductReportGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([groupId, productKey])
+  @@index([accountId])
+  @@index([productKey])
+  @@map("product_report_group_items")
 }
 
 // ---------------------------------------------------------------------------
