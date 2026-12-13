@@ -408,6 +408,9 @@ export class CreateLeaveDto {
   @IsIn(LEAVE_TYPES) type: (typeof LEAVE_TYPES)[number];
   @Matches(DAY) startDate: string;
   @Matches(DAY) endDate: string;
+  /** Saatlik izin (40. aşama): tek gün, başlangıç ve bitiş saati "SS:DD". */
+  @IsOptional() @Matches(/^\d{1,2}:\d{2}$/, { message: 'Saat SS:DD biçiminde olmalı.' }) startTime?: string;
+  @IsOptional() @Matches(/^\d{1,2}:\d{2}$/, { message: 'Saat SS:DD biçiminde olmalı.' }) endTime?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
 }
 
@@ -415,6 +418,10 @@ export class LeaveQueryDto {
   @IsOptional() @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']) status?: string;
   /** Yalnızca bu kişinin talepleri (personel kartı): geçmişin tamamı gelir. */
   @IsOptional() @IsUUID() membershipId?: string;
+  @IsOptional() @IsIn(LEAVE_TYPES) type?: string;
+  /** Aralıkla kesişen izinler (40. aşama). Verilirse varsayılan 60 günlük pencere kullanılmaz. */
+  @IsOptional() @Matches(DAY) from?: string;
+  @IsOptional() @Matches(DAY) to?: string;
 }
 
 export class MyBranchesQueryDto {

@@ -1,0 +1,64 @@
+/** İzin kuralları: saatlik izin, izin çakışması ve izne düşen vardiyalar (40. aşama). */
+import { BadRequestException } from '@nestjs/common';
+
+import { zonedInstant } from '../common/clock';
+import type { Tx } from '../db/prisma.service';
+import { parseClock } from './leave-terms';
+
+export interface LeaveHours {
+  startMinute: number | null;
+  endMinute: number | null;
+}
+
+/** Saatlik izin saatlerini doğrular: ikisi birlikte, tek gün, başlangıç bitişten önce. */
+export function parseHours(startDate: string, endDate: string, startTime?: string, endTime?: string): LeaveHours {
+  if (!startTime && !endTime) return { startMinute: null, endMinute: null };
+  if (!startTime || !endTime) throw new BadRequestException('Saatlik izinde başlangıç ve bitiş saatini birlikte girin.');
+  if (startDate !== endDate) throw new BadRequestException('Saatlik izin tek gün için girilir.');
+  const s = parseClock(startTime);
+  const e = parseClock(endTime);
+  if (s === null || e === null) throw new BadRequestException('Saat geçersiz.');
+  if (e <= s) throw new BadRequestException('İznin bitiş saati başlangıçtan sonra olmalı.');
+  return { startMinute: s, endMinute: e };
+}
+
+const sameDayHours = (a: LeaveHours, b: LeaveHours) => a.startMinute !== null && b.startMinute !== null;
+
+/** Kişinin aynı günlere düşen bekleyen ya da onaylı izni (saatlik izinler saat saat karşılaştırılır). */
+export async function findLeaveOverlap(tx: Tx, membershipId: string, start: Date, end: Date, hours: LeaveHours, exceptId?: string) {
+  const rows = await tx.leaveRequest.findMany({
+    where: {
+      membershipId,
+      status: { in: ['PENDING', 'APPROVED'] },
+      startDate: { lte: end },
+      endDate: { gte: start },
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+    orderBy: { startDate: 'asc' },
+  });
+  return (
+    rows.find((r) => {
+      const other = { startMinute: r.startMinute, endMinute: r.endMinute };
+      if (sameDayHours(hours, other)) return hours.startMinute! < other.endMinute! && other.startMinute! < hours.endMinute!;
+      return true;
+    }) ?? null
+  );
+}
+
+/** İznin kapladığı zaman aralığı (kişinin saat diliminde). */
+export function leaveWindow(startDay: string, endDay: string, hours: LeaveHours, timeZone: string): { from: Date; to: Date } {
+  if (hours.startMinute !== null && hours.endMinute !== null) {
+    return { from: zonedInstant(startDay, hours.startMinute, timeZone), to: zonedInstant(startDay, hours.endMinute, timeZone) };
+  }
+  return { from: zonedInstant(startDay, 0, timeZone), to: zonedInstant(endDay, 1440, timeZone) };
+}
+
+/** İzin aralığına düşen vardiyalar. */
+export async function shiftsInLeave(tx: Tx, membershipId: string, startDay: string, endDay: string, hours: LeaveHours, timeZone: string) {
+  const w = leaveWindow(startDay, endDay, hours, timeZone);
+  return tx.shift.findMany({
+    where: { membershipId, startsAt: { lt: w.to }, endsAt: { gt: w.from } },
+    include: { branch: { select: { id: true, name: true, businessId: true } } },
+    orderBy: { startsAt: 'asc' },
+  });
+}

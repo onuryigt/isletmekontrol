@@ -55,6 +55,9 @@ export const PERMISSIONS = [
   { key: 'ATTENDANCE_MANAGE', label: 'Mesai kayıtlarını düzelt', group: 'Mesai', scopes: ABR },
   { key: 'LEAVE_REQUEST', label: 'İzin talep et', group: 'İzin', scopes: ['OWN'] },
   { key: 'LEAVE_APPROVE', label: 'İzin taleplerini onayla', group: 'İzin', scopes: ABR },
+  // 40. aşama: doğrudan izin atama ve iptal, bakiye düzeltmesi, izin türü ve izin hakkı ayarları.
+  // Hesap düzeyindeki ayarlar (izin türleri, varsayılan haklar) hesap kapsamı ister.
+  { key: 'LEAVE_MANAGE', label: 'İzin ata ve onaylı izni iptal et, izin bakiyesini düzelt, hafta tatilini işaretle, izin ayarlarını yönet', group: 'İzin', scopes: ABR },
   { key: 'TASK_VIEW', label: 'Görevleri gör', group: 'Görev', scopes: ALL },
   { key: 'TASK_MANAGE', label: 'Görev ve kontrol listesi yönet', group: 'Görev', scopes: ABR },
   { key: 'REPORT_VIEW', label: 'Raporları gör', group: 'Rapor', scopes: ABR },

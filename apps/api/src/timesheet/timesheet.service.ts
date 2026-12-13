@@ -19,6 +19,8 @@ import { dayStartIn, isValidTimeZone } from '../reports/period';
 import { evaluateShift } from '../reports/punctuality';
 import { BREAK_SELECT, recordDurations } from '../workforce/breaks';
 import { dayIn } from '../workforce/dates';
+import { loadLeaveConfig, loadWeeklyOffMarks, workConditionsFor } from '../workforce/leave-data';
+import { LEAVE_TYPE_KEYS } from '../workforce/leave-terms';
 import { overtimeByDay } from '../workforce/overtime.service';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import {
@@ -226,6 +228,11 @@ export class TimesheetService {
 
       // 41. aşama: yöneticinin onayladığı ve onay bekleyen fazla mesai (bildirimden gelen).
       const declared = await overtimeByDay(tx, { membershipIds: people.map((m) => m.id), from, to });
+      // 40. aşama: izin türünün ücretli/ücretsiz ayarı, değişken hafta tatili ve kişiye özel katsayı.
+      const leaveConfig = await loadLeaveConfig(tx);
+      const paidLeaveTypes = new Set(LEAVE_TYPE_KEYS.filter((t) => leaveConfig.types[t].paid));
+      const offMarks = await loadWeeklyOffMarks(tx, ids, ext.from, ext.to);
+      const conditions = await workConditionsFor(tx, ids, to, leaveConfig);
       const rows = people
         .map((m) => {
           const override = restOverride.get(m.id);
@@ -246,6 +253,9 @@ export class TimesheetService {
               openDays: openByPerson.get(m.id) ?? new Set(),
               leaveByDay: leaveByPerson.get(m.id) ?? new Map(),
               absentDays: absentByPerson.get(m.id) ?? new Set(),
+              paidLeaveTypes,
+              weeklyOffMarks: offMarks.get(m.id),
+              overtimeRatePct: conditions.get(m.id)?.overtimeRatePct ?? null,
             },
             from,
             to,
@@ -259,6 +269,8 @@ export class TimesheetService {
             restDaySource: override === undefined ? ('business' as const) : ('person' as const),
             cells,
             totals,
+            /** Kişiye özel fazla mesai katsayısı (çalışma koşulundan), yoksa null. */
+            overtimeRatePct: conditions.get(m.id)?.overtimeRatePct ?? null,
             approvedOvertimeMinutes,
             pendingOvertimeMinutes,
             overtimeDays,
@@ -277,6 +289,7 @@ export class TimesheetService {
         settings,
         days: daysBetween(from, to).map((d) => ({ day: d, weekday: isoWeekday(d), holiday: holidays.get(d) ?? null })),
         leaveTypes: Object.keys(LEAVE_TYPE_LABEL),
+        paidLeaveTypes: [...paidLeaveTypes],
         rows,
         totals: {
           people: rows.length,
@@ -287,6 +300,8 @@ export class TimesheetService {
           restDayWorkMinutes: sum('restDayWorkMinutes'),
           holidayWorkMinutes: sum('holidayWorkMinutes'),
           leaveDays: sum('leaveDays'),
+          paidLeaveDays: sum('paidLeaveDays'),
+          unpaidLeaveDays: sum('unpaidLeaveDays'),
           absentDays: sum('absentDays'),
           weightedMinutes: sum('weightedMinutes'),
           approvedOvertimeMinutes: rows.reduce((t, r) => t + r.approvedOvertimeMinutes, 0),
@@ -344,6 +359,8 @@ export class TimesheetService {
       { header: 'Resmi tatil çalışması (saat)', value: (x) => hours(x.totals.holidayWorkMinutes) },
       { header: 'Katsayılı toplam (saat)', value: (x) => hours(x.totals.weightedMinutes) },
       ...r.leaveTypes.map((t) => ({ header: `${LEAVE_TYPE_LABEL[t]} (gün)`, value: (x: Row) => x.totals.leaveDaysByType[t] ?? 0 })),
+      { header: 'Ücretli izin (gün)', value: (x) => x.totals.paidLeaveDays },
+      { header: 'Ücretsiz izin (gün)', value: (x) => x.totals.unpaidLeaveDays },
       { header: 'Devamsız (gün)', value: (x) => x.totals.absentDays },
       { header: 'Hafta tatili (gün)', value: (x) => x.totals.restDays },
       { header: 'Resmi tatil (gün)', value: (x) => x.totals.holidayDays },
