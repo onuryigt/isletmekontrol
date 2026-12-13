@@ -54,6 +54,7 @@ import {
   formToBody,
   KIND_LABEL,
   METRIC_LABEL,
+  targetText,
   newReward,
   newRule,
   newTier,
@@ -66,7 +67,8 @@ import {
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { MODULES_PATH } from '../../lib/modules';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBonusAdjustments, useBonusPlans, useBonusResults, useBranches, useBusinesses, useMembers, useRoles } from '../../lib/queries';
+import { useAccountMutation, useBonusAdjustments, useBonusPlanList, useBonusResults, useBranches, useBusinesses, useMembers, useRoles } from '../../lib/queries';
+import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type PlanTab, RangeFields, TargetFields } from './bonus/TargetKinds';
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
@@ -76,7 +78,15 @@ const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
 export function BonusPage() {
   const [search, setSearch] = useSearchParams();
   const planId = search.get('plan');
-  const plans = useBonusPlans();
+  // Durum sekmesi adreste durur: aktif (varsayılan), gecmis, silinen (38. aşama).
+  const tab: PlanTab = search.get('durum') === 'gecmis' ? 'past' : search.get('durum') === 'silinen' ? 'deleted' : 'active';
+  const plans = useBonusPlanList(tab);
+  const setTab = (v: PlanTab) => {
+    const next = new URLSearchParams(search);
+    if (v === 'active') next.delete('durum');
+    else next.set('durum', v === 'past' ? 'gecmis' : 'silinen');
+    setSearch(next, { replace: true });
+  };
   const [creating, setCreating] = useState<BonusPlanKind | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const open = (id: string | null) => {
@@ -110,7 +120,7 @@ export function BonusPage() {
                   <Box>
                     <Typography fontWeight={600}>Kademeli hedef primi</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Ciro, ürün adedi ya da fiş sayısına göre kademeli prim
+                      Genel, ürün, kategori ya da ödeme tipi hedefine göre kademeli prim
                     </Typography>
                   </Box>
                 </MenuItem>
@@ -133,10 +143,13 @@ export function BonusPage() {
         }
       />
       <ErrorAlert error={plans.error} />
+      {!planId && <PlanStateTabs value={tab} onChange={setTab} />}
       {planId ? (
         <PlanDetail id={planId} onBack={() => open(null)} />
       ) : plans.isPending ? (
         <Loading />
+      ) : tab !== 'active' && (!plans.data || plans.data.length === 0) ? (
+        <EmptyState title={PLAN_TAB_EMPTY[tab].title} text={PLAN_TAB_EMPTY[tab].text} />
       ) : !plans.data || plans.data.length === 0 ? (
         <EmptyState
           title="Henüz prim planı yok"
@@ -151,7 +164,7 @@ export function BonusPage() {
         <Grid container spacing={2}>
           {plans.data.map((p) => (
             <Grid key={p.id} size={{ xs: 12, md: 6 }}>
-              <PlanCard plan={p} onOpen={() => open(p.id)} />
+              {tab === 'deleted' ? <DeletedPlanCard plan={p} invalidate={INVALIDATE} /> : <PlanCard plan={p} onOpen={() => open(p.id)} />}
             </Grid>
           ))}
         </Grid>
@@ -173,7 +186,8 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
         <CardContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
             <Chip size="small" label={plan.kindLabel} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
-            <Chip size="small" label={plan.periodLabel} variant="outlined" />
+            <Chip size="small" label={planRangeText(plan) ?? plan.periodLabel} variant="outlined" />
+            {plan.kind === 'TARGET' && plan.targetScope && plan.targetScope !== 'ALL' && <Chip size="small" label={plan.targetScopeLabel} variant="outlined" />}
           </Stack>
           <Typography variant="h6">{plan.name}</Typography>
           <Typography variant="body2" color="text.secondary">
@@ -198,7 +212,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
               </Box>
             </Stack>
           )}
-          {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={false} />}
+          {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
               Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.
@@ -281,7 +295,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
       </Card>
 
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-        <IconButton aria-label="Önceki dönem" onClick={() => setDay(r.previous)}>
+        <IconButton aria-label="Önceki dönem" disabled={!r.previous} onClick={() => r.previous && setDay(r.previous)}>
           <ChevronLeftIcon />
         </IconButton>
         <Typography fontWeight={600} sx={{ minWidth: 180, textAlign: 'center' }}>
@@ -352,8 +366,7 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     return (
       <Stack spacing={0.5}>
         <Typography variant="body2">
-          <b>Ölçülen:</b> {METRIC_LABEL[p.metric]}
-          {p.metric === 'QUANTITY' && ` (${p.productMatch.join(', ')})`} · {ATTRIBUTION_LABEL[p.attribution]}
+          <b>Ölçülen:</b> {targetText(p)} · {ATTRIBUTION_LABEL[p.attribution]}
         </Typography>
         {p.tiers.map((t, i) => (
           <Typography variant="body2" key={i}>
@@ -944,13 +957,14 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
               )}
               <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={f.branchId} onChange={(v) => set({ branchId: v })} allLabel="Bütün şubeler" />
               <TextField select label="Dönem" value={f.period} onChange={(e) => set({ period: e.target.value as PlanForm['period'] })} sx={{ minWidth: 140 }}>
-                {(['WEEKLY', 'MONTHLY'] as const).map((k) => (
+                {(kind === 'TARGET' ? (['WEEKLY', 'MONTHLY', 'CUSTOM'] as const) : (['WEEKLY', 'MONTHLY'] as const)).map((k) => (
                   <MenuItem key={k} value={k}>
                     {PERIOD_LABEL[k]}
                   </MenuItem>
                 ))}
               </TextField>
             </Stack>
+            <RangeFields f={f} set={set} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 select
@@ -1001,21 +1015,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
             {kind === 'TARGET' ? (
               <>
                 <Divider />
-                <TextField select label="Ölçülen" value={f.metric} onChange={(e) => set({ metric: e.target.value as PlanForm['metric'] })}>
-                  {(['REVENUE', 'QUANTITY', 'RECEIPTS'] as const).map((k) => (
-                    <MenuItem key={k} value={k}>
-                      {METRIC_LABEL[k]}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                {f.metric === 'QUANTITY' && (
-                  <TextField
-                    label="Sayılacak ürünler"
-                    value={f.productMatch}
-                    onChange={(e) => set({ productMatch: e.target.value })}
-                    helperText="Virgülle ayırın; ürün adında geçen ya da ürün kodu (ör. latte, tatlı)."
-                  />
-                )}
+                <TargetFields f={f} set={set} />
                 <Typography variant="subtitle2">Kademeler</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: -1.5 }}>
                   Ulaşılan kademenin oranı dönemin tamamına uygulanır. {f.metric === 'REVENUE' ? 'Oran yüzde olarak.' : `Oran ${unit} başına TL olarak.`}

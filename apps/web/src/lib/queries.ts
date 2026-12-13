@@ -165,6 +165,8 @@ export const useCountReport = (params: { from?: string; to?: string; branchId?: 
   useAccountQuery<CountReport>('counts', `/counts${qs(params)}`, enabled, [params]);
 
 export const useBonusPlans = (enabled = true) => useAccountQuery<BonusPlan[]>('bonus-plans', '/bonus/plans', enabled);
+/** Planlar duruma göre: active (yürüyen), past (aralığı bitmiş), deleted (kaldırılmış). 38. aşama. */
+export const useBonusPlanList = (state: 'active' | 'past' | 'deleted', enabled = true) => useAccountQuery<BonusPlan[]>('bonus-plans', `/bonus/plans?state=${state}`, enabled, [state]);
 export const useBonusResults = (planId: string, day: string | undefined, enabled = true) =>
   useAccountQuery<BonusResults>('bonus-results', `/bonus/plans/${planId}/results${qs({ day })}`, enabled && !!planId, [planId, day ?? '']);
 export const useBonusAdjustments = (planId: string, day: string | undefined, enabled = true) =>
