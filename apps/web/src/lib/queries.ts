@@ -7,6 +7,7 @@ import type {
   OnboardingState,
   AttendanceMe,
   AttendanceRecord,
+  MissedShift,
   BreakList,
   BreakType,
   Branch,
@@ -79,6 +80,9 @@ export const useShifts = (params: RangeParams, enabled = true) =>
   useAccountQuery<Shift[]>('shifts', `/shifts${qs(params)}`, enabled, [params]);
 export const useAttendance = (params: RangeParams, enabled = true) =>
   useAccountQuery<AttendanceRecord[]>('attendance', `/attendance${qs(params)}`, enabled, [params]);
+/** Başlamış ama girişi yapılmamış vardiyalar (gelmedi / henüz gelmedi). */
+export const useMissedShifts = (params: RangeParams, enabled = true) =>
+  useAccountQuery<MissedShift[]>('attendance', `/attendance/missed${qs(params)}`, enabled, ['missed', params]);
 /** Şubelerin kiosk cihazları (dönen QR ekranı). Şube verilmezse yetkili olunan tüm şubeler. */
 export const useKiosks = (branchId?: string, enabled = true) =>
   useAccountQuery<KioskDevice[]>('kiosks', branchId ? `/kiosks?branchId=${encodeURIComponent(branchId)}` : '/kiosks', enabled, [branchId ?? '']);

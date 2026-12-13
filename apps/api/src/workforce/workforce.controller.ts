@@ -382,6 +382,13 @@ export class AttendanceController {
     return this.breaks.end(access);
   }
 
+  /** Başlamış ama girişi yapılmamış vardiyalar (gelmedi / henüz gelmedi). */
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('missed')
+  missed(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
+    return this.service.missed(access, q);
+  }
+
   @RequirePermission('ATTENDANCE_VIEW')
   @Get('breaks')
   listBreaks(@CurrentAccess() access: Access, @Query() q: BreakQueryDto) {
