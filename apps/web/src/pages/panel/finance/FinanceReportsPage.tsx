@@ -1,7 +1,8 @@
 /**
  * Gider ve kasa raporları: günlük işletme özeti (gün ve şube kırılımı),
  * gider grafiği, kasa kapanışında girilen giderler ve tahmini kâr.
- * Fire tutarı bu özette yok; stok takibiyle birlikte eklenecek.
+ * Stok modülü açıksa günlük özette onaylı zayi kayıtlarının maliyeti (fire)
+ * de görünür; kapalıysa sütun gizlenir ve bir not düşülür (57. aşama).
  */
 import {
   Alert,
@@ -50,6 +51,7 @@ import {
 import { fmtDate, fmtMoney, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { LEDGER_READERS, useInvoiceSummary } from '../../../lib/ledger';
 import { canAny } from '../../../lib/permissions';
+import { fmtQty, STOCK_WASTE_READERS } from '../../../lib/stock';
 import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 
@@ -63,6 +65,7 @@ const CLOSING_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT:
 function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; onClose(): void }) {
   const q = useFinanceReport<DailyDayReport>('daily/day', { branchId, businessDate: day });
   const d = q.data;
+  const canSeeWastes = canAny(useAccess().data, STOCK_WASTE_READERS);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{d ? `${d.branchName}, ${fmtDate(d.businessDate)}` : 'Gün ayrıntısı'}</DialogTitle>
@@ -126,6 +129,31 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
                     </Typography>
                   </Stack>
                 ))}
+              </SectionCard>
+            )}
+            {d.waste && (
+              <SectionCard title={`Fire: ${fmtMoney(d.waste.total)}`} subtitle={d.waste.unpriced ? `${d.waste.unpriced} kaydın alış fiyatı bilinmiyor` : 'Onaylı zayi kayıtları, kayıttaki maliyetle'} padding={2}>
+                {d.waste.items.length === 0 && <Typography color="text.secondary">Bu gün zayi kaydı yok.</Typography>}
+                {d.waste.items.map((w) => (
+                  <Stack key={w.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
+                    <div>
+                      <Typography variant="body2">
+                        {w.productName} · {fmtQty(w.quantity)} {w.unit}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {[w.reasonName, w.warehouseName, w.createdByName, w.note].filter(Boolean).join(' · ')}
+                      </Typography>
+                    </div>
+                    <Typography variant="body2" sx={num}>
+                      {w.costAmount === null ? 'fiyat yok' : fmtMoney(w.costAmount)}
+                    </Typography>
+                  </Stack>
+                ))}
+                {d.waste.items.length > 0 && canSeeWastes && (
+                  <Button component={RouterLink} to={`/panel/stok/zayi?bas=${d.businessDate}&bit=${d.businessDate}&sube=${d.branchId}`} size="small" sx={{ mt: 1 }}>
+                    Zayi kayıtlarını aç
+                  </Button>
+                )}
               </SectionCard>
             )}
             <SectionCard title="Kasa kapanışı" padding={2}>
@@ -197,6 +225,7 @@ function Daily({ params }: { params: Record<string, string> }) {
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ branchId: string; day: string } | null>(null);
   const d = q.data;
+  const waste = !!d?.wasteIncluded;
   const branchName = new Map((d?.branches ?? []).map((b) => [b.id, b.name]));
   return (
     <>
@@ -204,23 +233,35 @@ function Daily({ params }: { params: Record<string, string> }) {
       <ErrorAlert error={q.error} />
       {d && (
         <>
-          <Grid container spacing={2} sx={{ mb: 2 }}>
-            <Grid size={{ xs: 6, md: 3 }}>
+          <Grid container spacing={2} columns={waste ? 15 : 12} sx={{ mb: 2 }}>
+            <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
               <StatTile label="Ciro" value={fmtMoney(d.total.revenue)} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
               <StatTile label="Gider" value={fmtMoney(d.total.expenses)} note={d.total.expenseRatioPct !== null ? `Cironun ${fmtPct(d.total.expenseRatioPct)} kadarı` : undefined} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
               <StatTile label="Ciro − gider" value={fmtMoney(d.total.net)} trend={d.total.net < 0 ? 'bad' : 'neutral'} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
               <StatTile label="Kasa farkı" value={diffLabel(d.total.diff, fmtMoney)} trend={d.total.diff ? 'bad' : 'neutral'} />
             </Grid>
+            {waste && (
+              <Grid size={{ xs: 15, md: 3 }}>
+                <StatTile
+                  label="Fire maliyeti"
+                  value={fmtMoney(d.total.wasteCost ?? 0)}
+                  note={[`${d.total.wasteCount} zayi kaydı`, d.total.wasteRatioPct !== null ? `cironun ${fmtPct(d.total.wasteRatioPct)} kadarı` : null].filter(Boolean).join(' · ')}
+                  trend={d.total.wasteCost ? 'bad' : 'neutral'}
+                />
+              </Grid>
+            )}
           </Grid>
           <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              Fire tutarı bu özette yer almaz; stok takibiyle birlikte eklenecek.
+              {waste
+                ? `Fire maliyeti onaylı zayi kayıtlarından gelir. Alış zaten gider olarak sayıldığı için ciro − giderden ayrıca düşülmez.${d.total.wasteUnpriced ? ` Alış fiyatı bilinmeyen ${d.total.wasteUnpriced} kayıt tutarsız sayıldı.` : ''}`
+                : 'Fire maliyeti gösterilmiyor: stok modülü kapalı.'}
             </Typography>
             <ExportButtons path={`/finance/reports/daily/export${financeQs(params)}`} name="gunluk-ozet" disabled={d.days.length === 0} />
           </Stack>
@@ -237,6 +278,11 @@ function Daily({ params }: { params: Record<string, string> }) {
                       Gider oranı
                     </TableCell>
                     <TableCell align="right">Ciro − gider</TableCell>
+                    {waste && (
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Fire
+                      </TableCell>
+                    )}
                     <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                       Kasa farkı
                     </TableCell>
@@ -268,6 +314,16 @@ function Daily({ params }: { params: Record<string, string> }) {
                       <TableCell align="right" sx={num}>
                         {fmtMoney(b.net)}
                       </TableCell>
+                      {waste && (
+                        <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                          {fmtMoney(b.wasteCost ?? 0)}
+                          {b.wasteRatioPct !== null && b.wasteCost ? (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {fmtPct(b.wasteRatioPct)}
+                            </Typography>
+                          ) : null}
+                        </TableCell>
+                      )}
                       <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                         {diffLabel(b.diff, fmtMoney)}
                       </TableCell>
@@ -292,6 +348,11 @@ function Daily({ params }: { params: Record<string, string> }) {
                     <TableCell align="right">Ciro</TableCell>
                     <TableCell align="right">Gider</TableCell>
                     <TableCell align="right">Ciro − gider</TableCell>
+                    {waste && (
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Fire
+                      </TableCell>
+                    )}
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                       Kasa farkı
                     </TableCell>
@@ -319,6 +380,11 @@ function Daily({ params }: { params: Record<string, string> }) {
                         <TableCell align="right" sx={num}>
                           {fmtMoney(day.net)}
                         </TableCell>
+                        {waste && (
+                          <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                            {day.wasteCount ? fmtMoney(day.wasteCost ?? 0) : '–'}
+                          </TableCell>
+                        )}
                         <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                           {diffLabel(day.diff, fmtMoney)}
                         </TableCell>
@@ -347,6 +413,11 @@ function Daily({ params }: { params: Record<string, string> }) {
                             <TableCell align="right" sx={num}>
                               {fmtMoney(b.net)}
                             </TableCell>
+                            {waste && (
+                              <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                                {b.wasteCount ? fmtMoney(b.wasteCost ?? 0) : '–'}
+                              </TableCell>
+                            )}
                             <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                               <StatusBadge status={CLOSING_STATUS_BADGE[b.closingStatus]} label={b.diff !== null ? diffLabel(b.diff, fmtMoney) : (CLOSING_LABEL[b.closingStatus] ?? b.closingStatus)} />
                             </TableCell>

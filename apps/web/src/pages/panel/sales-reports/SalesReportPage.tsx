@@ -7,6 +7,7 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import PrintIcon from '@mui/icons-material/Print';
 import {
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -22,6 +23,8 @@ import {
   TablePagination,
   TableRow,
   TableSortLabel,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
@@ -39,12 +42,16 @@ import {
   type CatalogEntry,
   cellText,
   datePresets,
+  dayPresets,
   DIMS,
   GROUP_BY,
   isNumeric,
   LINES,
   MEASURES,
+  ORDER_TYPES,
   PAY_STATES,
+  productKeys,
+  productsParam,
   type ReportCol,
   type ReportOptions,
   reportQs,
@@ -53,6 +60,8 @@ import {
   type ReportSection,
   sortRows,
   STATES,
+  TABLE_TABS,
+  useGroupProducts,
   useSalesReport,
   useSalesReportCatalog,
   useSalesReportOptions,
@@ -125,6 +134,9 @@ function DaysPicker({ value, onChange }: { value: string; onChange(v: string): v
       <Button size="small" variant="outlined" onClick={add} disabled={!next || days.length >= 10}>
         Ekle
       </Button>
+      {dayPresets().map((p) => (
+        <Chip key={p.key} size="small" label={p.label} variant={value === p.days ? 'filled' : 'outlined'} color={value === p.days ? 'primary' : 'default'} onClick={() => onChange(p.days)} />
+      ))}
       {days.map((d) => (
         <Chip key={d} size="small" label={fmtDate(d)} onDelete={() => onChange(days.filter((x) => x !== d).join(','))} />
       ))}
@@ -132,6 +144,47 @@ function DaysPicker({ value, onChange }: { value: string; onChange(v: string): v
         {days.length ? `${days.length} / 10 gün` : 'Gün seçilmezse son 7 gün gösterilir.'}
       </Typography>
     </Stack>
+  );
+}
+
+/**
+ * Birden çok ürün seçimi (57. aşama): satışlarda geçen ürünlerden aranarak
+ * seçilir; adres çubuğunda ürün anahtarları virgülle durur.
+ */
+function ProductsPicker({ value, onChange }: { value: string; onChange(v: string | undefined): void }) {
+  const [input, setInput] = useState('');
+  const search = useDebounced(input, 300).trim();
+  const list = useGroupProducts(search);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!list.data?.length) return;
+    setNames((prev) => {
+      const next = new Map(prev);
+      for (const p of list.data!) next.set(p.key, p.code ? `${p.name} (${p.code})` : p.name);
+      return next;
+    });
+  }, [list.data]);
+  const keys = productKeys(value);
+  const selected = keys.map((key) => ({ key, label: names.get(key) ?? key }));
+  const options = (list.data ?? []).map((p) => ({ key: p.key, label: p.code ? `${p.name} (${p.code})` : p.name }));
+  return (
+    <Autocomplete
+      multiple
+      size="small"
+      options={options}
+      value={selected}
+      filterOptions={(x) => x}
+      loading={list.isFetching}
+      isOptionEqualToValue={(a, b) => a.key === b.key}
+      getOptionLabel={(o) => o.label}
+      onChange={(_, next) => onChange(next.length ? productsParam(next.slice(0, 100).map((o) => o.key)) : undefined)}
+      inputValue={input}
+      onInputChange={(_, v, reason) => reason !== 'reset' && setInput(v.slice(0, 80))}
+      noOptionsText={search ? 'Bu adla satılmış ürün yok' : 'Son 180 günde satılan ürün yok'}
+      loadingText="Ürünler yükleniyor"
+      renderInput={(p) => <TextField {...p} label="Ürünler" placeholder={keys.length ? '' : 'Bütün ürünler'} />}
+      sx={{ minWidth: 260, maxWidth: 520 }}
+    />
   );
 }
 
@@ -153,16 +206,20 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
         {has('day') && <Day label="Gün" value={v('day')} onChange={one('day')} />}
         {has('day2') && <Day label="Karşılaştırılan gün" value={v('day2')} onChange={one('day2')} />}
         {has('until') && <TextField size="small" type="time" label="Bu saate kadar" value={v('until')} onChange={(e) => set({ until: e.target.value || undefined })} slotProps={{ inputLabel: { shrink: true } }} />}
-        {has('groupBy') && GROUP_BY[entry.slug] && <Pick label="Kırılım" value={v('groupBy') || GROUP_BY[entry.slug][0].value} onChange={one('groupBy')} options={GROUP_BY[entry.slug]} />}
+        {has('groupBy') && GROUP_BY[entry.slug] && (
+          <Pick label="Kırılım" value={v('groupBy') || GROUP_BY[entry.slug][0].value} onChange={(value) => set({ groupBy: entry.slug === 'days-side' && value === 'total' ? undefined : value })} options={GROUP_BY[entry.slug]} />
+        )}
         {has('dim') && <Pick label="Satırlar" value={v('dim') || 'total'} onChange={one('dim')} options={DIMS} />}
         {has('bucket') && BUCKETS[entry.slug] && <Pick label="Sütunlar" value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
-        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' ? MEASURES.slice(0, 2) : MEASURES} width={130} />}
+        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' || entry.slug === 'days-side' ? MEASURES.slice(0, 2) : MEASURES} width={130} />}
         {has('state') && <Pick label="Fiş durumu" value={v('state') || 'done'} onChange={one('state')} options={STATES} width={150} />}
         {has('line') && LINES[entry.slug] && <Pick label="Kalem türü" value={v('line')} onChange={one('line')} all="Hepsi" options={LINES[entry.slug]} />}
         {has('method') && <Pick label="Ödeme tipi" value={v('method')} onChange={one('method')} all="Hepsi" options={options?.methods ?? []} />}
         {has('payState') && <Pick label="Ödeme durumu" value={v('payState')} onChange={one('payState')} all="Hepsi" options={PAY_STATES} width={150} />}
         {has('staff') && <Pick label="Garson" value={v('staff')} onChange={one('staff')} all="Hepsi" options={options?.staff ?? []} />}
         {has('category') && <Pick label="Kategori" value={v('category')} onChange={one('category')} all="Hepsi" options={text(options?.categories)} />}
+        {has('products') && <ProductsPicker value={v('products')} onChange={(value) => set({ products: value })} />}
+        {has('orderType') && <Pick label="Satış türü" value={v('orderType')} onChange={one('orderType')} all="Hepsi" options={ORDER_TYPES} width={150} />}
         {has('group') && <Pick label="Rapor grubu" value={v('groupId')} onChange={one('groupId')} all="Hepsi" options={(options?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))} />}
         {has('channel') && <Pick label="Kanal" value={v('channel')} onChange={one('channel')} all="Hepsi" options={text(options?.channels)} width={140} />}
         {has('device') && <Pick label="Cihaz" value={v('device')} onChange={one('device')} all="Hepsi" options={text(options?.devices)} width={140} />}
@@ -330,6 +387,26 @@ export function SalesReportPage() {
         </Stack>
       </Stack>
 
+      {TABLE_TABS.some((t) => t.slug === entry.slug) && (
+        <Tabs
+          className="no-print"
+          value={entry.slug}
+          onChange={(_, next: string) => {
+            const keep = new URLSearchParams();
+            for (const k of ['from', 'to', 'branchId']) {
+              const value = params.get(k);
+              if (value) keep.set(k, value);
+            }
+            navigate(`${REPORTS_PATH}/${next}${keep.size ? `?${keep}` : ''}`);
+          }}
+          sx={{ mb: 2 }}
+          aria-label="Masa raporu sekmeleri"
+        >
+          {TABLE_TABS.map((t) => (
+            <Tab key={t.slug} value={t.slug} label={t.label} />
+          ))}
+        </Tabs>
+      )}
       <Filters entry={entry} params={params} set={set} options={options.data} />
 
       {report.isLoading && <Loading rows={5} />}

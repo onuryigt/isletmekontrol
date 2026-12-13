@@ -221,6 +221,12 @@ export class FinanceController {
     return this.recurring.occurrences(access, q);
   }
 
+  /** Sabit gider detayı: tanım, ödeme takvimi, belgeler, bağlı cari, geçmiş (57. aşama). */
+  @Get('recurring-costs/:id')
+  recurringDetail(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.recurring.detail(access, id);
+  }
+
   @Post('recurring-costs')
   @RequirePermission('FINANCE_MANAGE')
   createRecurring(@CurrentAccess() access: Access, @Body() dto: CreateRecurringCostDto) {

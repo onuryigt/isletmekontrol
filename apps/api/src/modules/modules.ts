@@ -21,9 +21,28 @@
  */
 import type { PermissionKey } from '../access/permissions';
 
+/**
+ * Modül kategorileri (57. aşama): Modüller sayfasında süzgeç ve gruplama.
+ * Yeni modül eklerken `category` zorunludur (tür denetimi bunu ister).
+ */
+export const MODULE_CATEGORIES = [
+  { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
+  { key: 'staff', slug: 'personel', label: 'Personel' },
+  { key: 'finance', slug: 'finans', label: 'Finans ve stok' },
+  { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
+] as const;
+
+export type ModuleCategory = (typeof MODULE_CATEGORIES)[number]['key'];
+
+export function moduleCategoryLabel(key: ModuleCategory): string {
+  return MODULE_CATEGORIES.find((c) => c.key === key)!.label;
+}
+
 export interface ModuleDef {
   key: string;
   label: string;
+  /** Modüller sayfasındaki kategori (57. aşama). */
+  category: ModuleCategory;
   description: string;
   /** Yeni açılan hesapta açık mı? */
   defaultEnabled: boolean;
@@ -37,6 +56,7 @@ export const MODULES = [
   {
     key: 'SALES',
     label: 'Satış ve kasa',
+    category: 'sales',
     description:
       'Kasa satışlarını dosyayla ya da kasa bağlantısıyla içeri alır; satış raporları, günlük ciro kartları, şube ciro hedefleri, ciro uyarıları ve personel maliyetinin ciroya oranı. Kasanız uygunsa açın. Kapatınca satış verileri silinmez, yalnızca gizlenir; kasa bağlantıları satış göndermeyi durdurur.',
     defaultEnabled: false,
@@ -46,6 +66,7 @@ export const MODULES = [
   {
     key: 'BONUS',
     label: 'Prim ve hedef',
+    category: 'staff',
     description:
       'Personele kademeli satış hedefi primi ve puan-ödül sistemi. Prim satışa, vardiyaya ve tamamlanan görevlere göre hesaplanır; personel kendi primini ve hedef ilerlemesini görür, yönetici hakedişleri ödendi işaretler. Satışa bağlı hedefler için Satış ve kasa modülü de açık olmalı. Kapatınca planlar ve ödeme kayıtları silinmez.',
     defaultEnabled: false,
@@ -55,6 +76,7 @@ export const MODULES = [
   {
     key: 'POS_HUB',
     label: 'Kasa bağlantı merkezi',
+    category: 'sales',
     description:
       'Kasanızı değiştirmeden satış verisini toplar: kasa firmasının API\'sinden düzenli çeker, kasadaki ürün, kategori, KDV ve ödeme adlarını sizin kategorilerinize eşler, garsonu personelinize bağlar (prim satışı yapana yazılır), gün sonu Z raporuyla tutmayan günleri ve tutarı hatalı fişleri işaretler, veri gelmeyen kasa için uyarır. Satış ve kasa modülü de açık olmalı. Kapatınca çekme durur, eşlemeler silinmez.',
     defaultEnabled: false,
@@ -64,6 +86,7 @@ export const MODULES = [
   {
     key: 'FINANCE',
     label: 'Gider ve kasa',
+    category: 'finance',
     description:
       'Gider kaydı ve kategorileri, sabit maliyetler ve ödeme takvimi, diğer ödeme ve tahsilatlar, banknot sayımlı gün sonu kasa kapanışı (beyan ile sistem tutarı kalem kalem yan yana, onaylı), kasası bağlı olmayan işletme için elle ciro, günlük operasyon özeti, gider grafiği ve tahmini kâr-zarar görünümü; tedarikçi ve müşteri işletme carileri, onaylı fatura, ödeme, tahsilat ve irsaliye kayıtları, vade takibi, etiketler ve KDV raporları. Satış ve kasa modülü olmadan da çalışır; açıksa sistem tutarları kasadan gelir. Kapatınca kayıtlar silinmez.',
     defaultEnabled: false,
@@ -73,6 +96,7 @@ export const MODULES = [
   {
     key: 'STOCK',
     label: 'Stok',
+    category: 'finance',
     description:
       'Şube depoları, stok birimleri ve çevrimleri, kategorili ürün kartları (hammadde, yarı mamul, mamul; kritik seviye, barkod), fiyatlı stok girişi, depo bazında stok durumu ve değeri, tek hareket defteri, nedenli elle düzeltme, atık / zayi kaydı, kritik stok bildirimi, barkod okutma ve Excel ile içe-dışa aktarma; menü ürünü ve yarı mamul reçeteleri, satıştan otomatik stok düşümü, birim maliyet ve kâr marjı, onaylı envanter sayımı, depolar ve şubeler arası transfer (irsaliye ve faturasıyla), stok tüketim raporları. Başka modül gerektirmez. Kapatınca kayıtlar silinmez.',
     defaultEnabled: false,
