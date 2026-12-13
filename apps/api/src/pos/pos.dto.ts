@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsObject, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -22,7 +22,14 @@ export class CreateTerminalDto {
 }
 
 export class UpdateTerminalDto {
-  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
+  // ---- POS-3 ----
+  /** Terminal profili (null: profilsiz, rol kasa). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() profileId?: string | null;
+  /** Yalnız bu terminalde değiştirilen ayarlar (tam liste; null: hepsini profile bırak). */
+  @IsOptional() @ValidateIf(nullable) @IsObject() settings?: Record<string, unknown> | null;
+  /** Yazıcı/ÖKC köprüsü terminali (aynı şube). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
 }
 
 export class PairTerminalDto {
@@ -254,6 +261,10 @@ export class UpdateNotePresetDto {
 // ---- Adisyon ----
 
 export class OpenTicketDto {
+  // ---- POS-3: masa ----
+  @IsOptional() @IsUUID() tableId?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
   @IsUUID() clientOpId!: string;
 }
 
@@ -261,7 +272,7 @@ export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
 }
 
-export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE'] as const;
+export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
@@ -287,4 +298,13 @@ export class TicketCommandDto {
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ComponentPickDto) components?: ComponentPickDto[];
   /** ADD_ITEM / UPDATE_LINE / SET_NOTE: kalem notu (boş: notu kaldırır). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+  // ---- POS-3 ----
+  /** SET_INFO: kişi sayısı (null: sil). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
+  /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
+  /** SET_WAITER: masanın garsonu. */
+  @IsOptional() @IsUUID() membershipId?: string;
+  /** SET_STAGE: ORDERING (sipariş), BILL (hesap istendi), PAYING (ödeme alınıyor). */
+  @IsOptional() @IsIn(['ORDERING', 'BILL', 'PAYING']) stage?: 'ORDERING' | 'BILL' | 'PAYING';
 }

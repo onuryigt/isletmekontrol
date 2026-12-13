@@ -30,6 +30,13 @@ export interface MirrorTicket {
   openedByName: string;
   closedByName: string | null;
   customerRef: string | null;
+  // POS-3: masa
+  tableId?: string | null;
+  tableName?: string | null;
+  areaName?: string | null;
+  guestCount?: number | null;
+  waiterMembershipId?: string | null;
+  waiterName?: string | null;
 }
 
 export interface MirrorLine {
@@ -60,6 +67,9 @@ export interface MirrorPayment {
   createdAt: Date;
 }
 
+/** Satış kaydında POS masasının anahtarı: masa kimliği (ad ya da bölüm değişse de masa aynı kalır). */
+export const posTableKey = (tableId: string) => `pos:${tableId}`;
+
 const STATUS: Record<MirrorTicket['status'], NormalizedSale['status']> = { OPEN: 'OPEN', PAID: 'COMPLETED', CANCELLED: 'CANCELLED' };
 
 /** KDV oranının fişteki adı ("%10"). Eşleme ve KDV raporu bu adı ve oranı görür. */
@@ -79,8 +89,11 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     total: totals.total,
     discountTotal: 0,
     taxTotal: totals.taxTotal,
-    staffId: t.openedByMembershipId,
-    staffName: t.openedByName,
+    // Masanın garsonu satışın personelidir (varsayılan: adisyonu açan).
+    staffId: t.waiterMembershipId ?? t.openedByMembershipId,
+    staffName: t.waiterName ?? t.openedByName,
+    ...(t.tableId ? { tableKey: posTableKey(t.tableId), tableName: t.tableName ?? null, tableSection: t.areaName ?? null } : {}),
+    guestCount: t.guestCount ?? null,
     orderType: t.orderType === 'DINE_IN' || t.orderType === 'DELIVERY' ? t.orderType : 'TAKEAWAY',
     channel: 'Satış ekranı',
     deviceName,

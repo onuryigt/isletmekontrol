@@ -1,0 +1,164 @@
+/**
+ * POS-3: satış terminalinin salon uçları. Masa planı özeti (bölümler,
+ * masalar, açık adisyon özetleri, düzenleme kirası, sunucu saati), masayı
+ * "temizlendi" yapma, tükendi işaretleri ve terminalin geçerli ayarı.
+ *
+ * Masa durumu ve rengi istemcide hesaplanır (`floor.ts` ile aynı kurallar):
+ * özet zaman damgalarını ve sunucu saatini taşır; terminal saati kaysa da
+ * süre sunucu saatine göre doğru kalır.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { audit } from '../audit/audit';
+import { PrismaService } from '../db/prisma.service';
+import { PosEventsService } from './events.service';
+import { readFixtures, readRules } from './floor-admin.service';
+import { minutesOpen, tableState } from './floor';
+import type { StaffCtx, TerminalCtx } from './pos-auth.service';
+import { StockOutDto } from './pos3.dto';
+import { terminalSettings } from './profiles.service';
+import { lockView } from './tickets.service';
+
+const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+
+@Injectable()
+export class PosFloorTerminalService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly events: PosEventsService,
+  ) {}
+
+  settings(ctx: TerminalCtx) {
+    return this.db.run({ accountId: ctx.accountId }, (tx) => terminalSettings(tx, ctx.terminalId));
+  }
+
+  /** Salon: bölümler (sıralı), masalar ve açık adisyon özetleri. */
+  floor(ctx: StaffCtx) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const now = Date.now();
+      const [cfg, areas, tickets] = await Promise.all([
+        terminalSettings(tx, ctx.terminalId),
+        tx.posArea.findMany({
+          where: { branchId: ctx.branchId, archivedAt: null },
+          include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        }),
+        tx.posTicket.findMany({
+          where: { branchId: ctx.branchId, status: 'OPEN' },
+          orderBy: { openedAt: 'asc' },
+          select: {
+            id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
+            waiterMembershipId: true, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billRequestedAt: true, payingAt: true,
+            lockMembershipId: true, lockName: true, lockTerminalId: true, lockTerminalName: true, lockSince: true, lockExpiresAt: true,
+            _count: { select: { lines: { where: { removedAt: null, parentLineId: null } } } },
+          },
+        }),
+      ]);
+      const summary = (t: (typeof tickets)[number]) => ({
+        id: t.id,
+        number: t.number,
+        version: t.version,
+        tableId: t.tableId,
+        total: t.total,
+        itemCount: t._count.lines,
+        guestCount: t.guestCount,
+        customerName: t.customerName,
+        customerLabel: t.customerLabel,
+        waiterMembershipId: t.waiterMembershipId,
+        waiterName: t.waiterName,
+        openedAt: t.openedAt,
+        openedByName: t.openedByName,
+        lastOrderAt: t.lastOrderAt,
+        billRequestedAt: t.billRequestedAt,
+        payingAt: t.payingAt,
+        lock: lockView(t, now),
+      });
+      const byTable = new Map<string, ReturnType<typeof summary>[]>();
+      const quick: ReturnType<typeof summary>[] = [];
+      for (const t of tickets) {
+        const s = summary(t);
+        if (t.tableId) byTable.set(t.tableId, [...(byTable.get(t.tableId) ?? []), s]);
+        else quick.push(s);
+      }
+      // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
+      const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
+      for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
+      return {
+        serverNow: new Date(now).toISOString(),
+        settingsVersion: cfg.version,
+        areas: areas.map((a) => ({
+          id: a.id,
+          name: a.name,
+          gridCols: a.gridCols,
+          gridRows: a.gridRows,
+          showPlan: a.showPlan,
+          colorRules: readRules(a.colorRules) ?? cfg.settings.colorRules,
+          fixtures: readFixtures(a.fixtures),
+          tables: a.tables.map((t) => {
+            const open = byTable.get(t.id) ?? [];
+            return {
+              id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats,
+              dirtyAt: t.dirtyAt,
+              state: tableState(open, t.dirtyAt),
+              minutesOpen: minutesOpen(open, now),
+              tickets: open,
+            };
+          }),
+        })),
+        /** Masasız açık adisyonlar (hızlı satışta bekletilenler). */
+        quickTickets: quick,
+      };
+    });
+  }
+
+  /** Masayı temizlendi yap ("temizlenecek" → boş). */
+  async cleanTable(ctx: StaffCtx, tableId: string) {
+    await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const t = await tx.posTable.findUnique({ where: { id: tableId }, select: { branchId: true, archivedAt: true } });
+      if (!t || t.branchId !== ctx.branchId || t.archivedAt) throw new NotFoundException('Masa bulunamadı.');
+      await tx.posTable.update({ where: { id: tableId }, data: { dirtyAt: null } });
+    });
+    this.events.publish(ctx.branchId, { type: 'floor', tableId });
+    return { ok: true };
+  }
+
+  /** Tükendi işaretle / kaldır (POS_STOCK_OUT); bütün terminallere `menu` olayı gider. */
+  async stockOut(ctx: StaffCtx, dto: StockOutDto) {
+    if (!ctx.access.coversBranch('POS_STOCK_OUT', { id: ctx.branchId, businessId: ctx.businessId })) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_STOCK_OUT_NOT_ALLOWED', message: 'Tükendi işaretleme yetkiniz yok.' });
+    }
+    if (!!dto.menuItemId === !!dto.optionId) throw bad('POS_COMMAND_INVALID', 'Ürün ya da seçenek seçin.');
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      let name: string;
+      if (dto.menuItemId) {
+        const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, name: true } });
+        if (!item || item.businessId !== ctx.businessId) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+        name = item.name;
+      } else {
+        const opt = await tx.posOption.findUnique({ where: { id: dto.optionId! }, select: { name: true, group: { select: { name: true, businessId: true } } } });
+        if (!opt || opt.group.businessId !== ctx.businessId) throw bad('POS_OPTION_INVALID', 'Seçenek bulunamadı.');
+        name = `${opt.group.name}: ${opt.name}`;
+      }
+      const where = dto.menuItemId ? { branchId: ctx.branchId, menuItemId: dto.menuItemId } : { branchId: ctx.branchId, optionId: dto.optionId! };
+      const existing = await tx.posStockOut.findFirst({ where });
+      if (dto.out && !existing) {
+        await tx.posStockOut.create({ data: { accountId: ctx.accountId, ...where, name, setByMembershipId: ctx.membershipId, setByName: ctx.staffName } });
+      } else if (!dto.out && existing) {
+        await tx.posStockOut.delete({ where: { id: existing.id } });
+      } else {
+        return { changed: false, name };
+      }
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName } });
+      return { changed: true, name };
+    });
+    if (res.changed) this.events.publish(ctx.branchId, { type: 'menu' });
+    return { ok: true, out: dto.out, name: res.name };
+  }
+
+  /** Şubenin tükendi listesi (kim, ne zaman). */
+  stockOuts(ctx: StaffCtx) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) =>
+      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, setByName: s.setByName, createdAt: s.createdAt })),
+    );
+  }
+}

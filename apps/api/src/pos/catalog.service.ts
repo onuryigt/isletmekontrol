@@ -504,7 +504,7 @@ export class PosCatalogService {
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: CatalogGroup[]) =>
         groups.map((g) => {
-          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault })) });
+          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
           return g.id;
         });
       const live = new Set(categories.map((c) => c.id));
@@ -521,6 +521,8 @@ export class PosCatalogService {
           taxRateBp: i.taxRateBp,
           color: i.color,
           sortOrder: i.sortOrder,
+          // POS-3: şubede tükendi (ekranda pasif, eklenemez).
+          soldOut: defs.soldOutItems.has(i.id),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.

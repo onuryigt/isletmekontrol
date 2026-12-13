@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -41,6 +41,15 @@ import { PosAuthService } from './pos-auth.service';
 import { PosStaffService } from './staff.service';
 import { PosTerminalsService } from './terminals.service';
 import { PosTicketsService } from './tickets.service';
+import { PosEventsService } from './events.service';
+import { PosFloorAdminService } from './floor-admin.service';
+import { PosFloorTerminalService } from './floor-terminal.service';
+import { PosProfilesService } from './profiles.service';
+import { AreaOrderDto, BulkTablesDto, BusinessSettingsQueryDto, CreateAreaDto, CreateProfileDto, FloorPlanQueryDto, LockDto, PutSettingsDto, SaveLayoutDto, StockOutDto, UpdateAreaDto, UpdateProfileDto } from './pos3.dto';
+
+/** SSE: canlılık sinyali ve oturumun yeniden denetlenme aralığı. */
+export const STREAM_PING_MS = 15_000;
+const STREAM_RECHECK_MS = 5 * 60_000;
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -56,7 +65,71 @@ export class PosAdminController {
     private readonly catalog: PosCatalogService,
     private readonly methods: PosPaymentMethodsService,
     private readonly options: PosOptionsService,
+    private readonly floorAdmin: PosFloorAdminService,
+    private readonly profiles: PosProfilesService,
   ) {}
+
+  // ---- POS-3: salon (bölümler, masa yerleşimi) ----
+  @Get('floor-plan')
+  @RequirePermission('POS_MANAGE')
+  floorPlan(@CurrentAccess() access: Access, @Query() q: FloorPlanQueryDto) {
+    return this.floorAdmin.plan(access, q.branchId, q.archived);
+  }
+
+  @Post('areas')
+  @RequirePermission('POS_MANAGE')
+  createArea(@CurrentAccess() access: Access, @Body() dto: CreateAreaDto) {
+    return this.floorAdmin.createArea(access, dto);
+  }
+
+  @Put('areas/order')
+  @RequirePermission('POS_MANAGE')
+  reorderAreas(@CurrentAccess() access: Access, @Body() dto: AreaOrderDto) {
+    return this.floorAdmin.reorderAreas(access, dto);
+  }
+
+  @Patch('areas/:id')
+  @RequirePermission('POS_MANAGE')
+  updateArea(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateAreaDto) {
+    return this.floorAdmin.updateArea(access, id, dto);
+  }
+
+  @Put('areas/:id/layout')
+  @RequirePermission('POS_MANAGE')
+  saveLayout(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SaveLayoutDto) {
+    return this.floorAdmin.saveLayout(access, id, dto);
+  }
+
+  @Post('areas/:id/tables')
+  @RequirePermission('POS_MANAGE')
+  bulkTables(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: BulkTablesDto) {
+    return this.floorAdmin.bulkTables(access, id, dto);
+  }
+
+  // ---- POS-3: ayarlar ve terminal profilleri ----
+  @Get('settings')
+  @RequirePermission('POS_MANAGE')
+  settings(@CurrentAccess() access: Access, @Query() q: BusinessSettingsQueryDto) {
+    return this.profiles.get(access, q.businessId);
+  }
+
+  @Put('settings')
+  @RequirePermission('POS_MANAGE')
+  putSettings(@CurrentAccess() access: Access, @Body() dto: PutSettingsDto) {
+    return this.profiles.put(access, dto);
+  }
+
+  @Post('terminal-profiles')
+  @RequirePermission('POS_MANAGE')
+  createProfile(@CurrentAccess() access: Access, @Body() dto: CreateProfileDto) {
+    return this.profiles.create(access, dto);
+  }
+
+  @Patch('terminal-profiles/:id')
+  @RequirePermission('POS_MANAGE')
+  updateProfile(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateProfileDto) {
+    return this.profiles.update(access, id, dto);
+  }
 
   // ---- POS-2: seçim grupları ----
   @Get('option-groups')
@@ -326,6 +399,8 @@ export class PosTerminalController {
     private readonly staff: PosStaffService,
     private readonly catalog: PosCatalogService,
     private readonly tickets: PosTicketsService,
+    private readonly floor: PosFloorTerminalService,
+    private readonly events: PosEventsService,
   ) {}
 
   @Post('terminal/pair')
@@ -342,6 +417,8 @@ export class PosTerminalController {
     return {
       terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
       staff: await this.staff.terminalStaff(ctx),
+      // POS-3: rol ve geçerli ayar (PIN ekranı rolü, hareketsizlik süresini bilsin).
+      settings: await this.floor.settings(ctx),
     };
   }
 
@@ -408,5 +485,101 @@ export class PosTerminalController {
   ) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     return this.tickets.command(ctx, id, dto);
+  }
+
+  // ---- POS-3: salon, kilit, tükendi, ayar, canlı akış ----
+
+  /** Terminalin geçerli rolü ve ayarı (işletme → profil → terminal). */
+  @Get('terminal/settings')
+  async terminalSettings(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.floor.settings(ctx);
+  }
+
+  @Get('floor')
+  async floorView(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.floor.floor(ctx);
+  }
+
+  @Post('tables/:id/clean')
+  @HttpCode(200)
+  async clean(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.floor.cleanTable(ctx, id);
+  }
+
+  /** Düzenleme kirası al/yenile; `takeover` ile devral. */
+  @Post('tickets/:id/lock')
+  @HttpCode(200)
+  async lock(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: LockDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.tickets.lock(ctx, id, !!dto.takeover);
+  }
+
+  @Post('tickets/:id/unlock')
+  @HttpCode(200)
+  async unlock(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.unlock(ctx, id);
+  }
+
+  @Get('stock-outs')
+  async stockOuts(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.floor.stockOuts(ctx);
+  }
+
+  @Put('stock-outs')
+  async stockOut(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: StockOutDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.floor.stockOut(ctx, dto);
+  }
+
+  /**
+   * Canlı akış (Server-Sent Events, şube başına). Olaylar yalnız neyin
+   * değiştiğini söyler (`ticket`, `floor`, `menu`, `settings`, `takeover`);
+   * terminal ilgili özeti yeniden okur. 15 sn'de bir `ping` (sunucu saatiyle);
+   * oturum 5 dk'da bir yeniden denetlenir, düşerse `session` olayıyla kapanır.
+   * Başlık taşımak için istemci EventSource yerine fetch akışı kullanır.
+   */
+  @Get('stream')
+  async stream(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Req() req: Request, @Res() res: Response) {
+    const ctx = await this.auth.staff(authorization, session);
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    let closed = false;
+    const send = (type: string, data: unknown, id?: number) => {
+      if (closed) return;
+      res.write(`${id !== undefined ? `id: ${id}\n` : ''}event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    res.write('retry: 3000\n\n');
+    send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId });
+    const unsubscribe = this.events.subscribe(ctx.branchId, (e) => {
+      // Devralma bildirimi yalnız kirayı kaybeden terminale.
+      if (e.type === 'takeover' && e.terminalId !== ctx.terminalId) return;
+      send(e.type, e, e.seq);
+    });
+    const ping = setInterval(() => send('ping', { serverNow: new Date().toISOString() }), STREAM_PING_MS);
+    const recheck = setInterval(() => {
+      this.auth.staff(authorization, session).catch((err: unknown) => {
+        const body = (err as { getResponse?: () => unknown }).getResponse?.() ?? {};
+        send('session', body);
+        end();
+      });
+    }, STREAM_RECHECK_MS);
+    const end = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(ping);
+      clearInterval(recheck);
+      unsubscribe();
+      res.end();
+    };
+    req.on('close', end);
   }
 }

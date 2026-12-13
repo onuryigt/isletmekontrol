@@ -1207,6 +1207,25 @@ export class SalesDepthService {
       avgMinutes: r.avg_min === null ? null : Math.round(num(r.avg_min)), turnover: num(r.days) ? Math.round((num(r.receipts) / num(r.days)) * 10) / 10 : 0, last: r.last,
       _link: { slug: 'table-history', params: { table: String(r.key), branchId: String(r.branch_id) } },
     }));
+    // POS-3: satış ekranının gerçek masa listesi; aralıkta hiç adisyon açılmayan masalar da (sıfırla) görünür.
+    // Ek süzgeç (personel, kanal …) varsa yalnız satışı olan masalar listelenir.
+    let idle = 0;
+    if (!this.saleFilters(ctx.q).length) {
+      const seen = new Set(raw.map((r) => String(r.key)));
+      const posTables = await ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT t.id::text AS id, t.name, a.name AS section, br.name AS branch, t.branch_id::text AS branch_id
+        FROM pos_tables t JOIN pos_areas a ON a.id = t.area_id JOIN branches br ON br.id = t.branch_id
+        WHERE t.branch_id = ANY(${ctx.scope.branchIds}::uuid[]) AND t.archived_at IS NULL AND a.archived_at IS NULL
+        ORDER BY br.name, a.sort_order, t.sort_order, t.name`);
+      for (const t of posTables) {
+        if (seen.has(`pos:${t.id}`)) continue;
+        idle++;
+        rows.push({
+          table: t.name, section: t.section, branch: t.branch, receipts: 0, guests: 0, net: 0, share: 0, avgBill: 0, perGuest: null, avgMinutes: null, turnover: 0, last: null,
+          _link: { slug: 'table-history', params: { table: `pos:${t.id}`, branchId: String(t.branch_id) } },
+        } as (typeof rows)[number]);
+      }
+    }
     const receipts = rows.reduce((a, r) => a + r.receipts, 0);
     const timed = rows.filter((r) => r.avgMinutes !== null);
     return {
@@ -1215,7 +1234,8 @@ export class SalesDepthService {
       rows,
       totals: { receipts, guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0 },
       cards: [
-        { key: 'tables', label: 'Satış yapılan masa', value: rows.length, kind: 'number' },
+        { key: 'tables', label: 'Satış yapılan masa', value: rows.length - idle, kind: 'number' },
+        ...(idle ? [{ key: 'idle', label: 'Adisyon açılmayan masa', value: idle, kind: 'number' as const, hint: 'Satış ekranındaki masalardan bu aralıkta hiç adisyon açılmayanlar (listede sıfırla)' }] : []),
         { key: 'net', label: 'Masa cirosu', value: total, kind: 'money' },
         { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(total / receipts) : 0, kind: 'money' },
         { key: 'minutes', label: 'Ortalama oturma', value: timed.length ? Math.round(timed.reduce((a, r) => a + num(r.avgMinutes) * r.receipts, 0) / Math.max(1, timed.reduce((a, r) => a + r.receipts, 0))) : null, kind: 'minutes', hint: 'Açılış saati gelen adisyonlardan' },

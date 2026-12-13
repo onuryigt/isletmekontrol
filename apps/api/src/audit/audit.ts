@@ -422,6 +422,17 @@ export const AUDIT_ACTIONS = {
   'pos.note_preset_created': 'Hazır not eklendi',
   'pos.note_preset_updated': 'Hazır not değişti',
   'pos.note_preset_archived': 'Hazır not arşivlendi',
+  // POS-3: salon, masa, terminal profili, tükendi
+  'pos.area_created': 'Salon bölümü eklendi',
+  'pos.area_updated': 'Salon bölümü değişti',
+  'pos.layout_saved': 'Masa yerleşimi kaydedildi',
+  'pos.tables_bulk': 'Toplu masa eklendi',
+  'pos.settings_updated': 'Satış ekranı ayarları değişti',
+  'pos.profile_created': 'Terminal profili eklendi',
+  'pos.profile_updated': 'Terminal profili değişti',
+  'pos.stock_out': 'Ürün tükendi işaretlendi',
+  'pos.stock_back': 'Tükendi işareti kaldırıldı',
+  'pos.ticket_takeover': 'Adisyon devralındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

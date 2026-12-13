@@ -1,0 +1,184 @@
+/**
+ * POS-3: satış ekranı ayarları (işletme katmanı) ve terminal profilleri
+ * (panel, POS_MANAGE işletme kapsamında); terminalin geçerli ayarı ve rolü.
+ *
+ * Kalıtım `settings.ts`'te: varsayılan → işletme → profil → terminal.
+ * Ayar değişince işletmenin bütün şubelerine `settings` olayı gider;
+ * terminaller 2 sn içinde yeni ayarı okur.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { actorName } from '../stock/stock-common';
+import { PosEventsService } from './events.service';
+import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
+import { DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+
+const PERM = 'POS_MANAGE';
+const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+
+export function parseLayer(raw: unknown) {
+  try {
+    return normalizePartial(raw);
+  } catch (e) {
+    if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
+    throw e;
+  }
+}
+
+/** Terminalin geçerli rolü ve ayarı (cihaz uçları). */
+export async function terminalSettings(tx: Tx, terminalId: string) {
+  const t = await tx.posTerminal.findUniqueOrThrow({
+    where: { id: terminalId },
+    select: { id: true, settings: true, branch: { select: { businessId: true } }, profile: { select: { id: true, name: true, role: true, settings: true, archivedAt: true } }, bridge: { select: { id: true, name: true, revokedAt: true } } },
+  });
+  const business = await tx.posSettings.findUnique({ where: { businessId: t.branch.businessId }, select: { settings: true } });
+  const profile = t.profile && !t.profile.archivedAt ? t.profile : null;
+  const role: TerminalRole = profile && isRole(profile.role) ? profile.role : 'CASHIER';
+  const { values, source } = effectiveSettings({ business: business?.settings, profile: profile?.settings, terminal: t.settings });
+  const body = {
+    role,
+    roleLabel: ROLE_LABEL[role],
+    profile: profile ? { id: profile.id, name: profile.name } : null,
+    bridge: t.bridge && !t.bridge.revokedAt ? { id: t.bridge.id, name: t.bridge.name } : null,
+    settings: values,
+    source,
+  };
+  const version = createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 16);
+  return { ...body, version };
+}
+export type TerminalSettings = Awaited<ReturnType<typeof terminalSettings>>;
+
+@Injectable()
+export class PosProfilesService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly events: PosEventsService,
+  ) {}
+
+  private assert(access: Access, businessId: string) {
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı ayarlarını yönetme yetkiniz yok.');
+  }
+
+  private async branchIds(tx: Tx, businessId: string) {
+    return (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+  }
+
+  private async notify(branchIds: string[]) {
+    if (branchIds.length) this.events.publish(branchIds, { type: 'settings' });
+  }
+
+  /** İşletme ayarları, profiller (terminal sayısıyla) ve anahtar listesi. */
+  get(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, businessId);
+      const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, archivedAt: true } });
+      if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+      const [row, profiles] = await Promise.all([
+        tx.posSettings.findUnique({ where: { businessId } }),
+        tx.posTerminalProfile.findMany({ where: { businessId }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }], include: { _count: { select: { terminals: { where: { revokedAt: null } } } } } }),
+      ]);
+      const business = parseLayerSafe(row?.settings);
+      return {
+        business: { id: b.id, name: b.name },
+        settings: business,
+        effective: effectiveSettings({ business }).values,
+        defaults: DEFAULT_SETTINGS,
+        keys: SETTING_KEYS,
+        updatedByName: row?.updatedByName ?? null,
+        updatedAt: row?.updatedAt ?? null,
+        roles: Object.entries(ROLE_LABEL).map(([key, label]) => ({ key, label })),
+        profiles: profiles.map((p) => ({
+          id: p.id,
+          name: p.name,
+          role: p.role,
+          settings: parseLayerSafe(p.settings),
+          effective: effectiveSettings({ business, profile: p.settings }).values,
+          archived: !!p.archivedAt,
+          terminalCount: p._count.terminals,
+          updatedByName: p.updatedByName,
+        })),
+      };
+    });
+  }
+
+  async put(access: Access, dto: PutSettingsDto) {
+    const settings = parseLayer(dto.settings);
+    const ids = await this.db.run(access, async (tx) => {
+      this.assert(access, dto.businessId);
+      const before = await tx.posSettings.findUnique({ where: { businessId: dto.businessId } });
+      const by = await actorName(tx, access);
+      await tx.posSettings.upsert({
+        where: { businessId: dto.businessId },
+        create: { accountId: access.accountId, businessId: dto.businessId, settings: settings as Prisma.InputJsonValue, updatedByName: by },
+        update: { settings: settings as Prisma.InputJsonValue, updatedByName: by },
+      });
+      await audit(tx, access, { action: 'pos.settings_updated', entityType: 'Business', entityId: dto.businessId, meta: { before: (before?.settings ?? {}) as Prisma.InputJsonValue, after: settings as Prisma.InputJsonValue } });
+      return this.branchIds(tx, dto.businessId);
+    });
+    await this.notify(ids);
+    return this.get(access, dto.businessId);
+  }
+
+  private async assertName(tx: Tx, businessId: string, name: string, exceptId?: string) {
+    const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    if (dup) throw bad('POS_PROFILE_NAME_TAKEN', 'Bu adla bir terminal profili var.');
+  }
+
+  async create(access: Access, dto: CreateProfileDto) {
+    const settings = parseLayer(dto.settings);
+    const id = await this.db.run(access, async (tx) => {
+      this.assert(access, dto.businessId);
+      await this.assertName(tx, dto.businessId, dto.name);
+      const p = await tx.posTerminalProfile.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, role: dto.role, settings: settings as Prisma.InputJsonValue, updatedByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: 'pos.profile_created', entityType: 'PosTerminalProfile', entityId: p.id, meta: { name: p.name, role: p.role } });
+      return p.id;
+    });
+    return (await this.get(access, dto.businessId)).profiles.find((p) => p.id === id)!;
+  }
+
+  async update(access: Access, id: string, dto: UpdateProfileDto) {
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
+    const res = await this.db.run(access, async (tx) => {
+      const p = await tx.posTerminalProfile.findUnique({ where: { id } });
+      if (!p) throw new NotFoundException('Profil bulunamadı.');
+      this.assert(access, p.businessId);
+      const data: Prisma.PosTerminalProfileUpdateInput = { updatedByName: await actorName(tx, access) };
+      if (dto.name !== undefined && dto.name !== p.name) {
+        await this.assertName(tx, p.businessId, dto.name, p.id);
+        data.name = dto.name;
+      }
+      if (dto.role !== undefined) data.role = dto.role;
+      if (settings !== undefined) data.settings = settings as Prisma.InputJsonValue;
+      if (dto.archived !== undefined && dto.archived !== !!p.archivedAt) {
+        if (dto.archived) {
+          const used = await tx.posTerminal.count({ where: { profileId: id, revokedAt: null } });
+          if (used) throw new ConflictException({ statusCode: 409, code: 'POS_PROFILE_IN_USE', message: `Bu profil ${used} terminalde kullanılıyor; önce terminallerin profilini değiştirin.` });
+          data.archivedAt = new Date();
+        } else {
+          await this.assertName(tx, p.businessId, typeof data.name === 'string' ? data.name : p.name, p.id);
+          data.archivedAt = null;
+        }
+      }
+      await tx.posTerminalProfile.update({ where: { id }, data });
+      await audit(tx, access, { action: 'pos.profile_updated', entityType: 'PosTerminalProfile', entityId: id, meta: { changes: Object.keys(dto), before: { role: p.role, settings: (p.settings ?? {}) as Prisma.InputJsonValue } } });
+      return { businessId: p.businessId, ids: await this.branchIds(tx, p.businessId) };
+    });
+    await this.notify(res.ids);
+    return (await this.get(access, res.businessId)).profiles.find((p) => p.id === id)!;
+  }
+}
+
+function parseLayerSafe(raw: unknown) {
+  try {
+    return normalizePartial(raw);
+  } catch {
+    return {};
+  }
+}
+
+export { ROLE_LABEL };
