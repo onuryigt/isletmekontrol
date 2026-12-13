@@ -513,7 +513,7 @@ describe('faturalar', () => {
   });
 
   it('stok modülü açıksa alış faturası kalemleri stok kartına bağlanır (50. aşama)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const a = ledgerAccess();
     const access = { ...a, permissions: { ...a.permissions, STOCK_VIEW: 'ACCOUNT', STOCK_ENTRY: 'ACCOUNT' }, modules: { ...(a.modules ?? {}), STOCK: true } } as MyAccess;
     const { api } = renderApp('/panel/finans/faturalar', {

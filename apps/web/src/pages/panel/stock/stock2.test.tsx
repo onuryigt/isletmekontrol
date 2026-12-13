@@ -52,7 +52,7 @@ describe('reçeteler', () => {
   };
 
   it('reçetesiz ürüne reçete yazar ve yok sayar', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/receteler', {
       ...signedIn,
       routes: {
@@ -98,7 +98,7 @@ describe('reçeteler', () => {
 
 describe('birim maliyetler', () => {
   it('yeniden hesaplama onay ister', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/maliyet', {
       ...signedIn,
       routes: {
@@ -119,7 +119,7 @@ describe('birim maliyetler', () => {
 
 describe('satıştan düşüm', () => {
   it('geriye dönük düşüm önce önizler, sonra işler', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const preview = { dryRun: true, from: '2026-12-13', to: '2026-12-13', saleCount: 5, syncedCount: 2, pendingCount: 3, orphanCount: 0, result: null };
     const { api } = renderApp(`/panel/stok/satis-dusumu?sube=${BRANCH_ID}`, {
       ...signedIn,
@@ -159,7 +159,7 @@ describe('envanter sayımı', () => {
   });
 
   it('kör sayımda beklenen miktar görünmez; sayılan kaydedilir ve onaya gönderilir', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let current = detail();
     const { api } = renderApp('/panel/stok/sayim/c-1', {
       ...signedIn,
@@ -190,7 +190,7 @@ describe('envanter sayımı', () => {
   });
 
   it('onay bekleyen sayımda fark görünür ve stoklar eşitlenir', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const submitted = detail({
       status: 'SUBMITTED',
       statusLabel: 'Onay bekliyor',
@@ -213,7 +213,7 @@ describe('envanter sayımı', () => {
   });
 
   it('yeni sayım kartı depo ve günle açılır', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { api } = renderApp(`/panel/stok/sayim?sube=${BRANCH_ID}`, {
       ...signedIn,
       routes: {
@@ -242,7 +242,7 @@ describe('depo transferi', () => {
   };
 
   it('transfer satırları gönderilir; stok yetmezse yine de gönderilebilir', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let posts = 0;
     const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
       ...signedIn,
