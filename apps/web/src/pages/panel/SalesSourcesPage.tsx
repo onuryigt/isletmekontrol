@@ -39,11 +39,13 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { Branch, SalesImportRecord, SalesImportResult, SalesMappingDto, SalesPreview, SalesSource } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { Cell, guessDecimal, guessMapping, MappingField, readSheetFile, SalesMapping, SheetError, Table as SheetTable } from '../../lib/sheet';
+import { branchesWithoutKey, idleKeys, lastActivity, sinceText, sourceHealth, sourcesSummary } from './salesSourceInsights';
 
 export const SOURCE_KIND_LABEL: Record<SalesSource['kind'], string> = {
   FILE: 'Dosya (CSV/Excel)',
@@ -132,6 +134,7 @@ export function SalesSourcesPage() {
   const [archiving, setArchiving] = useState<SalesSource | null>(null);
   const [revoking, setRevoking] = useState<{ source: SalesSource; keyId: string; name: string } | null>(null);
   const archive = useAccountMutation<string>((a, id) => a.delete(`/sales-sources/${id}`), ['sales-sources']);
+  const now = new Date();
   const revoke = useAccountMutation<{ sourceId: string; keyId: string }>((a, v) => a.delete(`/sales-sources/${v.sourceId}/keys/${v.keyId}`), ['sales-sources']);
 
   return (
@@ -147,6 +150,11 @@ export function SalesSourcesPage() {
       />
       <ErrorAlert error={sources.error} />
       {sources.isPending && <Loading />}
+      {!!sources.data?.length && (
+        <Typography variant="body2" color="text.secondary" aria-label="Kaynak özeti" sx={{ mb: 2 }}>
+          {sourcesSummary(sources.data, now)}
+        </Typography>
+      )}
       {sources.data && sources.data.length === 0 && (
         <EmptyState
           title="Henüz satış kaynağı yok"
@@ -165,11 +173,14 @@ export function SalesSourcesPage() {
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h6">{s.name}</Typography>
                 <Chip size="small" label={SOURCE_KIND_LABEL[s.kind]} color={s.kind === 'FILE' ? 'default' : 'primary'} />
+                <SourceBadge source={s} now={now} />
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {s.businessName}
                 {s.kind === 'FILE' && ` · ${s.branchName ? `bütün satışlar ${s.branchName} şubesine` : 'şube dosyadaki sütundan'}`} · {s.salesCount.toLocaleString('tr-TR')} satış
+                {s.kind === 'API' && lastActivity(s) && ` · son satış ${sinceText(lastActivity(s)!, now)}`}
               </Typography>
+              <SourceWarnings source={s} branches={branches.data ?? []} now={now} />
               {s.kind === 'FILE' && (
                 <Typography variant="body2" color="text.secondary">
                   {s.lastImport ? `Son dosya: ${s.lastImport.fileName}, ${fmtDateTime(s.lastImport.createdAt)} (${s.lastImport.createdCount} yeni fiş)` : 'Henüz dosya yüklenmedi.'}
@@ -262,6 +273,32 @@ export function SalesSourcesPage() {
         onConfirm={() => revoke.mutate({ sourceId: revoking!.source.id, keyId: revoking!.keyId }, { onSuccess: () => setRevoking(null) })}
       />
     </>
+  );
+}
+
+function SourceBadge({ source, now }: { source: SalesSource; now: Date }) {
+  const h = sourceHealth(source, now);
+  return <StatusBadge status={h.status} label={h.label} />;
+}
+
+/** Kurulumu yarım kalmış kasa bağlantısı: anahtarı olmayan şube, kasaya verilmemiş anahtar. */
+function SourceWarnings({ source, branches, now }: { source: SalesSource; branches: Branch[]; now: Date }) {
+  const missing = branchesWithoutKey(source, branches);
+  const idle = idleKeys(source, now);
+  if (!missing.length && !idle.length) return null;
+  return (
+    <Stack spacing={0.25} sx={{ mt: 0.5 }} aria-label="Kurulum uyarıları">
+      {missing.length > 0 && (
+        <Typography variant="body2" color="warning.main">
+          Anahtarı olmayan şube: {missing.join(', ')}. Bu şubelerin satışları gelmez.
+        </Typography>
+      )}
+      {idle.length > 0 && (
+        <Typography variant="body2" color="warning.main">
+          Hiç kullanılmamış anahtar: {idle.join(', ')}. Kasa yazılımına girildiğini kontrol edin.
+        </Typography>
+      )}
+    </Stack>
   );
 }
 
