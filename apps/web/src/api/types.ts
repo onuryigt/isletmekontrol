@@ -120,6 +120,8 @@ export interface MyAccess {
    */
   modules?: Partial<Record<string, boolean>>;
   units: { businessIds: string[]; branchIds: string[] };
+  /** 54. aşama: kişiye özel izin istisnaları (izin → kapsam ya da REVOKE). */
+  overrides?: Partial<Record<string, 'GRANT' | 'REVOKE'>>;
 }
 
 /** Ayarlar > Modüller listesindeki bir modül. */
@@ -153,6 +155,15 @@ export interface Business {
   timezone: string;
   currency: string;
   createdAt: string;
+  /** 54. aşama: logo ve iletişim bilgileri (eski yanıtlarda yok). */
+  logoMime?: string | null;
+  logoUpdatedAt?: string | null;
+  companyType?: string | null;
+  address?: string | null;
+  city?: string | null;
+  district?: string | null;
+  phone?: string | null;
+  contactEmail?: string | null;
 }
 
 export interface Branch {

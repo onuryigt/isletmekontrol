@@ -56,7 +56,9 @@ export type PermissionKey =
   | 'INSPECTION_PERFORM'
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
-  | 'STOCK_TRANSFER';
+  | 'STOCK_TRANSFER'
+  | 'AUDIT_VIEW'
+  | 'SUPPORT_CREATE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

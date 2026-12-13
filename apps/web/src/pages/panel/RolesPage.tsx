@@ -36,6 +36,8 @@ import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components
 import { can, SCOPE_LABEL, SCOPE_ORDER } from '../../lib/permissions';
 import { useAccountMutation, useMembers, usePermissionCatalog, useRoles } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
+import type { AccountOverride } from '../../api/phase54';
 import { copyPermissions, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf } from './roleInsights';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
@@ -71,6 +73,8 @@ export function RolesPage() {
   const [deleting, setDeleting] = useState<Role | null>(null);
   const remove = useAccountMutation<string>((api, id) => api.delete(`/roles/${id}`), ['roles']);
   const labelOf = useMemo(() => new Map((catalog.data ?? []).map((d) => [d.key, d.label])), [catalog.data]);
+  const overrides = useAccountOverrides(can(access, 'ROLE_VIEW'));
+  const overrideCounts = useMemo(() => overrideCountByMember(overrides.data), [overrides.data]);
 
   return (
     <>
@@ -95,7 +99,7 @@ export function RolesPage() {
       {roles.isPending ? (
         <Loading />
       ) : view === 'matrix' && catalog.data ? (
-        <RoleMatrix roles={roles.data!} catalog={catalog.data} />
+        <RoleMatrix roles={roles.data!} catalog={catalog.data} overrides={overrides.data} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} />
       ) : (
         <Grid container spacing={2}>
           {roles.data!.map((role) => {
@@ -136,7 +140,7 @@ export function RolesPage() {
                       </Typography>
                     )}
                     {members.data && count > 0 && (
-                      <RolePeople people={membersOfRole(members.data, role.id)} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} roleName={role.name} />
+                      <RolePeople people={membersOfRole(members.data, role.id)} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} roleName={role.name} overrideCounts={overrideCounts} />
                     )}
                   </CardContent>
                   {(editable || (canManage && !role.isOwner)) && (
@@ -315,9 +319,20 @@ function copyNoteOf(c: { dropped: number; narrowed: number }): string | null {
 }
 
 /** Roldeki kişiler: ilk dördü bağlantılı, kalanı sayı. */
-function RolePeople({ people, onOpen, roleName }: { people: { id: string; name: string }[]; onOpen(id: string): void; roleName: string }) {
+function RolePeople({
+  people,
+  onOpen,
+  roleName,
+  overrideCounts,
+}: {
+  people: { id: string; name: string }[];
+  onOpen(id: string): void;
+  roleName: string;
+  overrideCounts?: Map<string, number>;
+}) {
   if (!people.length) return null;
   const shown = people.slice(0, 4);
+  const withOverrides = people.filter((p) => (overrideCounts?.get(p.id) ?? 0) > 0).length;
   return (
     <Box component="p" aria-label={`${roleName} rolündeki kişiler`} sx={{ m: 0, mt: 1, fontSize: 14 }}>
       {shown.map((p, i) => (
@@ -326,16 +341,32 @@ function RolePeople({ people, onOpen, roleName }: { people: { id: string; name: 
           <Link component="button" type="button" onClick={() => onOpen(p.id)} sx={{ verticalAlign: 'baseline' }}>
             {p.name}
           </Link>
+          {(overrideCounts?.get(p.id) ?? 0) > 0 && ' (istisna)'}
         </Fragment>
       ))}
       {people.length > shown.length && ` ve ${people.length - shown.length} kişi daha`}
+      {withOverrides > 0 && `. ${withOverrides} kişinin kişiye özel izin istisnası var.`}
     </Box>
   );
 }
 
 /** İzin × rol karşılaştırma tablosu; istenirse yalnız rollere göre değişen izinler. */
-function RoleMatrix({ roles, catalog }: { roles: Role[]; catalog: PermissionDef[] }) {
+function RoleMatrix({
+  roles,
+  catalog,
+  overrides,
+  onOpen,
+}: {
+  roles: Role[];
+  catalog: PermissionDef[];
+  overrides?: AccountOverride[];
+  onOpen(membershipId: string): void;
+}) {
   const [onlyDiff, setOnlyDiff] = useState(false);
+  const active = (overrides ?? []).filter((o) => !o.expired);
+  /** İzin anahtarı → o izinde istisnası olan kişiler. */
+  const byPermission = new Map<string, AccountOverride[]>();
+  for (const o of active) byPermission.set(o.permission, [...(byPermission.get(o.permission) ?? []), o]);
   const rows = permissionMatrix(roles, catalog).filter((r) => !onlyDiff || r.differs);
   const groups = [...new Set(rows.map((r) => r.group))];
   return (
@@ -365,7 +396,14 @@ function RoleMatrix({ roles, catalog }: { roles: Role[]; catalog: PermissionDef[
                   .filter((r) => r.group === g)
                   .map((r) => (
                     <TableRow key={r.key}>
-                      <TableCell>{r.label}</TableCell>
+                      <TableCell>
+                        {r.label}
+                        {byPermission.has(r.key) && (
+                          <Typography component="span" variant="caption" color="warning.main" sx={{ ml: 1 }}>
+                            {byPermission.get(r.key)!.length} kişide istisna
+                          </Typography>
+                        )}
+                      </TableCell>
                       {r.cells.map((c, i) => (
                         <TableCell key={roles[i].id} align="center" sx={{ color: c ? 'text.primary' : 'text.disabled' }}>
                           {c ? SCOPE_SHORT[c] : '—'}
@@ -381,6 +419,29 @@ function RoleMatrix({ roles, catalog }: { roles: Role[]; catalog: PermissionDef[
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         Hesap: bütün hesap · İşletme: bağlı işletmeleri · Şube: bağlı şubeleri · Kendisi: yalnız kendi kaydı.
       </Typography>
+      {active.length > 0 && (
+        <Card variant="outlined" sx={{ mt: 2 }}>
+          <CardContent>
+            <Typography variant="subtitle1" component="h2" sx={{ mb: 1 }}>
+              Kişiye özel istisnalar
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Bu kişilerin izinleri rollerinden farklıdır; tablo yalnız rolleri gösterir.
+            </Typography>
+            <Box component="ul" aria-label="İstisnası olan kişiler" sx={{ m: 0, pl: 2.5 }}>
+              {active.map((o) => (
+                <li key={o.id}>
+                  <Link component="button" type="button" onClick={() => onOpen(o.membershipId)} sx={{ verticalAlign: 'baseline' }}>
+                    {o.fullName}
+                  </Link>
+                  {` (${roles.find((r) => r.id === o.roleId)?.name ?? 'rol'}): ${o.label} ${o.effect === 'GRANT' ? 'verildi' : 'kaldırıldı'}`}
+                  {o.expiresAt && `, ${new Date(o.expiresAt).toLocaleDateString('tr-TR')} tarihine kadar`}
+                </li>
+              ))}
+            </Box>
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

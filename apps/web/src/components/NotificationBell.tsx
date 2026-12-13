@@ -52,6 +52,12 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
   }
+  // Destek talebine yanıt (54. aşama): talebin yazışması açılır.
+  if (n.kind.startsWith('SUPPORT_')) {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'SUPPORT_TICKET' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return id ? `/panel/destek/${id}` : '/panel/destek';
+  }
   // Gün sonu sayımında fark (33. aşama): ilgili sayım açılır.
   if (n.kind === 'COUNT_VARIANCE') {
     if (variant !== 'panel') return null;
