@@ -179,7 +179,14 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
     >
       <DialogHeader titleId={titleId} title={item.name} subtitle={`Menü · ${fmtMoney(item.price)}`} onClose={onClose}>
         {lastUsable && mode === 'add' && (
-          <Button startIcon={<HistoryIcon />} onClick={() => setSel(setSelectionFromPicks(item, lastUsable.components, groups))} disabled={lastSame} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
+          <Button startIcon={<HistoryIcon />} onClick={() => {
+              const next = setSelectionFromPicks(item, lastUsable.components, groups);
+              setSel(next);
+              if (validateSet(item, next, groups).valid) {
+                setStepIdx(summaryIdx);
+                setTimeout(() => addRef.current?.focus(), 0);
+              }
+            }} disabled={lastSame} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
             Son seçim
           </Button>
         )}

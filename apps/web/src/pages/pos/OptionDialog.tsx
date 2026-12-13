@@ -197,7 +197,13 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
         {lastUsable && mode === 'add' && (
           <Button
             startIcon={<HistoryIcon />}
-            onClick={() => setSel(optionSelectionFromPicks(gs, lastUsable.options))}
+            onClick={() => {
+              const next = optionSelectionFromPicks(gs, lastUsable.options);
+              setSel(next);
+              // Düğme kapanınca odak düşmesin: Ekle'ye (eksik varsa eksik gruba).
+              const miss = validateOptions(gs, next).firstMissing;
+              setTimeout(() => (miss ? focusFirstOption(sections.current.get(miss.groupId)) : addRef.current?.focus()), 0);
+            }}
             disabled={lastSame}
             sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
           >
