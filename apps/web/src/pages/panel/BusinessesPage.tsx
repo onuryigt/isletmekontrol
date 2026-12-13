@@ -1,16 +1,21 @@
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
-import { Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import CheckIcon from '@mui/icons-material/CheckCircleOutline';
+import MissingIcon from '@mui/icons-material/ErrorOutline';
+import { Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, Link, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { FormEvent, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import type { Business } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can, scopeOf } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
+import { StatTile } from '../../components/ui';
+import { useAccountMutation, useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { SECTORS } from '../auth/SignupPage';
 import { BreakTypesDialog } from './BreaksPanel';
+import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
 
 type Form = { name: string; legalName: string; taxNumber: string; taxOffice: string; sector: string; currency: string };
 const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY' };
@@ -29,6 +34,14 @@ export function BusinessesPage() {
   const { data: access } = useAccess();
   const businesses = useBusinesses();
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
+  const members = useMembers(can(access, 'MEMBER_VIEW'));
+  const navigate = useNavigate();
+  const list = businesses.data ?? [];
+  const staffOf = (id: string) => (members.data && branches.data ? businessStaff(id, branches.data, members.data) : undefined);
+  const tiles = useMemo(() => {
+    const staff = members.data && branches.data ? list.reduce((a, b) => a + businessStaff(b.id, branches.data!, members.data!), 0) : undefined;
+    return { branches: branches.data?.length, staff, missing: list.filter((b) => !invoiceReady(b)) };
+  }, [list, branches.data, members.data]);
   const [editing, setEditing] = useState<Business | 'new' | null>(null);
   const [breakTypesOf, setBreakTypesOf] = useState<Business | null>(null);
   const canCreate = scopeOf(access, 'BUSINESS_CREATE') === 'ACCOUNT';
@@ -53,12 +66,40 @@ export function BusinessesPage() {
       ) : businesses.data?.length === 0 ? (
         <EmptyState title="Görebildiğiniz bir işletme yok" />
       ) : (
+        <>
+        <Grid container spacing={2} sx={{ mb: 2 }}>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile label="İşletme" value={list.length} note={[...new Set(list.map((b) => b.sector).filter(Boolean))].join(', ') || 'Sektör seçilmedi'} />
+          </Grid>
+          {tiles.branches !== undefined && (
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Şube" value={tiles.branches} note={list.length ? `İşletme başına ${Math.round((tiles.branches / list.length) * 10) / 10}` : undefined} />
+            </Grid>
+          )}
+          {tiles.staff !== undefined && (
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Ekip" value={tiles.staff} note="Sahip dışındaki etkin kişiler" />
+            </Grid>
+          )}
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label="Fatura bilgisi"
+              value={`${list.length - tiles.missing.length}/${list.length}`}
+              trend={tiles.missing.length ? 'bad' : 'good'}
+              change={tiles.missing.length ? `${tiles.missing.map((b) => b.name).join(', ')} eksik` : 'Hepsi tamam'}
+              note="e-Arşiv faturası için unvan, vergi dairesi ve numara"
+            />
+          </Grid>
+        </Grid>
         <Grid container spacing={2}>
           {businesses.data?.map((b) => {
-            const count = branches.data?.filter((br) => br.businessId === b.id).length;
+            const own = branches.data?.filter((br) => br.businessId === b.id);
+            const count = own?.length;
+            const staff = staffOf(b.id);
+            const checks = invoiceReadiness(b);
             return (
               <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Card sx={{ height: '100%' }}>
+                <Card component="section" aria-label={`${b.name} işletmesi`} sx={{ height: '100%' }}>
                   <CardContent>
                     <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
                       <Typography variant="h6" component="h2">
@@ -82,11 +123,42 @@ export function BusinessesPage() {
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
                       {b.sector && <Chip size="small" label={b.sector} />}
                       {count !== undefined && <Chip size="small" variant="outlined" label={`${count} şube`} />}
+                      {staff !== undefined && <Chip size="small" variant="outlined" label={`${staff} kişi`} />}
+                      {b.currency !== 'TRY' && <Chip size="small" variant="outlined" label={b.currency} />}
                     </Stack>
+                    {own && own.length > 0 && (
+                      <Typography variant="body2" sx={{ mt: 1.5 }}>
+                        {own.slice(0, 4).map((br, i) => (
+                          <Box component="span" key={br.id}>
+                            {i > 0 && ', '}
+                            <Link component="button" type="button" onClick={() => navigate('/panel/subeler')} sx={{ verticalAlign: 'baseline' }}>
+                              {br.name}
+                            </Link>
+                          </Box>
+                        ))}
+                        {own.length > 4 && ` ve ${own.length - 4} şube daha`}
+                      </Typography>
+                    )}
                     {(b.legalName || b.taxNumber) && (
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                         {[b.legalName, b.taxOffice && b.taxNumber ? `${b.taxOffice} VD · ${b.taxNumber}` : b.taxNumber].filter(Boolean).join(' · ')}
                       </Typography>
+                    )}
+                    <Box component="ul" aria-label={`${b.name} fatura bilgisi`} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
+                      {checks.map((c) => (
+                        <Stack component="li" key={c.label} direction="row" spacing={0.75} alignItems="center">
+                          {c.done ? <CheckIcon fontSize="small" color="success" /> : <MissingIcon fontSize="small" color="warning" />}
+                          <Typography variant="body2" color={c.done ? 'text.secondary' : 'text.primary'}>
+                            {c.label}
+                            {c.done ? '' : ' eksik'}
+                          </Typography>
+                        </Stack>
+                      ))}
+                    </Box>
+                    {canUpdate && checks.some((c) => !c.done) && (
+                      <Button size="small" sx={{ mt: 1 }} onClick={() => setEditing(b)} aria-label={`${b.name} eksik bilgileri tamamla`}>
+                        Eksikleri tamamla
+                      </Button>
                     )}
                   </CardContent>
                 </Card>
@@ -94,6 +166,7 @@ export function BusinessesPage() {
             );
           })}
         </Grid>
+        </>
       )}
       {editing && <BusinessDialog business={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {breakTypesOf && <BreakTypesDialog businessId={breakTypesOf.id} businessName={breakTypesOf.name} onClose={() => setBreakTypesOf(null)} />}
@@ -107,6 +180,7 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
     (api, form) => (business ? api.patch(`/businesses/${business.id}`, businessBody(form, true)) : api.post('/businesses', businessBody(form, false))),
     ['businesses', 'branches'],
   );
+  const taxProblem = taxNumberProblem(f.taxNumber);
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function submit(e: FormEvent) {
@@ -130,10 +204,17 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Ticari unvan" value={f.legalName} onChange={set('legalName')} />
+            <TextField label="Ticari unvan" value={f.legalName} onChange={set('legalName')} helperText="Faturada görünen tam unvan, örn. Yılmaz Gıda Ltd. Şti." />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label="Vergi dairesi" value={f.taxOffice} onChange={set('taxOffice')} />
-              <TextField label="Vergi numarası" value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric', maxLength: 20 }} />
+              <TextField
+                label="Vergi numarası"
+                value={f.taxNumber}
+                onChange={set('taxNumber')}
+                inputProps={{ inputMode: 'numeric', maxLength: 20 }}
+                error={!!taxProblem}
+                helperText={taxProblem ?? 'Şahıs şirketinde T.C. kimlik numarası'}
+              />
             </Stack>
             <TextField select label="Para birimi" value={f.currency} onChange={set('currency')}>
               <MenuItem value="TRY">Türk lirası (TRY)</MenuItem>
