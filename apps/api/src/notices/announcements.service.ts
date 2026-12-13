@@ -80,6 +80,8 @@ function csvCell(v: string): string {
 @Injectable()
 export class AnnouncementsService {
   private readonly logger = new Logger('Announcements');
+  /** Saat (testlerde değiştirilir). */
+  now: () => Date = () => new Date();
 
   constructor(
     private readonly db: PrismaService,
@@ -234,7 +236,7 @@ export class AnnouncementsService {
   // Seçenekler ve önizleme
   // ---------------------------------------------------------------------------
 
-  async options(access: Access, now = new Date()) {
+  async options(access: Access, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const people = await this.people(tx, branches);
@@ -255,7 +257,7 @@ export class AnnouncementsService {
   }
 
   /** Seçilen hedef kitle şu an kaç kişiye denk geliyor (ilk birkaç adla). */
-  async preview(access: Access, dto: { audience: AnnouncementAudience; branchIds?: string[]; memberIds?: string[] }, now = new Date()) {
+  async preview(access: Access, dto: { audience: AnnouncementAudience; branchIds?: string[]; memberIds?: string[] }, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const people = await this.people(tx, branches);
@@ -312,7 +314,7 @@ export class AnnouncementsService {
         },
         summary: {
           sent: sent.length,
-          sentLast30: sent.filter((a) => a.sentAt && a.sentAt.getTime() >= Date.now() - 30 * DAY).length,
+          sentLast30: sent.filter((a) => a.sentAt && a.sentAt.getTime() >= this.now().getTime() - 30 * DAY).length,
           recipients: totalRecipients,
           readPercent: totalRecipients ? Math.floor((totalRead * 100) / totalRecipients) : 0,
           unread: Math.max(0, totalRecipients - totalRead),
@@ -337,7 +339,7 @@ export class AnnouncementsService {
     const selected = a.audience === 'MEMBERS' ? a.memberIds.map((id) => ({ id, name: personOf.get(id)?.name ?? 'Ayrılmış kişi' })) : [];
     const read = recipients.filter((r) => r.readAt).length;
     const template = a.templateId ? await tx.announcementTemplate.findUnique({ where: { id: a.templateId }, select: { id: true, name: true } }) : null;
-    const wait = a.lastReminderAt ? Math.max(0, Math.ceil((a.lastReminderAt.getTime() + ANNOUNCEMENT_REMIND_COOLDOWN_MS - Date.now()) / 60_000)) : 0;
+    const wait = a.lastReminderAt ? Math.max(0, Math.ceil((a.lastReminderAt.getTime() + ANNOUNCEMENT_REMIND_COOLDOWN_MS - this.now().getTime()) / 60_000)) : 0;
     return {
       ...this.listView(a, read, branches),
       memberIds: a.memberIds,
@@ -502,7 +504,7 @@ export class AnnouncementsService {
   // Gönderim
   // ---------------------------------------------------------------------------
 
-  async send(access: Access, id: string, sendAt: string | undefined, now = new Date()) {
+  async send(access: Access, id: string, sendAt: string | undefined, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
@@ -564,7 +566,7 @@ export class AnnouncementsService {
   }
 
   /** Bütün hesaplarda zamanı gelen duyuruları gönderir. */
-  async sendDue(now = new Date()): Promise<number> {
+  async sendDue(now = this.now()): Promise<number> {
     const accounts = await this.db.run({}, (tx) =>
       tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT scheduled_notice_account_ids AS id FROM scheduled_notice_account_ids(${now.toISOString()}::timestamp)`),
     );
@@ -580,7 +582,7 @@ export class AnnouncementsService {
   }
 
   /** Zamanı gelen duyuruları gönderir (zamanlayıcı). İki sunucu aynı anda çalışsa da her duyuru bir kez gider. */
-  async sendDueForAccount(accountId: string, now = new Date()): Promise<number> {
+  async sendDueForAccount(accountId: string, now = this.now()): Promise<number> {
     return this.db.run({ accountId }, async (tx) => {
       const due = await tx.announcement.findMany({ where: { status: 'SCHEDULED', sendAt: { lte: now }, archivedAt: null }, orderBy: { sendAt: 'asc' }, take: 50 });
       if (!due.length) return 0;
@@ -601,7 +603,7 @@ export class AnnouncementsService {
     });
   }
 
-  async remind(access: Access, id: string, now = new Date()) {
+  async remind(access: Access, id: string, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
@@ -854,7 +856,7 @@ export class AnnouncementsService {
     });
   }
 
-  async myRead(access: Access, id: string, now = new Date()) {
+  async myRead(access: Access, id: string, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const [item] = await this.mine(tx, access, id);
       if (!item) throw new NotFoundException('Duyuru bulunamadı.');

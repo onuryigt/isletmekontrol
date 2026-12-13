@@ -89,6 +89,8 @@ const shiftSpan = (s: { startsAt: Date; endsAt: Date }, tz: string) => `${hmIn(s
 @Injectable()
 export class RemindersService {
   private readonly logger = new Logger('Reminders');
+  /** Saat (testlerde değiştirilir). */
+  now: () => Date = () => new Date();
 
   constructor(
     private readonly db: PrismaService,
@@ -100,7 +102,7 @@ export class RemindersService {
   // ---------------------------------------------------------------------------
 
   /** Zamanı gelen bütün hatırlatmaları gönderir. Dönen sayılar, günlüğe yeni yazılan hatırlatmalardır. */
-  async runDue(now = new Date()): Promise<RunResult> {
+  async runDue(now = this.now()): Promise<RunResult> {
     const accounts = await this.db.run({}, (tx) =>
       tx.$queryRaw<{ id: string }[]>(
         Prisma.sql`SELECT scheduled_notice_account_ids AS id FROM scheduled_notice_account_ids(${now.toISOString()}::timestamp)`,
@@ -118,7 +120,7 @@ export class RemindersService {
     return total;
   }
 
-  async runAccount(accountId: string, now = new Date()): Promise<RunResult> {
+  async runAccount(accountId: string, now = this.now()): Promise<RunResult> {
     const result = emptyResult();
     await this.db.run({ accountId }, async (tx) => {
       const ctx = await this.context(tx);
@@ -563,7 +565,7 @@ export class RemindersService {
   // Bugün geç kalanlar (canlı liste)
   // ---------------------------------------------------------------------------
 
-  async lateList(access: Access, q: { day?: string; branchId?: string }, now = new Date()) {
+  async lateList(access: Access, q: { day?: string; branchId?: string }, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const vis = await visibility(tx, access, 'ATTENDANCE_VIEW');
       if (vis.kind !== 'branches') throw new ForbiddenException('Bu ekranı görmek için ekibin mesai kayıtlarını görme yetkiniz olmalı.');
@@ -663,7 +665,7 @@ export class RemindersService {
   }
 
   /** Giriş yapmamış çalışana yöneticinin elle hatırlatması (15 dakikada bir). */
-  async remindNotStarted(access: Access, shiftId: string, now = new Date()) {
+  async remindNotStarted(access: Access, shiftId: string, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const s = await tx.shift.findUnique({
         where: { id: shiftId },
@@ -722,7 +724,7 @@ export class RemindersService {
   // Otomatik bildirim günlüğü
   // ---------------------------------------------------------------------------
 
-  async log(access: Access, q: { from?: string; to?: string; kind?: string; branchId?: string; q?: string; limit?: number }, now = new Date()) {
+  async log(access: Access, q: { from?: string; to?: string; kind?: string; branchId?: string; q?: string; limit?: number }, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const vis = await visibility(tx, access, 'ANNOUNCEMENT_MANAGE');
       if (vis.kind !== 'branches') throw new ForbiddenException('Bildirim günlüğünü görme yetkiniz yok.');

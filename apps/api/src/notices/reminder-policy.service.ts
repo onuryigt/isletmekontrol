@@ -19,10 +19,14 @@ const READ_PERMISSIONS = ['BUSINESS_UPDATE', 'ATTENDANCE_VIEW', 'SHIFT_MANAGE', 
 
 @Injectable()
 export class ReminderPolicyService {
+  /** Saat (testlerde değiştirilir). */
+  now: () => Date = () => new Date();
+
   constructor(private readonly db: PrismaService) {}
 
   private readable(access: Access, businessId: string) {
     return READ_PERMISSIONS.some((p) => {
+      if (access.scopeOf(p) === 'OWN') return false;
       const v = access.visibleBusinessIds(p);
       return v === 'ALL' || (Array.isArray(v) && v.includes(businessId));
     });
@@ -85,7 +89,7 @@ export class ReminderPolicyService {
   }
 
   /** Çalışan kendi vardiyasını gördüğünü onaylar. */
-  async confirmShift(access: Access, shiftId: string, now = new Date()) {
+  async confirmShift(access: Access, shiftId: string, now = this.now()) {
     return this.db.run(access, async (tx) => {
       const shift = await tx.shift.findUnique({ where: { id: shiftId } });
       if (!shift || shift.membershipId !== access.membershipId) throw new NotFoundException('Vardiya bulunamadı.');
