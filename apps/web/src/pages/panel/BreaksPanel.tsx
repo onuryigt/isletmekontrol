@@ -11,7 +11,9 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Grid,
   IconButton,
+  Link,
   List,
   ListItem,
   ListItemText,
@@ -25,12 +27,17 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import type { AttendanceBreak, AttendanceRecord, BreakType } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
+import { Meter, StatTile } from '../../components/ui';
+import { can } from '../../lib/permissions';
 import { useAccountMutation, useBreaks, useBreakTypes } from '../../lib/queries';
+import { useAccess } from '../../lib/session';
+import { breakStats, byHour, byType, hourRange, overLimit } from './breakInsights';
 
 const BREAK_KEYS = ['attendance', 'breaks', 'attendance-me', 'overview'];
 
@@ -46,16 +53,106 @@ export function breakLabel(b: Pick<AttendanceBreak, 'typeName' | 'paid'>): strin
 /** Seçili aralıktaki molaların kişi bazında özeti; uzun molalar işaretlenir. */
 export function BreaksSection(props: { params: { from: string; to: string; branchId?: string }; enabled: boolean }) {
   const breaks = useBreaks(props.params, props.enabled);
+  const { data: access } = useAccess();
+  const navigate = useNavigate();
+  const rows = breaks.data?.rows ?? [];
+  const stats = useMemo(() => breakStats(rows), [rows]);
+  const types = useMemo(() => byType(rows), [rows]);
+  const hours = useMemo(() => byHour(rows), [rows]);
   if (breaks.isPending) return <Loading />;
   if (breaks.error) return <ErrorAlert error={breaks.error} />;
-  const { rows, people } = breaks.data;
+  const { people } = breaks.data;
   if (rows.length === 0) return null;
   const long = rows.filter((r) => r.long);
+  const peak = hours.reduce<{ hour: number; count: number } | null>((b, h) => (!b || h.count > b.count ? h : b), null);
+  const maxHour = Math.max(1, ...hours.map((h) => h.count));
+  const personLink = (id: string, name: string) =>
+    can(access, 'MEMBER_VIEW') ? (
+      <Link component="button" type="button" onClick={() => navigate(`/panel/kisiler/${id}`)} sx={{ textAlign: 'left' }}>
+        {name}
+      </Link>
+    ) : (
+      name
+    );
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         Molalar
       </Typography>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Mola sayısı" value={stats.count} note={`${stats.people} kişi`} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Ortalama mola" value={fmtDuration(stats.avgMinutes)} note="Mola başına" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Sınırı aşan"
+            value={`%${stats.longPct}`}
+            trend={stats.longCount ? 'bad' : 'good'}
+            change={stats.longCount ? `${stats.longCount} uzun mola` : 'Hepsi sınır içinde'}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Çalışmadan düşen" value={fmtDuration(stats.unpaidMinutes)} note="Ücretsiz molaların toplamı" />
+        </Grid>
+      </Grid>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 12, md: 7 }}>
+          <Card>
+            <Table size="small" aria-label="Mola türlerine göre">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Tür</TableCell>
+                  <TableCell align="right">Adet</TableCell>
+                  <TableCell align="right">Ortalama</TableCell>
+                  <TableCell align="right">Sınır</TableCell>
+                  <TableCell align="right">Uzun</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {types.map((t) => (
+                  <TableRow key={`${t.name}|${t.paid}`}>
+                    <TableCell>{breakLabel({ typeName: t.name, paid: t.paid })}</TableCell>
+                    <TableCell align="right">{t.count}</TableCell>
+                    <TableCell align="right" sx={{ color: t.avgMinutes > t.limitMinutes ? 'warning.main' : undefined, fontWeight: t.avgMinutes > t.limitMinutes ? 600 : undefined }}>
+                      {fmtDuration(t.avgMinutes)}
+                    </TableCell>
+                    <TableCell align="right">{t.limitMinutes} dk</TableCell>
+                    <TableCell align="right">{t.longCount || '—'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        </Grid>
+        <Grid size={{ xs: 12, md: 5 }}>
+          <Card component="section" aria-label="Molalar hangi saatte" sx={{ p: 2 }}>
+            <Typography variant="subtitle2">Molalar hangi saatte</Typography>
+            {peak && (
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                En çok {hourRange(peak.hour)} arası ({peak.count} mola).
+              </Typography>
+            )}
+            <Stack spacing={0.75}>
+              {hours.map((h) => (
+                <Stack key={h.hour} direction="row" spacing={1} alignItems="center">
+                  <Typography variant="caption" sx={{ width: 40, flexShrink: 0 }}>
+                    {String(h.hour).padStart(2, '0')}:00
+                  </Typography>
+                  <Box sx={{ flex: 1 }}>
+                    <Meter value={h.count} max={maxHour} label={`${hourRange(h.hour)} mola sayısı`} height={6} />
+                  </Box>
+                  <Typography variant="caption" sx={{ width: 24, textAlign: 'right' }}>
+                    {h.count}
+                  </Typography>
+                </Stack>
+              ))}
+            </Stack>
+          </Card>
+        </Grid>
+      </Grid>
       <Card>
         <Table size="small" aria-label="Kişi bazında molalar">
           <TableHead>
@@ -64,16 +161,18 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
               <TableCell>Mola</TableCell>
               <TableCell>Toplam</TableCell>
               <TableCell>Ücretsiz</TableCell>
+              <TableCell>Ortalama</TableCell>
               <TableCell />
             </TableRow>
           </TableHead>
           <TableBody>
             {people.map((p) => (
               <TableRow key={p.membershipId}>
-                <TableCell>{p.personName}</TableCell>
+                <TableCell>{personLink(p.membershipId, p.personName)}</TableCell>
                 <TableCell>{p.count}</TableCell>
                 <TableCell>{fmtDuration(p.minutes)}</TableCell>
                 <TableCell>{fmtDuration(p.unpaidMinutes)}</TableCell>
+                <TableCell>{p.count ? fmtDuration(Math.round(p.minutes / p.count)) : '—'}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {p.onBreak && <Chip size="small" color="info" label="Molada" sx={{ mr: 1 }} />}
                   {p.longCount > 0 && <Chip size="small" color="warning" label={`${p.longCount} uzun mola`} />}
@@ -105,7 +204,7 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
                         {fmtDuration(r.minutes)}
                       </Typography>{' '}
                       <Typography component="span" variant="caption" color="text.secondary">
-                        / sınır {r.limitMinutes} dk
+                        / sınır {r.limitMinutes} dk{overLimit(r) ? ` · +${overLimit(r)} dk` : ''}
                       </Typography>
                     </TableCell>
                   </TableRow>

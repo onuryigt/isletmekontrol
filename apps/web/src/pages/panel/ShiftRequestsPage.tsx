@@ -10,17 +10,20 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  Grid,
+  Link,
   Stack,
   Tab,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { ShiftRequest } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useShiftRequestsToDecide } from '../../lib/queries';
@@ -28,11 +31,33 @@ import { useSharedBranch } from '../../lib/sharedBranch';
 import { crossBranchText, expiryText, requestSummary, waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { Row, SimpleTable } from './SalesInsights';
+import {
+  byRequester,
+  durationText,
+  filterRequests,
+  hoursLeft,
+  isUrgent,
+  REQUEST_TYPES,
+  requestStats,
+  typeCounts,
+  type TypeFilter,
+} from './shiftRequestInsights';
 
 type TabKey = 'OPEN' | 'DONE';
 
 /** Bir talep: bekliyorsa onayla / (notla) reddet; değilse durumu. */
-function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest; highlighted: boolean; onReject(r: ShiftRequest): void }) {
+function RequestCard({
+  request,
+  highlighted,
+  onReject,
+  openPerson,
+}: {
+  request: ShiftRequest;
+  highlighted: boolean;
+  onReject(r: ShiftRequest): void;
+  openPerson?: (id: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (highlighted) ref.current?.scrollIntoView?.({ block: 'center' });
@@ -45,6 +70,8 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
   const pending = request.status === 'PENDING';
   const cross = crossBranchText(request);
   const expiry = expiryText(request);
+  const now = new Date();
+  const left = isUrgent(request, now) ? hoursLeft(request, now) : null;
 
   return (
     <Card
@@ -59,9 +86,15 @@ function RequestCard({ request, highlighted, onReject }: { request: ShiftRequest
             {SHIFT_REQUEST_TYPE_LABEL[request.type]} · {request.branchName}
             {request.crossBranch ? ` ↔ ${request.targetBranchName}` : ''}
           </Typography>
+          {left !== null && <StatusBadge status="critical" label={`${durationText(left)} içinde kapanır`} />}
           <Chip size="small" color={s.color} label={s.label} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'MANAGER')}</Typography>
+        {openPerson && (
+          <Link component="button" type="button" variant="body2" onClick={() => openPerson(request.requesterId)} sx={{ mt: 0.5 }}>
+            {request.requesterName} kişi kartı
+          </Link>
+        )}
         {cross && (
           <Typography variant="body2" color="info.main" sx={{ mt: 0.5 }}>
             {cross}
@@ -155,6 +188,40 @@ function RejectDialog({ request, onClose }: { request: ShiftRequest; onClose(): 
   );
 }
 
+/** Üstteki dört kart: bekleyen, başka onayda, onay oranı, karar süresi. */
+function RequestTiles({ stats }: { stats: ReturnType<typeof requestStats> }) {
+  return (
+    <Grid container spacing={1.5} sx={{ mb: 2 }}>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Onayınızı bekleyen"
+          value={stats.toDecide}
+          trend={stats.urgentToDecide ? 'bad' : 'neutral'}
+          note={stats.urgentToDecide ? `${stats.urgentToDecide} tanesi 24 saat içinde kendiliğinden kapanır` : stats.toDecide ? 'acil olan yok' : 'şu an karar bekleyen yok'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Başka onayda" value={stats.elsewhere} note="iş arkadaşının yanıtı ya da diğer şubenin onayı" />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Onay oranı"
+          value={stats.approvalPct === null ? '—' : `%${stats.approvalPct}`}
+          note={stats.decided ? `son 30 günde ${stats.approved} onay, ${stats.rejected} ret` : 'son 30 günde karar yok'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Karar süresi"
+          value={stats.medianDecisionHours === null ? '—' : durationText(stats.medianDecisionHours)}
+          trend={stats.expired ? 'bad' : 'neutral'}
+          note={stats.expired ? `${stats.expired} talep karar verilmeden kapandı` : 'talepten karara, ortanca'}
+        />
+      </Grid>
+    </Grid>
+  );
+}
+
 /**
  * Yönetici (V2 panel): kapsadığı şubelerin vardiya değişikliği, takas ve devir
  * talepleri. Onay bekleyenler önce; `?id=` (bildirimden) en üstte ve çerçeveli.
@@ -172,13 +239,24 @@ export function ShiftRequestsPage() {
   const open = useShiftRequestsToDecide('OPEN', true, branchId || undefined);
   const openList = open.data ?? [];
   const focusDone = !!focusId && open.isSuccess && !openList.some((r) => r.id === focusId);
-  const done = useShiftRequestsToDecide('DONE', tab === 'DONE' || focusDone, branchId || undefined);
-  const focusedDone = focusDone ? (done.data ?? []).find((r) => r.id === focusId) : undefined;
-  const rank = (r: ShiftRequest) => (r.id === focusId ? 0 : r.status === 'PENDING' && r.canDecide ? 1 : 2);
+  // Sonuçlananlar özet kartları için de gerekir (son 30 gün).
+  const done = useShiftRequestsToDecide('DONE', true, branchId || undefined);
+  const doneList = done.data ?? [];
+  const focusedDone = focusDone ? doneList.find((r) => r.id === focusId) : undefined;
+  const navigate = useNavigate();
+  const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
+  const [q, setQ] = useState('');
+  const [type, setType] = useState<TypeFilter>('ALL');
+  const now = useMemo(() => new Date(), [open.dataUpdatedAt]);
+  const rank = (r: ShiftRequest) => (r.id === focusId ? 0 : r.status === 'PENDING' && r.canDecide ? (isUrgent(r, now) ? 1 : 2) : 3);
   const sorted = [...openList].sort((a, b) => rank(a) - rank(b));
   const waiting = waitingCount(openList);
   const current = tab === 'OPEN' ? open : done;
-  const list = tab === 'OPEN' ? sorted : (done.data ?? []);
+  const all = tab === 'OPEN' ? sorted : doneList;
+  const list = filterRequests(all, q, type);
+  const counts = typeCounts(all);
+  const stats = requestStats(openList, doneList, now);
+  const people = byRequester(openList, doneList);
 
   return (
     <>
@@ -207,9 +285,30 @@ export function ShiftRequestsPage() {
           {focusedDone.status === 'EXPIRED' && focusedDone.expiredReasonText ? ` (${focusedDone.expiredReasonText.toLocaleLowerCase('tr')})` : ''}.
         </Alert>
       )}
+      {open.isSuccess && <RequestTiles stats={stats} />}
+      {all.length > 0 && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
+          <Stack direction="row" spacing={1} role="group" aria-label="Talep türü" sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+            <Chip label={`Tümü (${all.length})`} color={type === 'ALL' ? 'primary' : 'default'} variant={type === 'ALL' ? 'filled' : 'outlined'} onClick={() => setType('ALL')} />
+            {REQUEST_TYPES.filter((t) => counts[t] > 0).map((t) => (
+              <Chip
+                key={t}
+                label={`${SHIFT_REQUEST_TYPE_LABEL[t]} (${counts[t]})`}
+                color={type === t ? 'primary' : 'default'}
+                variant={type === t ? 'filled' : 'outlined'}
+                onClick={() => setType(t)}
+              />
+            ))}
+          </Stack>
+          <Box sx={{ flex: 1 }} />
+          <TextField size="small" label="Kişi ya da şube ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+        </Stack>
+      )}
       <ErrorAlert error={current.error} />
       {current.isPending ? (
         <Loading />
+      ) : list.length === 0 && all.length > 0 ? (
+        <EmptyState title="Eşleşen talep yok" text="Aramayı ya da tür seçimini değiştirin." />
       ) : list.length === 0 ? (
         tab === 'OPEN' ? (
           <EmptyState title="Açık talep yok" text="Personel vardiya değişikliği ya da takas istediğinde burada görünür ve size bildirim gelir." />
@@ -219,9 +318,36 @@ export function ShiftRequestsPage() {
       ) : (
         <Stack spacing={1.5}>
           {list.map((r) => (
-            <RequestCard key={r.id} request={r} highlighted={r.id === focusId} onReject={setRejecting} />
+            <RequestCard key={r.id} request={r} highlighted={r.id === focusId} onReject={setRejecting} openPerson={openPerson} />
           ))}
         </Stack>
+      )}
+      {people.length > 1 && (
+        <Box sx={{ mt: 3 }}>
+          <SectionCard title="Kim ne sıklıkla talep ediyor" subtitle="Açık talepler ve son 30 günde sonuçlananlar">
+            <SimpleTable head={['Kişi', 'Talep', 'Açık', 'Onaylanan', 'Reddedilen', 'Süresi dolan']} label="Talep edenler">
+              {people.slice(0, 8).map((p) => (
+                <Row
+                  key={p.id}
+                  cells={[
+                    openPerson ? (
+                      <Link component="button" type="button" onClick={() => openPerson(p.id)}>
+                        {p.name}
+                      </Link>
+                    ) : (
+                      p.name
+                    ),
+                    p.total,
+                    p.open,
+                    p.approved,
+                    p.rejected,
+                    p.expired,
+                  ]}
+                />
+              ))}
+            </SimpleTable>
+          </SectionCard>
+        </Box>
       )}
       {rejecting && <RejectDialog request={rejecting} onClose={() => setRejecting(null)} />}
     </>

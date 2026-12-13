@@ -14,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Grid,
   IconButton,
   List,
   ListItem,
@@ -35,7 +36,10 @@ import { can } from '../../lib/permissions';
 import { SHIFT_TEMPLATE_INVALIDATE, useAccountMutation, useBranches, useBranchStaff, useBusinesses, useShiftTemplates } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
+import { Meter, StatTile, StatusBadge } from '../../components/ui';
 import { BranchSelect } from './BranchFilter';
+import { Row as TableRow, SimpleTable } from './SalesInsights';
+import { busiestDay, personLoads, slotHours, templateWarnings, weekLoad, WEEKLY_LIMIT_H } from './templateInsights';
 
 export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const SHORT_WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -104,6 +108,7 @@ export function ShiftTemplatesPage() {
         />
       ) : (
         <Stack spacing={2}>
+          <TemplateTiles templates={templates.data!} />
           {templates.data!.map((t) => (
             <Card key={t.id} component="section" aria-label={`${t.name} şablonu`}>
               <CardContent>
@@ -135,6 +140,7 @@ export function ShiftTemplatesPage() {
                     Şablondaki bazı kişiler artık çalışmıyor; uygularken o satırlar açık vardiya olur.
                   </Typography>
                 )}
+                <TemplateDepth template={t} />
               </CardContent>
               {t.canManage && (
                 <CardActions>
@@ -277,6 +283,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
                 Satır ekle
               </Button>
             </Box>
+            <DraftSummary rows={rows} people={people} />
             {touched && rowError && <Alert severity="error">{rowError}</Alert>}
           </Stack>
         </DialogContent>
@@ -288,6 +295,136 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
         </DialogActions>
       </form>
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Derinlik: özet kartlar, gün gün yük, kişi başı saat, canlı taslak özeti.
+
+function TemplateTiles({ templates }: { templates: ShiftTemplate[] }) {
+  const stats = useMemo(() => {
+    const neverApplied = templates.filter((t) => !t.lastAppliedWeek).length;
+    const last = [...templates].filter((t) => t.lastAppliedAt).sort((a, b) => (b.lastAppliedAt! > a.lastAppliedAt! ? 1 : -1))[0];
+    const warned = templates.filter((t) => templateWarnings(t.slots).some((w) => !w.endsWith('boş kalıyor.'))).length;
+    let top: { name: string; hours: number; template: string } | null = null;
+    for (const t of templates) for (const p of personLoads(t.slots)) if (!top || p.hours > top.hours) top = { name: p.name, hours: p.hours, template: t.name };
+    return { neverApplied, last, warned, top };
+  }, [templates]);
+  return (
+    <Grid container spacing={2}>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Şablon" value={templates.length} note={stats.neverApplied ? `${stats.neverApplied} tanesi hiç uygulanmadı` : 'Hepsi en az bir kez uygulandı'} />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Son uygulanan"
+          value={stats.last ? stats.last.name : '—'}
+          note={stats.last ? `${fmtDate(stats.last.lastAppliedWeek!)} haftasına` : 'Henüz bir haftaya uygulanmadı'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Uyarısı olan"
+          value={stats.warned}
+          trend={stats.warned ? 'bad' : 'good'}
+          change={stats.warned ? 'Kartlarda ayrıntısı var' : undefined}
+          note={stats.warned ? undefined : 'Yasal sınır ve ayrılan kişi sorunu yok'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="En yüksek kişi saati"
+          value={stats.top ? `${stats.top.hours} sa` : '—'}
+          trend={stats.top && stats.top.hours > WEEKLY_LIMIT_H ? 'bad' : undefined}
+          note={stats.top ? `${stats.top.name}, ${stats.top.template}` : 'Şablonlarda kişi atanmamış'}
+        />
+      </Grid>
+    </Grid>
+  );
+}
+
+function TemplateDepth({ template: t }: { template: ShiftTemplate }) {
+  const days = useMemo(() => weekLoad(t.slots), [t.slots]);
+  const people = useMemo(() => personLoads(t.slots), [t.slots]);
+  const warnings = useMemo(() => templateWarnings(t.slots).filter((w) => !w.includes('artık çalışmıyor')), [t.slots]);
+  const peak = busiestDay(days);
+  const maxHours = Math.max(1, ...days.map((d) => d.hours));
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Box component="ul" aria-label={`${t.name} gün gün`} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 1 }}>
+        {days.map((d) => (
+          <Box component="li" key={d.weekday} aria-label={`${WEEKDAYS[d.weekday - 1]}: ${d.people} kişi, ${d.hours} sa`} sx={{ minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: peak?.weekday === d.weekday ? 700 : 400 }}>
+              {SHORT_WEEKDAYS[d.weekday - 1]}
+            </Typography>
+            <Meter value={d.hours} max={maxHours} label={`${WEEKDAYS[d.weekday - 1]} yükü`} height={6} />
+            <Typography variant="body2" sx={{ mt: 0.5 }} noWrap>
+              {d.shifts ? `${d.people} kişi` : 'Boş'}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap component="div">
+              {d.shifts ? `${d.hours} sa${d.open ? ` · ${d.open} açık` : ''}` : '—'}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+      {peak && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          En yoğun gün {WEEKDAYS[peak.weekday - 1]}: {peak.people} kişi, {peak.hours} kişi-saat.
+        </Typography>
+      )}
+      {warnings.length > 0 && (
+        <Box component="ul" aria-label={`${t.name} uyarıları`} sx={{ m: 0, mt: 1, pl: 2.5 }}>
+          {warnings.map((w) => (
+            <Typography component="li" variant="body2" color={w.includes('sınır') ? 'error' : 'text.secondary'} key={w}>
+              {w}
+            </Typography>
+          ))}
+        </Box>
+      )}
+      {people.length > 0 && (
+        <Box sx={{ mt: 1.5 }}>
+          <SimpleTable head={['Kişi', 'Gün', 'Haftalık', 'Durum']} label={`${t.name} kişi başı saat`}>
+            {people.map((p) => (
+              <TableRow
+                key={p.membershipId}
+                cells={[
+                  p.name,
+                  `${p.days} gün`,
+                  `${p.hours} sa`,
+                  <StatusBadge
+                    key="b"
+                    status={!p.active ? 'locked' : p.overWeekly || p.overDaily ? 'critical' : p.hours > WEEKLY_LIMIT_H - 5 ? 'behind' : 'ontrack'}
+                    label={!p.active ? 'Ayrıldı' : p.overWeekly ? '45 sa üstü' : p.overDaily ? 'Günlük 11 sa üstü' : p.hours > WEEKLY_LIMIT_H - 5 ? 'Sınıra yakın' : 'Uygun'}
+                  />,
+                ]}
+              />
+            ))}
+          </SimpleTable>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+function DraftSummary({ rows, people }: { rows: Row[]; people: StaffPerson[] }) {
+  const names = useMemo(() => Object.fromEntries(people.map((p) => [p.membershipId, p.fullName])), [people]);
+  const valid = rows.filter((r) => r.start && r.end && r.start !== r.end && r.headcount >= 1);
+  const slots = valid.map((r) => ({ weekday: r.weekday, start: r.start, end: r.end, headcount: r.headcount, membershipId: r.membershipId || null }));
+  const total = Math.round(slots.reduce((a, s) => a + slotHours(s) * s.headcount, 0) * 10) / 10;
+  const open = slots.filter((s) => !s.membershipId).reduce((a, s) => a + s.headcount, 0);
+  const warnings = templateWarnings(slots, names).filter((w) => w.includes('sınır'));
+  if (!slots.length) return null;
+  return (
+    <Box aria-label="Taslak özeti" component="section">
+      <Typography variant="body2">
+        Haftada {total} kişi-saat · {slots.length} satır{open ? ` · ${open} kişilik açık vardiya` : ''}
+      </Typography>
+      {warnings.map((w) => (
+        <Alert key={w} severity="warning" sx={{ mt: 1 }}>
+          {w}
+        </Alert>
+      ))}
+    </Box>
   );
 }
 
