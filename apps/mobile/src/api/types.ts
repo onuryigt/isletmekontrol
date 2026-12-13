@@ -663,7 +663,7 @@ export interface AuditPage {
   nextBefore: string | null;
 }
 
-export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'ACCOUNT';
+export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'DOC_ACKS' | 'ACCOUNT';
 
 export interface NotificationCategoryPref {
   code: NotificationCategoryCode;
@@ -852,4 +852,72 @@ export interface MyBonusPlan {
 
 export interface MyBonus {
   plans: MyBonusPlan[];
+}
+
+// ---- Belge ve sözleşme onayı (45. aşama) ----
+
+export type AckPersonState = 'INFO' | 'CONFIRMED' | 'REJECTED' | 'OVERDUE' | 'PENDING';
+export type AckResponseKind = 'QUESTION' | 'REJECTION';
+
+export interface AckConfirmationRef {
+  recordNo: string;
+  versionNumber: number;
+  confirmedAt: string;
+  contentHash: string;
+}
+
+/** Kişiye sunulan belge (liste satırı). */
+export interface MyAckDocument {
+  id: string;
+  title: string;
+  type: { id: string; name: string } | null;
+  archived: boolean;
+  inAudience: boolean;
+  requiresConfirmation: boolean;
+  state: AckPersonState;
+  stateLabel: string;
+  dueDate: string | null;
+  versionId: string;
+  versionNumber: number;
+  publishedAt: string;
+  hasFile: boolean;
+  updatedSinceConfirm: boolean;
+  confirmation: AckConfirmationRef | null;
+  canConfirm: boolean;
+}
+
+export interface MyAckDocuments {
+  documents: MyAckDocument[];
+  pendingCount: number;
+  overdueCount: number;
+}
+
+export interface MyAckResponse {
+  id: string;
+  kind: AckResponseKind;
+  note: string;
+  versionNumber: number;
+  createdAt: string;
+  answer: string | null;
+  answeredAt: string | null;
+  answeredByName: string | null;
+}
+
+export interface MyAckDocumentDetail extends MyAckDocument {
+  version: {
+    id: string;
+    number: number;
+    title: string;
+    body: string;
+    changeNote: string | null;
+    publishedAt: string;
+    file: { name: string; mime: string; size: number } | null;
+  };
+  openedAt: string | null;
+  history: AckConfirmationRef[];
+  responses: MyAckResponse[];
+  canRespond: boolean;
+  canReject: boolean;
+  statement: string;
+  legalNote: string;
 }

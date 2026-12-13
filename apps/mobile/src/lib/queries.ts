@@ -9,6 +9,8 @@ import type {
   LeaveStatus,
   ManagedBranch,
   ManagedOpenShift,
+  MyAckDocumentDetail,
+  MyAckDocuments,
   MyCounts,
   MyAvailability,
   NotificationList,
@@ -39,6 +41,10 @@ export function qs(params: Record<string, string | undefined>) {
 }
 
 export const useMyBonus = () => useAccountQuery<MyBonus>('bonus-mine', '/bonus/my');
+/** Kişiye sunulan belgeler (belge ve sözleşme onayı). */
+export const useMyAckDocuments = () => useAccountQuery<MyAckDocuments>('ack-mine', '/ack-documents/my');
+export const useMyAckDocument = (id: string | undefined) =>
+  useAccountQuery<MyAckDocumentDetail>('ack-mine-detail', `/ack-documents/my/${id}`, !!id, [id]);
 export const useMyCounts = () => useAccountQuery<MyCounts>('counts-mine', '/counts/my');
 export const useAttendanceMe = () => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me');
 export const useShifts = (params: { from: string; to: string; branchId?: string }, enabled = true) =>

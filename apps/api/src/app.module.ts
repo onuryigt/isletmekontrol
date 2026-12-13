@@ -48,6 +48,10 @@ import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
 import { BonusController } from './bonus/bonus.controller';
 import { BonusService } from './bonus/bonus.service';
+import { AckDocumentsController, MyAckDocumentsController } from './ack-documents/ack-documents.controller';
+import { AckDocumentsScheduler } from './ack-documents/ack-documents.scheduler';
+import { AckDocumentsService } from './ack-documents/ack-documents.service';
+import { AckFileStorage } from './ack-documents/ack-file-storage';
 import { CountsController } from './counts/counts.controller';
 import { CountsService } from './counts/counts.service';
 import { TimesheetController } from './timesheet/timesheet.controller';
@@ -102,7 +106,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -123,6 +127,9 @@ function jwtSecret() {
     ReportsService,
     TimesheetService,
     CountsService,
+    AckDocumentsService,
+    AckFileStorage,
+    AckDocumentsScheduler,
     BonusService,
     SalesSourcesService,
     SalesReportsService,

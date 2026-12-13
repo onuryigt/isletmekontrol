@@ -130,6 +130,11 @@ Yapılanlar:
   şube bazlı kurallarla listelenir, yöneticiye bildirilir ve "sorun yok" ya
   da "sorunlu" diye incelenir; indirim raporu oran, personel, şube ve güne
   göre kırılır (`docs/asama-37.md`).
+- **45. aşama:** belge ve sözleşme onayı: yönetici sözleşme, yönetmelik ya da
+  talimatı hedef kitleye yayınlar; personel web ve telefondan sonuna kadar
+  okuyup parolasını yeniden girerek okundu onayı verir; sürüm, hatırlatma,
+  son gün, soru ve itiraz, kişi kişi durum, CSV ve yazdırılabilir onay kaydı.
+  Uygulama içi onay kaydıdır, elektronik imza değildir (`docs/asama-45.md`).
 
 ## Yapı
 

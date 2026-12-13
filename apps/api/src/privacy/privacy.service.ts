@@ -183,6 +183,30 @@ export class PrivacyService {
               orderBy: { createdAt: 'asc' },
             }),
           ]);
+          // Belge onayı (45. aşama): kişinin verdiği okundu onayları ile soru ve itirazları.
+          const [ackConfirmations, ackResponses] = await Promise.all([
+            tx.ackDocumentConfirmation.findMany({
+              where: { membershipId: mid },
+              select: {
+                versionNumber: true,
+                personName: true,
+                statement: true,
+                contentHash: true,
+                method: true,
+                openedAt: true,
+                confirmedAt: true,
+                ip: true,
+                userAgent: true,
+                document: { select: { title: true } },
+              },
+              orderBy: { confirmedAt: 'asc' },
+            }),
+            tx.ackDocumentResponse.findMany({
+              where: { membershipId: mid },
+              select: { kind: true, note: true, versionNumber: true, createdAt: true, answer: true, answeredAt: true, document: { select: { title: true } } },
+              orderBy: { createdAt: 'asc' },
+            }),
+          ]);
           return {
             account: m.account,
             role: m.role.name,
@@ -204,6 +228,8 @@ export class PrivacyService {
               endsAt: openShift.endsAt,
               branch: openShift.branch.name,
             })),
+            documentConfirmations: ackConfirmations.map(({ document, ...c }) => ({ ...c, document: document.title })),
+            documentResponses: ackResponses.map(({ document, ...r }) => ({ ...r, document: document.title })),
           };
         }),
       );
@@ -306,6 +332,13 @@ export class PrivacyService {
       const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
       const saleAlertSettings = await tx.saleAlertSettings.findMany({ orderBy: { createdAt: 'asc' } });
       const saleReviews = await tx.saleReview.findMany({ orderBy: { reviewedAt: 'asc' } });
+      // Belge onayı (45. aşama). Ek dosyaların kendisi dökümde yer almaz; adı, boyutu ve özeti yer alır.
+      const ackDocumentTypes = await tx.ackDocumentType.findMany({ orderBy: { createdAt: 'asc' } });
+      const ackDocuments = await tx.ackDocument.findMany({ include: { audiences: true }, orderBy: { createdAt: 'asc' } });
+      const ackDocumentVersions = await tx.ackDocumentVersion.findMany({ omit: { fileKey: true }, orderBy: [{ documentId: 'asc' }, { number: 'asc' }] });
+      const ackDocumentConfirmations = await tx.ackDocumentConfirmation.findMany({ orderBy: { confirmedAt: 'asc' } });
+      const ackDocumentResponses = await tx.ackDocumentResponse.findMany({ orderBy: { createdAt: 'asc' } });
+      const ackDocumentMarks = await tx.ackDocumentMark.findMany({ orderBy: { createdAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -347,6 +380,12 @@ export class PrivacyService {
         posDayCloses,
         saleAlertSettings,
         saleReviews,
+        ackDocumentTypes,
+        ackDocuments,
+        ackDocumentVersions,
+        ackDocumentConfirmations,
+        ackDocumentResponses,
+        ackDocumentMarks,
         tasks,
         leaveRequests: leaves,
         shiftRequests,
