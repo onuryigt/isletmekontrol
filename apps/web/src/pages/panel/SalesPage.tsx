@@ -74,7 +74,7 @@ export function salesQuery(f: SalesFilters, extra: Record<string, string> = {}):
   return p.toString();
 }
 
-export function salesRangeError(f: SalesFilters): string | null {
+export function salesRangeError(f: Pick<SalesFilters, 'from' | 'to'>): string | null {
   if (!f.from || !f.to) return 'Başlangıç ve bitiş gününü seçin.';
   if (f.from > f.to) return 'Başlangıç günü bitişten sonra olamaz.';
   const days = (new Date(`${f.to}T00:00:00Z`).getTime() - new Date(`${f.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;

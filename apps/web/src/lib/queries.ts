@@ -34,6 +34,12 @@ import type {
   BonusPlan,
   BonusResults,
   MyBonus,
+  DiscountReport,
+  SaleAlertList,
+  SaleAlertSettings,
+  SaleAlertSummary,
+  SaleDetail,
+  SalesList,
 } from '../api/types';
 import { useSession } from './session';
 
@@ -44,6 +50,21 @@ function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey
     queryKey: [name, accountId, ...extraKey],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
+  });
+}
+
+/**
+ * Süzgeçli ve sayfalı listeler için: sayfa ya da süzgeç değişirken eski
+ * satırlar yerinde kalır (liste boşalıp dolmaz). Hesap değişmişse önceki
+ * hesabın verisi gösterilmez.
+ */
+function useAccountListQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery<T>({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
   });
 }
 
@@ -125,6 +146,18 @@ export const useBonusResults = (planId: string, day: string | undefined, enabled
 export const useBonusAdjustments = (planId: string, day: string | undefined, enabled = true) =>
   useAccountQuery<BonusAdjustment[]>('bonus-adjustments', `/bonus/plans/${planId}/points${qs({ day })}`, enabled && !!planId, [planId, day ?? '']);
 export const useMyBonus = (enabled = true) => useAccountQuery<MyBonus>('bonus-mine', '/bonus/my', enabled);
+
+// ---- Fişler, şüpheli işlemler, indirim raporu (37. aşama). Yollar `lib/receipts.ts` içinde kurulur. ----
+export const useSalesList = (path: string, enabled = true) => useAccountListQuery<SalesList>('sales-list', path, enabled);
+export const useSaleDetail = (saleId: string, enabled = true) => useAccountQuery<SaleDetail>('sale-detail', `/sales/${saleId}`, enabled && !!saleId, [saleId]);
+export const useSaleAlerts = (path: string, enabled = true) => useAccountListQuery<SaleAlertList>('sale-alerts', path, enabled);
+export const useSaleAlertSummary = (path: string, enabled = true) => useAccountListQuery<SaleAlertSummary>('sale-alert-summary', path, enabled);
+export const useDiscountReport = (path: string, enabled = true) => useAccountListQuery<DiscountReport>('sale-discounts', path, enabled);
+export const useSaleAlertSettings = (enabled = true) => useAccountQuery<SaleAlertSettings>('sale-alert-settings', '/sales-alerts/settings', enabled);
+/** İnceleme kaydedilince ya da geri alınınca yenilenecek listeler. */
+export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary'];
+/** Şube kuralı değişince hangi fişin şüpheli sayıldığı da değişir. */
+export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-discounts'];
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];

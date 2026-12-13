@@ -1052,9 +1052,187 @@ export interface SaleListRow {
   status: SaleStatus;
   total: number;
   discountTotal: number;
+  /** Ödeme bilgisi gelmemişse null. */
+  paidTotal: number | null;
   cancelledAt: string | null;
+  /** Fiş önce tamamlanmış geldi, sonra iptal edildi. */
+  cancelledAfterClose: boolean;
+  staffName: string | null;
   itemCount: number;
-  payments: { method: string; label: string; amount: number }[];
+  /** Şubenin kurallarına göre şüpheli işlem türleri (yoksa boş). */
+  flags: SuspiciousKind[];
+  reviewStatus: SaleReviewStatus | null;
+  payments: SalePaymentLine[];
+}
+
+// ---- Fişler, şüpheli işlemler, indirim raporu (37. aşama). Tutarlar kuruş. ----
+
+export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT';
+export type SaleReviewStatus = 'OK' | 'ISSUE';
+export interface SalePaymentLine {
+  method: string;
+  label: string;
+  amount: number;
+}
+export interface ReportPeriodInfo {
+  from: string;
+  to: string;
+  timeZone: string;
+}
+
+export interface SalesList {
+  period: ReportPeriodInfo;
+  total: number;
+  /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
+  sums: { total: number; discountTotal: number };
+  rows: SaleListRow[];
+}
+
+export interface SaleReview {
+  status: SaleReviewStatus;
+  note: string | null;
+  reviewerName: string | null;
+  reviewedAt: string;
+}
+
+export interface SaleDetail {
+  id: string;
+  externalId: string;
+  receiptNo: string | null;
+  branchId: string;
+  branchName: string;
+  sourceName: string;
+  sourceKind: SalesSourceKind;
+  soldAt: string;
+  /** Fişin bize ulaştığı an. */
+  receivedAt: string;
+  type: SaleType;
+  status: SaleStatus;
+  total: number;
+  discountTotal: number;
+  /** İndirimin indirimsiz tutara oranı (yüzde). */
+  discountPct: number;
+  taxTotal: number | null;
+  paidTotal: number | null;
+  cancelledAt: string | null;
+  cancelledAfterClose: boolean;
+  staffName: string | null;
+  flags: SuspiciousKind[];
+  /** Şüpheli işlem ve fiş kişinin kendisinin değil. */
+  canReview: boolean;
+  review: SaleReview | null;
+  items: {
+    name: string;
+    category: string | null;
+    productCode: string | null;
+    quantity: number;
+    unitPrice: number;
+    total: number;
+    taxLabel: string | null;
+    /** KDV oranı, baz puan (1000 = %10). */
+    taxRateBp: number | null;
+    staffName: string | null;
+  }[];
+  payments: SalePaymentLine[];
+}
+
+export interface SaleAlertRow {
+  id: string;
+  externalId: string;
+  receiptNo: string | null;
+  branchId: string;
+  branchName: string;
+  soldAt: string;
+  type: SaleType;
+  status: SaleStatus;
+  kind: SuspiciousKind;
+  kindLabel: string;
+  total: number;
+  discountTotal: number;
+  discountPct: number;
+  cancelledAt: string | null;
+  staffMembershipId: string | null;
+  staffName: string | null;
+  review: SaleReview | null;
+}
+
+export interface SaleAlertList {
+  period: ReportPeriodInfo;
+  total: number;
+  rows: SaleAlertRow[];
+}
+
+/** İptal sayısı sonradan iptalleri de içerir. */
+export interface SaleAlertCounts {
+  total: number;
+  cancelledCount: number;
+  cancelledTotal: number;
+  lateCancelledCount: number;
+  lateCancelledTotal: number;
+  returnCount: number;
+  returnTotal: number;
+  discountCount: number;
+  discountTotal: number;
+  pending: number;
+  ok: number;
+  issue: number;
+}
+
+export interface SaleAlertSummary {
+  period: ReportPeriodInfo;
+  totals: SaleAlertCounts;
+  branches: ({ branchId: string; branchName: string } & SaleAlertCounts)[];
+  staff: ({ membershipId: string | null; name: string | null } & SaleAlertCounts)[];
+}
+
+export interface DiscountReport {
+  period: ReportPeriodInfo;
+  totals: {
+    receipts: number;
+    gross: number;
+    discountedReceipts: number;
+    discountTotal: number;
+    /** İndirimin indirimsiz ciroya oranı (yüzde). */
+    discountRate: number;
+    /** İndirimli fişlerde ortalama indirim oranı (yüzde). */
+    avgDiscountPct: number;
+    /** İndirimli fişlerin bütün fişlere oranı (yüzde). */
+    discountedShare: number;
+    highCount: number;
+  };
+  bands: { label: string; receipts: number; discountTotal: number; share: number }[];
+  staff: { membershipId: string | null; name: string | null; receipts: number; discountTotal: number; avgPct: number; share: number }[];
+  branches: { branchId: string; branchName: string; receipts: number; discountTotal: number; avgPct: number; share: number }[];
+  days: { day: string; receipts: number; discountTotal: number }[];
+}
+
+/** Şubenin şüpheli işlem kuralları. Tutarlar kuruş, oran yüzde. */
+export interface SaleAlertRules {
+  notifyEnabled: boolean;
+  cancelEnabled: boolean;
+  cancelMinTotal: number;
+  returnEnabled: boolean;
+  returnMinTotal: number;
+  discountEnabled: boolean;
+  discountMinPct: number;
+  discountMinTotal: number;
+}
+
+export interface SaleAlertBranchSettings {
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  /** false: şube varsayılan kuralları kullanıyor. */
+  custom: boolean;
+  canManage: boolean;
+  rules: SaleAlertRules;
+  updatedAt: string | null;
+}
+
+export interface SaleAlertSettings {
+  defaults: SaleAlertRules;
+  branches: SaleAlertBranchSettings[];
 }
 
 // ---- Genel bakış: günlük satış ve personel maliyeti ----
