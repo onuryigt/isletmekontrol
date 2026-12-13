@@ -1,0 +1,164 @@
+# POS-2: Seçenekler, porsiyon, set menü
+
+Plan: `docs/pos-plan.md` (POS-2). Önceki aşama: `docs/pos-1.md`. Kardo
+karşılaştırması `kardo-kayitlari` dalındaki canlı inceleme kayıtlarıyla
+yapıldı (aşağıda).
+
+## Ne yapıldı
+
+- **Seçim grupları.** `PosOptionGroup` işletmede bir kez tanımlanır,
+  istenen ürünlere bağlanır (`PosMenuItemOptionGroup`, ürün içinde sıralı).
+  Alanlar: ad, soru metni ("Hangi süt olsun?"), tür, en az seçim (0
+  isteğe bağlı, ≥1 zorunlu), en çok seçim (1 tekli, boş sınırsız), aynı
+  seçeneğin birden çok kez seçilmesi. Seçenek (`PosOption`): ad, ek fiyat
+  (kuruş, KDV dahil), varsayılan, açık/tükendi, sıra. Grup kopyalanır,
+  arşivlenir, sürükleyerek sıralanır; grubun kullanıldığı ürünler görünür.
+- **Porsiyon (boy).** Grup türü `PORTION`: tam bir seçim; farkı (küçük boyda
+  eksi olabilir) ürünün birim fiyatına katılır, adı ürünün yanına yazılır
+  ("Latte (Büyük)"). Satış sayıları raporunda boylar ayrı satır olur.
+- **Stok ve maliyet.** Seçenek stok reçetesindeki bir opsiyona bağlanır
+  (`PosOption.saleKey` = `StockRecipeOption.saleKey`; opsiyonun anahtarı yoksa
+  seçeneğinki yazılır). Satışta o opsiyonun reçetesi düşer, zorunlu grubun
+  varsayılanı ikinci kez düşmez (49–50. aşamanın düşüm kuralı aynen). Grup
+  listesinde seçeneğin reçete maliyeti görünür.
+- **Set menü.** Ürün türü `SET` (menü ürünü). Bölümler (`PosSetMenuSlot`)
+  yeniden kullanılabilir: ad, soru, en az/en çok, tekrar seçim, bileşenler
+  (`PosSetMenuSlotItem`: ürün, fiyat farkı, varsayılan, açık) ya da kaynak
+  satış kategorisi (bileşenler o kategorinin ürünleri). Menü ürününe sıralı
+  bağlanır (`PosSetMenuItemSlot`); aynı **alternatif grup** adını taşıyan
+  bölümlerden yalnız biri doldurulur ("İçecek ya da Tatlı"). Bileşenin
+  kendi seçim grupları menü içinde de sorulur (Kardo'da set menüye grup
+  bağlanamıyor). Menü içinde menü olmaz; bileşen olan ürün menü ürününe
+  çevrilemez; şubede satışa kapalı bileşen menüde seçilemez.
+- **Fiyat ve KDV.** Menü fiyatı bileşenlere şubedeki liste fiyatları
+  oranında tam kuruşlarla paylaştırılır (`pos/money.ts` `allocate`; toplam
+  her zaman korunur), bileşenin fiyat farkı kendi payına eklenir. KDV her
+  bileşenin kendi oranıyla. Menü başlığı 0 TL'dir.
+- **Hazır notlar.** `PosNotePreset` (işletmede tekil, sıralı, arşivli).
+  Satış ekranında tek dokunuşla kalem notuna eklenir.
+- **Adisyon.** Seçimler üst kalemin alt satırlarıdır
+  (`PosTicketLine.parentLineId`, `kind` OPTION/PORTION/COMPONENT; bileşenin
+  seçenekleri onun altında). Grup/seçenek/bölüm adları ve ek fiyat satırda
+  saklanır (adlar sonradan değişse de geçmiş doğru kalır). Aynı ürün aynı
+  seçimle ve notsuz yeniden eklenince adet artar (`configKey`). Üst kalemin
+  adedi değişince alt satırlar birlikte değişir; alt satır doğrudan
+  hedeflenemez (`400 POS_LINE_CHILD`).
+- **Komutlar.** `ADD_ITEM` artık `options`, `components`, `note` alır;
+  seçim verilmezse varsayılanlar uygulanır (barkodla okutma), tamamlanamayan
+  zorunlu grup `400 POS_OPTION_REQUIRED` ve eksik grupların listesiyle döner.
+  Yeni: `UPDATE_LINE` (kalemin seçimini, notunu, adedini değiştirir),
+  `SET_NOTE`. Seçim kuralları saf doğrulayıcıda: `pos/selection.ts`.
+- **Satış kaydına yansıtma** (`pos/mirror.ts`). Ek fiyatlı ya da stoğa bağlı
+  seçenek ayrı satış satırıdır (rapor kategorisi üst ürününki); fiyatsız ve
+  bağsız seçenekler üst satırın notuna yazılır ("Az şekerli · Sıcak olsun").
+  Menü başlığı satış satırı değildir; bileşenler "menü içinde"
+  (`SaleItem.inBundle`) kendi KDV'si ve reçetesiyle yazılır, notunda menünün
+  adı durur. Böylece satış sayılarının "Menü içinde" sütunu dolar ve stok
+  her bileşenin reçetesini düşer.
+- **Dört rapor** (Satış raporları › "Seçenek ve menü"; satış ekranının
+  tamamlanmış fişlerinden):
+  - *Seçim grubu satışları* (`option-sales`): grup › seçenek; adet, grup içi
+    pay, ek ciro (porsiyonda fark × adet), ortalama ek fiyat, fiş; sekmeler
+    Tümü/Zorunlu/İsteğe bağlı/Porsiyon, arama.
+  - *Ürün opsiyonları* (`product-options`): ürün › grup › seçenek; adet,
+    ürünün satılan adedi, seçilme oranı, ek ciro, menüde de seçildi mi.
+  - *Menü bileşenleri* (`set-components`): menü › bölüm › bileşen; adet,
+    bölüm içi pay, menü başına adet, fiyat farkı, paylaştırılan ciro; kartlarda
+    satılan menü ve menü cirosu.
+  - *Seçim grupları* (`option-groups`): tanım (tür, tekli/çoklu, en az/en çok,
+    seçenek ve ürün sayısı, durum) ve dönemdeki seçim adedi, ek ciro;
+    kartlarda ürüne bağlı olmayan ve hiç seçilmeyen gruplar.
+  Hepsi CSV/Excel'e aktarılır; kapsam ve hesap ayrımı diğer raporlarla aynı.
+- **Katalog.** Ürün yanıtında `kind`, `optionGroupIds`, `setSlots` ve menü
+  ürünü için bileşen reçetelerinden maliyet aralığı (`setCost`).
+- **Demo.** Kahvelere boy, süt ve ekstralar; köfteye pişme derecesi; "Öğle
+  Menüsü" (ana yemek + içecek ya da tatlı); beş hazır not.
+
+## API
+
+| Uç | Kim | Ne |
+| --- | --- | --- |
+| `GET /pos/option-groups?businessId`, `GET /pos/option-groups/stock-options?businessId` | POS_MANAGE (işletme) | Gruplar (seçenek, stok bağı, maliyet, kullanan ürünler); bağlanabilecek stok opsiyonları |
+| `POST /pos/option-groups`, `PATCH /pos/option-groups/:id`, `POST /pos/option-groups/:id/copy`, `PUT /pos/option-groups/order` | POS_MANAGE (işletme) | Grup ve seçenekleri (seçenek listesi tam gönderilir; listede olmayan arşivlenir), ürün listesi (`itemIds`) |
+| `PUT /pos/menu/items/:id/option-groups` | POS_MANAGE (işletme) | Ürünün grupları, sırasıyla |
+| `GET /pos/set-slots`, `POST /pos/set-slots`, `PATCH /pos/set-slots/:id`, `POST /pos/set-slots/:id/copy`, `PUT /pos/set-slots/order` | POS_MANAGE (işletme) | Menü bölümleri |
+| `PUT /pos/menu/items/:id/set-slots` | POS_MANAGE (işletme) | Menü ürününün bölümleri ve alternatif grupları |
+| `GET/POST /pos/note-presets`, `PATCH /pos/note-presets/:id`, `PUT /pos/note-presets/order` | POS_MANAGE (işletme) | Hazır notlar |
+| `POST/PATCH /pos/menu/items` | POS_MANAGE | `kind: ITEM | SET` |
+| `GET /pos/menu/terminal` | Terminal | Ürünlerde `kind`, `groupIds`, `slots`; pakette `optionGroups` (yalnız açık seçenekler), `notePresets` |
+| `POST /pos/tickets/:id/commands` | Terminal | `ADD_ITEM` seçimlerle, `UPDATE_LINE`, `SET_NOTE` |
+| `GET /sales-reports/option-sales|product-options|set-components|option-groups` | Satış raporu yetkisi | Dört rapor (`groupBy`: `all`/`required`/`optional`/`portion`, `q`) |
+
+Seçim hataları (400): `POS_OPTION_REQUIRED` (`groups`), `POS_OPTION_TOO_MANY`,
+`POS_OPTION_REPEAT`, `POS_OPTION_UNAVAILABLE`, `POS_OPTION_INVALID`,
+`POS_SELECTION_INVALID`, `POS_SET_REQUIRED` (`slots`), `POS_SET_ALTERNATIVE`,
+`POS_SET_TOO_MANY`, `POS_SET_REPEAT`, `POS_SET_INVALID`, `POS_SET_EMPTY`,
+`POS_LINE_CHILD`. Yönetim kuralları (400 `POS_OPTIONS_INVALID`): porsiyon
+grubu en az 1 / en çok 1 / tekrarsız; eksi ek fiyat yalnız porsiyonda; en az
+≤ en çok; grupta aynı ad iki kez olmaz; varsayılanlar en çoku aşmaz; menü
+ürününe grup bağlanmaz; alternatif grup en az iki bölümde kullanılır.
+
+Göç: `20270301000300_pos_2_secenekler` (yeni yedi tablo RLS'li; adisyon
+satırına alt satır alanları). Yeni yetki yok: yönetim `POS_MANAGE`, satış
+`POS_SELL`.
+
+## Kardo kayıtlarıyla karşılaştırma
+
+Kaynak: `kardo-kayitlari` dalı, `docs/kardo-kayitlari/canli-envanter/yeni-panel/`
+01-pos-menu, 02-pos-satis-ayarlari, 05-muhasebe-kayitlar, 08-raporlar,
+09-ust-duzey, 10-fis-sablonlari ve eski panel 01, 05. Satış ekranındaki
+seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
+çıkarıldı.
+
+| Kardo | Bizde |
+| --- | --- |
+| Ürün Opsiyonları (zorunlu/opsiyonel, tekli/çoklu, min/maks, öğe ek fiyatı, varsayılan, aktif, gösterim adı + soru metni) | Aynısı; ayrıca tekrar seçim (eski panelde vardı, yenide yok), porsiyon türü, açık/tükendi |
+| Ürüne özel opsiyon (tip A) | Tek ürüne bağlanan grup olarak; ayrı kavram açılmadı (bkz. varsayımlar) |
+| Öğe başına reçete | Seçenek stok reçetesi opsiyonuna bağlanır; reçete 50. aşamanın reçete ekranında yazılır; maliyet grup listesinde |
+| "Bu seçim grubunu kullanan ürünler", "Bağlı" anahtarı | Grup düzenleyicide ürün listesi; ürün kartında sıralı grup listesi |
+| Menü Slotları (min/maks, tekrar, kaynak kategori, bileşen ek fiyatı, aktif; menü ürününde alternatif grup) | Aynısı; ayrıca bileşen varsayılanı, bölümün kullanıldığı menüler, bileşenin kendi seçim grupları, şubede kapalı bileşenin gizlenmesi |
+| Menü ürününde KDV ve stok bileşenlerden | Aynısı; fiyat paylaştırma kuruşu kaybetmez; maliyet aralığı |
+| Ön Tanımlı Notlar | Aynısı; ayrıca sıralama |
+| Seçim Grubu Satış, Ürün Opsiyonu, Menü Bileşeni Satış, Opsiyon Raporları | Dört rapor; "Opsiyon Raporları" Kardo'da yalnız tanım, bizde dönemdeki kullanımla; seçilme oranı ve pay |
+| Satış Adetleri: Menü İçinde, Menü Ek Ücreti | "Menü içinde" var (38. aşama sütunu artık doluyor); menü ek ücreti Menü bileşenleri raporunda |
+| Opsiyon ve slot adlarında 7 dil | Yok (ürün genelinde çok dil yok; QR menü aşamasına) |
+| Fiş/mutfak şablonunda seçenek ve not gösterimi, menüyü tek satırda basma, bileşeni istasyona yönlendirme | POS-6 (yazıcı/KDS) |
+| "Ürün detayında kal", "opsiyon adedini dağıt", "personel ücretsiz ekstra alamaz", not zorunluluğu ayarları | POS-4 (adisyon işlemleri ve ayarlar); adet dağıtımı bizde zaten adet başına (bir adedin seçimi × adet) |
+| Stoklu üründen "Ürünlere opsiyon olarak ekle" toplu akışı | Yok; seçenek stok reçetesine bağlanır (bkz. bilinen eksikler) |
+
+## Varsayımlar
+
+- Kardo'daki "ürüne özel opsiyon" ayrı bir kavram olarak açılmadı: tek ürüne
+  bağlanan seçim grubu aynı işi görür ve raporda tek kavram kalır.
+- Fiyatsız ve stoğa bağlı olmayan seçenek satış kaydında ayrı satır değil,
+  not olarak yazılır (satış sayılarını şişirmesin, stok "reçetesi yok"
+  uyarısı vermesin). Ek fiyatlı ama bağsız seçenek ayrı satırdır ve stokta
+  "reçetesi eksik" listesine düşer: bağlanması için kasıtlı işaret.
+- Menü fiyatı bileşenlere liste fiyatı oranında paylaştırılır; menü başlığı
+  satış satırı yazılmaz (Kardo'da da menü ürününün kendi KDV'si ve reçetesi
+  yok). Menü adedi Menü bileşenleri raporundadır.
+- Seçenek fiyatı şubeye göre değişmez (Kardo'da da yok); ürünün şube fiyatı
+  geçerlidir, set menüde paylaştırma şube fiyatlarıyla yapılır.
+- Seçimi verilmeyen `ADD_ITEM` varsayılanlarla eklenir; seçim verildiyse
+  açık seçimdir (verilmeyen grup için varsayılan uygulanmaz).
+- Porsiyon farkı ürün fiyatından düşük olamaz (sonuç 0'ın altına inemez).
+
+## Bilinen eksikler
+
+- Seçenek ve slot adlarında çok dil yok.
+- Stok kartından "ürünlere opsiyon olarak ekle" toplu akışı yok; seçenek
+  yalnız var olan reçete opsiyonuna bağlanır.
+- Satış adetleri raporuna "Menü ek ücreti" sütunu eklenmedi (bilgi Menü
+  bileşenleri raporunda).
+- Fiş ve mutfak yazdırma POS-6'da; seçenekler ve notlar orada fişe basılacak.
+
+## POS-3 için notlar
+
+- Adisyon satırları artık ağaç: üst kalem `parentLineId` boş; masa taşıma,
+  kalem taşıma ve hesap bölme (POS-4/5) alt satırları üst kalemle birlikte
+  taşımalı. `ticketView` üst kalemleri `children` ile döner;
+  `displayUnitPrice`/`displayTotal` ekranda gösterilecek tutardır.
+- Komut eklerken alt satır kuralı için `topLine` yardımcısını kullanın;
+  adet değişikliği `setLineQuantity`, silme `removeDescendants` ile.
+- Satış kaydına ürün eşlemesi tekilleştirilerek yazılır (aynı ürün anahtarı
+  iki satırda olabilir).

@@ -268,6 +268,13 @@ Yapılanlar:
   alma), ödeme yöntemleri ve kasa kapanış karşılığı, masasız hızlı satış
   (nakit/kart/yemek kartı, para üstü, barkod, bekletme). Her satış var olan
   satış yolundan yazılır (`docs/pos-plan.md`, `docs/pos-1.md`).
+- **POS-2:** seçenekler, porsiyon ve set menü: seçim grupları (zorunlu ya da
+  isteğe bağlı, tekli/çoklu, en az/en çok, tekrar, varsayılan, ek fiyat,
+  stok reçetesi opsiyonuna bağ ve maliyet), boy (porsiyon), set menü
+  bölümleri (alternatif grup, fiyat farkı, kaynak kategori; fiyat
+  bileşenlere paylaştırılır, KDV ve stok bileşenlerden), hazır kalem
+  notları, satış ekranında seçim ve menü pencereleri, kalem düzenleme;
+  dört seçenek raporu (`docs/pos-2.md`).
 
 ## Yapı
 

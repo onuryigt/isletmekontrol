@@ -28,6 +28,12 @@ fikir kaynağıdır.
   `docs/kardo/` altına (yalnız özellik notu olarak) konursa §2 envanteri
   onlarla karşılaştırılır ve eksik madde varsa ilgili aşamaya eklenir. Bu,
   planın tek bilinen boşluğudur.
+- **Güncelleme (POS-2, 13 Aralık 2026):** kayıtlar artık uzak depoda
+  `kardo-kayitlari` dalında (`docs/kardo-kayitlari/`: `canli-envanter/`,
+  `yeni-panel/00-site-semasi.md`, `site-semasi-eslesme.md`). Dal ana dala
+  birleştirilmez, salt okunur okunur. POS-2 kendi kapsamını bu kayıtlarla
+  karşılaştırdı (§2 KP-47 … KP-55 ve POS-2 bölümü). Sonraki her aşama kendi
+  ekranlarını aynı dalda karşılaştırmalıdır.
 
 ## 1. Bugünkü temel (keşif özeti)
 
@@ -94,6 +100,17 @@ Kod (KP-nn) izlenebilirlik tablosunda (§5) aşamaya bağlanır.
 - KP-17 Menü ürünü detayı ve ürün opsiyonları sayfaları (K1, K7) [B asama-50.md:308-309]
 - KP-18 Seçim grubu, ürün opsiyonu, menü bileşeni, opsiyon raporları (dört rapor) [B asama-38.md:208]
 - KP-19 Fiyat değişikliği kaydı (eski/yeni, kim, neden) [B asama-38.md:58-66, 138]
+- KP-47 Seçim grubunda soru metni, tekli/çoklu seçim, seçenek başına "aktif" (tükendi), aynı seçeneğin birden çok kez seçilmesi [K yeni-panel/01-pos-menu.md:167-210; canli-envanter/01-pos-ayarlari.md:119-123]
+- KP-48 Set menü slotu: yeniden kullanılabilir slot, kaynak kategoriden bileşen, tekrar seçim, bileşen başına aktif ve ek fiyat, bileşen menü ürünü olamaz [K yeni-panel/01-pos-menu.md:134-165]
+- KP-49 Grup ve slotu kopyalama, arşivleme, sürükleyerek sıralama; grubun kullanıldığı ürünler [K yeni-panel/01-pos-menu.md:169-205]
+- KP-50 Menü ürününde KDV ve stok bileşenlerden; maliyet aralığı (opsiyon gruplarına göre en az–en çok) [K yeni-panel/01-pos-menu.md:57-73; 05-muhasebe-kayitlar.md:190-198]
+- KP-51 Ön tanımlı (hazır) notlar [K yeni-panel/02-pos-satis-ayarlari.md:222-238]
+- KP-52 Satış adetlerinde "Menü içinde" ve "Menü ek ücreti" sütunları [K yeni-panel/08-raporlar.md:24-37]
+- KP-53 Fiş/mutfak şablonunda "seçenekleri göster", "notları göster"; menü ürününü tek satırda basma; menü bileşenlerini istasyonlara yönlendirme [K yeni-panel/10-ek-numarator-fis-sablonlari.md:76, 89; 09-ust-duzey-loyalty-ai-ayarlar.md:133]
+- KP-54 Satış ekranı ayarları: "ürün eklendikten sonra detayda kal", "adetli seçimde opsiyon adedini dağıt", "personel ücretsiz ekstra alamaz" [K yeni-panel/09-ust-duzey-loyalty-ai-ayarlar.md:133]
+- KP-55 İkram/atık/iptal/indirimde not zorunluluğu ayarı [K yeni-panel/09-ust-duzey-loyalty-ai-ayarlar.md:136]
+
+  [K] = `kardo-kayitlari` dalındaki canlı inceleme kaydı (dosya:satır).
 
 ### İkram, iptal, iade, indirim
 - KP-20 İkram (kalemde; liste değeriyle, ciroya girmez) [B asama-38.md:35, 42, 140]
@@ -222,26 +239,45 @@ Sale → rapor" zinciri.
   terminal kaybolursa panelden tek tıkla kaldırılır.
 
 ### POS-2: Opsiyon, porsiyon, set menü
-- **Kapsam:** seçim grupları (zorunlu, en az/en çok, varsayılan, ek fiyat),
-  porsiyon (boy) grubu, hazır notlar, set menü (slotlar, alternatif grup,
-  slot fiyat farkı), menü ürünü detayı; dört opsiyon raporu.
-- **Kardo:** KP-10, KP-14, KP-15, KP-16, KP-17, KP-18.
-- **Veri:** `PosOptionGroup`, `PosOption` (`saleKey` → `StockRecipeOption`),
-  `PosMenuItemOptionGroup`, `PosSetMenuSlot`, `PosSetMenuSlotItem`;
-  `PosTicketLine.parentLineId` (opsiyon ve set bileşeni alt satır),
-  `SaleItem.inBundle` dolar.
-- **API:** `/pos/option-groups`, `/pos/set-menus`; komutlar `ADD_LINE`
-  seçimlerle; rapor uçları `sales-reports` altında yeni dört tür.
+- **Durum:** yapıldı (`docs/pos-2.md`, dal `pos/02-secenekler`).
+- **Kapsam:** seçim grupları (zorunlu ya da isteğe bağlı, tekli/çoklu, en
+  az/en çok, tekrar seçim, varsayılan, ek fiyat, soru metni, seçenek başına
+  açık/tükendi), porsiyon (boy) grubu, hazır notlar, set menü (yeniden
+  kullanılabilir bölümler, alternatif grup, bileşen fiyat farkı, kaynak
+  kategori, tekrar seçim), menü ürünü detayı (seçim grupları, bölümler,
+  maliyet aralığı); dört opsiyon raporu; POS-1'den kalan ürün sürükle-sırala.
+- **Kardo:** KP-10, KP-14, KP-15, KP-16, KP-17, KP-18, KP-47, KP-48, KP-49,
+  KP-50, KP-51, KP-52 (yalnız "Menü içinde"; "Menü ek ücreti" menü
+  bileşenleri raporunda). KP-53 → POS-6, KP-54 ve KP-55 → POS-4.
+- **Veri:** `PosOptionGroup` (tür OPTION/PORTION), `PosOption` (`saleKey` →
+  `StockRecipeOption.saleKey`), `PosMenuItemOptionGroup`, `PosSetMenuSlot`,
+  `PosSetMenuSlotItem`, `PosSetMenuItemSlot` (alternatif grup),
+  `PosNotePreset`; `PosMenuItem.kind` (ITEM/SET); `PosTicketLine.parentLineId`,
+  `kind`, grup/seçenek/bölüm adları, `priceDelta`, `unitQuantity`,
+  `configKey`, `asSaleLine`; `SaleItem.inBundle` dolar.
+- **API:** `/pos/option-groups` (+ `stock-options`, `copy`, `order`),
+  `/pos/set-slots`, `/pos/note-presets`, `PUT /pos/menu/items/:id/option-groups|set-slots`;
+  komutlar `ADD_ITEM` seçimlerle, `UPDATE_LINE`, `SET_NOTE`; rapor türleri
+  `option-sales`, `product-options`, `set-components`, `option-groups`.
 - **Ekran:** ürün dokununca seçim penceresi (zorunlu grup tamamlanmadan
-  ekle düğmesi kapalı), set menü adım adım; katalogda grup düzenleyici.
+  ekle düğmesi kapalı, varsayılanlar seçili, son seçim), set menü adım
+  adım; kalem düzenleme ve not; panelde Seçenekler sayfası (gruplar,
+  menü bölümleri, hazır notlar) ve katalogda grup/bölüm bağlama.
 - **Kabul:** zorunlu seçim olmadan kalem eklenemez; set menü satışı stokta
   her bileşenin reçetesini düşer; opsiyon raporu seçenek başına adet ve ek
   ciroyu verir.
-- **Testler:** e2e `pos-options` (fiyat, stok düşümü, rapor), birim seçim
-  doğrulayıcı; web seçim penceresi.
+- **Testler:** e2e `pos-options` (yönetim kuralları, fiyat, birleştirme,
+  stok düşümü, dört rapor, yalıtım), birim `selection.spec.ts` (seçim
+  doğrulayıcı, paylaştırma), `mirror.spec.ts`; web seçim ve menü pencereleri,
+  panel sayfaları.
 - **Bağımlılık:** POS-1.
-- **Kardo'dan iyi:** opsiyon maliyeti reçeteden (Kardo'da opsiyon slotlarının
-  maliyete etkisi görülemedi); "en çok N seçim" ve slot fiyat farkı.
+- **Kardo'dan iyi:** seçeneğin maliyeti stok reçetesinden ve grup
+  listesinde görünür; set menüde de maliyet aralığı; slot ve grup
+  bileşeninde kendi seçim grubu (Kardo'da set menüye grup bağlanamıyor);
+  şubede satışa kapalı bileşen menüde kendiliğinden gizlenir; bölümün
+  kullanıldığı menüler görünür; hazır notlar sıralanır; dört rapor
+  dönemdeki satışla birlikte (Kardo'nun "Opsiyon raporları" yalnız tanım);
+  seçilme oranı ve grup içi pay.
 
 ### POS-3: Salon, masa planı, adisyon, canlı güncelleme
 - **Kapsam:** bölümler ve masalar, sürükle bırak plan düzenleyici, masa
@@ -457,6 +493,11 @@ Sale → rapor" zinciri.
 | KP-21 kalem silme, zayi | POS-4 | KP-44 çevrimdışı | POS-10 |
 | KP-22 iptal | POS-4 | KP-45 web kabuğu, el terminali | POS-1, POS-10 |
 | KP-23 iade | POS-5 | KP-46 şubeye göre fiyat | POS-1 |
+| KP-47 grup ayrıntıları | POS-2 | KP-48 set menü slotu | POS-2 |
+| KP-49 kopyala, arşiv, sırala | POS-2 | KP-50 menü KDV/stok, maliyet aralığı | POS-2 |
+| KP-51 hazır notlar | POS-2 | KP-52 menü içinde, menü ek ücreti | POS-2 |
+| KP-53 fişte seçenek/not, istasyona bileşen | POS-6 | KP-54 satış ekranı seçim ayarları | POS-4 |
+| KP-55 not zorunluluğu | POS-4 | | |
 
 Her aşama belgesi kendi satırlarını "var" yapar; canlı kayıtlar geldiğinde
 (§0) bu tablo genişletilir.
