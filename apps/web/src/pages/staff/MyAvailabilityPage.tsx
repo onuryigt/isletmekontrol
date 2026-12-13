@@ -23,6 +23,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { clockMinutes, dayRowsError, endForApi, endForInput, isWholeDay, KIND_LABEL, rangeText, WEEKDAY_LONG, WEEKDAYS } from '../../lib/availability';
 import { dayKey, fmtDate } from '../../lib/format';
 import { useAccountMutation, useMyAvailability } from '../../lib/queries';
+import { dayLabel, dayState, daysAway, weekText } from './myAvailabilityInsights';
 import { StaffShell } from './StaffShell';
 
 /** Haftalık düzenleyicide bir saat aralığı. Bitiş "00:00" gece yarısı demektir. */
@@ -48,14 +49,20 @@ const wholeDayOff = (rows: Row[]) => rows.length === 1 && rows[0].kind === 'UNAV
 function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; onChange(rows: Row[]): void }) {
   const name = WEEKDAY_LONG[weekday];
   const off = wholeDayOff(rows);
+  const label = dayLabel(dayState(rows));
   const patch = (key: number, p: Partial<Row>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...p } : r)));
   return (
     <Card component="section" aria-label={name}>
       <CardContent>
         <Stack direction="row" alignItems="center" spacing={1}>
-          <Typography fontWeight={700} sx={{ flex: 1 }}>
-            {name}
-          </Typography>
+          <Box sx={{ flex: 1 }}>
+            <Typography fontWeight={700}>{name}</Typography>
+            {label && !off && (
+              <Typography variant="caption" color="text.secondary">
+                {label}
+              </Typography>
+            )}
+          </Box>
           <FormControlLabel
             control={
               <Checkbox
@@ -260,6 +267,7 @@ export function MyAvailabilityPage() {
   const mine = useMyAvailability();
   const [week, setWeek] = useState<Week | null>(null);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const save = useAccountMutation((api, slots: Record<string, unknown>[]) => api.put<MyAvailability>('/availability/mine/weekly', { slots }), ['availability-mine']);
   const remove = useAccountMutation((api, id: string) => api.delete<MyAvailability>(`/availability/mine/${id}`), ['availability-mine']);
@@ -270,6 +278,7 @@ export function MyAvailabilityPage() {
 
   function setDay(weekday: number, rows: Row[]) {
     setSaved(false);
+    setDirty(true);
     setWeek((w) => ({ ...(w ?? {}), [weekday]: rows }));
   }
 
@@ -288,6 +297,7 @@ export function MyAvailabilityPage() {
       onSuccess: (res) => {
         setWeek(weekFrom(res.weekly));
         setSaved(true);
+        setDirty(false);
       },
     });
   }
@@ -304,8 +314,11 @@ export function MyAvailabilityPage() {
         <Loading />
       ) : week ? (
         <>
-          <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
+          <Typography variant="subtitle1" component="h2" fontWeight={700}>
             Haftalık
+          </Typography>
+          <Typography aria-label="Haftalık özet" variant="body2" sx={{ mb: 1 }}>
+            {weekText(week)}
           </Typography>
           <Stack spacing={1.5}>
             {WEEKDAYS.map((d) => (
@@ -323,6 +336,11 @@ export function MyAvailabilityPage() {
               <Alert severity="success" sx={{ mb: 2 }}>
                 Haftalık müsaitliğiniz kaydedildi.
               </Alert>
+            )}
+            {dirty && (
+              <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>
+                Kaydedilmemiş değişiklikleriniz var.
+              </Typography>
             )}
             <Button fullWidth variant="contained" size="large" onClick={submit} disabled={save.isPending}>
               Kaydet
@@ -347,6 +365,9 @@ export function MyAvailabilityPage() {
                       <Box sx={{ flex: 1 }}>
                         <Typography fontWeight={600}>
                           {fmtDate(s.date!)} · {rangeText(s)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {daysAway(s.date!, dayKey(new Date()))}
                         </Typography>
                         {s.note && (
                           <Typography variant="body2" color="text.secondary">
