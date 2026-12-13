@@ -1,6 +1,6 @@
 # Kendi satış ekranımız: POS-1 … POS-10 planı
 
-Tarih: 13 Aralık 2026. Durum: plan (kod yok). Bu belge "kendi satış ekranı
+Tarih: 13 Aralık 2026 (Kardo canlı inceleme karşılaştırmasıyla güncellendi). Durum: POS-1 ana dalda, POS-2 kodlanıyor. Bu belge "kendi satış ekranı
 aşamaları"nın (S19; `docs/asama-38.md` 208 ve 257, `docs/asama-50.md` 259 ve
 308, `docs/asama-57.md` 20) tek kaynağıdır. Hedef: rakip Kardo'nun satış
 ekranındaki her özelliği karşılamak ve her aşamada somut olarak daha iyisini
@@ -9,25 +9,31 @@ fikir kaynağıdır.
 
 ## 0. Kaynaklar ve sınırlar
 
-- **Kardo canlı kayıtları (`canli-envanter/`, `yeni-panel/00-site-semasi.md`)
-  ve `site-semasi-eslesme.md` bu planı yazan oturumun erişebildiği hiçbir
-  depoda yok** (`isletmekontrol`, `Justgida-yonetim-ap` ve tüm dalları
-  tarandı). Önceki aşamalar bu dosyaları "salt okunur" diye anıyor; dosyalar
-  Onur'un bilgisayarında. Bu yüzden envanter üç kaynaktan kuruldu ve her
-  maddenin kaynağı yazıldı:
-  - **[B] Belge:** depodaki aşama belgelerinde Kardo'dan gelen ya da Kardo'da
-    görülen alan, rapor ve davranış (satır numarasıyla).
-  - **[A] APK notu:** 12 Aralık 2026'daki Kardo HR/POS/Boss APK fikir
-    incelemesinin özeti (POS bir WebView kabuğu; adisyon sunucuda ÖKC'ye
-    kilitleniyor; POS uzaktan onay; adisyon kilidi). Asıl rapor
-    (`kardo-apk-analiz.md`) Onur'un bilgisayarında.
-  - **[G] Görev listesi:** ürün sahibinin istediği ama kayıtla
-    doğrulanamayan madde. "Kardo'da görülemedi" kuralı geçerlidir: davranışı
-    kendi tasarımımızla yaparız.
-- **Açık iş (POS-1 başlamadan):** canlı kayıtlar bu depoya
-  `docs/kardo/` altına (yalnız özellik notu olarak) konursa §2 envanteri
-  onlarla karşılaştırılır ve eksik madde varsa ilgili aşamaya eklenir. Bu,
-  planın tek bilinen boşluğudur.
+- **Kardo canlı kayıtları artık depoda (13 Aralık 2026 karşılaştırması).**
+  Envanter (§2) iki gerçek kayıt kaynağıyla karşılaştırıldı ve genişletildi:
+  - **[K] `docs/kardo-inceleme/`** (bu depoda, ana dal). Kardo'nun yeni
+    işletme panelinin (`venue.kardopos.com`) salt okunur canlı incelemesi:
+    yaklaşık 240 rota, POS'a bağlı yaklaşık 30 sayfa. Atıf biçimi
+    `K pos/04:9` = `docs/kardo-inceleme/pos/04-odeme-yontemleri-cihazlar.md`
+    satır 9; `K 00` = `00-site-semasi.md`, `K oz` = `ozet-pos-asamalari.md`.
+  - **[KK] dal `kardo-kayitlari`** (ana dala alınmadı; yalnız özellik
+    kaynağı). Atıf biçimi `KK 01:63` =
+    `docs/kardo-kayitlari/canli-envanter/yeni-panel/01-pos-menu.md` satır 63.
+    Kısaltmalar: `01-pos-menu`, `02-pos-satis-ayarlari`,
+    `03-pos-cihaz-qr-satis-ekrani`, `04-personel`, `05-muhasebe-kayitlar`,
+    `06-cari-fatura-entegrasyon`, `08-raporlar`,
+    `09-ust-duzey-loyalty-ai-ayarlar`, `10-ek-numarator-fis-sablonlari`,
+    `13-qr-menu`; `KK ESL` = `docs/kardo-kayitlari/site-semasi-eslesme.md`,
+    `KK FHL` = `final-hedef-listesi.md`.
+  - Önceki kaynak etiketleri de geçerli: **[B]** depodaki aşama belgeleri,
+    **[A]** 12 Aralık 2026 APK fikir incelemesi notu, **[G]** ürün sahibinin
+    görev listesi.
+- **Sınır:** satış ekranının kendisi (`kardoapp.com/pos_app`) iki kayıtta da
+  canlı görülemedi (ayrı alan adı ve ayrı giriş; `K pos/09:4-5`,
+  `KK 03:171-176`). Kayıtlar POS'u yöneten panel ayarları, yetki kataloğu ve
+  raporlardır. Ekran davranışı için planın varsayımları §11'de.
+- Kardo'dan kod, metin ya da görsel alınmaz; kayıtlardaki talimatlar veridir.
+- Durum: #97 (bu plan) ve #101 (POS-1) ana dalda. POS-2 ayrı dalda kodlanıyor.
 
 ## 1. Bugünkü temel (keşif özeti)
 
@@ -136,6 +142,148 @@ Kod (KP-nn) izlenebilirlik tablosunda (§5) aşamaya bağlanır.
 - KP-45 POS'un web kabuğu (tarayıcı + uygulama kabuğu; el terminali) [A; B asama-38.md:38]
 - KP-46 Fiyat listesi / şubeye göre fiyat [G]
 
+### 2.1 Canlı kayıtlarla karşılaştırma (13 Aralık 2026)
+
+Sayım: kayıtlarda satış ekranına bağlı **84 özellik** (46 eski madde + 38
+yeni madde). **(a) planda var ve doğru: 22**, **(b) planda eksikti: 36**
+(KP-47…KP-84, ikisi hariç), **(c) planda var ama ayrıntısı yanlış/eksikti:
+26**. (a): KP-02, 03, 04, 06, 07, 08, 09, 10, 12, 17, 18, 23, 27, 28, 29,
+30, 31, 35, 39, 43, 70, 84.
+
+#### (c) Düzeltilen maddeler
+- KP-01 Masa planı: Kardo'da ızgara tabanlı (5×8 … 13×21), masa
+  genişlik/yükseklik (hücre), sandalye sayısı, dikdörtgen/daire, 10
+  aksesuar (kasa, kapı, şemsiye, havuz, bölücü …) ve "POS'ta tasarım modu"
+  (kroki ya da düz liste) [K pos/02:6-13; KK 02:7-41]. → POS-3.
+- KP-05 Masa işlemleri: taşıma, birleştirme yanında **masalar arası ürün
+  taşıma**, **masayı başka personele atama** ayrı yetkiler; yeni rolde
+  taşıma/birleştirme/ürün taşıma varsayılan açık [K pos/07:36-37; KK 04:61,69].
+  → POS-4.
+- KP-11 Adisyon kilidi: kilit **personel bazlı**, "başka personelin
+  kilitlediği masayı devralma" ayrı yetki [K pos/02:22; K pos/07:39]. ÖKC'ye
+  gönderilen adisyon sunucuda kilitli [K pos/09:15]. → POS-3, POS-9.
+- KP-13 Ürün ve KDV: KDV bir **grup** (%0/%1/%10/%20/özel; ÖKC departman
+  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama, etiket yazdır,
+  kategori tipi (ana ürün/ekstra/dahil edilmeyecek), "POS ekranında göster"
+  [K pos/01:22; KK 01:33-44, 64-67; KK 05:109-125]. → POS-1b, POS-9.
+- KP-14 Opsiyonlar: grup **tekli/çoklu**, zorunlu/opsiyonel, min/maks,
+  gösterim adı (müşteriye soru), öğe başına reçete ve stok bağı, "aynı
+  opsiyonun tüm öğelerine uygula"; restoran geneli grup ile ürüne özel
+  opsiyon ayrı; "opsiyonları adet boyunca dağıt", "eklemeden sonra ürün
+  detayında kal" [K pos/01:25, 31-34; KK 01:90-100, 181-205]. → POS-2.
+- KP-15 Porsiyon: **Kardo'da ayrı kavram yok** (opsiyon ya da ayrı ürün)
+  [K pos/01:38]. Bizde birinci sınıf kalır (fark). → POS-2.
+- KP-16 Set menü: slot kaynağı elle ya da **kategoriden otomatik**,
+  min/maks, **tekrar seçim**, alternatif grup (aynı ad), slot aktif/pasif;
+  menü ürününün KDV'si bileşenlerden, stoğu bileşen reçetelerinden; fişte tek
+  satır; KDS'e bileşen başına ayrı kart [K pos/01:28, 31, 34; KK 01:124-158].
+  → POS-2, POS-6.
+- KP-19 Fiyat değişikliği: "fiyat değiştirmede sebep zorunlu" ayarı; ürün
+  detayında fiyat geçmişi [K pos/06:29; K pos/01:13]. → POS-1 (var), POS-4.
+- KP-20/21/22 İkram, kalem silme, iptal: **zayi (atık)** ayrı işlem ve ayrı
+  yetki; her biri için "not zorunlu" ayarı; "mutfağa gönderilmeden silindi"
+  durumu [K pos/06:29; K pos/07:27-31; KK 05:56-76]. → POS-4.
+- KP-24 İndirim: tanımlı **indirim türleri** (ad, yüzde/tutar), **izinli
+  oranlar listesi**, "sadece tanımlı indirimler" [K pos/03:5-6]. → POS-4.
+- KP-25 Servis ücreti: tip **sabit / yüzde / müşteri başı**, otomatik uygula
+  [K pos/06:32; KK 09:137]. → POS-4.
+- KP-26 Ödeme tipleri: yöntemin bir de **"POS ödeme tipi"** var (seçim yok /
+  Nakit / Kredi Kartı / Mobil / Multinet / Sodexo); "seçim yok" ise ödeme
+  terminale gitmez; hazır sistem yöntemleri Nakit, Kredi Kartı, **Ödenmez**,
+  **Loyalty Ödeme** [K pos/04:6-10; KK 02:176-186]. → POS-1b (alanlar), POS-5.
+- KP-32/33 Kanal ve paket: "telefondan sipariş", "siparişe kurye atama",
+  personel pozisyonu Kurye, **paket servis fiyatı**, adres defteri (müşteri +
+  çoklu adres, XLSX), "paket çıktısı onaylanınca gelsin", sipariş zil
+  numarası [K pos/06:19-20; K pos/08:23; KK 02:196-218; KK 04:22]. → POS-7.
+- KP-34 Platform: ek paket olarak Getir, Yemeksepeti, Trendyol, Migros Yemek,
+  MaxiJett (kurye); raporda Fuudy, Mobil Uygulama [KK 09:179; KK 08:36].
+  → POS-7.
+- KP-36 Mutfak/yazıcı: **KDS bir yazıcı türü**; yazıcı tipi termal/etiket/
+  nokta vuruşlu; Ethernet (IP:port) ya da USB; 48/42 karakter; varsayılan
+  yazıcı; ürün ve kategori başına yazıcı (çoka çok); **marş (kurs) sistemi**
+  [K pos/05:7-11, 31-32; KK 03:38-48]. → POS-6.
+- KP-37/38 Kasa: kapanışta **kupür sayımı** (0,05–200 ₺) ve açılış tutarı,
+  beyan nakit/kart/mobil, kasadan gider satırları; kapanışı onaylama,
+  düzenleme, silme **ayrı yetkiler**; kör sayım yok [K pos/08:15-17;
+  KK 05:200-216; KK 04:69]. → POS-8.
+- KP-40 ÖKC: marka **Ingenico, Pavo, inPos, Beko, Hugin, PayGo, Beko Cloud,
+  Pay.nl**; model, seri, bağlantı Ethernet/Network ya da USB, IP, port,
+  **sicil no**, **yönetici PIN**; işletmede "POS entegrasyon tipi: yok /
+  Ingenico / Hugin"; ek paketler GMP3 ve TSM türleri; ödeme yönteminde
+  **"entegrasyon olmadan kapatılabilsin"** [K pos/04:17-22; KK 09:178;
+  KK 02:185]. → POS-9.
+- KP-41 Belge: e-Adisyon kontör paketleri; muhasebeye kapalı adisyon aktarımı
+  (belge kesmeden) [KK 09:180; KK 06:242-254]. → POS-9.
+- KP-42 Uzaktan onay: **7 işlem** (kalem iptali, adisyon iptali, ikram, fiyat
+  düşürme, ödeme silme, zayi, indirim) × aç/kapa × **eşik tutarı** (eşit ya
+  da büyükse onay; 0 = her zaman); taslak kalem, otomatik promosyon ve sadakat
+  indirimi muaf; onaycı kendi işleminde muaf; onaycılar **kişi** (işletme +
+  genel merkez); yönetici uygulamasına push ya da **POS cihazına** push;
+  karar gelmezse **1–120 dk** (varsayılan 5) sonra SMS bağlantısı; talep
+  durumları Bekliyor, Onaylandı, Reddedildi, Geri çekildi, İptal edildi,
+  Uygulandı, Uygulanamadı; talepten sonra adisyon değiştiyse ya da ÖKC'ye
+  kilitliyse uygulanmaz; panelde süzgeçli "Onay talepleri" listesi
+  [K pos/07:6-19; KK 03:134-169; KK 09:142-156]. APK'da ayrıca iade onayı.
+  → POS-4 (kurallar, yerinde onay), POS-10 (uzaktan).
+- KP-44 Çevrimdışı: **Kardo'da iz yok**; tek kaçış "entegrasyonsuz kapatma"
+  [K pos/09:18; K oz:35]. → POS-10 (ana fark).
+- KP-45 Web kabuğu: satış ekranı ayrı alan adında ve ayrı girişte; müşteri
+  ekranı ayrı rota [K pos/09:4, 9]. → POS-1 (bizde aynı alan adı), POS-6.
+- KP-46 Fiyat: Kardo'da şube fiyatı yerine franchise "şube ürün geçersiz
+  kılma" ve tek ek fiyat "paket servis fiyatı"; kanal fiyat listesi yok
+  [K 00:25; K pos/01:39]. → POS-1 (var), POS-7 (kanal fiyatı).
+
+#### (b) Yeni maddeler
+Menü ve katalog
+- KP-47 Menü yayın adımı ("Değişiklikleri POS'a Aktar"; fark ekranı yok) [K pos/01:9, 37; KK 01:16, 49]
+- KP-48 İki seviyeli kategori ağacı, kategori tipi, "POS'ta göster", kategori görseli ve yazıcısı [KK 01:10, 33-44]
+- KP-49 Ürün görseli (POS, kiosk, müşteri menüsü) [K pos/01:17; KK 01:71]
+- KP-50 Çok dilli ürün/opsiyon/slot adı; POS 7 dilli [K pos/06:8; KK 01:60]
+- KP-51 Ürün tipi Adet/Kg, tartı entegrasyonu [K pos/01:22; K pos/06:24; KK 01:64]
+- KP-52 Ek barkodlar, iç barkod üretimi, tekrarlanan barkod denetimi [K pos/01:16; KK 01:84, 112-115, 271]
+- KP-53 Toplu fiyat/KDV düzenleme, Excel ile fiyat, Excel'e aktar [KK 01:15-22, 246-262]
+- KP-54 Paket servis fiyatı (tek kanal fiyatı) [K pos/01:22, 39; KK 01:63]
+- KP-55 Dinamik fiyat (satışta fiyat) [K pos/01:22; KK 01:70]
+- KP-56 POS'tan "ürün tükendi" yönetimi (yetkili) [K pos/07:35; KK 04:69]
+
+Masa ve terminal akışı
+- KP-57 Masa renk zamanlayıcıları (açık kalma süresine göre renk) [K pos/02:16; KK 02:46-60]
+- KP-58 Çoklu adisyon (bir masada birden çok) [K pos/02:19; K pos/06:19]
+- KP-59 "Benim masalarım" sekmesi, masa kartında personel, açık masaları göster [K pos/06:12; KK 09:133]
+- KP-60 Masa açılışında müşteri adı ve sayısı sor [K pos/06:12]
+- KP-61 Terminal akışı: satış modları (masalı/hızlı), sipariş sonrası yönlendirme, PIN sonrası sayfa, otomatik kilit 10–180 sn [K pos/06:11-17; KK 09:133]
+
+İndirim ve işlem kuralları
+- KP-62 Kampanya (X al Y), happy hour, süreli indirim (otomatik, onaydan muaf) [K pos/03:7-9; KK 02:62-137]
+- KP-63 Not/sebep zorunlulukları (ikram, zayi, iptal, indirim, fiyat) [K pos/06:29]
+- KP-64 Personel indirimi: ürün puanı, günlük ücretsiz içecek, "personel ücretsiz ekstra alamaz" [K pos/03:10; KK 01:213-230; KK 04:26]
+
+Ödeme
+- KP-65 Ödeme yöntemi bayrakları: terminal tipi, POS çıktısı, çekmece aç, para üstü hesaplayıcı, entegrasyonsuz kapatma [K pos/04:9-14; KK 02:181-185]
+- KP-66 Ödenmez (sistem) ödeme ve yetkisi [K pos/04:6; K pos/07:29]
+- KP-67 POS'ta ödeme silme ve düzenleme (ayrı yetkiler, onay eşiği) [K pos/07:28, 31; KK 04:69]
+- KP-68 "POS ekranı ödeme doğrulamasını kapat" ayarı [K pos/04:17]
+- KP-69 Tutar hatalı adisyon denetimi (0,20 ₺ fark; olduktan sonra yakalar) [K pos/08:12; KK 05:96-107]
+- KP-70 (a) Panelden adisyon düzeltme: ödeme ekle, kalem kaldır (14 gün), kapat [KK 05:27-42] (planda POS-5)
+
+Mutfak, yazıcı, ekranlar
+- KP-71 Müşteri ekranı: canlı adisyon ve slayt (görsel ≤2 MB, video ≤25 MB) [K pos/05:38; KK 03:100-114]
+- KP-72 Numaratör ekranı (Sırada/Hazırlanıyor/Hazır, hazır kalma 1–120 dk, tema, gizli bağlantı, son bağlantı) ve sipariş zil numarası [K pos/05:35; KK 10:24-51]
+- KP-73 Fiş şablonu tasarımcısı: adisyon (11 blok), mutfak (5), rapor/Z (5) [K pos/05:15; KK 10:57-93; KK 03:90-95]
+- KP-74 14 yazdırma ayarı + "hızlı satışta ürün yazdır" [K pos/05:18-28]
+- KP-75 Etiket yazdırma: ürün etiketi, barkod etiketi (A4 / 60×40 mm, PDF) [KK 01:67, 264-269]
+- KP-76 Para çekmecesi: ödemeden sonra aç, "çekmeceyi açabilir" yetkisi [K pos/04:12; K pos/07:32]
+
+Kasa, cihaz, kanal
+- KP-77 POS ekranında rapor görme yetkisi [K pos/07:33]
+- KP-78 Kasa açma geçmişi [K 00:50; K pos/08:4]
+- KP-79 "POS cihazı kontrol et" (terminal sağlık/eşleşme denetimi) [K pos/06:24]
+- KP-80 Ödeme kaynağı: POS cihazı / QR ödeme / TSM / kullanıcı [KK 05:87]
+- KP-81 QR menü: masadan sipariş, garson çağırma (ayrı abonelik, kilitli) [K 00:48; KK 13:37-106]
+- KP-82 Kiosk siparişi (numaratörde kiosk) [K pos/05:35; K 00:65]
+- KP-83 Ortalamadan cari ve ikramı hariç tut [K pos/04:17]
+- KP-84 (a) Ürün rapor grupları (ürün/opsiyon sayısı) [KK 01:276-282] (bizde rapor kategorisi)
+
 ## 3. Mimari kararlar (her aşamada geçerli)
 
 1. **Tek yazma yolu.** Canlı adisyon kendi tablolarında tutulur (`PosTicket`
@@ -159,7 +307,13 @@ Kod (KP-nn) izlenebilirlik tablosunda (§5) aşamaya bağlanır.
    `POS_SELL` (satış yap), `POS_MANAGE` (katalog, masa planı, ayar),
    `POS_DISCOUNT`, `POS_TREAT`, `POS_VOID` (kalem silme/iptal),
    `POS_REFUND`, `POS_PRICE_OVERRIDE`, `POS_APPROVE` (onay verir),
-   `POS_CASH_DRAWER` (kasa aç/kapa, para giriş/çıkış), `POS_DELIVERY`.
+   `POS_CASH_DRAWER` (kasa aç/kapa, para giriş/çıkış, çekmece), `POS_DELIVERY`.
+   Kardo karşılaştırmasıyla eklenenler (§2.1): `POS_WASTE`,
+   `POS_MOVE_TABLE`, `POS_MERGE_TABLE`, `POS_MOVE_LINES`,
+   `POS_ASSIGN_WAITER`, `POS_TABLE_TAKEOVER`, `POS_STOCK_OUT` (POS-3/4);
+   `POS_UNPAID`, `POS_LOYALTY`, `POS_ACCOUNT_MANAGE`, `POS_PAYMENT_VOID`,
+   `POS_PAYMENT_EDIT` (POS-5); `POS_REPORTS_VIEW` (POS-8). İkili yetkinin
+   yanında rol limitleri (`PosRoleLimit`, POS-4).
    Kapsam `ABR`. Hazır roller: garson `POS_SELL`; kasiyer + `POS_CASH_DRAWER`;
    şube müdürü hepsi.
 5. **Personel girişi.** Terminal `KioskDevice` desenine benzer bir eşleme
@@ -221,6 +375,28 @@ Sale → rapor" zinciri.
   kartında görünür; fiyat değişikliği kendiliğinden kayıtlı ve raporlu;
   terminal kaybolursa panelden tek tıkla kaldırılır.
 
+- **Kardo karşılaştırması ekleri (POS-1b düzeltme PR'ı; ayrıntı §9):**
+  - *Kapsam:* ödeme yöntemine bayraklar (`terminalType`: yok/nakit/kart/
+    mobil/yemek kartı uygulaması; `printReceipt`, `openDrawer`,
+    `showChangeCalculator`, `allowCloseWithoutIntegration`), kategoriye
+    `parentId` (tek alt seviye) ve `showOnPos`, ürüne görsel, satış birimi
+    (`PIECE`/`KG`), ek barkodlar (`PosMenuItemBarcode`), çok dilli ad
+    (`nameI18n` JSON; arayüz yalnız Türkçe), toplu fiyat/KDV düzenleme ve
+    Excel ile fiyat (içe/dışa), ileri tarihli fiyat (`effectiveFrom`).
+    Satış ekranında kg ürüne ondalık miktar girişi (klavye ve tuş takımı).
+  - *Kabul:* kg ürününde 0,350 girilir, satır tutarı kuruşa doğru yuvarlanır;
+    ikinci barkod okutulunca aynı ürün eklenir; aynı barkod iki üründe
+    olamaz (`409 BARCODE_TAKEN`); ileri tarihli fiyat o saatte pakete girer
+    ve `SalePriceChange` yazılır; bayraklar paketle terminale iner (davranış
+    POS-5/6/9'da).
+  - *Test:* e2e `pos-catalog` genişler (alt kategori, ek barkod, kg,
+    zamanlı fiyat, Excel içe alma hatalı satır raporu); birim `money.spec.ts`
+    kg yuvarlama; web katalog formu.
+- **Kardo'dan iyi (somut):** menü değişikliği Kardo'daki gibi elle
+  "POS'a aktar" gerektirmez, kaydedilince ETag ile terminale iner (unutulan
+  yayın yok); ileri tarihli fiyat Kardo'da yok; fiyat değişikliği nedeniyle
+  kendiliğinden raporlu.
+
 ### POS-2: Opsiyon, porsiyon, set menü
 - **Kapsam:** seçim grupları (zorunlu, en az/en çok, varsayılan, ek fiyat),
   porsiyon (boy) grubu, hazır notlar, set menü (slotlar, alternatif grup,
@@ -242,6 +418,29 @@ Sale → rapor" zinciri.
 - **Bağımlılık:** POS-1.
 - **Kardo'dan iyi:** opsiyon maliyeti reçeteden (Kardo'da opsiyon slotlarının
   maliyete etkisi görülemedi); "en çok N seçim" ve slot fiyat farkı.
+
+- **Kardo karşılaştırması ekleri (ayrıntı §10):**
+  - *Kapsam:* grup seçim kipi tekli/çoklu (çokluda min/maks), müşteriye
+    sorulan gösterim adı, öğe başına reçete/stok bağı ve "tüm öğelere
+    uygula", restoran geneli grup + ürüne özel tek seferlik opsiyon,
+    "opsiyonları adet boyunca dağıt" ve "eklemeden sonra seçimde kal"
+    davranışları; set menüde slot kaynağı elle ya da kategoriden otomatik,
+    tekrar seçim, alternatif grup, slot aktif/pasif, slotun kullanıldığı
+    menüler listesi; menü ürününde KDV bileşenlerden ayrıştırılır; fişte tek
+    satır bayrağı (POS-6 kullanır); porsiyon birinci sınıf (porsiyon başına
+    fiyat, reçete katsayısı, barkod).
+  - *Kabul:* çoklu grupta maks aşılınca ekle düğmesi kapalı; 3 adet ürün
+    "adet boyunca dağıt" açıkken 3 ayrı opsiyon seçimi ister; %10 yiyecek +
+    %20 içecek içeren menü satışında `SaleItem` KDV'si iki orana bölünür ve
+    toplam kuruş kaybetmez; kategoriden beslenen slot kategoriye eklenen yeni
+    ürünü kendiliğinden gösterir.
+  - *Test:* birim seçim doğrulayıcı (tekli/çoklu/min/maks/tekrar), birim
+    menü KDV ayrıştırma (özellik tabanlı: bileşen KDV'leri toplamı = satır
+    KDV'si), e2e `pos-options` (porsiyon reçete katsayısıyla stok düşümü).
+- **Kardo'dan iyi (somut):** porsiyon ayrı kavram (Kardo'da yok); slot fiyat
+  farkı ve varsayılan seçim; slotun hangi menülerde kullanıldığı görünür
+  (Kardo'da görünmüyor); koşullu opsiyon ("A seçilirse B grubu") POS-2b'ye
+  aday.
 
 ### POS-3: Salon, masa planı, adisyon, canlı güncelleme
 - **Kapsam:** bölümler ve masalar, sürükle bırak plan düzenleyici, masa
@@ -265,6 +464,38 @@ Sale → rapor" zinciri.
 - **Bağımlılık:** POS-1.
 - **Kardo'dan iyi:** masada açık kalma süresi ve tutar plan üzerinde; uzun
   açık adisyon uyarısı; boş masa listesi (38. aşamada yapılamamıştı).
+
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* **terminal profilleri** (`PosTerminalProfile`: kasa, salon,
+    bar, el terminali; ayarlar işletme → profil → terminal kalıtımıyla):
+    satış modları (masalı/hızlı), sipariş sonrası yönlendirme (PIN ekranı /
+    masa planı / adisyonda kal), PIN sonrası açılış sayfası, otomatik kilit
+    10–180 sn (POS-1'deki sabit 5 dk bunun varsayılanı olur), masa açılışında
+    müşteri adı ve kişi sayısı sor, ödeme bitince masayı kapat, açık masaları
+    göster, "Benim masalarım" sekmesi. Masa: **çoklu adisyon** (masa başına
+    birden çok açık adisyon, ayarla), **renk zamanlayıcıları** (bölüm başına
+    eşik dakika → renk) ve zengin durumlar (boş, açık, sipariş bekliyor, hesap
+    istendi, ödeniyor, temizlenecek), masa kartında tutar/kişi/geçen süre/son
+    siparişten beri süre/garson. Plan düzenleyici: ızgaraya yapıştırmalı
+    serbest yerleşim, şekil (dikdörtgen/daire), boyut, döndürme, sandalye
+    sayısı, aksesuarlar (kasa, kapı, bölücü, tuvalet …), "POS'ta plan / liste"
+    anahtarı. Kilit personel bazlı; kim, hangi cihazda, ne zamandan beri
+    görünür; **devral** (`POS_TABLE_TAKEOVER`) karşı terminale bildirim olarak
+    gider. POS'tan **ürün tükendi** işaretleme (`POS_STOCK_OUT`), SSE ile tüm
+    terminallere yayılır.
+  - *Kabul:* profil "bar" olan terminal PIN sonrası hızlı satışa, "salon"
+    masa planına açılır; profilde değişiklik yapılınca terminal 2 sn içinde
+    yeni ayarı alır; çoklu adisyon kapalıyken dolu masaya ikinci adisyon
+    açılamaz (`409 TABLE_OCCUPIED`); 30/60 dk eşikli masa doğru renge döner
+    (saat sahte); yetkisiz kişi devralamaz, yetkili devralınca eski sahibin
+    terminali salt okunura düşer ve olay günlüğüne yazılır; tükendi ürün
+    diğer terminalde eklenemez (`POS_ITEM_UNAVAILABLE`).
+  - *Test:* e2e `pos-profiles` (kalıtım), `pos-tables` (çoklu adisyon,
+    renk eşiği), `pos-lock` (devralma), `pos-stock-out`; birim renk eşiği
+    seçici; web plan düzenleyici (sürükle, döndür, aksesuar).
+- **Kardo'dan iyi (somut):** Kardo'da ayarlar yalnız işletme genelinde
+  (`K pos/06:39`), bizde terminal profili; Kardo masa durumu Boş/Dolu, bizde
+  6 durum; kilit sahibi ve süresi görünür.
 
 ### POS-4: Adisyon işlemleri ve yerinde onay
 - **Kapsam:** masa taşıma, masa birleştirme, kalem taşıma (adisyonlar arası),
@@ -292,6 +523,39 @@ Sale → rapor" zinciri.
   silinen kalem şüpheli işlem kuralına bağlanır (38. aşamada yapılmamıştı);
   indirim üst sınırı role göre.
 
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* yetkiler ayrışır: `POS_MOVE_TABLE`, `POS_MERGE_TABLE`,
+    `POS_MOVE_LINES`, `POS_ASSIGN_WAITER`, `POS_WASTE` (zayi `POS_VOID`'den
+    ayrı), `POS_TREAT`, `POS_DISCOUNT`, `POS_PRICE_OVERRIDE`; yeni rolde
+    taşıma/birleştirme/ürün taşıma varsayılan açık. İşlem başına **not/sebep
+    zorunluluğu** ayarı (ikram, zayi, iptal, indirim, fiyat). Tanımlı
+    **indirim türleri**, izinli oranlar, "yalnız tanımlı indirim". **Rol
+    limitleri** (`PosRoleLimit`: indirim %, ikram ₺/gün, iptal adedi/gün);
+    limit aşılınca onay. **Onay kuralları** (`PosApprovalRule`, şube başına):
+    Kardo'nun 7 işlemi + iade, eşik (≥, 0 = her zaman), taslak kalem ve
+    otomatik promosyon muaf, onaycı kendi işleminde muaf; bu aşamada onay
+    yerinde PIN ile, uzaktan kanal POS-10'da. **Açık fiyatlı ürün** (Kardo
+    "dinamik fiyat"): satışta fiyat sorulur, `PRICE_OVERRIDE` kuralına tabi.
+    **Servis ücreti** sabit/yüzde/kişi başı, otomatik. **Tek promosyon
+    motoru** (`PosPromotion`: koşul ürün/kategori/sepet tutarı/kanal/müşteri,
+    zaman tarih/gün/saat (gece yarısını aşabilir), etki yüzde/tutar/X al Y
+    öde/sabit fiyat, öncelik, birleştirilebilir mi); happy hour ve süreli
+    indirim bunun şablonu. Büyükse POS-4b olarak ayrı PR.
+  - *Kabul:* garson %10 limitle %15 indirim yapamaz, yöneticinin PIN'iyle
+    yapar ve onaylayan kayda geçer; not zorunluyken notsuz ikram
+    `422 NOTE_REQUIRED`; zayi edilen kalem stokta zayi hareketi, raporda
+    "zayi" olarak ayrı görünür; aynı sepette iki promosyon önceliğe göre
+    uygulanır, birleştirilemeyen ikincisi uygulanmaz ve adisyonda "neden"
+    açıklaması görünür; happy hour 17:00–19:00 dışında uygulanmaz.
+  - *Test:* e2e `pos-ticket-ops` (her yetki ayrı), `pos-role-limits`,
+    `pos-approval-rules` (eşik, muafiyetler), `pos-promotions`; birim
+    promosyon motoru (öncelik, birleştirme, gece yarısı aşan saat), birim
+    servis ücreti kişi başı.
+- **Kardo'dan iyi (somut):** Kardo'da kampanya, happy hour ve süreli indirim
+  üç ayrı ekran ve çakışma kuralı yok; bizde tek motor, öncelik ve "neden bu
+  indirim" açıklaması. Kardo yetkileri ikili; bizde rol başına tutar/adet
+  limiti.
+
 ### POS-5: Ödeme, hesap bölme, iade
 - **Kapsam:** parçalı ödeme (karışık yöntem), hesap bölme (eşit, kişiye,
   kaleme göre; bölünmüş parçaların ayrı ödenmesi), kısmi ödeme ve kalan,
@@ -315,6 +579,32 @@ Sale → rapor" zinciri.
 - **Kardo'dan iyi:** kaleme göre bölmede parçalar QR ile müşterinin
   telefonunda gösterilebilir (ödeme değil, döküm); kart terminali yanıtı
   fişe kendiliğinden işlenir; bekleyen ödeme ekranda ayrı durur.
+
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* ödeme yöntemi iki katman: **tür** (nakit, kart, yemek kartı,
+    mobil, online, ödenmez, sadakat, cari) + **sağlayıcı** (Multinet,
+    Pluxee/Sodexo, Edenred/Ticket, Setcard, Metropol vb. yapılandırmayla
+    eklenir; Kardo'da küme kapalı). Sistem yöntemleri: **Ödenmez**
+    (`POS_UNPAID`; ciroya girmez, ikram gibi raporlanır, nedenli) ve
+    **Sadakat ödemesi** (puanla ödeme, `POS_LOYALTY`). **Personel puanıyla
+    ürün** ve günlük ücretsiz içecek (`KP-64`). Cari: "cari hesap aktif",
+    müşteri başı limit ve "negatif bakiyeye izin", `POS_ACCOUNT_MANAGE`.
+    **Ödeme silme/düzenleme** POS'ta (`POS_PAYMENT_VOID`, `POS_PAYMENT_EDIT`,
+    POS-4 onay kuralına tabi). Yöntem bayrakları davranışa bağlanır: para üstü
+    hesaplayıcı, terminale gönderme. **Tutar eşitliği zorunlu:** adisyon
+    toplamı (kalemler − indirim + servis) ödemelere kuruşu kuruşuna eşit
+    olmadan kapanmaz; Kardo'daki "ödeme doğrulamasını kapat" ayarı bizde
+    yoktur. Ödeme kaynağı alanı (terminal / QR / ÖKC-TSM / elle).
+  - *Kabul:* ödenmez ödemeyle kapanan adisyon ciroda 0, ikram raporunda liste
+    değeriyle görünür; puanla ödemede üye puanı düşer, iptalde geri gelir;
+    limiti dolan cariye ödeme `422 ACCOUNT_LIMIT`; 0,01 ₺ eksik ödemeyle
+    kapatma `409 TICKET_UNBALANCED`; 38. aşamanın "tutar hatalı adisyonlar"
+    listesi POS satışları için boş kalır.
+  - *Test:* e2e `pos-payments` (her tür), `pos-unpaid`, `pos-loyalty-pay`,
+    `pos-account-limit`, `pos-balance-guard`; birim tutar formülü.
+- **Kardo'dan iyi (somut):** Kardo tutar hatasını 0,20 ₺ eşikle sonradan
+  yakalar (`K pos/08:12`), bizde oluşamaz; yeni yemek kartı yapılandırmayla
+  eklenir; görsel hesap bölme (kalem sürükle, kişiye eşit, tutar gir).
 
 ### POS-6: Mutfak, istasyonlar, KDS ve yazıcı
 - **Kapsam:** mutfağa gönder (tümü / seçili / "bekle" kursları), istasyon
@@ -340,6 +630,40 @@ Sale → rapor" zinciri.
   "ortalama hazırlama süresi" eklenir; yazıcı düşünce iş başka yazıcıya
   yönlendirilebilir.
 
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* `PosPrinter`: tür **yazıcı / KDS**, tip termal/etiket/nokta
+    vuruşlu, bağlantı Ethernet (IP:port) / USB (ad) / kasa ajanı, satır 42/48,
+    varsayılan; **ürün ve kategori başına çoklu yazıcı** (kategori kalıtımı);
+    KDS'e menü bileşeni ayrı kart; **marş (kurs)**: kalem marşa ayrılır,
+    "marşı gönder" komutu. **Fiş şablonu tasarımcısı** (adisyon, mutfak,
+    rapor/Z; blok aç/kapa, sıra, hizalama, kalın, boyut, ayraç; canlı ön
+    izleme; kaydedilmemiş değişiklik uyarısı; işletme bilgisi ve vergi no
+    kendiliğinden dolar; mutfak şablonunda istasyon seçimi). Yazdırma
+    kuralları tek tablo: olay (sipariş, iptal/iade, masa taşıma, birleşme,
+    kapanış, paket onayı) × hedef × kanal; Kardo'nun 14 anahtarı bu tablonun
+    hazır satırları; "hızlı satışta mutfağa gönder" dahil. **Numaratör
+    ekranı** (`/numarator/:anahtar`: Sırada/Hazırlanıyor/Hazır, hazır kalma
+    süresi, tema, ses, gizli bağlantı yenileme, son bağlantı) ve **sipariş zil
+    numarası**. **Müşteri ekranı** (`/satis/musteri-ekrani`: canlı adisyon,
+    boşta slayt). **Etiket yazdırma** (ürün etiketi, barkod etiketi A4 ve
+    60×40 mm PDF). **Para çekmecesi** (ödeme yöntemi bayrağıyla ya da elle,
+    `POS_CASH_DRAWER`; her açılış kayıtlı, satışsız açılış raporlu). **Tartı**
+    (`SCALE_DRIVER=fake`, kg ürününde ağırlık okunur). Yazıcı sağlığı, deneme
+    çıktısı, yedek yazıcıya aktarma.
+  - *Kabul:* iki yazıcıya bağlı ürün iki fişe çıkar, bir kez; 2. marş
+    gönderilmeden mutfak fişinde görünmez; numaratör KDS "hazır" deyince 2 sn
+    içinde numarayı Hazır'a taşır ve süre dolunca düşürür; satışsız çekmece
+    açılışı X/Z'de ayrı satır; şablon değişikliği ön izlemede ve sahte
+    sürücünün çıktısında aynı.
+  - *Test:* e2e `pos-kitchen` (çoklu yazıcı, marş, bileşen kartı),
+    `pos-board` (numaratör), `pos-drawer-kick`; birim şablon işleyici
+    (anlık görüntü, 42/48 sütun), birim yazdırma kural tablosu; web şablon
+    tasarımcısı, KDS.
+- **Kardo'dan iyi (somut):** Kardo'da KDS kaydının hiçbir ayarı yok
+  (`KK 10:13`); bizde istasyon, hazırlık hedefi, gecikme rengi, toplu hazır,
+  expo; 14 dağınık anahtar yerine tek kural tablosu; satışsız çekmece
+  açılışı raporlu.
+
 ### POS-7: Paket, gel-al, kurye ve platform siparişleri
 - **Kapsam:** müşteri arama (telefon), adres defteri, paket ve gel-al
   adisyonu, hazırlanıyor/yolda/teslim durumu, kurye atama ve kurye hesabı
@@ -363,6 +687,27 @@ Sale → rapor" zinciri.
 - **Kardo'dan iyi:** platform ve kendi paket siparişleri tek panoda, gecikme
   uyarısıyla; kurye başına teslim süresi raporu.
 
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* **kanal fiyat listesi** (`PosChannelPrice`: salon, paket,
+    gel-al, her platform; varsayılandan kalıtım; opsiyon ve slot fiyatı da);
+    Kardo'nun tek "paket servis fiyatı" bunun özel hâli. Ayarlar: telefondan
+    sipariş, kurye atama; personel pozisyonu Kurye; adres defteri (müşteri +
+    çoklu adres, XLSX içe/dışa); "paket çıktısı onaylanınca" yazdırma kuralı
+    (POS-6 tablosu). Platform sürücüsü listesi: Yemeksepeti, Getir, Trendyol
+    Yemek, Migros Yemek; kurye platformu (MaxiJett benzeri) arayüzde yer
+    tutucu. **QR masadan sipariş ve garson çağırma** ayrı kanal olarak
+    (`QR_ORDER` kanalı, ayrı modül; menü yayını katalogdan, sipariş adisyona
+    "onay bekliyor" kalemi olarak düşer).
+  - *Kabul:* aynı ürün salonda 100 ₺, pakette 110 ₺, Getir'de 120 ₺ satılır
+    ve raporda kanal kırılımı doğru; kanalın fiyatı yoksa varsayılan gelir;
+    QR'dan gelen sipariş garson onaylamadan mutfağa gitmez; garson çağrısı
+    masanın terminallerine bildirim olur.
+  - *Test:* e2e `pos-channel-price`, `pos-qr-order` (sahte istemci),
+    `pos-delivery` genişler (adres defteri XLSX).
+- **Kardo'dan iyi (somut):** kanal başına fiyat (Kardo'da tek alan); platform
+  ve kendi paket siparişleri tek panoda; arayan numara → müşteri kartı.
+  Kiosk siparişi (KP-82) bu planın dışında, POS-10 sonrası aday.
+
 ### POS-8: Kasa vardiyası ve gün sonu
 - **Kapsam:** kasa açılışı (açılış nakdi), para giriş/çıkış (nedenli), kasiyer
   vardiyası devri, X raporu (anlık), gün sonu sihirbazı: açık adisyon ve
@@ -382,6 +727,25 @@ Sale → rapor" zinciri.
 - **Kardo'dan iyi:** gün sonu tek sihirbaz, eksik adım listesiyle; uzun açık
   adisyon gün sonu bildirimi (38. aşamada yapılmamıştı); kasa farkı şüpheli
   işlem kuralına bağlanabilir.
+
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* kör sayımda **kupür girişi** (0,05–200 ₺ ve açılış tutarı),
+    beyan nakit/kart/mobil, kasadan gider satırları (47. aşama gider
+    kaydına), fark nedeni zorunlu; kapanışı onaylama/düzenleme/silme ayrı
+    yetkiler (47. aşamanın kapanış yetkileri yeniden kullanılır, yoksa
+    eklenir); **kasa oturumu zaman çizelgesi** (açılış, ara çekim, giriş/çıkış,
+    satışsız çekmece açılışları, X, Z) Kardo'nun "kasa açma geçmişi"ni
+    karşılar; `POS_REPORTS_VIEW` (POS ekranında X raporu); gün sonu
+    kontrolüne "tutarı tutmayan adisyon" ve "entegrasyonsuz kapatılan ödeme"
+    satırları; rapor ayarı "ortalamadan cari ve ikramı hariç tut".
+  - *Kabul:* kupür adetlerinden toplam doğru hesaplanır ve kasiyer beklenen
+    tutarı sayımı kaydetmeden görmez; fark nedeni boşken kapanış
+    `422 REASON_REQUIRED`; onaylanan kapanış yalnız yetkiliyle ve gerekçeyle
+    yeniden açılır; zaman çizelgesi her hareketi sırasıyla gösterir.
+  - *Test:* e2e `pos-drawer` (kupür, zaman çizelgesi), `pos-day-end`
+    (kontrol satırları, yeniden açma).
+- **Kardo'dan iyi (somut):** Kardo'da kör sayım yok (`K pos/08:27`); vardiya
+  ve kasiyer bazlı oturum; kapanış POS verisiyle kendiliğinden dolar.
 
 ### POS-9: ÖKC (yazarkasa) ve satış e-belgesi
 - **Kapsam:** mali cihaz arayüzü; adisyonun ÖKC'ye gönderilmesi, mali fiş
@@ -406,6 +770,27 @@ Sale → rapor" zinciri.
   sunucuda; bizde ayrıca kilit nedeni ve belge numarası adisyonda görünür);
   e-belge hatası panelde "Ne yapmalı?" kılavuzuna bağlı (52. aşama deseni).
 
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* `PosFiscalDevice` alanları: marka (Ingenico, Pavo, inPos,
+    Beko, Hugin, PayGo, Beko Cloud; Pay.nl AB pazarı, kapsam dışı), model,
+    seri, **sicil no**, bağlantı (Ethernet IP:port / USB kasa ajanı
+    üzerinden / üretici bulutu), protokol (GMP-3 / TSM), **yönetici PIN**
+    (şifreli saklanır, ekranda gösterilmez); entegrasyon tipi şube ya da
+    terminal profili düzeyinde. **KDV grubu → ÖKC departman sırası** eşlemesi
+    (`PosTaxGroup.fiscalDepartment`). **Entegrasyonsuz kapatma**: yöntem
+    bayrağı + yetki + zorunlu neden; her kullanım raporlanır, eşik üstünde
+    yöneticiye uyarı; sonradan "ÖKC'ye eşle" kuyruğu. **Terminal sağlık
+    paneli** (Kardo "POS cihazı kontrol et"): son görülme, son işlem, sürüm,
+    kâğıt/bağlantı hatası. Ödeme kaynağı TSM.
+  - *Kabul:* sahte ÖKC yanıt vermezken bayrağı kapalı yöntemle kapatma
+    `503 FISCAL_UNAVAILABLE`, bayraklı yöntemle neden girilerek kapanır ve
+    gün sonunda "eşlenmemiş" listesinde çıkar; departmanı eşlenmemiş KDV
+    grubuyla satış ÖKC'ye gönderilmez ve anlaşılır hata verir.
+  - *Test:* e2e `pos-fiscal-fake` genişler (entegrasyonsuz kapatma, eşleme
+    kuyruğu, departman eşlemesi), `pos-device-health`.
+- **Kardo'dan iyi (somut):** entegrasyonsuz kapatma Kardo'da varsayılan açık
+  ve izlenmiyor (`KK 02:185`); bizde gerekçeli, raporlu, sonradan eşlenir.
+
 ### POS-10: Uzaktan onay, çevrimdışı çalışma, el terminali
 - **Kapsam:** uzaktan onay (POS-4 onay isteği yöneticinin telefonuna push ve
   panel bildirimi; onay/ret; süre aşımı), garson el terminali görünümü
@@ -421,8 +806,10 @@ Sale → rapor" zinciri.
   sayfalar değişmez); mobil yönetici uygulamasına "Onay bekleyenler"
   (53. paket birleştikten sonra, onun ekran yapısına).
 - **Kabul:** ağ kesikken 30 dakika satış yapılır, bağlantı gelince hiçbir
-  kalem çift yazılmaz; uzaktan onay 2 dk içinde gelmezse istek düşer ve
-  yerinde onaya döner; onay veren ve yöntem rapora girer.
+  kalem çift yazılmaz; uzaktan onay şube ayarındaki süre (varsayılan 5 dk)
+  içinde gelmezse SMS yedeği gider, zaman aşımı politikasına göre istek
+  düşer ya da bekler ve yerinde onaya geçilebilir; onay veren ve yöntem
+  rapora girer.
 - **Testler:** e2e `pos-approval-remote` (push sürücüsü bellekte),
   `pos-offline-replay` (aynı kuyruğun iki kez gönderimi); web kuyruk birim
   testleri (fake IndexedDB); mobil onay ekranı.
@@ -430,36 +817,125 @@ Sale → rapor" zinciri.
 - **Kardo'dan iyi:** Kardo POS bir WebView kabuğu; bizde çevrimdışı satış,
   çatışma ekranı ve onayın kim/nasıl verildiği kayıtlı.
 
+- **Kardo karşılaştırması ekleri:**
+  - *Kapsam:* uzaktan onay kanalları: yönetici uygulamasına push (53. paket),
+    **onay cihazı olarak seçilen terminal** (Kardo "POS cihazına push") ve
+    **SMS yedeği** (karar gelmezse N dk sonra, 1–120, varsayılan 5; tek
+    kullanımlık imzalı bağlantı, var olan `phone/sms.ts`). Onaycılar kişi ve
+    rol olarak seçilir. Talep durumları: Bekliyor, Onaylandı, Reddedildi,
+    Geri çekildi, İptal edildi, Uygulandı, Uygulanamadı, Süresi doldu.
+    Onaydan sonra adisyon sürümü değişmişse ya da ÖKC'ye kilitliyse işlem
+    uygulanmaz ("Uygulanamadı" + neden). Zaman aşımı politikası ayarlı
+    (otomatik ret ya da beklet). Panelde **Onay talepleri** sayfası (süzgeç:
+    durum, işlem, talep eden, tarih; bekleyeni panelden karar verme). Talepte
+    **bağlam kartı** (adisyon özeti, personelin bugünkü iptal/ikram sayısı,
+    şüpheli işlem işareti). Garson ekranında bekleyen talep rozeti; karar
+    gelince kalem anında güncellenir; yerinde PIN ile geçiş aynı
+    `PosApproval` kaydına yazılır. POS arayüz dili (Türkçe, İngilizce;
+    katalogdaki çok dilli adlar kullanılır).
+  - *Kabul:* eşik üstü ikram talebi push'a gider, 5 dk içinde karar yoksa SMS
+    (bellek sürücüsü) gönderilir; SMS bağlantısı ikinci kez kullanılamaz;
+    onay gelmeden adisyona kalem eklenirse onay "Uygulanamadı" olur;
+    çevrimdışıyken onay gerektiren işlem yalnız yerinde PIN ile yapılır.
+  - *Test:* e2e `pos-approval-remote` genişler (SMS yedeği, sürüm değişimi,
+    ÖKC kilidi, süre aşımı politikası); web onay talepleri sayfası.
+- **Kardo'dan iyi (somut):** Kardo'da çevrimdışı kip yok (`K pos/09:18`),
+  bizde 30 dk çevrimdışı satış; onay bağlam kartı ve yerinde/uzaktan onayın
+  tek kayıtta birleşmesi.
+
 ## 5. İzlenebilirlik
 
-| Envanter | Aşama | Envanter | Aşama |
-| --- | --- | --- | --- |
-| KP-01 masa planı | POS-3 | KP-24 indirim | POS-4 |
-| KP-02 kuver | POS-3 | KP-25 servis bedeli, bahşiş | POS-4, POS-5 |
-| KP-03 masa geçmişi | POS-3 | KP-26 ödeme tipleri | POS-1, POS-5 |
-| KP-04 masasız satış | POS-1 | KP-27 parçalı ödeme | POS-5 |
-| KP-05 masa taşıma/birleştirme | POS-4 | KP-28 kart ayrıntısı | POS-5 |
-| KP-06 açık adisyon | POS-3 | KP-29 bekleyen/geçmeyen ödeme | POS-5 |
-| KP-07 garson | POS-1, POS-3 | KP-30 ödeme yöntemi karşılığı (satır 86) | POS-1 |
-| KP-08 cihaz | POS-1 | KP-31 sadakat ödülü | POS-5 |
-| KP-09 iş günü | POS-1 | KP-32 kanal, satış türü | POS-7 |
-| KP-10 kalem notu | POS-2 | KP-33 paket, kurye | POS-7 |
-| KP-11 adisyon kilidi | POS-3, POS-9, POS-10 | KP-34 platform siparişi | POS-7 |
-| KP-12 hesap bölme | POS-5 | KP-35 mutfağa gönderim | POS-6 |
-| KP-13 kategori, ürün, KDV | POS-1 | KP-36 mutfak fişi, KDS, yazıcı | POS-6 |
-| KP-14 opsiyonlar | POS-2 | KP-37 Z raporu | POS-8, POS-9 |
-| KP-15 porsiyon | POS-2 | KP-38 kasa aç/kapa, gün sonu | POS-8 |
-| KP-16 set menü | POS-2 | KP-39 açık adisyon kontrolü | POS-8 |
-| KP-17 menü ürünü detayı (K1, K7) | POS-2 | KP-40 ÖKC | POS-9 |
-| KP-18 dört opsiyon raporu | POS-2 | KP-41 e-Arşiv/e-Fatura | POS-9 |
-| KP-19 fiyat değişikliği | POS-1 | KP-42 uzaktan onay | POS-10 |
-| KP-20 ikram | POS-4 | KP-43 şüpheli işlem | POS-4 |
-| KP-21 kalem silme, zayi | POS-4 | KP-44 çevrimdışı | POS-10 |
-| KP-22 iptal | POS-4 | KP-45 web kabuğu, el terminali | POS-1, POS-10 |
-| KP-23 iade | POS-5 | KP-46 şubeye göre fiyat | POS-1 |
+Durum: (a) planda vardı ve doğru, (b) karşılaştırmada eksik çıktı, (c) planda
+vardı ama ayrıntısı düzeltildi (§2.1). Kaynak atıf biçimi §0'da.
 
-Her aşama belgesi kendi satırlarını "var" yapar; canlı kayıtlar geldiğinde
-(§0) bu tablo genişletilir.
+| KP | Özellik | Durum | Aşama | Kayıt kaynağı |
+| --- | --- | --- | --- | --- |
+| 01 | Masa planı, tasarımcı | c | POS-3 | K pos/02:6-13; KK 02:7-41 |
+| 02 | Kuver | a | POS-3 | K pos/06:12; KK 08 (kuver raporu) |
+| 03 | Masa geçmişi | a | POS-3 | KK 08:126-148 |
+| 04 | Masasız (hızlı) satış | a | POS-1 | K pos/06:11 |
+| 05 | Masa taşıma, birleştirme, ürün taşıma, personele atama | c | POS-4 | K pos/07:36-38; KK 04:61, 69 |
+| 06 | Açık adisyon | a | POS-3 | KK 05:12-25 |
+| 07 | Garson | a | POS-1, POS-3 | KK 05:27-42 |
+| 08 | Cihaz | a | POS-1 | K pos/04:28; KK 03:6-25 |
+| 09 | İş günü | a | POS-1 | KK 08:253-263 (05:00) |
+| 10 | Kalem notu, ön tanımlı notlar | a | POS-2 | KK 02:222-237 |
+| 11 | Adisyon kilidi, devralma, ÖKC kilidi | c | POS-3, POS-9, POS-10 | K pos/07:39; K pos/09:15 |
+| 12 | Hesap bölme | a | POS-5 | görülemedi (K pos/09:5) |
+| 13 | Kategori, ürün, KDV grubu, ürün tipi | c | POS-1b, POS-9 | K pos/01:22; KK 01:33-67; KK 05:109-125 |
+| 14 | Opsiyon grupları | c | POS-2 | K pos/01:25; KK 01:90-100, 169-205 |
+| 15 | Porsiyon | c | POS-2 | K pos/01:38 |
+| 16 | Set menü, slotlar | c | POS-2, POS-6 | K pos/01:28; KK 01:124-158 |
+| 17 | Menü ürünü detayı | a | POS-2 | KK 01:75-115 |
+| 18 | Opsiyon raporları | a | POS-2 | KK 08:150-188 |
+| 19 | Fiyat değişikliği, sebep zorunlu | c | POS-1, POS-4 | K pos/06:29; KK 08:199-207 |
+| 20 | İkram | c | POS-4 | K pos/07:26; K pos/06:29 |
+| 21 | Kalem silme, zayi | c | POS-4 | K pos/07:27-31; KK 05:56-76 |
+| 22 | Adisyon iptali | c | POS-4 | K pos/07:8 |
+| 23 | İade | a | POS-5 | K pos/05:20 (iptal/iade yazdır); APK |
+| 24 | İndirim türleri, izinli oranlar | c | POS-4 | K pos/03:5-6 |
+| 25 | Servis ücreti (sabit/yüzde/kişi başı), bahşiş | c | POS-4, POS-5 | K pos/06:32; KK 09:137 |
+| 26 | Ödeme tipleri, POS ödeme tipi | c | POS-1b, POS-5 | K pos/04:6-10; KK 02:176-186 |
+| 27 | Parçalı ödeme | a | POS-5 | görülemedi (K pos/04:32) |
+| 28 | Kart ayrıntısı, banka | a | POS-5 | KK 05:78-94 |
+| 29 | Bekleyen/başarısız/silinen ödeme | a | POS-5 | KK 05:78-94 |
+| 30 | Ödeme yöntemi ↔ kasa kapanışı | a | POS-1 | KK ESL:87 |
+| 31 | Sadakat ödülü | a | POS-5 | KK 09:27-31 |
+| 32 | Kanal, satış türü | c | POS-7 | KK 05:27-42; KK 08:118-124 |
+| 33 | Paket, kurye, adres defteri | c | POS-7 | K pos/06:20; K pos/08:23; KK 02:196-218 |
+| 34 | Platform siparişleri | c | POS-7 | KK 09:179; KK 08:36 |
+| 35 | Mutfağa gönderim | a | POS-6 | KK 05:56-76 |
+| 36 | Yazıcı, KDS, marş | c | POS-6 | K pos/05:7-11, 31-32; KK 03:38-48 |
+| 37 | Z / rapor fişi | c | POS-8, POS-9 | KK 03:90-95 |
+| 38 | Kasa kapanışı, kupür, yetkiler | c | POS-8 | K pos/08:15-17; KK 05:200-216 |
+| 39 | Açık adisyon kontrolü | a | POS-8 | KK 05:234 |
+| 40 | ÖKC marka/bağlantı, entegrasyonsuz kapatma | c | POS-9 | K pos/04:17-22; KK 09:178 |
+| 41 | e-Belge, e-Adisyon | c | POS-9 | KK 09:180; KK 06:242-254 |
+| 42 | Uzaktan onay (7 işlem, eşik, push, SMS) | c | POS-4, POS-10 | K pos/07:6-19; KK 03:134-169; KK 09:142-156 |
+| 43 | Şüpheli işlem | a | POS-4 | KK ESL:281 |
+| 44 | Çevrimdışı (Kardo'da yok) | c | POS-10 | K pos/09:18 |
+| 45 | Web kabuğu, müşteri ekranı | c | POS-1, POS-6 | K pos/09:4, 9 |
+| 46 | Şube fiyatı / şube geçersiz kılma | c | POS-1, POS-7 | K 00:25 |
+| 47 | Menü yayın adımı | b | POS-1 (bilinçli fark), POS-1b | K pos/01:9; KK 01:16 |
+| 48 | Kategori ağacı, kategori tipi, POS'ta göster | b | POS-1b | KK 01:33-44 |
+| 49 | Ürün görseli | b | POS-1b | K pos/01:17; KK 01:71 |
+| 50 | Çok dilli ad, POS dili | b | POS-1b, POS-10 | K pos/06:8; KK 01:60 |
+| 51 | Adet/Kg, tartı | b | POS-1b, POS-6 | K pos/01:22; K pos/06:24 |
+| 52 | Ek barkodlar | b | POS-1b | K pos/01:16; KK 01:112-115 |
+| 53 | Toplu fiyat, Excel | b | POS-1b | KK 01:246-262 |
+| 54 | Paket/kanal fiyatı | b | POS-7 | K pos/01:22, 39; KK 01:63 |
+| 55 | Dinamik (açık) fiyat | b | POS-4 | KK 01:70 |
+| 56 | Ürün tükendi (POS'tan) | b | POS-3 | K pos/07:35 |
+| 57 | Masa renk zamanlayıcıları | b | POS-3 | K pos/02:16; KK 02:46-60 |
+| 58 | Çoklu adisyon | b | POS-3 | K pos/06:19 |
+| 59 | Benim masalarım, masa kartında personel | b | POS-3 | K pos/06:12; KK 09:133 |
+| 60 | Açılışta müşteri adı/sayısı | b | POS-3 | K pos/06:12 |
+| 61 | Terminal akışı, otomatik kilit | b | POS-3 | K pos/06:11-17 |
+| 62 | Kampanya, happy hour, süreli indirim | b | POS-4 (POS-4b) | K pos/03:7-9; KK 02:62-137 |
+| 63 | Not/sebep zorunlulukları | b | POS-4 | K pos/06:29 |
+| 64 | Personel puanı, ücretsiz içecek | b | POS-5 | K pos/03:10; KK 01:213-230 |
+| 65 | Ödeme yöntemi bayrakları | b | POS-1b, POS-5, POS-6, POS-9 | K pos/04:9-14; KK 02:181-185 |
+| 66 | Ödenmez ödeme | b | POS-5 | K pos/04:6; K pos/07:29 |
+| 67 | POS'ta ödeme silme/düzenleme | b | POS-5 | K pos/07:28, 31 |
+| 68 | Ödeme doğrulamasını kapat | b | POS-5 (bilinçli ret) | K pos/04:17 |
+| 69 | Tutar hatalı adisyon | b | POS-5, POS-8 | K pos/08:12; KK 05:96-107 |
+| 70 | Panelden adisyon düzeltme | a | POS-5 | KK 05:27-42 |
+| 71 | Müşteri ekranı, slayt | b | POS-6 | K pos/05:38; KK 03:100-114 |
+| 72 | Numaratör, zil numarası | b | POS-6 | K pos/05:35; KK 10:24-51 |
+| 73 | Fiş şablonu tasarımcısı | b | POS-6 | K pos/05:15; KK 10:57-93 |
+| 74 | Yazdırma ayarları (14) | b | POS-6 | K pos/05:18-28 |
+| 75 | Etiket yazdırma | b | POS-6 | KK 01:67, 264-269 |
+| 76 | Para çekmecesi | b | POS-6, POS-8 | K pos/04:12; K pos/07:32 |
+| 77 | POS'ta rapor görme yetkisi | b | POS-8 | K pos/07:33 |
+| 78 | Kasa açma geçmişi | b | POS-8 | K 00:50 |
+| 79 | Terminal sağlık denetimi | b | POS-9 | K pos/06:24 |
+| 80 | Ödeme kaynağı (TSM, QR) | b | POS-5, POS-9 | KK 05:87 |
+| 81 | QR masadan sipariş, garson çağırma | b | POS-7 | K 00:48; KK 13:37-106 |
+| 82 | Kiosk siparişi | b | kapsam dışı (POS-10 sonrası) | K pos/05:35 |
+| 83 | Ortalamadan cari/ikram hariç | b | POS-8 | K pos/04:17 |
+| 84 | Ürün rapor grupları | a | POS-1 (rapor kategorisi) | KK 01:276-282 |
+
+Her aşama belgesi kendi satırlarını "var" yapar.
 
 ## 6. 53–56 paketleriyle çakışma
 
@@ -499,9 +975,106 @@ eklenir.
 
 ## 8. Sıra ve dalga
 
-1. POS-1 → POS-2 ve POS-3 (paralel olabilir; ikisi de yalnız POS-1'e bağlı)
-2. POS-4 (POS-3'ten sonra), POS-5 (POS-1'den sonra; kaleme göre bölme
+1. POS-1 → POS-2 ve POS-3 (paralel olabilir; ikisi de yalnız POS-1'e bağlı);
+   POS-1b (katalog ekleri, §9) POS-2 birleştikten sonra, küçük PR
+2. POS-4 (POS-3'ten sonra; promosyon motoru büyürse POS-4b), POS-5 (POS-1'den sonra; kaleme göre bölme
    POS-3'ü ister)
 3. POS-6 → POS-7
 4. POS-8 → POS-9
 5. POS-10 (53. paket birleştikten sonra mobil kısmıyla)
+
+## 9. POS-1 ek işleri
+
+POS-1 kodu (`origin/main`, #101) okunarak doğrulandı; aşağıdakiler kodda
+gerçekten yok ya da eksik. Hepsi POS-1 kapsamına (katalog, ödeme yöntemi,
+terminal, hızlı satış) giriyor.
+
+| # | Eksik (kanıt) | Kardo | Nerede kapanır |
+| --- | --- | --- | --- |
+| 1 | `PosPaymentMethod`'da bayrak yok (yalnız `kind`, `name`, `closingLineId`; schema.prisma `PosPaymentMethod`) | KP-65 | **POS-1b** (alanlar + form + pakete iniş); davranış POS-5/6/9 |
+| 2 | Ödeme türü `SalePaymentMethod` (CASH, CARD, MEAL_CARD, ONLINE, OTHER) ile sınırlı; ödenmez, sadakat, cari yok; yemek kartı sağlayıcısı yalnız serbest ad | KP-26, 66 | POS-5 (tür + sağlayıcı katmanı) |
+| 3 | Ürün görseli alanı yok | KP-49 | POS-1b |
+| 4 | Satış birimi yok; `quantity` Decimal(12,3) ama ekranda yalnız ±1 (`SaleScreen.tsx` adet düğmeleri) | KP-51 | POS-1b (birim + ondalık giriş); tartı POS-6 |
+| 5 | Tek `barcode` alanı; ek barkod, iç barkod üretimi yok | KP-52 | POS-1b |
+| 6 | `PosMenuCategory` düz; alt kategori ve "POS'ta göster" yok | KP-48 | POS-1b |
+| 7 | Toplu fiyat/KDV düzenleme, Excel ile fiyat yok (yalnız "kasadan içe al") | KP-53 | POS-1b |
+| 8 | İleri tarihli fiyat yok (`docs/pos-1.md` varsayımı) | KP-46 | POS-1b |
+| 9 | Çok dilli ad yok | KP-50 | POS-1b (veri), POS-10 (arayüz dili) |
+| 10 | Terminal türü/profili yok (`PosTerminal` yalnız `name`); hareketsizlik kilidi sabit 5 dk (`hooks.ts` `IDLE_LOCK_MS`) | KP-61 | POS-3 (terminal profilleri) |
+| 11 | KDV oranı ürün başına sayı (`taxRateBp`); KDV grubu ve ÖKC departmanı yok | KP-13 | POS-9 (`PosTaxGroup`); POS-1b'de dokunulmaz |
+| 12 | Parçalı ödeme yok (`tickets.service.ts` tutar = toplam şartı) | KP-27 | POS-5 (zaten planda) |
+| 13 | `orderType` her zaman `TAKEAWAY` | KP-32 | POS-3 (salon), POS-7 (paket) — planda |
+| 14 | Menü yayın adımı yok; değişiklik ETag ile hemen iner | KP-47 | **Bilinçli fark, iş yok.** Kardo'daki unutulan yayın sorunu bizde yok |
+
+POS-1'de doğru olanlar (karşılaştırmada (a)): terminal eşleme kodu, kişisel
+PIN ve 5 hatada kilit, şube fiyatı ve satışa kapalı, fiyat değişikliği kaydı
+ve nedeni, barkod okutma, para üstü, clientOpId ve sürüm, iş günü.
+
+**POS-1b** ayrı, küçük bir düzeltme PR'ıdır (`pos/01b-katalog-ekleri`):
+yalnız 1, 3–9; POS-2 birleştikten sonra açılır (katalog dosyalarında
+çakışmamak için). Kapsam, kabul ve test POS-1 bölümündeki "Kardo
+karşılaştırması ekleri"nde.
+
+## 10. POS-2 ek işleri
+
+POS-2 başka bir ajanda kodlanıyor; dalı (`pos/02-secenekler`) bu karşılaştırma
+yazılırken uzakta yoktu, bu yüzden kodla doğrulanamadı. Aşağıdakiler plandaki
+POS-2 kapsamında eksik yazılmış Kardo ayrıntılarıdır. POS-2 ajanı her birini
+kendi `docs/pos-2.md` belgesinde VAR/YOK olarak işaretlemeli; dalına
+sığmayanlar **POS-2b** düzeltme PR'ına kalır.
+
+| # | Madde | Kardo | Öneri |
+| --- | --- | --- | --- |
+| 1 | Grup seçim kipi tekli/çoklu (çokluda min/maks), gösterim adı (müşteriye soru) | KP-14 | POS-2 |
+| 2 | Öğe başına reçete/stok bağı, "tüm öğelere uygula" | KP-14 | POS-2 (`saleKey` → `StockRecipeOption` ile) |
+| 3 | Restoran geneli grup + ürüne özel opsiyon | KP-14 | POS-2 ya da POS-2b |
+| 4 | "Opsiyonları adet boyunca dağıt", "eklemeden sonra seçimde kal" | KP-14 | POS-2b (terminal profili POS-3 ile) |
+| 5 | Set menü slotu kategoriden otomatik, tekrar seçim, alternatif grup, slot aktif/pasif, kullanıldığı menüler | KP-16 | POS-2 |
+| 6 | Menü ürününde KDV bileşenlerden ayrıştırma (karışık oran) | KP-16 | **POS-2** (ÖKC ve e-belge için şart; sonradan düzeltmesi pahalı) |
+| 7 | Fişte menüyü tek satır yazdırma bayrağı, KDS'e bileşen kartı | KP-16 | veri POS-2b, davranış POS-6 |
+| 8 | Porsiyon başına reçete katsayısı ve barkod | KP-15 | POS-2 |
+| 9 | Opsiyon ve slot fiyatının kanala göre farklılaşması | KP-54 | POS-7 |
+| 10 | Koşullu opsiyon ("A seçilirse B") | fark | POS-2b adayı |
+
+## 11. Hâlâ doğrulanamayanlar ve planın varsayımı
+
+| Konu | Neden görülemedi | Planın varsayımı |
+| --- | --- | --- |
+| Satış ekranının kendisi (`kardoapp.com/pos_app`): düzen, kısayollar, hesap bölme, bahşiş, parçalı ödeme, X/Z düğmeleri, onay bekleme görünümü | Ayrı alan adı ve ayrı giriş; girilmedi (`K pos/09:4-5`, `KK 03:171-176`) | Kardo'da bu akışların hepsi vardır ve sıradandır; biz §4'teki kendi tasarımımızla yaparız (görsel bölme, bekleyen ödeme ayrı, onay rozeti). Kardo'yla birebir eşleşme hedeflenmez. |
+| TSM ayarları | Sayfa yetkisiz (`K pos/04:25`) | TSM, ÖKC'lerin terminal yönetim merkezi bağlantısıdır; POS-9'da GMP-3 ile aynı `FiscalDevice` arayüzünün bir protokol seçeneği olarak modellenir, gerçek sürücü üretici/TSM anlaşmasıyla gelir. |
+| Teslimat ayarları ve paket sipariş sayfaları | Yetkisiz (`K 00:49`) | Platform başına anahtar/şube eşlemesi, otomatik kabul, hazırlık süresi; POS-7'deki `DeliveryPlatform` arayüzü bunları ayar olarak taşır. |
+| Kasa açma geçmişi | Yetkisiz (`K 00:50`) | Kasa açılış kayıtlarının listesi (kim, ne zaman, hangi tutar); POS-8 kasa oturumu zaman çizelgesi bunu kapsar. |
+| QR menü ve QR sipariş | Ayrı abonelik, dört sayfa kilitli; bilgiler tanıtım sitesinden (`KK 13:9-106`) | Masa QR'ı → menü → sipariş adisyona onay bekleyen kalem olarak düşer, garson çağırma bildirimdir; POS-7'de ayrı kanal ve ayrı modül. Konum koruması, tema, geri bildirim POS dışı. |
+| Marş (kurs) davranışının ayrıntısı | Yalnız ayar adı görüldü (`K pos/05:32`) | Kalem marş numarası alır, ilk marş otomatik, sonrakiler "gönder" ile; POS-6. |
+| Dinamik fiyatlandırma | Anahtar ek alan açmıyor (`KK 01:70`) | Satışta fiyat sorulan ürün (açık fiyat); POS-4. Zamana göre otomatik fiyat ise promosyon motoru. |
+| Onay talebi satır işlemleri, bildirim uygulaması seçenekleri | Görülmedi (`KK 03:147, 169`) | POS-10'daki durum ve kanal modeli. |
+| Kasa kapanışı onay ve fark ekranı | Liste boş (`KK 05:239`) | Fark kalem kalem gösterilir, onay yetkilidir; POS-8. |
+| Çevrimdışı çalışma | Hiç iz yok (`K pos/09:18`) | Kardo'da yok sayılır; bizim farkımız (POS-10). |
+| Platform adlarının POS'taki karşılığı, kanal raporunun kaynağı | Rapor boş (`KK 08:118-124`) | Kanal = `orderType` + platform; POS-7. |
+
+## 12. Kardo'dan daha iyi: somut farklar
+
+Kayıtlardaki öneriler değerlendirildi; uygun olanlar aşamalara yerleşti,
+uymayanlar gerekçesiyle aşağıda.
+
+| Fark | Kardo'da (kayıt) | Bizde | Aşama | Ölçüt |
+| --- | --- | --- | --- | --- |
+| Çevrimdışı satış | Yok; yalnız entegrasyonsuz kapatma (`K pos/09:18`) | IndexedDB kopyası, komut kuyruğu, çatışma ekranı | POS-10 | 30 dk kesintide satış, çift kalem yok |
+| Kör sayım | Yok, kupür sayımı açık (`K pos/08:27`) | Kupürlü kör sayım, fark nedeni zorunlu | POS-8 | Beklenen tutar sayım bitmeden görünmez |
+| Kanal başına fiyat | Tek "paket servis fiyatı" (`K pos/01:39`) | Salon/paket/gel-al/platform fiyat listesi, kalıtımlı | POS-7 | Aynı ürün 3 kanalda 3 fiyat |
+| Terminal profilleri | Ayarlar işletme genelinde (`K pos/06:39`) | İşletme → profil → terminal kalıtımı | POS-3 | Bar ve salon terminali farklı açılır |
+| Rol limitleri | İkili yetki, eşik işletme genelinde (`K pos/07:45`) | Rol başına indirim %, ikram ₺, iptal adedi | POS-4 | Limit aşınca onay |
+| Tek promosyon motoru | Üç ayrı ekran, çakışma kuralı yok (`K pos/03:16-17`) | Koşul + zaman + etki + öncelik | POS-4/4b | "Neden bu indirim" açıklaması |
+| Tutar hatası önleme | 0,20 ₺ eşikle sonradan yakalar (`K pos/08:12`) | Eşitlik olmadan kapanmaz | POS-5 | `TICKET_UNBALANCED` |
+| Entegrasyonsuz kapatma denetimi | Varsayılan açık, izlenmiyor (`KK 02:185`) | Gerekçeli, raporlu, sonradan ÖKC eşleme | POS-9 | Gün sonunda eşlenmemiş listesi |
+| Porsiyon | Ayrı kavram yok (`K pos/01:38`) | Porsiyon başına fiyat, reçete katsayısı | POS-2 | Stok katsayıyla düşer |
+| Menü yayını | Elle "POS'a aktar", fark ekranı yok | Kaydedince iner, ileri tarihli fiyat | POS-1, POS-1b | Unutulan yayın yok |
+| KDS | Yazıcı türü, ayarsız (`KK 10:13`) | İstasyon, hedef süre, gecikme rengi, expo | POS-6 | Ortalama hazırlama süresi raporu |
+| Onay deneyimi | Garson tarafı belirsiz | Bağlam kartı, rozet, yerinde/uzaktan tek kayıt | POS-10 | Onaylayan ve yöntem raporda |
+| Masa kilidi | Var, görünürlüğü bilinmiyor | Sahip, süre, devral bildirimi | POS-3 | Devralma olay günlüğünde |
+| Ayar denetim kaydı | Görülmedi | Her POS ayarı değişikliği işlem geçmişine (54. aşama) | her aşama | Kim, ne zaman, eski/yeni |
+
+Değerlendirilip alınmayanlar: "ödeme doğrulamasını kapat" ayarı (tutar
+hatası doğurur, alınmadı); Pay.nl (AB pazarı, kapsam dışı); konaklama ürün
+tipi (otel kapsam dışı); kampanya simülatörü ve senaryo şablonları (POS-4b
+sonrası aday); kiosk siparişi (POS-10 sonrası aday).
