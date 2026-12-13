@@ -125,6 +125,11 @@ Yapılanlar:
   çakışan vardiya ve onaylı izin ayrıntısıyla gösterilir, o saatte uygun
   kişiler önerilir; kısa dinlenme (11 saat), haftalık süre aşımı ve
   müsaitlik uyarıları kaydetmeden önce görünür (`docs/asama-36.md`).
+- **45. aşama:** belge ve sözleşme onayı: yönetici sözleşme, yönetmelik ya da
+  talimatı hedef kitleye yayınlar; personel web ve telefondan sonuna kadar
+  okuyup parolasını yeniden girerek okundu onayı verir; sürüm, hatırlatma,
+  son gün, soru ve itiraz, kişi kişi durum, CSV ve yazdırılabilir onay kaydı.
+  Uygulama içi onay kaydıdır, elektronik imza değildir (`docs/asama-45.md`).
 
 ## Yapı
 
