@@ -3,6 +3,9 @@
  * tablet ya da bilgisayardır: /satis adresinde eşleme koduyla bir kez
  * bağlanır ya da paneldeki bu tarayıcı doğrudan terminal yapılır. Personel
  * terminalde kendi PIN'iyle satış yapar.
+ *
+ * POS-3: terminale profil (rol ve ayarlar), köprü terminal ve yalnız bu
+ * terminale özel ayarlar atanır; kartta geçerli ayarların özeti görünür.
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
@@ -15,6 +18,7 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  MenuItem,
   Stack,
   Table,
   TableBody,
@@ -32,9 +36,12 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
 import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal, TerminalStatus } from '../../../lib/pos';
-import { countdownText, POS_PATHS, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
+import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
+import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
+import { SettingsEditor } from './SettingsEditor';
+import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
 
 const STATUS: Record<TerminalStatus, { label: string; status: 'ahead' | 'behind' | 'locked' | 'critical' }> = {
   PAIRED: { label: 'Eşleşti', status: 'ahead' },
@@ -51,6 +58,8 @@ export function posScreenAddress(origin = typeof window !== 'undefined' ? window
 export function PosTerminalsPage() {
   const { units, branch, setBranchId } = usePosBranch();
   const terminals = usePosTerminals(branch?.id);
+  const settings = usePosSettings(branch?.businessId);
+  const [tuning, setTuning] = useState<PosTerminal | null>(null);
   const navigate = useNavigate();
   const [creating, setCreating] = useState<'code' | 'here' | null>(null);
   const [pairing, setPairing] = useState<PosPairingResponse | null>(null);
@@ -97,6 +106,11 @@ export function PosTerminalsPage() {
             </Alert>
           )}
           <ErrorAlert error={terminals.error ?? newCode.error} />
+          {settings.isError && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              Terminal profilleri ve ayarlar yüklenemedi; profil ve köprü seçimi şu an yapılamıyor.
+            </Alert>
+          )}
           <SectionCard title="Terminaller" subtitle={`${branch.name} şubesi`}>
             {terminals.isPending ? (
               <Loading rows={2} />
@@ -111,6 +125,7 @@ export function PosTerminalsPage() {
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                           <Typography fontWeight={700}>{t.name}</Typography>
                           <StatusBadge status={STATUS[t.status].status} label={STATUS[t.status].label} />
+                          <StatusBadge status="ontrack" label={ROLE_LABEL[t.role ?? 'CASHIER']} />
                         </Stack>
                         <Typography variant="body2" color="text.secondary">
                           {t.status === 'PAIRED' && (t.lastSeenAt ? `Son görülme: ${fmtDateTime(t.lastSeenAt)}` : t.pairedAt ? `Eşleşme: ${fmtDateTime(t.pairedAt)}` : 'Eşleşti')}
@@ -131,6 +146,9 @@ export function PosTerminalsPage() {
                         </Button>
                       </Stack>
                     </Stack>
+                    {settings.data && settings.data.business.id === t.businessId && t.status !== 'REVOKED' && (
+                      <TerminalSetup terminal={t} all={list} settings={settings.data} onTune={() => setTuning(t)} />
+                    )}
                   </Card>
                 ))}
               </Stack>
@@ -160,6 +178,7 @@ export function PosTerminalsPage() {
       )}
       {pairing && <PairingDialog pairing={pairing} onClose={() => setPairing(null)} />}
       {renaming && <RenameDialog terminal={renaming} onClose={() => setRenaming(null)} />}
+      {tuning && settings.data && <TerminalSettingsDialog terminal={tuning} settings={settings.data} onClose={() => setTuning(null)} />}
       <ConfirmDialog
         open={!!revoking}
         title="Terminali kaldır"
@@ -277,6 +296,114 @@ function RenameDialog({ terminal, onClose }: { terminal: PosTerminal; onClose():
           </Button>
         </DialogActions>
       </form>
+    </Dialog>
+  );
+}
+
+// ---- POS-3: profil, köprü ve terminale özel ayarlar ----
+
+const profileOf = (t: PosTerminal, s: PosSettingsAdmin) => (t.profileId ? s.profiles.find((p) => p.id === t.profileId && !p.archived) : undefined);
+
+/** Terminalin geçerli ayarı (varsayılan → işletme → profil → terminal). */
+export function terminalEffective(t: PosTerminal, s: PosSettingsAdmin) {
+  return effectiveOf(s.defaults, s.settings, profileOf(t, s)?.settings, t.settings);
+}
+
+function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTerminal; all: PosTerminal[]; settings: PosSettingsAdmin; onTune(): void }) {
+  const patch = useAccountMutation((api, body: { profileId?: string | null; bridgeTerminalId?: string | null }) => api.patch<PosTerminal>(`/pos/terminals/${t.id}`, body), POS_SETTINGS_INVALIDATE);
+  const profiles = settings.profiles.filter((p) => !p.archived);
+  const bridges = all.filter((x) => x.id !== t.id && x.branchId === t.branchId && x.status !== 'REVOKED');
+  const profile = profileOf(t, settings);
+  const eff = terminalEffective(t, settings);
+  const own = overrideCount(t.settings);
+  return (
+    <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+      <ErrorAlert error={patch.error} />
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
+        <TextField
+          select
+          size="small"
+          label="Profil"
+          value={t.profileId ?? ''}
+          disabled={patch.isPending}
+          onChange={(e) => patch.mutate({ profileId: e.target.value || null })}
+          helperText={profile ? ROLE_HINT[profile.role] : 'Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.'}
+          slotProps={{ htmlInput: { 'aria-label': `${t.name} profili` } }}
+          sx={{ minWidth: 240, flex: 1 }}
+        >
+          <MenuItem value="">Profilsiz (kasa)</MenuItem>
+          {profiles.map((p) => (
+            <MenuItem key={p.id} value={p.id}>
+              {p.name} · {ROLE_LABEL[p.role]}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Köprü terminal"
+          value={t.bridgeTerminalId ?? ''}
+          disabled={patch.isPending || bridges.length === 0}
+          onChange={(e) => patch.mutate({ bridgeTerminalId: e.target.value || null })}
+          helperText={bridges.length ? 'Yazıcı ve ÖKC işleri bu terminal üzerinden gider (POS-6/POS-9).' : 'Şubede başka terminal yok.'}
+          slotProps={{ htmlInput: { 'aria-label': `${t.name} köprü terminali` } }}
+          sx={{ minWidth: 220, flex: 1 }}
+        >
+          <MenuItem value="">Köprü yok</MenuItem>
+          {bridges.map((b) => (
+            <MenuItem key={b.id} value={b.id}>
+              {b.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Box sx={{ flexShrink: 0 }}>
+          <Button size="small" variant="outlined" onClick={onTune} aria-label={`${t.name}: bu terminale özel ayarlar`}>
+            Özel ayarlar{own ? ` (${own})` : ''}
+          </Button>
+        </Box>
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Geçerli: {PREVIEW_KEYS.map((k) => `${SHORT_LABEL[k] ?? k} ${valueText(k, eff[k]).toLocaleLowerCase('tr')}`).join(' · ')}
+      </Typography>
+    </Box>
+  );
+}
+
+const SHORT_LABEL: Partial<Record<keyof ReturnType<typeof terminalEffective>, string>> = {
+  startPage: 'açılış',
+  afterOrder: 'kaydet sonrası',
+  autoLockSec: 'kilit',
+  tableSales: 'masalı satış',
+  quickSales: 'hızlı satış',
+};
+
+function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: PosTerminal; settings: PosSettingsAdmin; onClose(): void }) {
+  const profile = profileOf(t, settings);
+  const [layer, setLayer] = useState<Layer>(t.settings ?? {});
+  const save = useAccountMutation((api, body: { settings: Layer | null }) => api.patch<PosTerminal>(`/pos/terminals/${t.id}`, body), POS_SETTINGS_INVALIDATE);
+  const inherited = effectiveOf(settings.defaults, settings.settings, profile?.settings);
+  const problem = layer.colorRules ? colorRulesProblem(layer.colorRules) : null;
+  const unchanged = sameLayer(layer, t.settings ?? {});
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
+      <DialogTitle id="pos-term-settings">{t.name}: bu terminale özel ayarlar</DialogTitle>
+      <DialogContent dividers>
+        <DialogContentText sx={{ mb: 2 }}>
+          {profile ? `Bu terminal "${profile.name}" profilini kullanıyor. ` : 'Bu terminalin profili yok; işletme ayarlarını kullanıyor. '}
+          Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.
+        </DialogContentText>
+        <SettingsEditor layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
+        <Box sx={{ mt: 2 }}>
+          <ErrorAlert error={save.error} />
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? `${overrideCount(layer)} ayar bu terminale özel` : 'Özel ayar yok'}</Typography>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={unchanged || !!problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>
+          Kaydet
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }

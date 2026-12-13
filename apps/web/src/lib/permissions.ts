@@ -65,7 +65,10 @@ export type PermissionKey =
   | 'AI_USE'
   | 'AI_MANAGE'
   | 'POS_SELL'
-  | 'POS_MANAGE';
+  | 'POS_MANAGE'
+  | 'POS_TABLE_TAKEOVER'
+  | 'POS_STOCK_OUT'
+  | 'POS_ASSIGN_WAITER';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

@@ -445,7 +445,8 @@ describe('satış derinliği', () => {
       expect(csv.headers['content-disposition']).toContain(`satis-sell-counts-${D}_${D1}.csv`);
       expect(csv.text).toContain('Ürün;Kod;Kategori;Adet');
       expect(csv.text).toContain('Tutar (TL)');
-      expect(csv.text).toMatch(/Latte;;Kahve;2;0;0;160;/);
+      // POS-2b: "Menü ek ücreti" sütunu "Menü içinde"den sonra.
+      expect(csv.text).toMatch(/Latte;;Kahve;2;0;0;0;160;/);
       expect(csv.text).toMatch(/\r\nToplam;/);
       const xlsx = await api(A).get('/sales-reports/ledger/export').query({ ...range, format: 'xlsx' }).buffer(true).parse((res, cb) => {
         const chunks: Buffer[] = [];

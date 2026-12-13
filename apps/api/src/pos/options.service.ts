@@ -9,12 +9,15 @@
  * geçmiş adisyonlar ve raporlar adları kaybetmez.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
-import { actorName } from '../stock/stock-common';
+import { actorName, unitMap, unitsFor } from '../stock/stock-common';
+import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
+import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import {
@@ -26,6 +29,7 @@ import {
   OptionInputDto,
   ReorderDto,
   SlotItemInputDto,
+  StockOptionToItemsDto,
   UpdateNotePresetDto,
   UpdateOptionGroupDto,
   UpdateSlotDto,
@@ -64,6 +68,17 @@ export function checkGroup(g: GroupRules, options: { name: string; priceDelta: n
   const defaults = live.filter((o) => o.isDefault).length;
   if (g.maxSelect !== null && defaults > g.maxSelect) throw bad(`Varsayılan seçenek sayısı en çok seçimi (${g.maxSelect}) aşıyor.`);
 }
+
+/** POS-2b: çok dilli ad girdisi (hatalı girdi 400). */
+function names(v: unknown, max = 80) {
+  try {
+    return normalizeI18n(v, max);
+  } catch (e) {
+    if (e instanceof I18nError) throw bad(e.message);
+    throw e;
+  }
+}
+const json = (v: object | null) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
 @Injectable()
 export class PosOptionsService {
@@ -104,9 +119,10 @@ export class PosOptionsService {
           archived: !!g.archivedAt,
           updatedByName: g.updatedByName,
           updatedAt: g.updatedAt,
+          nameI18n: i18nOf(g.nameI18n),
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name })),
         })),
@@ -130,7 +146,7 @@ export class PosOptionsService {
     for (const [i, o] of input.entries()) {
       let saleKey: string | undefined;
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
-      const data = { name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}) };
+      const data = { name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n)) } : {}) };
       if (o.id) {
         const cur = existing.find((x) => x.id === o.id);
         if (!cur) throw bad('Seçenek bu gruba ait değil.');
@@ -154,6 +170,9 @@ export class PosOptionsService {
     const g = await tx.posOptionGroup.findUnique({ where: { id: groupId }, select: { businessId: true } });
     const item = await tx.posMenuItem.findFirst({ where: { businessId: g!.businessId, archivedAt: null, barcode: { in: codes } }, select: { name: true, barcode: true } });
     if (item) throw bad(`${item.barcode} barkodu "${item.name}" ürününde kullanılıyor.`);
+    // POS-1b: ürünlerin ek barkodları da aynı ad alanında.
+    const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: g!.businessId, barcode: { in: codes }, item: { archivedAt: null } }, select: { barcode: true, item: { select: { name: true } } } });
+    if (extra) throw bad(`${extra.barcode} barkodu "${extra.item.name}" ürününde (ek barkod) kullanılıyor.`);
     const keep = input.map((o) => o.id).filter((x): x is string => !!x);
     const other = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: { in: codes }, group: { businessId: g!.businessId }, ...(keep.length ? { id: { notIn: keep } } : {}) }, select: { name: true, barcode: true } });
     if (other) throw bad(`${other.barcode} barkodu "${other.name}" seçeneğinde kullanılıyor.`);
@@ -178,7 +197,7 @@ export class PosOptionsService {
       const max = await tx.posOptionGroup.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const name = await actorName(tx, access);
       const g = await tx.posOptionGroup.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, ...rules, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: name },
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), ...rules, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: name },
       });
       await this.syncOptions(tx, access, g.id, g.name, dto.options);
       await audit(tx, access, { action: 'pos.option_group_created', entityType: 'PosOptionGroup', entityId: g.id, meta: { name: g.name, kind: g.kind, options: dto.options.length } });
@@ -200,6 +219,7 @@ export class PosOptionsService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
           ...rules,
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
@@ -234,10 +254,10 @@ export class PosOptionsService {
       this.assertBusiness(access, g.businessId);
       const max = await tx.posOptionGroup.aggregate({ where: { businessId: g.businessId }, _max: { sortOrder: true } });
       const copy = await tx.posOptionGroup.create({
-        data: { accountId: access.accountId, businessId: g.businessId, name: `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: g.businessId, name: `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, nameI18n: g.nameI18n ?? Prisma.DbNull, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       // Barkod kopyalanmaz (tekil olmalı).
-      for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
+      for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
       await audit(tx, access, { action: 'pos.option_group_copied', entityType: 'PosOptionGroup', entityId: copy.id, meta: { from: g.id, name: copy.name } });
       return { id: copy.id };
     });
@@ -262,10 +282,124 @@ export class PosOptionsService {
       if (item.kind === 'SET' && dto.groupIds.length) throw bad('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.');
       const groups = await tx.posOptionGroup.findMany({ where: { id: { in: dto.groupIds }, businessId: item.businessId }, select: { id: true } });
       if (groups.length !== new Set(dto.groupIds).size) throw bad('Listede bu işletmeye ait olmayan grup var.');
+      const ordered = [...new Set(dto.groupIds)];
+      const conditions = await this.checkConditions(tx, ordered, dto.conditions ?? []);
       await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
-      for (const [i, groupId] of [...new Set(dto.groupIds)].entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i } });
-      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length } });
-      return { itemId, groupIds: [...new Set(dto.groupIds)] };
+      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [] } });
+      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size } });
+      return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions) };
+    });
+  }
+
+  /**
+   * POS-2b koşullu seçim: grup, üründe kendisinden ÖNCE gelen bir grubun
+   * seçeneklerinden biri seçilince sorulur ("Soslu seçilirse Sos grubu").
+   * Döngü olmaz, satış ekranı grupları sırayla açar.
+   */
+  private async checkConditions(tx: Tx, ordered: string[], input: { groupId: string; showWhenOptionIds: string[] }[]) {
+    const out = new Map<string, string[]>();
+    if (!input.length) return out;
+    const options = await tx.posOption.findMany({ where: { groupId: { in: ordered }, archivedAt: null }, select: { id: true, groupId: true } });
+    const groupOf = new Map(options.map((o) => [o.id, o.groupId]));
+    for (const c of input) {
+      const at = ordered.indexOf(c.groupId);
+      if (at < 0) throw bad('Koşul, ürüne bağlı olmayan bir grup için verilmiş.');
+      if (out.has(c.groupId)) throw bad('Bir grubun koşulu iki kez verilmiş.');
+      const ids = [...new Set(c.showWhenOptionIds)];
+      for (const id of ids) {
+        const g = groupOf.get(id);
+        if (!g) throw bad('Koşuldaki seçenek bu ürünün gruplarında yok.');
+        const gi = ordered.indexOf(g);
+        if (gi >= at) throw bad('Koşul yalnız üründe daha önce sorulan bir grubun seçeneğine bağlanır.');
+      }
+      if (ids.length) out.set(c.groupId, ids);
+    }
+    return out;
+  }
+
+  /**
+   * POS-2b: stok kartından "ürünlere seçenek olarak ekle" (Kardo'daki stoklu
+   * ürün akışı). Seçilen ürünlere bir seçenek (ör. "Ekstra cheddar") eklenir:
+   * grup yoksa açılır, ürünlere bağlanır; her ürünün menü reçetesine (yoksa
+   * açılır) aynı satış anahtarlı bir reçete opsiyonu ve stok satırı yazılır.
+   * Böylece seçim satılınca o ürünün reçetesindeki miktar stoktan düşer.
+   */
+  addStockOption(access: Access, dto: StockOptionToItemsDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
+      const product = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+      if (!product || product.businessId !== dto.businessId || product.archivedAt) throw bad('Stok kartı bulunamadı.');
+      const units = await unitMap(tx);
+      let baseQuantity;
+      try {
+        const { from, to } = unitsFor(units, dto.unitId, product.unitId, product.name);
+        baseQuantity = convertQuantity(dto.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(`${product.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (baseQuantity.isZero()) throw bad(`${product.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      const optionName = (dto.optionName?.trim() || product.name).slice(0, 80);
+      const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: dto.businessId, archivedAt: null }, select: { id: true, name: true, kind: true, productKey: true } });
+      if (items.length !== new Set(dto.itemIds).size) throw bad('Listede bu işletmeye ait olmayan ürün var.');
+      const set = items.find((i) => i.kind === 'SET');
+      if (set) throw bad(`${set.name} menü ürünü: seçenekler bileşen ürünlere eklenir.`);
+      const actor = await actorName(tx, access);
+
+      // 1. Grup.
+      let group;
+      if (dto.groupId) {
+        group = await tx.posOptionGroup.findUnique({ where: { id: dto.groupId } });
+        if (!group || group.businessId !== dto.businessId || group.archivedAt) throw bad('Seçim grubu bulunamadı.');
+        if (group.kind === 'PORTION') throw bad('Porsiyon grubuna stok seçeneği eklenmez; bir seçenek grubu seçin.');
+      } else {
+        const gname = (dto.groupName?.trim() || 'Ekstralar').slice(0, 60);
+        group = await tx.posOptionGroup.findFirst({ where: { businessId: dto.businessId, archivedAt: null, kind: 'OPTION', name: { equals: gname, mode: 'insensitive' } } });
+        if (!group) {
+          const max = await tx.posOptionGroup.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
+          group = await tx.posOptionGroup.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: gname, kind: 'OPTION', minSelect: 0, maxSelect: null, allowRepeat: false, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: actor } });
+        }
+      }
+      // 2. Seçenek (aynı adla varsa güncellenir).
+      const existing = await tx.posOption.findFirst({ where: { groupId: group.id, archivedAt: null, name: { equals: optionName, mode: 'insensitive' } } });
+      const saleKey = existing?.saleKey ?? optionSaleKey(group.name, optionName);
+      const option = existing
+        ? await tx.posOption.update({ where: { id: existing.id }, data: { priceDelta: dto.priceDelta } })
+        : await tx.posOption.create({
+            data: { accountId: access.accountId, groupId: group.id, name: optionName, priceDelta: dto.priceDelta, saleKey, sortOrder: ((await tx.posOption.aggregate({ where: { groupId: group.id }, _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1 },
+          });
+      // 3. Ürünlere bağ ve reçete opsiyonu.
+      let linked = 0;
+      let recipesCreated = 0;
+      for (const it of items) {
+        const has = await tx.posMenuItemOptionGroup.findUnique({ where: { itemId_groupId: { itemId: it.id, groupId: group.id } }, select: { id: true } });
+        if (!has) {
+          const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId: it.id }, _max: { sortOrder: true } });
+          await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId: it.id, groupId: group.id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
+          linked += 1;
+        }
+        let recipe = await tx.stockRecipe.findUnique({ where: { businessId_productKey: { businessId: dto.businessId, productKey: it.productKey } }, select: { id: true, archivedAt: true, kind: true } });
+        if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(`${it.name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.`);
+        if (!recipe) {
+          recipe = await tx.stockRecipe.create({ data: { accountId: access.accountId, businessId: dto.businessId, kind: 'MENU', productKey: it.productKey, name: it.name, createdById: access.membershipId, createdByName: actor }, select: { id: true, archivedAt: true, kind: true } });
+          recipesCreated += 1;
+        }
+        let rg = await tx.stockRecipeGroup.findFirst({ where: { recipeId: recipe.id, name: group.name } });
+        if (!rg) {
+          const gmax = await tx.stockRecipeGroup.aggregate({ where: { recipeId: recipe.id }, _max: { sortOrder: true } });
+          rg = await tx.stockRecipeGroup.create({ data: { accountId: access.accountId, recipeId: recipe.id, name: group.name, required: false, sortOrder: (gmax._max.sortOrder ?? -1) + 1 } });
+        }
+        let ro = await tx.stockRecipeOption.findFirst({ where: { recipeId: recipe.id, saleKey } });
+        if (!ro) ro = await tx.stockRecipeOption.create({ data: { accountId: access.accountId, recipeId: recipe.id, groupId: rg.id, name: optionName, saleKey, extraPrice: dto.priceDelta } });
+        else await tx.stockRecipeOption.update({ where: { id: ro.id }, data: { extraPrice: dto.priceDelta } });
+        // Opsiyonun bu stok kartı satırı yeniden yazılır (aynı kartın eski miktarı kalmaz).
+        await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id, productId: product.id } });
+        await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: product.id, quantity: dec(dto.quantity), unitId: dto.unitId, baseQuantity } });
+        await tx.stockRecipe.update({ where: { id: recipe.id }, data: { updatedByName: actor } });
+      }
+      await audit(tx, access, { action: 'pos.stock_option_added', entityType: 'PosOptionGroup', entityId: group.id, meta: { product: product.name, option: optionName, items: items.length, linked, recipesCreated } });
+      return { groupId: group.id, optionId: option.id, saleKey, items: items.length, linked, recipesCreated };
     });
   }
 
@@ -288,6 +422,7 @@ export class PosOptionsService {
           maxSelect: s.maxSelect,
           allowRepeat: s.allowRepeat,
           sourceCategoryId: s.sourceCategoryId,
+          nameI18n: i18nOf(s.nameI18n),
           sortOrder: s.sortOrder,
           archived: !!s.archivedAt,
           updatedByName: s.updatedByName,
@@ -331,7 +466,7 @@ export class PosOptionsService {
       await this.checkSlot(tx, dto.businessId, f);
       const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const s = await tx.posSetMenuSlot.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, minSelect: f.minSelect, maxSelect: f.maxSelect, allowRepeat: dto.allowRepeat ?? false, sourceCategoryId: f.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), minSelect: f.minSelect, maxSelect: f.maxSelect, allowRepeat: dto.allowRepeat ?? false, sourceCategoryId: f.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       await this.syncSlotItems(tx, access, s.id, f.items);
       await audit(tx, access, { action: 'pos.set_slot_created', entityType: 'PosSetMenuSlot', entityId: s.id, meta: { name: s.name } });
@@ -351,6 +486,7 @@ export class PosOptionsService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
           minSelect: f.minSelect,
           maxSelect: f.maxSelect,
           ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),

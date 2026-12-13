@@ -9,6 +9,9 @@ import { Client } from 'pg';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
+// Soğuk ts-jest derlemesinde uygulama kurulumu 30 sn'yi aşabiliyor; yarım kurulum Jest'i açık tutmasın.
+jest.setTimeout(120_000);
+
 const DAY = 86_400_000;
 const istDay = (offset: number) => new Date(Date.now() + 3 * 3600_000 - offset * DAY).toISOString().slice(0, 10);
 
@@ -38,8 +41,8 @@ describe('POS-1 katalog ve ödeme yöntemleri', () => {
     await api(A).put(`/pos/staff/${cashier.membershipId}/pin`).send({ pin: '2580' }).expect(200);
   });
   afterAll(async () => {
-    await db.end();
-    await app.close();
+    await db?.end();
+    await app?.close();
   });
 
   it('kategori ve ürün: sıra, renk, rapor kategorisi; kod ve barkod tekil', async () => {
@@ -53,7 +56,8 @@ describe('POS-1 katalog ve ödeme yöntemleri', () => {
     expect(tost.body).toMatchObject({ productCategoryId: reportCat, taxRateBp: 1000, productKey: 'c:t1' });
     const dupCode = await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', code: 't1', price: 100 }).expect(400);
     expect(dupCode.body.message).toMatch(/kod/);
-    await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', barcode: '111222', price: 100 }).expect(400);
+    const dupBarcode = await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Başka', barcode: '111222', price: 100 }).expect(409);
+    expect(dupBarcode.body).toMatchObject({ code: 'BARCODE_TAKEN' });
     await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Ayran', price: 3_000, menuCategoryId: cat2 }).expect(201);
     await api(A).put('/pos/menu/categories/order').send({ businessId: A.businessId, ids: [cat2, catId] }).expect(200);
     const menu = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;

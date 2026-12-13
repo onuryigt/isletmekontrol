@@ -42,6 +42,23 @@ export interface MenuDefs {
   items: Map<string, CatalogItem>;
   /** Ürün satırı (ad, kod, anahtar, kategori). */
   rows: Map<string, ItemRow>;
+  /** POS-3: şubede "tükendi" işaretli ürünler ve seçenekler. */
+  soldOutItems: Set<string>;
+  soldOutOptions: Set<string>;
+  remaining: Map<string, number>;
+}
+
+/** POS-3: şubenin tükendi işaretleri. */
+export async function loadStockOuts(tx: Tx, branchId: string) {
+  const rows = await tx.posStockOut.findMany({ where: { branchId }, select: { menuItemId: true, optionId: true, remaining: true } });
+  // Sayaçlı ürün sayaç 0'a inince tükendi sayılır.
+  const out = rows.filter((r) => r.remaining === null || r.remaining <= 0);
+  return {
+    items: new Set(out.map((r) => r.menuItemId).filter((x): x is string => !!x)),
+    options: new Set(out.map((r) => r.optionId).filter((x): x is string => !!x)),
+    /** Ürün → kalan adet (yalnız sayaçlı ve sıfırdan büyük). */
+    remaining: new Map(rows.filter((r) => r.menuItemId && r.remaining !== null && r.remaining > 0).map((r) => [r.menuItemId!, r.remaining!])),
+  };
 }
 
 /** Stok reçetesindeki bir opsiyona bağlı satış anahtarları. */
@@ -60,6 +77,7 @@ export async function linkedSaleKeys(tx: Tx, businessId: string, keys: string[])
  */
 export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string, rootIds: string[] | null): Promise<MenuDefs> {
   const priceWhere = { where: { branchId }, select: { price: true, available: true } };
+  const out = await loadStockOuts(tx, branchId);
   const roots = await tx.posMenuItem.findMany({
     where: { businessId, ...(rootIds ? { id: { in: rootIds } } : { archivedAt: null, active: true }) },
     select: { ...ITEM_SELECT, prices: priceWhere },
@@ -105,7 +123,10 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       minSelect: g.minSelect,
       maxSelect: g.maxSelect,
       allowRepeat: g.allowRepeat,
-      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      // Tükendi seçenek seçilemez (seçim doğrulayıcı kapalı seçenek gibi reddeder).
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).
+      ...(l.showWhenOptionIds.length ? { showWhen: l.showWhenOptionIds } : {}),
     });
     groupsOf.set(l.itemId, list);
   }
@@ -113,7 +134,7 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   const live = (r: ItemRow) => effectivePrice(r, r.prices[0]);
   const component = (r: ItemRow, priceDelta: number, isDefault: boolean): CatalogComponent | null => {
     const e = live(r);
-    if (!e.available || r.kind === 'SET') return null;
+    if (!e.available || r.kind === 'SET' || out.items.has(r.id)) return null;
     return { menuItemId: r.id, name: r.name, code: r.code, productKey: r.productKey, categoryName: r.menuCategory?.name ?? null, taxRateBp: r.taxRateBp, listPrice: e.price, priceDelta, isDefault, groups: groupsOf.get(r.id) ?? [] };
   };
   const slotsOf = new Map<string, CatalogSlot[]>();
@@ -132,5 +153,5 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
     const e = live(r);
     items.set(r.id, { id: r.id, name: r.name, kind: r.kind === 'SET' ? 'SET' : 'ITEM', price: e.price, taxRateBp: r.taxRateBp, groups: r.kind === 'SET' ? [] : (groupsOf.get(r.id) ?? []), slots: slotsOf.get(r.id) ?? [] });
   }
-  return { items, rows };
+  return { items, rows, soldOutItems: out.items, soldOutOptions: out.options, remaining: out.remaining };
 }

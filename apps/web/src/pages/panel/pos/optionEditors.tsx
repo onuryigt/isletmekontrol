@@ -1,5 +1,6 @@
 /**
- * Seçim grubu ve menü bölümü düzenleyicileri (POS-2). İstemci kuralları
+ * Seçim grubu ve menü bölümü düzenleyicileri (POS-2; POS-2b'de diğer
+ * dillerdeki adlar: grup, seçenek, bölüm). İstemci kuralları
  * sunucudaki pos/options.service.ts ile aynıdır; sunucunun 400 yanıtı da
  * pencerenin altında gösterilir.
  */
@@ -38,7 +39,9 @@ import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, OptionGroupAdmin, OptionGroupKind, SetSlotAdmin, StockOptionChoice } from '../../../lib/pos';
 import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, usePosStockOptions } from '../../../lib/posPanel';
+import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { useAccountMutation } from '../../../lib/queries';
+import { I18nFields } from './CatalogExtras';
 import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
 
@@ -64,6 +67,9 @@ interface OptionRow {
   stockChanged: boolean;
   /** Porsiyon barkodu. */
   barcode: string;
+  /** POS-2b: diğer dillerdeki ad (taslak) ve kayıtlı hali. */
+  i18n: Partial<Record<Lang, string>>;
+  i18nInitial: Record<string, string>;
 }
 
 const intOf = (t: string): number | null => (/^\d{1,2}$/.test(t.trim()) ? Number(t.trim()) : null);
@@ -138,10 +144,12 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     stock: o.stock ? { id: o.stock.optionId, label: o.stock.label, cost: o.stock.cost, saleKey: o.saleKey } : null,
     stockChanged: false,
     barcode: o.barcode ?? '',
+    i18n: o.nameI18n ?? {},
+    i18nInitial: o.nameI18n ?? {},
   };
 }
 
-const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '' });
+const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '', i18n: {}, i18nInitial: {} });
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
 
 /** En sık KDV oranı (bağlı ürünlerden; yoksa %10): seçeneğin net ek fiyatı için. */
@@ -181,6 +189,7 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
   const [maxText, setMaxText] = useState(group?.maxSelect && group.maxSelect > 1 ? String(group.maxSelect) : '3');
   const [unlimited, setUnlimited] = useState(!!group && group.maxSelect === null);
   const [allowRepeat, setAllowRepeat] = useState(group?.allowRepeat ?? false);
+  const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(group?.nameI18n ?? {});
   const [rows, setRows] = useState<OptionRow[]>(() =>
     group ? group.options.map(rowFromOption) : template ? template.options.map((o) => ({ ...emptyRow(), name: o.name, price: signedTlInput(o.priceDelta), isDefault: o.isDefault })) : [emptyRow()],
   );
@@ -269,9 +278,12 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
       if (!r.id && r.stock) o.stockOptionId = r.stock.id;
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
       if (portion) o.barcode = r.barcode.trim() || null;
+      const names = i18nPayload(r.i18n, r.i18nInitial);
+      if (names) o.nameI18n = names;
       return o;
     });
-    save.mutate({ name: name.trim(), prompt: prompt.trim() || null, kind, ...rules, options }, { onSuccess: onClose });
+    const names = i18nPayload(i18n, group?.nameI18n ?? {});
+    save.mutate({ name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), kind, ...rules, options }, { onSuccess: onClose });
   };
 
   const stockOptionsFor = (r: OptionRow) => (r.stock && !stockChoices.some((c) => c.id === r.stock!.id) ? [r.stock, ...stockChoices] : stockChoices);
@@ -312,6 +324,7 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
                 fullWidth
               />
             </Stack>
+            <I18nFields value={i18n} onChange={setI18n} idPrefix="pos-group" maxLength={60} />
 
             {portion ? (
               <Alert severity="info">Satışta tam bir boy seçilir (zorunlu, tekli). Varsayılan boy önceden seçili gelir; küçük boy için eksi fark girebilirsiniz.</Alert>
@@ -471,6 +484,7 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
                             </Stack>
                           </Stack>
                           {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={taxBp} />}
+                          <I18nFields value={r.i18n} onChange={(v) => setRow(r.key, { i18n: v })} idPrefix={`pos-opt-${r.key}`} label={label} maxLength={80} compact />
                         </Stack>
                       </Stack>
                     </Card>
@@ -541,6 +555,7 @@ export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: 
   const [minText, setMinText] = useState(String(slot?.minSelect ?? 1));
   const [maxText, setMaxText] = useState(String(slot?.maxSelect ?? 1));
   const [allowRepeat, setAllowRepeat] = useState(slot?.allowRepeat ?? false);
+  const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(slot?.nameI18n ?? {});
   const [source, setSource] = useState(slot?.sourceCategoryId ?? MANUAL);
   const [rows, setRows] = useState<SlotRow[]>(() =>
     (slot?.items ?? []).map((i) => ({ key: i.menuItemId, menuItemId: i.menuItemId, name: i.name, listPrice: i.listPrice, archived: i.archived, price: tlInput(i.priceDelta || null), isDefault: i.isDefault, active: i.active })),
@@ -577,10 +592,12 @@ export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: 
     const p = check();
     setProblem(p);
     if (p) return;
+    const names = i18nPayload(i18n, slot?.nameI18n ?? {});
     save.mutate(
       {
         name: name.trim(),
         prompt: prompt.trim() || null,
+        ...(names ? { nameI18n: names } : {}),
         minSelect: minN,
         maxSelect: maxN,
         allowRepeat,
@@ -601,6 +618,7 @@ export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: 
               <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!slot} placeholder="Örn. Ana yemek, Yan ürün, İçecek" error={tried && !name.trim()} slotProps={{ htmlInput: { maxLength: 60 } }} fullWidth />
               <TextField label="Soru metni" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Örn. İçeceğinizi seçin" helperText="İsteğe bağlı." slotProps={{ htmlInput: { maxLength: 120 } }} fullWidth />
             </Stack>
+            <I18nFields value={i18n} onChange={setI18n} idPrefix="pos-slot" maxLength={60} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
               <TextField size="small" label="En az" value={minText} onChange={(e) => setMinText(e.target.value)} helperText="0: isteğe bağlı" slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
               <TextField size="small" label="En çok" value={maxText} onChange={(e) => setMaxText(e.target.value)} helperText=" " slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />

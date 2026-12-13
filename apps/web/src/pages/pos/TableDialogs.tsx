@@ -1,0 +1,266 @@
+/**
+ * POS-3 satış ekranı pencereleri: masa açılışı (kişi sayısı, müşteri adı),
+ * masadaki adisyonlardan seçim (çoklu adisyon), garson atama.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { useEffect, useId, useState } from 'react';
+
+import { useDs } from '../../design/ds';
+import { fmtMoney } from '../../lib/format';
+import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
+import { Initials, QtyStepper, useFocusRing } from './ui';
+
+/** Masa açılışı ya da düzenleme: kişi sayısı ve müşteri adı. */
+export function GuestDialog({
+  open,
+  title,
+  askGuests,
+  guestsRequired,
+  askName,
+  initial,
+  busy,
+  error,
+  submitLabel = 'Masayı aç',
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  title: string;
+  askGuests: boolean;
+  guestsRequired: boolean;
+  askName: boolean;
+  initial?: { guestCount: number | null; customerName: string | null };
+  busy?: boolean;
+  error?: string | null;
+  submitLabel?: string;
+  onClose(): void;
+  onSubmit(v: { guestCount: number | null; customerName: string | null }): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  const [guests, setGuests] = useState<number | null>(initial?.guestCount ?? null);
+  const [name, setName] = useState(initial?.customerName ?? '');
+  useEffect(() => {
+    if (open) {
+      setGuests(initial?.guestCount ?? null);
+      setName(initial?.customerName ?? '');
+    }
+  }, [open, initial?.guestCount, initial?.customerName]);
+  const missing = askGuests && guestsRequired && !guests;
+  const submit = () => {
+    if (missing || busy) return;
+    onSubmit({ guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={busy ? undefined : onClose}
+      aria-labelledby={titleId}
+      fullWidth
+      maxWidth="xs"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+          e.preventDefault();
+          submit();
+        }
+        // Rakam tuşu kişi sayısını seçer (isim alanı dışında).
+        if (askGuests && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) setGuests(Number(e.key));
+      }}
+    >
+      <DialogTitle id={titleId} fontWeight={700}>
+        {title}
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
+          {askGuests && (
+            <Box>
+              <Typography fontWeight={600} sx={{ mb: 1 }} id={`${titleId}-g`}>
+                Kişi sayısı{guestsRequired ? '' : ' (isteğe bağlı)'}
+              </Typography>
+              <Box role="radiogroup" aria-labelledby={`${titleId}-g`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mb: 1.5 }}>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <ButtonBase
+                    key={n}
+                    role="radio"
+                    aria-checked={guests === n}
+                    onClick={() => setGuests(guests === n && !guestsRequired ? null : n)}
+                    sx={{ minHeight: 52, borderRadius: '10px', fontWeight: 700, fontSize: 18, border: `2px solid ${guests === n ? ds.accent : ds.line2}`, bgcolor: guests === n ? ds.accentSoft : ds.surface, ...ring }}
+                  >
+                    {n}
+                  </ButtonBase>
+                ))}
+              </Box>
+              <Stack direction="row" spacing={1.5} alignItems="center">
+                <Typography variant="body2" color="text.secondary">
+                  Daha kalabalık:
+                </Typography>
+                <QtyStepper label="Kişi sayısı" value={guests ?? 0} min={0} max={999} onChange={(n) => setGuests(n || null)} size={44} />
+              </Stack>
+            </Box>
+          )}
+          {askName && (
+            <TextField
+              label="Müşteri adı (isteğe bağlı)"
+              value={name}
+              onChange={(e) => setName(e.target.value.slice(0, 60))}
+              autoFocus={!askGuests}
+              fullWidth
+              helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
+            />
+          )}
+          {error && (
+            <Alert severity="error" role="alert">
+              {error}
+            </Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose} disabled={busy}>
+          Vazgeç
+        </Button>
+        <Button variant="contained" size="large" onClick={submit} disabled={missing || busy}>
+          {missing ? 'Kişi sayısını seçin' : submitLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Masada birden çok adisyon: hangisi, ya da yeni adisyon. */
+export function TicketChooser({
+  open,
+  tableName,
+  tickets,
+  now,
+  membershipId,
+  canAdd,
+  onClose,
+  onPick,
+  onNew,
+}: {
+  open: boolean;
+  tableName: string;
+  tickets: FloorTicket[];
+  now: number;
+  membershipId: string;
+  canAdd: boolean;
+  onClose(): void;
+  onPick(t: FloorTicket): void;
+  onNew(): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  return (
+    <Dialog open={open} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
+      <DialogTitle id={titleId} fontWeight={700}>
+        {tableName}: adisyon seçin
+      </DialogTitle>
+      <DialogContent sx={{ px: 1.5 }}>
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+          {tickets.map((t, i) => {
+            const other = lockActive(t.lock, now) && t.lock!.membershipId !== membershipId;
+            return (
+              <li key={t.id}>
+                <ButtonBase
+                  onClick={() => onPick(t)}
+                  autoFocus={i === 0}
+                  sx={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', textAlign: 'left', gap: 0.25, p: 1.5, borderRadius: '10px', border: `1px solid ${ds.line2}`, ...ring }}
+                  aria-label={`Adisyon #${t.number}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                >
+                  <Typography fontWeight={700}>
+                    #{t.number}
+                    {t.customerName ? ` · ${t.customerName}` : ''}
+                  </Typography>
+                  <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {fmtMoney(t.total)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {t.guestCount ? `${t.guestCount} kişi · ` : ''}
+                    {durationText(minutesSince(t.openedAt, now))}
+                    {t.waiterName ? ` · ${t.waiterName}` : ''}
+                  </Typography>
+                  {other && (
+                    <Typography variant="caption" sx={{ color: ds.crit, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+                      <LockOutlinedIcon sx={{ fontSize: 13 }} />
+                      {t.lock!.name}
+                    </Typography>
+                  )}
+                </ButtonBase>
+              </li>
+            );
+          })}
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>Vazgeç</Button>
+        {canAdd && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={onNew}>
+            Yeni adisyon
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Garson (masadan sorumlu personel) seçimi. */
+export function WaiterDialog({
+  open,
+  staff,
+  current,
+  busy,
+  error,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  staff: { membershipId: string; name: string; initials: string }[];
+  current: string | null;
+  busy?: boolean;
+  error?: string | null;
+  onClose(): void;
+  onPick(membershipId: string): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  return (
+    <Dialog open={open} onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
+      <DialogTitle id={titleId} fontWeight={700}>
+        Garson
+      </DialogTitle>
+      <DialogContent sx={{ px: 1.5 }}>
+        <Box role="radiogroup" aria-labelledby={titleId} sx={{ display: 'grid', gap: 1 }}>
+          {staff.map((s) => (
+            <ButtonBase
+              key={s.membershipId}
+              role="radio"
+              aria-checked={s.membershipId === current}
+              disabled={busy}
+              onClick={() => onPick(s.membershipId)}
+              sx={{ justifyContent: 'flex-start', gap: 1.5, p: 1.25, borderRadius: '10px', border: `2px solid ${s.membershipId === current ? ds.accent : ds.line2}`, bgcolor: s.membershipId === current ? ds.accentSoft : ds.surface, ...ring }}
+            >
+              <Initials text={s.initials} size={36} />
+              <Typography fontWeight={600}>{s.name}</Typography>
+            </ButtonBase>
+          ))}
+        </Box>
+        {error && (
+          <Alert severity="error" role="alert" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose} disabled={busy}>
+          Kapat
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

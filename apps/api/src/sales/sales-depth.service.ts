@@ -136,6 +136,17 @@ const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELS
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
 const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
+/**
+ * POS-2b: menü bileşeninin adet başına ek ücreti (menü bölümündeki fiyat
+ * farkı). Satış ekranının adisyonundan okunur: aynı fişte aynı ürün
+ * anahtarlı bileşen satırlarının ortalaması × satış satırının adedi.
+ * Menü içinde olmayan satırda alt sorgu çalışmaz (tek seferlik süzgeç).
+ */
+const BUNDLE_EXTRA = sql`LEFT JOIN LATERAL (
+  SELECT SUM(l.price_delta * l.quantity) / NULLIF(SUM(l.quantity), 0) AS per_unit
+  FROM pos_tickets t JOIN pos_ticket_lines l ON l.ticket_id = t.id
+  WHERE i.in_bundle AND t.sale_id = s.id AND l.kind = 'COMPONENT' AND l.removed_at IS NULL AND l.product_key = i.product_key
+) bx ON true`;
 const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
 const STATUS_LABEL: Record<string, string> = { COMPLETED: 'Tamamlandı', CANCELLED: 'İptal', OPEN: 'Açık' };
@@ -829,11 +840,13 @@ export class SalesDepthService {
         COALESCE(SUM(${signed(sql`i.quantity`)}), 0)::float8 AS quantity,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.treat), 0)::float8 AS treat_qty,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_qty,
+        COALESCE(SUM(ROUND(bx.per_unit * i.quantity)) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_extra,
         COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount,
         COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS revenue,
         COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat_value,
         COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id ${join}
+      ${BUNDLE_EXTRA}
       WHERE ${W} GROUP BY 1 ${having} ORDER BY revenue DESC, quantity DESC, 1 LIMIT ${ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS}`);
     const revenue = raw.reduce((a, r) => a + num(r.revenue), 0);
     const quantity = raw.reduce((a, r) => a + num(r.quantity), 0);
@@ -841,7 +854,7 @@ export class SalesDepthService {
       const paid = num(r.quantity) - num(r.treat_qty);
       return {
         label: r.label, ...(by === 'product' ? { code: r.code, category: r.category } : { products: num(r.products) }),
-        quantity: qty(r.quantity), treatQty: qty(r.treat_qty), bundleQty: qty(r.bundle_qty), revenue: num(r.revenue), discount: num(r.discount), treatValue: num(r.treat_value),
+        quantity: qty(r.quantity), treatQty: qty(r.treat_qty), bundleQty: qty(r.bundle_qty), bundleExtra: num(r.bundle_extra), revenue: num(r.revenue), discount: num(r.discount), treatValue: num(r.treat_value),
         avgPrice: paid > 0 ? Math.round(num(r.revenue) / paid) : 0, receipts: num(r.receipts), share: pct(num(r.revenue), revenue),
         ...(by === 'product' ? { _link: { slug: 'matrix', params: { dim: 'product', bucket: 'day', product: String(r.label) } } } : by === 'category' ? { _link: { slug: 'sell-counts', params: { groupBy: 'product', category: String(r.label) } } } : {}),
       };
@@ -849,7 +862,7 @@ export class SalesDepthService {
     const first = { product: 'Ürün', category: 'Kategori', group: 'Rapor grubu', accounting: 'Muhasebe kodu' }[by]!;
     const columns = [
       c('label', first), ...(by === 'product' ? [c('code', 'Kod'), c('category', 'Kategori')] : [c('products', 'Ürün çeşidi', 'number')]), c('quantity', 'Adet', 'number'), c('treatQty', 'İkram adedi', 'number'),
-      c('bundleQty', 'Menü içinde', 'number'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
+      c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
     ];
     const top = rows[0];
     const most = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
@@ -857,7 +870,7 @@ export class SalesDepthService {
       range,
       columns,
       rows,
-      totals: { quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0 },
+      totals: { quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), bundleExtra: rows.reduce((a, r) => a + r.bundleExtra, 0), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0 },
       cards: [
         { key: 'quantity', label: 'Satılan adet', value: qty(quantity), kind: 'number' },
         { key: 'revenue', label: 'Tutar', value: revenue, kind: 'money' },
@@ -1207,6 +1220,25 @@ export class SalesDepthService {
       avgMinutes: r.avg_min === null ? null : Math.round(num(r.avg_min)), turnover: num(r.days) ? Math.round((num(r.receipts) / num(r.days)) * 10) / 10 : 0, last: r.last,
       _link: { slug: 'table-history', params: { table: String(r.key), branchId: String(r.branch_id) } },
     }));
+    // POS-3: satış ekranının gerçek masa listesi; aralıkta hiç adisyon açılmayan masalar da (sıfırla) görünür.
+    // Ek süzgeç (personel, kanal …) varsa yalnız satışı olan masalar listelenir.
+    let idle = 0;
+    if (!this.saleFilters(ctx.q).length) {
+      const seen = new Set(raw.map((r) => String(r.key)));
+      const posTables = await ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT t.id::text AS id, t.name, a.name AS section, br.name AS branch, t.branch_id::text AS branch_id
+        FROM pos_tables t JOIN pos_areas a ON a.id = t.area_id JOIN branches br ON br.id = t.branch_id
+        WHERE t.branch_id = ANY(${ctx.scope.branchIds}::uuid[]) AND t.archived_at IS NULL AND a.archived_at IS NULL
+        ORDER BY br.name, a.sort_order, t.sort_order, t.name`);
+      for (const t of posTables) {
+        if (seen.has(`pos:${t.id}`)) continue;
+        idle++;
+        rows.push({
+          table: t.name, section: t.section, branch: t.branch, receipts: 0, guests: 0, net: 0, share: 0, avgBill: 0, perGuest: null, avgMinutes: null, turnover: 0, last: null,
+          _link: { slug: 'table-history', params: { table: `pos:${t.id}`, branchId: String(t.branch_id) } },
+        } as (typeof rows)[number]);
+      }
+    }
     const receipts = rows.reduce((a, r) => a + r.receipts, 0);
     const timed = rows.filter((r) => r.avgMinutes !== null);
     return {
@@ -1215,7 +1247,8 @@ export class SalesDepthService {
       rows,
       totals: { receipts, guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0 },
       cards: [
-        { key: 'tables', label: 'Satış yapılan masa', value: rows.length, kind: 'number' },
+        { key: 'tables', label: 'Satış yapılan masa', value: rows.length - idle, kind: 'number' },
+        ...(idle ? [{ key: 'idle', label: 'Adisyon açılmayan masa', value: idle, kind: 'number' as const, hint: 'Satış ekranındaki masalardan bu aralıkta hiç adisyon açılmayanlar (listede sıfırla)' }] : []),
         { key: 'net', label: 'Masa cirosu', value: total, kind: 'money' },
         { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(total / receipts) : 0, kind: 'money' },
         { key: 'minutes', label: 'Ortalama oturma', value: timed.length ? Math.round(timed.reduce((a, r) => a + num(r.avgMinutes) * r.receipts, 0) / Math.max(1, timed.reduce((a, r) => a + r.receipts, 0))) : null, kind: 'minutes', hint: 'Açılış saati gelen adisyonlardan' },

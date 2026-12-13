@@ -128,6 +128,8 @@ export interface NormalizedSale {
   // ---- 38. aşama: isteğe bağlı ek alanlar (her kaynakta aynı) ----
   tableName?: string | null;
   tableSection?: string | null;
+  /** POS-3: masa anahtarı verilirse bölüm + addan türetilen yerine geçer (satış ekranı gerçek masa kimliğini yazar). */
+  tableKey?: string | null;
   guestCount?: number | null;
   /** 55. aşama: müşteri (telefon ya da sadakat kart kodu); yazılırken özetlenir. */
   customer?: string | null;

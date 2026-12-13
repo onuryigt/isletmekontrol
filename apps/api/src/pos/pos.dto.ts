@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -9,6 +9,13 @@ const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 const ITEM_KINDS = ['ITEM', 'SET'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
+// POS-1b
+const SALE_UNITS = ['PIECE', 'KG'] as const;
+export type SaleUnit = (typeof SALE_UNITS)[number];
+export const TERMINAL_TYPES = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'] as const;
+export type TerminalType = (typeof TERMINAL_TYPES)[number];
+const BARCODE = /^[0-9A-Za-z\-.]{3,40}$/;
+const BARCODE_MSG = { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.', each: true };
 
 // ---- Terminal ----
 
@@ -22,7 +29,14 @@ export class CreateTerminalDto {
 }
 
 export class UpdateTerminalDto {
-  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
+  // ---- POS-3 ----
+  /** Terminal profili (null: profilsiz, rol kasa). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() profileId?: string | null;
+  /** Yalnız bu terminalde değiştirilen ayarlar (tam liste; null: hepsini profile bırak). */
+  @IsOptional() @ValidateIf(nullable) @IsObject() settings?: Record<string, unknown> | null;
+  /** Yazıcı/ÖKC köprüsü terminali (aynı şube). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
 }
 
 export class PairTerminalDto {
@@ -55,6 +69,11 @@ export class CreateCategoryDto {
   @Transform(trim) @IsString() @Length(1, 60) name!: string;
   @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
+  /** POS-1b: üst kategori (kök olmalı). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+  @IsOptional() @IsBoolean() showOnPos?: boolean;
+  /** POS-1b: { "en": "...", ... }; boş metin o dili siler. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateCategoryDto {
@@ -62,6 +81,9 @@ export class UpdateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
   @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+  @IsOptional() @IsBoolean() showOnPos?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class ReorderDto {
@@ -86,6 +108,15 @@ export class CreateItemDto {
   @IsOptional() @IsString() @Length(1, 200) productKey?: string;
   /** POS-2: ITEM ya da SET (menü ürünü). */
   @IsOptional() @IsIn(ITEM_KINDS) kind?: ItemKind;
+  /** POS-1b: satış birimi. */
+  @IsOptional() @IsIn(SALE_UNITS) saleUnit?: SaleUnit;
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** POS-1b: ek barkodlar (tam liste). */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Matches(BARCODE, BARCODE_MSG) barcodes?: string[];
+  /** POS-2b: seçenekler adet boyunca dağıtılır. */
+  @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
+  /** POS-2b: menü ürünü fişte tek satır. */
+  @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
 }
 
 export class UpdateItemDto {
@@ -103,6 +134,63 @@ export class UpdateItemDto {
   /** Fiyat değişikliğinin nedeni (fiyat değişikliği raporunda görünür). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
   @IsOptional() @IsIn(ITEM_KINDS) kind?: ItemKind;
+  @IsOptional() @IsIn(SALE_UNITS) saleUnit?: SaleUnit;
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Matches(BARCODE, BARCODE_MSG) barcodes?: string[];
+  @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
+  @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
+}
+
+// ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
+
+export class SchedulePriceDto {
+  @IsInt() @Min(0) @Max(100_000_000) price!: number;
+  @IsDateString() effectiveFrom!: string;
+  /** Boş: işletmenin varsayılan fiyatı. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() branchId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reason?: string | null;
+}
+
+export class BulkPriceItemDto {
+  @IsUUID() id!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) price?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) taxRateBp?: number;
+}
+
+export class BulkPriceDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => BulkPriceItemDto) items!: BulkPriceItemDto[];
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
+  /** Verilirse fiyatlar o anda uygulanacak şekilde zamanlanır (KDV hemen değişir). */
+  @IsOptional() @ValidateIf(nullable) @IsDateString() effectiveFrom?: string | null;
+}
+
+export class PriceListQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  @IsOptional() @IsUUID() categoryId?: string;
+}
+
+const cell = (_: unknown, v: unknown) => v !== null && v !== undefined;
+
+export class PriceImportRowDto {
+  @IsInt() @Min(1) @Max(1_000_000) row!: number;
+  @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 64) id?: string | null;
+  @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 60) code?: string | null;
+  @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 60) barcode?: string | null;
+  @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 200) name?: string | null;
+  /** "45,50", 45.5 … */
+  @IsOptional() price?: string | number | null;
+  /** "10", "%10", 10 … */
+  @IsOptional() taxPercent?: string | number | null;
+}
+
+export class PriceImportDto {
+  @IsUUID() businessId!: string;
+  @IsBoolean() dryRun!: boolean;
+  @IsArray() @ArrayMaxSize(5000) @ValidateNested({ each: true }) @Type(() => PriceImportRowDto) rows!: PriceImportRowDto[];
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsDateString() effectiveFrom?: string | null;
 }
 
 export class BranchPriceDto {
@@ -132,6 +220,12 @@ export class CreatePaymentMethodDto {
   @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
   @Transform(trim) @IsString() @Length(1, 40) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() closingLineId?: string | null;
+  // POS-1b: davranış bayrakları
+  @IsOptional() @IsIn(TERMINAL_TYPES) terminalType?: TerminalType;
+  @IsOptional() @IsBoolean() printReceipt?: boolean;
+  @IsOptional() @IsBoolean() openDrawer?: boolean;
+  @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
+  @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
 }
 
 export class UpdatePaymentMethodDto {
@@ -139,6 +233,11 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() closingLineId?: string | null;
   @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @IsIn(TERMINAL_TYPES) terminalType?: TerminalType;
+  @IsOptional() @IsBoolean() printReceipt?: boolean;
+  @IsOptional() @IsBoolean() openDrawer?: boolean;
+  @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
+  @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
 }
 
 // ---- POS-2: seçim grupları, set menü slotları, hazır notlar ----
@@ -170,6 +269,8 @@ export class OptionInputDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
+  /** POS-2b: diğer dillerde ad. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class CreateOptionGroupDto {
@@ -182,6 +283,7 @@ export class CreateOptionGroupDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(50) maxSelect?: number | null;
   @IsOptional() @IsBoolean() allowRepeat?: boolean;
   @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options!: OptionInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateOptionGroupDto {
@@ -195,11 +297,34 @@ export class UpdateOptionGroupDto {
   @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options?: OptionInputDto[];
   /** Bu gruba bağlı ürünler (verilirse tam liste; ürünün grup sırasının sonuna eklenir). */
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+}
+
+/** POS-2b koşullu seçim: grup yalnız bu seçeneklerden biri seçilince sorulur. */
+export class GroupConditionDto {
+  @IsUUID() groupId!: string;
+  @IsArray() @ArrayMaxSize(60) @IsUUID('all', { each: true }) showWhenOptionIds!: string[];
+}
+
+/** POS-2b: stok kartından ürünlere seçenek olarak ekle. */
+export class StockOptionToItemsDto {
+  @IsUUID() businessId!: string;
+  @IsUUID() stockProductId!: string;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(100_000) quantity!: number;
+  @IsUUID() unitId!: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80) optionName?: string;
+  @IsInt() @Min(0) @Max(100_000_000) priceDelta!: number;
+  /** Var olan seçenek grubu; yoksa `groupName` ile bulunur ya da açılır (varsayılan "Ekstralar"). */
+  @IsOptional() @IsUUID() groupId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) groupName?: string;
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
 }
 
 export class ItemOptionGroupsDto {
   /** Ürünün seçim grupları, satış ekranındaki sırasıyla. */
   @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
+  /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
 }
 
 export class SlotItemInputDto {
@@ -219,6 +344,7 @@ export class CreateSlotDto {
   /** Bileşenler bu satış kategorisinin ürünlerinden gelir. */
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateSlotDto {
@@ -230,6 +356,7 @@ export class UpdateSlotDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class SetSlotLinkDto {
@@ -254,6 +381,10 @@ export class UpdateNotePresetDto {
 // ---- Adisyon ----
 
 export class OpenTicketDto {
+  // ---- POS-3: masa ----
+  @IsOptional() @IsUUID() tableId?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
   @IsUUID() clientOpId!: string;
 }
 
@@ -261,7 +392,14 @@ export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
 }
 
-export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE'] as const;
+/** POS-2b: bir adedin seçimi. */
+export class UnitSelectionDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionPickDto) options?: OptionPickDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ComponentPickDto) components?: ComponentPickDto[];
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+}
+
+export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
@@ -287,4 +425,15 @@ export class TicketCommandDto {
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ComponentPickDto) components?: ComponentPickDto[];
   /** ADD_ITEM / UPDATE_LINE / SET_NOTE: kalem notu (boş: notu kaldırır). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+  // ---- POS-3 ----
+  /** SET_INFO: kişi sayısı (null: sil). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
+  /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
+  /** SET_WAITER: masanın garsonu. */
+  @IsOptional() @IsUUID() membershipId?: string;
+  /** SET_STAGE: ORDERING (sipariş), BILL (hesap istendi), PAYING (ödeme alınıyor). */
+  @IsOptional() @IsIn(['ORDERING', 'BILL', 'PAYING']) stage?: 'ORDERING' | 'BILL' | 'PAYING';
+  /** POS-2b ADD_ITEM: "seçenekleri adet boyunca dağıt" — her adedin seçimi ayrı (adet = liste uzunluğu). */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => UnitSelectionDto) units?: UnitSelectionDto[];
 }

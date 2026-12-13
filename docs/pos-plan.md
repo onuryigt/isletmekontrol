@@ -521,6 +521,24 @@ Sale → rapor" zinciri.
   (`K pos/06:39`), bizde terminal profili; Kardo masa durumu Boş/Dolu, bizde
   6 durum; kilit sahibi ve süresi görünür.
 
+- **Kayıtlardan POS-3'e eklenenler (POS-3 kodlanırken, `docs/pos-3.md`):**
+  Kardo karşılığı KP-01, 02, 03, 06, 07, 11, 56, 57, 58, 59, 60, 61, 85.
+  Kardo kayıtlarında olup bu bölümde yazılmayanlar POS-3'e alındı: bölüm
+  başına "POS'ta kroki/liste" anahtarı; Kardo'nun ızgara boyutları (5×8 …
+  13×21) ve on aksesuarın tam listesi; toplu masa ("Masa Adedi"); bölüm ve
+  masa sürükle sıralama ve arşivi; açılışta kişi sayısının *zorunlu*
+  olabilmesi ve müşteri adı (`customerName`); masa kartında garson adı
+  anahtarı; köprü terminal ("Bağlı bulunduğu terminal"), görünüm seçeneğinde
+  "ekrana göre", garson çağrısında zil; `POS_ASSIGN_WAITER` (Kardo "masayı
+  başka personele atayabilir") POS-3'te `SET_WAITER` ile; açık adisyonlar
+  panelinde açık toplam. Çelişkilerin kararı: kilit **personel bazlı** (veri
+  alanları kişi + terminal + süre); masa durumları altı (boş, temizlenecek,
+  sipariş bekliyor, açık, hesap istendi, ödeme alınıyor); renk zamanlayıcısı
+  işletme geneli + bölüme özel (fark); otomatik kilit 0 (kapalı) ya da
+  10–3600 sn, varsayılan 300 sn (POS-1 davranışı); Kardo'nun 10–180 sn
+  seçenekleri panelde hazır. Kalanlar: "ödeme tamamlanınca adisyonu kapat"
+  POS-5, "hesap yazdırılınca renk" POS-6, tükendinin gün sonunda sıfırlanması
+  POS-8 adayı.
 - **`K pos/10` ekleri (POS-3):** terminal profiline Kardo'nun altı türüne
   karşılık **rol** alanı (sipariş terminali, kasa, müşteri ekranı, KDS,
   kiosk, yazdırma köprüsü); köprü atanabilir ve kasa ajanı keşfiyle önerilir;

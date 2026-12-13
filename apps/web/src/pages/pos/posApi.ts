@@ -5,6 +5,7 @@
  */
 import { ApiError, createApi } from '../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
+import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -33,10 +34,44 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    // ---- POS-3 ----
+    settings: () => api.get<TerminalSettings>('/pos/terminal/settings', staff()),
+    floor: () => api.get<FloorView>('/pos/floor', staff()),
+    openTableTicket: (clientOpId: string, opts: OpenOptions) => api.post<TicketResult>('/pos/tickets', { clientOpId, ...opts }, staff()),
+    lock: (id: string, takeover = false) => api.post<{ ticket: Ticket }>(`/pos/tickets/${encodeURIComponent(id)}/lock`, takeover ? { takeover: true } : {}, staff()),
+    unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
+    cleanTable: (tableId: string) => api.post<{ ok: true }>(`/pos/tables/${encodeURIComponent(tableId)}/clean`, {}, staff()),
+    stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
+    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
+      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    /** Canlı akış için başlıklar (fetch akışı). */
+    streamHeaders: (): Record<string, string> => {
+      const h: Record<string, string> = {};
+      const t = deps.getDeviceToken();
+      if (t) h.Authorization = `Bearer ${t}`;
+      const s = deps.getSessionToken();
+      if (s) h['X-Pos-Session'] = s;
+      return h;
+    },
   };
 }
 
 export type PosApi = ReturnType<typeof createPosApi>;
+
+export interface OpenOptions {
+  tableId?: string;
+  guestCount?: number;
+  customerName?: string;
+}
+
+export interface StockOutRow {
+  id: string;
+  menuItemId: string | null;
+  optionId: string | null;
+  name: string;
+  setByName: string;
+  createdAt: string;
+}
 
 /** Ekranın bir hataya vereceği karşılık. */
 export type PosErrorKind =

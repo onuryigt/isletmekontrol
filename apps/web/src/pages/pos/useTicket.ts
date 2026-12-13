@@ -20,6 +20,8 @@ export interface UseTicket {
   run(cmd: TicketCommand): Promise<Ticket>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
+  /** POS-3: dışarıdan gelen güncel hal (canlı akış, kira); yalnız daha yeni sürüm alınır. */
+  adopt(ticket: Ticket): void;
 }
 
 export function useTicket(
@@ -27,8 +29,10 @@ export function useTicket(
   items: ReadonlyMap<string, SaleItem>,
   opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep'>,
   groups?: ReadonlyMap<string, SaleOptionGroup>,
+  /** POS-3: masa planından açılan adisyonla başla. */
+  initial: Ticket | null = null,
 ): UseTicket {
-  const [server, setServer] = useState<Ticket | null>(null);
+  const [server, setServer] = useState<Ticket | null>(initial);
   const [pending, setPending] = useState<PendingOp[]>([]);
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -47,7 +51,7 @@ export function useTicket(
     return q;
   }, []);
   const queueRef = useRef<CommandQueue | null>(null);
-  if (!queueRef.current) queueRef.current = make(null);
+  if (!queueRef.current) queueRef.current = make(initial);
 
   const run = useCallback((cmd: TicketCommand) => {
     const q = queueRef.current!;
@@ -65,7 +69,9 @@ export function useTicket(
     [make],
   );
 
+  const adopt = useCallback((ticket: Ticket) => queueRef.current?.adopt(ticket), []);
+
   const view = useMemo(() => applyOptimistic(server, pending, items, groups), [server, pending, items, groups]);
   const busy = pending.length > 0;
-  return useMemo(() => ({ view, server, busy, run, switchTo }), [view, server, busy, run, switchTo]);
+  return useMemo(() => ({ view, server, busy, run, switchTo, adopt }), [view, server, busy, run, switchTo, adopt]);
 }

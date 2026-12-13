@@ -1,0 +1,208 @@
+/**
+ * POS-3: satış ekranı ayarları ve terminal rolleri (saf mantık).
+ *
+ * Kalıtım: kod varsayılanı → işletme (`PosSettings`) → terminal profili
+ * (`PosTerminalProfile.settings`) → terminal (`PosTerminal.settings`). Her
+ * katman yalnız değiştirdiği anahtarları saklar; boş anahtar üsttekini alır.
+ * Böylece işletmede bir ayar değişince, profilde ya da terminalde ezilmemiş
+ * her terminal yeni değeri alır.
+ */
+
+/** Kardo'nun altı terminal türünün karşılığı. */
+export const TERMINAL_ROLES = ['CASHIER', 'ORDER', 'CUSTOMER_DISPLAY', 'KDS', 'KIOSK', 'PRINT_BRIDGE'] as const;
+export type TerminalRole = (typeof TERMINAL_ROLES)[number];
+
+export const ROLE_LABEL: Record<TerminalRole, string> = {
+  CASHIER: 'Kasa (sipariş ve ödeme)',
+  ORDER: 'Sipariş terminali (ödeme alamaz)',
+  CUSTOMER_DISPLAY: 'Müşteri ekranı',
+  KDS: 'Mutfak ekranı',
+  KIOSK: 'Kiosk',
+  PRINT_BRIDGE: 'Yazdırma köprüsü',
+};
+
+/** Satış ekranında sipariş alabilen roller. Diğerlerinin ekranı sonraki aşamalarda (POS-6/7/10). */
+export const SELLING_ROLES: readonly TerminalRole[] = ['CASHIER', 'ORDER'];
+/** Ödeme alabilen roller. */
+export const PAYING_ROLES: readonly TerminalRole[] = ['CASHIER'];
+
+export const canSell = (role: TerminalRole) => SELLING_ROLES.includes(role);
+export const canTakePayment = (role: TerminalRole) => PAYING_ROLES.includes(role);
+
+export interface ColorRule {
+  /** Masa açıldıktan bu kadar dakika sonra (dahil) bu renk. */
+  minutes: number;
+  /** #RRGGBB */
+  color: string;
+}
+
+export interface PosSettingsValues {
+  /** Masalı satış açık mı. */
+  tableSales: boolean;
+  /** Hızlı (masasız) satış açık mı. */
+  quickSales: boolean;
+  /** PIN sonrası açılan sayfa. */
+  startPage: 'TABLES' | 'QUICK';
+  /** Masada "Kaydet" sonrası: PIN ekranı, masa planı ya da adisyonda kal. */
+  afterOrder: 'PIN' | 'TABLES' | 'STAY';
+  /** Hareketsizlikte PIN ekranına dönme (sn); 0 = kapalı. */
+  autoLockSec: number;
+  /** Masa açılışında kişi sayısı sor / zorunlu. */
+  askGuestCount: boolean;
+  guestCountRequired: boolean;
+  /** Masa açılışında müşteri adı sor. */
+  askCustomerName: boolean;
+  /** Bir masada birden çok açık adisyon. */
+  multiTicket: boolean;
+  /** Ödeme bitince masa boşalsın; kapalıysa "temizlenecek" olur. */
+  closeTableOnPay: boolean;
+  /** Satış ekranında açık adisyonlar listesi. */
+  showOpenTickets: boolean;
+  /** "Benim masalarım" sekmesi. */
+  myTablesTab: boolean;
+  /** Masa kartında garson adı. */
+  showWaiterOnCard: boolean;
+  /** İşletme geneli renk zamanlayıcısı (bölüm kendi kuralını tanımlamadıysa). */
+  colorRules: ColorRule[];
+  /** Ekran yerleşimi. AUTO: ekran genişliğine göre. */
+  layout: 'AUTO' | 'DESKTOP' | 'TABLET' | 'PHONE';
+  /** Ürün ızgarasında görsel (görsel alanı POS-1b ile gelir). */
+  showImages: boolean;
+  /** Yeni siparişte bu terminalde zil (POS-6/7). */
+  orderBell: boolean;
+  /** Ekran klavyesini gizle (dokunmatik cihazda sistem klavyesi açılmasın). */
+  hideSoftKeyboard: boolean;
+  /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
+  waiterCalls: boolean;
+  waiterCallBell: boolean;
+}
+
+export const DEFAULT_SETTINGS: PosSettingsValues = {
+  tableSales: true,
+  quickSales: true,
+  startPage: 'TABLES',
+  afterOrder: 'TABLES',
+  // POS-1'deki sabit 5 dakikalık hareketsizlik kilidi varsayılan olarak kalır.
+  autoLockSec: 300,
+  askGuestCount: true,
+  guestCountRequired: false,
+  askCustomerName: false,
+  multiTicket: false,
+  closeTableOnPay: true,
+  showOpenTickets: true,
+  myTablesTab: true,
+  showWaiterOnCard: true,
+  colorRules: [
+    { minutes: 60, color: '#E6A700' },
+    { minutes: 120, color: '#D14343' },
+  ],
+  layout: 'AUTO',
+  showImages: true,
+  orderBell: false,
+  hideSoftKeyboard: false,
+  waiterCalls: false,
+  waiterCallBell: false,
+};
+
+export type SettingKey = keyof PosSettingsValues;
+export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
+
+export class SettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const MAX_LOCK_SEC = 3600;
+
+/** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
+export function normalizeColorRules(raw: unknown): ColorRule[] {
+  if (!Array.isArray(raw)) throw new SettingsError('Renk kuralları liste olmalı.');
+  if (raw.length > 10) throw new SettingsError('En çok 10 renk kuralı tanımlanabilir.');
+  const out: ColorRule[] = [];
+  for (const r of raw) {
+    const minutes = (r as ColorRule)?.minutes;
+    const color = (r as ColorRule)?.color;
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw new SettingsError('Renk kuralının dakikası 0 ile 1440 arasında tam sayı olmalı.');
+    if (typeof color !== 'string' || !HEX.test(color)) throw new SettingsError('Renk #RRGGBB biçiminde olmalı.');
+    if (out.some((x) => x.minutes === minutes)) throw new SettingsError(`${minutes}. dakika için iki renk tanımlanmış.`);
+    out.push({ minutes, color: color.toUpperCase() });
+  }
+  return out.sort((a, b) => a.minutes - b.minutes);
+}
+
+const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
+  startPage: ['TABLES', 'QUICK'],
+  afterOrder: ['PIN', 'TABLES', 'STAY'],
+  layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
+};
+
+/**
+ * Bir katmanın kısmi ayarlarını doğrular. `null` değer "üsttekini kullan"
+ * demektir ve anahtar silinir. Bilinmeyen anahtar reddedilir.
+ */
+export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new SettingsError('Ayarlar nesne olmalı.');
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(k in DEFAULT_SETTINGS)) throw new SettingsError(`Bilinmeyen ayar: ${k}`);
+    if (v === null || v === undefined) continue;
+    const key = k as SettingKey;
+    const def = DEFAULT_SETTINGS[key];
+    if (key === 'colorRules') out[key] = normalizeColorRules(v);
+    else if (key === 'autoLockSec') {
+      if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
+        throw new SettingsError('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.');
+      }
+      out[key] = v;
+    } else if (ENUMS[key]) {
+      if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(`Geçersiz değer: ${k}`);
+      out[key] = v;
+    } else if (typeof def === 'boolean') {
+      if (typeof v !== 'boolean') throw new SettingsError(`${k} açık/kapalı olmalı.`);
+      out[key] = v;
+    }
+  }
+  return out as Partial<PosSettingsValues>;
+}
+
+/** Saklanmış (eski ya da bozuk olabilecek) katmanı sessizce okur: geçersiz anahtarlar atlanır. */
+export function readLayer(raw: unknown): Partial<PosSettingsValues> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    try {
+      Object.assign(out, normalizePartial({ [k]: v }));
+    } catch {
+      /* eski ya da bozuk anahtar: varsayılan geçer */
+    }
+  }
+  return out as Partial<PosSettingsValues>;
+}
+
+export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
+
+/** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
+export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules] };
+  const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
+  for (const name of ['business', 'profile', 'terminal'] as const) {
+    const layer = readLayer(layers[name]);
+    for (const [k, v] of Object.entries(layer)) {
+      (values as unknown as Record<string, unknown>)[k] = v;
+      source[k as SettingKey] = name;
+    }
+  }
+  // Tutarlılık: iki satış biçimi birden kapalı olamaz; açılış sayfası açık olana düşer.
+  if (!values.tableSales && !values.quickSales) values.quickSales = true;
+  if (values.startPage === 'TABLES' && !values.tableSales) values.startPage = 'QUICK';
+  if (values.startPage === 'QUICK' && !values.quickSales) values.startPage = 'TABLES';
+  if (values.guestCountRequired) values.askGuestCount = true;
+  return { values, source };
+}
+
+export function isRole(v: unknown): v is TerminalRole {
+  return typeof v === 'string' && (TERMINAL_ROLES as readonly string[]).includes(v);
+}

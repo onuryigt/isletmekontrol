@@ -2,8 +2,10 @@
  * Seçenekler (POS-2): seçim grupları (seçenek ve porsiyon), set menü
  * bölümleri ve hazır notlar. Hepsi işletmenin kataloğudur; işletme
  * düzeyinde satış ekranını yöneten düzenler. Sekme adreste (`?sekme=`).
+ * POS-2b: "Stok kartından ekle" (stok kartını ürünlere seçenek olarak ekler).
  */
 import AddIcon from '@mui/icons-material/Add';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import {
   Alert,
   Box,
@@ -49,6 +51,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
+import { StockOptionDialog } from './StockOptionDialog';
 
 const TABS = [
   { value: 'gruplar', label: 'Seçim grupları' },
@@ -207,6 +210,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<OptionGroupAdmin | 'new' | GroupTemplate | null>(null);
   const [archiving, setArchiving] = useState<OptionGroupAdmin | null>(null);
+  const [fromStock, setFromStock] = useState(false);
   const [notice, setNotice] = useState('');
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/option-groups/order', { businessId, ids }), POS_GROUPS_INVALIDATE);
   const copy = useAccountMutation((api, g: OptionGroupAdmin) => api.post<{ id: string }>(`/pos/option-groups/${g.id}/copy`, {}), POS_GROUPS_INVALIDATE);
@@ -267,11 +271,17 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
       title="Seçim grupları"
       subtitle="Ürün dokununca satış ekranında sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez; sıra, ürünün sorulma sırası için varsayılandır."
       action={
-        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-          Seçim grubu ekle
-        </Button>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Button variant="outlined" size="small" startIcon={<Inventory2OutlinedIcon />} onClick={() => setFromStock(true)} disabled={q.isPending}>
+            Stok kartından ekle
+          </Button>
+          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            Seçim grubu ekle
+          </Button>
+        </Stack>
       }
     >
+      {fromStock && <StockOptionDialog menu={menu} groups={all} onClose={() => setFromStock(false)} />}
       <ErrorAlert error={q.error ?? reorder.error ?? copy.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
       {notice && (
         <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }} role="status">

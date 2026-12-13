@@ -49,6 +49,11 @@ const item = (over: Partial<PosMenuItem> = {}): PosMenuItem => ({
   optionGroupIds: [],
   setSlots: [],
   setCost: null,
+  saleUnit: 'PIECE',
+  imageUrl: null,
+  barcodes: [],
+  nameI18n: {},
+  scheduledPrices: [],
   ...over,
 });
 
@@ -61,8 +66,8 @@ const menu = (over: Partial<MenuAdmin> = {}): MenuAdmin => ({
   ],
   productCategories: [{ id: 'pc1', name: 'Sıcak içecek' }],
   categories: [
-    { id: CAT_ID, name: 'Kahveler', color: '#1F5FBF', sortOrder: 0, productCategoryId: null, archived: false, itemCount: 1 },
-    { id: CAT2_ID, name: 'Tatlılar', color: null, sortOrder: 1, productCategoryId: null, archived: false, itemCount: 0 },
+    { id: CAT_ID, name: 'Kahveler', color: '#1F5FBF', sortOrder: 0, productCategoryId: null, archived: false, itemCount: 1, parentId: null, showOnPos: true, nameI18n: {} },
+    { id: CAT2_ID, name: 'Tatlılar', color: null, sortOrder: 1, productCategoryId: null, archived: false, itemCount: 0, parentId: null, showOnPos: true, nameI18n: {} },
   ],
   items: [item(), item({ id: 'i2', name: 'Filtre kahve', code: null, productKey: 'filtre', recipe: null, marginBp: null })],
   ...over,
@@ -108,8 +113,14 @@ const staffRow = (over: Partial<PosStaffRow> = {}): PosStaffRow => ({
 
 const methods: PosPaymentMethodsResponse = {
   methods: [
-    { id: 'pm1', kind: 'CASH', kindLabel: 'Nakit', name: 'Nakit', sortOrder: 0, archived: false, closingLine: { id: 'cl1', name: 'Nakit', kind: 'CASH' } },
-    { id: 'pm2', kind: 'CARD', kindLabel: 'Kredi/banka kartı', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null },
+    {
+      id: 'pm1', kind: 'CASH', kindLabel: 'Nakit', name: 'Nakit', sortOrder: 0, archived: false, closingLine: { id: 'cl1', name: 'Nakit', kind: 'CASH' },
+      terminalType: 'CASH', printReceipt: false, openDrawer: true, showChangeCalculator: true, allowCloseWithoutIntegration: true,
+    },
+    {
+      id: 'pm2', kind: 'CARD', kindLabel: 'Kredi/banka kartı', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null,
+      terminalType: 'CARD', printReceipt: true, openDrawer: false, showChangeCalculator: false, allowCloseWithoutIntegration: true,
+    },
   ],
   closingLines: [
     { id: 'cl1', name: 'Nakit', kind: 'CASH', matchesAll: true },
@@ -162,7 +173,7 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', "Terminaller ve PIN'ler", "PIN'im"]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
@@ -318,7 +329,53 @@ describe('ödeme yöntemleri', () => {
     expect(within(dialog).getByText(/"Multinet" adı bu kalemin eşleşen adlarına eklenir/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/payment-methods')).toHaveLength(1));
-    expect(api.find('POST', '/pos/payment-methods')[0].body).toEqual({ businessId: BUSINESS_ID, kind: 'MEAL_CARD', name: 'Multinet', closingLineId: 'cl2' });
+    expect(api.find('POST', '/pos/payment-methods')[0].body).toEqual({
+      businessId: BUSINESS_ID,
+      kind: 'MEAL_CARD',
+      name: 'Multinet',
+      closingLineId: 'cl2',
+      terminalType: 'NONE',
+      printReceipt: false,
+      openDrawer: false,
+      showChangeCalculator: false,
+      allowCloseWithoutIntegration: true,
+    });
+  });
+
+  it('listede bayrak rozetleri; POS ödeme tipi ve anahtarlar kaydedilir; sonraki aşama notu görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes(posAccess(), { 'PATCH /pos/payment-methods/pm1': { ok: true } }) });
+    const table = await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
+    const cash = within(table).getByLabelText('Nakit ayarları');
+    expect(within(cash).getByText('POS: Nakit')).toBeInTheDocument();
+    expect(within(cash).getByText('Çekmece')).toBeInTheDocument();
+    expect(within(cash).getByText('Para üstü')).toBeInTheDocument();
+    expect(within(within(table).getByLabelText('Kredi kartı ayarları')).getByText('Fiş')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
+    expect(within(dialog).getByText(/cihaz bağlantıları geldiğinde çalışmaya başlar/)).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText('POS ödeme tipi'));
+    const mobile = await screen.findByRole('option', { name: /Mobil/ });
+    expect(within(mobile).getByText(/QR ya da cüzdanla/)).toBeInTheDocument();
+    await user.click(mobile);
+    await user.click(within(dialog).getByRole('switch', { name: 'Para üstü hesaplayıcı' }));
+    await user.click(within(dialog).getByRole('switch', { name: 'Fiş çıktısı' }));
+    const integ = within(dialog).getByRole('switch', { name: 'Entegrasyon olmadan kapatılabilsin' });
+    expect(integ).toHaveAccessibleDescription(/POS cihazı bağlı değilse/);
+    await user.click(integ);
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/payment-methods/pm1')[0].body).toEqual({
+      kind: 'CASH',
+      name: 'Nakit',
+      closingLineId: 'cl1',
+      terminalType: 'MOBILE',
+      printReceipt: true,
+      openDrawer: true,
+      showChangeCalculator: false,
+      allowCloseWithoutIntegration: false,
+    });
   });
 });
 

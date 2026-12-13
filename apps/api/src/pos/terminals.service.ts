@@ -18,6 +18,9 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
 import { CreateTerminalDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
+import { PosEventsService } from './events.service';
+import { parseLayer } from './profiles.service';
+import { readLayer } from './settings';
 
 const PERM = 'POS_MANAGE';
 export const PAIRING_TTL_MS = 15 * 60_000;
@@ -33,7 +36,11 @@ export const normalizePairingCode = (input: string) => input.toUpperCase().repla
 export const formatPairingCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 export const newTerminalToken = () => TERMINAL_TOKEN_PREFIX + randomBytes(32).toString('base64url');
 
-const INCLUDE = { branch: { select: { name: true, businessId: true, business: { select: { name: true } } } } } as const;
+const INCLUDE = {
+  branch: { select: { name: true, businessId: true, business: { select: { name: true } } } },
+  profile: { select: { id: true, name: true, role: true, archivedAt: true } },
+  bridge: { select: { id: true, name: true, revokedAt: true } },
+} as const;
 type Row = Prisma.PosTerminalGetPayload<{ include: typeof INCLUDE }>;
 
 export function terminalStatus(t: { revokedAt: Date | null; tokenHash: string | null; pairingExpiresAt: Date | null }, now = Date.now()) {
@@ -58,12 +65,22 @@ function view(t: Row) {
     lastSeenAt: t.lastSeenAt,
     lastStaffName: t.lastStaffName,
     createdAt: t.createdAt,
+    // POS-3
+    profileId: t.profile && !t.profile.archivedAt ? t.profile.id : null,
+    profileName: t.profile && !t.profile.archivedAt ? t.profile.name : null,
+    role: t.profile && !t.profile.archivedAt ? t.profile.role : 'CASHIER',
+    settings: readLayer(t.settings),
+    bridgeTerminalId: t.bridge && !t.bridge.revokedAt ? t.bridge.id : null,
+    bridgeTerminalName: t.bridge && !t.bridge.revokedAt ? t.bridge.name : null,
   };
 }
 
 @Injectable()
 export class PosTerminalsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly events: PosEventsService,
+  ) {}
 
   private async load(tx: Tx, access: Access, id: string) {
     const t = await tx.posTerminal.findUnique({ where: { id }, include: INCLUDE });
@@ -122,14 +139,35 @@ export class PosTerminalsService {
     });
   }
 
-  update(access: Access, id: string, dto: UpdateTerminalDto) {
-    return this.db.run(access, async (tx) => {
+  async update(access: Access, id: string, dto: UpdateTerminalDto) {
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
+    const res = await this.db.run(access, async (tx) => {
       const t = await this.load(tx, access, id);
       if (t.revokedAt) throw new BadRequestException('Bu terminal kaldırılmış.');
-      const row = await tx.posTerminal.update({ where: { id }, data: { name: dto.name.trim() }, include: INCLUDE });
-      await audit(tx, access, { action: 'pos.terminal_updated', entityType: 'PosTerminal', entityId: id, meta: { before: t.name, after: row.name } });
-      return view(row);
+      const data: Prisma.PosTerminalUncheckedUpdateInput = {};
+      if (dto.name !== undefined) data.name = dto.name.trim();
+      // POS-3: profil, terminale özel ayar, köprü terminal.
+      if (dto.profileId !== undefined) {
+        if (dto.profileId) {
+          const p = await tx.posTerminalProfile.findUnique({ where: { id: dto.profileId }, select: { businessId: true, archivedAt: true } });
+          if (!p || p.archivedAt || p.businessId !== t.branch.businessId) throw new BadRequestException({ statusCode: 400, code: 'POS_PROFILE_INVALID', message: 'Profil bulunamadı ya da bu işletmenin değil.' });
+        }
+        data.profileId = dto.profileId;
+      }
+      if (settings !== undefined) data.settings = settings as Prisma.InputJsonValue;
+      if (dto.bridgeTerminalId !== undefined) {
+        if (dto.bridgeTerminalId) {
+          const b = await tx.posTerminal.findUnique({ where: { id: dto.bridgeTerminalId }, select: { branchId: true, revokedAt: true } });
+          if (dto.bridgeTerminalId === id || !b || b.revokedAt || b.branchId !== t.branchId) throw new BadRequestException({ statusCode: 400, code: 'POS_BRIDGE_INVALID', message: 'Köprü terminali aynı şubedeki başka bir terminal olmalı.' });
+        }
+        data.bridgeTerminalId = dto.bridgeTerminalId;
+      }
+      const row = await tx.posTerminal.update({ where: { id }, data, include: INCLUDE });
+      await audit(tx, access, { action: 'pos.terminal_updated', entityType: 'PosTerminal', entityId: id, meta: { before: t.name, after: row.name, changes: Object.keys(dto) } });
+      return { view: view(row), branchId: t.branchId, settingsChanged: dto.profileId !== undefined || settings !== undefined || dto.bridgeTerminalId !== undefined };
     });
+    if (res.settingsChanged) this.events.publish(res.branchId, { type: 'settings' });
+    return res.view;
   }
 
   pairingCode(access: Access, id: string) {

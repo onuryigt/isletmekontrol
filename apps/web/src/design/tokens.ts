@@ -110,6 +110,9 @@ export function contrastRatio(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
+/** POS-3: masa renk zamanlayıcısının varsayılan renkleri (uzun açık: sarı, çok uzun: kırmızı). */
+export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
+
 /**
  * Satış ekranı (POS-1) kategori ve ürün düğmesi renkleri: koyu yazıyla değil,
  * beyaz yazıyla okunacak orta tonlar (her biri beyaza karşı 4.5:1 üstü).

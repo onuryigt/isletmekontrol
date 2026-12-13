@@ -1,0 +1,126 @@
+/** POS-3 istek gövdeleri: bölüm, masa yerleşimi, ayarlar, terminal profili, kilit, tükendi. */
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+const nullable = (_: unknown, v: unknown) => v !== null;
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export const GRID_MIN = 3;
+export const GRID_MAX = 30;
+export const FIXTURE_KINDS = [
+  // Kardo'daki on aksesuar
+  'UMBRELLA', 'CASHIER', 'DOOR_OPEN', 'POOL', 'EXTINGUISHER', 'DOOR_CLOSED', 'PALLET', 'DIVIDER_H', 'DIVIDER_V', 'WC',
+  // Bizde ek olarak
+  'BAR', 'KITCHEN', 'PLANT', 'STAIRS', 'WINDOW', 'LABEL',
+] as const;
+export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+
+export class FloorPlanQueryDto {
+  @IsUUID() branchId!: string;
+  @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() archived?: boolean;
+}
+
+export class CreateAreaDto {
+  @IsUUID() branchId!: string;
+  @Transform(trim) @IsString() @Length(1, 40) name!: string;
+  @IsOptional() @IsInt() @Min(GRID_MIN) @Max(GRID_MAX) gridCols?: number;
+  @IsOptional() @IsInt() @Min(GRID_MIN) @Max(GRID_MAX) gridRows?: number;
+}
+
+export class ColorRuleDto {
+  @IsInt() @Min(0) @Max(1440) minutes!: number;
+  @IsString() color!: string;
+}
+
+export class UpdateAreaDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
+  @IsOptional() @IsInt() @Min(GRID_MIN) @Max(GRID_MAX) gridCols?: number;
+  @IsOptional() @IsInt() @Min(GRID_MIN) @Max(GRID_MAX) gridRows?: number;
+  @IsOptional() @IsBoolean() showPlan?: boolean;
+  /** null: işletmenin renk kuralları geçer. */
+  @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ColorRuleDto) colorRules?: ColorRuleDto[] | null;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+export class AreaOrderDto {
+  @IsUUID() branchId!: string;
+  @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+export class LayoutTableDto {
+  /** Var olan masa (boş: yeni). Başka bölümdeki masa verilirse bu bölüme taşınır. */
+  @IsOptional() @IsUUID() id?: string;
+  @Transform(trim) @IsString() @Length(1, 20) name!: string;
+  @IsIn(['RECT', 'ROUND']) shape!: 'RECT' | 'ROUND';
+  @IsInt() @Min(0) @Max(GRID_MAX - 1) x!: number;
+  @IsInt() @Min(0) @Max(GRID_MAX - 1) y!: number;
+  @IsInt() @Min(1) @Max(10) w!: number;
+  @IsInt() @Min(1) @Max(10) h!: number;
+  @IsIn([0, 90, 180, 270]) rotation!: number;
+  @IsInt() @Min(0) @Max(40) seats!: number;
+}
+
+export class LayoutFixtureDto {
+  @IsString() @Length(1, 40) id!: string;
+  @IsIn(FIXTURE_KINDS) kind!: FixtureKind;
+  @IsInt() @Min(0) @Max(GRID_MAX - 1) x!: number;
+  @IsInt() @Min(0) @Max(GRID_MAX - 1) y!: number;
+  @IsInt() @Min(1) @Max(GRID_MAX) w!: number;
+  @IsInt() @Min(1) @Max(GRID_MAX) h!: number;
+  @IsIn([0, 90, 180, 270]) rotation!: number;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 30) label?: string;
+}
+
+export class SaveLayoutDto {
+  /** Bilinen yerleşim sürümü; tutmazsa 409 POS_LAYOUT_VERSION. */
+  @IsInt() @Min(1) layoutVersion!: number;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutFixtureDto) fixtures!: LayoutFixtureDto[];
+}
+
+export class BulkTablesDto {
+  @IsInt() @Min(1) @Max(100) count!: number;
+  /** Ad öneki ("Masa", "B"); sıra numarası şubede kaldığı yerden devam eder. */
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 12) prefix?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(40) seats?: number;
+}
+
+export class BusinessSettingsQueryDto {
+  @IsUUID() businessId!: string;
+}
+
+export class PutSettingsDto {
+  @IsUUID() businessId!: string;
+  /** İşletme katmanı, tam liste (null değer: varsayılan). */
+  @IsObject() settings!: Record<string, unknown>;
+}
+
+export const ROLE_VALUES = ['CASHIER', 'ORDER', 'CUSTOMER_DISPLAY', 'KDS', 'KIOSK', 'PRINT_BRIDGE'] as const;
+
+export class CreateProfileDto {
+  @IsUUID() businessId!: string;
+  @Transform(trim) @IsString() @Length(1, 40) name!: string;
+  @IsIn(ROLE_VALUES) role!: (typeof ROLE_VALUES)[number];
+  @IsOptional() @IsObject() settings?: Record<string, unknown>;
+}
+
+export class UpdateProfileDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
+  @IsOptional() @IsIn(ROLE_VALUES) role?: (typeof ROLE_VALUES)[number];
+  @IsOptional() @ValidateIf(nullable) @IsObject() settings?: Record<string, unknown> | null;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+export class LockDto {
+  /** Başka personelin kilidini devral (POS_TABLE_TAKEOVER). */
+  @IsOptional() @IsBoolean() takeover?: boolean;
+}
+
+export class StockOutDto {
+  @IsOptional() @IsUUID() menuItemId?: string;
+  @IsOptional() @IsUUID() optionId?: string;
+  /** true: tükendi işaretle (ya da sayaç koy); false: kaldır. */
+  @IsBoolean() out!: boolean;
+  /** Yalnız ürün: kalan adet sayacı (satıldıkça azalır, 0'da tükendi). Boş: hemen tükendi. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(99_999) remaining?: number | null;
+}

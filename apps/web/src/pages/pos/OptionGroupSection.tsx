@@ -107,7 +107,9 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
         {group.options.map((o, i) => {
           const qty = picks?.[o.id] ?? 0;
           const on = qty > 0;
-          const blocked = !on && !single && state.full;
+          // POS-3: tükendi seçenek seçilemez (seçiliyse kaldırılabilir).
+          const soldOut = !!o.soldOut;
+          const blocked = !on && ((!single && state.full) || soldOut);
           const repeat = group.allowRepeat && !single;
           const delta = deltaText(o.priceDelta);
           return (
@@ -116,7 +118,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                 role={single ? 'radio' : 'checkbox'}
                 aria-checked={on}
                 aria-disabled={blocked || undefined}
-                aria-label={`${o.name}${delta ? `, ${delta}` : ''}${repeat && qty > 1 ? `, ${qty} adet` : ''}`}
+                aria-label={`${o.name}${soldOut ? ', tükendi' : ''}${delta ? `, ${delta}` : ''}${repeat && qty > 1 ? `, ${qty} adet` : ''}`}
                 aria-keyshortcuts={active && i < 9 ? String(i + 1) : undefined}
                 data-option={o.id}
                 onClick={() => (blocked ? undefined : onToggle(o.id))}
@@ -143,10 +145,16 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                   {repeat && qty > 1 ? `${qty}× ` : ''}
                   {o.name}
                 </Box>
-                {delta && (
-                  <Box component="span" sx={{ fontSize: 13, color: o.priceDelta < 0 ? ds.good : ds.ink2, fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
-                    {delta}
+                {soldOut ? (
+                  <Box component="span" sx={{ fontSize: 12, fontWeight: 700, color: ds.crit, mt: 0.25, letterSpacing: '0.02em' }}>
+                    Tükendi
                   </Box>
+                ) : (
+                  delta && (
+                    <Box component="span" sx={{ fontSize: 13, color: o.priceDelta < 0 ? ds.good : ds.ink2, fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                      {delta}
+                    </Box>
+                  )
                 )}
                 {active && i < 9 && <Kbd sx={{ position: 'absolute', top: 6, right: 6 }}>{i + 1}</Kbd>}
               </ButtonBase>

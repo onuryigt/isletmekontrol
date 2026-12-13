@@ -17,7 +17,7 @@
  * satırla birlikte silinir ve adedi üst satırın adediyle değişir; doğrudan
  * hedeflenemez.
  */
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -31,11 +31,18 @@ import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from 
 import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
+import { audit } from '../audit/audit';
+import { PosEventsService } from './events.service';
+import { terminalSettings } from './profiles.service';
+import { canSell, canTakePayment, ROLE_LABEL, type TerminalRole } from './settings';
+import { membersWithAccess } from './members';
+import { applyDuePrices } from './price-schedule';
 
 const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
   payments: { orderBy: { createdAt: 'asc' } },
   terminal: { select: { name: true } },
+  table: { select: { id: true, name: true, area: { select: { name: true } } } },
 } satisfies Prisma.PosTicketInclude;
 type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }>;
 
@@ -99,6 +106,18 @@ export function ticketView(t: TicketRow) {
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
+    // POS-3: masa, kişi, garson, durum, düzenleme kirası
+    tableId: t.tableId,
+    tableName: t.table?.name ?? null,
+    areaName: t.table?.area.name ?? null,
+    guestCount: t.guestCount,
+    customerName: t.customerName,
+    waiterMembershipId: t.waiterMembershipId,
+    waiterName: t.waiterName,
+    billRequestedAt: t.billRequestedAt,
+    payingAt: t.payingAt,
+    lastOrderAt: t.lastOrderAt,
+    lock: lockView(t),
     lines: active.map((l) => {
       const children = (kids.get(l.id) ?? []).map((c) => childView(c, kids));
       const lineTotal = l.total + children.reduce((a, c) => a + subtreeTotal(c), 0);
@@ -128,6 +147,19 @@ export function ticketView(t: TicketRow) {
 }
 export type TicketView = ReturnType<typeof ticketView>;
 
+/** POS-3: düzenleme kirası süresi. Terminal açık adisyonda 20 sn'de bir yeniler. */
+export const LOCK_LEASE_MS = 60_000;
+
+type LockFields = { lockMembershipId: string | null; lockName: string | null; lockTerminalId: string | null; lockTerminalName: string | null; lockSince: Date | null; lockExpiresAt: Date | null };
+
+/** Etkin kira (süresi dolmamış) ya da null. */
+export function lockView(t: LockFields, now = Date.now()) {
+  if (!t.lockMembershipId || !t.lockExpiresAt || t.lockExpiresAt.getTime() <= now) return null;
+  return { membershipId: t.lockMembershipId, name: t.lockName, terminalId: t.lockTerminalId, terminalName: t.lockTerminalName, since: t.lockSince, expiresAt: t.lockExpiresAt };
+}
+
+const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
+
 /** "0532 *** ** 67" ya da "Kart ••12AB". */
 export function maskCustomer(raw: string): string | null {
   const phone = normalizeMobile(raw);
@@ -136,14 +168,40 @@ export function maskCustomer(raw: string): string | null {
   return code ? `Kart ••${code.slice(-4)}` : null;
 }
 
-const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
+
+const closedError = (t: TicketRow) =>
+  new ConflictException({ statusCode: 409, code: 'TICKET_CLOSED', message: t.status === 'PAID' ? 'Bu adisyon ödenip kapanmış.' : 'Bu adisyon kapatılmış.', ticket: ticketView(t) });
+
+/** 409 TICKET_LOCKED: kim, hangi terminalde, ne zamandan beri; güncel adisyonla. */
+const lockedError = (t: TicketRow, held: NonNullable<ReturnType<typeof lockView>>) =>
+  new ConflictException({
+    statusCode: 409,
+    code: 'TICKET_LOCKED',
+    message: `Bu adisyonu ${held.name ?? 'başka bir personel'}${held.terminalName ? ` (${held.terminalName})` : ''} düzenliyor; salt okunur açıldı.`,
+    lock: held,
+    ticket: ticketView(t),
+  });
+
+/** 403 TERMINAL_ROLE: terminalin rolü bu işlemi yapamaz (ör. sipariş terminali ödeme alamaz). */
+const roleError = (role: TerminalRole, what: string) =>
+  new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
 
 @Injectable()
 export class PosTicketsService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly events: PosEventsService,
   ) {}
+
+  /** Adisyon değişti: şubedeki terminallere (işlem tamamlandıktan sonra). */
+  private announce(ctx: StaffCtx, r: { ticket: TicketView; duplicate: boolean; menuChanged?: boolean }) {
+    if (!r.duplicate) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: r.ticket.id, tableId: r.ticket.tableId, version: r.ticket.version });
+    if (r.menuChanged) this.events.publish(ctx.branchId, { type: 'menu' });
+    const { menuChanged: _ignored, ...out } = r;
+    return out;
+  }
 
   private async load(tx: Tx, ctx: StaffCtx, id: string): Promise<TicketRow> {
     const t = await tx.posTicket.findUnique({ where: { id }, include: TICKET_INCLUDE });
@@ -151,12 +209,30 @@ export class PosTicketsService {
     return t;
   }
 
-  /** Yeni adisyon. Aynı `clientOpId` ile ikinci istek aynı adisyonu döner. */
+  /** Yeni adisyon. Aynı `clientOpId` ile ikinci istek aynı adisyonu döner. POS-3: masaya açılabilir. */
   async open(ctx: StaffCtx, dto: OpenTicketDto) {
     try {
-      return await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      return this.announce(ctx, await this.db.run({ accountId: ctx.accountId }, async (tx) => {
         const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
         if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+        const cfg = await terminalSettings(tx, ctx.terminalId);
+        if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+        let table: { id: string; name: string } | null = null;
+        if (dto.tableId) {
+          if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', 'Bu terminalde masalı satış kapalı.');
+          // Aynı masaya aynı anda iki adisyon açılmasın: masa başına işlem kilidi.
+          await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId}`}, 0))`);
+          const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true } } } });
+          if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', 'Masa bulunamadı.');
+          const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
+          if (open.length && !cfg.settings.multiTicket) {
+            throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: `${row.name} masasında açık adisyon var (#${open[0].number}).`, tickets: open });
+          }
+          if (cfg.settings.guestCountRequired && !dto.guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', 'Kişi sayısını girin.');
+          table = row;
+        } else if (!cfg.settings.quickSales) {
+          throw bad('POS_QUICK_SALES_OFF', 'Bu terminalde hızlı satış kapalı; masa seçin.');
+        }
         // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
         const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
@@ -167,16 +243,35 @@ export class PosTicketsService {
             branchId: ctx.branchId,
             terminalId: ctx.terminalId,
             number: (max._max.number ?? 0) + 1,
-            orderType: 'TAKEAWAY',
+            orderType: table ? 'DINE_IN' : 'TAKEAWAY',
             openedByMembershipId: ctx.membershipId,
             openedByName: ctx.staffName,
+            // POS-3: masa, kişi, müşteri adı; garson açan kişidir; açan düzenleme kirasını alır.
+            tableId: table?.id ?? null,
+            guestCount: dto.guestCount ?? null,
+            customerName: dto.customerName?.trim() || null,
+            waiterMembershipId: ctx.membershipId,
+            waiterName: ctx.staffName,
+            ...this.lease(ctx, new Date()),
+            lockSince: new Date(),
           },
         });
+        if (table) await tx.posTable.update({ where: { id: table.id }, data: { dirtyAt: null } });
         await tx.posTicketEvent.create({
-          data: { accountId: ctx.accountId, ticketId: t.id, clientOpId: dto.clientOpId, type: 'OPEN', payload: { orderType: 'TAKEAWAY' }, versionAfter: 1, terminalId: ctx.terminalId, membershipId: ctx.membershipId, actorName: ctx.staffName },
+          data: {
+            accountId: ctx.accountId,
+            ticketId: t.id,
+            clientOpId: dto.clientOpId,
+            type: 'OPEN',
+            payload: { orderType: t.orderType, ...(table ? { tableId: table.id, tableName: table.name } : {}), ...(dto.guestCount ? { guestCount: dto.guestCount } : {}), ...(t.customerName ? { customerName: t.customerName } : {}) },
+            versionAfter: 1,
+            terminalId: ctx.terminalId,
+            membershipId: ctx.membershipId,
+            actorName: ctx.staffName,
+          },
         });
         return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
-      });
+      }));
     } catch (e) {
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
       throw e;
@@ -203,6 +298,63 @@ export class PosTicketsService {
     });
   }
 
+  private lease(ctx: StaffCtx, now: Date) {
+    return { lockMembershipId: ctx.membershipId, lockName: ctx.staffName, lockTerminalId: ctx.terminalId, lockTerminalName: ctx.terminalName, lockExpiresAt: new Date(now.getTime() + LOCK_LEASE_MS) };
+  }
+
+  /**
+   * Düzenleme kirası al / yenile (POST /pos/tickets/:id/lock). Kilit personel
+   * bazlıdır: aynı kişi başka terminalde açarsa kira oraya geçer (eski
+   * terminal salt okunura düşer). Başka kişinin etkin kirası varsa 409
+   * TICKET_LOCKED; `takeover` ile POS_TABLE_TAKEOVER yetkisi olan devralır,
+   * olay günlüğüne ve işlem kaydına yazılır, eski terminale bildirim gider.
+   */
+  async lock(ctx: StaffCtx, id: string, takeover = false) {
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      if (t.status !== 'OPEN') throw closedError(t);
+      const now = new Date();
+      const held = lockView(t, now.getTime());
+      let lost: { terminalId: string | null; sameStaff: boolean } | null = null;
+      if (held && held.membershipId !== ctx.membershipId) {
+        if (!takeover) throw lockedError(t, held);
+        if (!ctx.access.coversBranch('POS_TABLE_TAKEOVER', { id: ctx.branchId, businessId: ctx.businessId })) {
+          throw new ForbiddenException({ statusCode: 403, code: 'POS_TAKEOVER_NOT_ALLOWED', message: `Adisyonu ${held.name} düzenliyor; devralma yetkiniz yok.` });
+        }
+        lost = { terminalId: held.terminalId, sameStaff: false };
+        await tx.posTicketEvent.create({
+          data: { accountId: ctx.accountId, ticketId: t.id, type: 'TAKEOVER', payload: { from: { membershipId: held.membershipId, name: held.name, terminalId: held.terminalId, terminalName: held.terminalName } }, versionAfter: t.version, terminalId: ctx.terminalId, membershipId: ctx.membershipId, actorName: ctx.staffName },
+        });
+        await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.ticket_takeover', entityType: 'PosTicket', entityId: t.id, meta: { number: t.number, from: held.name, fromTerminal: held.terminalName, terminal: ctx.terminalName } });
+      } else if (held && held.terminalId !== ctx.terminalId) {
+        // Aynı kişi başka terminalde: kira bu terminale geçer.
+        lost = { terminalId: held.terminalId, sameStaff: true };
+      }
+      const since = held && !lost ? held.since : now;
+      await tx.posTicket.update({ where: { id: t.id }, data: { ...this.lease(ctx, now), lockSince: since } });
+      return { ticket: ticketView(await this.load(tx, ctx, t.id)), lost, changed: !held || !!lost };
+    });
+    if (res.lost?.terminalId) {
+      this.events.publish(ctx.branchId, { type: 'takeover', ticketId: id, tableId: res.ticket.tableId, terminalId: res.lost.terminalId, byName: ctx.staffName, byTerminalName: ctx.terminalName, sameStaff: res.lost.sameStaff });
+    }
+    if (res.changed) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
+    return { ticket: res.ticket };
+  }
+
+  /** Kirayı bırak (adisyondan çıkınca, ekran kilitlenince). Yalnız kendi kirası; değilse dokunmaz. */
+  async unlock(ctx: StaffCtx, id: string) {
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
+      if (mine) await tx.posTicket.update({ where: { id }, data: NO_LOCK });
+      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
+    });
+    if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
+    return res;
+  }
+
   private async byOp(ctx: StaffCtx, clientOpId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true } });
@@ -213,7 +365,7 @@ export class PosTicketsService {
 
   async command(ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     try {
-      return await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto));
+      return this.announce(ctx, await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto)));
     } catch (e) {
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
@@ -307,6 +459,76 @@ export class PosTicketsService {
     throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
   }
 
+  /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
+  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }): Promise<Record<string, unknown>> {
+    const live = t.lines.filter((l) => !l.removedAt);
+    const top = live.filter((l) => !l.parentLineId);
+    const qty = dto.quantity ?? 1;
+    if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+    if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
+    // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
+    await applyDuePrices(tx, ctx.accountId, ctx.businessId);
+    let item = await tx.posMenuItem.findFirst({
+      where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
+      include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
+    });
+    // POS-1b: ek barkod.
+    if (!item && dto.barcode && !dto.menuItemId) {
+      const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: ctx.businessId, barcode: dto.barcode, item: { archivedAt: null } }, select: { itemId: true } });
+      if (extra) item = await tx.posMenuItem.findFirst({ where: { id: extra.itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+    }
+    // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
+    let portionPick: string | null = null;
+    if (!item && dto.barcode && !dto.menuItemId) {
+      const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
+      const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
+      if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
+      if (opt && links.length === 1) {
+        portionPick = opt.id;
+        item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+      }
+    }
+    if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    const e = effectivePrice(item, item.prices[0]);
+    if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
+    // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
+    await this.consume(tx, ctx, item.id, item.name, qty, effects);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
+    const note = dto.note?.trim() || null;
+    // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir.
+    const same = item.saleUnit === 'KG' ? undefined : top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
+    if (same) {
+      const q = Number(same.quantity) + qty;
+      if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
+      await this.setLineQuantity(tx, same, live, q);
+      return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
+    } else {
+      const line = await tx.posTicketLine.create({
+        data: {
+          accountId: ctx.accountId,
+          ticketId: t.id,
+          menuItemId: item.id,
+          kind: item.kind === 'SET' ? 'SET' : 'ITEM',
+          name: r.name,
+          code: item.code,
+          productKey: item.productKey,
+          categoryName: item.menuCategory?.name ?? null,
+          taxRateBp: item.taxRateBp,
+          unitPrice: r.unitPrice,
+          quantity: new Prisma.Decimal(qty),
+          total: lineTotal(r.unitPrice, qty),
+          note,
+          configKey: r.configKey,
+          addedByMembershipId: ctx.membershipId,
+          addedByName: ctx.staffName,
+          sortOrder: t.lines.length,
+        },
+      });
+      await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
+      return { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
+    }
+  }
+
   private async apply(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
     if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
@@ -316,72 +538,37 @@ export class PosTicketsService {
     if (t.version !== dto.version) {
       throw new ConflictException({ statusCode: 409, code: 'TICKET_VERSION', message: 'Adisyon başka bir işlemle değişti; güncel hali yüklendi.', ticket: ticketView(t) });
     }
-    if (t.status !== 'OPEN') {
-      throw new ConflictException({ statusCode: 409, code: 'TICKET_CLOSED', message: t.status === 'PAID' ? 'Bu adisyon ödenip kapanmış.' : 'Bu adisyon kapatılmış.', ticket: ticketView(t) });
-    }
+    if (t.status !== 'OPEN') throw closedError(t);
     const now = new Date();
+    // POS-3: başka personelin etkin kirası varsa değiştirilemez; değilse kira bu terminale alınır/yenilenir.
+    const held = lockView(t, now.getTime());
+    if (held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
+    const cfg = await terminalSettings(tx, ctx.terminalId);
+    if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
-    const ticketData: Prisma.PosTicketUpdateInput = {};
+    const effects = { menu: false };
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) };
 
     switch (dto.type) {
       case 'ADD_ITEM': {
-        const qty = dto.quantity ?? 1;
-        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
-        if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
-        let item = await tx.posMenuItem.findFirst({
-          where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
-          include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
-        });
-        // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
-        let portionPick: string | null = null;
-        if (!item && dto.barcode && !dto.menuItemId) {
-          const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
-          const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
-          if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
-          if (opt && links.length === 1) {
-            portionPick = opt.id;
-            item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
-          }
+        // POS-2b: "seçenekleri adet boyunca dağıt" — her adet kendi seçimiyle (aynı seçimler tek kalemde birleşir).
+        const units = dto.units?.length ? dto.units : null;
+        if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', 'Adet, adet adet seçim sayısına eşit olmalı.');
+        if (!units) {
+          payload = await this.addItem(tx, ctx, t, dto, effects);
+          Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
+          break;
         }
-        if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
-        const e = effectivePrice(item, item.prices[0]);
-        if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
-        const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
-        const note = dto.note?.trim() || null;
-        const same = top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
-        if (same) {
-          const q = Number(same.quantity) + qty;
-          if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
-          await this.setLineQuantity(tx, same, live, q);
-          payload = { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
-        } else {
-          const line = await tx.posTicketLine.create({
-            data: {
-              accountId: ctx.accountId,
-              ticketId: t.id,
-              menuItemId: item.id,
-              kind: item.kind === 'SET' ? 'SET' : 'ITEM',
-              name: r.name,
-              code: item.code,
-              productKey: item.productKey,
-              categoryName: item.menuCategory?.name ?? null,
-              taxRateBp: item.taxRateBp,
-              unitPrice: r.unitPrice,
-              quantity: new Prisma.Decimal(qty),
-              total: lineTotal(r.unitPrice, qty),
-              note,
-              configKey: r.configKey,
-              addedByMembershipId: ctx.membershipId,
-              addedByName: ctx.staffName,
-              sortOrder: t.lines.length,
-            },
-          });
-          await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
-          payload = { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
+        const logs: Record<string, unknown>[] = [];
+        for (const [k, u] of units.entries()) {
+          const cur = k === 0 ? t : await this.load(tx, ctx, t.id);
+          logs.push(await this.addItem(tx, ctx, cur, { ...dto, quantity: 1, options: u.options, components: u.components, note: u.note, units: undefined }, effects));
         }
+        Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
+        payload = { menuItemId: dto.menuItemId ?? null, quantity: units.length, units: logs };
         break;
       }
       case 'UPDATE_LINE': {
@@ -391,6 +578,7 @@ export class PosTicketsService {
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         const r = await this.resolve(tx, ctx, line.menuItemId, dto);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
+        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
@@ -407,6 +595,7 @@ export class PosTicketsService {
       case 'SET_QUANTITY': {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
+        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
         if (qty === 0) {
           await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
@@ -420,6 +609,7 @@ export class PosTicketsService {
       }
       case 'REMOVE_LINE': {
         const line = this.topLine(top, live, dto.lineId);
+        if (line.menuItemId) await this.consume(tx, ctx, line.menuItemId, line.name, -Number(line.quantity), effects);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
         payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total };
@@ -446,6 +636,7 @@ export class PosTicketsService {
         break;
       }
       case 'PAY': {
+        if (!canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz; hesabı kasaya gönderin');
         if (!active.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
         const total = totalsOf(active.map((l) => ({ unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp }))).total;
         if (total <= 0) throw bad('POS_TICKET_EMPTY', 'Adisyon tutarı sıfır.');
@@ -465,13 +656,50 @@ export class PosTicketsService {
         await tx.posTicketPayment.create({
           data: { accountId: ctx.accountId, ticketId: t.id, paymentMethodId: method.id, kind: method.kind, name: method.name, amount, tendered, change, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName },
         });
-        Object.assign(ticketData, { status: 'PAID', closedAt: now, closedByName: ctx.staffName, paidTotal: amount, changeGiven: change });
+        Object.assign(ticketData, { status: 'PAID', closedAt: now, closedByName: ctx.staffName, paidTotal: amount, changeGiven: change, ...NO_LOCK, payingAt: null });
+        // Ayar kapalıysa ödenen masa "temizlenecek" olur (masada başka açık adisyon yoksa).
+        if (t.tableId && !cfg.settings.closeTableOnPay) {
+          const others = await tx.posTicket.count({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } } });
+          if (!others) await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: now } });
+        }
         payload = { paymentMethodId: method.id, kind: method.kind, name: method.name, amount, tendered, change };
         break;
       }
       case 'DISCARD': {
         if (top.length) throw bad('POS_TICKET_NOT_EMPTY', 'Adisyonda ürün var; önce ürünleri çıkarın.');
-        Object.assign(ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName });
+        Object.assign(ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, ...NO_LOCK });
+        break;
+      }
+      // ---- POS-3 ----
+      case 'SET_INFO': {
+        const from = { guestCount: t.guestCount, customerName: t.customerName };
+        if (dto.guestCount !== undefined) {
+          if (dto.guestCount === null && t.tableId && cfg.settings.guestCountRequired) throw bad('POS_GUEST_COUNT_REQUIRED', 'Kişi sayısı zorunlu.');
+          ticketData.guestCount = dto.guestCount;
+        }
+        if (dto.customerName !== undefined) ticketData.customerName = dto.customerName?.trim() || null;
+        if (dto.guestCount === undefined && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', 'Kişi sayısı ya da müşteri adı girin.');
+        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName } };
+        break;
+      }
+      case 'SET_WAITER': {
+        if (!dto.membershipId) throw bad('POS_COMMAND_INVALID', 'Personeli seçin.');
+        if (dto.membershipId !== ctx.membershipId && !ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) {
+          throw new ForbiddenException({ statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Masayı başka personele atama yetkiniz yok.' });
+        }
+        const [m] = await membersWithAccess(tx, ctx.accountId, { ids: [dto.membershipId] });
+        if (!m || !m.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw bad('POS_WAITER_INVALID', 'Bu kişi bu şubede satış yapamaz.');
+        Object.assign(ticketData, { waiterMembershipId: m.membershipId, waiterName: m.fullName });
+        payload = { from: { membershipId: t.waiterMembershipId, name: t.waiterName }, to: { membershipId: m.membershipId, name: m.fullName } };
+        break;
+      }
+      case 'SET_STAGE': {
+        const stage = dto.stage;
+        if (!stage) throw bad('POS_COMMAND_INVALID', 'Durumu seçin.');
+        if (stage !== 'ORDERING' && !top.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
+        if (stage === 'PAYING' && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
+        Object.assign(ticketData, stage === 'ORDERING' ? { billRequestedAt: null, payingAt: null } : stage === 'BILL' ? { billRequestedAt: t.billRequestedAt ?? now, payingAt: null } : { payingAt: now, billRequestedAt: t.billRequestedAt ?? now });
+        payload = { stage };
         break;
       }
     }
@@ -500,7 +728,7 @@ export class PosTicketsService {
       for (const l of after) if (l.addedByMembershipId) staff.set(l.addedByMembershipId, l.addedByName);
       for (const p of payments) if (p.takenByMembershipId) staff.set(p.takenByMembershipId, p.takenByName);
       const sale = ticketToSale(
-        { ...updated, status: updated.status },
+        { ...updated, status: updated.status, tableName: t.table?.name ?? null, areaName: t.table?.area.name ?? null },
         lines.map((l) => ({ ...l, quantity: Number(l.quantity) })),
         payments,
         t.terminal?.name ?? null,
@@ -529,7 +757,28 @@ export class PosTicketsService {
         await tx.posTicket.update({ where: { id: t.id }, data: { saleId: res.saleId, businessDate: res.businessDate } });
       }
     }
-    return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
+    return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu };
+  }
+
+  /**
+   * POS-3: tükendi ve kalan adet sayacı. `delta` > 0 satış (sayaç düşer,
+   * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
+   * değişirse paket değişir: `menu` olayı yayılır.
+   */
+  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }) {
+    if (!delta) return;
+    const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
+    if (!row) return;
+    const units = Math.ceil(Math.abs(delta));
+    if (delta > 0) {
+      if (row.remaining === null || row.remaining <= 0) throw bad('POS_ITEM_UNAVAILABLE', `${name} tükendi.`, { soldOut: true, menuItemId });
+      // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
+      const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
+      if (!done.count) throw bad('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
+    } else if (row.remaining !== null) {
+      await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
+    } else return;
+    effects.menu = true;
   }
 }
 

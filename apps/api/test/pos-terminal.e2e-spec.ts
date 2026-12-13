@@ -10,6 +10,9 @@ import request from 'supertest';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
+// Soğuk ts-jest derlemesinde uygulama kurulumu 30 sn'yi aşabiliyor; yarım kurulum Jest'i açık tutmasın.
+jest.setTimeout(120_000);
+
 describe('POS-1 terminal ve PIN', () => {
   let app: INestApplication;
   let A: SignedUp;
@@ -34,8 +37,8 @@ describe('POS-1 terminal ve PIN', () => {
     manager = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Mehmet Müdür');
   });
   afterAll(async () => {
-    await db.end();
-    await app.close();
+    await db?.end();
+    await app?.close();
   });
 
   it('modül kapalıyken panel ve terminal uçları 403 MODULE_DISABLED', async () => {

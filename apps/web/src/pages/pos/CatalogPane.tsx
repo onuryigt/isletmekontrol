@@ -1,34 +1,147 @@
-/** Kategoriler, arama kutusu ve ürün ızgarası. */
+/** Kategoriler, alt kategori çipleri, arama kutusu ve ürün ızgarası. */
+import CloseIcon from '@mui/icons-material/Close';
 import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
+import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
-import { Alert, Box, ButtonBase, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
-import { type KeyboardEvent, type RefObject, useMemo } from 'react';
+import { Alert, Box, Button, ButtonBase, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
+import { type KeyboardEvent, type RefObject, useMemo, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { API_BASE } from '../../config';
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
-import { displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
+import { multiplierText } from '../../lib/posCatalog';
+import { qtyText } from './ticketModel';
+import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
 export const ALL = 'all';
 
-/** Arama: ad, kod ve barkodda; kategoriye bakmaz. */
-export function filterItems(items: SaleItem[], categoryId: string, query: string): SaleItem[] {
-  const q = searchKey(query);
-  if (q) {
-    return items.filter((i) => searchKey(i.name).includes(q) || (i.code && searchKey(i.code).includes(q)) || (i.barcode && i.barcode.includes(q)));
-  }
-  return categoryId === ALL ? items : items.filter((i) => i.categoryId === categoryId);
+/** Satış ekranındaki kategori düzeni: kökler, alt kategorileri ve gizliler. */
+export interface CatalogNav {
+  /** Satış ekranında listelenen kök kategoriler (sırasıyla). */
+  roots: SaleCategory[];
+  /** Kök → listelenen alt kategorileri. */
+  children: ReadonlyMap<string, SaleCategory[]>;
+  /** Listelenmeyen kategoriler (kendisi ya da üstü `showOnPos:false`). Ürünleri arama ve barkodla bulunur. */
+  hidden: ReadonlySet<string>;
+  /** Kategori → şerit rengi (renksiz alt kategori üstünün rengini alır). */
+  colors: ReadonlyMap<string, string>;
 }
 
-/** Arama kutusunda Enter: önce birebir barkod/kod, yoksa ilk eşleşen. */
+export function catalogNav(categories: SaleCategory[]): CatalogNav {
+  const sorted = [...categories].sort((a, b) => a.sortOrder - b.sortOrder);
+  const ids = new Set(sorted.map((c) => c.id));
+  const isRoot = (c: SaleCategory) => !c.parentId || !ids.has(c.parentId);
+  const rootList = sorted.filter(isRoot);
+  const hidden = new Set<string>();
+  for (const c of sorted) if (c.showOnPos === false) hidden.add(c.id);
+  for (const c of sorted) if (!isRoot(c) && hidden.has(c.parentId!)) hidden.add(c.id);
+  const colors = new Map<string, string>();
+  rootList.forEach((c, i) => colors.set(c.id, categoryColor(c.color, i)));
+  const children = new Map<string, SaleCategory[]>();
+  for (const c of sorted) {
+    if (isRoot(c)) continue;
+    colors.set(c.id, c.color && /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : (colors.get(c.parentId!) ?? categoryColor(null, 0)));
+    if (hidden.has(c.id)) continue;
+    children.set(c.parentId!, [...(children.get(c.parentId!) ?? []), c]);
+  }
+  return { roots: rootList.filter((c) => !hidden.has(c.id)), children, hidden, colors };
+}
+
+/** Barkod: asıl ya da ek barkodlardan biri. */
+export const matchesBarcode = (i: SaleItem, code: string) => i.barcode === code || (i.barcodes?.includes(code) ?? false);
+
+/**
+ * Arama: ad, kod ve barkodlarda (ek barkodlar dahil); kategoriye ve gizliliğe
+ * bakmaz. Kategori seçiliyse o kategorinin (ya da seçili alt kategorinin)
+ * kendi ürünleri; "Tümü"nde gizli kategorilerin ürünleri listelenmez.
+ */
+export function filterItems(items: SaleItem[], categoryId: string, query: string, opts: { sub?: string | null; hidden?: ReadonlySet<string> } = {}): SaleItem[] {
+  const q = searchKey(query);
+  if (q) {
+    return items.filter(
+      (i) => searchKey(i.name).includes(q) || (i.code && searchKey(i.code).includes(q)) || (i.barcode && i.barcode.includes(q)) || (i.barcodes?.some((b) => b.includes(q)) ?? false),
+    );
+  }
+  if (categoryId === ALL) return opts.hidden?.size ? items.filter((i) => !i.categoryId || !opts.hidden!.has(i.categoryId)) : items;
+  const target = opts.sub ?? categoryId;
+  return items.filter((i) => i.categoryId === target);
+}
+
+/** Arama kutusunda Enter: önce birebir barkod (ek barkodlar dahil) ya da kod, yoksa ilk eşleşen. */
 export function bestMatch(items: SaleItem[], query: string): SaleItem | null {
   const raw = query.trim();
   if (!raw) return null;
-  const exact = items.find((i) => i.barcode === raw || (i.code && searchKey(i.code) === searchKey(raw)));
+  const exact = items.find((i) => matchesBarcode(i, raw) || (i.code && searchKey(i.code) === searchKey(raw)));
   return exact ?? filterItems(items, ALL, raw)[0] ?? null;
 }
+
+/** Alt kategori çipleri: ilki üst kategorinin kendi ürünleri. */
+export function SubcategoryChips({
+  parent,
+  subcategories,
+  value,
+  colors,
+  onChange,
+}: {
+  parent: SaleCategory;
+  subcategories: SaleCategory[];
+  value: string | null;
+  colors: ReadonlyMap<string, string>;
+  onChange(id: string | null): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const chips = [{ id: null as string | null, name: parent.name, color: colors.get(parent.id) ?? ds.ink3 }, ...subcategories.map((c) => ({ id: c.id as string | null, name: c.name, color: colors.get(c.id) ?? ds.ink3 }))];
+  return (
+    <Box component="nav" aria-label={`${parent.name} alt kategorileri`} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1 }}>
+      {chips.map((c) => {
+        const active = c.id === value;
+        return (
+          <ButtonBase
+            key={c.id ?? 'parent'}
+            onClick={() => onChange(c.id)}
+            aria-pressed={active}
+            sx={{
+              flex: 'none',
+              gap: 1,
+              minHeight: 44,
+              px: 1.75,
+              borderRadius: '22px',
+              fontSize: 14.5,
+              fontWeight: active ? 700 : 500,
+              color: active ? ds.ink : ds.ink2,
+              bgcolor: active ? ds.surface2 : ds.surface,
+              border: `1px solid ${active ? c.color : ds.line}`,
+              ...ring,
+            }}
+          >
+            <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: c.color }} />
+            {c.name}
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** Ürün görseli; yüklenemezse renkli kutu (adın baş harfi). */
+function TileImage({ src, alt, color }: { src: string; alt: string; color: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <Box aria-hidden data-testid="tile-image-fallback" sx={{ height: 72, borderRadius: '8px', bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
+        {alt.slice(0, 1).toLocaleUpperCase('tr')}
+      </Box>
+    );
+  }
+  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: 72, objectFit: 'cover', borderRadius: '8px' }} />;
+}
+
+/** Görselin tam adresi (API göreli yol döner). */
+export const imageSrc = (url: string) => (/^(https?:|data:|blob:)/.test(url) ? url : `${API_BASE}${url}`);
 
 export function CategoryRail({
   categories,
@@ -109,6 +222,15 @@ export function CatalogPane({
   inTicket,
   loading,
   error,
+  nav,
+  category,
+  sub,
+  onSub,
+  multiplier,
+  multiplierDraft,
+  onClearMultiplier,
+  onOpenMultiplier,
+  readOnly,
 }: {
   items: SaleItem[];
   allItems: SaleItem[];
@@ -122,6 +244,18 @@ export function CatalogPane({
   inTicket: ReadonlyMap<string, number>;
   loading: boolean;
   error: unknown;
+  /** Alt kategori çipleri için (POS-1b). */
+  nav?: CatalogNav;
+  category?: string;
+  sub?: string | null;
+  onSub?(id: string | null): void;
+  /** Bekleyen toplu kalem çarpanı ve yazılmakta olan sayı. */
+  multiplier?: number | null;
+  multiplierDraft?: string;
+  onClearMultiplier?(): void;
+  onOpenMultiplier?(): void;
+  /** Panel ön izlemesi: kutucuklar dokunulmaz. */
+  readOnly?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -137,6 +271,10 @@ export function CatalogPane({
       onQuery('');
     }
   };
+
+  const parent = !query && nav && category && category !== ALL ? nav.roots.find((c) => c.id === category) : undefined;
+  const subs = parent ? (nav!.children.get(parent.id) ?? []) : [];
+  const emptyText = parent && subs.length && !sub ? 'Bu kategorinin kendi ürünü yok; yukarıdan bir alt kategori seçin.' : 'Bu kategoride ürün yok.';
 
   const body = useMemo(() => {
     if (loading) {
@@ -169,7 +307,7 @@ export function CatalogPane({
     if (!items.length) {
       return (
         <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>
-          {query ? `"${query}" ile eşleşen ürün yok.` : 'Bu kategoride ürün yok.'}
+          {query ? `"${query}" ile eşleşen ürün yok.` : emptyText}
         </Typography>
       );
     }
@@ -181,13 +319,16 @@ export function CatalogPane({
           const cat = item.categoryId ? categoryNames.get(item.categoryId) : undefined;
           const isSet = item.kind === 'SET';
           const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
-          const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : '';
+          const kg = item.saleUnit === 'KG';
+          const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
+          const soldOut = !!item.soldOut;
           return (
             <li key={item.id}>
               <ButtonBase
-                onClick={() => onAdd(item)}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${count ? `, adisyonda ${count}` : ''}`}
-                aria-haspopup={isSet || hasOptions ? 'dialog' : undefined}
+                onClick={readOnly ? undefined : () => onAdd(item)}
+                disabled={readOnly || soldOut}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+                aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
                   width: '100%',
@@ -207,10 +348,26 @@ export function CatalogPane({
                   transition: 'transform .08s, border-color .15s',
                   '&:hover': { borderColor: ds.line2 },
                   '&:active': { transform: 'scale(0.97)' },
+                  '&.Mui-disabled': { opacity: 0.5, boxShadow: `inset 5px 0 0 ${ds.line2}` },
                   ...ring,
                 }}
               >
+                {!soldOut && item.remaining !== undefined && (
+                  <Box aria-hidden sx={{ position: 'absolute', bottom: 8, right: 8, px: 0.75, height: 20, borderRadius: '6px', bgcolor: item.remaining <= 3 ? ds.warnSoft : ds.surface2, color: item.remaining <= 3 ? ds.warn : ds.ink2, fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                    {item.remaining} kaldı
+                  </Box>
+                )}
+                {soldOut && (
+                  <Box aria-hidden sx={{ position: 'absolute', top: 8, right: 8, px: 0.75, height: 22, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, fontSize: 11.5, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                    Tükendi
+                  </Box>
+                )}
                 <Box>
+                  {item.imageUrl && (
+                    <Box sx={{ mb: 0.75 }}>
+                      <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
+                    </Box>
+                  )}
                   <Typography
                     sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, pr: count ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
                   >
@@ -223,7 +380,20 @@ export function CatalogPane({
                   )}
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
-                  <Typography sx={{ ...displayNumberSx, fontSize: 18 }}>{fmtMoney(item.price)}</Typography>
+                  <Typography sx={{ ...displayNumberSx, fontSize: 18 }}>
+                    {fmtMoney(item.price)}
+                    {kg && (
+                      <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
+                        /kg
+                      </Box>
+                    )}
+                  </Typography>
+                  {kg && !isSet && !hasOptions && (
+                    <Box aria-hidden sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: ds.surface2, color: ds.ink2 }}>
+                      <ScaleOutlinedIcon sx={{ fontSize: 14 }} />
+                      Kg
+                    </Box>
+                  )}
                   {(isSet || hasOptions) && (
                     <Box
                       aria-hidden
@@ -239,7 +409,7 @@ export function CatalogPane({
                     aria-hidden
                     sx={{ position: 'absolute', top: 8, right: 8, minWidth: 26, height: 26, px: 0.75, borderRadius: '13px', bgcolor: ds.button, color: ds.buttonText, fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center' }}
                   >
-                    {count}
+                    {qtyText(count)}
                   </Box>
                 )}
               </ButtonBase>
@@ -248,7 +418,8 @@ export function CatalogPane({
         })}
       </Box>
     );
-  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd]);
+  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText]);
+  const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
 
   return (
     <Box component="section" aria-label="Ürün seçimi" sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -279,6 +450,34 @@ export function CatalogPane({
           }}
         />
       </Box>
+      {(showMult || (!readOnly && onOpenMultiplier)) && (
+        <Box sx={{ px: 1.5, pb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          {onOpenMultiplier && (
+            <Button variant="outlined" color="inherit" onClick={onOpenMultiplier} aria-keyshortcuts="*" sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700 }}>
+              × Toplu adet
+            </Button>
+          )}
+          <Box aria-live="polite" sx={{ display: 'contents' }}>
+            {showMult && (
+              <Box
+                role="status"
+                aria-label={multiplier != null ? `Çarpan ${multiplierText(multiplier)}: sonraki ürün bu miktarla eklenir` : `Yazılan adet ${multiplierDraft}; onaylamak için × ya da * tuşu`}
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 0.5, minHeight: 44, borderRadius: '22px', bgcolor: multiplier != null ? ds.accentSoft : ds.surface2, color: multiplier != null ? ds.accent : ds.ink2, fontWeight: 700 }}
+              >
+                <span>{multiplier != null ? `${multiplierText(multiplier)} sonraki ürün` : `${multiplierDraft}… (× ya da *)`}</span>
+                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 36, color: 'inherit' }}>
+                  Temizle
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Box>
+      )}
+      {parent && subs.length > 0 && onSub && (
+        <Box sx={{ px: 1.5 }}>
+          <SubcategoryChips parent={parent} subcategories={subs} value={sub ?? null} colors={nav!.colors} onChange={onSub} />
+        </Box>
+      )}
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>{body}</Box>
     </Box>
   );

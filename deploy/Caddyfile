@@ -23,6 +23,8 @@
 	handle_path /api/* {
 		reverse_proxy api:3000 {
 			header_up X-Request-Id {http.request.uuid}
+			# Satış ekranının canlı akışı (SSE, /pos/stream) beklemeden iletilsin.
+			flush_interval -1
 			health_uri /health
 			health_interval 15s
 		}

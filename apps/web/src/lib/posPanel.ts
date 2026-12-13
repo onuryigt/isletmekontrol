@@ -7,7 +7,8 @@ import { useMemo } from 'react';
 
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
-import type { MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
+import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
+import type { GroupCondition, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
 
@@ -18,6 +19,10 @@ export const POS_PATHS = {
   paymentMethods: '/panel/satis-ekrani/odeme-yontemleri',
   terminals: '/panel/satis-ekrani/terminaller',
   myPin: '/panel/satis-ekrani/pinim',
+  /** POS-3: salon bölümleri ve masa krokisi. */
+  floor: '/panel/satis-ekrani/salon',
+  /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
+  settings: '/panel/satis-ekrani/ayarlar',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;
@@ -45,6 +50,10 @@ export const POS_STAFF_INVALIDATE = ['pos-staff'];
 export const POS_GROUPS_INVALIDATE = ['pos-option-groups', 'pos-menu'];
 export const POS_SLOTS_INVALIDATE = ['pos-set-slots', 'pos-menu'];
 export const POS_NOTES_INVALIDATE = ['pos-note-presets'];
+/** POS-3: salon planı (bölüm, masa yerleşimi). */
+export const POS_FLOOR_INVALIDATE = ['pos-floor-plan'];
+/** POS-3: işletme ayarı ya da profil değişince terminal listesindeki profil adı ve rol de değişebilir. */
+export const POS_SETTINGS_INVALIDATE = ['pos-settings', 'pos-terminals'];
 /** Ürünün grup ya da bölüm bağları: katalog, grup ve bölüm listelerindeki "kullanan" sayıları. */
 export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-slots'];
 
@@ -135,6 +144,12 @@ export const usePosSetSlots = (businessId: string | undefined, enabled = true) =
   usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ notes: NotePresetAdmin[] }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+
+/** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
+export const usePosFloorPlan = (branchId: string | undefined) =>
+  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true })}`, !!branchId);
+/** POS-3: işletme geneli ayarlar ve terminal profilleri. */
+export const usePosSettings = (businessId: string | undefined) => usePosQuery<PosSettingsAdmin>('pos-settings', `/pos/settings${financeQs({ businessId })}`, !!businessId);
 
 // ---- POS-2: seçim grupları ve menü bölümleri ----
 
@@ -231,6 +246,39 @@ export function lonelyAlternatives(slots: { alternativeGroup: string | null }[])
     if (k) count.set(k, (count.get(k) ?? 0) + 1);
   }
   return [...count].filter(([, n]) => n < 2).map(([k]) => k);
+}
+
+// ---- POS-2b: koşullu seçim grubu ----
+
+/**
+ * Ürünün grup koşullarını sıraya göre ayıklar: koşul yalnız üründe kendisinden
+ * önce gelen bir grubun seçeneğine bağlanabilir (sunucu kuralı); listede
+ * olmayan grup ve boş koşul atılır. `optionGroup`: seçenek → grubu.
+ */
+export function pruneConditions(groupIds: readonly string[], conditions: Readonly<Record<string, readonly string[]>>, optionGroup: ReadonlyMap<string, string>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  groupIds.forEach((gid, i) => {
+    const before = new Set(groupIds.slice(0, i));
+    const ids = (conditions[gid] ?? []).filter((o) => before.has(optionGroup.get(o) ?? ''));
+    if (ids.length) out[gid] = [...new Set(ids)];
+  });
+  return out;
+}
+
+/** PUT /pos/menu/items/:id/option-groups gövdesindeki koşullar (grup sırasıyla; boşlar yazılmaz). */
+export function conditionList(groupIds: readonly string[], conditions: Readonly<Record<string, readonly string[]>>): GroupCondition[] {
+  return groupIds.filter((g) => conditions[g]?.length).map((g) => ({ groupId: g, showWhenOptionIds: [...conditions[g]] }));
+}
+
+/** İki koşul kümesi aynı mı (sıradan bağımsız). */
+export function sameConditions(a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => (a[k]?.length ?? 0) > 0 || (b[k]?.length ?? 0) > 0));
+  for (const k of keys) {
+    const x = [...(a[k] ?? [])].sort().join(',');
+    const y = [...(b[k] ?? [])].sort().join(',');
+    if (x !== y) return false;
+  }
+  return true;
 }
 
 /** Alt kümenin yeni sırası tam listeye: alt kümenin tuttuğu yerler yeni sırayla doldurulur. */

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin, MenuItem as PosMenuItem, NotePresetAdmin, OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
-import { deltaText, groupProblem, lonelyAlternatives, mergeOrder, optionRowProblems, selectionText, signedKurusOf, signedTlInput } from '../../../lib/posPanel';
+import { conditionList, deltaText, groupProblem, lonelyAlternatives, mergeOrder, optionRowProblems, pruneConditions, selectionText, signedKurusOf, signedTlInput } from '../../../lib/posPanel';
 import { ACCOUNT_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -51,6 +51,11 @@ const item = (over: Partial<PosMenuItem> = {}): PosMenuItem => ({
   optionGroupIds: [],
   setSlots: [],
   setCost: null,
+  saleUnit: 'PIECE',
+  imageUrl: null,
+  barcodes: [],
+  nameI18n: {},
+  scheduledPrices: [],
   ...over,
 });
 
@@ -59,7 +64,7 @@ const menu = (items: PosMenuItem[] = defaultItems()): MenuAdmin => ({
   canEditCatalog: true,
   branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: true }],
   productCategories: [],
-  categories: [{ id: CAT_ID, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: items.length }],
+  categories: [{ id: CAT_ID, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: items.length, parentId: null, showOnPos: true, nameI18n: {} }],
   items,
 });
 
@@ -453,7 +458,8 @@ describe('katalog: POS-2', () => {
     await user.keyboard(' {ArrowUp} ');
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(1));
-    expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_BOY, G_SUT] });
+    // POS-2b: koşullar her kayıtta tam liste gönderilir (verilmezse sunucu koşulları siler).
+    expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_BOY, G_SUT], conditions: [] });
     expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[0].body).not.toHaveProperty('kind');
   });
 
@@ -536,5 +542,238 @@ describe('katalog: POS-2', () => {
     await user.keyboard(' {ArrowUp}{Escape}');
     expect(names()[0]).toMatch(/^Latte/);
     expect(api.find('PUT', '/pos/menu/items/order')).toHaveLength(1);
+  });
+});
+
+describe('POS-2b: koşullu grup, ürün bayrakları, diller, stok kartından seçenek', () => {
+  const STOCK_CHEDDAR = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
+  const lookup = {
+    items: [
+      { id: STOCK_CHEDDAR, name: 'Cheddar', code: 'S-001', barcodes: [], brand: null, categoryName: 'Peynir', unitId: 'u-kg', displayUnitId: 'u-g', family: 'WEIGHT', lastCost: 40_000 },
+      { id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2', name: 'Süt', code: 'S-002', barcodes: [], brand: null, categoryName: 'Süt ürünleri', unitId: 'u-lt', displayUnitId: null, family: 'VOLUME', lastCost: 3000 },
+    ],
+    units: [
+      { id: 'u-g', name: 'Gram', abbreviation: 'g', family: 'WEIGHT', ratio: 0.001 },
+      { id: 'u-kg', name: 'Kilogram', abbreviation: 'kg', family: 'WEIGHT', ratio: 1 },
+      { id: 'u-lt', name: 'Litre', abbreviation: 'lt', family: 'VOLUME', ratio: 1 },
+    ],
+  };
+
+  it('koşul yardımcıları: yalnız önceki grubun seçeneği kalır; liste tam gönderilir', () => {
+    const optionGroup = new Map([['o1', G_SUT], ['o2', G_SUT], ['e1', G_EKSTRA], ['b1', G_BOY]]);
+    const conds = { [G_EKSTRA]: ['o2', 'b1'], [G_BOY]: ['e1'], gone: ['o1'] };
+    expect(pruneConditions([G_SUT, G_EKSTRA, G_BOY], conds, optionGroup)).toEqual({ [G_EKSTRA]: ['o2'], [G_BOY]: ['e1'] });
+    // Ekstralar başa alınınca koşulu düşer.
+    expect(pruneConditions([G_EKSTRA, G_SUT, G_BOY], conds, optionGroup)).toEqual({ [G_BOY]: ['e1'] });
+    expect(conditionList([G_SUT, G_EKSTRA, G_BOY], { [G_BOY]: ['e1'], [G_EKSTRA]: [] })).toEqual([{ groupId: G_BOY, showWhenOptionIds: ['e1'] }]);
+  });
+
+  it('ürünün gruplarında "Şu seçilince sor": yalnız önceki grupların seçenekleri; koşul ve adet bayrağı gönderilir', async () => {
+    const user = userEvent.setup();
+    const latte = item({ optionGroupIds: [G_SUT, G_EKSTRA], optionGroupConditions: { [G_EKSTRA]: ['o2'] }, splitOptionsPerUnit: false });
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes({
+        'GET /pos/menu': menu([latte, ...defaultItems().slice(1)]),
+        [`PATCH /pos/menu/items/${LATTE}`]: latte,
+        [`PUT /pos/menu/items/${LATTE}/option-groups`]: { itemId: LATTE, groupIds: [], conditions: {} },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    const list = await within(dialog).findByRole('list', { name: 'Seçim grupları' });
+    // İlk grubun koşulu olmaz.
+    expect(within(within(list).getByRole('listitem', { name: 'Süt' })).queryByLabelText(/Şu seçilince sor/)).not.toBeInTheDocument();
+    const ekstra = within(list).getByRole('listitem', { name: 'Ekstralar' });
+    expect(within(ekstra).getByText('Yulaf')).toBeInTheDocument();
+    expect(within(ekstra).getByText(/Yalnız Yulaf seçilince sorulur/)).toBeInTheDocument();
+
+    // Boy eklenir; koşulu Ekstra şurup ya da Tam yağlı olabilir (porsiyonun kendi seçenekleri yok).
+    await user.click(within(dialog).getByLabelText('Seçim grubu ekle'));
+    await user.click(await screen.findByRole('option', { name: /^Boy/ }));
+    const boy = within(list).getByRole('listitem', { name: 'Boy' });
+    await user.click(within(boy).getByLabelText('Boy: Şu seçilince sor'));
+    const opts = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(opts).toEqual(expect.arrayContaining(['Tam yağlı', 'Yulaf', 'Ekstra şurup']));
+    expect(opts).not.toContain('Orta');
+    await user.click(screen.getByRole('option', { name: 'Ekstra şurup' }));
+    await user.keyboard('{Escape}');
+
+    // Adet boyunca dağıt anahtarı (yalnız üründe); tek satır anahtarı menü ürününde.
+    expect(within(dialog).queryByRole('switch', { name: 'Fişte tek satır yazdır' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('switch', { name: 'Seçenekleri adet boyunca dağıt' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({
+      groupIds: [G_SUT, G_EKSTRA, G_BOY],
+      conditions: [
+        { groupId: G_EKSTRA, showWhenOptionIds: ['o2'] },
+        { groupId: G_BOY, showWhenOptionIds: ['e1'] },
+      ],
+    });
+    expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[0].body).toMatchObject({ splitOptionsPerUnit: true });
+  });
+
+  it('grup başa alınınca koşulu düşer ve söylenir; yalnız koşul değişince de tam liste gider', async () => {
+    const user = userEvent.setup();
+    const latte = item({ optionGroupIds: [G_SUT, G_EKSTRA], optionGroupConditions: { [G_EKSTRA]: ['o2'] } });
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes({ 'GET /pos/menu': menu([latte, ...defaultItems().slice(1)]), [`PATCH /pos/menu/items/${LATTE}`]: latte, [`PUT /pos/menu/items/${LATTE}/option-groups`]: { itemId: LATTE, groupIds: [], conditions: {} } }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    // Grup değişmeden kaydedilince bağlar gönderilmez (koşul korunur).
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(0);
+
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const again = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    within(again).getByRole('button', { name: 'Ekstralar: sırasını değiştir' }).focus();
+    await user.keyboard(' {ArrowUp} ');
+    expect(await within(again).findByText(/Ekstralar artık ilk sırada; koşulu kaldırıldı/)).toBeInTheDocument();
+    await user.click(within(again).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_EKSTRA, G_SUT], conditions: [] });
+  });
+
+  it('menü ürününde "Fişte tek satır yazdır" (basım sonraki aşamada)', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes({ [`PATCH /pos/menu/items/${MENU_ID}`]: item({ id: MENU_ID }) }) });
+    await user.click(await screen.findByRole('button', { name: 'Burger menü ürününü düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    expect(within(dialog).queryByRole('switch', { name: 'Seçenekleri adet boyunca dağıt' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('switch', { name: 'Fişte tek satır yazdır' }));
+    expect(within(dialog).getByText(/Fiş basımı sonraki aşamada gelecek/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${MENU_ID}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/menu/items/${MENU_ID}`)[0].body).toMatchObject({ printAsSingleLine: true });
+    expect(api.find('PATCH', `/pos/menu/items/${MENU_ID}`)[0].body).not.toHaveProperty('splitOptionsPerUnit');
+  });
+
+  it('seçim grubu, seçenek ve menü bölümünde "Diğer diller"; yalnız değişen gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, {
+      ...signedIn,
+      routes: routes({
+        'GET /pos/option-groups': { groups: [group({ nameI18n: { ru: 'Молоко' }, options: [option('o1', 'Tam yağlı', { isDefault: true }), option('o2', 'Yulaf', { nameI18n: { en: 'Oat' } })] }), ...groups().slice(1)] },
+        [`PATCH /pos/option-groups/${G_SUT}`]: { id: G_SUT },
+        [`PATCH /pos/set-slots/${S_ANA}`]: { id: S_ANA },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Süt grubunu düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Seçim grubunu düzenle' });
+    await user.click(within(dialog).getByRole('button', { name: 'Diğer diller (1)' }));
+    await user.type(within(within(dialog).getByRole('region', { name: 'Diğer diller (1)' })).getByLabelText('İngilizce ad'), 'Milk');
+    const yulaf = within(dialog).getByRole('listitem', { name: 'Yulaf' });
+    await user.click(within(yulaf).getByRole('button', { name: 'Yulaf: diğer diller (1)' }));
+    const en = within(yulaf).getByLabelText('İngilizce ad');
+    await user.clear(en);
+    await user.type(en, 'Oat milk');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/option-groups/${G_SUT}`)).toHaveLength(1));
+    const body = api.find('PATCH', `/pos/option-groups/${G_SUT}`)[0].body;
+    expect(body.nameI18n).toEqual({ en: 'Milk', ru: 'Молоко' });
+    expect(body.options).toEqual([
+      { id: 'o1', name: 'Tam yağlı', priceDelta: 0, isDefault: true, active: true },
+      { id: 'o2', name: 'Yulaf', priceDelta: 0, isDefault: false, active: true, nameI18n: { en: 'Oat milk' } },
+    ]);
+
+    await user.click(screen.getByRole('tab', { name: 'Menü bölümleri' }));
+    await user.click(await screen.findByRole('button', { name: 'Ana yemek bölümünü düzenle' }));
+    const sd = await screen.findByRole('dialog', { name: 'Menü bölümünü düzenle' });
+    await user.click(within(sd).getByRole('button', { name: 'Diğer diller' }));
+    await user.type(within(sd).getByLabelText('İngilizce ad'), 'Main course');
+    await user.click(within(sd).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/set-slots/${S_ANA}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/set-slots/${S_ANA}`)[0].body).toMatchObject({ nameI18n: { en: 'Main course' } });
+  });
+
+  it('stok kartından ürünlere seçenek: kart, miktar ve birim, ek fiyat, yeni grup, ürünler; sonuç sayıları', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, {
+      ...signedIn,
+      routes: routes({
+        'GET /stock/products/lookup': lookup,
+        'POST /pos/option-groups/from-stock': reply(201, { groupId: 'g-new', optionId: 'o-new', saleKey: 'k', items: 2, linked: 2, recipesCreated: 1 }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Stok kartından ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok kartından seçenek ekle' });
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    expect(await within(dialog).findByText('Bir stok kartı seçin.')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/option-groups/from-stock')).toHaveLength(0);
+
+    await user.click(within(dialog).getByLabelText(/Stok kartı/));
+    await user.click(await screen.findByRole('option', { name: /Cheddar/ }));
+    // Birim kartın ailesinden; gösterim birimi önce.
+    expect(within(dialog).getByLabelText(/^Birim/)).toHaveTextContent('Gram (g)');
+    expect(within(dialog).getByLabelText(/^Seçenek adı/)).toHaveAttribute('placeholder', 'Cheddar');
+    await user.type(within(dialog).getByLabelText(/^Miktar/), '30');
+    await user.type(within(dialog).getByLabelText(/^Seçenek adı/), 'Ekstra cheddar');
+    await user.type(within(dialog).getByLabelText(/^Ek fiyat/), '15');
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    expect(await within(dialog).findByText('En az bir ürün seçin.')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByLabelText(/^Ürünler/));
+    await user.click(await screen.findByRole('option', { name: 'Latte' }));
+    // Liste açık kalır (çoklu seçim); menü ürünleri listelenmez.
+    expect(screen.queryByRole('option', { name: 'Burger menü' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'Filtre kahve' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/option-groups/from-stock')).toHaveLength(1));
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toEqual({
+      businessId: BUSINESS_ID,
+      stockProductId: STOCK_CHEDDAR,
+      quantity: 30,
+      unitId: 'u-g',
+      optionName: 'Ekstra cheddar',
+      priceDelta: 1500,
+      groupName: 'Ekstralar',
+      itemIds: [LATTE, FILTRE],
+    });
+    const done = await within(dialog).findByRole('status');
+    expect(done).toHaveTextContent('"Ekstra cheddar" 2 ürüne eklendi; grup 2 ürüne yeni bağlandı. 1 menü reçetesi açıldı.');
+  });
+
+  it('stok kartından seçenek: var olan gruba eklenir; sunucu hatası gösterilir; stok kartı yoksa yönlendirir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, {
+      ...signedIn,
+      routes: routes({
+        'GET /stock/products/lookup': lookup,
+        'POST /pos/option-groups/from-stock': reply(400, { statusCode: 400, message: 'Cheddar: birim çevrilemedi.' }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Stok kartından ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok kartından seçenek ekle' });
+    await user.click(within(dialog).getByLabelText(/Stok kartı/));
+    await user.click(await screen.findByRole('option', { name: /Cheddar/ }));
+    await user.type(within(dialog).getByLabelText(/^Miktar/), '0,5');
+    await user.click(within(dialog).getByRole('radio', { name: 'Var olan grup' }));
+    await user.click(within(dialog).getByLabelText(/^Seçim grubu/));
+    const groupOpts = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    // Porsiyon grubuna stok seçeneği eklenmez.
+    expect(groupOpts).toEqual(['Süt', 'Ekstralar']);
+    await user.click(screen.getByRole('option', { name: 'Ekstralar' }));
+    await user.click(within(dialog).getByLabelText(/^Ürünler/));
+    await user.click(await screen.findByRole('option', { name: 'Latte' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    expect(await within(dialog).findByText('Cheddar: birim çevrilemedi.')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toMatchObject({ quantity: 0.5, unitId: 'u-g', groupId: G_EKSTRA, priceDelta: 0 });
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('groupName');
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('optionName');
+  });
+
+  it('stok kartı yoksa ne yapılacağını söyler', async () => {
+    const user = userEvent.setup();
+    renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /stock/products/lookup': { items: [], units: [] } }) });
+    await user.click(await screen.findByRole('button', { name: 'Stok kartından ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok kartından seçenek ekle' });
+    expect(await within(dialog).findByText(/Henüz stok kartı yok/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Stok kartları' })).toHaveAttribute('href', '/panel/stok/urunler');
   });
 });

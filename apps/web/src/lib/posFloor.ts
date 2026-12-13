@@ -1,0 +1,478 @@
+/**
+ * POS-3: salon, masa planı, terminal profili ve ayarları (tipler ve saf
+ * mantık). Masa durumu ve renk eşiği sunucudaki `pos/floor.ts` ile aynı
+ * kurallardır; süre sunucu saatine göre (`serverNow` farkı) hesaplanır.
+ */
+import { POS_TIMER_COLORS } from '../design/tokens';
+
+// ---- Roller ve ayarlar (sunucu `pos/settings.ts`) ----
+
+export const TERMINAL_ROLES = ['CASHIER', 'ORDER', 'CUSTOMER_DISPLAY', 'KDS', 'KIOSK', 'PRINT_BRIDGE'] as const;
+export type TerminalRole = (typeof TERMINAL_ROLES)[number];
+
+export const ROLE_LABEL: Record<TerminalRole, string> = {
+  CASHIER: 'Kasa (sipariş ve ödeme)',
+  ORDER: 'Sipariş terminali (ödeme alamaz)',
+  CUSTOMER_DISPLAY: 'Müşteri ekranı',
+  KDS: 'Mutfak ekranı',
+  KIOSK: 'Kiosk',
+  PRINT_BRIDGE: 'Yazdırma köprüsü',
+};
+
+export const ROLE_HINT: Record<TerminalRole, string> = {
+  CASHIER: 'Sipariş alır, ödeme alır, masa ve hızlı satış yapar.',
+  ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
+  CUSTOMER_DISPLAY: 'Müşteriye dönük ekran. Canlı adisyon gösterimi POS-6 ile gelir.',
+  KDS: 'Mutfak ekranı. Sipariş kartları POS-6 ile gelir.',
+  KIOSK: 'Müşterinin kendi siparişi. Kiosk akışı sonraki aşamada.',
+  PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
+};
+
+export const canSell = (role: TerminalRole) => role === 'CASHIER' || role === 'ORDER';
+export const canTakePayment = (role: TerminalRole) => role === 'CASHIER';
+
+export interface ColorRule {
+  minutes: number;
+  color: string;
+}
+
+export interface PosSettingsValues {
+  tableSales: boolean;
+  quickSales: boolean;
+  startPage: 'TABLES' | 'QUICK';
+  afterOrder: 'PIN' | 'TABLES' | 'STAY';
+  autoLockSec: number;
+  askGuestCount: boolean;
+  guestCountRequired: boolean;
+  askCustomerName: boolean;
+  multiTicket: boolean;
+  closeTableOnPay: boolean;
+  showOpenTickets: boolean;
+  myTablesTab: boolean;
+  showWaiterOnCard: boolean;
+  colorRules: ColorRule[];
+  layout: 'AUTO' | 'DESKTOP' | 'TABLET' | 'PHONE';
+  showImages: boolean;
+  orderBell: boolean;
+  hideSoftKeyboard: boolean;
+  waiterCalls: boolean;
+  waiterCallBell: boolean;
+}
+export type SettingKey = keyof PosSettingsValues;
+export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
+
+/** Sunucuya ulaşılamadığında ya da eski sunucuda (POS-1 davranışı). */
+export const DEFAULT_SETTINGS: PosSettingsValues = {
+  tableSales: true,
+  quickSales: true,
+  startPage: 'TABLES',
+  afterOrder: 'TABLES',
+  autoLockSec: 300,
+  askGuestCount: true,
+  guestCountRequired: false,
+  askCustomerName: false,
+  multiTicket: false,
+  closeTableOnPay: true,
+  showOpenTickets: true,
+  myTablesTab: true,
+  showWaiterOnCard: true,
+  colorRules: [
+    { minutes: 60, color: POS_TIMER_COLORS.warn },
+    { minutes: 120, color: POS_TIMER_COLORS.crit },
+  ],
+  layout: 'AUTO',
+  showImages: true,
+  orderBell: false,
+  hideSoftKeyboard: false,
+  waiterCalls: false,
+  waiterCallBell: false,
+};
+
+/** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' }[] = [
+  { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
+  { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
+  { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
+  { key: 'afterOrder', label: 'Masada "Kaydet" sonrası', group: 'Akış' },
+  { key: 'autoLockSec', label: 'Hareketsizlikte PIN ekranına dön', group: 'Akış' },
+  { key: 'askGuestCount', label: 'Masa açılışında kişi sayısı sor', group: 'Masa' },
+  { key: 'guestCountRequired', label: 'Kişi sayısı zorunlu', group: 'Masa' },
+  { key: 'askCustomerName', label: 'Masa açılışında müşteri adı sor', group: 'Masa' },
+  { key: 'multiTicket', label: 'Bir masada birden çok adisyon', group: 'Masa' },
+  { key: 'closeTableOnPay', label: 'Ödeme bitince masa boşalsın', hint: 'Kapalıysa masa "temizlenecek" olur; temizlendi diyene kadar boş görünmez.', group: 'Masa' },
+  { key: 'showOpenTickets', label: 'Açık adisyonlar listesini göster', group: 'Masa' },
+  { key: 'myTablesTab', label: '"Benim masalarım" sekmesi', hint: 'Giriş yapan personelin garsonu olduğu masalar.', group: 'Masa' },
+  { key: 'showWaiterOnCard', label: 'Masa kartında garson adı', group: 'Masa' },
+  { key: 'colorRules', label: 'Renk zamanlayıcısı', hint: 'Masa açıldıktan sonra geçen süreye göre kart rengi. Bölüm kendi kuralını tanımlayabilir.', group: 'Masa' },
+  { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
+  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Ürün görseli kataloğa eklendiğinde.', group: 'Cihaz' },
+  { key: 'orderBell', label: 'Yeni siparişte zil', hint: 'Mutfak ve paket siparişleriyle (POS-6/7) çalışır.', group: 'Cihaz' },
+  { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
+  { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+  { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+];
+
+export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
+export const AFTER_ORDER_LABEL = { PIN: 'PIN ekranı', TABLES: 'Masa planı', STAY: 'Adisyonda kal' } as const;
+export const LAYOUT_LABEL = { AUTO: 'Ekrana göre', DESKTOP: 'Bilgisayar', TABLET: 'Tablet', PHONE: 'Telefon' } as const;
+/** Kardo'nun 10–180 sn seçenekleri ve POS-1'in 5 dk'sı; 0 = kapalı. */
+export const AUTO_LOCK_CHOICES = [0, 10, 20, 30, 60, 90, 120, 180, 300, 600, 900] as const;
+
+export function autoLockText(sec: number): string {
+  if (!sec) return 'Kapalı';
+  if (sec < 60) return `${sec} sn`;
+  return sec % 60 ? `${Math.floor(sec / 60)} dk ${sec % 60} sn` : `${sec / 60} dk`;
+}
+
+/** GET /pos/terminal/settings (ve /pos/terminal yanıtındaki `settings`). */
+export interface TerminalSettings {
+  role: TerminalRole;
+  roleLabel: string;
+  profile: { id: string; name: string } | null;
+  bridge: { id: string; name: string } | null;
+  settings: PosSettingsValues;
+  source: Record<SettingKey, SettingSource>;
+  version: string;
+  /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
+  can?: { takeover: boolean; stockOut: boolean; assignWaiter: boolean };
+}
+
+/** GET /pos/settings?businessId (panel). */
+export interface PosSettingsAdmin {
+  business: { id: string; name: string };
+  settings: Partial<PosSettingsValues>;
+  effective: PosSettingsValues;
+  defaults: PosSettingsValues;
+  keys: SettingKey[];
+  updatedByName: string | null;
+  updatedAt: string | null;
+  roles: { key: TerminalRole; label: string }[];
+  profiles: TerminalProfileAdmin[];
+}
+
+export interface TerminalProfileAdmin {
+  id: string;
+  name: string;
+  role: TerminalRole;
+  settings: Partial<PosSettingsValues>;
+  effective: PosSettingsValues;
+  archived: boolean;
+  terminalCount: number;
+  updatedByName: string | null;
+}
+
+// ---- Salon (panel) ----
+
+export const FIXTURE_KINDS = ['UMBRELLA', 'CASHIER', 'DOOR_OPEN', 'POOL', 'EXTINGUISHER', 'DOOR_CLOSED', 'PALLET', 'DIVIDER_H', 'DIVIDER_V', 'WC', 'BAR', 'KITCHEN', 'PLANT', 'STAIRS', 'WINDOW', 'LABEL'] as const;
+export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+export const FIXTURE_LABEL: Record<FixtureKind, string> = {
+  UMBRELLA: 'Şemsiye',
+  CASHIER: 'Kasa',
+  DOOR_OPEN: 'Kapı (açık)',
+  POOL: 'Havuz',
+  EXTINGUISHER: 'Yangın söndürücü',
+  DOOR_CLOSED: 'Kapı (kapalı)',
+  PALLET: 'Palet',
+  DIVIDER_H: 'Bölücü (yatay)',
+  DIVIDER_V: 'Bölücü (dikey)',
+  WC: 'Tuvalet',
+  BAR: 'Bar',
+  KITCHEN: 'Mutfak',
+  PLANT: 'Bitki',
+  STAIRS: 'Merdiven',
+  WINDOW: 'Pencere',
+  LABEL: 'Yazı',
+};
+/** Kardo'daki ızgara seçenekleri (satır × sütun); bizde 3–30 arası serbest. */
+export const GRID_PRESETS: { rows: number; cols: number }[] = [
+  { rows: 5, cols: 8 },
+  { rows: 5, cols: 10 },
+  { rows: 8, cols: 10 },
+  { rows: 10, cols: 10 },
+  { rows: 8, cols: 13 },
+  { rows: 13, cols: 21 },
+];
+export const GRID_MIN = 3;
+export const GRID_MAX = 30;
+
+export interface LayoutTable {
+  id?: string;
+  name: string;
+  shape: 'RECT' | 'ROUND';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: 0 | 90 | 180 | 270;
+  seats: number;
+}
+export interface LayoutFixture {
+  id: string;
+  kind: FixtureKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: 0 | 90 | 180 | 270;
+  label?: string;
+}
+
+/** GET /pos/floor-plan?branchId (panel). */
+export interface FloorPlanAdmin {
+  branch: { id: string; name: string; businessId: string };
+  defaultColorRules: ColorRule[];
+  areas: AreaAdmin[];
+}
+export interface AreaAdmin {
+  id: string;
+  name: string;
+  sortOrder: number;
+  gridCols: number;
+  gridRows: number;
+  showPlan: boolean;
+  /** null: işletmenin kuralları geçer. */
+  colorRules: ColorRule[] | null;
+  fixtures: LayoutFixture[];
+  layoutVersion: number;
+  archived: boolean;
+  updatedByName: string | null;
+  updatedAt: string;
+  tables: (Required<Omit<LayoutTable, 'id'>> & { id: string; openTickets: number })[];
+}
+
+/** Döndürülmüş öğenin ızgarada kapladığı alan. */
+export function footprint(t: { x: number; y: number; w: number; h: number; rotation: number }) {
+  const turned = t.rotation === 90 || t.rotation === 270;
+  return { x: t.x, y: t.y, w: turned ? t.h : t.w, h: turned ? t.w : t.h };
+}
+type Box = ReturnType<typeof footprint>;
+export const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Sunucudaki yerleşim denetiminin aynısı: hata metni ya da null. */
+export function layoutProblem(grid: { cols: number; rows: number }, tables: { name: string; x: number; y: number; w: number; h: number; rotation: number }[], fixtures: { x: number; y: number; w: number; h: number; rotation: number }[] = []): string | null {
+  const names = new Set<string>();
+  const boxes: { name: string; f: Box }[] = [];
+  for (const t of tables) {
+    const key = t.name.trim().toLocaleLowerCase('tr');
+    if (!key) return 'Masa adı boş olamaz.';
+    if (names.has(key)) return `"${t.name}" adı iki masada kullanılmış.`;
+    names.add(key);
+    const f = footprint(t);
+    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return `"${t.name}" ızgaranın dışına taşıyor.`;
+    const hit = boxes.find((b) => overlaps(b.f, f));
+    if (hit) return `"${t.name}" ile "${hit.name}" üst üste geliyor.`;
+    boxes.push({ name: t.name, f });
+  }
+  for (const x of fixtures) {
+    const f = footprint(x);
+    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return 'Bir aksesuar ızgaranın dışına taşıyor.';
+  }
+  return null;
+}
+
+/** Izgarada w×h boş yer (soldan sağa, yukarıdan aşağı). */
+export function freeSpot(grid: { cols: number; rows: number }, taken: Box[], w = 1, h = 1): Box | null {
+  for (let y = 0; y + h <= grid.rows; y++) for (let x = 0; x + w <= grid.cols; x++) if (!taken.some((t) => overlaps(t, { x, y, w, h }))) return { x, y, w, h };
+  return null;
+}
+
+// ---- Salon (terminal) ----
+
+export const TABLE_STATES = ['EMPTY', 'DIRTY', 'WAITING', 'OPEN', 'BILL', 'PAYING'] as const;
+export type TableState = (typeof TABLE_STATES)[number];
+export const TABLE_STATE_LABEL: Record<TableState, string> = {
+  EMPTY: 'Boş',
+  DIRTY: 'Temizlenecek',
+  WAITING: 'Sipariş bekliyor',
+  OPEN: 'Açık',
+  BILL: 'Hesap istendi',
+  PAYING: 'Ödeme alınıyor',
+};
+
+export interface TicketLock {
+  membershipId: string;
+  name: string | null;
+  terminalId: string | null;
+  terminalName: string | null;
+  since: string | null;
+  expiresAt: string;
+}
+
+/** GET /pos/floor: masadaki açık adisyonun özeti. */
+export interface FloorTicket {
+  id: string;
+  number: number;
+  version: number;
+  tableId: string | null;
+  total: number;
+  itemCount: number;
+  guestCount: number | null;
+  customerName: string | null;
+  customerLabel: string | null;
+  waiterMembershipId: string | null;
+  waiterName: string | null;
+  openedAt: string;
+  openedByName: string;
+  lastOrderAt: string | null;
+  billRequestedAt: string | null;
+  payingAt: string | null;
+  lock: TicketLock | null;
+}
+
+export interface FloorTable {
+  id: string;
+  name: string;
+  shape: 'RECT' | 'ROUND';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  seats: number;
+  dirtyAt: string | null;
+  state: TableState;
+  minutesOpen: number | null;
+  tickets: FloorTicket[];
+}
+
+export interface FloorArea {
+  id: string;
+  name: string;
+  gridCols: number;
+  gridRows: number;
+  showPlan: boolean;
+  colorRules: ColorRule[];
+  fixtures: LayoutFixture[];
+  tables: FloorTable[];
+}
+
+export interface FloorView {
+  serverNow: string;
+  settingsVersion: string;
+  areas: FloorArea[];
+  quickTickets: FloorTicket[];
+}
+
+const RANK: Record<TableState, number> = { EMPTY: 0, DIRTY: 1, WAITING: 2, OPEN: 3, BILL: 4, PAYING: 5 };
+
+export function ticketState(t: { itemCount: number; billRequestedAt: string | null; payingAt: string | null }): TableState {
+  if (t.payingAt) return 'PAYING';
+  if (t.billRequestedAt) return 'BILL';
+  return t.itemCount > 0 ? 'OPEN' : 'WAITING';
+}
+
+export function tableState(tickets: { itemCount: number; billRequestedAt: string | null; payingAt: string | null }[], dirtyAt: string | null): TableState {
+  if (!tickets.length) return dirtyAt ? 'DIRTY' : 'EMPTY';
+  return tickets.map(ticketState).reduce<TableState>((a, b) => (RANK[b] > RANK[a] ? b : a), 'WAITING');
+}
+
+/** Açık kalma süresine göre renk: eşiği geçilen son kural (yoksa null). */
+export function colorFor(minutesOpen: number | null, rules: readonly ColorRule[]): string | null {
+  if (minutesOpen === null) return null;
+  let hit: ColorRule | null = null;
+  for (const r of rules) if (minutesOpen >= r.minutes && (!hit || r.minutes >= hit.minutes)) hit = r;
+  return hit?.color ?? null;
+}
+
+/** Sunucu saatine göre şimdi (terminal saati kaysa da süre doğru kalır). */
+export const serverClock = (serverNow: string, receivedAt: number) => {
+  const offset = new Date(serverNow).getTime() - receivedAt;
+  return (local = Date.now()) => local + offset;
+};
+
+export function minutesSince(iso: string | null | undefined, now: number): number | null {
+  if (!iso) return null;
+  return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
+}
+
+export function openMinutes(tickets: { openedAt: string }[], now: number): number | null {
+  if (!tickets.length) return null;
+  return minutesSince(tickets.reduce((a, t) => (t.openedAt < a ? t.openedAt : a), tickets[0].openedAt), now);
+}
+
+/** "45 dk", "2 sa 5 dk". */
+export function durationText(min: number | null): string {
+  if (min === null) return '';
+  if (min < 60) return `${min} dk`;
+  return min % 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk` : `${min / 60} sa`;
+}
+
+/** Etkin kira mı (süresi sunucu saatine göre dolmamış). */
+export const lockActive = (lock: TicketLock | null | undefined, now: number) => !!lock && new Date(lock.expiresAt).getTime() > now;
+
+/** Kira bu kişinin mi (personel bazlı). */
+export const lockedByOther = (lock: TicketLock | null | undefined, membershipId: string, now: number) => lockActive(lock, now) && lock!.membershipId !== membershipId;
+
+/** Masa planında "Benim masalarım": garsonu ben olduğum açık adisyonu olan masalar. */
+export const isMine = (t: FloorTable, membershipId: string) => t.tickets.some((x) => x.waiterMembershipId === membershipId);
+
+/** Masa kartı ve listede aramak için: "5", "bahçe 3" gibi. */
+export function matchTable(t: { name: string }, area: { name: string }, q: string): boolean {
+  const n = (s: string) => s.toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
+  const query = n(q);
+  if (!query) return true;
+  const name = n(t.name);
+  const all = `${n(area.name)} ${name}`;
+  // Her kelime eşleşmeli; sayı masa numarasıyla tam eşleşir ("3" Masa 13'ü bulmaz).
+  return query.split(' ').every((w) => (/^\d+$/.test(w) ? name.replace(/\D/g, '') === w || name === w : all.includes(w)));
+}
+
+/** Uzun süre açık adisyon eşiği (dk): Kardo'da 19 saatlik adisyon uyarısız kalıyordu. */
+export const STALE_MINUTES = 12 * 60;
+
+export type TicketWarning = 'STALE' | 'NEGATIVE' | 'ZERO';
+export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
+  STALE: '12 saatten uzun açık',
+  NEGATIVE: 'Toplam eksi',
+  ZERO: 'Kalemli ama toplam sıfır',
+};
+
+/** Adisyon anomalisi: çok uzun açık, eksi toplam, kalemli ama sıfır toplam. */
+export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number): TicketWarning[] {
+  const out: TicketWarning[] = [];
+  if ((minutesSince(t.openedAt, now) ?? 0) >= STALE_MINUTES) out.push('STALE');
+  if (t.total < 0) out.push('NEGATIVE');
+  else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
+  return out;
+}
+
+export const TABLE_SORTS = ['DEFAULT', 'STATE', 'LAST_ORDER', 'OPEN_LONGEST', 'TOTAL'] as const;
+export type TableSort = (typeof TABLE_SORTS)[number];
+export const TABLE_SORT_LABEL: Record<TableSort, string> = {
+  DEFAULT: 'Yerleşim sırası',
+  STATE: 'Durum (dolu önce)',
+  LAST_ORDER: 'Son sipariş',
+  OPEN_LONGEST: 'En uzun açık',
+  TOTAL: 'Tutar',
+};
+export const TABLE_FILTERS = ['ALL', 'OPEN', 'EMPTY', 'BILL', 'ALERT'] as const;
+export type TableFilter = (typeof TABLE_FILTERS)[number];
+export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: 'Tümü', OPEN: 'Dolu', EMPTY: 'Boş', BILL: 'Hesap istendi', ALERT: 'Uyarılı' };
+
+const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
+
+/** Liste görünümü süzgeci ve sıralaması (kararlı: eşitlikte yerleşim sırası). */
+export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number): T[] {
+  const st = (r: T) => tableState(r.t.tickets, r.t.dirtyAt);
+  const kept = rows.filter((r) => {
+    const s = st(r);
+    if (filter === 'OPEN') return r.t.tickets.length > 0;
+    if (filter === 'EMPTY') return s === 'EMPTY' || s === 'DIRTY';
+    if (filter === 'BILL') return s === 'BILL' || s === 'PAYING';
+    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now).length > 0);
+    return true;
+  });
+  if (sort === 'DEFAULT') return kept;
+  const key = (r: T): number => {
+    const ts = r.t.tickets;
+    if (sort === 'STATE') return STATE_ORDER[st(r)];
+    if (sort === 'TOTAL') return -ts.reduce((a, x) => a + x.total, 0);
+    if (sort === 'OPEN_LONGEST') return ts.length ? Math.min(...ts.map((x) => new Date(x.openedAt).getTime())) : Number.MAX_SAFE_INTEGER;
+    const last = ts.map((x) => x.lastOrderAt ?? x.openedAt).sort().pop();
+    return last ? -new Date(last).getTime() : Number.MAX_SAFE_INTEGER;
+  };
+  return kept.map((r, i) => ({ r, i, k: key(r) })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.r);
+}
+
+/** Masa planı ve adisyon için kısa masa adı: "Bahçe · Masa 3". */
+export const tableLabel = (tableName: string | null | undefined, areaName: string | null | undefined) => (tableName ? (areaName ? `${areaName} · ${tableName}` : tableName) : null);

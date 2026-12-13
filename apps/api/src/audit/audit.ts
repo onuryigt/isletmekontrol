@@ -422,6 +422,27 @@ export const AUDIT_ACTIONS = {
   'pos.note_preset_created': 'Hazır not eklendi',
   'pos.note_preset_updated': 'Hazır not değişti',
   'pos.note_preset_archived': 'Hazır not arşivlendi',
+  // POS-3: salon, masa, terminal profili, tükendi
+  'pos.area_created': 'Salon bölümü eklendi',
+  'pos.area_updated': 'Salon bölümü değişti',
+  'pos.layout_saved': 'Masa yerleşimi kaydedildi',
+  'pos.tables_bulk': 'Toplu masa eklendi',
+  'pos.settings_updated': 'Satış ekranı ayarları değişti',
+  'pos.profile_created': 'Terminal profili eklendi',
+  'pos.profile_updated': 'Terminal profili değişti',
+  'pos.stock_out': 'Ürün tükendi işaretlendi',
+  'pos.stock_back': 'Tükendi işareti kaldırıldı',
+  'pos.ticket_takeover': 'Adisyon devralındı',
+  // POS-1b: katalog ekleri
+  'pos.price_scheduled': 'İleri tarihli fiyat girildi',
+  'pos.price_schedule_cancelled': 'İleri tarihli fiyat iptal edildi',
+  'pos.prices_bulk_updated': 'Toplu fiyat/KDV güncellendi',
+  'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
+  'pos.prices_imported': 'Excel ile fiyat içe alındı',
+  'pos.item_image_set': 'Ürün görseli yüklendi',
+  'pos.item_image_removed': 'Ürün görseli kaldırıldı',
+  // POS-2b: seçenek ekleri
+  'pos.stock_option_added': 'Stok kartı ürünlere seçenek olarak eklendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -149,7 +149,7 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
     givenBusinessDate: s.businessDate ? new Date(`${s.businessDate}T00:00:00.000Z`) : null,
     tableName: text(s.tableName, 80),
     tableSection: text(s.tableSection, 80),
-    tableKey: tableKeyOf(s.tableSection, s.tableName),
+    tableKey: s.tableKey ?? tableKeyOf(s.tableSection, s.tableName),
     guestCount: s.guestCount ?? null,
     customerRef: s.customerRef ?? customerRefOf(s.customer),
     channel: text(s.channel, 80),

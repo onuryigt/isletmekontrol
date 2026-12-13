@@ -1,0 +1,123 @@
+/**
+ * POS-3: adisyon panelinin masa parçaları: salt okunur (kilit) şeridi, masa
+ * bilgisi (kişi, garson, müşteri, durum) ve masadaki alt düğmeler.
+ */
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import ReceiptOutlinedIcon from '@mui/icons-material/ReceiptOutlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
+import { Alert, Box, Button, Chip, Stack } from '@mui/material';
+
+import { useDs } from '../../design/ds';
+import type { Ticket } from '../../lib/pos';
+import { AFTER_ORDER_LABEL, type PosSettingsValues, TABLE_STATE_LABEL, ticketState } from '../../lib/posFloor';
+import type { ReadOnlyReason } from './useLease';
+
+export function LockBanner({ reason, canTakeover, busy, onTakeover, onRetry }: { reason: ReadOnlyReason; canTakeover: boolean; busy: boolean; onTakeover(): void; onRetry(): void }) {
+  const who = `${reason.name ?? 'Başka bir personel'}${reason.terminalName ? ` (${reason.terminalName})` : ''}`;
+  const text =
+    reason.kind === 'taken'
+      ? reason.sameStaff
+        ? `Bu adisyonu ${reason.terminalName ?? 'başka bir terminal'} terminalinde açtınız; burada salt okunur.`
+        : `${who} bu adisyonu devraldı. Ekran salt okunur.`
+      : `${who} bu adisyonu düzenliyor. Salt okunur açıldı.`;
+  return (
+    <Alert
+      severity="warning"
+      icon={<LockOutlinedIcon />}
+      role="status"
+      sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
+      action={
+        <Stack direction="row" spacing={0.5}>
+          <Button color="inherit" size="small" onClick={onRetry} disabled={busy}>
+            Yenile
+          </Button>
+          {canTakeover && (
+            <Button color="inherit" size="small" variant="outlined" onClick={onTakeover} disabled={busy}>
+              Devral
+            </Button>
+          )}
+        </Stack>
+      }
+    >
+      {text}
+    </Alert>
+  );
+}
+
+export function TableContext({
+  ticket,
+  readOnly,
+  showWaiter,
+  sinceText,
+  onGuests,
+  onWaiter,
+}: {
+  ticket: Ticket;
+  readOnly: boolean;
+  showWaiter: boolean;
+  sinceText: string;
+  onGuests(): void;
+  onWaiter(): void;
+}) {
+  const ds = useDs();
+  const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
+  const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
+  return (
+    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75 }} aria-label="Masa bilgisi">
+      {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
+      <Chip
+        size="small"
+        icon={<PeopleOutlineIcon />}
+        label={ticket.guestCount ? `${ticket.guestCount} kişi` : 'Kişi sayısı'}
+        onClick={readOnly ? undefined : onGuests}
+        aria-label={ticket.guestCount ? `Kişi sayısı ${ticket.guestCount}, değiştir` : 'Kişi sayısı gir'}
+        variant={ticket.guestCount ? 'filled' : 'outlined'}
+      />
+      {ticket.customerName && <Chip size="small" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} />}
+      {showWaiter && (
+        <Chip size="small" label={`Garson: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
+      )}
+      <Chip size="small" label={`${TABLE_STATE_LABEL[state]}${sinceText ? ` · ${sinceText}` : ''}`} sx={{ color: tone, borderColor: tone, fontWeight: 700 }} variant="outlined" />
+      <Box sx={{ flex: 1 }} />
+    </Stack>
+  );
+}
+
+export function TableFooter({
+  busy,
+  readOnly,
+  billRequested,
+  hasLines,
+  canClear,
+  afterOrder,
+  onBill,
+  onSave,
+  onClear,
+}: {
+  busy: boolean;
+  readOnly: boolean;
+  billRequested: boolean;
+  hasLines: boolean;
+  canClear: boolean;
+  afterOrder: PosSettingsValues['afterOrder'];
+  onBill(): void;
+  onSave(): void;
+  onClear(): void;
+}) {
+  const ds = useDs();
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 1, mt: 1 }}>
+      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2 }}>
+        Temizle
+      </Button>
+      <Button variant={billRequested ? 'contained' : 'outlined'} color={billRequested ? 'warning' : 'inherit'} startIcon={<ReceiptOutlinedIcon />} onClick={onBill} disabled={!hasLines || busy || readOnly} aria-pressed={billRequested} sx={{ borderColor: ds.line2 }}>
+        {billRequested ? 'Hesap istendi' : 'Hesap iste'}
+      </Button>
+      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={`Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}>
+        Kaydet
+      </Button>
+    </Box>
+  );
+}

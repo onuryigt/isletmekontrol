@@ -12,6 +12,9 @@ import { Client } from 'pg';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
+// Soğuk ts-jest derlemesinde uygulama kurulumu 30 sn'yi aşabiliyor; yarım kurulum Jest'i açık tutmasın.
+jest.setTimeout(120_000);
+
 const DAY = 86_400_000;
 const istDay = (offset: number) => new Date(Date.now() + 3 * 3600_000 - offset * DAY).toISOString().slice(0, 10);
 
@@ -95,8 +98,8 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
     session = await login(deviceToken, cashier.membershipId, '3691');
   });
   afterAll(async () => {
-    await db.end();
-    await app.close();
+    await db?.end();
+    await app?.close();
   });
 
   describe('yönetim', () => {
@@ -337,6 +340,10 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       // Satış sayılarında "Menü içinde" adedi.
       const counts = await report('sell-counts');
       expect(counts.rows.find((r: any) => r.label === 'Burger')).toMatchObject({ quantity: 2, bundleQty: 2 });
+      // POS-2b: "Menü ek ücreti" sütunu (bölümdeki fiyat farkı × adet).
+      expect(counts.rows.find((r: any) => r.label === 'Sufle')).toMatchObject({ bundleQty: 1, bundleExtra: 3_000 });
+      expect(counts.rows.find((r: any) => r.label === 'Burger')).toMatchObject({ bundleExtra: 0 });
+      expect(counts.columns.map((c: any) => c.key)).toContain('bundleExtra');
     });
 
     it('menü bölümündeki bileşen şubede satışa kapanınca menüde seçilemez', async () => {
@@ -443,7 +450,8 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       ).body.id;
       await api(A).put(`/pos/menu/items/${filtre.id}/option-groups`).send({ groupIds: [gid] }).expect(200);
       // Boy barkodu ürün barkodu olarak verilemez.
-      await api(A).patch(`/pos/menu/items/${ids.ayran}`).send({ barcode: '8690000000555' }).expect(400);
+      // POS-1b: barkod çakışması 409 BARCODE_TAKEN.
+      await api(A).patch(`/pos/menu/items/${ids.ayran}`).send({ barcode: '8690000000555' }).expect(409);
 
       let t = await open();
       t = (await cmd(T(), t, { type: 'ADD_ITEM', barcode: '8690000000555' })).ticket;

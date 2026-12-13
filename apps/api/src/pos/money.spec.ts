@@ -75,6 +75,22 @@ describe('POS para hesapları', () => {
     expect(isValidQuantity('2')).toBe(false);
   });
 
+  // POS-1b: kilogramla satış (tartılı ürün).
+  it('kg miktarında satır tutarı en yakın kuruşa yuvarlanır', () => {
+    expect(lineTotal(33_333, 0.35)).toBe(11_667); // 116,6655 → 116,67
+    expect(lineTotal(33_333, 0.125)).toBe(4_167); // 41,66625 → 41,67
+    expect(lineTotal(12_000, 0.001)).toBe(12); // 1 gram
+    expect(lineTotal(9_999, 0.005)).toBe(50); // 49,995 → 50 (yarım kuruş yukarı)
+    expect(lineTotal(100, 1.234)).toBe(123);
+    // Özellik: her kg miktarı için |tutar − fiyat × miktar| ≤ yarım kuruş.
+    for (let price = 1; price < 200_000; price += 7_919) {
+      for (let g = 1; g <= 9_999; g += 997) {
+        const exact = (price * g) / 1000;
+        expect(Math.abs(lineTotal(price, g / 1000) - exact)).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
   it('kuruş olmayan fiyat reddedilir', () => {
     expect(() => lineTotal(10.5, 1)).toThrow();
     expect(() => vatOf(100, 10_001)).toThrow();

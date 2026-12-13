@@ -206,6 +206,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosMenuCategory: 'accountId',
   PosMenuItem: 'accountId',
   PosMenuItemPrice: 'accountId',
+  // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
+  PosMenuItemBarcode: 'accountId',
+  PosMenuPriceSchedule: 'accountId',
   PosPaymentMethod: 'accountId',
   PosTicket: 'accountId',
   PosTicketLine: 'accountId',
@@ -219,6 +222,12 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosSetMenuSlotItem: 'accountId',
   PosSetMenuItemSlot: 'accountId',
   PosNotePreset: 'accountId',
+  // POS-3: salon, masa, terminal profili, tükendi (docs/pos-3.md).
+  PosArea: 'accountId',
+  PosTable: 'accountId',
+  PosSettings: 'accountId',
+  PosTerminalProfile: 'accountId',
+  PosStockOut: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
