@@ -11,12 +11,15 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
+import { can } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
 import { type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, isMoneyKind, type PartyDetail, useInvoices, useParty, useStatement } from '../../../lib/ledger';
 import { DayField, ExportButtons } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { NUM, PrintButton, TagChips, useLedgerBranches } from './ledgerCommon';
 import { PartyDialog } from './PartiesPage';
+import { PartyLoyaltyTab } from '../loyalty/PartyLoyaltyTab';
 
 const TABS = [
   { value: 'ozet', label: 'Özet' },
@@ -269,7 +272,11 @@ export function PartyDetailPage() {
   const [params, setParams] = useSearchParams();
   const scope = useLedgerBranches();
   const party = useParty(id);
-  const tab = TABS.some((t) => t.value === params.get('sekme')) ? (params.get('sekme') as string) : 'ozet';
+  const { data: access } = useAccess();
+  // Sadakat sekmesi (55. aşama): müşteri kartında, sadakat modülü açık ve yönetme yetkisi varsa.
+  const loyaltyTab = !!party.data?.isCustomer && can(access, 'LOYALTY_MANAGE');
+  const tabs = loyaltyTab ? [...TABS, { value: 'sadakat', label: 'Sadakat' }] : TABS;
+  const tab = tabs.some((t) => t.value === params.get('sekme')) ? (params.get('sekme') as string) : 'ozet';
   const openId = params.get('belge');
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState<InvoiceKind | null>(null);
@@ -324,7 +331,7 @@ export function PartyDetailPage() {
             </Alert>
           )}
           <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'ozet' ? null : v)} variant="scrollable" sx={{ my: 2, displayPrint: 'none' }} aria-label="Cari sayfası bölümleri">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} />
             ))}
           </Tabs>
@@ -332,6 +339,7 @@ export function PartyDetailPage() {
           {tab === 'belgeler' && <Documents partyId={p.id} money={false} onOpen={(x) => setParam('belge', x)} />}
           {tab === 'odemeler' && <Documents partyId={p.id} money onOpen={(x) => setParam('belge', x)} />}
           {tab === 'ekstre' && <StatementTab p={p} onOpen={(x) => setParam('belge', x)} />}
+          {tab === 'sadakat' && loyaltyTab && <PartyLoyaltyTab partyId={p.id} />}
           {editing && <PartyDialog party={p} role={p.isSupplier ? 'SUPPLIER' : 'CUSTOMER'} businessId={p.businessId} onClose={() => setEditing(false)} />}
           {creating && (
             <InvoiceFormDialog

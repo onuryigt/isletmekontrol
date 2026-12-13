@@ -1,0 +1,109 @@
+import { Transform, Type } from 'class-transformer';
+import { Equals, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+const nullable = (_: unknown, v: unknown) => v !== null;
+const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
+const int = ({ value }: { value: unknown }) => (typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : value);
+
+export class LoyaltyBusinessQueryDto {
+  @IsUUID() businessId!: string;
+}
+
+export class SaveProgramDto {
+  @IsUUID() businessId!: string;
+  @IsIn(['STAMP', 'POINTS', 'DISCOUNT']) type!: 'STAMP' | 'POINTS' | 'DISCOUNT';
+  @IsBoolean() active!: boolean;
+  @IsString() @Length(1, 80) name!: string;
+  @IsOptional() @IsInt() @Min(2) @Max(100) stampThreshold?: number;
+  @IsOptional() @IsString() @Length(1, 80) stampReward?: string;
+  /** Binde on: 500 = %5. */
+  @IsOptional() @IsInt() @Min(1) @Max(5_000) earnRateBp?: number;
+  /** Kuruş. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) minSpend?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(10_000) discountRateBp?: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) discountCap?: number | null;
+  @IsOptional() @IsIn(['DAILY', 'WEEKLY', 'MONTHLY', 'UNLIMITED']) discountFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(7) @Max(3_650) expiryDays?: number | null;
+  @IsOptional() @IsIn(['QR', 'BARCODE']) codeFormat?: 'QR' | 'BARCODE';
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) cardTitle?: string | null;
+}
+
+export class MemberQueryDto {
+  @IsUUID() businessId!: string;
+  /** Ad, telefon ya da kart kodu. */
+  @IsOptional() @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  @IsOptional() @IsIn(['recent', 'name', 'balance', 'visits']) sort?: 'recent' | 'name' | 'balance' | 'visits';
+  @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class CreateMemberDto {
+  @IsUUID() businessId!: string;
+  @IsString() @Length(1, 120) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 30) phone?: string | null;
+  /** Üye, kişisel verilerinin sadakat programı için işlenmesine açık rıza verdi. */
+  @Equals(true, { message: 'Üyenin açık rızası alınmadan kayıt yapılamaz.' }) consent!: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() partyId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class UpdateMemberDto {
+  @IsOptional() @IsString() @Length(1, 120) name?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 30) phone?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() partyId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class EarnDto {
+  @IsUUID() branchId!: string;
+  /** Alışveriş tutarı (kuruş, KDV dahil). */
+  @IsInt() @Min(1) @Max(100_000_000) amount!: number;
+  @IsOptional() @IsString() @Length(0, 200) note?: string;
+}
+
+export class VerificationDto {
+  @IsIn(['SMS', 'CARD']) method!: 'SMS' | 'CARD';
+  /** SMS kodu (6 hane) ya da üye kart kodu. */
+  @IsString() @Length(4, 30) code!: string;
+}
+
+export class RedeemDto {
+  @IsUUID() branchId!: string;
+  @ValidateNested() @Type(() => VerificationDto) verification!: VerificationDto;
+  /** Para puanda kullanılacak puan (kuruş). */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) points?: number;
+  /** Yüzde indirimde alışveriş tutarı (kuruş). */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  @IsOptional() @IsString() @Length(0, 200) note?: string;
+}
+
+export class SendCodeDto {
+  @IsUUID() branchId!: string;
+}
+
+export class AdjustDto {
+  /** Bakiyeye eklenecek (eksi: düşülecek) damga ya da puan. */
+  @IsInt() @Min(-100_000_000) @Max(100_000_000) points!: number;
+  @IsString() @Length(3, 200) note!: string;
+}
+
+export class TransactionQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() memberId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(['EARN', 'REDEEM', 'ADJUST', 'EXPIRE']) kind?: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class ReportQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+}

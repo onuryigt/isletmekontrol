@@ -238,6 +238,8 @@ export class PushSaleDto {
   @IsOptional() @IsString() @MaxLength(80) tableSection?: string;
   /** Kişi sayısı (kuver). */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) guestCount?: number;
+  /** 55. aşama: sadakat müşterisi, telefon numarası ya da üye kart kodu. Ham telefon saklanmaz. */
+  @IsOptional() @IsString() @MaxLength(40) customer?: string;
   /** Satış kanalı: kasadaki adı (ör. "Salon", "Paket", platform adı). */
   @IsOptional() @IsString() @MaxLength(80) channel?: string;
   /** DINE_IN (masa), TAKEAWAY (gel-al), DELIVERY (paket) ya da kasadaki yazısı ("Paket servis"). */

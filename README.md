@@ -236,6 +236,12 @@ Yapılanlar:
   sayfa turları ve rehberler, yönetim panelinden yazılan yenilikler (uyumsuz
   API değişikliği duyurusu dahil), ortak dışa aktarma, tarih aralığı, adreste
   süzgeç ve arşiv desenleri (`docs/asama-51.md`, `docs/ortak-desenler.md`).
+- **55. aşama:** gelen e-Faturalar (entegratör ayarı, UBL-TR XML yükleme,
+  taslak alış faturasına aktarma, ödeme eşlemesi), fatura satırı
+  eşleşmeleri (barkod, kod ya da satır adı, çarpan), tam sayfa fatura formu,
+  XML'den aktarma ve belgeden okuma arayüzü; yeni Sadakat modülü (damga,
+  para puan ya da yüzde indirim, rızalı üye kaydı, SMS ya da kart koduyla
+  ödül, satıştan puan, rapor) (`docs/asama-55.md`).
 
 ## Yapı
 

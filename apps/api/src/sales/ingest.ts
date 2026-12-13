@@ -143,6 +143,7 @@ export function normalizePush(s: PushSaleDto, branchId: string): NormalizedSale 
     tableName: trimmed(s.table),
     tableSection: trimmed(s.tableSection),
     guestCount: s.guestCount ?? null,
+    customer: trimmed(s.customer),
     channel: trimmed(s.channel),
     orderType: orderTypeOf(s.orderType) ?? orderTypeOf(s.channel),
     tipTotal: kurus(s.tip ?? 0),
