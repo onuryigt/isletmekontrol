@@ -197,6 +197,8 @@ yalnızca başka bir etkin kişinin kartında görünür.
   kişilerin dosyasını görür; başka şubedeki kişi için `404` döner.
 - İşe giriş tarihi, mesai anahtarı, ayrılış ve yeniden işe alma mevcut
   `MEMBER_MANAGE` iznine bağlıdır.
+- Roller sayfası `PERSONNEL_SENSITIVE` iznini taşıyan özel rolleri "Dikkat"
+  satırında "kimlik numarası ve IBAN görür" diye işaretler.
 - Mevcut hesaplarda hazır roller göçle güncellenir; özel rollere izin
   kendiliğinden eklenmez.
 

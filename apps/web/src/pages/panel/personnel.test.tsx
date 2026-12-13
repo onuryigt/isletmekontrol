@@ -9,6 +9,7 @@ import { BRANCH2, card, change, ID, member, profile, signedIn } from '../../test
 import { renderApp } from '../../test/render';
 import { filterMembers, matchesSearch, memberBranchIds, memberState } from './PeoplePage';
 import type { PersonTabDef } from './person/tabRegistry';
+import { sensitiveOf } from './roleInsights';
 import { PERSON_TABS, visibleTabs } from './person/tabRegistry';
 
 describe('personel dosyası: yardımcılar', () => {
@@ -82,6 +83,13 @@ describe('personel dosyası: yardımcılar', () => {
     expect(notificationTarget({ kind: 'PERSONNEL_DOCUMENT_EXPIRING', entityType: 'MEMBER', link }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'PERSONNEL_CHANGE_APPROVED', entityType: 'MEMBER', link: '/m/dosyam' }, 'staff')).toBe('/m/dosyam');
     expect(notificationTarget({ kind: 'PERSONNEL_RECORD_ADDED', entityType: 'MEMBER', link: 'https://kotu.example/panel' }, 'panel')).toBe('/m/dosyam');
+  });
+});
+
+describe('roller sayfası uyarısı', () => {
+  it('hassas özlük izni dikkat isteyen izinler arasında sayılır', () => {
+    const role = { isOwner: false, permissions: [{ permission: 'PERSONNEL_VIEW', scope: 'BRANCH' as const }, { permission: 'PERSONNEL_SENSITIVE', scope: 'ACCOUNT' as const }] };
+    expect(sensitiveOf(role)).toEqual(['kimlik numarası ve IBAN görür']);
   });
 });
 

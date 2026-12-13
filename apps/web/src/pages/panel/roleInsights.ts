@@ -9,6 +9,7 @@ export const SENSITIVE: Record<string, string> = {
   MEMBER_MANAGE: 'kişi ekler ve çıkarır',
   PAYROLL_VIEW: 'ücretleri görür',
   PAYROLL_MANAGE: 'ücretleri değiştirir',
+  PERSONNEL_SENSITIVE: 'kimlik numarası ve IBAN görür',
   SALES_MANAGE: 'satış kaynaklarını yönetir',
   POS_HUB_MANAGE: 'kasa bağlantısını yönetir',
 };
