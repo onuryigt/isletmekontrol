@@ -1,8 +1,10 @@
 import { Redirect, Stack } from 'expo-router';
 
+import { LockProvider } from '../../src/lib/lock';
 import { useSession } from '../../src/lib/session';
 import { useNotificationHandling, usePushRegistration } from '../../src/lib/usePush';
 import { Loading } from '../../src/ui/components';
+import { LockGate } from '../../src/ui/LockGate';
 import { colors } from '../../src/ui/theme';
 
 /** Giriş yapmış ve işyeri seçmiş kişinin ekranları (yönetici ekranları rol izniyle açılır). */
@@ -11,7 +13,14 @@ export default function StaffLayout() {
   if (!ready || loading) return <Loading />;
   if (!token) return <Redirect href="/giris" />;
   if (!accountId) return <Redirect href="/hesaplar" />;
-  return <StaffStack />;
+  // Uygulama kilidi (53. aşama) gezinmenin üstünde durur; kilitliyken içerik örtülür.
+  return (
+    <LockProvider>
+      <LockGate>
+        <StaffStack />
+      </LockGate>
+    </LockProvider>
+  );
 }
 
 function StaffStack() {
@@ -51,6 +60,15 @@ function StaffStack() {
       <Stack.Screen name="ekip-gorevleri" options={{ title: 'Ekip görevleri' }} />
       <Stack.Screen name="gorev-ver" options={{ title: 'Görev ver' }} />
       <Stack.Screen name="satis" options={{ title: 'Günlük satış' }} />
+      <Stack.Screen name="yonetici" options={{ title: 'Durum' }} />
+      <Stack.Screen name="durum" options={{ title: 'Canlı durum' }} />
+      <Stack.Screen name="onaylar" options={{ title: 'Onaylar' }} />
+      <Stack.Screen name="duzeltme" options={{ title: 'Mesai düzeltme' }} />
+      <Stack.Screen name="personel" options={{ title: 'Personel' }} />
+      <Stack.Screen name="kisi" options={{ title: 'Kişi kartı' }} />
+      <Stack.Screen name="vardiya-duzenle" options={{ title: 'Vardiya' }} />
+      <Stack.Screen name="profil" options={{ title: 'Profilim' }} />
+      <Stack.Screen name="haftalik-ozet" options={{ title: 'Haftalık özetim' }} />
     </Stack>
   );
 }

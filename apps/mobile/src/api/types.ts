@@ -11,6 +11,8 @@ export interface User {
   /** Telefon SMS koduyla doğrulandı mı (19. aşama; eski sunucuda gelmez). */
   phoneVerified?: boolean;
   emailVerified?: boolean;
+  /** Profil fotoğrafının yüklenme zamanı (53. aşama); yoksa null, eski sunucuda gelmez. */
+  avatarUpdatedAt?: string | null;
 }
 
 /** `GET /auth/phone/config`: SMS ile telefon doğrulaması açık mı. */
@@ -967,4 +969,241 @@ export interface MyAnnouncement {
 export interface MyAnnouncements {
   unread: number;
   items: MyAnnouncement[];
+}
+
+// ---- Telefonda yönetici ekranları (53. aşama) ----
+
+export interface PickerBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+}
+
+export type AttentionSeverity = 'critical' | 'warning' | 'info';
+
+/** "Dikkat isteyenler" satırı: sunucu veriyi verir, cümleyi uygulama kurar. */
+export interface AttentionItem {
+  id: string;
+  kind: string;
+  severity: AttentionSeverity;
+  branchId: string | null;
+  branchName: string | null;
+  at: string;
+  link: string;
+  data: Record<string, string | number | null>;
+}
+
+export interface ApprovalTabSummary {
+  key: ApprovalTab;
+  label: string;
+  available: boolean;
+  count: number;
+  bulkable: boolean;
+}
+
+/** `GET /overview/mobile/home`: yöneticinin "Durum" özeti. Her bölüm kendi izniyle; izin yoksa null. */
+export interface MobileHome {
+  asOf: string;
+  day: string;
+  timeZone: string;
+  branchId: string | null;
+  branches: PickerBranch[];
+  sales: null | {
+    net: number;
+    receipts: number;
+    avgBasket: number;
+    previousDaySameTime: number | null;
+    lastWeekSameTime: number | null;
+    lastSaleAt: string | null;
+    target: { target: number; achievement: number; expectedNow: number | null } | null;
+  };
+  presence: null | {
+    inside: number;
+    onBreak: number;
+    late: number | null;
+    notArrived: number | null;
+    absent: number | null;
+    planned: number | null;
+  };
+  attention: { items: AttentionItem[]; total: number };
+  approvals: { total: number; tabs: ApprovalTabSummary[] };
+  tasks: { total: number; done: number; open: number; overdue: number } | null;
+}
+
+export type LiveState = 'PLANNED' | 'UPCOMING' | 'NOT_ARRIVED' | 'WORKING' | 'ON_BREAK' | 'DONE' | 'ABSENT' | 'ON_LEAVE';
+
+export interface LiveStatusRow {
+  key: string;
+  membershipId: string;
+  personName: string;
+  roleName: string;
+  branchId: string;
+  branchName: string;
+  state: LiveState;
+  shiftId: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  firstClockIn: string | null;
+  lastClockOut: string | null;
+  lateMinutes: number;
+  unplanned: boolean;
+  /** Yalnızca kişiyi personel listesinde görebilen yöneticiye. */
+  phone: string | null;
+  avatarUpdatedAt: string | null;
+}
+
+/** `GET /overview/mobile/status`: canlı personel durumu. */
+export interface LiveStatus {
+  asOf: string;
+  day: string;
+  timeZone: string;
+  branchId: string | null;
+  branches: PickerBranch[];
+  statusKnown: boolean;
+  visible: boolean;
+  rows: LiveStatusRow[];
+}
+
+export type ApprovalTab = 'leaves' | 'shift-requests' | 'open-shifts' | 'overtime' | 'corrections' | 'operational';
+
+export interface ApprovalItem {
+  id: string;
+  tab: ApprovalTab;
+  kind: string;
+  kindLabel: string;
+  membershipId: string | null;
+  personName: string;
+  branchName: string;
+  detail: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  date: string | null;
+  endDate: string | null;
+  minutes: number | null;
+  note: string | null;
+  warning: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  canDecide: boolean;
+  bulkable: boolean;
+  link: string;
+  openShiftId: string | null;
+}
+
+export interface ApprovalSummary {
+  total: number;
+  tabs: ApprovalTabSummary[];
+}
+
+export interface BulkApprovalResult {
+  tab: ApprovalTab;
+  decision: 'APPROVED' | 'REJECTED';
+  done: number;
+  failed: number;
+  results: { id: string; ok: boolean; message: string | null }[];
+}
+
+export interface PersonSummary {
+  id: string;
+  status: 'ACTIVE' | 'DISABLED';
+  state: string;
+  self: boolean;
+  user: { id: string; fullName: string; email: string; phone: string | null; avatarUpdatedAt?: string | null };
+  role: { id: string; name: string; isOwner: boolean };
+  allBranches: boolean;
+  branches: { id: string; name: string; businessName: string }[];
+  hiredOn: string | null;
+}
+
+export interface PeopleList {
+  counts: Record<string, number>;
+  people: PersonSummary[];
+}
+
+export interface PersonCard {
+  person: PersonSummary & { leftOn: string | null };
+}
+
+export interface PersonOverview {
+  timeZone: string;
+  today: string;
+  week: {
+    from: string;
+    to: string;
+    days: { date: string; shifts: { id: string; startsAt: string; endsAt: string; branchName: string }[]; plannedMinutes: number | null; workedMinutes: number | null; breakMinutes: number | null; open: boolean }[];
+    plannedMinutes: number | null;
+    workedMinutes: number | null;
+    breakMinutes: number | null;
+  };
+  tasks: { open: number; overdue: number } | null;
+  leaves: { pending: number; upcoming: { id: string; type: LeaveType; startDate: string; endDate: string }[] } | null;
+}
+
+export interface AttendanceRecordRow {
+  id: string;
+  branchId: string;
+  branchName: string;
+  membershipId: string;
+  personName: string;
+  clockInAt: string;
+  clockOutAt: string | null;
+  note: string | null;
+  edited: boolean;
+  netMinutes?: number;
+}
+
+export interface ShiftIssue {
+  kind: string;
+  severity: 'BLOCK' | 'WARN' | string;
+  message: string;
+}
+
+export interface ShiftCheckResult {
+  ok: boolean;
+  blocked: boolean;
+  needsConfirmation: boolean;
+  issues: ShiftIssue[];
+  weekMinutes?: number;
+}
+
+export interface TaskRole {
+  id: string;
+  name: string;
+}
+
+export interface ReviewQueue {
+  summary: { pending: number; late: number; reviewed7: number; averageRating30: number | null; lateAfterHours: number };
+  tasks: (Task & { waitingHours?: number | null })[];
+}
+
+/** `GET /me/weekly-summary`: kişinin haftalık özeti. İzni olmayan bölüm null. */
+export interface WeeklySummary {
+  weekStart: string;
+  weekEnd: string;
+  timeZone: string;
+  complete: boolean;
+  currentWeek: string;
+  weeks: string[];
+  shifts: { count: number; plannedMinutes: number } | null;
+  attendance: null | {
+    workedMinutes: number;
+    daysWorked: number;
+    records: number;
+    missingClockOut: number;
+    lateCount: number;
+    lateMinutes: number;
+    earlyLeaveCount: number;
+    absentCount: number;
+    onLeaveCount: number;
+    onTimeCount: number;
+    breakMinutes: number;
+    breakCount: number;
+    longBreaks: number;
+  };
+  previous: { workedMinutes: number; lateCount: number } | null;
+  tasks: null | { assigned: number; completed: number; onTime: number; overdueOpen: number; completionRate: number | null; completedByMe: number; averageRating: number | null; ratedCount: number };
+  days: { date: string; plannedMinutes: number | null; workedMinutes: number | null; late: boolean; absent: boolean; onLeave: boolean }[];
+  bonus: { plans: { id: string; name: string; kindLabel: string; periodLabel: string; label: string; amount: number | null; points: number | null }[] } | null;
+  hasActivity: boolean;
 }

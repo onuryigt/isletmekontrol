@@ -22,6 +22,18 @@ import type {
   ShiftRequestOptions,
   StaffPerson,
   Task,
+  ApprovalItem,
+  ApprovalSummary,
+  ApprovalTab,
+  AttendanceRecordRow,
+  LiveStatus,
+  MobileHome,
+  PeopleList,
+  PersonCard,
+  PersonOverview,
+  ReviewQueue,
+  TaskRole,
+  WeeklySummary,
 } from '../api/types';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
@@ -78,8 +90,8 @@ export const useLeavesToDecide = (status: LeaveStatus | undefined, enabled = tru
 /** Kişinin bu izinle iş yapabildiği şubeler. */
 export const useMyBranches = (permission: PermissionKey, enabled = true) =>
   useAccountQuery<ManagedBranch[]>('my-branches', `/me/branches?permission=${permission}`, enabled, [permission]);
-export const useTeamTasks = (params: { status: 'OPEN' | 'DONE'; branchId?: string }) =>
-  useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, true, ['team', params]);
+export const useTeamTasks = (params: { status: 'OPEN' | 'DONE'; branchId?: string }, enabled = true) =>
+  useAccountQuery<Task[]>('tasks', `/tasks${qs(params)}`, enabled, ['team', params]);
 export const useBranchStaff = (branchId: string | undefined) =>
   useAccountQuery<StaffPerson[]>('branch-staff', `/branches/${branchId}/staff`, !!branchId, [branchId]);
 export const useDailyOverview = (params: { day?: string; branchId?: string }) =>
@@ -92,6 +104,36 @@ export const useShiftRequestsToDecide = (state: 'OPEN' | 'DONE', enabled = true)
 /** Yönetici: kapsadığı şubelerin açık vardiyaları ve başvuranlar. */
 export const useOpenShiftsToManage = (state: 'OPEN' | 'DONE', enabled = true) =>
   useAccountQuery<ManagedOpenShift[]>('open-shifts', `/open-shifts${qs({ state })}`, enabled, [state]);
+
+// ---- Telefonda yönetici ekranları (53. aşama) ----
+
+/** Yöneticinin "Durum" özeti: ciro, içeride/geç kalan, dikkat isteyenler, beni bekleyenler. */
+export const useMobileHome = (branchId: string | undefined, enabled = true) =>
+  useAccountQuery<MobileHome>('mobile-home', `/overview/mobile/home${qs({ branchId })}`, enabled, [branchId ?? 'all']);
+/** Canlı personel durumu. */
+export const useLiveStatus = (branchId: string | undefined) =>
+  useAccountQuery<LiveStatus>('mobile-status', `/overview/mobile/status${qs({ branchId })}`, true, [branchId ?? 'all']);
+/** Birleşik onay kutusu: sekme sayaçları ve bir sekmenin kayıtları. */
+export const useApprovalSummary = (enabled = true) => useAccountQuery<ApprovalSummary>('approvals-summary', '/approvals/summary', enabled);
+export const useApprovals = (tab: ApprovalTab | undefined) =>
+  useAccountQuery<{ items: ApprovalItem[]; count: number }>('approvals', `/approvals${qs({ tab })}`, !!tab, [tab]);
+/** Personel listesi ve kişi kartı (yalnız görüntüleme). */
+export const usePeople = (q: string, enabled = true) =>
+  useAccountQuery<PeopleList>('people', `/personnel/people${qs({ q: q.trim() || undefined, state: 'ACTIVE' })}`, enabled, [q.trim()]);
+export const usePersonCard = (id: string | undefined) => useAccountQuery<PersonCard>('person', `/personnel/people/${id}`, !!id, [id]);
+export const usePersonOverview = (id: string | undefined) =>
+  useAccountQuery<PersonOverview>('person-overview', `/personnel/people/${id}/overview`, !!id, [id]);
+/** Giriş-çıkış kayıtları (düzeltme ekranı). */
+export const useAttendanceRecords = (params: { from: string; to: string; membershipId?: string; branchId?: string }, enabled = true) =>
+  useAccountQuery<AttendanceRecordRow[]>('attendance-records', `/attendance${qs(params)}`, enabled, [params]);
+/** Kişinin haftalık özeti. */
+export const useWeeklySummary = (week: string | undefined) =>
+  useAccountQuery<WeeklySummary>('weekly-summary', `/me/weekly-summary${qs({ week })}`, true, [week ?? 'last']);
+/** Rol tabanlı görev için roller. */
+export const useTaskRoles = (enabled = true) => useAccountQuery<TaskRole[]>('task-roles', '/tasks/roles', enabled);
+/** Değerlendirme bekleyen tamamlanmış görevler. */
+export const useReviewQueue = (branchId: string | undefined, enabled = true) =>
+  useAccountQuery<ReviewQueue>('task-review-queue', `/tasks/review-queue${qs({ branchId })}`, enabled, [branchId ?? 'all']);
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {
