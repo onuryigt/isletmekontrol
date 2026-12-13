@@ -30,7 +30,13 @@ export type PermissionKey =
   | 'COUNT_MANAGE'
   | 'BONUS_SELF'
   | 'BONUS_MANAGE'
-  | 'POS_HUB_MANAGE';
+  | 'POS_HUB_MANAGE'
+  | 'FINANCE_VIEW'
+  | 'FINANCE_MANAGE'
+  | 'FINANCE_APPROVE'
+  | 'CASH_CLOSE_SUBMIT'
+  | 'CASH_CLOSE_EDIT'
+  | 'CASH_CLOSE_DELETE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -43,6 +49,11 @@ export const SCOPE_ORDER: Scope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
 
 export function can(access: MyAccess | undefined | null, key: PermissionKey): boolean {
   return !!access?.permissions[key];
+}
+
+/** İzinlerden en az biri var mı? (ör. kasa kapanışını giren ya da onaylayan) */
+export function canAny(access: MyAccess | undefined | null, keys: readonly PermissionKey[]): boolean {
+  return keys.some((k) => can(access, k));
 }
 
 export function scopeOf(access: MyAccess | undefined | null, key: PermissionKey): Scope | undefined {
@@ -73,6 +84,12 @@ const MANAGEMENT: PermissionKey[] = [
   'COUNT_MANAGE',
   'BONUS_MANAGE',
   'POS_HUB_MANAGE',
+  'FINANCE_VIEW',
+  'FINANCE_MANAGE',
+  'FINANCE_APPROVE',
+  'CASH_CLOSE_SUBMIT',
+  'CASH_CLOSE_EDIT',
+  'CASH_CLOSE_DELETE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

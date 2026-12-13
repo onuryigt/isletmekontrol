@@ -46,6 +46,11 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.entityType === 'COUNT_SESSION' && n.entityId ? `/panel/sayim?sayim=${encodeURIComponent(n.entityId)}` : '/panel/sayim';
   }
+  // Gider ve kasa (47. aşama): sunucu kapanışın şubesini ve gününü bağlantıya yazar.
+  // Bu bildirimleri alan herkes kasa kapanışı ekranına girebilir.
+  if (n.kind.startsWith('FINANCE_')) {
+    return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
+  }
   // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
   const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
   if (n.kind === 'SHIFT_REQUEST_PENDING' || n.kind === 'SHIFT_REQUEST_EXPIRED_MANAGER') {

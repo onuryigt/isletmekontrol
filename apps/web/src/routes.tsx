@@ -5,7 +5,8 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
-import { can, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
+import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
+import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
@@ -69,6 +70,13 @@ const PlatformInvoicesPage = platformPage('PlatformInvoicesPage');
 const PlatformNoticesPage = platformPage('PlatformNoticesPage');
 const PlatformAuditPage = platformPage('PlatformAuditPage');
 const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
+const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
+const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
+const RecurringCostsPage = lazy(() => import('./pages/panel/finance/RecurringCostsPage').then((m) => ({ default: m.RecurringCostsPage })));
+const OtherPaymentsPage = lazy(() => import('./pages/panel/finance/OtherPaymentsPage').then((m) => ({ default: m.OtherPaymentsPage })));
+const ManualRevenuePage = lazy(() => import('./pages/panel/finance/ManualRevenuePage').then((m) => ({ default: m.ManualRevenuePage })));
+const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
+const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -151,6 +159,19 @@ function RequirePermission({ permission, children }: { permission: PermissionKey
   return <>{children}</>;
 }
 
+/**
+ * İzinlerden biri yeter (ör. kasa kapanışını giren ya da onaylayan). İzinler
+ * kapalı bir modüle bağlıysa "modül kapalı" anlatılır.
+ */
+function RequireAnyPermission({ anyOf, children }: { anyOf: readonly PermissionKey[]; children: ReactNode }) {
+  const access = useAccess();
+  if (access.isPending) return <Loading />;
+  if (canAny(access.data, anyOf)) return <>{children}</>;
+  const module = moduleBlocking(access.data, anyOf[0]);
+  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} />;
+  return <Navigate to="/panel" replace />;
+}
+
 function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) {
   return (
     <Box sx={{ maxWidth: 560 }}>
@@ -223,6 +244,13 @@ export function AppRoutes() {
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
           <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
           <Route path="kasa-merkezi" element={<RequirePermission permission="POS_HUB_MANAGE"><PosHubPage /></RequirePermission>} />
+          <Route path="finans/kasa-kapanisi" element={<RequireAnyPermission anyOf={CLOSING_READERS}><CashClosingPage /></RequireAnyPermission>} />
+          <Route path="finans/giderler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ExpensesPage /></RequireAnyPermission>} />
+          <Route path="finans/sabit-maliyetler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostsPage /></RequireAnyPermission>} />
+          <Route path="finans/diger-odemeler" element={<RequireAnyPermission anyOf={OTHER_PAYMENT_READERS}><OtherPaymentsPage /></RequireAnyPermission>} />
+          <Route path="finans/elle-ciro" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ManualRevenuePage /></RequireAnyPermission>} />
+          <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
+          <Route path="finans/ayarlar" element={<RequireAnyPermission anyOf={FINANCE_READERS}><FinanceSettingsPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

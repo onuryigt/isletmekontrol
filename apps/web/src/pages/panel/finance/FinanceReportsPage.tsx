@@ -1,0 +1,666 @@
+/**
+ * Gider ve kasa raporları: günlük işletme özeti (gün ve şube kırılımı),
+ * gider grafiği, kasa kapanışında girilen giderler ve tahmini kâr.
+ * Fire tutarı bu özette yok; stok takibiyle birlikte eklenecek.
+ */
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Grid,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from '@mui/material';
+import { Fragment, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import { BarChart } from '../../../components/charts/BarChart';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import {
+  type ClosingExpensesReport,
+  CLOSING_STATUS_BADGE,
+  closingPath,
+  type DailyDayReport,
+  type DailyReport,
+  diffLabel,
+  type ExpenseChartReport,
+  type FinanceBucket,
+  financeQs,
+  type ProfitReport,
+  useFinanceReport,
+} from '../../../lib/finance';
+import { fmtDate, fmtMoney, fmtMoneyWhole, fmtPct } from '../../../lib/format';
+import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
+
+type TabKey = 'daily' | 'expenses' | 'closing' | 'profit';
+
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : fmtPct(v));
+const num = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
+
+const CLOSING_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT: 'Taslak', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REOPENED: 'Yeniden açıldı' };
+
+function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; onClose(): void }) {
+  const q = useFinanceReport<DailyDayReport>('daily/day', { branchId, businessDate: day });
+  const d = q.data;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{d ? `${d.branchName}, ${fmtDate(d.businessDate)}` : 'Gün ayrıntısı'}</DialogTitle>
+      <DialogContent>
+        {q.isPending && <Loading />}
+        <ErrorAlert error={q.error} />
+        {d && (
+          <Stack spacing={2}>
+            <SectionCard title={`Ciro: ${d.revenue.net === null ? 'veri yok' : fmtMoney(d.revenue.net)}`} subtitle={`${d.revenue.sourceLabel}${d.revenue.receipts ? ` · ${d.revenue.receipts} fiş` : ''}`} padding={2}>
+              {d.revenue.manualIgnored && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  Bu gün için elle ciro da girilmiş; kasa verisi olduğu için sayılmadı.
+                </Alert>
+              )}
+              {d.revenue.lines.map((l) => (
+                <Stack key={l.lineId} direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
+                  <Typography variant="body2">{l.name}</Typography>
+                  <Typography variant="body2" sx={num}>
+                    {fmtMoney(l.amount)}
+                  </Typography>
+                </Stack>
+              ))}
+              {d.revenue.unallocated !== 0 && (
+                <Stack direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Kaleme bağlanamayan
+                  </Typography>
+                  <Typography variant="body2" sx={num}>
+                    {fmtMoney(d.revenue.unallocated)}
+                  </Typography>
+                </Stack>
+              )}
+              {d.revenue.lines.length === 0 && <Typography color="text.secondary">Bu gün için ciro verisi yok.</Typography>}
+            </SectionCard>
+            <SectionCard title={`Giderler: ${fmtMoney(d.expenseTotal)}`} padding={2}>
+              {d.expenses.length === 0 && <Typography color="text.secondary">Bu gün gider girilmemiş.</Typography>}
+              {d.expenses.map((e) => (
+                <Stack key={e.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
+                  <div>
+                    <Typography variant="body2">{e.description || e.categoryName}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {[e.categoryName, e.supplierName, e.paymentMethodLabel, e.sourceLabel].filter(Boolean).join(' · ')}
+                    </Typography>
+                  </div>
+                  <Typography variant="body2" sx={num}>
+                    {fmtMoney(e.amount)}
+                  </Typography>
+                </Stack>
+              ))}
+            </SectionCard>
+            {d.otherPayments.length > 0 && (
+              <SectionCard title="Diğer ödemeler ve tahsilatlar" padding={2}>
+                {d.otherPayments.map((o) => (
+                  <Stack key={o.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
+                    <Typography variant="body2">
+                      {o.description} ({o.directionLabel}
+                      {o.status === 'APPROVED' ? '' : o.status === 'PENDING' ? ', onay bekliyor' : ', reddedildi'})
+                    </Typography>
+                    <Typography variant="body2" sx={num}>
+                      {fmtMoney(o.amount)}
+                    </Typography>
+                  </Stack>
+                ))}
+              </SectionCard>
+            )}
+            <SectionCard title="Kasa kapanışı" padding={2}>
+              {d.closing ? (
+                <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                  <StatusBadge status={CLOSING_STATUS_BADGE[d.closing.status]} label={d.closing.statusLabel} />
+                  <Typography variant="body2">
+                    Beyan {fmtMoney(d.closing.declaredTotal)} · {d.closing.totalDiff === null ? d.closing.verdictLabel : diffLabel(d.closing.totalDiff, fmtMoney)}
+                  </Typography>
+                </Stack>
+              ) : (
+                <Typography color="text.secondary">Bu gün için kasa kapanışı girilmedi.</Typography>
+              )}
+            </SectionCard>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button component={RouterLink} to={closingPath(branchId, day)}>
+          Kasa kapanışını aç
+        </Button>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function Daily({ params }: { params: Record<string, string> }) {
+  const q = useFinanceReport<DailyReport>('daily', params);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ branchId: string; day: string } | null>(null);
+  const d = q.data;
+  const branchName = new Map((d?.branches ?? []).map((b) => [b.id, b.name]));
+  return (
+    <>
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error} />
+      {d && (
+        <>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Ciro" value={fmtMoney(d.total.revenue)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Gider" value={fmtMoney(d.total.expenses)} note={d.total.expenseRatioPct !== null ? `Cironun ${fmtPct(d.total.expenseRatioPct)} kadarı` : undefined} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Ciro − gider" value={fmtMoney(d.total.net)} trend={d.total.net < 0 ? 'bad' : 'neutral'} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Kasa farkı" value={diffLabel(d.total.diff, fmtMoney)} trend={d.total.diff ? 'bad' : 'neutral'} />
+            </Grid>
+          </Grid>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Fire tutarı bu özette yer almaz; stok takibiyle birlikte eklenecek.
+            </Typography>
+            <ExportButtons path={`/finance/reports/daily/export${financeQs(params)}`} name="gunluk-ozet" disabled={d.days.length === 0} />
+          </Stack>
+
+          {d.byBranch.length > 1 && (
+            <TableContainer component={Card} sx={{ mb: 2 }}>
+              <Table size="small" aria-label="Şube karşılaştırması">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Şube</TableCell>
+                    <TableCell align="right">Ciro</TableCell>
+                    <TableCell align="right">Gider</TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Gider oranı
+                    </TableCell>
+                    <TableCell align="right">Ciro − gider</TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Kasa farkı
+                    </TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Kapanış girilen gün
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {d.byBranch.map((b) => (
+                    <TableRow key={b.branchId}>
+                      <TableCell>
+                        {b.branchName}
+                        {b.manualDays > 0 && (
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {b.manualDays} gün elle ciro
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right" sx={num}>
+                        {fmtMoney(b.revenue)}
+                      </TableCell>
+                      <TableCell align="right" sx={num}>
+                        {fmtMoney(b.expenses)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        {pct(b.expenseRatioPct)}
+                      </TableCell>
+                      <TableCell align="right" sx={num}>
+                        {fmtMoney(b.net)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        {diffLabel(b.diff, fmtMoney)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        {b.closingsEntered}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+
+          {d.days.length === 0 ? (
+            <EmptyState title="Bu aralıkta gün yok" text="Tarih aralığını değiştirin." />
+          ) : (
+            <TableContainer component={Card}>
+              <Table size="small" aria-label="Günlük işletme özeti">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Gün</TableCell>
+                    <TableCell align="right">Ciro</TableCell>
+                    <TableCell align="right">Gider</TableCell>
+                    <TableCell align="right">Ciro − gider</TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Kasa farkı
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {d.days.map((day) => (
+                    <Fragment key={day.date}>
+                      <TableRow hover>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          {fmtDate(day.date)}
+                          {day.revenueSources.includes('MANUAL') && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              elle ciro
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell align="right" sx={num}>
+                          {day.hasRevenue ? fmtMoney(day.revenue) : '–'}
+                        </TableCell>
+                        <TableCell align="right" sx={num}>
+                          {fmtMoney(day.expenses)}
+                        </TableCell>
+                        <TableCell align="right" sx={num}>
+                          {fmtMoney(day.net)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                          {diffLabel(day.diff, fmtMoney)}
+                        </TableCell>
+                        <TableCell align="right">
+                          <Button size="small" onClick={() => setOpenDay(openDay === day.date ? null : day.date)} aria-expanded={openDay === day.date} aria-label={`${fmtDate(day.date)} şube kırılımı`}>
+                            {openDay === day.date ? 'Gizle' : 'Şubeler'}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                      {openDay === day.date &&
+                        day.branches.map((b) => (
+                          <TableRow key={`${day.date}|${b.branchId}`}>
+                            <TableCell sx={{ pl: 4 }}>
+                              {branchName.get(b.branchId) ?? 'Şube'}
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                {d.sourceLabels[b.revenueSource] ?? b.revenueSource}
+                                {b.manualIgnored ? ' · elle ciro sayılmadı' : ''}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right" sx={num}>
+                              <Money v={b.revenue} />
+                            </TableCell>
+                            <TableCell align="right" sx={num}>
+                              {fmtMoney(b.expenses)}
+                            </TableCell>
+                            <TableCell align="right" sx={num}>
+                              {fmtMoney(b.net)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                              <StatusBadge status={CLOSING_STATUS_BADGE[b.closingStatus]} label={b.diff !== null ? diffLabel(b.diff, fmtMoney) : (CLOSING_LABEL[b.closingStatus] ?? b.closingStatus)} />
+                            </TableCell>
+                            <TableCell align="right">
+                              <Button size="small" onClick={() => setDetail({ branchId: b.branchId, day: day.date })} aria-label={`${branchName.get(b.branchId) ?? 'Şube'} ${fmtDate(day.date)} ayrıntısı`}>
+                                Ayrıntı
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </Fragment>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+      {detail && <DayDetail branchId={detail.branchId} day={detail.day} onClose={() => setDetail(null)} />}
+    </>
+  );
+}
+
+const BUCKETS: { value: FinanceBucket; label: string }[] = [
+  { value: 'day', label: 'Gün' },
+  { value: 'week', label: 'Hafta' },
+  { value: 'month', label: 'Ay' },
+  { value: 'year', label: 'Yıl' },
+];
+
+function GroupToggle({ value, onChange, options = BUCKETS }: { value: FinanceBucket; onChange(v: FinanceBucket): void; options?: typeof BUCKETS }) {
+  return (
+    <ToggleButtonGroup size="small" exclusive value={value} onChange={(_, v: FinanceBucket | null) => v && onChange(v)} aria-label="Dönem">
+      {options.map((b) => (
+        <ToggleButton key={b.value} value={b.value}>
+          {b.label}
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
+  );
+}
+
+function ExpenseChart({ params }: { params: Record<string, string> }) {
+  const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
+  const q = useFinanceReport<ExpenseChartReport>('expenses', { ...params, groupBy });
+  const d = q.data;
+  return (
+    <>
+      <Stack direction="row" sx={{ mb: 2 }}>
+        <GroupToggle value={groupBy} onChange={setGroupBy} />
+      </Stack>
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error} />
+      {d && (
+        <>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Toplam gider" value={fmtMoney(d.total.amount)} note={d.total.ratioPct !== null ? `Cironun ${fmtPct(d.total.ratioPct)} kadarı` : undefined} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label={d.sourceLabels.manual ?? 'Elle girilen'} value={fmtMoney(d.total.manual)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label={d.sourceLabels.recurring ?? 'Sabit maliyet'} value={fmtMoney(d.total.recurring)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label={d.sourceLabels.closing ?? 'Kasa kapanışı'} value={fmtMoney(d.total.closing)} />
+            </Grid>
+          </Grid>
+          {d.total.amount === 0 ? (
+            <EmptyState title="Bu aralıkta gider yok" text="Tarih aralığını ya da şubeyi değiştirin." />
+          ) : (
+            <>
+              <SectionCard>
+                <BarChart
+                  title="Döneme göre toplam gider"
+                  axis={(v) => fmtMoneyWhole(v)}
+                  points={d.buckets.map((b) => ({
+                    key: b.key,
+                    label: b.label,
+                    value: b.total,
+                    title: b.label,
+                    detail: `${fmtMoney(b.total)}${b.ratioPct !== null ? ` · cironun ${fmtPct(b.ratioPct)} kadarı` : ''}`,
+                  }))}
+                />
+              </SectionCard>
+              <TableContainer component={Card} sx={{ mt: 2 }}>
+                <Table size="small" aria-label="Kategoriye göre gider">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Kategori</TableCell>
+                      <TableCell align="right">Tutar</TableCell>
+                      <TableCell align="right">Pay</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {d.categories.map((c) => (
+                      <TableRow key={c.categoryId}>
+                        <TableCell>{c.name}</TableCell>
+                        <TableCell align="right" sx={num}>
+                          {fmtMoney(c.total)}
+                        </TableCell>
+                        <TableCell align="right">{fmtPct(c.sharePct)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <TableContainer component={Card} sx={{ mt: 2 }}>
+                <Table size="small" aria-label="Döneme göre gider">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Dönem</TableCell>
+                      <TableCell align="right">Gider</TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Ciro
+                      </TableCell>
+                      <TableCell align="right">Oran</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {d.buckets
+                      .filter((b) => b.total > 0 || (b.revenue ?? 0) > 0)
+                      .map((b) => (
+                        <TableRow key={b.key}>
+                          <TableCell>{b.label}</TableCell>
+                          <TableCell align="right" sx={num}>
+                            {fmtMoney(b.total)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                            <Money v={b.revenue} />
+                          </TableCell>
+                          <TableCell align="right">{pct(b.ratioPct)}</TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function ClosingExpenses({ params }: { params: Record<string, string> }) {
+  const q = useFinanceReport<ClosingExpensesReport>('closing-expenses', params);
+  const d = q.data;
+  return (
+    <>
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error} />
+      {d && (
+        <>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 2 }}>
+            <Typography>
+              Kasadan ödenen toplam: <strong>{fmtMoney(d.total.amount)}</strong> ({d.total.count} kayıt)
+            </Typography>
+            <ExportButtons path={`/finance/reports/closing-expenses/export${financeQs(params)}`} name="kasa-kapanis-giderleri" disabled={d.items.length === 0} />
+          </Stack>
+          {d.items.length === 0 ? (
+            <EmptyState title="Bu aralıkta kasadan ödenen gider yok" text="Kasa kapanışı formunda eklenen ve ödeme şekli kasadan olan giderler burada listelenir." />
+          ) : (
+            <>
+              <SectionCard title="Kategoriye göre">
+                {d.byCategory.map((c) => (
+                  <Stack key={c.name} direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
+                    <Typography variant="body2">
+                      {c.name} ({c.count})
+                    </Typography>
+                    <Typography variant="body2" sx={num}>
+                      {fmtMoney(c.amount)}
+                    </Typography>
+                  </Stack>
+                ))}
+              </SectionCard>
+              <TableContainer component={Card} sx={{ mt: 2 }}>
+                <Table size="small" aria-label="Kasa kapanış giderleri">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Gün</TableCell>
+                      <TableCell>Şube</TableCell>
+                      <TableCell>Gider</TableCell>
+                      <TableCell align="right">Tutar</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kapanış</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {d.items.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(e.businessDate)}</TableCell>
+                        <TableCell>{e.branchName}</TableCell>
+                        <TableCell>
+                          {e.description || e.categoryName}
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {[e.categoryName, e.supplierName, e.createdByName].filter(Boolean).join(' · ')}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right" sx={num}>
+                          {fmtMoney(e.amount)}
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          <StatusBadge status={CLOSING_STATUS_BADGE[e.closingStatus]} label={e.closingStatusLabel} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+const STAFF_NOTE: Record<ProfitReport['staffCostStatus'], string | null> = {
+  OK: null,
+  PARTIAL: 'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.',
+  NO_PERMISSION: 'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.',
+  UNAVAILABLE: 'Personel maliyeti hesaplanamadı; hesaba katılmadı.',
+};
+
+function Profit({ params }: { params: Record<string, string> }) {
+  const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
+  const [spread, setSpread] = useState(false);
+  const full = { ...params, groupBy, spread };
+  const q = useFinanceReport<ProfitReport>('profit', full);
+  const d = q.data;
+  return (
+    <>
+      <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+        <GroupToggle value={groupBy} onChange={setGroupBy} options={BUCKETS.filter((b) => b.value === 'day' || b.value === 'month')} />
+        <FormControlLabel control={<Checkbox checked={spread} onChange={(e) => setSpread(e.target.checked)} />} label="Aylık ve yıllık sabit maliyetleri günlere yay" />
+      </Stack>
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error} />
+      {d && (
+        <>
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {d.disclaimer}
+          </Alert>
+          {STAFF_NOTE[d.staffCostStatus] && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {STAFF_NOTE[d.staffCostStatus]}
+            </Alert>
+          )}
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Ciro" value={fmtMoney(d.total.revenue)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Gider ve sabit maliyet" value={fmtMoney(d.total.expenses + d.total.fixedCosts)} note={d.pendingFixedCosts ? `${fmtMoney(d.pendingFixedCosts)} henüz ödenmedi (beklenen)` : undefined} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Personel maliyeti" value={d.total.staffCost === null ? '–' : fmtMoney(d.total.staffCost)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Tahmini kâr" value={fmtMoney(d.total.profit)} note={d.total.marginPct !== null ? `Marj ${fmtPct(d.total.marginPct)}` : undefined} trend={d.total.profit < 0 ? 'bad' : 'good'} />
+            </Grid>
+          </Grid>
+          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+            <ExportButtons path={`/finance/reports/profit/export${financeQs(full)}`} name="tahmini-kar" disabled={d.rows.length === 0} />
+          </Stack>
+          <TableContainer component={Card}>
+            <Table size="small" aria-label="Tahmini kâr">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Dönem</TableCell>
+                  <TableCell align="right">Ciro</TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                    Gider
+                  </TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                    Sabit maliyet
+                  </TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                    Personel
+                  </TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                    Diğer (tahsilat − ödeme)
+                  </TableCell>
+                  <TableCell align="right">Tahmini kâr</TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                    Marj
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {d.rows.map((r) => (
+                  <TableRow key={r.key}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {r.label}
+                      {r.hasManualRevenue && (
+                        <Typography variant="caption" color="text.secondary" component="div">
+                          elle ciro
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell align="right" sx={num}>
+                      {fmtMoney(r.revenue)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                      {fmtMoney(r.expenses)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                      {fmtMoney(r.fixedCosts)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, display: { xs: 'none', md: 'table-cell' } }}>
+                      <Money v={r.staffCost} />
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, display: { xs: 'none', md: 'table-cell' } }}>
+                      {fmtMoney(r.otherCollections - r.otherPayments)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, fontWeight: 600 }}>
+                      {fmtMoney(r.profit)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      {pct(r.marginPct)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
+    </>
+  );
+}
+
+export function FinanceReportsPage() {
+  const scope = useFinanceScope();
+  const { range, setRange, error: rangeError } = useRange();
+  const [tab, setTab] = useState<TabKey>('daily');
+  const params: Record<string, string> = { ...filterOf(range, scope.branchId) };
+  return (
+    <>
+      <PageHeader title="Gider ve kasa raporları" subtitle="Günlük ciro, gider ve kasa farkı; gider dağılımı ve tahmini kâr." />
+      <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange} />
+      {rangeError && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {rangeError}
+        </Alert>
+      )}
+      <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label="Rapor">
+        <Tab value="daily" label="Günlük özet" />
+        <Tab value="expenses" label="Gider grafiği" />
+        <Tab value="closing" label="Kasa kapanış giderleri" />
+        <Tab value="profit" label="Tahmini kâr" />
+      </Tabs>
+      {tab === 'daily' && <Daily params={params} />}
+      {tab === 'expenses' && <ExpenseChart params={params} />}
+      {tab === 'closing' && <ClosingExpenses params={params} />}
+      {tab === 'profit' && <Profit params={params} />}
+    </>
+  );
+}

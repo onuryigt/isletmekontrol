@@ -7,12 +7,13 @@
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
 
-export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB';
+export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
   BONUS: 'Prim ve hedef',
   POS_HUB: 'Kasa bağlantı merkezi',
+  FINANCE: 'Gider ve kasa',
 };
 
 const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
@@ -21,6 +22,12 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   BONUS_SELF: 'BONUS',
   BONUS_MANAGE: 'BONUS',
   POS_HUB_MANAGE: 'POS_HUB',
+  FINANCE_VIEW: 'FINANCE',
+  FINANCE_MANAGE: 'FINANCE',
+  FINANCE_APPROVE: 'FINANCE',
+  CASH_CLOSE_SUBMIT: 'FINANCE',
+  CASH_CLOSE_EDIT: 'FINANCE',
+  CASH_CLOSE_DELETE: 'FINANCE',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
