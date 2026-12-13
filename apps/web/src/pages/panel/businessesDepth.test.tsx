@@ -33,7 +33,7 @@ describe('işletme yardımcıları', () => {
       member('1', [{ branchId: BRANCH_ID }]),
       member('2', [{ businessId: BUSINESS_ID, branchId: null }]),
       member('3', [{ businessId: B2 }]),
-      member('4', [{ branchId: BRANCH_ID }], { status: 'SUSPENDED' } as Partial<Member>),
+      member('4', [{ branchId: BRANCH_ID }], { status: 'DISABLED' }),
     ];
     expect(businessStaff(BUSINESS_ID, [branch], members)).toBe(2);
   });

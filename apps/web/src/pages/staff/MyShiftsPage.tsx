@@ -4,12 +4,13 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { Shift, ShiftRequest } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { dayKey, fmtDateTime, fmtLongDay, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../../lib/format';
+import { addDays, dayKey, fmtDateTime, fmtLongDay, startOfWeek, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, timeOf, upcomingRange } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { openShiftCount } from '../../lib/availability';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useAvailableOpenShifts, useMyShiftRequests, useShifts } from '../../lib/queries';
 import { crossBranchText, expiryText, isOpen, requestSummary } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
+import { hoursText, nextShift, shiftMinutes, untilText, weekTotals } from './myShiftInsights';
 import { StaffShell } from './StaffShell';
 
 /** Bildirimden gelinen talebin kartı görünür olsun. */
@@ -124,6 +125,11 @@ export function MyShiftsPage() {
   const { data: access } = useAccess();
   const params = useMemo(() => upcomingRange(), []);
   const shifts = useShifts(params);
+  const weekParams = useMemo(() => {
+    const from = startOfWeek(new Date());
+    return { from: from.toISOString(), to: addDays(from, 14).toISOString() };
+  }, []);
+  const weekShifts = useShifts(weekParams);
   const requests = useMyShiftRequests(can(access, 'SHIFT_VIEW'));
   const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
   const openCount = openShiftCount(openShifts.data);
@@ -142,6 +148,8 @@ export function MyShiftsPage() {
   const openByShift = new Map(all.filter((r) => r.direction === 'OUT' && isOpen(r)).map((r) => [r.shift.id, r]));
   const now = Date.now();
   const focusMissing = !!focusId && requests.isSuccess && !all.some((r) => r.id === focusId);
+  const next = nextShift(shifts.data ?? [], me);
+  const totals = weekShifts.data ? weekTotals(weekShifts.data, me) : null;
 
   return (
     <StaffShell title="Vardiyam">
@@ -172,6 +180,42 @@ export function MyShiftsPage() {
         </Box>
       )}
 
+      {(next || totals) && (
+        <Card component="section" aria-label="Özet" sx={{ mb: 3 }}>
+          <CardContent>
+            {next && (
+              <Typography fontWeight={700}>
+                {next.state === 'now'
+                  ? `Şu an vardiyadasınız; bitişe ${untilText(next.minutesLeft)} var.`
+                  : `Sıradaki vardiyanız ${untilText(next.minutesUntil)} sonra başlıyor.`}
+              </Typography>
+            )}
+            {next && (
+              <Typography variant="body2" color="text.secondary">
+                {next.shift.branchName} · {hoursText(shiftMinutes(next.shift))}
+              </Typography>
+            )}
+            {totals && (
+              <Stack direction="row" spacing={3} sx={{ mt: next ? 1.5 : 0 }}>
+                {totals.map((w) => (
+                  <Box key={w.label} aria-label={`${w.label} planlı`} component="section">
+                    <Typography variant="caption" color="text.secondary">
+                      {w.label}
+                    </Typography>
+                    <Typography fontWeight={700}>{w.minutes ? hoursText(w.minutes) : 'Vardiya yok'}</Typography>
+                    {w.days > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        {w.days} gün · {7 - w.days} gün boş
+                      </Typography>
+                    )}
+                  </Box>
+                ))}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
         Önümüzdeki iki hafta
       </Typography>
@@ -197,6 +241,9 @@ export function MyShiftsPage() {
                       <Stack direction="row" justifyContent="space-between">
                         <Typography variant="h6" component="p">
                           {timeOf(s.startsAt)} – {timeOf(s.endsAt)}
+                          <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+                            {hoursText(shiftMinutes(s))}
+                          </Typography>
                         </Typography>
                         <Typography color="text.secondary" sx={{ alignSelf: 'center' }}>
                           {me && s.membershipId !== me ? `${s.personName} · ` : ''}
