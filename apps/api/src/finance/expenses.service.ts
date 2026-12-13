@@ -25,13 +25,25 @@ import {
 } from './finance-common';
 import { detectDocument, FinanceDocumentStorage, maxDocumentBytes } from './finance-document-storage';
 import { CreateExpenseDto, ExpenseListQueryDto, UpdateExpenseDto } from './finance.dto';
+import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 
 export interface UploadedDocument {
   buffer: Buffer;
   size: number;
 }
 
-export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT';
+export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE';
+
+interface DocOwner {
+  id: string;
+  businessId: string;
+  createdById: string | null;
+  source?: string;
+  /** Fatura belgesinde durum: iptal edilen faturaya belge eklenmez. */
+  invoiceStatus?: string;
+}
+
+const DOCUMENT_WRITERS = ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const;
 
 const EXPENSE_INCLUDE = {
   branch: { select: { name: true } },
@@ -71,7 +83,7 @@ export class ExpensesService {
     private readonly storage: FinanceDocumentStorage,
   ) {}
 
-  private view(e: ExpenseRow, docs: ReturnType<typeof documentsOf> extends Promise<infer M> ? M : never, canManage: boolean) {
+  private view(e: ExpenseRow, docs: ReturnType<typeof documentsOf> extends Promise<infer M> ? M : never, canManage: boolean, tags: TagView[] = []) {
     return {
       id: e.id,
       businessId: e.businessId,
@@ -85,6 +97,10 @@ export class ExpensesService {
       paymentMethod: e.paymentMethod,
       paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey],
       supplierName: e.supplierName,
+      supplierId: e.supplierId,
+      /** Onaylı bir faturadan oluştuysa o fatura: gider elle değiştirilemez. */
+      invoiceId: e.invoiceId,
+      tags,
       source: e.source,
       sourceLabel: EXPENSE_SOURCE_LABEL[e.source],
       recurring: e.occurrence ? { occurrenceId: e.occurrence.id, costId: e.occurrence.recurringCost.id, name: e.occurrence.recurringCost.name } : null,
@@ -93,13 +109,15 @@ export class ExpensesService {
       updatedByName: e.updatedByName,
       updatedAt: e.updatedAt,
       documents: docs.get(e.id) ?? [],
-      canManage,
+      canManage: canManage && e.source !== 'INVOICE',
     };
   }
 
-  private where(branches: FinBranch[], range: { from: string; to: string }, q: ExpenseListQueryDto): Prisma.ExpenseWhereInput {
+  private where(branches: FinBranch[], range: { from: string; to: string }, q: ExpenseListQueryDto, tagged: string[] | null = null): Prisma.ExpenseWhereInput {
     const term = q.q?.trim();
     return {
+      ...(q.supplierId ? { supplierId: q.supplierId } : {}),
+      ...(tagged ? { id: { in: tagged } } : {}),
       branchId: { in: branches.map((b) => b.id) },
       deletedAt: null,
       businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) },
@@ -118,7 +136,7 @@ export class ExpensesService {
     return this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
-      const where = this.where(branches, range, q);
+      const where = this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null);
       const [rows, byCategory, byMethod] = await Promise.all([
         tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }], take: LIST_LIMIT + 1 }),
         tx.expense.groupBy({ by: ['categoryId'], where, _sum: { amount: true }, _count: { _all: true } }),
@@ -130,6 +148,7 @@ export class ExpensesService {
       const nameOf = new Map(names.map((n) => [n.id, n.name]));
       const items = rows.slice(0, LIST_LIMIT);
       const docs = await documentsOf(tx, 'EXPENSE', items.map((e) => e.id));
+      const tags = await tagsOf(tx, 'EXPENSE', items.map((e) => e.id));
 
       // Ciroya oran: yalnızca bütün listelenen şubelerde ciroyu görebilen için.
       const seesRevenue = branches.length > 0 && branches.every((b) => access.coversBranch('FINANCE_VIEW', b));
@@ -147,7 +166,7 @@ export class ExpensesService {
       return {
         from: range.from,
         to: range.to,
-        items: items.map((e) => this.view(e, docs, access.coversBranch('FINANCE_MANAGE', { id: e.branchId, businessId: e.businessId }))),
+        items: items.map((e) => this.view(e, docs, access.coversBranch('FINANCE_MANAGE', { id: e.branchId, businessId: e.businessId }), tags.get(e.id) ?? [])),
         truncated: rows.length > LIST_LIMIT,
         total: { amount: total, count },
         byCategory: byCategory
@@ -169,7 +188,7 @@ export class ExpensesService {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
       const rows = await tx.expense.findMany({
-        where: this.where(branches, range, q),
+        where: this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null),
         include: EXPENSE_INCLUDE,
         orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
         take: EXPORT_LIMIT,
@@ -221,6 +240,8 @@ export class ExpensesService {
       if (category.archivedAt) throw new BadRequestException('Arşivlenmiş kategoriye gider yazılamaz.');
       if (dto.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, branch.id, day);
       const name = await actorName(tx, access);
+      const supplier = await resolveSupplier(tx, branch.businessId, dto);
+      if (dto.tagIds?.length && !manager) throw new ForbiddenException('Etiket takmak için gider yönetme yetkisi gerekir.');
       const row = await tx.expense.create({
         data: {
           accountId: access.accountId,
@@ -231,7 +252,8 @@ export class ExpensesService {
           description: clean(dto.description),
           amount: dto.amount,
           paymentMethod: dto.paymentMethod,
-          supplierName: clean(dto.supplierName),
+          supplierName: supplier?.supplierName ?? null,
+          supplierId: supplier?.supplierId ?? null,
           source: dto.fromClosing || !manager ? 'CLOSING' : 'MANUAL',
           createdById: access.membershipId,
           createdByName: name,
@@ -244,7 +266,9 @@ export class ExpensesService {
         entityId: row.id,
         meta: { branchName: branch.name, businessDate: day, category: category.name, amount: dto.amount, paymentMethod: dto.paymentMethod },
       });
-      return this.view(row, new Map(), manager);
+      await setTags(tx, access.accountId, branch.businessId, 'EXPENSE', row.id, dto.tagIds, expenseTagFits);
+      const tags = dto.tagIds?.length ? await tagsOf(tx, 'EXPENSE', [row.id]) : new Map<string, TagView[]>();
+      return this.view(row, new Map(), manager, tags.get(row.id) ?? []);
     });
   }
 
@@ -270,6 +294,7 @@ export class ExpensesService {
     return this.db.run(access, async (tx) => {
       const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
+      if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Değiştirmek için faturanın onayını kaldırın.');
       await this.assertCanChange(tx, access, e);
       const branch = await coveredBranch(tx, access, e.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
       const manager = access.coversBranch('FINANCE_MANAGE', branch);
@@ -290,6 +315,8 @@ export class ExpensesService {
         categoryId = category.id;
       }
       const name = await actorName(tx, access);
+      const supplier = await resolveSupplier(tx, e.businessId, dto, e.supplierId);
+      if (dto.tagIds !== undefined && !manager) throw new ForbiddenException('Etiket takmak için gider yönetme yetkisi gerekir.');
       const updated = await tx.expense.update({
         where: { id },
         data: {
@@ -298,7 +325,7 @@ export class ExpensesService {
           amount: dto.amount ?? e.amount,
           paymentMethod: method,
           ...(dto.description !== undefined ? { description: clean(dto.description) } : {}),
-          ...(dto.supplierName !== undefined ? { supplierName: clean(dto.supplierName) } : {}),
+          ...(supplier ? supplier : {}),
           updatedById: access.membershipId,
           updatedByName: name,
         },
@@ -314,8 +341,10 @@ export class ExpensesService {
           after: { businessDate: day, amount: updated.amount, paymentMethod: updated.paymentMethod, category: updated.category.name },
         },
       });
+      await setTags(tx, access.accountId, e.businessId, 'EXPENSE', id, dto.tagIds, expenseTagFits);
       const docs = await documentsOf(tx, 'EXPENSE', [id]);
-      return this.view(updated, docs, manager);
+      const tags = await tagsOf(tx, 'EXPENSE', [id]);
+      return this.view(updated, docs, manager, tags.get(id) ?? []);
     });
   }
 
@@ -325,6 +354,7 @@ export class ExpensesService {
     return this.db.run(access, async (tx) => {
       const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
+      if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Silmek için faturanın onayını kaldırın ya da faturayı iptal edin.');
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');
       if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
@@ -342,7 +372,12 @@ export class ExpensesService {
   // --- Belgeler (fiş, fatura) ---
 
   /** Belgenin bağlı olduğu kaydın şubesi. */
-  private async ownerBranch(tx: Tx, ownerType: DocumentOwner, ownerId: string): Promise<{ id: string; businessId: string; createdById: string | null; source?: string }> {
+  private async ownerBranch(tx: Tx, ownerType: DocumentOwner, ownerId: string): Promise<DocOwner> {
+    if (ownerType === 'INVOICE') {
+      const i = await tx.ledgerInvoice.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true, deletedAt: true, status: true } });
+      if (!i || i.deletedAt) throw new NotFoundException('Belge bulunamadı.');
+      return { id: i.branchId, businessId: i.businessId, createdById: i.createdById, invoiceStatus: i.status };
+    }
     if (ownerType === 'EXPENSE') {
       const e = await tx.expense.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true, deletedAt: true, source: true } });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
@@ -358,13 +393,20 @@ export class ExpensesService {
     return { id: p.branchId, businessId: p.businessId, createdById: p.createdById };
   }
 
-  private canWriteDocument(access: Access, owner: { id: string; businessId: string; createdById: string | null; source?: string }) {
+  private canWriteDocument(access: Access, owner: DocOwner) {
+    if (owner.invoiceStatus) {
+      // Faturaya ekli dosya: giren kişi onaya kadar, onaylayan iptal edilmediği sürece ekleyip kaldırabilir.
+      if (owner.invoiceStatus === 'CANCELLED') return false;
+      if (access.coversBranch('INVOICE_APPROVE', owner)) return true;
+      return owner.invoiceStatus !== 'APPROVED' && access.coversBranch('INVOICE_CREATE', owner);
+    }
+    if (owner.source === 'INVOICE') return false;
     if (access.coversBranch('FINANCE_MANAGE', owner)) return true;
     return owner.source === 'CLOSING' && owner.createdById === access.membershipId && (access.coversBranch('CASH_CLOSE_SUBMIT', owner) || access.coversBranch('CASH_CLOSE_EDIT', owner));
   }
 
   async addDocument(access: Access, ownerType: DocumentOwner, ownerId: string, file: UploadedDocument | undefined) {
-    requireAny(access, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
+    requireAny(access, DOCUMENT_WRITERS);
     if (!file || !file.buffer?.length) throw new BadRequestException('Belge seçin.');
     if (file.size > maxDocumentBytes()) throw new BadRequestException(`Belge en fazla ${Math.round(maxDocumentBytes() / 1024 / 1024)} MB olabilir.`);
     const kind = detectDocument(file.buffer);
@@ -395,7 +437,7 @@ export class ExpensesService {
   }
 
   async removeDocument(access: Access, id: string) {
-    requireAny(access, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
+    requireAny(access, DOCUMENT_WRITERS);
     const key = await this.db.run(access, async (tx) => {
       const doc = await tx.financeDocument.findUnique({ where: { id } });
       if (!doc) throw new NotFoundException('Belge bulunamadı.');
@@ -409,12 +451,12 @@ export class ExpensesService {
   }
 
   async documentFile(access: Access, id: string): Promise<{ mimeType: string; data: Buffer }> {
-    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
+    requireAny(access, ['FINANCE_VIEW', ...DOCUMENT_WRITERS, 'INVOICE_DELETE']);
     const doc = await this.db.run(access, async (tx) => {
       const d = await tx.financeDocument.findUnique({ where: { id } });
       if (!d) throw new NotFoundException('Belge bulunamadı.');
       const owner = await this.ownerBranch(tx, d.ownerType, d.ownerId);
-      const sees = access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
+      const sees = owner.invoiceStatus ? LEDGER_READERS.some((p) => access.coversBranch(p, owner)) : access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
       if (!sees) throw new ForbiddenException('Bu belgeyi görme yetkiniz yok.');
       return d;
     });

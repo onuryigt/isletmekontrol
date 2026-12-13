@@ -80,6 +80,10 @@ export const PERMISSIONS = [
   { key: 'CASH_CLOSE_SUBMIT', label: 'Gün sonu kasa kapanışı gir ve gönder', group: 'Gider ve kasa', scopes: ABR },
   { key: 'CASH_CLOSE_EDIT', label: 'Gönderilmiş kasa kapanışını düzenle', group: 'Gider ve kasa', scopes: ABR },
   { key: 'CASH_CLOSE_DELETE', label: 'Kasa kapanışını sil', group: 'Gider ve kasa', scopes: ABR },
+  // Cari ve fatura (48. aşama, FINANCE modülü). Görmek FINANCE_VIEW ile; girmek, onaylamak ve silmek ayrı izinlerdir.
+  { key: 'INVOICE_CREATE', label: 'Fatura, ödeme, tahsilat ve irsaliye gir, düzenle ve onaya gönder; cari kart aç', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'INVOICE_APPROVE', label: 'Faturaları onayla, reddet, onayı kaldır ya da iptal et', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'INVOICE_DELETE', label: 'Taslak ya da reddedilmiş faturayı sil', group: 'Gider ve kasa', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },

@@ -178,6 +178,13 @@ model Account {
   ackConfirmations      AckDocumentConfirmation[]
   ackResponses          AckDocumentResponse[]
   ackMarks              AckDocumentMark[]
+  ledgerParties         LedgerParty[]
+  ledgerTags            LedgerTag[]
+  ledgerTagLinks        LedgerTagLink[]
+  vatGroups             VatGroup[]
+  ledgerInvoices        LedgerInvoice[]
+  ledgerInvoiceLines    LedgerInvoiceLine[]
+  ledgerAllocations     LedgerAllocation[]
 
   @@map("accounts")
 }
@@ -220,6 +227,10 @@ model Business {
   cashClosings         CashClosing[]
   manualRevenues       ManualRevenue[]
   ackAudiences         AckDocumentAudience[]
+  ledgerParties        LedgerParty[]
+  ledgerTags           LedgerTag[]
+  vatGroups            VatGroup[]
+  ledgerInvoices       LedgerInvoice[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -275,6 +286,8 @@ model Branch {
   financeSettings      FinanceBranchSettings?
   cashClosingReminders CashClosingReminder[]
   ackAudiences         AckDocumentAudience[]
+  ledgerInvoices       LedgerInvoice[]           @relation("LedgerInvoiceBranch")
+  ledgerCounterDocs    LedgerInvoice[]           @relation("LedgerInvoiceCounterBranch")
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -3003,6 +3016,8 @@ enum ExpenseSource {
   RECURRING
   /// Kasa kapanışı formundan eklendi.
   CLOSING
+  /// Onaylanan gider faturasından oluştu (48. aşama).
+  INVOICE
 }
 
 enum RecurringAmountType {
@@ -3064,6 +3079,8 @@ enum FinanceDocumentOwner {
   EXPENSE
   RECURRING_COST
   OTHER_PAYMENT
+  /// Fatura, ödeme, tahsilat ya da irsaliye belgesi (48. aşama).
+  INVOICE
 }
 
 /// Gider kategorisi. İşletmeye özeldir; silinmez, arşivlenir.
@@ -3106,6 +3123,10 @@ model Expense {
   /// Tedarikçi adı (serbest metin). Tedarikçi kartları 48. aşamada bağlanır.
   supplierName  String?              @map("supplier_name")
   source        ExpenseSource        @default(MANUAL)
+  /// Tedarikçi kartı (48. aşama). Ad alanı yedek olarak kalır.
+  supplierId    String?              @map("supplier_id") @db.Uuid
+  /// Onaylanan gider faturasından oluştuysa o fatura (48. aşama).
+  invoiceId     String?              @unique @map("invoice_id") @db.Uuid
   createdById   String?              @map("created_by_id") @db.Uuid
   createdByName String               @map("created_by_name")
   updatedById   String?              @map("updated_by_id") @db.Uuid
@@ -3121,11 +3142,14 @@ model Expense {
   branch     Branch                   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   category   ExpenseCategory          @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
   occurrence RecurringCostOccurrence?
+  supplier   LedgerParty?             @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  invoice    LedgerInvoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([branchId, businessDate])
   @@index([categoryId])
+  @@index([supplierId])
   @@map("expenses")
 }
 
@@ -3138,6 +3162,8 @@ model RecurringCost {
   categoryId    String               @map("category_id") @db.Uuid
   name          String
   supplierName  String?              @map("supplier_name")
+  /// Tedarikçi kartı (48. aşama).
+  supplierId    String?              @map("supplier_id") @db.Uuid
   amount        Int
   amountType    RecurringAmountType  @default(FIXED) @map("amount_type")
   schedule      RecurringSchedule
@@ -3160,10 +3186,12 @@ model RecurringCost {
   branch      Branch                    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   category    ExpenseCategory           @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
   occurrences RecurringCostOccurrence[]
+  supplier    LedgerParty?              @relation(fields: [supplierId], references: [id], onDelete: SetNull)
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([branchId])
+  @@index([supplierId])
   @@map("recurring_costs")
 }
 
@@ -3421,4 +3449,289 @@ model FinanceDocument {
   @@index([accountId])
   @@index([ownerType, ownerId])
   @@map("finance_documents")
+}
+
+// ---------------------------------------------------------------------------
+// Cari ve fatura (48. aşama, FINANCE modülü). Tutarlar kuruş.
+// ---------------------------------------------------------------------------
+
+enum LedgerTagDirection {
+  BOTH
+  INCOME
+  EXPENSE
+}
+
+enum LedgerTagOwner {
+  PARTY
+  INVOICE
+  INVOICE_LINE
+  EXPENSE
+  RECURRING_COST
+}
+
+enum LedgerInvoiceKind {
+  /// Gelir (satış) faturası.
+  SALES
+  /// Gider (alış) faturası.
+  PURCHASE
+  /// Tedarikçiye yapılan ödeme.
+  PAYMENT
+  /// İrsaliye: bakiyeyi etkilemez.
+  DISPATCH
+  /// Müşteriden alınan tahsilat.
+  COLLECTION
+}
+
+enum LedgerInvoiceStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LedgerPartyType {
+  SUPPLIER
+  CUSTOMER
+  /// Hesabın kendi şubesi (şubeler arası belge): cari bakiyesi oluşmaz.
+  BRANCH
+}
+
+/// Cari kart: tedarikçi, müşteri işletme ya da ikisi birden. İşletmeye özeldir; silinmez, arşivlenir.
+model LedgerParty {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  name            String
+  isSupplier      Boolean   @default(false) @map("is_supplier")
+  isCustomer      Boolean   @default(false) @map("is_customer")
+  contactName     String?   @map("contact_name")
+  phone           String?
+  fax             String?
+  email           String?
+  address         String?
+  city            String?
+  taxOffice       String?   @map("tax_office")
+  /// VKN (10 hane) ya da TCKN (11 hane). İşletmede tekildir.
+  taxId           String?   @map("tax_id")
+  iban            String?
+  /// Varsayılan vade (gün): fatura tarihine eklenerek vade önerilir.
+  paymentTermDays Int?      @map("payment_term_days")
+  note            String?
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String    @map("created_by_name")
+  archivedAt      DateTime? @map("archived_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business       Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  invoices       LedgerInvoice[]
+  expenses       Expense[]
+  recurringCosts RecurringCost[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, taxId])
+  @@index([accountId])
+  @@index([businessId, name])
+  @@map("ledger_parties")
+}
+
+/// Etiket: yönlü (gelir / gider), renkli; fatura, kalem, gider, sabit maliyet ve cari kartta ortak.
+model LedgerTag {
+  id         String             @id @default(uuid()) @db.Uuid
+  accountId  String             @map("account_id") @db.Uuid
+  businessId String             @map("business_id") @db.Uuid
+  name       String
+  direction  LedgerTagDirection @default(BOTH)
+  /// Renk anahtarı (sabit paletten).
+  color      String             @default("green")
+  archivedAt DateTime?          @map("archived_at")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  links    LedgerTagLink[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, name])
+  @@index([accountId])
+  @@map("ledger_tags")
+}
+
+/// Etiketin bir kayda takılması.
+model LedgerTagLink {
+  id        String         @id @default(uuid()) @db.Uuid
+  accountId String         @map("account_id") @db.Uuid
+  tagId     String         @map("tag_id") @db.Uuid
+  ownerType LedgerTagOwner @map("owner_type")
+  ownerId   String         @map("owner_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tag     LedgerTag @relation(fields: [accountId, tagId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([tagId, ownerType, ownerId])
+  @@index([accountId])
+  @@index([ownerType, ownerId])
+  @@map("ledger_tag_links")
+}
+
+/// Ürün KDV grubu: ad, sıra ve oran. Fatura kalemi oranı kendi satırında saklar; grup değişse de eski kalem değişmez.
+model VatGroup {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  /// Yüzde (0-100).
+  rate       Int
+  sortOrder  Int       @default(0) @map("sort_order")
+  /// Hazır grubun anahtarı (ör. VAT20). Kullanıcının eklediğinde boş.
+  systemKey  String?   @map("system_key")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business            @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  lines    LedgerInvoiceLine[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, systemKey])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("vat_groups")
+}
+
+/// Belge: gelir faturası, gider faturası, ödeme, tahsilat ya da irsaliye. Yalnızca onaylı belge bakiyeyi etkiler.
+model LedgerInvoice {
+  id                String                @id @default(uuid()) @db.Uuid
+  accountId         String                @map("account_id") @db.Uuid
+  businessId        String                @map("business_id") @db.Uuid
+  branchId          String                @map("branch_id") @db.Uuid
+  kind              LedgerInvoiceKind
+  status            LedgerInvoiceStatus   @default(DRAFT)
+  /// İade belgesi: bakiyeye ters işaretle girer (yalnızca gelir ve gider faturasında).
+  isReturn          Boolean               @default(false) @map("is_return")
+  partyType         LedgerPartyType       @map("party_type")
+  partyId           String?               @map("party_id") @db.Uuid
+  counterBranchId   String?               @map("counter_branch_id") @db.Uuid
+  documentNo        String                @map("document_no")
+  documentDate      DateTime              @map("document_date") @db.Date
+  dueDate           DateTime?             @map("due_date") @db.Date
+  description       String?
+  /// Ödeme ve tahsilatta ödeme şekli.
+  paymentMethod     ExpensePaymentMethod? @map("payment_method")
+  /// Gider faturasında: onayda bu kategoriye gider kaydı açılır.
+  expenseCategoryId String?               @map("expense_category_id") @db.Uuid
+  /// Kalemlerin iskonto sonrası KDV hariç toplamı.
+  subtotal          Int                   @default(0)
+  lineDiscountTotal Int                   @default(0) @map("line_discount_total")
+  /// Fatura geneli iskonto (KDV hariç).
+  discount          Int                   @default(0)
+  otvTotal          Int                   @default(0) @map("otv_total")
+  shipping          Int                   @default(0)
+  shippingVatRate   Int                   @default(20) @map("shipping_vat_rate")
+  shippingVat       Int                   @default(0) @map("shipping_vat")
+  vatTotal          Int                   @default(0) @map("vat_total")
+  /// Yuvarlama farkı (kuruş, eksi olabilir).
+  rounding          Int                   @default(0)
+  grandTotal        Int                   @default(0) @map("grand_total")
+  /// [{ rate, base, vat }]
+  vatBreakdown      Json                  @default("[]") @map("vat_breakdown")
+  createdById       String?               @map("created_by_id") @db.Uuid
+  createdByName     String                @map("created_by_name")
+  updatedById       String?               @map("updated_by_id") @db.Uuid
+  updatedByName     String?               @map("updated_by_name")
+  submittedAt       DateTime?             @map("submitted_at")
+  submittedById     String?               @map("submitted_by_id") @db.Uuid
+  submittedByName   String?               @map("submitted_by_name")
+  decidedAt         DateTime?             @map("decided_at")
+  decidedById       String?               @map("decided_by_id") @db.Uuid
+  decidedByName     String?               @map("decided_by_name")
+  /// Ret, onayı kaldırma ya da iptal gerekçesi.
+  decisionReason    String?               @map("decision_reason")
+  deletedAt         DateTime?             @map("deleted_at")
+  deletedById       String?               @map("deleted_by_id") @db.Uuid
+  deletedByName     String?               @map("deleted_by_name")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  account       Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business      Business            @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch        Branch              @relation("LedgerInvoiceBranch", fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  party         LedgerParty?        @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  counterBranch Branch?             @relation("LedgerInvoiceCounterBranch", fields: [counterBranchId], references: [id], onDelete: SetNull)
+  lines         LedgerInvoiceLine[]
+  allocations   LedgerAllocation[]  @relation("LedgerAllocationInvoice")
+  payments      LedgerAllocation[]  @relation("LedgerAllocationPayment")
+  expense       Expense?
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, documentDate])
+  @@index([partyId, documentDate])
+  @@index([businessId, status])
+  @@map("ledger_invoices")
+}
+
+/// Fatura ya da irsaliye kalemi. Kendi ürün adını, birimini, oranını ve tutarlarını taşır.
+model LedgerInvoiceLine {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  sortOrder     Int      @default(0) @map("sort_order")
+  productName   String   @map("product_name")
+  quantity      Decimal  @db.Decimal(14, 3)
+  unit          String
+  /// Birim fiyat (kuruş, iki ondalık).
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(16, 2)
+  vatIncluded   Boolean  @default(false) @map("vat_included")
+  vatRate       Int      @map("vat_rate")
+  vatGroupId    String?  @map("vat_group_id") @db.Uuid
+  /// miktar x birim fiyat (kuruş).
+  gross         Int
+  /// Satır iskontosu (fiyatla aynı esasta).
+  discount      Int      @default(0)
+  /// İskonto sonrası KDV hariç tutar.
+  net           Int
+  /// Fatura iskontosundan bu satıra düşen pay.
+  discountShare Int      @default(0) @map("discount_share")
+  otv           Int      @default(0)
+  /// KDV matrahı: net - pay + ÖTV.
+  base          Int
+  vat           Int
+  total         Int
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  invoice  LedgerInvoice @relation(fields: [accountId, invoiceId], references: [accountId, id], onDelete: Cascade)
+  vatGroup VatGroup?     @relation(fields: [vatGroupId], references: [id], onDelete: SetNull)
+
+  @@index([accountId])
+  @@index([invoiceId, sortOrder])
+  @@index([accountId, productName])
+  @@map("ledger_invoice_lines")
+}
+
+/// Ödeme ya da tahsilatın bir faturaya eşlenmesi. Yalnızca onaylı ödeme faturanın açık tutarını düşürür.
+model LedgerAllocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  /// Ödeme ya da tahsilat belgesi.
+  paymentId String   @map("payment_id") @db.Uuid
+  /// Kapatılan fatura.
+  invoiceId String   @map("invoice_id") @db.Uuid
+  amount    Int
+  createdAt DateTime @default(now()) @map("created_at")
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payment LedgerInvoice @relation("LedgerAllocationPayment", fields: [accountId, paymentId], references: [accountId, id], onDelete: Cascade)
+  invoice LedgerInvoice @relation("LedgerAllocationInvoice", fields: [accountId, invoiceId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([paymentId, invoiceId])
+  @@index([accountId])
+  @@index([invoiceId])
+  @@map("ledger_allocations")
 }
