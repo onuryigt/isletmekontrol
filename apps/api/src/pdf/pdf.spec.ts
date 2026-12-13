@@ -68,6 +68,8 @@ describe('pdf yardımcıları', () => {
       restDayWorkMinutes: 0,
       holidayWorkMinutes: 0,
       leaveType: null,
+      leavePaid: null,
+      weeklyOffMarked: false,
       restDay: isoWeekday(day) === 7,
       holiday: null,
       open: false,
