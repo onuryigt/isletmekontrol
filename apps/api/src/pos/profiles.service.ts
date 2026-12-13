@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -36,7 +36,7 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
     where: { id: terminalId },
     select: { id: true, settings: true, branch: { select: { businessId: true } }, profile: { select: { id: true, name: true, role: true, settings: true, archivedAt: true } }, bridge: { select: { id: true, name: true, revokedAt: true } } },
   });
-  const business = await tx.posSettings.findUnique({ where: { businessId: t.branch.businessId }, select: { settings: true } });
+  const business = await tx.posSettings.findUnique({ where: { businessId: t.branch.businessId }, select: { settings: true, offline: true } });
   const profile = t.profile && !t.profile.archivedAt ? t.profile : null;
   const role: TerminalRole = profile && isRole(profile.role) ? profile.role : 'CASHIER';
   const { values, source } = effectiveSettings({ business: business?.settings, profile: profile?.settings, terminal: t.settings });
@@ -47,6 +47,8 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
     bridge: t.bridge && !t.bridge.revokedAt ? { id: t.bridge.id, name: t.bridge.name } : null,
     settings: values,
     source,
+    /** POS-10a: çevrimdışı satış (işletme düzeyi). */
+    offline: readOffline(business?.offline),
   };
   const version = createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 16);
   return { ...body, version };
@@ -88,6 +90,9 @@ export class PosProfilesService {
         settings: business,
         effective: effectiveSettings({ business }).values,
         defaults: DEFAULT_SETTINGS,
+        // POS-10a: çevrimdışı satış (işletme düzeyi; PUT /pos/settings `offline` ile değişir).
+        offline: readOffline(row?.offline),
+        offlineDefaults: DEFAULT_OFFLINE,
         keys: SETTING_KEYS,
         updatedByName: row?.updatedByName ?? null,
         updatedAt: row?.updatedAt ?? null,
@@ -106,18 +111,40 @@ export class PosProfilesService {
     });
   }
 
+  /**
+   * İşletme ayarları. `settings` verilirse katman tümüyle değişir; POS-10a:
+   * `offline` verilirse çevrimdışı ayarının yalnız verilen alanları değişir.
+   * İkisinden biri gerekli.
+   */
   async put(access: Access, dto: PutSettingsDto) {
-    const settings = parseLayer(dto.settings);
+    if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', 'Değiştirilecek ayar gönderilmedi.');
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       const before = await tx.posSettings.findUnique({ where: { businessId: dto.businessId } });
       const by = await actorName(tx, access);
+      const offlineBefore = readOffline(before?.offline);
+      const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
+      const data = {
+        ...(settings !== undefined ? { settings: settings as Prisma.InputJsonValue } : {}),
+        ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}),
+        updatedByName: by,
+      };
       await tx.posSettings.upsert({
         where: { businessId: dto.businessId },
-        create: { accountId: access.accountId, businessId: dto.businessId, settings: settings as Prisma.InputJsonValue, updatedByName: by },
-        update: { settings: settings as Prisma.InputJsonValue, updatedByName: by },
+        create: { accountId: access.accountId, businessId: dto.businessId, settings: (settings ?? {}) as Prisma.InputJsonValue, ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}), updatedByName: by },
+        update: data,
       });
-      await audit(tx, access, { action: 'pos.settings_updated', entityType: 'Business', entityId: dto.businessId, meta: { before: (before?.settings ?? {}) as Prisma.InputJsonValue, after: settings as Prisma.InputJsonValue } });
+      await audit(tx, access, {
+        action: 'pos.settings_updated',
+        entityType: 'Business',
+        entityId: dto.businessId,
+        meta: {
+          before: (before?.settings ?? {}) as Prisma.InputJsonValue,
+          after: (settings ?? before?.settings ?? {}) as Prisma.InputJsonValue,
+          ...(offline !== undefined ? { offline: { before: offlineBefore, after: offline } } : {}),
+        },
+      });
       return this.branchIds(tx, dto.businessId);
     });
     await this.notify(ids);
@@ -171,6 +198,10 @@ export class PosProfilesService {
     await this.notify(res.ids);
     return (await this.get(access, res.businessId)).profiles.find((p) => p.id === id)!;
   }
+}
+
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 function parseLayerSafe(raw: unknown) {

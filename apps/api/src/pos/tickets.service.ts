@@ -17,6 +17,10 @@
  * satırla birlikte silinir ve adedi üst satırın adediyle değişir; doğrudan
  * hedeflenemez.
  *
+ * POS-10a: çevrimdışı kuyruk — açılışta istemci kimliği (`id`), `offline`,
+ * `clientAt`, `tempNumber`; komutta `offline`, `clientAt` (olaya yazılır). Toplu
+ * yeniden oynatma `offline.service.ts`te ve bu sınıfın `open`/`command`ını kullanır.
+ *
  * POS-4: ikram, iptal/zayi, indirim, servis ücreti, fiyat değiştirme, adisyon
  * iptali, masa taşıma/birleştirme, kalem taşıma (bkz. ticket-ops.ts). Toplamlar
  * `pricing.priceTicket` ile hesaplanır. Kayda geçmiş (taslak olmayan) kalem
@@ -152,6 +156,10 @@ export function ticketView(t: TicketRow) {
     cancel: t.status === 'CANCELLED' && (t.cancelReason || t.cancelledByName) ? { reason: t.cancelReason, note: t.cancelNote, byName: t.cancelledByName } : null,
     mergedIntoId: t.mergedIntoId,
     ticketNote: t.ticketNote,
+    // POS-10a: çevrimdışı açıldı mı, cihazdaki geçici numara, cihaz saatiyle açılış.
+    offline: t.offline,
+    offlineNumber: t.offlineNumber,
+    clientOpenedAt: t.clientOpenedAt,
     lines: active.map((l) => {
       const children = (kids.get(l.id) ?? []).map((c) => childView(c, kids));
       const lineTotal = l.total + children.reduce((a, c) => a + subtreeTotal(c), 0);
@@ -244,6 +252,21 @@ const lockedError = (t: TicketRow, held: NonNullable<ReturnType<typeof lockView>
 const sentError = (line: { id: string; name: string }) =>
   new BadRequestException({ statusCode: 400, code: 'POS_LINE_SENT', lineId: line.id, message: `${line.name} kayda geçti; çıkarmak için iptal ya da zayi seçin.` });
 
+/** 409 POS_TICKET_ID_TAKEN: istemcinin ürettiği adisyon kimliği başka bir işlemle kullanılmış. */
+const idTakenError = () =>
+  new ConflictException({ statusCode: 409, code: 'POS_TICKET_ID_TAKEN', message: 'Bu adisyon kimliği başka bir işlemde kullanılmış; adisyon yeni kimlikle açılmalı.' });
+
+/** POS-10a: cihaz saati en çok bu kadar ileride olabilir; fazlası sunucu saatine çekilir (reddedilmez). */
+export const CLIENT_CLOCK_SKEW_MS = 5 * 60_000;
+
+/** Kuyruktan gelen işlemin cihaz saati: yoksa ya da bozuksa null, 5 dk'dan çok ilerideyse şimdiki an. */
+export function clientTime(raw: string | undefined | null, now = Date.now()): Date | null {
+  if (!raw) return null;
+  const at = new Date(raw).getTime();
+  if (!Number.isFinite(at)) return null;
+  return new Date(at > now + CLIENT_CLOCK_SKEW_MS ? now : at);
+}
+
 const roleError = (role: TerminalRole, what: string) =>
   new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
 
@@ -275,6 +298,9 @@ export class PosTicketsService {
       return this.announce(ctx, await this.db.run({ accountId: ctx.accountId }, async (tx) => {
         const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
         if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+        // POS-10a: istemci kimliği başka bir işlemle kullanılmışsa açılmaz (başka hesaptaki kimlik
+        // görünmez; o durumda oluşturma birincil anahtardan düşer, aşağıdaki catch aynı hatayı verir).
+        if (dto.id && (await tx.posTicket.findUnique({ where: { id: dto.id }, select: { id: true } }))) throw idTakenError();
         const cfg = await terminalSettings(tx, ctx.terminalId);
         if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
         let table: { id: string; name: string } | null = null;
@@ -296,13 +322,24 @@ export class PosTicketsService {
         // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
         const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
+        const clientAt = clientTime(dto.clientAt);
         const t = await tx.posTicket.create({
           data: {
+            // POS-10a: kuyruktan gelen adisyon istemcinin kimliğiyle açılır (komutlar o kimliği hedefler).
+            ...(dto.id ? { id: dto.id } : {}),
             accountId: ctx.accountId,
             businessId: ctx.businessId,
             branchId: ctx.branchId,
             terminalId: ctx.terminalId,
+            // Gerçek numarayı her zaman sunucu verir; cihazdaki geçici numara `offlineNumber`da kalır.
             number: (max._max.number ?? 0) + 1,
+            // `openedAt` bilerek sunucu saatidir (varsayılan): adisyon sunucuya ulaştığında açılmış sayılır.
+            // Açık adisyonun satış kaydı ve iş günü kapanışta `closedAt`'e göre yeniden belirlenir; masa
+            // süresi/renk ve "son kapananlar" sunucu saatine göre çalışır. Cihaz saati güvenilir değildir
+            // (kayabilir), bu yüzden yalnız bilgi olarak `clientOpenedAt`ta saklanır.
+            offline: !!dto.offline,
+            offlineNumber: dto.tempNumber ?? null,
+            clientOpenedAt: clientAt,
             orderType: table ? 'DINE_IN' : 'TAKEAWAY',
             openedByMembershipId: ctx.membershipId,
             openedByName: ctx.staffName,
@@ -325,17 +362,26 @@ export class PosTicketsService {
             ticketId: t.id,
             clientOpId: dto.clientOpId,
             type: 'OPEN',
-            payload: { orderType: t.orderType, ...(table ? { tableId: table.id, tableName: table.name } : {}), ...(dto.guestCount ? { guestCount: dto.guestCount } : {}), ...(t.customerName ? { customerName: t.customerName } : {}) },
+            payload: {
+              orderType: t.orderType,
+              ...(table ? { tableId: table.id, tableName: table.name } : {}),
+              ...(dto.guestCount ? { guestCount: dto.guestCount } : {}),
+              ...(t.customerName ? { customerName: t.customerName } : {}),
+              ...(dto.tempNumber ? { tempNumber: dto.tempNumber } : {}),
+            },
             versionAfter: 1,
             terminalId: ctx.terminalId,
             membershipId: ctx.membershipId,
             actorName: ctx.staffName,
+            offline: !!dto.offline,
+            clientAt,
           },
         });
         return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
       }));
     } catch (e) {
-      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
+      // Aynı işlem aynı anda iki kez geldiyse ilki açtı; değilse istemci kimliği başkasınındır.
+      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, dto.id ? idTakenError : undefined);
       throw e;
     }
   }
@@ -421,10 +467,10 @@ export class PosTicketsService {
     return res;
   }
 
-  private async byOp(ctx: StaffCtx, clientOpId: string) {
+  private async byOp(ctx: StaffCtx, clientOpId: string, missing?: () => Error) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true } });
-      if (!seen) throw new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
+      if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
       return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
     });
   }
@@ -825,7 +871,7 @@ export class PosTicketsService {
       }
     }
 
-    await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
+    await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()) });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor };
   }
 
@@ -882,6 +928,8 @@ export class PosTicketsService {
         actorName: ctx.staffName,
         amount: ev.amount ?? null,
         approvalId: ev.approvalId ?? null,
+        offline: ev.offline ?? false,
+        clientAt: ev.clientAt ?? null,
       },
     });
 

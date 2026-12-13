@@ -1,5 +1,5 @@
 import { colorFor, minutesOpen, tableState } from './floor';
-import { canSell, canTakePayment, DEFAULT_SETTINGS, effectiveSettings, normalizeColorRules, normalizePartial, SettingsError } from './settings';
+import { canSell, canTakePayment, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, normalizeColorRules, normalizePartial, readOffline, SettingsError } from './settings';
 
 describe('POS-3 ayar kalıtımı', () => {
   it('varsayılan → işletme → profil → terminal; her anahtarın kaynağı', () => {
@@ -91,5 +91,16 @@ describe('POS-3 masa durumu ve renk eşiği', () => {
     expect(tableState([t({ itemCount: 2 })], null)).toBe('OPEN');
     expect(tableState([t({ itemCount: 2 }), t({ billRequestedAt: 'x' })], null)).toBe('BILL');
     expect(tableState([t({ billRequestedAt: 'x' }), t({ payingAt: 'x' })], null)).toBe('PAYING');
+  });
+});
+
+describe('POS-10a çevrimdışı ayarı', () => {
+  it('eksik ya da geçersiz alan varsayılanı alır', () => {
+    expect(readOffline(null)).toEqual(DEFAULT_OFFLINE);
+    expect(readOffline({ enabled: false, maxMinutes: 60 })).toEqual({ enabled: false, maxMinutes: 60, allowCash: true });
+    expect(readOffline({ maxMinutes: 10, allowCash: 'evet' })).toEqual(DEFAULT_OFFLINE);
+    expect(readOffline({ maxMinutes: 721 }).maxMinutes).toBe(240);
+    expect(readOffline({ maxMinutes: 720 }).maxMinutes).toBe(720);
+    expect(readOffline([1, 2])).toEqual(DEFAULT_OFFLINE);
   });
 });

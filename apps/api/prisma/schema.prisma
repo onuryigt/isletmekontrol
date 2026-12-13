@@ -284,6 +284,7 @@ model Account {
   posApprovalRules        PosApprovalRule[]
   posApprovals            PosApproval[]
   posPromotions           PosPromotion[]
+  posSyncReports          PosSyncReport[]
 
   @@map("accounts")
 }
@@ -7065,15 +7066,19 @@ model PosTerminal {
   settings         Json?
   /// Yazıcı/ÖKC köprüsü olarak kullanılan terminal (aynı şubede).
   bridgeTerminalId String?   @map("bridge_terminal_id") @db.Uuid
+  // ---- POS-10a ----
+  /// Son eşitleme: çevrimdışı kuyruğun başarılı gönderimi ya da eşitleme raporu (sunucu saati).
+  lastSyncAt       DateTime? @map("last_sync_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  account Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branch  Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  tickets PosTicket[]
-  profile PosTerminalProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
-  bridge  PosTerminal?        @relation("PosTerminalBridge", fields: [bridgeTerminalId], references: [id], onDelete: SetNull)
-  bridged PosTerminal[]       @relation("PosTerminalBridge")
+  account     Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch      Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  tickets     PosTicket[]
+  syncReports PosSyncReport[]
+  profile     PosTerminalProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  bridge      PosTerminal?        @relation("PosTerminalBridge", fields: [bridgeTerminalId], references: [id], onDelete: SetNull)
+  bridged     PosTerminal[]       @relation("PosTerminalBridge")
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -7393,6 +7398,13 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  // ---- POS-10a: çevrimdışı ----
+  /// Terminal çevrimdışıyken açıldı (kuyruktan geldi).
+  offline              Boolean         @default(false)
+  /// Cihazda gösterilen geçici numara (Ç-3); sunucu numarası `number`.
+  offlineNumber        Int?            @map("offline_number")
+  /// Cihaz saatiyle açılış (bilgi amaçlı; `openedAt` sunucu saatidir).
+  clientOpenedAt       DateTime?       @map("client_opened_at")
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
@@ -7523,21 +7535,25 @@ model PosTicketPayment {
 /// Adisyon olay günlüğü: her komut (kim, hangi cihaz, ne). `clientOpId` aynı
 /// komutun ikinci kez uygulanmasını önler (çevrimdışı kuyruğun temeli).
 model PosTicketEvent {
-  id           String   @id @default(uuid()) @db.Uuid
-  accountId    String   @map("account_id") @db.Uuid
-  ticketId     String   @map("ticket_id") @db.Uuid
-  clientOpId   String?  @map("client_op_id") @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  ticketId     String    @map("ticket_id") @db.Uuid
+  clientOpId   String?   @map("client_op_id") @db.Uuid
   type         String
   payload      Json?
-  versionAfter Int      @map("version_after")
-  terminalId   String?  @map("terminal_id") @db.Uuid
-  membershipId String?  @map("membership_id") @db.Uuid
-  actorName    String   @map("actor_name")
+  versionAfter Int       @map("version_after")
+  terminalId   String?   @map("terminal_id") @db.Uuid
+  membershipId String?   @map("membership_id") @db.Uuid
+  actorName    String    @map("actor_name")
   /// POS-4: işlemin parasal etkisi (kuruş; iptal/zayi/ikram/indirim/fiyat düşüşü), günlük limit ve şüpheli işlem raporu için.
   amount       Int?
   /// POS-4: yerinde onay kaydı.
-  approvalId   String?  @map("approval_id") @db.Uuid
-  createdAt    DateTime @default(now()) @map("created_at")
+  approvalId   String?   @map("approval_id") @db.Uuid
+  /// POS-10a: işlem terminal çevrimdışıyken yapıldı (kuyruktan geldi).
+  offline      Boolean   @default(false)
+  /// POS-10a: işlemin cihazda yapıldığı an (cihaz saati; 5 dk'dan çok ilerideyse sunucu saati).
+  clientAt     DateTime? @map("client_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
@@ -7547,6 +7563,35 @@ model PosTicketEvent {
   @@index([ticketId, createdAt])
   @@index([membershipId, type, createdAt])
   @@map("pos_ticket_events")
+}
+
+/// POS-10a: terminalin çevrimdışı dönemi ve eşitlemesinin özeti (cihaz gönderir).
+model PosSyncReport {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  terminalId   String    @map("terminal_id") @db.Uuid
+  membershipId String?   @map("membership_id") @db.Uuid
+  staffName    String?   @map("staff_name")
+  /// Bağlantının koptuğu an (cihaz saati).
+  startedAt    DateTime  @map("started_at")
+  /// Bağlantının geri geldiği / kuyruğun boşaldığı an (cihaz saati).
+  endedAt      DateTime? @map("ended_at")
+  queued       Int       @default(0)
+  sent         Int       @default(0)
+  conflicts    Int       @default(0)
+  discarded    Int       @default(0)
+  /// "Çevrimdışını dene" (test kipi) dönemi.
+  test         Boolean   @default(false)
+  /// Eşitleme günlüğü: kısa olaylar (en çok 200).
+  detail       Json
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  terminal PosTerminal @relation(fields: [accountId, terminalId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([terminalId, createdAt])
+  @@map("pos_sync_reports")
 }
 
 // ---- POS-2: seçenek, porsiyon, set menü, hazır not (docs/pos-2.md) ----
@@ -7810,6 +7855,8 @@ model PosSettings {
   businessId    String   @unique @map("business_id") @db.Uuid
   /// Yalnız işletmede değiştirilen anahtarlar (gerisi varsayılan).
   settings      Json
+  /// POS-10a: çevrimdışı satış ayarları (işletme düzeyi; bkz. settings.ts `OfflineSettings`).
+  offline       Json?
   updatedByName String?  @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")

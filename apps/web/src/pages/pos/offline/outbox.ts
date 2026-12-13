@@ -1,0 +1,241 @@
+/**
+ * POS-10a: kalıcı komut kuyruğu (docs/pos-cevrimdisi.md §2).
+ *
+ * Her kuyruğa alınabilen komut önce buraya (IndexedDB) yazılır, sonra
+ * gönderilir. Sayfa yenilense, sekme kapansa da kalır. Kayıt silinmez:
+ * yalnız sunucu uyguladığında ya da kişi çakışmada açıkça "Vazgeç" /
+ * "Sunucudakini koru" dediğinde (eşitleme günlüğüne yazılır) çıkar.
+ *
+ * Bellekte bir aynası tutulur: ekran kuyruğu eşzamanlı okur; yazımlar
+ * sırayla (tek zincir) IndexedDB'ye gider.
+ */
+import type { TicketCommand } from '../../../lib/pos';
+import type { PosDb } from './idb';
+import type { ConflictInfo } from './rebase';
+
+export const OUTBOX_LIMIT = 500;
+/** %80: uyarı. */
+export const OUTBOX_WARN = Math.floor(OUTBOX_LIMIT * 0.8);
+
+export type OutboxState = 'queued' | 'sending' | 'conflict' | 'auth';
+
+export interface OpenSpec {
+  /** İstemcinin ürettiği adisyon kimliği (UUID v4). */
+  id: string;
+  tableId?: string;
+  tableName?: string | null;
+  areaName?: string | null;
+  guestCount?: number;
+  customerName?: string;
+  /** Çevrimdışı geçici numara ("Ç-2"). */
+  tempNumber?: number;
+}
+
+/** Yeniden uygulama (rebase) için komut anındaki kalem hali. */
+export interface LineBase {
+  lineId?: string;
+  quantity?: number;
+  note?: string | null;
+  sent?: boolean;
+  name?: string;
+  /** Kalem henüz kuyruktaki bir eklemenin geçici kalemiydi: sunucuda karşılaştırılacak hal yok. */
+  fromTmp?: boolean;
+}
+
+export interface OutboxEntry {
+  /** Gönderim sırası (IndexedDB anahtarı). */
+  seq: number;
+  /** clientOpId: kuyruğa girerken bir kez üretilir, her denemede aynısı gider. */
+  opId: string;
+  terminalId: string;
+  ticketId: string;
+  kind: 'OPEN' | 'COMMAND';
+  open?: OpenSpec;
+  cmd?: TicketCommand;
+  base?: LineBase;
+  membershipId: string;
+  staffName: string;
+  /** Cihaz saati (ISO). */
+  createdAt: string;
+  /** Kesikken (ya da ilk gönderimi ağ hatası alınca) kuyruğa girdi: sunucuya `offline: true` ve `clientAt` gider. */
+  offline: boolean;
+  state: OutboxState;
+  attempts: number;
+  /** 409 sonrası kaç kez yeniden uygulandı (sonsuz döngüye karşı). */
+  rebases?: number;
+  /** Bir sonraki deneme (ms, cihaz saati). */
+  nextAt?: number;
+  lastError?: { status: number; code?: string; message: string };
+  conflict?: ConflictInfo;
+}
+
+export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
+
+export class OutboxFullError extends Error {
+  readonly code = 'POS_OUTBOX_FULL';
+  constructor() {
+    super('Kuyruk dolu: bağlantı gelene kadar yeni işlem eklenemez. Kuyruktaki işlemler korunuyor.');
+    this.name = 'OutboxFullError';
+  }
+}
+
+const TMP = /^tmp-/;
+export const isTmpLine = (id: string | undefined | null): id is string => !!id && TMP.test(id);
+
+/** Komutun hedef kalemi (varsa). */
+export function cmdLineId(cmd: TicketCommand | undefined): string | undefined {
+  if (!cmd) return undefined;
+  return 'lineId' in cmd && typeof cmd.lineId === 'string' ? cmd.lineId : undefined;
+}
+
+/** Geçici kalem kimliğinden onu üreten eklemenin clientOpId'si (`tmp-<opId>` ya da `tmp-<opId>-<k>`). */
+export function tmpOwner(lineId: string): string | null {
+  const m = /^tmp-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-\d+)?$/i.exec(lineId);
+  return m ? m[1] : null;
+}
+
+export class Outbox {
+  private list: OutboxEntry[] = [];
+  private sending = new Set<number>();
+  private listeners = new Set<(entries: OutboxEntry[]) => void>();
+  private chain: Promise<unknown> = Promise.resolve();
+  private snapshot: OutboxEntry[] = [];
+  readonly ready: Promise<void>;
+
+  constructor(private readonly db: PosDb) {
+    this.ready = this.db
+      .getAll<OutboxEntry>('outbox')
+      .then((rows) => {
+        // Gönderilirken sayfa kapandıysa yeniden kuyrukta (aynı clientOpId güvenli).
+        this.list = rows.map((r) => (r.state === 'sending' ? { ...r, state: 'queued' as const } : r)).sort((a, b) => a.seq - b.seq);
+        this.emit();
+      })
+      .catch(() => undefined);
+  }
+
+  /** Eşzamanlı görünüm (gönderilmekte olanlar `sending`). */
+  entries(): OutboxEntry[] {
+    return this.snapshot;
+  }
+
+  get size(): number {
+    return this.list.length;
+  }
+
+  forTicket(ticketId: string): OutboxEntry[] {
+    return this.snapshot.filter((e) => e.ticketId === ticketId);
+  }
+
+  find(seq: number): OutboxEntry | undefined {
+    return this.snapshot.find((e) => e.seq === seq);
+  }
+
+  byOp(opId: string): OutboxEntry | undefined {
+    return this.snapshot.find((e) => e.opId === opId);
+  }
+
+  subscribe(fn: (entries: OutboxEntry[]) => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  /** Dinleyicilere yeniden haber ver (bekleme durumu değişti). */
+  touch() {
+    this.emit();
+  }
+
+  private emit() {
+    this.snapshot = this.list.map((e) => (this.sending.has(e.seq) ? { ...e, state: 'sending' as const } : e));
+    for (const fn of [...this.listeners]) fn(this.snapshot);
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Kuyruğa yazar (kalıcı). Kuyruk doluysa `OutboxFullError`. */
+  add(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    return this.serial(async () => {
+      await this.ready;
+      if (this.list.length >= OUTBOX_LIMIT) throw new OutboxFullError();
+      const value = { ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 } as Omit<OutboxEntry, 'seq'>;
+      const seq = (await this.db.put('outbox', value)) as number;
+      const stored = { ...value, seq } as OutboxEntry;
+      this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
+      this.emit();
+      return stored;
+    });
+  }
+
+  /** Kaydı günceller (kalıcı). */
+  update(seq: number, patch: Partial<Omit<OutboxEntry, 'seq'>>): Promise<OutboxEntry | undefined> {
+    return this.updateMany([seq], () => patch).then((r) => r[0]);
+  }
+
+  updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
+    const set = new Set(seqs);
+    const changed: OutboxEntry[] = [];
+    this.list = this.list.map((e) => {
+      if (!set.has(e.seq)) return e;
+      const p = patch(e);
+      if (!p) return e;
+      const next = { ...e, ...p } as OutboxEntry;
+      changed.push(next);
+      return next;
+    });
+    if (changed.length) this.emit();
+    return this.serial(async () => {
+      for (const e of changed) await this.db.put('outbox', e);
+      return changed;
+    });
+  }
+
+  remove(seqs: number | number[]): Promise<void> {
+    const list = Array.isArray(seqs) ? seqs : [seqs];
+    const set = new Set(list);
+    this.list = this.list.filter((e) => !set.has(e.seq));
+    for (const s of list) this.sending.delete(s);
+    this.emit();
+    return this.serial(() => this.db.delete('outbox', list));
+  }
+
+  /** Gönderilmekte işareti (yalnız bellekte; yenilemede `queued`). */
+  markSending(seqs: number[], on: boolean) {
+    for (const s of seqs) {
+      if (on) this.sending.add(s);
+      else this.sending.delete(s);
+    }
+    this.emit();
+  }
+
+  /** Geçici kalem kimliklerini sunucununkilerle değiştirir (sonraki komutlar). */
+  rewriteLineIds(ticketId: string, map: Record<string, string>): Promise<OutboxEntry[]> {
+    if (!Object.keys(map).length) return Promise.resolve([]);
+    const targets = this.list.filter((e) => e.ticketId === ticketId && e.cmd && map[cmdLineId(e.cmd) ?? ''] !== undefined).map((e) => e.seq);
+    return this.updateMany(targets, (e) => {
+      const old = cmdLineId(e.cmd)!;
+      return { cmd: { ...e.cmd!, lineId: map[old] } as TicketCommand, base: e.base ? { ...e.base, lineId: map[old] } : e.base };
+    });
+  }
+
+  /** İstemci kimlikli adisyon sunucuda başka kimlik aldıysa sonraki kayıtlar. */
+  rewriteTicketId(from: string, to: string): Promise<OutboxEntry[]> {
+    if (from === to) return Promise.resolve([]);
+    return this.updateMany(
+      this.list.filter((e) => e.ticketId === from).map((e) => e.seq),
+      () => ({ ticketId: to }),
+    );
+  }
+
+  /** Hepsini siler (eşleme kaldırıldı). */
+  clear(): Promise<void> {
+    this.list = [];
+    this.sending.clear();
+    this.emit();
+    return this.serial(() => this.db.clear('outbox'));
+  }
+}

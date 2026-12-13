@@ -2,6 +2,8 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
+import { OFFLINE_MINUTES_MAX, OFFLINE_MINUTES_MIN } from './settings';
+
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -89,10 +91,23 @@ export class BusinessSettingsQueryDto {
   @IsUUID() businessId!: string;
 }
 
+/** POS-10a: işletmenin çevrimdışı satış ayarı; verilmeyen alan değişmez. */
+export class OfflineSettingsDto {
+  @IsOptional() @IsBoolean({ message: 'Çevrimdışı satış açık/kapalı olmalı.' }) enabled?: boolean;
+  @IsOptional()
+  @IsInt({ message: 'Çevrimdışı satış süresi 30–720 dakika arasında tam sayı olmalı.' })
+  @Min(OFFLINE_MINUTES_MIN, { message: 'Çevrimdışı satış süresi 30–720 dakika arasında tam sayı olmalı.' })
+  @Max(OFFLINE_MINUTES_MAX, { message: 'Çevrimdışı satış süresi 30–720 dakika arasında tam sayı olmalı.' })
+  maxMinutes?: number;
+  @IsOptional() @IsBoolean({ message: 'Çevrimdışı nakit ödeme açık/kapalı olmalı.' }) allowCash?: boolean;
+}
+
 export class PutSettingsDto {
   @IsUUID() businessId!: string;
-  /** İşletme katmanı, tam liste (null değer: varsayılan). */
-  @IsObject() settings!: Record<string, unknown>;
+  /** İşletme katmanı, tam liste (null değer: varsayılan). Verilmezse değişmez (POS-10a: yalnız `offline` gönderilebilir). */
+  @IsOptional() @IsObject() settings?: Record<string, unknown>;
+  /** POS-10a: çevrimdışı satış ayarı (işletme düzeyi; kısmi). */
+  @IsOptional() @ValidateNested() @Type(() => OfflineSettingsDto) offline?: OfflineSettingsDto;
 }
 
 export const ROLE_VALUES = ['CASHIER', 'ORDER', 'CUSTOMER_DISPLAY', 'KDS', 'KIOSK', 'PRINT_BRIDGE'] as const;

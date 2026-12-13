@@ -219,3 +219,29 @@ export function effectiveSettings(layers: { business?: unknown; profile?: unknow
 export function isRole(v: unknown): v is TerminalRole {
   return typeof v === 'string' && (TERMINAL_ROLES as readonly string[]).includes(v);
 }
+
+// ---- POS-10a: çevrimdışı satış (işletme düzeyi; profil ve terminalde ezilmez) ----
+
+export interface OfflineSettings {
+  /** Bağlantı kesikken satış sürsün mü (kuyruk). Kapalıyken terminal kesikte yeni işlem almaz. */
+  enabled: boolean;
+  /** Çevrimdışı satış süresi (dk, 30–720): dolunca yeni adisyon açılmaz, kuyruk korunur. */
+  maxMinutes: number;
+  /** Kesikken nakit ödeme ve adisyon kapama (POS-10b kullanır). */
+  allowCash: boolean;
+}
+
+export const OFFLINE_MINUTES_MIN = 30;
+export const OFFLINE_MINUTES_MAX = 720;
+export const DEFAULT_OFFLINE: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true };
+
+/** Saklanmış çevrimdışı ayarını sessizce okur: eksik ya da geçersiz alan varsayılanı alır. */
+export function readOffline(raw: unknown): OfflineSettings {
+  const out: OfflineSettings = { ...DEFAULT_OFFLINE };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.enabled === 'boolean') out.enabled = r.enabled;
+  if (typeof r.allowCash === 'boolean') out.allowCash = r.allowCash;
+  if (Number.isInteger(r.maxMinutes) && (r.maxMinutes as number) >= OFFLINE_MINUTES_MIN && (r.maxMinutes as number) <= OFFLINE_MINUTES_MAX) out.maxMinutes = r.maxMinutes as number;
+  return out;
+}

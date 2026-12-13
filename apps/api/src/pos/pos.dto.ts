@@ -390,6 +390,15 @@ export class OpenTicketDto {
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
   @IsUUID() clientOpId!: string;
+  // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
+  /** İstemcinin ürettiği adisyon kimliği (UUID v4). Kuyruktaki komutlar bu kimliği hedefler. */
+  @IsOptional() @IsUUID('4', { message: 'Adisyon kimliği UUID v4 olmalı.' }) id?: string;
+  /** Terminal çevrimdışıyken açıldı. */
+  @IsOptional() @IsBoolean() offline?: boolean;
+  /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
+  @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
+  /** Cihazda gösterilen geçici numara (Ç-3 → 3). Sunucu numarası ayrıca verilir. */
+  @IsOptional() @IsInt() @Min(1) @Max(9999) tempNumber?: number;
 }
 
 export class TicketListQueryDto {
@@ -478,4 +487,9 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
   /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  // ---- POS-10a ----
+  /** İşlem terminal çevrimdışıyken yapıldı (kuyruktan geliyor). */
+  @IsOptional() @IsBoolean() offline?: boolean;
+  /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
+  @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
 }

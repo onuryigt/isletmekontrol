@@ -1,0 +1,65 @@
+/** POS-10a istek gövdeleri: kuyruğun toplu yeniden oynatılması ve eşitleme raporu (docs/pos-cevrimdisi.md §7). */
+import { plainToInstance, Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+import { OpenTicketDto, TicketCommandDto } from './pos.dto';
+
+/** Bir istekte en çok bu kadar işlem. */
+export const REPLAY_MAX_OPS = 100;
+/** Eşitleme raporundaki günlük kaydı sınırı. */
+export const SYNC_DETAIL_MAX = 200;
+
+const REPLAY_KINDS = ['OPEN', 'COMMAND'] as const;
+export type ReplayKind = (typeof REPLAY_KINDS)[number];
+
+/**
+ * Kuyruk kaydı: `OPEN` (gövde `POST /pos/tickets` ile aynı) ya da `COMMAND`
+ * (gövde `POST /pos/tickets/:id/commands` ile aynı, adisyon `ticketId`).
+ * Gövde türe göre ilgili sınıfa çevrilir ve aynı kurallarla doğrulanır.
+ */
+export class ReplayOpDto {
+  @IsIn(REPLAY_KINDS, { message: 'İşlem türü OPEN ya da COMMAND olmalı.' }) kind!: ReplayKind;
+  @ValidateIf((o: ReplayOpDto) => o.kind === 'COMMAND')
+  @IsUUID(undefined, { message: 'Komutun adisyon kimliği (ticketId) gerekli.' })
+  ticketId?: string;
+  @Transform(({ value, obj }) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const kind = (obj as { kind?: unknown }).kind;
+    return kind === 'OPEN' ? plainToInstance(OpenTicketDto, value) : kind === 'COMMAND' ? plainToInstance(TicketCommandDto, value) : value;
+  })
+  @ValidateNested()
+  body!: OpenTicketDto | TicketCommandDto;
+}
+
+export class ReplayDto {
+  @IsArray() @ArrayMaxSize(REPLAY_MAX_OPS, { message: `Bir gönderimde en çok ${REPLAY_MAX_OPS} işlem olabilir.` }) @ValidateNested({ each: true }) @Type(() => ReplayOpDto) ops!: ReplayOpDto[];
+}
+
+/** Eşitleme günlüğünün bir kaydı (kısa; serbest alan yok). */
+export class SyncLogItemDto {
+  @IsDateString({ strict: true }) at!: string;
+  /** Olay türü: ör. offline, online, queued, sent, conflict, discarded, auth, test_on, test_off. */
+  @IsString() @Length(1, 40) type!: string;
+  @IsOptional() @IsUUID() opId?: string;
+  @IsOptional() @IsUUID() ticketId?: string;
+  @IsOptional() @IsString() @Length(1, 60) code?: string;
+  @IsOptional() @IsString() @Length(0, 300) message?: string;
+  @IsOptional() @IsString() @Length(0, 80) staffName?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) count?: number;
+}
+
+export class SyncReportDto {
+  /** İsteğe bağlı istemci kimliği: aynı rapor yeniden gönderilirse tek kayıt. */
+  @IsOptional() @IsUUID() id?: string;
+  /** Bağlantının koptuğu an (cihaz saati). */
+  @IsDateString({ strict: true }, { message: 'startedAt ISO 8601 tarih-saat olmalı.' }) startedAt!: string;
+  /** Bağlantının geldiği / kuyruğun boşaldığı an. */
+  @IsOptional() @IsDateString({ strict: true }, { message: 'endedAt ISO 8601 tarih-saat olmalı.' }) endedAt?: string;
+  @IsInt() @Min(0) @Max(100_000) queued!: number;
+  @IsInt() @Min(0) @Max(100_000) sent!: number;
+  @IsInt() @Min(0) @Max(100_000) conflicts!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) discarded?: number;
+  /** "Çevrimdışını dene" (test kipi). */
+  @IsOptional() @IsBoolean() test?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(SYNC_DETAIL_MAX, { message: `Eşitleme günlüğünde en çok ${SYNC_DETAIL_MAX} kayıt olabilir.` }) @ValidateNested({ each: true }) @Type(() => SyncLogItemDto) detail?: SyncLogItemDto[];
+}

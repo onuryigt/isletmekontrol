@@ -236,6 +236,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosApprovalRule: 'accountId',
   PosApproval: 'accountId',
   PosPromotion: 'accountId',
+  // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).
+  PosSyncReport: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

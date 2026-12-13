@@ -40,6 +40,12 @@ const INCLUDE = {
   branch: { select: { name: true, businessId: true, business: { select: { name: true } } } },
   profile: { select: { id: true, name: true, role: true, archivedAt: true } },
   bridge: { select: { id: true, name: true, revokedAt: true } },
+  // POS-10a: son eşitleme raporu (panelde "son çevrimdışı dönem").
+  syncReports: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { startedAt: true, endedAt: true, queued: true, sent: true, conflicts: true, discarded: true, test: true, staffName: true, createdAt: true },
+  },
 } as const;
 type Row = Prisma.PosTerminalGetPayload<{ include: typeof INCLUDE }>;
 
@@ -72,6 +78,9 @@ function view(t: Row) {
     settings: readLayer(t.settings),
     bridgeTerminalId: t.bridge && !t.bridge.revokedAt ? t.bridge.id : null,
     bridgeTerminalName: t.bridge && !t.bridge.revokedAt ? t.bridge.name : null,
+    // POS-10a
+    lastSyncAt: t.lastSyncAt,
+    lastSync: t.syncReports[0] ?? null,
   };
 }
 

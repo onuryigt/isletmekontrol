@@ -454,6 +454,8 @@ export const AUDIT_ACTIONS = {
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
   'pos.promotion_saved': 'Promosyon kaydedildi',
   'pos.promotion_archived': 'Promosyon arşivlendi',
+  // POS-10a
+  'pos.offline_sync': 'Satış terminali çevrimdışı kuyruğu eşitledi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
