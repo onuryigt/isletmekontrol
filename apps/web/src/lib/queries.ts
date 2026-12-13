@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  MemberProfile,
+  MembersOverview,
   AccountModule,
   OnboardingState,
   AttendanceMe,
@@ -51,6 +53,12 @@ function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey
 export const useBusinesses = (enabled = true) => useAccountQuery<Business[]>('businesses', '/businesses', enabled);
 export const useBranches = (enabled = true) => useAccountQuery<Branch[]>('branches', '/branches', enabled);
 export const useMembers = (enabled = true) => useAccountQuery<Member[]>('members', '/members', enabled);
+/** Kişi listesi için şu anki durum ve ayın saatleri. Mesai kayıtları değişince de yenilenir. */
+export const useMembersOverview = (month: string | undefined, enabled = true) =>
+  useAccountQuery<MembersOverview>('members', `/members/overview${qs({ month })}`, enabled, ['overview', month]);
+/** Personel kartı. */
+export const useMemberProfile = (id: string | undefined, month: string | undefined, enabled = true) =>
+  useAccountQuery<MemberProfile>('members', `/members/${id}/profile${qs({ month })}`, !!id && enabled, ['profile', id, month]);
 export const useInvitations = (enabled = true) => useAccountQuery<Invitation[]>('invitations', '/invitations', enabled);
 export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled);
 export const useOnboarding = (enabled = true) => useAccountQuery<OnboardingState>('onboarding', '/onboarding', enabled);
