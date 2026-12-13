@@ -1,0 +1,55 @@
+/**
+ * Yapay zekâ (56. aşama): asistan, ayarlar, kredi ve dış asistan bağlantıları
+ * tek sayfada, sekmeler adreste (`?sekme=`).
+ */
+import { Box, Tab, Tabs } from '@mui/material';
+import { useSearchParams } from 'react-router-dom';
+
+import { AssistantPanel } from '../../../components/assistant/AssistantPanel';
+import { PageHeader } from '../../../components/common';
+import { SectionCard } from '../../../components/ui';
+import { can } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
+import { AiConnectionsTab } from './AiConnectionsTab';
+import { AiCreditsTab } from './AiCreditsTab';
+import { AiSettingsTab } from './AiSettingsTab';
+
+type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
+
+export function AiPage() {
+  const { data: access } = useAccess();
+  const manage = can(access, 'AI_MANAGE');
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: 'asistan', label: 'Asistan' },
+    ...(manage ? ([{ key: 'ayarlar', label: 'Ayarlar' }, { key: 'kredi', label: 'Kredi' }] as const) : []),
+    { key: 'baglantilar', label: 'Dış asistan bağlantısı' },
+  ];
+  const [params, setParams] = useSearchParams();
+  const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'asistan';
+  const go = (next: TabKey) => {
+    const p = new URLSearchParams();
+    if (next !== 'asistan') p.set('sekme', next);
+    setParams(p, { replace: true });
+  };
+
+  return (
+    <Box>
+      <PageHeader title="Yapay zekâ" subtitle="İşletme verinizi kendi yetkinizle soran asistan, aylık kredi ve dış asistan bağlantıları." />
+      <Tabs value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
+        {tabs.map((t) => (
+          <Tab key={t.key} value={t.key} label={t.label} />
+        ))}
+      </Tabs>
+      {tab === 'asistan' && (
+        <SectionCard>
+          <Box sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
+            <AssistantPanel />
+          </Box>
+        </SectionCard>
+      )}
+      {tab === 'ayarlar' && <AiSettingsTab />}
+      {tab === 'kredi' && <AiCreditsTab />}
+      {tab === 'baglantilar' && <AiConnectionsTab />}
+    </Box>
+  );
+}

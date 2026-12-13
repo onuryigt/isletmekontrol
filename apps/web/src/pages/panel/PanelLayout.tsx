@@ -1,4 +1,5 @@
 import AvTimerIcon from '@mui/icons-material/AvTimer';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
@@ -111,6 +112,8 @@ import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
+import { AssistantButton } from '../../components/assistant/AssistantButton';
+import { AI_PATH } from '../../lib/ai';
 import { Logo } from '../auth/AuthShell';
 
 const DRAWER = 248;
@@ -248,6 +251,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
+      { to: AI_PATH, label: 'Yapay zekâ', icon: <AutoAwesomeIcon />, permission: 'AI_USE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
       { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
     ],
@@ -456,6 +460,7 @@ export function PanelLayout() {
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
             <ColorModeButton />
+            <AssistantButton />
             <NotificationBell variant="panel" />
             <Tooltip title={user?.fullName ?? ''}>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">

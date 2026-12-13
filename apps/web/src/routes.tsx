@@ -37,6 +37,7 @@ const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => (
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
 const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
+const AiPage = lazy(() => import('./pages/panel/ai/AiPage').then((m) => ({ default: m.AiPage })));
 const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
@@ -370,6 +371,7 @@ export function AppRoutes() {
           <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
+          <Route path="yapay-zeka" element={<RequirePermission permission="AI_USE"><AiPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
         </Route>

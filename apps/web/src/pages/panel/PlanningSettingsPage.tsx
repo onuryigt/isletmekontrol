@@ -44,12 +44,14 @@ import { minuteOf, minutesLabel, MODE_LABEL, PLANNING_KEYS, usePlanningRules, us
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { RolePlanningLimitsCard } from './PlanningLimits';
 
 const TABS = [
   { slug: 'istasyonlar', label: 'İstasyonlar' },
   { slug: 'hazir-vardiyalar', label: 'Hazır vardiyalar' },
   { slug: 'kadro', label: 'Kadro kuralları' },
   { slug: 'kurallar', label: 'Dinlenme ve ardışık gün' },
+  { slug: 'rol-sinirlari', label: 'Rol sınırları' },
 ] as const;
 type TabSlug = (typeof TABS)[number]['slug'];
 
@@ -672,6 +674,7 @@ export function PlanningSettingsPage() {
             </>
           )}
           {tab === 'kurallar' && <RulesTab key={businessId} businessId={businessId} />}
+          {tab === 'rol-sinirlari' && <RolePlanningLimitsCard />}
         </>
       )}
     </>

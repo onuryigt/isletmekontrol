@@ -1,0 +1,310 @@
+/**
+ * Yapay zekâ kredisi: bakiye (kalan, aylık, ek), kullanım geçmişi, süzgeçler
+ * adreste, CSV/Excel indirme. Yalnızca AI_MANAGE.
+ */
+import DownloadIcon from '@mui/icons-material/Download';
+import {
+  Box,
+  Button,
+  Grid,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TableSortLabel,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { Meter, SectionCard, StatTile } from '../../../components/ui';
+import {
+  type AiCreditKind,
+  type AiFeature,
+  FEATURE_LABEL,
+  fmtCredits,
+  fmtSignedCredits,
+  KIND_LABEL,
+  type UsageFilter,
+  type UsageItem,
+  useAiOverview,
+  usageQuery,
+  useUsage,
+} from '../../../lib/ai';
+import { saveBlob } from '../../../lib/download';
+import { addDays, dayKey, fmtDateTime } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+
+type Preset = 'bu-ay' | 'gecen-ay' | 'son-30' | 'son-90' | 'ozel';
+const PRESETS: { key: Preset; label: string }[] = [
+  { key: 'bu-ay', label: 'Bu ay' },
+  { key: 'gecen-ay', label: 'Geçen ay' },
+  { key: 'son-30', label: 'Son 30 gün' },
+  { key: 'son-90', label: 'Son 90 gün' },
+  { key: 'ozel', label: 'Tarih seç' },
+];
+
+/** Hazır dönemin başlangıç ve bitiş günü. */
+export function presetRange(p: Preset, now = new Date()): { from?: string; to?: string } {
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  if (p === 'bu-ay') return { from: dayKey(first), to: dayKey(now) };
+  if (p === 'gecen-ay') {
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return { from: dayKey(prev), to: dayKey(addDays(first, -1)) };
+  }
+  if (p === 'son-30') return { from: dayKey(addDays(now, -29)), to: dayKey(now) };
+  if (p === 'son-90') return { from: dayKey(addDays(now, -89)), to: dayKey(now) };
+  return {};
+}
+
+type SortKey = 'createdAt' | 'amount';
+
+export function AiCreditsTab() {
+  const overview = useAiOverview();
+  const { api } = useSession();
+  const [params, setParams] = useSearchParams();
+  const preset = (PRESETS.find((p) => p.key === params.get('donem'))?.key ?? 'bu-ay') as Preset;
+  const range = preset === 'ozel' ? { from: params.get('baslangic') ?? undefined, to: params.get('bitis') ?? undefined } : presetRange(preset);
+  const filter: UsageFilter = {
+    ...range,
+    kind: params.get('hareket') ?? undefined,
+    feature: params.get('ozellik') ?? undefined,
+    membershipId: params.get('kisi') ?? undefined,
+  };
+  const usage = useUsage(filter);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'createdAt', dir: 'desc' });
+  const [exportError, setExportError] = useState<unknown>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const set = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    setParams(next, { replace: true });
+  };
+
+  const rows = useMemo(() => {
+    const items = [...(usage.data?.items ?? [])];
+    items.sort((a, b) => {
+      const d = sort.key === 'amount' ? a.amount - b.amount : a.createdAt.localeCompare(b.createdAt);
+      return sort.dir === 'asc' ? d : -d;
+    });
+    return items;
+  }, [usage.data, sort]);
+
+  const download = async (format: 'csv' | 'xlsx') => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const q = usageQuery(filter);
+      const out = await api.download(`/ai/usage/export${q ? `${q}&` : '?'}format=${format}`, `yapay-zeka-kredi.${format}`);
+      saveBlob(out.blob, out.filename);
+    } catch (err) {
+      setExportError(err);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  if (overview.isPending) return <Loading rows={4} />;
+  if (overview.error) return <ErrorAlert error={overview.error} onRetry={() => overview.refetch()} />;
+  const b = overview.data!.balance;
+  const sortBy = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
+  const u = usage.data;
+
+  return (
+    <Stack spacing={3}>
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, sm: 4 }}>
+          <StatTile label="Kalan kredi" value={fmtCredits(b.balance)} trend={b.exhausted ? 'bad' : 'neutral'} note={b.exhausted ? 'Bu ayın kredisi bitti' : b.low ? 'Azaldı' : `Dönem ${b.period}`} />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 4 }}>
+          <StatTile label="Aylık ücretsiz kredi" value={`${b.monthly.used} / ${b.monthly.granted}`} note={`${fmtCredits(b.monthly.remaining)} kaldı`} />
+          <Box sx={{ mt: 1 }}>
+            <Meter value={b.monthly.used} max={Math.max(1, b.monthly.granted)} label="Aylık ücretsiz kredi kullanımı" />
+          </Box>
+        </Grid>
+        <Grid size={{ xs: 12, sm: 4 }}>
+          <StatTile label="Ek kredi" value={fmtCredits(b.extra)} note="Aydan aya devreder" />
+        </Grid>
+      </Grid>
+
+      <SectionCard
+        title="Kullanım geçmişi"
+        subtitle="Her kredi hareketi: aylık yükleme, kullanım, düzeltme ve ay sonunda düşen kredi."
+        action={
+          <Stack direction="row" spacing={1}>
+            <Button size="small" startIcon={<DownloadIcon />} disabled={exporting} onClick={() => download('csv')}>
+              CSV indir
+            </Button>
+            <Button size="small" startIcon={<DownloadIcon />} disabled={exporting} onClick={() => download('xlsx')}>
+              Excel indir
+            </Button>
+          </Stack>
+        }
+      >
+        <ErrorAlert error={exportError} />
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+          <TextField select size="small" label="Dönem" value={preset} onChange={(e) => set({ donem: e.target.value === 'bu-ay' ? null : e.target.value })} sx={{ minWidth: 150 }}>
+            {PRESETS.map((p) => (
+              <MenuItem key={p.key} value={p.key}>
+                {p.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          {preset === 'ozel' && (
+            <>
+              <TextField size="small" type="date" label="Başlangıç" value={params.get('baslangic') ?? ''} onChange={(e) => set({ baslangic: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label="Bitiş" value={params.get('bitis') ?? ''} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            </>
+          )}
+          <TextField select size="small" label="Hareket" value={params.get('hareket') ?? ''} onChange={(e) => set({ hareket: e.target.value })} sx={{ minWidth: 150 }}>
+            <MenuItem value="">Hepsi</MenuItem>
+            {(Object.keys(KIND_LABEL) as AiCreditKind[]).map((k) => (
+              <MenuItem key={k} value={k}>
+                {KIND_LABEL[k]}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Özellik" value={params.get('ozellik') ?? ''} onChange={(e) => set({ ozellik: e.target.value })} sx={{ minWidth: 170 }}>
+            <MenuItem value="">Hepsi</MenuItem>
+            {(Object.keys(FEATURE_LABEL) as AiFeature[]).map((k) => (
+              <MenuItem key={k} value={k}>
+                {FEATURE_LABEL[k]}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Kullanan" value={params.get('kisi') ?? ''} onChange={(e) => set({ kisi: e.target.value })} sx={{ minWidth: 170 }}>
+            <MenuItem value="">Herkes</MenuItem>
+            {(u?.people ?? []).map((p) => (
+              <MenuItem key={p.id} value={p.id}>
+                {p.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+        <ErrorAlert error={usage.error} onRetry={() => usage.refetch()} />
+        {usage.isPending ? (
+          <Loading rows={3} />
+        ) : rows.length === 0 ? (
+          <EmptyState title="Bu süzgeçte kredi hareketi yok" text="Hazır sorular kredi harcamadığı için burada görünmez." />
+        ) : (
+          <>
+            <Stack direction="row" spacing={3} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap">
+              <Typography variant="body2">
+                Harcanan: <b>{fmtCredits(u!.totals.used)}</b>
+              </Typography>
+              <Typography variant="body2">
+                Yüklenen: <b>{fmtCredits(u!.totals.granted)}</b>
+              </Typography>
+              <Typography variant="body2">
+                Düşen: <b>{fmtCredits(u!.totals.expired)}</b>
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {u!.totals.count} hareket
+              </Typography>
+            </Stack>
+            <TableContainer>
+              <Table size="small" aria-label="Kredi hareketleri">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sortDirection={sort.key === 'createdAt' ? sort.dir : false}>
+                      <TableSortLabel active={sort.key === 'createdAt'} direction={sort.key === 'createdAt' ? sort.dir : 'desc'} onClick={() => sortBy('createdAt')}>
+                        Tarih
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell>Hareket</TableCell>
+                    <TableCell>Kullanan</TableCell>
+                    <TableCell align="right" sortDirection={sort.key === 'amount' ? sort.dir : false}>
+                      <TableSortLabel active={sort.key === 'amount'} direction={sort.key === 'amount' ? sort.dir : 'desc'} onClick={() => sortBy('amount')}>
+                        Kredi
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">Kalan</TableCell>
+                    <TableCell>Ayrıntı</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.map((r: UsageItem) => (
+                    <TableRow key={r.id} hover>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.createdAt)}</TableCell>
+                      <TableCell>{r.kindLabel}</TableCell>
+                      <TableCell>
+                        {r.membershipId ? (
+                          <Button size="small" sx={{ p: 0, minWidth: 0 }} onClick={() => set({ kisi: r.membershipId })}>
+                            {r.personName ?? 'Kişi'}
+                          </Button>
+                        ) : (
+                          (r.personName ?? '-')
+                        )}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {fmtSignedCredits(r.amount)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {r.balanceAfter}
+                      </TableCell>
+                      <TableCell>{[r.featureLabel, r.model, r.note].filter(Boolean).join(' · ') || '-'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            {u!.truncated && (
+              <Typography variant="caption" color="text.secondary">
+                İlk hareketler gösteriliyor; hepsi için dosyayı indirin.
+              </Typography>
+            )}
+          </>
+        )}
+      </SectionCard>
+
+      {u && (u.byPerson.length > 0 || u.byFeature.length > 0) && (
+        <Grid container spacing={2}>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <SectionCard title="Kişiye göre">
+              <Table size="small" aria-label="Kişiye göre kredi">
+                <TableBody>
+                  {u.byPerson.map((p) => (
+                    <TableRow key={p.membershipId}>
+                      <TableCell>{p.personName}</TableCell>
+                      <TableCell align="right">{p.count} soru</TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {fmtCredits(p.credits)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </SectionCard>
+          </Grid>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <SectionCard title="Özelliğe göre">
+              <Table size="small" aria-label="Özelliğe göre kredi">
+                <TableBody>
+                  {u.byFeature.map((f) => (
+                    <TableRow key={f.feature}>
+                      <TableCell>{f.label}</TableCell>
+                      <TableCell align="right">{f.count} kez</TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {fmtCredits(f.credits)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </SectionCard>
+          </Grid>
+        </Grid>
+      )}
+    </Stack>
+  );
+}

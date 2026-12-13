@@ -38,6 +38,7 @@ import { leaveLength, paidLabel } from '../../../lib/leaveTerms';
 import { AssignLeaveDialog } from '../leave/AssignLeaveDialog';
 import { RevokeLeaveDialog } from '../leave/RevokeLeaveDialog';
 import { PersonMonthPanel } from '../PersonProfilePage';
+import { PersonPlanningLimitsCard } from '../PlanningLimits';
 import { LeaveBalanceSection } from './LeaveTermsTab';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
 
@@ -164,7 +165,9 @@ export function OverviewTab({ id, card, goTo }: PersonTabProps) {
 // Vardiyalar
 // ---------------------------------------------------------------------------
 
-export function ShiftsTab({ id }: PersonTabProps) {
+export function ShiftsTab({ id, card }: PersonTabProps) {
+  const { data: access } = useAccess();
+  const showLimits = can(access, 'SHIFT_MANAGE') || card.person.self;
   const [range, setRange] = useState<RangeKey>('next4');
   const span = useMemo(() => rangeOf(range), [range]);
   const params = useMemo(() => ({ membershipId: id, from: span.from, to: span.to }), [id, span]);
@@ -173,6 +176,11 @@ export function ShiftsTab({ id }: PersonTabProps) {
   const total = list.reduce((sum, s) => sum + minutesBetween(s.startsAt, s.endsAt), 0);
   return (
     <>
+      {showLimits && (
+        <Box sx={{ mb: 2 }}>
+          <PersonPlanningLimitsCard membershipId={id} />
+        </Box>
+      )}
       <TabToolbar summary={shifts.data ? `${list.length} vardiya · toplam ${fmtDuration(total)}` : undefined}>
         <RangeSelect value={range} onChange={setRange} options={['week', 'next4', 'last4', 'last12']} />
       </TabToolbar>

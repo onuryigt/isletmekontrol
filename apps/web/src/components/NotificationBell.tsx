@@ -82,6 +82,11 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
   }
+  // Yapay zekâ (56. aşama): kredi azaldı/bitti uyarısı kredi sekmesini açar.
+  if (n.kind.startsWith('AI_')) {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/yapay-zeka(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/yapay-zeka?sekme=kredi';
+  }
   // Operasyon denetimi (44. aşama): denetim açılır; personel görünümünde telefondaki doldurma ekranı.
   if (n.kind.startsWith('INSPECTION_')) {
     const id = n.entityType === 'INSPECTION' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
