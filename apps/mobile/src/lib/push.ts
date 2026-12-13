@@ -124,6 +124,20 @@ export function routeForNotification(kind: string | undefined, entityId?: string
     case 'DOCACK_OVERDUE':
     case 'DOCACK_ANSWERED':
       return id ? `/belge?id=${encodeURIComponent(id)}` : '/belgelerim';
+    // Duyurular (42. aşama): duyuru ve okuma hatırlatması duyuruyu açar.
+    case 'ANNOUNCEMENT':
+    case 'ANNOUNCEMENT_REMINDER':
+      return id ? `/duyuru?id=${encodeURIComponent(id)}` : '/duyurular';
+    // Kendiliğinden giden hatırlatmalar (42. aşama).
+    case 'REMIND_SHIFT_TOMORROW':
+      return '/vardiya';
+    case 'REMIND_SHIFT_SOON':
+    case 'REMIND_NOT_STARTED':
+    case 'REMIND_CLOCK_OUT':
+      return '/giris-cikis';
+    case 'REMIND_TASK_DUE':
+    case 'REMIND_TASK_OVERDUE':
+      return '/gorevler';
     case 'SHIFT_ASSIGNED':
     case 'SHIFT_CHANGED':
     case 'SHIFT_CANCELLED':
@@ -150,6 +164,10 @@ export function routeForNotification(kind: string | undefined, entityId?: string
       return id ? `/izin-onay?id=${encodeURIComponent(id)}` : '/izin-onay';
     case 'TASK_COMPLETED':
       return '/ekip-gorevleri?durum=DONE';
+    // Geciken görevler ve akşam özeti (42. aşama): ekip görevleri açılır.
+    case 'TASK_OVERDUE_TEAM':
+    case 'TASK_DIGEST':
+      return '/ekip-gorevleri';
     case 'SALES_SUSPICIOUS':
       // Şüpheli işlem (37. aşama): fiş ayrıntısı ve inceleme web panelinde
       // (Fişler). Uygulamada karşılığı yok; `entityId` fiş ya da şube olabilir,

@@ -11,6 +11,8 @@ import type {
   ManagedOpenShift,
   MyAckDocumentDetail,
   MyAckDocuments,
+  MyAnnouncement,
+  MyAnnouncements,
   MyCounts,
   MyAvailability,
   NotificationList,
@@ -45,6 +47,9 @@ export const useMyBonus = () => useAccountQuery<MyBonus>('bonus-mine', '/bonus/m
 export const useMyAckDocuments = () => useAccountQuery<MyAckDocuments>('ack-mine', '/ack-documents/my');
 export const useMyAckDocument = (id: string | undefined) =>
   useAccountQuery<MyAckDocumentDetail>('ack-mine-detail', `/ack-documents/my/${id}`, !!id, [id]);
+/** Duyurular (42. aşama): kişiye gönderilenler; açılan duyuru okundu sayılır. */
+export const useMyAnnouncements = () => useAccountQuery<MyAnnouncements>('my-announcements', '/announcements/my');
+export const useMyAnnouncement = (id: string | undefined) => useAccountQuery<MyAnnouncement>('my-announcements', `/announcements/my/${id}`, !!id, [id]);
 export const useMyCounts = () => useAccountQuery<MyCounts>('counts-mine', '/counts/my');
 export const useAttendanceMe = () => useAccountQuery<AttendanceMe>('attendance-me', '/attendance/me');
 export const useShifts = (params: { from: string; to: string; branchId?: string }, enabled = true) =>
