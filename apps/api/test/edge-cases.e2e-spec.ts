@@ -320,6 +320,7 @@ describe('kenar durumları', () => {
       expect(after).toBe(before);
       // Başka hesabın kaydına yazan uç 2xx dönmemeli; dönenler yalnızca kendi kullanıcısına ait işlemler olabilir.
       expect(writes.filter((w) => !/\/notifications\/|\/me\//.test(w))).toEqual([]);
-    });
+      // Tarama her uç için birkaç istek atar; uç sayısı her fazla büyüdüğü için süresi de büyür.
+    }, 180_000);
   });
 });
