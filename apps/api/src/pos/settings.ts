@@ -75,6 +75,13 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
 }
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
@@ -102,6 +109,12 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
 };
 
 export type SettingKey = keyof PosSettingsValues;

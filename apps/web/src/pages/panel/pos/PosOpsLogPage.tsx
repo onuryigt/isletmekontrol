@@ -1,0 +1,326 @@
+/**
+ * İşlem günlüğü (POS-4): satış ekranındaki ikram, iptal, zayi, indirim,
+ * fiyat değişikliği, servis ücreti, taşıma ve birleştirme kayıtları; kimin
+ * yaptığı, kimin onayladığı, sebebi ve şüpheli işaretleri. Üstte personel
+ * özeti. Süzgeçler adres çubuğunda kalır (tarih, şube, yalnız şüpheli, tür).
+ */
+import { Alert, Box, Button, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { useMemo } from 'react';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { DateRangeField } from '../../../components/table/DateRangeField';
+import { useUrlFilters } from '../../../components/table/useUrlFilters';
+import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { useDs } from '../../../design/ds';
+import { isDay, presetRange } from '../../../lib/dateRange';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { APPROVAL_REASON_TEXT, eventDetailText, type OpsLog, type OpsLogEvent, type OpsStaffSummary, usePosOpsLog } from '../../../lib/posOps';
+import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+
+/** Sunucu 93 günden uzun aralığı kabul etmez. */
+const MAX_DAYS = 93;
+const VOID_TYPES = ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'];
+const PIN_FAILED_LABEL = "Onay PIN'i hatalı";
+
+const sum = (staff: OpsStaffSummary[], pick: (s: OpsStaffSummary) => number) => staff.reduce((a, s) => a + pick(s), 0);
+
+export function PosOpsLogPage() {
+  const narrow = useNarrow();
+  const { units, businessId, setBusinessId } = usePosBusiness();
+  const week = useMemo(() => presetRange('last7'), []);
+  const { values, set, reset, active } = useUrlFilters({
+    bas: { default: week.from, valid: isDay },
+    bit: { default: week.to, valid: isDay },
+    sube: { default: '' },
+    supheli: { default: '', valid: (v) => v === '1' },
+    tur: { default: '' },
+  });
+  const branches = units.branches.filter((b) => b.businessId === businessId);
+  const branchId = branches.some((b) => b.id === values.sube) ? values.sube : undefined;
+  const suspicious = values.supheli === '1';
+  const log = usePosOpsLog({ businessId, branchId, from: values.bas, to: values.bit, suspicious }, values.bas <= values.bit);
+
+  if (units.query.isPending) return <Loading />;
+  if (units.query.isError) return <ErrorAlert error={units.query.error} />;
+
+  const data = log.data;
+  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? t));
+  const types = data ? [...new Set(data.events.map((e) => e.type))].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b), 'tr')) : [];
+  const rows = data ? (values.tur ? data.events.filter((e) => e.type === values.tur) : data.events) : [];
+
+  return (
+    <>
+      <PageHeader
+        title="İşlem günlüğü"
+        subtitle="Satış ekranında kim, ne zaman, hangi sebeple ikram, iptal, zayi, indirim ya da fiyat değişikliği yaptı ve kim onayladı. Şüpheli görünen işlemler kendiliğinden işaretlenir."
+      />
+      {!businessId ? (
+        <NoUnits />
+      ) : (
+        <>
+          <SectionCard>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
+              <BusinessPicker
+                businesses={units.businesses}
+                value={businessId}
+                onChange={(id) => {
+                  setBusinessId(id);
+                  set({ sube: null, tur: null });
+                }}
+              />
+              <DateRangeField value={{ from: values.bas, to: values.bit }} onChange={(r) => set({ bas: r.from, bit: r.to })} maxDays={MAX_DAYS} />
+              {branches.length > 1 && (
+                <TextField select size="small" label="Şube" value={branchId ?? ''} onChange={(e) => set({ sube: e.target.value })} sx={{ minWidth: 200 }}>
+                  <MenuItem value="">Bütün şubeler</MenuItem>
+                  {branches.map((b) => (
+                    <MenuItem key={b.id} value={b.id}>
+                      {b.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+              <TextField select size="small" label="İşlem türü" value={types.includes(values.tur) ? values.tur : ''} onChange={(e) => set({ tur: e.target.value })} sx={{ minWidth: 200 }} disabled={!types.length}>
+                <MenuItem value="">Hepsi</MenuItem>
+                {types.map((t) => (
+                  <MenuItem key={t} value={t}>
+                    {typeLabel(t)}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <FormControlLabel control={<Switch checked={suspicious} onChange={(_, on) => set({ supheli: on ? '1' : null })} />} label="Yalnız şüpheli" />
+              {active > 0 && (
+                <Button size="small" onClick={reset}>
+                  Süzgeçleri temizle ({active})
+                </Button>
+              )}
+            </Stack>
+          </SectionCard>
+          <Box sx={{ mt: 2 }} aria-busy={log.isFetching}>
+            {log.isError ? (
+              <ErrorAlert error={log.error} onRetry={() => void log.refetch()} />
+            ) : !data ? (
+              <Loading label="İşlem günlüğü yükleniyor" />
+            ) : (
+              <Stack spacing={2}>
+                {data.truncated && (
+                  <Alert severity="warning">Bu aralıkta çok işlem var; yalnız en yeni 1000 işlem gösteriliyor. Daha eskilerini görmek için tarih aralığını daraltın ya da şube seçin.</Alert>
+                )}
+                <Summary data={data} typeLabel={typeLabel} />
+                <SectionCard
+                  title={suspicious ? 'Şüpheli işlemler' : 'İşlemler'}
+                  subtitle={`${rows.length.toLocaleString('tr-TR')} kayıt, en yeniden eskiye.${flagLegend(data)}`}
+                  padding={narrow ? 1.5 : 2.5}
+                >
+                  {rows.length === 0 ? (
+                    <EmptyState
+                      title={suspicious ? 'Bu aralıkta şüpheli işlem yok' : 'Bu aralıkta işlem yok'}
+                      text={suspicious ? 'İşaretli işlem bulunmadı. Bütün işlemleri görmek için "Yalnız şüpheli" seçimini kapatın.' : 'Seçilen tarih ve şubede ikram, iptal, indirim gibi bir işlem yapılmamış.'}
+                    />
+                  ) : narrow ? (
+                    <Stack component="ul" spacing={1} aria-label="İşlem kayıtları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                      {rows.map((e) => (
+                        <EventCard key={`${e.type}-${e.id}`} e={e} typeLabel={typeLabel} />
+                      ))}
+                    </Stack>
+                  ) : (
+                    <EventTable rows={rows} typeLabel={typeLabel} />
+                  )}
+                </SectionCard>
+              </Stack>
+            )}
+          </Box>
+        </>
+      )}
+    </>
+  );
+}
+
+function flagLegend(data: OpsLog): string {
+  const labels = Object.values(data.flagLabels ?? {});
+  return labels.length ? ` Şüpheli işaretleri işlemi engellemez, incelemeniz içindir: ${labels.join('; ')}.` : '';
+}
+
+// ---- Özet ----
+
+function Summary({ data, typeLabel }: { data: OpsLog; typeLabel(t: string): string }) {
+  const ds = useDs();
+  const staff = data.byStaff;
+  if (staff.length === 0) return null;
+  const amount = (types: string[]) => sum(staff, (s) => types.reduce((a, t) => a + (s.amounts[t] ?? 0), 0));
+  const total = sum(staff, (s) => Object.values(s.counts).reduce((a, n) => a + n, 0));
+  const flagged = sum(staff, (s) => s.flagged);
+  return (
+    <>
+      <Grid container spacing={1.5}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="İşlem" value={total.toLocaleString('tr-TR')} note={flagged ? `${flagged.toLocaleString('tr-TR')} şüpheli` : 'şüpheli yok'} trend={flagged ? 'bad' : 'neutral'} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="İkram" value={fmtMoney(amount(['TREAT']))} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="İptal ve zayi" value={fmtMoney(amount(VOID_TYPES))} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="İndirim" value={fmtMoney(amount(['DISCOUNT', 'PRICE_OVERRIDE']))} note="fiyat düşürme dahil" />
+        </Grid>
+      </Grid>
+      <SectionCard title="Personel özeti" subtitle="Seçilen aralıkta kişi başına işlem sayısı ve tutarı. Şüpheli işlemi olanlar önce gelir.">
+        <Grid container spacing={1.5} component="ul" aria-label="Personel özeti" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+          {staff.map((s) => {
+            const entries = Object.entries(s.counts).sort((a, b) => b[1] - a[1]);
+            return (
+              <Grid key={s.name} size={{ xs: 12, sm: 6, lg: 4 }} component="li" aria-label={s.name}>
+                <Card variant="outlined" sx={{ p: 1.5, height: '100%', borderColor: s.flagged ? ds.crit : undefined }}>
+                  <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography fontWeight={700}>{s.name}</Typography>
+                    {s.flagged > 0 ? <StatusBadge status="critical" label={`${s.flagged} şüpheli`} /> : <StatusBadge status="ontrack" label="Şüpheli yok" />}
+                  </Stack>
+                  <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 0.25 }}>{s.approved ? `${s.approved} işlemi yönetici onayıyla` : 'Onaylı işlem yok'}</Typography>
+                  <Box component="dl" sx={{ m: 0, mt: 1, display: 'grid', gridTemplateColumns: '1fr auto auto', columnGap: 1.5, rowGap: 0.25, fontSize: 13.5 }}>
+                    {entries.map(([t, n]) => (
+                      <Box key={t} sx={{ display: 'contents' }}>
+                        <Box component="dt" sx={{ color: 'text.secondary' }}>
+                          {typeLabel(t)}
+                        </Box>
+                        <Box component="dd" sx={{ m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                          {n.toLocaleString('tr-TR')}
+                        </Box>
+                        <Box component="dd" sx={{ m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: ds.ink2 }}>
+                          {s.amounts[t] ? fmtMoney(s.amounts[t]) : ''}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                </Card>
+              </Grid>
+            );
+          })}
+        </Grid>
+      </SectionCard>
+    </>
+  );
+}
+
+// ---- Kayıtlar ----
+
+function ticketText(e: OpsLogEvent): string {
+  return [e.ticketNumber != null ? `#${e.ticketNumber}` : null, e.tableName, e.branchName].filter(Boolean).join(' · ') || '—';
+}
+
+function approverText(e: OpsLogEvent): string | null {
+  if (!e.approverName) return null;
+  if (e.type === 'PIN_FAILED') return `${e.approverName} (PIN hatalı)`;
+  const why = e.approvalReasons.map((r) => APPROVAL_REASON_TEXT[r] ?? r).join(', ');
+  return why ? `${e.approverName} (${why})` : e.approverName;
+}
+
+function Flags({ e }: { e: OpsLogEvent }) {
+  if (!e.flags.length) return null;
+  return (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label="Şüpheli işaretleri" sx={{ mt: 0.5 }}>
+      {e.flags.map((f) => (
+        <StatusBadge key={f.key} status="critical" label={f.label} />
+      ))}
+    </Stack>
+  );
+}
+
+function ReasonText({ e }: { e: OpsLogEvent }) {
+  if (!e.reason && !e.note) return <>—</>;
+  return (
+    <>
+      {e.reason && <Box component="span" sx={{ fontWeight: 500 }}>{e.reason}</Box>}
+      {e.note && (
+        <Typography component="span" variant="body2" color="text.secondary" sx={{ display: 'block' }}>
+          {e.reason ? `“${e.note}”` : e.note}
+        </Typography>
+      )}
+    </>
+  );
+}
+
+function EventTable({ rows, typeLabel }: { rows: OpsLogEvent[]; typeLabel(t: string): string }) {
+  const ds = useDs();
+  return (
+    <TableContainer>
+      <Table size="small" aria-label="İşlem kayıtları">
+        <TableHead>
+          <TableRow>
+            <TableCell>Zaman</TableCell>
+            <TableCell>İşlem</TableCell>
+            <TableCell>Adisyon</TableCell>
+            <TableCell>Personel</TableCell>
+            <TableCell>Onaylayan</TableCell>
+            <TableCell align="right">Tutar</TableCell>
+            <TableCell>Sebep / açıklama</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((e) => {
+            const detail = eventDetailText(e);
+            return (
+              <TableRow key={`${e.type}-${e.id}`} sx={e.flags.length ? { bgcolor: ds.critSoft } : undefined}>
+                <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtDateTime(e.at)}</TableCell>
+                <TableCell>
+                  <Typography variant="body2" fontWeight={600}>
+                    {e.label || typeLabel(e.type)}
+                  </Typography>
+                  {detail && (
+                    <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+                      {detail}
+                    </Typography>
+                  )}
+                  <Flags e={e} />
+                </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{ticketText(e)}</TableCell>
+                <TableCell>{e.actorName}</TableCell>
+                <TableCell>{approverText(e) ?? '—'}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  {e.amount != null ? fmtMoney(e.amount) : '—'}
+                </TableCell>
+                <TableCell>
+                  <ReasonText e={e} />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+function EventCard({ e, typeLabel }: { e: OpsLogEvent; typeLabel(t: string): string }) {
+  const ds = useDs();
+  const detail = eventDetailText(e);
+  const approver = approverText(e);
+  return (
+    <Card component="li" variant="outlined" aria-label={`${e.label || typeLabel(e.type)}, ${fmtDateTime(e.at)}`} sx={{ p: 1.5, borderColor: e.flags.length ? ds.crit : undefined }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+        <Typography fontWeight={700}>{e.label || typeLabel(e.type)}</Typography>
+        <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          {e.amount != null ? fmtMoney(e.amount) : ''}
+        </Typography>
+      </Stack>
+      {detail && (
+        <Typography variant="body2" color="text.secondary">
+          {detail}
+        </Typography>
+      )}
+      <Typography variant="body2" sx={{ mt: 0.5, color: ds.ink2 }}>
+        {fmtDateTime(e.at)} · {ticketText(e)}
+      </Typography>
+      <Typography variant="body2" sx={{ mt: 0.25 }}>
+        {e.actorName}
+        {approver && <> · onay: {approver}</>}
+      </Typography>
+      {(e.reason || e.note) && (
+        <Typography variant="body2" component="div" sx={{ mt: 0.25 }}>
+          <ReasonText e={e} />
+        </Typography>
+      )}
+      <Flags e={e} />
+    </Card>
+  );
+}

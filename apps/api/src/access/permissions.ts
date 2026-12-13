@@ -124,6 +124,16 @@ export const PERMISSIONS = [
   { key: 'POS_TABLE_TAKEOVER', label: 'Satış ekranında başka personelin düzenlediği (kilitlediği) adisyonu devral', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_STOCK_OUT', label: 'Satış ekranında ürünü ya da seçeneği "tükendi" işaretle ve kaldır', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_ASSIGN_WAITER', label: 'Satış ekranında masayı (adisyonu) başka personele ata', group: 'Satış ekranı', scopes: ABR },
+  // POS-4: adisyon işlemleri. Yetkisi olmayan ya da rol limitini aşan işlem, yetkili birinin yerinde PIN onayıyla yapılır.
+  { key: 'POS_MOVE_TABLE', label: 'Satış ekranında adisyonu başka masaya taşı', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_MERGE_TABLE', label: 'Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_MOVE_LINES', label: 'Satış ekranında ürünleri adisyonlar ve masalar arasında taşı', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_TREAT', label: 'Satış ekranında ikram yap', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_VOID', label: 'Satış ekranında kayda geçmiş ürünü iptal et ve adisyonu iptal et', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_WASTE', label: 'Satış ekranında ürünü zayi (atık) olarak çıkar', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_DISCOUNT', label: 'Satış ekranında kalem ve adisyon indirimi yap, servis ücretini kaldır', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını değiştir, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (onay kurallarından ve rol limitlerinden muaf)', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];
