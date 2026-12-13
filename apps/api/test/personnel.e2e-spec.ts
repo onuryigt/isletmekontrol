@@ -595,7 +595,12 @@ describe('personel kartı ve özlük dosyası', () => {
       expect(renewed).toMatchObject({ status: 'VALID', daysLeft: 365 });
       expect(await documents.notifyAccount(A.accountId)).toBe(0);
       expect(await documents.notifyAccount(A.accountId, new Date(Date.now() + 340 * DAY))).toBeGreaterThanOrEqual(2);
-      // Zamanlayıcının hesapları bulduğu yol (hesaplar arası güvenli işlev) çalışır.
+      // Zamanlayıcının hesapları bulduğu yol (hesaplar arası güvenli işlev) çalışır. Ortak test
+      // veritabanında başka dosyaların hesapları da olabilir (demo kurulumu gibi): ilk tur onların
+      // bekleyen bildirimlerini gönderir, bu hesaba yeni bildirim gitmez; ikinci tur hiçbir şey göndermez.
+      const before = (await kinds(mgr)).length;
+      await documents.notifyDue();
+      expect((await kinds(mgr)).length).toBe(before);
       expect(await documents.notifyDue()).toBe(0);
       // Başka hesaba hiçbir belge bildirimi gitmez.
       expect((await kinds(B, B)).filter((k) => k.kind.startsWith('PERSONNEL_'))).toEqual([]);
