@@ -1,0 +1,80 @@
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+
+import { Tx } from '../db/prisma.service';
+import { isModuleEnabled } from '../modules/module-state';
+import { registerSalesHook } from '../sales/sales-hooks';
+import { applyTx, reverseTx } from './loyalty.service';
+import { earnFor, ProgramType, qualifies } from './loyalty';
+
+const SALE_ACTOR = 'Kasa (satış)';
+const CHUNK = 500;
+
+/**
+ * Kasadan gelen fişte müşteri alanı (telefon ya da kart kodu) doluysa
+ * sadakat puanı kendiliğinden yazılır (55. aşama). Fiş değişirse kazanım
+ * yeniden hesaplanır; fiş iptal edilir ya da içe aktarma geri alınırsa
+ * kazanım geri alınır (kayıt durur, bakiyeye sayılmaz). Modül kapalıysa ya
+ * da program etkin değilse hiçbir şey yazılmaz.
+ */
+@Injectable()
+export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
+  private unregister?: () => void;
+
+  onModuleInit() {
+    this.unregister = registerSalesHook({
+      afterWrite: (tx, accountId, saleIds) => this.onSalesWritten(tx, saleIds),
+      beforeDelete: (tx, accountId, saleIds) => this.onSalesDeleted(tx, saleIds),
+    });
+  }
+
+  onModuleDestroy() {
+    this.unregister?.();
+  }
+
+  async onSalesWritten(tx: Tx, saleIds: string[]) {
+    const programs = await tx.loyaltyProgram.findMany({ where: { active: true } });
+    for (let i = 0; i < saleIds.length; i += CHUNK) {
+      const ids = saleIds.slice(i, i + CHUNK);
+      const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: ids }, kind: 'EARN', reversedAt: null } });
+      if (!programs.length && !existing.length) continue;
+      if (!(await isModuleEnabled(tx, 'LOYALTY'))) return;
+      const programOf = new Map(programs.map((p) => [p.businessId, p]));
+      const sales = await tx.sale.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, businessId: true, branchId: true, type: true, status: true, total: true, customerRef: true, soldAt: true },
+      });
+      const phoneRefs = sales.filter((s) => s.customerRef?.startsWith('p:')).map((s) => (s.customerRef as string).slice(2));
+      const codeRefs = sales.filter((s) => s.customerRef?.startsWith('c:')).map((s) => (s.customerRef as string).slice(2));
+      const members = phoneRefs.length || codeRefs.length
+        ? await tx.loyaltyMember.findMany({
+            where: { deletedAt: null, archivedAt: null, OR: [{ phoneHash: { in: phoneRefs } }, { code: { in: codeRefs } }] },
+          })
+        : [];
+      const memberOf = (businessId: string, ref: string | null) => {
+        if (!ref) return undefined;
+        const v = ref.slice(2);
+        return members.find((m) => m.businessId === businessId && (ref.startsWith('p:') ? m.phoneHash === v : m.code === v));
+      };
+      const existingOf = new Map(existing.map((t) => [t.saleId as string, t]));
+      for (const s of sales) {
+        const program = programOf.get(s.businessId);
+        const member = s.status === 'COMPLETED' && s.type === 'SALE' && program ? memberOf(s.businessId, s.customerRef) : undefined;
+        const rules = program ? { ...program, type: program.type as ProgramType } : null;
+        const wanted = member && rules && qualifies(rules, s.total) ? { member, points: earnFor(rules, s.total) } : null;
+        const cur = existingOf.get(s.id);
+        if (cur && wanted && cur.memberId === wanted.member.id && cur.points === wanted.points && cur.amount === s.total) continue;
+        if (cur) await reverseTx(tx, cur);
+        if (wanted) {
+          await applyTx(tx, wanted.member, { kind: 'EARN', points: wanted.points, amount: s.total, branchId: s.branchId, saleId: s.id, createdByName: SALE_ACTOR, at: s.soldAt });
+        }
+      }
+    }
+  }
+
+  async onSalesDeleted(tx: Tx, saleIds: string[]) {
+    for (let i = 0; i < saleIds.length; i += CHUNK) {
+      const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: saleIds.slice(i, i + CHUNK) }, kind: 'EARN', reversedAt: null } });
+      for (const t of existing) await reverseTx(tx, t);
+    }
+  }
+}

@@ -57,6 +57,8 @@ export type PermissionKey =
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
+  | 'LOYALTY_MANAGE'
+  | 'LOYALTY_OPERATE'
   | 'API_MANAGE'
   | 'AI_USE'
   | 'AI_MANAGE';
@@ -131,6 +133,7 @@ const MANAGEMENT: PermissionKey[] = [
   'INSPECTION_VIEW',
   'STOCK_COUNT',
   'STOCK_TRANSFER',
+  'LOYALTY_MANAGE',
   'API_MANAGE',
 ];
 

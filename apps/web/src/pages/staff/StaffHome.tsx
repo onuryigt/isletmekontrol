@@ -20,6 +20,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import LoyaltyIcon from '@mui/icons-material/Loyalty';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -70,6 +71,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'inspections', title: 'Denetimlerim', text: 'Şube denetimini telefondan yapın: yanıt, not ve fotoğraf.', icon: <ChecklistRtlIcon />, permission: 'INSPECTION_PERFORM', to: '/m/denetimler' },
   // Envanter sayımı panelde açılır; dar ekranda da çalışır (50. aşama).
   { key: 'stockCount', title: 'Envanter sayımı', text: 'Depodaki ürünleri sayıp girin.', icon: <InventoryIcon />, permission: 'STOCK_COUNT', to: '/panel/stok/sayim' },
+  { key: 'loyalty', title: 'Sadakat', text: 'Müşteriye puan verin, ödülünü kullandırın.', icon: <LoyaltyIcon />, permission: 'LOYALTY_OPERATE', anyOf: ['LOYALTY_OPERATE', 'LOYALTY_MANAGE'], to: '/m/sadakat' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 

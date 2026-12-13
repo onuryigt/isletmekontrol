@@ -114,6 +114,16 @@ export const MODULES = [
     requires: [],
   },
   {
+    key: 'LOYALTY',
+    label: 'Sadakat',
+    category: 'sales',
+    description:
+      'Müşteri sadakat programı: damga kartı (n alışverişe 1 ödül), para puan (harcamanın yüzdesi) ya da yüzde indirim; açık rızalı üye kaydı, üye kart kodu (QR ya da barkod), personel ekranından puan verme ve SMS kodu ya da üye kartıyla doğrulanan ödül kullanımı, kasadan gelen fişte müşteri alanıyla kendiliğinden puan, üye hareketleri ve rapor (etkin üye, kazanılan ve kullanılan puan, geri gelme oranı). Gider ve kasa açıksa üye müşteri cari kartına bağlanır. Başka modül gerektirmez; satıştan puan için Satış ve kasa açık olmalı. Kapatınca kayıtlar silinmez.',
+    defaultEnabled: false,
+    permissions: ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'],
+    requires: [],
+  },
+  {
     key: 'AI',
     label: 'Yapay zekâ asistanı',
     category: 'connections',

@@ -51,6 +51,7 @@ describe('ücretli modüller', () => {
       ['FINANCE', 34_000, []],
       ['STOCK', 36_000, []],
       ['API_ACCESS', 19_000, []],
+      ['LOYALTY', 29_000, []],
       ['AI', 24_000, []],
     ]);
     const q = await request(app.getHttpServer()).get('/billing/quote?branches=3&period=MONTHLY&modules=BONUS,SALES').expect(200);
@@ -103,7 +104,7 @@ describe('ücretli modüller', () => {
       expect(bonus.status).toBe(403);
       expect(bonus.body.code).toBe('MODULE_DISABLED');
       const me = await api(u).get('/me/access').expect(200);
-      expect(me.body.modules).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, AI: false });
+      expect(me.body.modules).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false });
     });
 
     it('satın alınmamış modül açılamaz', async () => {

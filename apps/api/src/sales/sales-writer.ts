@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { afterWrite } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
+import { customerRefOf } from './customer-ref';
 
 const CHUNK = 1000;
 
@@ -150,6 +151,7 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
     tableSection: text(s.tableSection, 80),
     tableKey: tableKeyOf(s.tableSection, s.tableName),
     guestCount: s.guestCount ?? null,
+    customerRef: customerRefOf(s.customer),
     channel: text(s.channel, 80),
     channelKey: labelKeyOf(s.channel),
     orderType: s.orderType ?? null,

@@ -35,8 +35,8 @@ modülleri yazar: kimse hiçbir şey kaybetmez.
 
 Varsayılan modül fiyatları **öneridir** (şube başına aylık, KDV hariç):
 Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
-Gider ve kasa ₺340, Stok ₺360, Veri API'si ve dış bağlantılar ₺190.
-Gider ve kasa ₺340, Stok ₺360, Yapay zekâ asistanı ₺240.
+Gider ve kasa ₺340, Stok ₺360, Veri API'si ve dış bağlantılar ₺190,
+Sadakat ₺290, Yapay zekâ asistanı ₺240.
 Gerçek fiyatlar `BILLING_PRICING_JSON` içinde `modulePricesKurus` ile verilir,
 ör. `{"modulePricesKurus":{"SALES":34900}}` (verilmeyenler varsayılanda kalır).
 
@@ -88,6 +88,7 @@ parçasıdır).
 Fiyatı **yer tutucudur**: şube başına aylık ₺190 (KDV hariç). Gerçek fiyat
 belirlenince `BILLING_PRICING_JSON` içinde
 `{"modulePricesKurus":{"API_ACCESS":…}}` ile verilir.
+
 ## Yapay zekâ asistanı modülü (56. aşama)
 
 `AI` anahtarlı **Yapay zekâ asistanı** modülü (asistan, yapay zekâ ayarları,
@@ -106,3 +107,22 @@ serbest soru ve belge okuma bir yapay zekâ sağlayıcısı ister
 
 Kural tabanlı vardiya önerisi ve kişi/rol planlama sınırları bu modülün
 parçası değildir; çekirdekte, herkeste açıktır.
+
+## Sadakat modülü (55. aşama)
+
+`LOYALTY` anahtarlı **Sadakat** modülü (damga kartı, para puan ya da yüzde
+indirim programı, üyeler, puan verme ve ödül kullandırma, hareketler, rapor;
+`docs/asama-55.md`) diğer modüllerle aynı kurallara uyar: varsayılan
+kapalıdır, denemede denenebilir, abonelikte satın alınmadıysa kilitlidir.
+Başka bir modül gerektirmez. Satış alımından kendiliğinden puan yazmak için
+Satış ve kasa, müşteri cari kartındaki sadakat sekmesi için Gider ve kasa
+modülü de açık olmalıdır; bunlar yoksa puan kasada personel ekranından
+verilir.
+
+Fiyatı **öneridir**: şube başına aylık ₺290 (KDV hariç). Gerçek fiyat
+belirlenince `BILLING_PRICING_JSON` içinde
+`{"modulePricesKurus":{"LOYALTY":…}}` ile verilir.
+
+55. aşamanın e-Belge, fatura satırı eşleşmeleri ve belgeden okuma
+özellikleri Gider ve kasa modülünün içindedir; ayrı bir modül ya da ayrı bir
+fiyat yoktur. Satır eşleşmeleri ayrıca Stok modülünü ister.

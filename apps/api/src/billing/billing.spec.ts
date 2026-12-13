@@ -69,7 +69,7 @@ describe('fiyat', () => {
 
   it('modül fiyatı ortam değişkeniyle tek tek değişir; bilinmeyen modül ve hatalı değer reddedilir', () => {
     const c = pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":34900}}' });
-    expect(c.modulePricesKurus).toEqual({ SALES: 34_900, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, AI: 24_000 });
+    expect(c.modulePricesKurus).toEqual({ SALES: 34_900, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000, AI: 24_000 });
     expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"STOK":1}}' })).toThrow(/bilinmeyen modül/);
     expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":-5}}' })).toThrow();
   });

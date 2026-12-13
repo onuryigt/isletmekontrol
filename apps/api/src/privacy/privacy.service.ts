@@ -37,6 +37,7 @@ import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { financeExport } from '../finance/finance-export';
 import { stockExport } from '../stock/stock-export';
 import { aiExport, ownAiExport } from '../ai/ai-export';
+import { einvoiceExport, loyaltyExport } from '../loyalty/loyalty-export';
 import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
@@ -380,6 +381,8 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
+      const loyalty = await loyaltyExport(tx);
+      const einvoice = await einvoiceExport(tx);
       const apiAccess = await apiAccessExport(tx);
       // 56. aşama: yapay zekâ ayarları, kredi hareketleri, konuşmalar (içeriksiz), bağlantılar, planlama sınırları.
       const ai = await aiExport(tx);
@@ -459,6 +462,8 @@ export class PrivacyService {
         modules,
         finance,
         stock,
+        loyalty,
+        einvoice,
         apiAccess,
         ai,
         inspections,
