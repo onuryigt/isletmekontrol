@@ -1,0 +1,227 @@
+/**
+ * Veri API'si anahtarı (52. aşama): `/v1/...` uçları oturumla değil hesap
+ * düzeyindeki anahtarla çağrılır.
+ *
+ *   Authorization: Bearer ika_...
+ *
+ * Anahtar veritabanında yalnızca SHA-256 özetiyle durur; özet, hesap
+ * bağlamı olmadan çalışan dar bir SECURITY DEFINER fonksiyonuyla çözülür,
+ * sonraki her şey o hesabın bağlamında (RLS) yapılır.
+ *
+ * Her istek (kabul ya da ret) anahtarın istek kaydına yol, durum, süre ve
+ * ret nedeniyle yazılır; gövde saklanmaz. Günlük sayaçlar ayrı tabloda
+ * süresiz tutulur, satır ayrıntısı 90 gün.
+ */
+import {
+  CallHandler,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  NestInterceptor,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { Request, Response } from 'express';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { catchError, Observable, throwError } from 'rxjs';
+
+import { effectiveAccountState } from '../billing/account-state';
+import { MemoryRateLimiter, NoopRateLimiter, RateLimiter } from '../common/rate-limit';
+import { PrismaService } from '../db/prisma.service';
+import { isModuleEnabled } from '../modules/module-state';
+import { describeError } from '../pos-hub/source-events';
+import { hashApiKey } from '../sales/sources.service';
+
+export const DATA_API_KEY_PREFIX = 'ika_';
+export const API_RATE_LIMITER = Symbol('API_RATE_LIMITER');
+
+export function newDataApiKey(): string {
+  return DATA_API_KEY_PREFIX + randomBytes(32).toString('base64url');
+}
+
+/** Dakikada en çok istek (anahtar başına). `API_RATE_LIMIT_PER_MIN=0` sınırı kapatır. */
+export function apiRateLimitPerMinute(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.API_RATE_LIMIT_PER_MIN ?? 120);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 120;
+}
+
+export function apiRateLimiterFromEnv(env: NodeJS.ProcessEnv = process.env): RateLimiter {
+  return apiRateLimitPerMinute(env) === 0 ? new NoopRateLimiter() : new MemoryRateLimiter();
+}
+
+export interface ApiKeyContext {
+  keyId: string;
+  accountId: string;
+  prefix: string;
+  scope: 'READ' | 'READ_WRITE';
+  /** Boş: bütün şubeler. */
+  branchIds: string[];
+  /** Hesap salt okunur (deneme ya da abonelik bitmiş): okuma serbest, yazma kapalı. */
+  readOnly: boolean;
+}
+
+interface ResolvedRow {
+  key_id: string;
+  account_id: string;
+  scope: string;
+  branch_ids: string[] | null;
+  prefix: string;
+  expires_at: Date | null;
+  revoked_at: Date | null;
+}
+
+type ApiRequest = Request & { apiKey?: ApiKeyContext };
+
+const deny = (status: number, code: string, message: string) => new HttpException({ statusCode: status, code, message }, status);
+
+/** İstanbul saatine göre gün (günlük sayaç için). */
+export function usageDay(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/** İstek kaydını ve günlük sayacı yazar; yanıt gittikten sonra çalışır. */
+@Injectable()
+export class ApiUsageRecorder {
+  private readonly logger = new Logger('ApiAccess');
+  private readonly pending = new Set<Promise<void>>();
+
+  constructor(private readonly db: PrismaService) {}
+
+  record(key: { keyId: string; accountId: string }, r: { method: string; path: string; status: number; durationMs: number; reason: string | null }) {
+    const isWrite = r.method !== 'GET' && r.method !== 'HEAD';
+    const ok = r.status < 400;
+    const day = usageDay();
+    const p = this.db
+      .run({ accountId: key.accountId }, async (tx) => {
+        await tx.apiRequestLog.create({
+          data: {
+            accountId: key.accountId,
+            keyId: key.keyId,
+            method: r.method,
+            path: r.path.slice(0, 300),
+            status: r.status,
+            durationMs: Math.max(0, Math.round(r.durationMs)),
+            reason: ok ? null : (r.reason ?? 'ERROR').slice(0, 40),
+            isWrite,
+          },
+        });
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO api_usage_daily (id, account_id, key_id, day, requests, rejected, writes)
+          VALUES (${randomUUID()}::uuid, ${key.accountId}::uuid, ${key.keyId}::uuid, ${day}::date, 1, ${ok ? 0 : 1}, ${isWrite && ok ? 1 : 0})
+          ON CONFLICT (key_id, day) DO UPDATE SET
+            requests = api_usage_daily.requests + 1,
+            rejected = api_usage_daily.rejected + EXCLUDED.rejected,
+            writes = api_usage_daily.writes + EXCLUDED.writes`);
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE api_keys SET last_used_at = now()
+          WHERE id = ${key.keyId}::uuid AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`);
+      })
+      .catch((e: Error) => this.logger.warn(`API istek kaydı yazılamadı: ${e.message}`))
+      .finally(() => this.pending.delete(p));
+    this.pending.add(p);
+  }
+
+  /** Bekleyen kayıtların bitmesini bekler (testler ve kapanış için). */
+  async flush() {
+    while (this.pending.size) await Promise.all([...this.pending]);
+  }
+}
+
+@Injectable()
+export class ApiKeyGuard implements CanActivate {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly recorder: ApiUsageRecorder,
+    @Inject(API_RATE_LIMITER) private readonly limiter: RateLimiter,
+  ) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const http = ctx.switchToHttp();
+    const req = http.getRequest<ApiRequest>();
+    const res = http.getResponse<Response>();
+    const started = Date.now();
+    const raw = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? null;
+    if (!raw || !raw.startsWith(DATA_API_KEY_PREFIX) || raw.length > 200) {
+      throw new UnauthorizedException({ statusCode: 401, code: 'KEY_INVALID', message: 'Geçersiz API anahtarı. Authorization: Bearer ika_... başlığı gerekli.' });
+    }
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<ResolvedRow[]>(Prisma.sql`SELECT key_id, account_id, scope, branch_ids, prefix, expires_at, revoked_at FROM api_key_resolve(${hashApiKey(raw)})`),
+    );
+    const row = rows[0];
+    if (!row) throw new UnauthorizedException({ statusCode: 401, code: 'KEY_INVALID', message: 'Geçersiz API anahtarı.' });
+
+    // Bundan sonra her yanıt (ret dahil) anahtarın kaydına düşer.
+    res.locals.apiReason = null;
+    res.on('finish', () => {
+      this.recorder.record(
+        { keyId: row.key_id, accountId: row.account_id },
+        { method: req.method, path: (req.originalUrl ?? req.url).split('?')[0], status: res.statusCode, durationMs: Date.now() - started, reason: res.locals.apiReason ?? null },
+      );
+    });
+    const fail = (status: number, code: string, message: string) => {
+      res.locals.apiReason = code;
+      return deny(status, code, message);
+    };
+
+    if (row.revoked_at) throw fail(401, 'KEY_REVOKED', 'Bu API anahtarı iptal edilmiş.');
+    if (row.expires_at && row.expires_at.getTime() <= Date.now()) throw fail(401, 'KEY_EXPIRED', 'Bu API anahtarının süresi dolmuş.');
+
+    const state = await this.db.run({ accountId: row.account_id }, async (tx) => {
+      const account = await tx.account.findUnique({ where: { id: row.account_id } });
+      if (!account) return null;
+      return { status: effectiveAccountState(account).status, module: await isModuleEnabled(tx, 'API_ACCESS') };
+    });
+    if (!state) throw fail(401, 'KEY_INVALID', 'Geçersiz API anahtarı.');
+    if (state.status === 'SUSPENDED') throw fail(403, 'ACCOUNT_SUSPENDED', 'Hesap askıya alınmış; API kapalı.');
+    if (!state.module) throw fail(403, 'MODULE_DISABLED', "Veri API'si modülü kapalı. Hesap sahibi Ayarlar > Modüller'den açabilir.");
+
+    const limit = apiRateLimitPerMinute();
+    if (limit > 0) {
+      const hit = this.limiter.hit(`api-key:${row.key_id}`, limit, 60_000);
+      if (!hit.allowed) {
+        res.setHeader('Retry-After', String(hit.retryAfterSec));
+        throw fail(429, 'RATE_LIMIT', `Dakikada en çok ${limit} istek gönderilebilir. ${hit.retryAfterSec} saniye sonra yeniden deneyin.`);
+      }
+    }
+
+    const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
+    if (isWrite && row.scope !== 'READ_WRITE') throw fail(403, 'SCOPE', 'Bu anahtar yalnızca okuma yetkili; yazma için "okuma ve yazma" anahtarı gerekli.');
+    const readOnly = state.status !== 'TRIAL' && state.status !== 'ACTIVE';
+    if (isWrite && readOnly) throw fail(403, 'ACCOUNT_READ_ONLY', 'Hesap salt okunur; API ile kayıt yazılamaz.');
+
+    req.apiKey = {
+      keyId: row.key_id,
+      accountId: row.account_id,
+      prefix: row.prefix,
+      scope: row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ',
+      branchIds: row.branch_ids ?? [],
+      readOnly,
+    };
+    return true;
+  }
+}
+
+/** Uçtan dönen hatanın kodunu istek kaydına not eder. */
+@Injectable()
+export class ApiReasonInterceptor implements NestInterceptor {
+  intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const res = ctx.switchToHttp().getResponse<Response>();
+    return next.handle().pipe(
+      catchError((e: unknown) => {
+        res.locals.apiReason = e instanceof HttpException ? describeError(e).code : 'SERVER_ERROR';
+        return throwError(() => e);
+      }),
+    );
+  }
+}
+
+/** Uçlarda: anahtarın şube kapsamı. */
+export function assertBranchInScope(key: ApiKeyContext, branchId: string) {
+  if (key.branchIds.length && !key.branchIds.includes(branchId)) {
+    throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_SCOPE', message: 'Bu anahtar bu şubenin verisine erişemez.' });
+  }
+}

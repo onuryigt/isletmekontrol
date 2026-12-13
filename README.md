@@ -223,6 +223,12 @@ Yapılanlar:
   satışlar sekmesi, çoklu ürün süzgeci, personel kartında vardiya takvimi ve
   "Yeni mesai", sabit gider ayrıntı sayfası, ek paketlerde kategori süzgeci,
   gider ayarlarında adreste duran arşiv görünümü (`docs/asama-57.md`).
+- **52. aşama:** yerel kasa ajanı (`apps/kasa-ajani`, `docs/kasa-ajani.md`):
+  kasanın dışa verdiği dosyaları okuyup gönderen, kuyruklu ve kalp atışlı
+  program; kasa bağlantıları için olay günlüğü, günlük kabul/ret sayacı,
+  "koptu" eşiği, duraklatma, kuru deneme ve arıza kılavuzu; hesap düzeyinde
+  veri API'si anahtarları, `/v1` uçları, kullanım ve yazma kayıtları
+  (`docs/asama-52.md`).
 
 ## Yapı
 

@@ -39,6 +39,8 @@ COPY --from=build /app/apps/api/dist /app/apps/api/dist
 COPY apps/api/prisma /app/apps/api/prisma
 # PDF çıktılarının yazı tipi (Inter, OFL; 46. aşama).
 COPY apps/api/assets /app/apps/api/assets
+# Yerel kasa ajanı: panelden indirilen paket bu klasörden hazırlanır (52. aşama).
+COPY apps/kasa-ajani /app/apps/kasa-ajani
 # Görev fotoğrafları (birim buraya bağlanır; boş birim bu sahipliği alır).
 RUN mkdir -p /data/uploads && chown node:node /data/uploads && chmod 750 /data/uploads
 WORKDIR /app/apps/api

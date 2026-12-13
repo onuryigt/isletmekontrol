@@ -103,6 +103,16 @@ export const MODULES = [
     permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'],
     requires: [],
   },
+  {
+    key: 'API_ACCESS',
+    label: "Veri API'si ve dış bağlantılar",
+    category: 'connections',
+    description:
+      "Kendi yazılımınızı, muhasebe programınızı ya da raporlama aracınızı hesabınıza bağlar: hesap düzeyinde salt okuma ya da okuma ve yazma anahtarları (şube kapsamı, son kullanma tarihi, iptal), şubeler, personel listesi, vardiyalar, giriş-çıkış, satış özeti ve fişler, stok seviyeleri için okuma uçları; anahtar başına günlük kullanım, nedenleriyle reddedilen istekler ve dışarıdan yapılan her yazmanın kaydı. Satış ve stok uçları ilgili modül açıksa çalışır. Kapatınca bütün anahtarlar istek kabul etmez; anahtarlar ve kayıtlar silinmez.",
+    defaultEnabled: false,
+    permissions: ['API_MANAGE'],
+    requires: [],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];
