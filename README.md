@@ -217,6 +217,12 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
+  fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
+  aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız
+  satışlar sekmesi, çoklu ürün süzgeci, personel kartında vardiya takvimi ve
+  "Yeni mesai", sabit gider ayrıntı sayfası, ek paketlerde kategori süzgeci,
+  gider ayarlarında adreste duran arşiv görünümü (`docs/asama-57.md`).
 - **52. aşama:** yerel kasa ajanı (`apps/kasa-ajani`, `docs/kasa-ajani.md`):
   kasanın dışa verdiği dosyaları okuyup gönderen, kuyruklu ve kalp atışlı
   program; kasa bağlantıları için olay günlüğü, günlük kabul/ret sayacı,

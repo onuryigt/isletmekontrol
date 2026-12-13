@@ -187,8 +187,8 @@ alanları `paused_at`, `pause_reason`, `down_after_minutes`,
   aşamanın sürüm notlarına bağlıdır; 51 henüz birleşmediği için bu aşamada
   eklenmedi. 51 birleşince sekme sürüm notlarının API kapsamına bağlanır,
   e-posta yalnızca API anahtarı olan hesaplara gider.
-- Modül kategorisi (57. aşama) henüz yok; 57 birleşince `API_ACCESS`
-  "Bağlantılar" kategorisine konur.
+- Modül kategorisi (57. aşama) önce birleştiği için `API_ACCESS`
+  "Bağlantılar ve yapay zekâ" (`connections`) kategorisine kondu.
 
 ## Testler
 

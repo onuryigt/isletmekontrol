@@ -23,6 +23,7 @@ import {
   TableFooter,
   TableHead,
   TableRow,
+  TableSortLabel,
   Tabs,
   TextField,
   Typography,
@@ -33,7 +34,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { SaleListRow, SalesList } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers, useSaleAlertSummary, useSalesList } from '../../lib/queries';
 import {
@@ -43,19 +44,24 @@ import {
   type PaymentFilter,
   rangePresets,
   RECEIPT_KINDS,
+  RECEIPT_SORTS,
   RECEIPT_TABS,
   receiptBadges,
   type ReceiptFilters,
   type ReceiptKind,
   receiptSearch,
+  type ReceiptSort,
   type ReceiptTab,
+  receiptTableText,
   receiptTitle,
+  salesListExportPath,
   salesListPath,
 } from '../../lib/receipts';
 import { useAccess } from '../../lib/session';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useDebounced } from '../../lib/useDebounced';
 import { BranchSelect } from './BranchFilter';
+import { ExportButtons } from './finance/common';
 import { ReceiptAlerts, ReceiptPager } from './ReceiptAlerts';
 import { ReceiptDetailDialog } from './ReceiptDetail';
 import { ReceiptDiscounts } from './ReceiptDiscounts';
@@ -248,31 +254,86 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
             }
           />
         ) : (
-          <ReceiptTable data={list.data} page={filters.page} stale={list.isPlaceholderData} mixed={filters.kind === 'ALL'} onPage={(page) => update({ page })} onOpen={(id) => update({ saleId: id })} />
+          <ReceiptTable
+            data={list.data}
+            filters={filters}
+            stale={list.isPlaceholderData}
+            onPage={(page) => update({ page })}
+            onSort={(sort) => update(sort === filters.sort ? { dir: filters.dir === 'desc' ? 'asc' : 'desc' } : { sort, dir: sort === 'table' || sort === 'receipt' ? 'asc' : 'desc' })}
+            onOpen={(id) => update({ saleId: id })}
+          />
         ))}
     </>
   );
 }
 
-function ReceiptTable({ data, page, stale, mixed, onPage, onOpen }: { data: SalesList; page: number; stale: boolean; mixed: boolean; onPage(p: number): void; onOpen(id: string): void }) {
-  const hasOther = mixed && data.rows.some((r) => r.status === 'CANCELLED' || r.type === 'RETURN');
+/** Sıralanabilir başlık hücresi: tıklanınca sütuna göre sıralar, yeniden tıklanınca yönü çevirir. */
+function SortHead({ sort, filters, onSort, align, sx, children }: { sort: ReceiptSort; filters: ReceiptFilters; onSort(s: ReceiptSort): void; align?: 'right'; sx?: object; children: string }) {
+  const active = filters.sort === sort;
+  return (
+    <TableCell align={align} sx={sx} sortDirection={active ? filters.dir : false}>
+      <TableSortLabel active={active} direction={active ? filters.dir : 'desc'} onClick={() => onSort(sort)}>
+        {children}
+      </TableSortLabel>
+    </TableCell>
+  );
+}
+
+const SM = { display: { xs: 'none', sm: 'table-cell' } } as const;
+const MD = { display: { xs: 'none', md: 'table-cell' } } as const;
+const LG = { display: { xs: 'none', lg: 'table-cell' } } as const;
+
+function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: SalesList; filters: ReceiptFilters; stale: boolean; onPage(p: number): void; onSort(s: ReceiptSort): void; onOpen(id: string): void }) {
+  const hasOther = filters.kind === 'ALL' && data.rows.some((r) => r.status === 'CANCELLED' || r.type === 'RETURN');
+  const sortLabel = RECEIPT_SORTS.find((o) => o.value === filters.sort)?.label ?? 'Satış zamanı';
+  const order =
+    filters.sort === 'soldAt'
+      ? filters.dir === 'desc'
+        ? 'yeniden eskiye'
+        : 'eskiden yeniye'
+      : `${sortLabel.toLocaleLowerCase('tr')} sütununa göre ${filters.dir === 'desc' ? 'büyükten küçüğe' : 'küçükten büyüğe'}`;
+  const head = { filters, onSort };
   return (
     <Card sx={{ opacity: stale ? 0.6 : 1 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ px: 2, pt: 1.5 }}>
-        {count(data.total)} fiş · {fmtDate(data.period.from)} – {fmtDate(data.period.to)}, yeniden eskiye
-      </Typography>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ px: 2, pt: 1.5 }}>
+        <Typography variant="body2" color="text.secondary">
+          {count(data.total)} fiş · {fmtDate(data.period.from)} – {fmtDate(data.period.to)}, {order}
+        </Typography>
+        <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
+      </Stack>
       <TableContainer>
         <Table size="small" aria-label="Fişler">
           <TableHead>
             <TableRow>
-              <TableCell>Fiş no</TableCell>
-              <TableCell>Zaman</TableCell>
-              <TableCell>Şube</TableCell>
-              <TableCell>Personel</TableCell>
-              <TableCell align="right">Kalem</TableCell>
-              <TableCell align="right">Toplam</TableCell>
-              <TableCell align="right">İndirim</TableCell>
-              <TableCell align="right">Ödenen</TableCell>
+              <SortHead sort="receipt" {...head}>
+                Fiş no
+              </SortHead>
+              <SortHead sort="soldAt" {...head}>
+                Zaman
+              </SortHead>
+              <TableCell sx={MD}>Şube</TableCell>
+              <SortHead sort="table" {...head} sx={SM}>
+                Masa
+              </SortHead>
+              <SortHead sort="guests" align="right" {...head} sx={SM}>
+                Kişi
+              </SortHead>
+              <SortHead sort="openedAt" {...head} sx={LG}>
+                Açılış – kapanış
+              </SortHead>
+              <TableCell sx={MD}>Personel</TableCell>
+              <TableCell align="right" sx={LG}>
+                Kalem
+              </TableCell>
+              <SortHead sort="total" align="right" {...head}>
+                Toplam
+              </SortHead>
+              <SortHead sort="discount" align="right" {...head} sx={SM}>
+                İndirim
+              </SortHead>
+              <TableCell align="right" sx={MD}>
+                Ödenen
+              </TableCell>
               <TableCell>Durum</TableCell>
             </TableRow>
           </TableHead>
@@ -283,16 +344,25 @@ function ReceiptTable({ data, page, stale, mixed, onPage, onOpen }: { data: Sale
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={5} sx={{ fontWeight: 600, color: 'text.primary' }}>
+              <TableCell colSpan={2} sx={{ fontWeight: 600, color: 'text.primary' }}>
                 Toplam ({count(data.total)} fiş)
               </TableCell>
+              <TableCell sx={MD} />
+              <TableCell sx={SM} />
+              <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
+                {data.sums.guests ? count(data.sums.guests) : '–'}
+              </TableCell>
+              <TableCell sx={LG} />
+              <TableCell sx={MD} />
+              <TableCell sx={LG} />
               <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
                 {fmtMoney(data.sums.total)}
               </TableCell>
-              <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
+              <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
                 {fmtMoney(data.sums.discountTotal)}
               </TableCell>
-              <TableCell colSpan={2} />
+              <TableCell sx={MD} />
+              <TableCell />
             </TableRow>
           </TableFooter>
         </Table>
@@ -302,9 +372,16 @@ function ReceiptTable({ data, page, stale, mixed, onPage, onOpen }: { data: Sale
           Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için <RouterLink to="/panel/satislar">Satışlar</RouterLink> sayfasına bakın.
         </Typography>
       )}
-      <ReceiptPager total={data.total} page={page} onPage={onPage} />
+      <ReceiptPager total={data.total} page={filters.page} onPage={onPage} />
     </Card>
   );
+}
+
+/** "11:40 – 12:30 (50 dk)"; açılış saati gelmemişse yalnızca kapanış. */
+function openCloseText(r: SaleListRow): string | null {
+  if (!r.openedAt) return r.status === 'OPEN' ? null : r.closedAt ? `kapanış ${timeOf(r.closedAt)}` : null;
+  const span = `${timeOf(r.openedAt)} – ${r.closedAt ? timeOf(r.closedAt) : 'açık'}`;
+  return r.openMinutes !== null && r.openMinutes !== undefined ? `${span} (${fmtDuration(r.openMinutes)})` : span;
 }
 
 function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): void }) {
@@ -328,18 +405,23 @@ function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): voi
         </Link>
       </TableCell>
       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.soldAt)}</TableCell>
-      <TableCell>{row.branchName}</TableCell>
-      <TableCell>{row.staffName ?? '–'}</TableCell>
-      <TableCell align="right" sx={numeric}>
+      <TableCell sx={MD}>{row.branchName}</TableCell>
+      <TableCell sx={SM}>{receiptTableText(row) ?? '–'}</TableCell>
+      <TableCell align="right" sx={{ ...SM, ...numeric }}>
+        {row.guestCount ?? '–'}
+      </TableCell>
+      <TableCell sx={{ ...LG, whiteSpace: 'nowrap', ...numeric }}>{openCloseText(row) ?? '–'}</TableCell>
+      <TableCell sx={MD}>{row.staffName ?? '–'}</TableCell>
+      <TableCell align="right" sx={{ ...LG, ...numeric }}>
         {row.itemCount || '–'}
       </TableCell>
       <TableCell align="right" sx={numeric}>
         {fmtMoney(row.total)}
       </TableCell>
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap', ...numeric }}>
+      <TableCell align="right" sx={{ ...SM, whiteSpace: 'nowrap', ...numeric }}>
         {row.discountTotal > 0 ? `${fmtMoney(row.discountTotal)}${list > 0 ? ` (${fmtPct((row.discountTotal / list) * 100)})` : ''}` : '–'}
       </TableCell>
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap', ...numeric }}>
+      <TableCell align="right" sx={{ ...MD, whiteSpace: 'nowrap', ...numeric }}>
         {row.paidTotal === null ? '–' : fmtMoney(row.paidTotal)}
         {paidDiffers && (
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>

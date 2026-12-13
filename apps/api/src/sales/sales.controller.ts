@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
+import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListExportQueryDto, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
 import { FIELD_LABEL, MAPPING_FIELDS } from './mapping';
 import { SalesReportsService } from './sales-reports.service';
 import { SalesSourcesService } from './sources.service';
@@ -111,6 +111,19 @@ export class SalesController {
     res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     return out.csv;
+  }
+
+  /** Fiş listesi Excel / CSV (57. aşama): listedeki süzgeç ve sıralamayla. */
+  @Get('receipts/export')
+  async listExport(@CurrentAccess() access: Access, @Query() q: SalesListExportQueryDto, @Res() res: Response) {
+    const { format, ...rest } = q;
+    const file = await this.reports.listExport(access, rest, format ?? 'csv');
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'sales-receipts', meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    if (file.truncated) res.setHeader('X-Truncated', 'true');
+    res.send(file.body);
   }
 
   @Get()

@@ -20,11 +20,31 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { toCsv } from '../reports/csv';
+import { CsvColumn, toCsv } from '../reports/csv';
+import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { reportPeriod, ReportPeriod } from '../reports/period';
-import { ExportTable, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
+import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
+
+const LIST_INCLUDE = {
+  payments: { select: { method: true, label: true, amount: true } },
+  _count: { select: { items: true } },
+  review: { select: { status: true } },
+  staffMember: { select: { user: { select: { fullName: true } } } },
+} satisfies Prisma.SaleInclude;
+const LIST_EXPORT_ROWS = 20_000;
+
+/** Sıralama yönü: verilmezse metin sütunlarında artan, diğerlerinde azalan. */
+const listDir = (q: SalesListQueryDto): Prisma.SortOrder => q.dir ?? (q.sort === 'table' || q.sort === 'receipt' ? 'asc' : 'desc');
+
+/** Bir anı şubenin saatiyle "YYYY-AA-GG SS:DD" yazar. */
+function localStamp(d: Date, timeZone: string): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
 
 const PERM = 'SALES_VIEW';
 const DAY = 86_400_000;
@@ -646,44 +666,95 @@ export class SalesReportsService {
   }
 
   /** Fiş listesi: süzgeçler, ödenen tutar, personel, şüpheli işlem türü ve inceleme durumu. */
+  private listWhere(scope: SalesScope, q: SalesListQueryDto): Prisma.SaleWhereInput {
+    const kind = q.kind ?? 'ALL';
+    const text = q.q?.trim();
+    return {
+      branchId: { in: scope.branchIds },
+      businessDate: { gte: scope.period.firstDay, lte: scope.period.lastDay },
+      ...(kind === 'CANCELLED'
+        ? { status: 'CANCELLED' }
+        : kind === 'RETURN'
+          ? { type: 'RETURN' }
+          : kind === 'SALE'
+            ? { type: 'SALE', status: 'COMPLETED' }
+            : kind === 'DISCOUNTED'
+              ? { status: 'COMPLETED', discountTotal: { gt: 0 } }
+              : kind === 'OPEN'
+                ? { status: 'OPEN' }
+                : {}),
+      ...(text ? { OR: [{ receiptNo: { contains: text, mode: 'insensitive' } }, { externalId: { contains: text, mode: 'insensitive' } }] } : {}),
+      ...(q.method ? { payments: { some: { method: q.method } } } : {}),
+      ...(q.staffId ? { staffMembershipId: q.staffId } : {}),
+    };
+  }
+
+  /** Fiş listesinin sıralaması (57. aşama); boş değerler her yönde sonda kalır. */
+  private listOrder(q: SalesListQueryDto): Prisma.SaleOrderByWithRelationInput[] {
+    const dir = listDir(q);
+    const last = (sort: Prisma.SortOrder) => ({ sort, nulls: 'last' as const });
+    const by: Record<SalesListSort, Prisma.SaleOrderByWithRelationInput> = {
+      soldAt: { soldAt: dir },
+      total: { total: dir },
+      discount: { discountTotal: dir },
+      table: { tableName: last(dir) },
+      guests: { guestCount: last(dir) },
+      openedAt: { openedAt: last(dir) },
+      closedAt: { closedAt: last(dir) },
+      receipt: { receiptNo: last(dir) },
+    };
+    const first = by[q.sort ?? 'soldAt'];
+    return q.sort && q.sort !== 'soldAt' ? [first, { soldAt: 'desc' }, { id: 'asc' }] : [first, { id: 'asc' }];
+  }
+
+  private listRow(
+    s: Prisma.SaleGetPayload<{ include: typeof LIST_INCLUDE }>,
+    names: Map<string, string>,
+    ruleOf: Map<string, Parameters<typeof flagsOf>[1]>,
+  ) {
+    const opened = s.openedAt;
+    const closed = s.closedAt ?? (s.status === 'OPEN' ? null : s.soldAt);
+    return {
+      id: s.id,
+      externalId: s.externalId,
+      receiptNo: s.receiptNo,
+      branchId: s.branchId,
+      branchName: names.get(s.branchId) ?? '',
+      soldAt: s.soldAt,
+      type: s.type,
+      status: s.status,
+      total: s.total,
+      discountTotal: s.discountTotal,
+      /** Ödeme bilgisi gelmemişse null. */
+      paidTotal: s.payments.length ? s.payments.reduce((a, p) => a + p.amount, 0) : null,
+      cancelledAt: s.cancelledAt,
+      cancelledAfterClose: s.cancelledAfterClose,
+      staffName: s.staffMember?.user.fullName ?? s.staffName,
+      tableName: s.tableName,
+      tableSection: s.tableSection,
+      guestCount: s.guestCount,
+      channel: s.channel,
+      orderType: s.orderType,
+      /** Adisyonun açıldığı ve kapandığı an (kasa gönderdiyse); kapanış yoksa satış anı. */
+      openedAt: opened,
+      closedAt: closed,
+      /** Açık kalma süresi (dakika); açılış saati yoksa null. */
+      openMinutes: opened && closed && closed >= opened ? Math.round((closed.getTime() - opened.getTime()) / 60_000) : null,
+      itemCount: s._count.items,
+      flags: flagsOf(s, ruleOf.get(s.branchId) ?? DEFAULT_RULES),
+      reviewStatus: s.review?.status ?? null,
+      payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
+    };
+  }
+
   list(access: Access, q: SalesListQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
-      const kind = q.kind ?? 'ALL';
-      const text = q.q?.trim();
-      const where: Prisma.SaleWhereInput = {
-        branchId: { in: scope.branchIds },
-        businessDate: { gte: scope.period.firstDay, lte: scope.period.lastDay },
-        ...(kind === 'CANCELLED'
-          ? { status: 'CANCELLED' }
-          : kind === 'RETURN'
-            ? { type: 'RETURN' }
-            : kind === 'SALE'
-              ? { type: 'SALE', status: 'COMPLETED' }
-              : kind === 'DISCOUNTED'
-                ? { status: 'COMPLETED', discountTotal: { gt: 0 } }
-                : kind === 'OPEN'
-                  ? { status: 'OPEN' }
-                  : {}),
-        ...(text ? { OR: [{ receiptNo: { contains: text, mode: 'insensitive' } }, { externalId: { contains: text, mode: 'insensitive' } }] } : {}),
-        ...(q.method ? { payments: { some: { method: q.method } } } : {}),
-        ...(q.staffId ? { staffMembershipId: q.staffId } : {}),
-      };
+      const where = this.listWhere(scope, q);
       const [total, sums, rows, rules] = await Promise.all([
         tx.sale.count({ where }),
-        tx.sale.aggregate({ where, _sum: { total: true, discountTotal: true } }),
-        tx.sale.findMany({
-          where,
-          orderBy: [{ soldAt: 'desc' }, { id: 'asc' }],
-          take: q.limit ?? 50,
-          skip: q.offset ?? 0,
-          include: {
-            payments: { select: { method: true, label: true, amount: true } },
-            _count: { select: { items: true } },
-            review: { select: { status: true } },
-            staffMember: { select: { user: { select: { fullName: true } } } },
-          },
-        }),
+        tx.sale.aggregate({ where, _sum: { total: true, discountTotal: true, guestCount: true } }),
+        tx.sale.findMany({ where, orderBy: this.listOrder(q), take: q.limit ?? 50, skip: q.offset ?? 0, include: LIST_INCLUDE }),
         tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
       ]);
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));
@@ -692,32 +763,59 @@ export class SalesReportsService {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
         total,
         /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
-        sums: { total: sums._sum.total ?? 0, discountTotal: sums._sum.discountTotal ?? 0 },
-        rows: rows.map((s) => ({
-          id: s.id,
-          externalId: s.externalId,
-          receiptNo: s.receiptNo,
-          branchId: s.branchId,
-          branchName: names.get(s.branchId) ?? '',
-          soldAt: s.soldAt,
-          type: s.type,
-          status: s.status,
-          total: s.total,
-          discountTotal: s.discountTotal,
-          /** Ödeme bilgisi gelmemişse null. */
-          paidTotal: s.payments.length ? s.payments.reduce((a, p) => a + p.amount, 0) : null,
-          cancelledAt: s.cancelledAt,
-          cancelledAfterClose: s.cancelledAfterClose,
-          staffName: s.staffMember?.user.fullName ?? s.staffName,
-          tableName: s.tableName,
-          guestCount: s.guestCount,
-          channel: s.channel,
-          itemCount: s._count.items,
-          flags: flagsOf(s, ruleOf.get(s.branchId) ?? DEFAULT_RULES),
-          reviewStatus: s.review?.status ?? null,
-          payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
-        })),
+        sums: { total: sums._sum.total ?? 0, discountTotal: sums._sum.discountTotal ?? 0, guests: sums._sum.guestCount ?? 0 },
+        sort: { by: q.sort ?? 'soldAt', dir: listDir(q) },
+        rows: rows.map((s) => this.listRow(s, names, ruleOf)),
       };
+    });
+  }
+
+  /**
+   * Fiş listesi dışa aktarımı (57. aşama): ekrandaki süzgeç ve sıralama,
+   * süzgece uyan bütün fişler (en fazla 20.000). Saatler şubenin saatiyle.
+   */
+  listExport(access: Access, q: SalesListQueryDto, format: 'csv' | 'xlsx' = 'csv', now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.scope(tx, access, q, now);
+      const where = this.listWhere(scope, q);
+      const [rows, rules] = await Promise.all([
+        tx.sale.findMany({ where, orderBy: this.listOrder(q), take: LIST_EXPORT_ROWS, include: LIST_INCLUDE }),
+        tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
+      ]);
+      const names = new Map(scope.branches.map((b) => [b.id, b.name]));
+      const zoneOf = new Map(scope.branches.map((b) => [b.id, b.timezone]));
+      const ruleOf = new Map(rules.map((r) => [r.branchId, r]));
+      const list = rows.map((s) => this.listRow(s, names, ruleOf));
+      type R = (typeof list)[number];
+      const at = (r: R, d: Date | null) => (d ? localStamp(d, zoneOf.get(r.branchId) ?? scope.period.timeZone) : null);
+      const tl = (v: number | null) => (v === null ? null : v / 100);
+      const state = (r: R) => (r.status === 'CANCELLED' ? 'İptal' : r.status === 'OPEN' ? 'Açık' : r.type === 'RETURN' ? 'İade' : 'Satış');
+      const columns: CsvColumn<R>[] = [
+        { header: 'Fiş no', value: (r) => r.receiptNo ?? r.externalId },
+        { header: 'Satış zamanı', value: (r) => at(r, r.soldAt) },
+        { header: 'Şube', value: (r) => r.branchName },
+        { header: 'Masa', value: (r) => [r.tableSection, r.tableName].filter(Boolean).join(' / ') || null },
+        { header: 'Kişi', value: (r) => r.guestCount },
+        { header: 'Açılış', value: (r) => at(r, r.openedAt) },
+        { header: 'Kapanış', value: (r) => at(r, r.closedAt) },
+        { header: 'Açık kalma (dk)', value: (r) => r.openMinutes },
+        { header: 'Personel', value: (r) => r.staffName },
+        { header: 'Kanal', value: (r) => r.channel },
+        { header: 'Kalem', value: (r) => r.itemCount },
+        { header: 'Toplam (TL)', value: (r) => tl(r.total) },
+        { header: 'İndirim (TL)', value: (r) => tl(r.discountTotal) },
+        { header: 'Ödenen (TL)', value: (r) => tl(r.paidTotal) },
+        { header: 'Ödemeler', value: (r) => r.payments.map((p) => `${p.label} ${(p.amount / 100).toFixed(2)}`).join('; ') || null },
+        { header: 'Durum', value: (r) => state(r) },
+        { header: 'Şüpheli işlem', value: (r) => (r.flags.length ? 'Evet' : 'Hayır') },
+      ];
+      const base = `fisler-${scope.period.fromDay}_${scope.period.toDay}`;
+      const meta = { from: scope.period.fromDay, to: scope.period.toDay, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: list.length, kind: q.kind ?? 'ALL', sort: q.sort ?? 'soldAt' };
+      if (format === 'xlsx') {
+        const cells: XlsxCell[][] = [columns.map((c) => c.header), ...list.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
+        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Fişler', rows: cells }]) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
+      }
+      return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, list) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
     });
   }
 

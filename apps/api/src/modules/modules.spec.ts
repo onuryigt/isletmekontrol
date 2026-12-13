@@ -1,6 +1,6 @@
 import { Access } from '../access/access';
 import { PERMISSIONS } from '../access/permissions';
-import { activeModules, enabledModules, entitledModules, getModule, isModuleKey, MODULES, moduleOfPermission, normalizeModuleSelection } from './modules';
+import { activeModules, enabledModules, entitledModules, getModule, isModuleKey, MODULE_CATEGORIES, moduleCategoryLabel, MODULES, moduleOfPermission, normalizeModuleSelection } from './modules';
 
 describe('modül kaydı', () => {
   it('satış ve kasa modülü varsayılan kapalı ve satış izinlerini kapsar', () => {
@@ -52,6 +52,19 @@ describe('modül kaydı', () => {
     const all = MODULES.flatMap((m) => [...m.permissions]);
     expect(all.filter((p) => !known.has(p))).toEqual([]);
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('her modülün bilinen bir kategorisi var; kategori anahtarları ve adres adları tekil (57. aşama)', () => {
+    const keys = new Set<string>(MODULE_CATEGORIES.map((c) => c.key));
+    for (const m of MODULES) expect(keys.has(m.category)).toBe(true);
+    expect(new Set(MODULE_CATEGORIES.map((c) => c.slug)).size).toBe(MODULE_CATEGORIES.length);
+    expect(getModule('STOCK')!.category).toBe('finance');
+    expect(getModule('FINANCE')!.category).toBe('finance');
+    expect(getModule('BONUS')!.category).toBe('staff');
+    expect(getModule('SALES')!.category).toBe('sales');
+    expect(getModule('POS_HUB')!.category).toBe('sales');
+    expect(getModule('API_ACCESS')!.category).toBe('connections');
+    expect(moduleCategoryLabel('connections')).toBe('Bağlantılar ve yapay zekâ');
   });
 
   it('kaydı olmayan modül varsayılanı alır, bilinmeyen kayıt yok sayılır', () => {
