@@ -5,6 +5,7 @@ import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import QuietIcon from '@mui/icons-material/NotificationsPausedOutlined';
+import HoursIcon from '@mui/icons-material/ScheduleOutlined';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import UnarchiveIcon from '@mui/icons-material/UnarchiveOutlined';
 import {
@@ -39,6 +40,7 @@ import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses, useKiosks, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchQuietDialog } from './BranchQuietDialog';
+import { WorkingHoursDialog } from './settings/WorkingHoursDialog';
 import { arrangeBranches, BRANCH_SORTS, branchReadiness, countDone, readinessPct, type BranchSort, type ReadinessCheck } from './branchInsights';
 
 /** Şube sınırına takılınca sahibe abonelik bağlantısı gösterir; diğer hatalar olduğu gibi. */
@@ -110,6 +112,7 @@ export function BranchesPage() {
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
   const [archiving, setArchiving] = useState<Branch | null>(null);
   const [quiet, setQuiet] = useState<Branch | null>(null);
+  const [hoursOf, setHoursOf] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const { api, accountId } = useSession();
   const archived = useQuery({
@@ -223,6 +226,11 @@ export function BranchesPage() {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        <Tooltip title="Çalışma saatleri">
+                          <IconButton size="small" onClick={() => setHoursOf(b.id)} aria-label={`${b.name} çalışma saatleri`}>
+                            <HoursIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                         <Tooltip title="Sessiz saatler">
                           <IconButton size="small" onClick={() => setQuiet(b)} aria-label={`${b.name} sessiz saatler`}>
                             <QuietIcon fontSize="small" />
@@ -295,6 +303,7 @@ export function BranchesPage() {
         }}
       />
       {quiet && <BranchQuietDialog branch={quiet} onClose={() => setQuiet(null)} />}
+      {hoursOf && <WorkingHoursDialog branchId={hoursOf} onClose={() => setHoursOf(null)} />}
       {editing && (
         <BranchDialog
           owner={owner}

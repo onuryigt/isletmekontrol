@@ -28,6 +28,8 @@ const DocumentsTab = lazy(() => import('./DocumentsTab').then((m) => ({ default:
 const ProfileTab = lazy(() => import('./ProfileTab').then((m) => ({ default: m.ProfileTab })));
 const WorkConditionsTab = lazy(() => import('./LeaveTermsTab').then((m) => ({ default: m.WorkConditionsTab })));
 const AccountTab = lazy(() => import('./AccountTab').then((m) => ({ default: m.AccountTab })));
+const PermissionOverridesTab = lazy(() => import('./PermissionOverridesTab').then((m) => ({ default: m.PermissionOverridesTab })));
+const HrScoreTab = lazy(() => import('./HrScoreTab').then((m) => ({ default: m.HrScoreTab })));
 
 export interface PersonTabDef {
   /** Sunucudaki sekme anahtarı. */
@@ -73,6 +75,22 @@ export const PERSON_TABS: PersonTabDef[] = [
   },
   { key: 'profile', slug: 'ozluk', label: 'Özlük bilgileri', Component: ProfileTab, badge: (card) => (card.person.pendingChange ? '1' : undefined) },
   { key: 'account', slug: 'hesap', label: 'Hesap', Component: AccountTab },
+  {
+    key: 'hrScore',
+    slug: 'ik-karnesi',
+    label: 'İK karnesi',
+    Component: HrScoreTab,
+    // 54. aşama: rapor ve personel görme izniyle açılır.
+    visible: (_card, access) => (!!access?.permissions.REPORT_VIEW && !!access?.permissions.PERSONNEL_VIEW ? 'open' : false),
+  },
+  {
+    key: 'permissionOverrides',
+    slug: 'izin-istisnalari',
+    label: 'İzin istisnaları',
+    Component: PermissionOverridesTab,
+    // 54. aşama: hesap sahibine ve kendine istisna tanımlanmaz.
+    visible: (card, access) => (!card.person.self && !card.person.role.isOwner && !!access?.permissions.MEMBER_VIEW ? 'open' : false),
+  },
 ];
 
 export interface VisibleTab {

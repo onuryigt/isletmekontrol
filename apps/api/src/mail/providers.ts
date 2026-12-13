@@ -74,7 +74,7 @@ export class ResendMailSender implements MailSender {
       subject: m.subject,
       text: m.text,
       ...(m.html ? { html: m.html } : {}),
-      ...(this.opts.replyTo ? { reply_to: this.opts.replyTo } : {}),
+      ...((m.replyTo ?? this.opts.replyTo) ? { reply_to: m.replyTo ?? this.opts.replyTo } : {}),
     });
   }
 }
@@ -96,7 +96,7 @@ export class PostmarkMailSender implements MailSender {
       Subject: m.subject,
       TextBody: m.text,
       ...(m.html ? { HtmlBody: m.html } : {}),
-      ...(this.opts.replyTo ? { ReplyTo: this.opts.replyTo } : {}),
+      ...((m.replyTo ?? this.opts.replyTo) ? { ReplyTo: m.replyTo ?? this.opts.replyTo } : {}),
       MessageStream: this.opts.stream,
     });
   }
@@ -119,7 +119,7 @@ export class BrevoMailSender implements MailSender {
       subject: m.subject,
       textContent: m.text,
       ...(m.html ? { htmlContent: m.html } : {}),
-      ...(this.opts.replyTo ? { replyTo: { email: this.opts.replyTo } } : {}),
+      ...((m.replyTo ?? this.opts.replyTo) ? { replyTo: { email: (m.replyTo ?? this.opts.replyTo)! } } : {}),
     });
   }
 }
@@ -174,7 +174,7 @@ export class SmtpMailSender implements MailSender {
       subject: m.subject,
       text: m.text,
       ...(m.html ? { html: m.html } : {}),
-      ...(this.opts.replyTo ? { replyTo: this.opts.replyTo } : {}),
+      ...((m.replyTo ?? this.opts.replyTo) ? { replyTo: m.replyTo ?? this.opts.replyTo } : {}),
     });
   }
 }

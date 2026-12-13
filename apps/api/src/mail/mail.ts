@@ -31,6 +31,8 @@ export interface MailMessage {
   text: string;
   /** İsteğe bağlı HTML gövde. */
   html?: string;
+  /** Bu iletiye özel yanıt adresi (ör. destek talebi); yoksa `MAIL_REPLY_TO`. */
+  replyTo?: string;
 }
 
 export interface MailSender {

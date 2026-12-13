@@ -162,6 +162,17 @@ const InspectionPlanPage = lazy(() => import('./pages/panel/inspections/PlanPage
 const InspectionReportPage = lazy(() => import('./pages/panel/inspections/ReportPage').then((m) => ({ default: m.ReportPage })));
 const MyInspectionsPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionsPage })));
 const MyInspectionPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionPage })));
+const AccountPage = lazy(() => import('./pages/panel/account/AccountPage').then((m) => ({ default: m.AccountPage })));
+const EmailChangeConfirmPage = lazy(() => import('./pages/auth/EmailChangeConfirmPage').then((m) => ({ default: m.EmailChangeConfirmPage })));
+const MyAccountPage = lazy(() => import('./pages/staff/MyAccountPage').then((m) => ({ default: m.MyAccountPage })));
+const MyHrScorePage = lazy(() => import('./pages/staff/MyHrScorePage').then((m) => ({ default: m.MyHrScorePage })));
+const SettingsHubPage = lazy(() => import('./pages/panel/settings/SettingsHubPage').then((m) => ({ default: m.SettingsHubPage })));
+const AuditTrailPage = lazy(() => import('./pages/panel/AuditTrailPage').then((m) => ({ default: m.AuditTrailPage })));
+const SupportPage = lazy(() => import('./pages/panel/support/SupportPage').then((m) => ({ default: m.SupportPage })));
+const SupportTicketPage = lazy(() => import('./pages/panel/support/SupportTicketPage').then((m) => ({ default: m.SupportTicketPage })));
+const HrScorePage = lazy(() => import('./pages/panel/HrScorePage').then((m) => ({ default: m.HrScorePage })));
+const PlatformSupportPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportPage })));
+const PlatformSupportTicketPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportTicketPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -295,6 +306,7 @@ export function AppRoutes() {
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
+        <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
         <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
         <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
         <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
@@ -397,8 +409,14 @@ export function AppRoutes() {
           <Route path="denetimler/formlar" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionFormsPage /></RequireAnyPermission>} />
           <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
+          <Route path="ayarlar" element={<SettingsHubPage />} />
           <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
+          <Route path="hesabim" element={<AccountPage />} />
+          <Route path="islem-gecmisi" element={<RequirePermission permission="AUDIT_VIEW"><AuditTrailPage /></RequirePermission>} />
+          <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
+          <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
+          <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
           <Route path="akis" element={<ActivityPage />} />
@@ -427,6 +445,8 @@ export function AppRoutes() {
           <Route path="faturalar" element={<PlatformInvoicesPage />} />
           <Route path="epostalar" element={<PlatformNoticesPage />} />
           <Route path="kayit" element={<PlatformAuditPage />} />
+          <Route path="destek" element={<PlatformSupportPage />} />
+          <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
           <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
         </Route>
         <Route path="/goruntule" element={<ViewHandoffPage />} />
@@ -498,6 +518,8 @@ export function AppRoutes() {
         />
         <Route path="/m/dosyam" element={<Staff><MyFilePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
+        <Route path="/m/hesabim" element={<Staff><MyAccountPage /></Staff>} />
+        <Route path="/m/karnem" element={<Staff><MyHrScorePage /></Staff>} />
         <Route path="/" element={<Root />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

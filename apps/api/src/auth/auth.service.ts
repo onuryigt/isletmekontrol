@@ -27,6 +27,7 @@ import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, Signup
 import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
+import { SessionsService } from '../account/sessions.service';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true } as const;
 
@@ -43,6 +44,7 @@ export class AuthService {
     private readonly notifications: NotificationsService,
     private readonly emailVerification: EmailVerificationService,
     private readonly profileChanges: ProfileChangesService,
+    private readonly sessions: SessionsService,
   ) {}
 
   /**
@@ -59,8 +61,9 @@ export class AuthService {
     return null;
   }
 
-  private issueToken(userId: string) {
-    return this.jwt.signAsync({ sub: userId });
+  /** Oturum açar (54. aşama: her giriş bir oturum satırıdır) ve jetonu döner. */
+  private async issueToken(userId: string) {
+    return (await this.sessions.issue(userId)).token;
   }
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
@@ -170,6 +173,8 @@ export class AuthService {
       role,
       membershipId: access.membershipId,
       permissions: access.permissionMap(),
+      /** Kişiye özel izin istisnalarıyla değişen izinler (54. aşama). */
+      overrides: access.overrideMap(),
       modules: access.moduleMap(),
       units: access.directUnits(),
     };

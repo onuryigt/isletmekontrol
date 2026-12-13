@@ -19,6 +19,7 @@ import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccountsOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
@@ -265,6 +266,9 @@ export function StaffHome() {
           {cards.length === 0 && docCount === 0 && !isManager(access) && (
             <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
           )}
+          <Button variant="text" color="inherit" startIcon={<ManageAccountsIcon />} onClick={() => navigate('/m/hesabim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
+            Hesabım, şifre ve oturumlar
+          </Button>
           <Button variant="text" color="inherit" startIcon={<PrivacyIcon />} onClick={() => navigate('/m/verilerim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
             Verilerim ve hesabım
           </Button>

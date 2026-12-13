@@ -217,6 +217,12 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **54. aşama:** Hesabım (profil, parola ve e-posta değişikliği, açık
+  oturumlar ve cihazlar, güvenlik olayları), tek ayar ekranı (arama, düzey,
+  şube çalışma saatleri), işletme logosu ve iletişim bilgileri, kişiye özel
+  izin istisnaları, işlem geçmişi (süzgeç, Excel, CSV), destek talepleri ve
+  yönetici destek kutusu, İK karnesi (0-5 puan, ağırlıklar, Excel, PDF)
+  (`docs/asama-54.md`).
 - **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
   fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
   aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız

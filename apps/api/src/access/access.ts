@@ -25,6 +25,12 @@ export interface AccessInput {
    * Verilmezse bütün modüller açık sayılır (yalnızca birim testleri için).
    */
   modules?: readonly string[];
+  /**
+   * Kişiye özel izin istisnaları (54. aşama). GRANT rolde olmayan izni verir
+   * ya da kapsamını genişletir; REVOKE rolde olan izni kaldırır. Süresi
+   * dolanlar yükleyici tarafından gönderilmez. Hesap sahibinde yok sayılır.
+   */
+  overrides?: { permission: string; effect: 'GRANT' | 'REVOKE'; scope?: PermissionScope | null }[];
 }
 
 export interface BranchRef {
@@ -48,6 +54,8 @@ export class Access {
   /** Roldeki bütün izinler (yetki devri denetimi bunlara bakar). */
   private readonly rolePerms = new Map<string, PermissionScope>();
   private readonly modules: Set<string>;
+  /** Kişiye özel istisnayla eklenen ya da kaldırılan izinler. */
+  private readonly overridden = new Map<string, 'GRANT' | 'REVOKE'>();
   /** Doğrudan bağlı işletmeler: içindeki bütün şubeler kapsanır. */
   private readonly directBusinessIds: Set<string>;
   private readonly branchIds: Set<string>;
@@ -64,6 +72,19 @@ export class Access {
     for (const { permission, scope } of input.permissions) {
       const prev = this.rolePerms.get(permission);
       if (!prev || SCOPE_RANK[scope] > SCOPE_RANK[prev]) this.rolePerms.set(permission, scope);
+    }
+    if (!input.isOwner) {
+      for (const o of input.overrides ?? []) {
+        if (o.effect === 'REVOKE') {
+          if (this.rolePerms.delete(o.permission)) this.overridden.set(o.permission, 'REVOKE');
+        } else if (o.scope) {
+          const prev = this.rolePerms.get(o.permission);
+          if (!prev || SCOPE_RANK[o.scope] > SCOPE_RANK[prev]) {
+            this.rolePerms.set(o.permission, o.scope);
+            this.overridden.set(o.permission, 'GRANT');
+          }
+        }
+      }
     }
     for (const [permission, scope] of this.rolePerms) {
       const module = moduleOfPermission(permission);
@@ -106,6 +127,11 @@ export class Access {
   }
 
   /** İzin → en geniş kapsam. Arayüz menüleri ve düğmeleri buna göre çizer. */
+  /** Kişiye özel istisnayla değişen izinler (izin -> GRANT/REVOKE). */
+  overrideMap(): Record<string, 'GRANT' | 'REVOKE'> {
+    return Object.fromEntries(this.overridden);
+  }
+
   permissionMap(): Record<string, PermissionScope> {
     return Object.fromEntries(this.perms);
   }

@@ -1,0 +1,253 @@
+/**
+ * Destek talepleri (54. aşama). Liste, yeni talep penceresi ve yazışma.
+ * Yeni talebe açıldığı sayfa, ekran boyutu, saat dilimi ve sürüm
+ * kendiliğinden eklenir; hesap, rol ve tarayıcıyı sunucu ekler. Destek
+ * ekibinin yanıtı bildirim ve e-postayla gelir.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  List,
+  ListItemButton,
+  ListItemText,
+  MenuItem,
+  Stack,
+  Tab,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ChangeEvent, FormEvent, useRef, useState } from 'react';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
+
+import type { SupportTicketDetail } from '../../../api/phase54';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { fmtDateTime } from '../../../lib/format';
+import {
+  fileSizeText,
+  SUPPORT_CATEGORY_OPTIONS,
+  SUPPORT_FILE_ACCEPT,
+  SUPPORT_FILE_MAX,
+  SUPPORT_KEYS,
+  SUPPORT_STATUS_LABEL,
+  supportContext,
+  useSupportTickets,
+} from '../../../lib/phase54';
+import { useSession } from '../../../lib/session';
+import { supportLink } from '../../../lib/phase54';
+
+export { supportLink };
+
+export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = { OPEN: 'warning', ANSWERED: 'success', CLOSED: 'default' };
+
+const FILTERS = [
+  { key: 'active', label: 'Süren' },
+  { key: 'closed', label: 'Kapanan' },
+  { key: 'all', label: 'Hepsi' },
+];
+
+export function SupportPage() {
+  const [params, setParams] = useSearchParams();
+  const status = FILTERS.find((f) => f.key === params.get('durum'))?.key ?? 'active';
+  const tickets = useSupportTickets(status);
+  const creating = params.get('yeni') === '1';
+  const fromPage = params.get('sayfa') ?? '/panel/destek';
+  const navigate = useNavigate();
+
+  const setParam = (k: string, v: string | null) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+
+  return (
+    <Box sx={{ maxWidth: 900 }}>
+      <PageHeader
+        title="Destek talepleri"
+        subtitle="Destek ekibine yazın; yanıt geldiğinde bildirim ve e-postayla haber verilir."
+        action={
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setParam('yeni', '1')}>
+            Yeni destek talebi
+          </Button>
+        }
+      />
+      <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'active' ? null : v)} sx={{ mb: 2 }}>
+        {FILTERS.map((f) => (
+          <Tab key={f.key} value={f.key} label={f.label} />
+        ))}
+      </Tabs>
+      <ErrorAlert error={tickets.error} />
+      {tickets.isPending ? (
+        <Loading />
+      ) : (tickets.data?.items.length ?? 0) === 0 ? (
+        <EmptyState title="Talep yok" text={status === 'closed' ? 'Kapanmış talebiniz yok.' : 'Süren destek talebiniz yok. Bir sorun ya da sorunuz varsa yeni talep açın.'} />
+      ) : (
+        <Card>
+          {tickets.data!.seesAll && (
+            <Typography variant="body2" color="text.secondary" sx={{ px: 2, pt: 1.5 }}>
+              Hesaptaki bütün talepleri görüyorsunuz.
+            </Typography>
+          )}
+          <List aria-label="Destek talepleri">
+            {tickets.data!.items.map((t) => (
+              <ListItemButton key={t.id} component={RouterLink} to={`/panel/destek/${t.id}`}>
+                <ListItemText
+                  primary={
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Typography component="span" fontWeight={600}>
+                        #{t.number} {t.subject}
+                      </Typography>
+                      <Chip size="small" color={STATUS_COLOR[t.status]} label={SUPPORT_STATUS_LABEL[t.status]} />
+                      {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" />}
+                    </Stack>
+                  }
+                  secondary={`${t.categoryLabel} · ${t.createdByName} · Son mesaj ${fmtDateTime(t.lastMessageAt)} · ${t.messageCount} mesaj`}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </Card>
+      )}
+      {creating && (
+        <NewTicketDialog
+          fromPage={fromPage}
+          onClose={() => setParam('yeni', null)}
+          onCreated={(t) => navigate(`/panel/destek/${t.id}`)}
+        />
+      )}
+    </Box>
+  );
+}
+
+export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: string; onClose(): void; onCreated(t: SupportTicketDetail): void }) {
+  const { api, user } = useSession();
+  const qc = useQueryClient();
+  const [category, setCategory] = useState('TECHNICAL');
+  const [subject, setSubject] = useState('');
+  const [phone, setPhone] = useState(user?.phone ?? '');
+  const [body, setBody] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const context = supportContext(fromPage);
+  const create = useMutation({
+    mutationFn: () => {
+      const form = new FormData();
+      form.append('category', category);
+      form.append('subject', subject.trim());
+      form.append('body', body.trim());
+      if (phone.trim()) form.append('phone', phone.trim());
+      form.append('context', JSON.stringify(context));
+      if (file) form.append('file', file);
+      return api.upload<SupportTicketDetail>('/support/tickets', form);
+    },
+    onSuccess: async (t) => {
+      await Promise.all(SUPPORT_KEYS.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      onCreated(t);
+    },
+  });
+  const subjectOk = subject.trim().length >= 3 && subject.trim().length <= 150;
+  const bodyOk = body.trim().length >= 5;
+  const phoneOk = !phone.trim() || /^\+?[0-9 ()-]{7,20}$/.test(phone.trim());
+
+  function pick(e: ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (!f) return;
+    if (f.size > SUPPORT_FILE_MAX) {
+      setFileError('Dosya en fazla 10 MB olabilir.');
+      return;
+    }
+    setFileError(null);
+    setFile(f);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setTouched(true);
+    if (!subjectOk || !bodyOk || !phoneOk) return;
+    create.mutate();
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <form onSubmit={submit} noValidate>
+        <DialogTitle>Yeni destek talebi</DialogTitle>
+        <DialogContent>
+          <ErrorAlert error={create.error} />
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField
+              select
+              label="Talep türü"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              helperText={SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === category)?.hint}
+            >
+              {SUPPORT_CATEGORY_OPTIONS.map((o) => (
+                <MenuItem key={o.value} value={o.value}>
+                  {o.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Konu"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              error={touched && !subjectOk}
+              helperText={touched && !subjectOk ? 'Konu 3 ile 150 karakter arasında olmalı.' : undefined}
+            />
+            <TextField
+              label="Telefon (isteğe bağlı)"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              error={touched && !phoneOk}
+              helperText={touched && !phoneOk ? 'Telefon numarası geçersiz.' : 'Gerekirse sizi arayabilmemiz için.'}
+            />
+            <TextField
+              label="Açıklama"
+              multiline
+              minRows={4}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              error={touched && !bodyOk}
+              helperText={touched && !bodyOk ? 'Sorunu birkaç kelimeyle anlatın.' : 'Ne yapmak istediğinizi ve ne olduğunu yazın.'}
+            />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()}>
+                {file ? 'Dosyayı değiştir' : 'Dosya ekle'}
+              </Button>
+              {file && (
+                <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />
+              )}
+              <input ref={input} type="file" accept={SUPPORT_FILE_ACCEPT} hidden onChange={pick} data-testid="support-file" />
+            </Stack>
+            {fileError && <Alert severity="error">{fileError}</Alert>}
+            <Typography variant="body2" color="text.secondary">
+              Ekran görüntüsü ya da PDF ekleyebilirsiniz (en fazla 10 MB). Talebe kendiliğinden eklenecekler: açık olan sayfa ({context.page}), hesap ve rolünüz,
+              tarayıcı ve ekran bilgisi.
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" variant="contained" disabled={create.isPending}>
+            Talebi gönder
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}

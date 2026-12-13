@@ -89,6 +89,7 @@ import { HrReportService } from './staff-payments/hr-report.service';
 import { PayEstimatesService } from './staff-payments/pay-estimates.service';
 import { StaffPaymentStorage } from './staff-payments/staff-payment-storage';
 import { STAFF_PAYMENT_CONTROLLERS } from './staff-payments/staff-payments.controller';
+import { PHASE54_CONTROLLERS, PHASE54_PROVIDERS } from './account/phase54';
 import { StaffPaymentsService } from './staff-payments/staff-payments.service';
 import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
@@ -130,7 +131,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE51_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -220,6 +221,7 @@ function jwtSecret() {
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: RATE_LIMITER, useFactory: () => rateLimiterFromEnv() },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
+    ...PHASE54_PROVIDERS,
   ],
 })
 export class AppModule {}

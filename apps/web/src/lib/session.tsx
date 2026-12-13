@@ -5,6 +5,7 @@
  * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Jeton süresi
  * dolduğunda (401) oturum kapanır ve giriş ekranı açılır.
  */
+import { API_BASE } from '../config';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
 
@@ -60,6 +61,11 @@ interface SessionValue {
   signup(body: Record<string, unknown>): Promise<SignupResponse>;
   /** Davetle yeni kullanıcı olunca dönen jetonla oturum açar. */
   adoptToken(token: string, accountId?: string): Promise<void>;
+  /**
+   * Aynı kişinin yeni jetonu (parola değişikliği, 54. aşama): önbellek
+   * silinmez, ekran yeniden yüklenmez; jetonla anahtarlanan sorgular taşınır.
+   */
+  swapToken(token: string): void;
   logout(): void;
   selectAccount(id: string | null): void;
   refreshMe(): Promise<void>;
@@ -107,7 +113,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     window.location.assign('/yonetim');
   }, [qc]);
 
-  const logout = useCallback(() => {
+  /** Yalnız bu cihazdaki oturumu siler (sunucu 401 dediğinde de kullanılır). */
+  const clearLocal = useCallback(() => {
     if (view) return leaveView();
     write(TOKEN_KEY, null);
     write(ACCOUNT_KEY, null);
@@ -118,15 +125,31 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     qc.clear();
   }, [qc, view, leaveView]);
 
+  /**
+   * Çıkış: sunucudaki oturum da kapatılır (54. aşama), böylece "Oturumlarım"
+   * listesinde kalmaz. Yanıt beklenmez; ağ yoksa yerel çıkış yine yapılır.
+   */
+  const logout = useCallback(() => {
+    const current = tokenRef.current;
+    if (current && !view) {
+      try {
+        void (fetchImpl ?? fetch)(`${API_BASE}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${current}` } }).catch(() => undefined);
+      } catch {
+        // Ağ hatası çıkışı engellemez.
+      }
+    }
+    clearLocal();
+  }, [clearLocal, view, fetchImpl]);
+
   const api = useMemo(
     () =>
       createApi({
         getToken: () => tokenRef.current,
         getAccountId: () => accountRef.current,
-        onUnauthorized: logout,
+        onUnauthorized: clearLocal,
         fetchImpl,
       }),
-    [logout, fetchImpl],
+    [clearLocal, fetchImpl],
   );
 
   const me = useQuery({
@@ -194,6 +217,21 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     [setSession],
   );
 
+  const swapToken = useCallback(
+    (newToken: string) => {
+      const prev = tokenRef.current;
+      if (prev && prev !== newToken) {
+        for (const [key, data] of qc.getQueriesData({})) {
+          if (data !== undefined && key.includes(prev)) qc.setQueryData(key.map((k) => (k === prev ? newToken : k)), data);
+        }
+      }
+      write(TOKEN_KEY, newToken);
+      tokenRef.current = newToken;
+      setToken(newToken);
+    },
+    [qc],
+  );
+
   const refreshMe = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: ['me'] });
   }, [qc]);
@@ -217,6 +255,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     login,
     signup,
     adoptToken,
+    swapToken,
     logout,
     selectAccount,
     refreshMe,

@@ -364,6 +364,19 @@ export const AUDIT_ACTIONS = {
   'platform.invoice_retried': 'Destek ekibi faturayı yeniden denedi',
   'platform.invoice_marked_issued': 'Destek ekibi faturayı elle kesildi olarak işaretledi',
   'platform.notice_resent': 'Destek ekibi abonelik e-postasını yeniden gönderdi',
+  // 54. aşama: kişiye özel izin, işletme bilgileri, çalışma saatleri, destek, İK karnesi, işlem geçmişi.
+  'member.permission_override_set': 'Kişiye özel izin istisnası verildi ya da değişti',
+  'member.permission_override_removed': 'Kişiye özel izin istisnası kaldırıldı',
+  'business.logo_updated': 'İşletme logosu değişti',
+  'business.logo_removed': 'İşletme logosu kaldırıldı',
+  'branch.working_hours_updated': 'Şubenin çalışma saatleri değişti',
+  'support.ticket_created': 'Destek talebi açıldı',
+  'support.message_added': 'Destek talebine yanıt yazıldı',
+  'support.replied': 'Destek ekibi talebi yanıtladı',
+  'support.ticket_closed': 'Destek talebi kapatıldı',
+  'support.ticket_reopened': 'Destek talebi yeniden açıldı',
+  'hr_score.settings_updated': 'İK karnesi ağırlıkları değişti',
+  'audit.exported': 'İşlem geçmişi dışa aktarıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
