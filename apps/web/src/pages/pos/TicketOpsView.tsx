@@ -1,0 +1,276 @@
+/**
+ * POS-4 adisyon paneli parçaları: kalem rozetleri (ikram, indirim, fiyat
+ * değişikliği, kayda geçti), toplamların dökümü (ara toplam, ikram, indirim,
+ * servis ücreti, KDV), iptal/zayi edilenler listesi ve kapanmış (birleşmiş,
+ * iptal edilmiş) adisyon şeridi. POS-4 alanlarını taşımayan eski sunucu
+ * yanıtında hiçbiri görünmez.
+ */
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
+import { Alert, Box, Button, ButtonBase, Chip, Collapse, Tooltip, Typography } from '@mui/material';
+import { useId, useState } from 'react';
+
+import { useDs } from '../../design/ds';
+import { fmtMoney } from '../../lib/format';
+import type { Ticket, TicketLine } from '../../lib/pos';
+import { discountLabel, serviceChargeText } from '../../lib/posTicketOps';
+import { qtyText, shownTotal } from './ticketModel';
+
+/** Kalemin müşteriden alınan tutarı (ikram ve kalem indirimi sonrası). */
+export const lineNet = (l: TicketLine) => (l.treat ? 0 : (l.netTotal ?? shownTotal(l)));
+
+/** Ekran okuyucu için kalem işlemleri özeti. */
+export function lineOpsText(l: TicketLine): string {
+  const out: string[] = [];
+  if (l.treat) out.push(`ikram${l.treat.reason ? ` (${l.treat.reason})` : ''}`);
+  if (l.promo) out.push(`promosyon ${l.promo.name}, ${fmtMoney(l.promo.amount)}`);
+  if (l.discount) out.push(`indirim ${discountLabel(l.discount)}, ${fmtMoney(l.discount.amount)}`);
+  if (l.listUnitPrice && l.listUnitPrice !== l.unitPrice) out.push(`fiyat değişti, liste fiyatı ${fmtMoney(l.listUnitPrice)}`);
+  if (l.sent) out.push('kayda geçti');
+  return out.join(', ');
+}
+
+/** Kalem rozetleri: "İkram", "-%10" (ipucunda sebep ve kim), fiyat değişikliği. */
+export function LineBadges({ line }: { line: TicketLine }) {
+  const ds = useDs();
+  const d = line.discount;
+  const changed = !!line.listUnitPrice && line.listUnitPrice !== line.unitPrice;
+  const promo = line.promo && line.promo.amount > 0 && !line.treat ? line.promo : null;
+  if (!line.treat && !d && !changed && !promo) return null;
+  return (
+    <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+      {line.treat && (
+        <Tooltip title={[line.treat.reason, line.treat.note, line.treat.byName ? `İkram eden: ${line.treat.byName}` : null].filter(Boolean).join(' · ') || 'İkram'}>
+          <Chip component="span" size="small" label="İkram" sx={{ height: 22, fontWeight: 700, bgcolor: ds.goodSoft, color: ds.good }} />
+        </Tooltip>
+      )}
+      {promo && (
+        <Tooltip title={`Otomatik promosyon: ${promo.name}`}>
+          <Chip
+            component="span"
+            size="small"
+            variant="outlined"
+            icon={<SellOutlinedIcon sx={{ fontSize: 14 }} />}
+            label={`${promo.name} −${fmtMoney(promo.amount)}`}
+            aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount)}`}
+            sx={{ height: 22, fontWeight: 700, color: ds.good, borderColor: ds.good, '& .MuiChip-icon': { color: ds.good } }}
+          />
+        </Tooltip>
+      )}
+      {d && (
+        <Tooltip title={[d.name, d.reason, d.byName ? `Yapan: ${d.byName}` : null].filter(Boolean).join(' · ') || 'İndirim'}>
+          <Chip component="span" size="small" label={discountLabel(d)} aria-label={`İndirim ${discountLabel(d)}`} sx={{ height: 22, fontWeight: 700, bgcolor: ds.accentSoft, color: ds.accent }} />
+        </Tooltip>
+      )}
+      {changed && (
+        <Tooltip title={line.priceReason ? `Fiyat değişikliği: ${line.priceReason}` : 'Fiyat değiştirildi'}>
+          <Chip component="span" size="small" variant="outlined" label={`Liste ${fmtMoney(line.listUnitPrice!)}`} sx={{ height: 22, fontWeight: 600, textDecoration: 'line-through', color: ds.ink3, borderColor: ds.line2 }} />
+        </Tooltip>
+      )}
+    </Box>
+  );
+}
+
+/** Kalemin tutarı: ikram/indirimde brüt üstü çizili, altında net. */
+export function LineAmount({ line }: { line: TicketLine }) {
+  const ds = useDs();
+  const gross = shownTotal(line);
+  const net = lineNet(line);
+  if (net === gross) return <>{fmtMoney(gross)}</>;
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.15 }}>
+      <Box component="s" aria-label={`Liste tutarı ${fmtMoney(gross)}`} sx={{ fontSize: 13, fontWeight: 500, color: ds.ink3 }}>
+        {fmtMoney(gross)}
+      </Box>
+      <Box component="span" sx={{ color: line.treat ? ds.good : ds.ink }}>
+        {fmtMoney(net)}
+      </Box>
+    </Box>
+  );
+}
+
+/** Kayda geçmiş kalemin küçük işareti. */
+export function SentMark() {
+  const ds = useDs();
+  return (
+    <Tooltip title="Kayda geçti: çıkarmak için iptal ya da zayi gerekir">
+      <CheckCircleOutlineIcon aria-label="Kayda geçti" sx={{ fontSize: 15, color: ds.ink3, ml: 0.5, verticalAlign: '-2px' }} />
+    </Tooltip>
+  );
+}
+
+/** POS-4 toplam dökümü; düzeltme yoksa null (eski iki satır kalır). */
+export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {
+  const ds = useDs();
+  const treat = ticket.treatTotal ?? 0;
+  const disc = ticket.discountTotal ?? 0;
+  const svc = ticket.serviceChargeTotal ?? 0;
+  const promo = ticket.promoTotal ?? 0;
+  if (ticket.subtotal === undefined || (!treat && !disc && !svc && !promo && !ticket.promotions?.length)) return null;
+  const row = (label: string, value: string, opts: { tone?: string; hint?: string | null; aria?: string } = {}) => (
+    <>
+      <Typography component="dt" variant="body2">
+        {label}
+        {opts.hint && (
+          <Box component="span" sx={{ display: 'block', fontSize: 12, color: ds.warn }}>
+            {opts.hint}
+          </Box>
+        )}
+      </Typography>
+      <Typography component="dd" variant="body2" aria-label={opts.aria ?? label} sx={{ color: opts.tone }}>
+        {value}
+      </Typography>
+    </>
+  );
+  return (
+    <Box component="dl" aria-label="Toplam dökümü" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
+      {row('Ara toplam', fmtMoney(ticket.subtotal))}
+      {treat > 0 && row('İkram', `−${fmtMoney(treat)}`, { tone: ds.good })}
+      {promo > 0 && row('Promosyon', `−${fmtMoney(promo)}`, { tone: ds.good })}
+      {disc > 0 && row(ticket.discount ? `İndirim (adisyon ${discountLabel(ticket.discount).replace(/^-/, '')})` : 'İndirim', `−${fmtMoney(disc)}`, { tone: ds.good, aria: 'İndirim' })}
+      {svc > 0 &&
+        row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge)})` : ''}`, `+${fmtMoney(svc)}`, {
+          aria: 'Servis ücreti',
+          hint: ticket.serviceCharge?.guestCountMissing ? 'Kişi sayısı girilmedi; 1 kişi sayıldı.' : null,
+        })}
+      {row('KDV (dahil)', fmtMoney(ticket.taxTotal), { aria: 'KDV' })}
+      {!!ticket.promotions?.length && (
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <PromoNotes notes={ticket.promotions} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** "Neden bu indirim?": uygulanan promosyonlar tutarıyla, uygulanmayanlar nedeniyle (soluk). */
+export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']> }) {
+  const ds = useDs();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  if (!notes.length) return null;
+  return (
+    <Box>
+      <ButtonBase
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        sx={{ minHeight: 36, gap: 0.5, color: ds.accent, fontSize: 13, fontWeight: 600, borderRadius: '6px', px: 0.5, ml: -0.5 }}
+      >
+        <HelpOutlineIcon sx={{ fontSize: 16 }} aria-hidden />
+        Neden bu indirim?
+        {open ? <ExpandLessIcon sx={{ fontSize: 18 }} aria-hidden /> : <ExpandMoreIcon sx={{ fontSize: 18 }} aria-hidden />}
+      </ButtonBase>
+      <Collapse in={open} id={id}>
+        <Box component="ul" aria-label="Promosyon açıklamaları" sx={{ listStyle: 'none', m: 0, p: 0, pb: 0.5 }}>
+          {notes.map((n) => (
+            <Box component="li" key={n.promotionId} sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 1, py: 0.25, fontSize: 13, color: n.applied ? ds.ink : ds.ink3 }}>
+              <span>
+                <Box component="span" sx={{ fontWeight: 700 }}>
+                  {n.name}
+                </Box>
+                {n.text ? ` · ${n.text}` : ''}
+                {!n.applied && (
+                  <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                    {' '}(uygulanmadı)
+                  </Box>
+                )}
+              </span>
+              <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', color: n.applied ? ds.good : ds.ink3 }}>
+                {n.applied && n.amount > 0 ? `−${fmtMoney(n.amount)}` : '—'}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      </Collapse>
+    </Box>
+  );
+}
+
+const timeText = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+};
+
+/** İptal/zayi edilenler (katlanır). */
+export function RemovedList({ removed }: { removed: NonNullable<Ticket['removed']> }) {
+  const ds = useDs();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  if (!removed.length) return null;
+  const total = removed.reduce((a, r) => a + r.total, 0);
+  return (
+    <Box sx={{ borderBottom: `1px solid ${ds.line}` }}>
+      <ButtonBase
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        sx={{ width: '100%', justifyContent: 'space-between', px: 2, minHeight: 44, color: ds.ink2, fontSize: 14, fontWeight: 600 }}
+      >
+        <span>
+          İptal/zayi edilenler ({removed.length}) · {fmtMoney(total)}
+        </span>
+        {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+      </ButtonBase>
+      <Collapse in={open} id={id}>
+        <Box component="ul" aria-label="İptal/zayi edilenler" sx={{ listStyle: 'none', m: 0, px: 2, pb: 1 }}>
+          {removed.map((r) => (
+            <Box component="li" key={r.id} sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, py: 0.75, borderTop: `1px dashed ${ds.line}` }}>
+              <Typography variant="body2" sx={{ textDecoration: 'line-through', color: ds.ink2 }}>
+                {qtyText(r.quantity)} × {r.name}
+              </Typography>
+              <Typography variant="body2" sx={{ textDecoration: 'line-through', color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
+                {fmtMoney(r.total)}
+              </Typography>
+              <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: ds.ink3 }}>
+                <Box component="span" sx={{ fontWeight: 700, color: r.kind === 'WASTE' ? ds.warn : ds.crit }}>
+                  {r.kind === 'WASTE' ? 'Zayi' : 'İptal'}
+                </Box>
+                {r.reason ? ` · ${r.reason}` : ''}
+                {r.note ? ` · ${r.note}` : ''}
+                {r.byName ? ` · ${r.byName}` : ''}
+                {r.at ? ` · ${timeText(r.at)}` : ''}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      </Collapse>
+    </Box>
+  );
+}
+
+/** Kapanmış adisyon (birleştirildi, iptal edildi) şeridi; ekran salt okunur. */
+export function ClosedBanner({ ticket, onOpenMerged, onLeave }: { ticket: Ticket; onOpenMerged?(id: string): void; onLeave?(): void }) {
+  if (ticket.status === 'OPEN' || ticket.status === 'PAID') return null;
+  const merged = ticket.status === 'MERGED';
+  const c = ticket.cancel;
+  const text = merged
+    ? `Adisyon #${ticket.number} başka bir adisyonla birleştirildi. Ekran salt okunur.`
+    : `Adisyon #${ticket.number} iptal edildi${c?.reason ? `: ${c.reason}` : ''}${c?.note ? ` (${c.note})` : ''}${c?.byName ? ` · ${c.byName}` : ''}. Ekran salt okunur.`;
+  return (
+    <Alert
+      severity={merged ? 'info' : 'warning'}
+      role="status"
+      sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
+      action={
+        <Box sx={{ display: 'flex', gap: 0.5 }}>
+          {merged && ticket.mergedIntoId && onOpenMerged && (
+            <Button color="inherit" size="small" variant="outlined" onClick={() => onOpenMerged(ticket.mergedIntoId!)}>
+              Birleşen adisyonu aç
+            </Button>
+          )}
+          {onLeave && (
+            <Button color="inherit" size="small" onClick={onLeave}>
+              Kapat
+            </Button>
+          )}
+        </Box>
+      }
+    >
+      {text}
+    </Alert>
+  );
+}

@@ -1,0 +1,573 @@
+/**
+ * POS-4 satış ekranı: kayda geçmiş kalemin iptali ve yerinde yönetici onayı,
+ * sebep/açıklama zorunluluğu, indirim penceresi, ikram ve toplam dökümü,
+ * birleştirme ve geri alma, açık fiyatlı ürün.
+ */
+import { CacheProvider } from '@emotion/react';
+import { ThemeProvider } from '@mui/material/styles';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketLine } from '../../lib/pos';
+import { DEFAULT_SETTINGS, type FloorTable, type FloorTicket, type FloorView, type TerminalSettings } from '../../lib/posFloor';
+import type { TerminalOps } from '../../lib/posTicketOps';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { freshEmotionCache } from '../../test/emotion';
+import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
+import { makeTheme } from '../../theme';
+import { PosScreen } from './PosScreenPage';
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+const terminal = { id: 'term-1', name: 'Salon 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
+const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
+const ITEM_CAY = '0a000000-0000-4000-8000-000000000001';
+const ITEM_TOST = '0a000000-0000-4000-8000-000000000002';
+const ITEM_CORBA = '0a000000-0000-4000-8000-000000000003';
+const pkg: SalePackage = {
+  version: 'v1',
+  terminal,
+  categories: [{ id: 'c1', name: 'Mutfak', color: null, sortOrder: 0 }],
+  items: [
+    { id: ITEM_CAY, categoryId: 'c1', name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] },
+    { id: ITEM_TOST, categoryId: 'c1', name: 'Tost', code: null, barcode: null, price: 6000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'ITEM', groupIds: [], slots: [] },
+    { id: ITEM_CORBA, categoryId: 'c1', name: 'Günün çorbası', code: null, barcode: null, price: 4500, taxRateBp: 1000, color: null, sortOrder: 2, kind: 'ITEM', groupIds: [], slots: [], openPrice: true },
+  ],
+  optionGroups: [],
+  notePresets: [],
+  paymentMethods: [{ id: '0b000000-0000-4000-8000-000000000001', kind: 'CASH', name: 'Nakit' }],
+};
+
+const SINCE = new Date(Date.now() - 10 * 60_000).toISOString();
+const OLD = new Date(Date.now() - 60 * 60_000).toISOString();
+
+const baseOps = (over: Partial<TerminalOps> = {}): TerminalOps => ({
+  reasons: {
+    VOID: [
+      { name: 'Müşteri vazgeçti', needsNote: false },
+      { name: 'Diğer', needsNote: true },
+    ],
+    WASTE: [
+      { name: 'Yere düştü / döküldü', needsNote: false },
+      { name: 'Diğer', needsNote: true },
+    ],
+    TREAT: [{ name: 'Sadık müşteri', needsNote: false }],
+    CANCEL: [{ name: 'Müşteri ayrıldı', needsNote: false }],
+    DISCOUNT: [{ name: 'Sadık müşteri', needsNote: false }],
+    PRICE: [{ name: 'Fiyat hatalı', needsNote: false }],
+  },
+  discounts: [{ id: 'd-ogr', name: 'Öğrenci', type: 'PERCENT', value: 1500, scope: 'ANY' }],
+  policy: { serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false },
+  rules: [],
+  limit: null,
+  can: { treat: true, void: true, waste: true, discount: true, priceOverride: true, moveTable: true, mergeTable: true, moveLines: true, approve: false },
+  mergeUndoMinutes: 30,
+  ...over,
+});
+
+function line(o: Partial<TicketLine>): TicketLine {
+  const qty = o.quantity ?? 1;
+  const unit = o.unitPrice ?? 1500;
+  return {
+    id: 'l-cay', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: unit, quantity: qty, total: unit * qty, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [],
+    displayUnitPrice: unit, displayTotal: unit * qty, addedByMembershipId: 'm-ayse', createdAt: OLD, sent: true, treat: null, discount: null, listUnitPrice: null, priceReason: null,
+    ...o,
+  };
+}
+
+/** Sunucu gibi toplamlar: ikram, kalem indirimi, servis ücreti (yüzde). */
+function priced(t: Ticket): Ticket {
+  const lines = t.lines.map((l) => {
+    const gross = l.displayTotal;
+    const disc = l.treat ? 0 : l.discount ? (l.discount.type === 'PERCENT' ? Math.round((gross * l.discount.value) / 10_000) : Math.min(gross, l.discount.value)) : 0;
+    const promo = l.treat || l.discount ? 0 : (l.promo?.amount ?? 0);
+    return { ...l, total: l.unitPrice * l.quantity, discount: l.discount ? { ...l.discount, amount: disc } : null, promo: promo ? l.promo : null, netTotal: l.treat ? 0 : gross - disc - promo };
+  });
+  const subtotal = lines.reduce((a, l) => a + l.displayTotal, 0);
+  const treatTotal = lines.filter((l) => l.treat).reduce((a, l) => a + l.displayTotal, 0);
+  const discountTotal = lines.reduce((a, l) => a + (l.discount?.amount ?? 0), 0);
+  const net = lines.reduce((a, l) => a + (l.netTotal ?? 0), 0);
+  const svc = t.serviceCharge ? Math.round((net * t.serviceCharge.value) / 10_000) : 0;
+  const total = net + svc;
+  return {
+    ...t, lines, subtotal, treatTotal, discountTotal, serviceChargeTotal: svc, promoTotal: lines.reduce((a, l) => a + (l.promo?.amount ?? 0), 0), total, taxTotal: Math.round(total / 11),
+    itemCount: lines.reduce((a, l) => a + l.quantity, 0),
+    serviceCharge: t.serviceCharge ? { ...t.serviceCharge, amount: svc } : null,
+  };
+}
+
+function ticketOf(o: Partial<Ticket> = {}): Ticket {
+  return priced({
+    id: 'tk-1', number: 41, status: 'OPEN', version: 1, orderType: 'DINE_IN', openedAt: OLD, openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Salon 1', businessDate: '2026-12-13',
+    total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [],
+    tableId: 'tb-1', tableName: 'Masa 1', areaName: 'Salon', guestCount: 2, customerName: null, waiterMembershipId: 'm-ayse', waiterName: 'Ayşe Yılmaz', billRequestedAt: null, payingAt: null, lastOrderAt: null,
+    lock: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', terminalId: 'term-1', terminalName: 'Salon 1', since: SINCE, expiresAt: new Date(Date.now() + 60_000).toISOString() },
+    discount: null, serviceCharge: null, serviceChargeRemoved: false, cancel: null, mergedIntoId: null, removed: [],
+    ...o,
+  });
+}
+
+const summary = (t: Ticket): FloorTicket => ({
+  id: t.id, number: t.number, version: t.version, tableId: t.tableId ?? null, total: t.total, itemCount: t.itemCount, guestCount: t.guestCount ?? null, customerName: null, customerLabel: null,
+  waiterMembershipId: 'm-ayse', waiterName: 'Ayşe Yılmaz', openedAt: t.openedAt, openedByName: 'Ayşe Yılmaz', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null,
+});
+const table = (o: Partial<FloorTable>): FloorTable => ({ id: 'tb-1', name: 'Masa 1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4, dirtyAt: null, state: 'OPEN', minutesOpen: 10, tickets: [], ...o });
+
+function cfgOf(over: Partial<typeof DEFAULT_SETTINGS> = {}): TerminalSettings {
+  return { role: 'CASHIER', roleLabel: 'Kasa', profile: { id: 'p1', name: 'Salon' }, bridge: null, settings: { ...DEFAULT_SETTINGS, startPage: 'TABLES', ...over }, source: {} as TerminalSettings['source'], version: JSON.stringify(over), can: { takeover: true, stockOut: true, assignWaiter: true } };
+}
+
+const MANAGER = { membershipId: '9c000000-0000-4000-8000-000000000001', name: 'Mehmet Yönetici' };
+
+/**
+ * Durumlu sahte sunucu: tk-1 (Masa 1) ve tk-2 (Masa 2). `approval` listesindeki
+ * komut türleri onaysız gelirse 403 POS_APPROVAL_REQUIRED; onay PIN'i 2468.
+ */
+function opsServer(opts: { lines?: TicketLine[]; ops?: TerminalOps; approval?: string[]; cfg?: TerminalSettings; noteRequiredFor?: string } = {}) {
+  const tickets: Record<string, Ticket> = {
+    'tk-1': ticketOf({ lines: opts.lines ?? [line({ quantity: 2 })] }),
+    'tk-2': ticketOf({ id: 'tk-2', number: 40, tableId: 'tb-2', tableName: 'Masa 2', guestCount: 3, lines: [line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })], lock: null }),
+  };
+  const cmds: FakeRequest[] = [];
+  let mergeState: { source: Ticket; lineIds: string[] } | null = null;
+  const bad = (status: number, body: object) => reply(status, { statusCode: status, ...body });
+
+  function apply(id: string, b: Record<string, any>) {
+    const t = tickets[id];
+    if (t.status !== 'OPEN') return bad(409, { code: 'TICKET_CLOSED', message: 'Bu adisyon kapatılmış.', ticket: t });
+    if ((opts.approval ?? []).includes(b.type)) {
+      if (!b.approval) {
+        return bad(403, {
+          code: 'POS_APPROVAL_REQUIRED', message: 'Kalem iptali için yönetici onayı gerekli.', action: 'LINE_VOID', actionLabel: 'Kalem iptali', amount: 1500, reasons: ['PERMISSION'], details: ['Bu işlem için yetkiniz yok.'], approvers: [MANAGER],
+        });
+      }
+      if (b.approval.pin !== '2468') return bad(403, { code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: 4, message: "Onay PIN'i hatalı. 4 deneme hakkı kaldı." });
+    }
+    let next: Ticket = { ...t, lines: [...t.lines] };
+    const find = () => next.lines.findIndex((l) => l.id === b.lineId);
+    switch (b.type) {
+      case 'SET_QUANTITY': {
+        const i = find();
+        if (next.lines[i].sent && b.quantity < next.lines[i].quantity) return bad(400, { code: 'POS_LINE_SENT', lineId: b.lineId, message: 'Kayda geçti.' });
+        next.lines[i] = { ...next.lines[i], quantity: b.quantity, displayTotal: next.lines[i].unitPrice * b.quantity };
+        break;
+      }
+      case 'VOID_LINE':
+      case 'WASTE_LINE': {
+        if (!b.reason) return bad(400, { code: 'POS_REASON_REQUIRED', message: 'Sebep seçin.', kind: 'VOID', options: [] });
+        if (opts.noteRequiredFor === b.reason && !b.reasonNote) return bad(422, { code: 'NOTE_REQUIRED', kind: 'WASTE', message: 'Bu işlemde açıklama zorunlu.' });
+        const i = find();
+        const l = next.lines[i];
+        const q = b.quantity ?? l.quantity;
+        if (q < l.quantity) next.lines[i] = { ...l, quantity: l.quantity - q, displayTotal: l.unitPrice * (l.quantity - q) };
+        else next.lines.splice(i, 1);
+        next.removed = [...(next.removed ?? []), { id: `r${cmds.length}`, name: l.name, quantity: q, total: l.unitPrice * q, kind: b.type === 'WASTE_LINE' ? 'WASTE' : 'VOID', reason: b.reason, note: b.reasonNote ?? null, byName: 'Ayşe Yılmaz', at: new Date().toISOString() }];
+        break;
+      }
+      case 'TREAT': {
+        const i = find();
+        next.lines[i] = { ...next.lines[i], treat: { reason: b.reason, note: null, byName: 'Ayşe Yılmaz' } };
+        break;
+      }
+      case 'DISCOUNT': {
+        const i = find();
+        next.lines[i] = { ...next.lines[i], discount: { type: b.discountType, value: b.discountValue, name: null, reason: b.reason, byName: 'Ayşe Yılmaz', amount: 0 } };
+        break;
+      }
+      case 'SERVICE_CHARGE':
+        next.serviceCharge = { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false };
+        break;
+      case 'ADD_ITEM': {
+        const item = pkg.items.find((x) => x.id === b.menuItemId)!;
+        if (item.openPrice && b.unitPrice === undefined) return bad(400, { code: 'POS_PRICE_REQUIRED', message: 'Fiyatı girin.', menuItemId: item.id, suggested: item.price });
+        next.lines.push(line({ id: `l-${next.lines.length + 1}`, menuItemId: item.id, name: item.name, unitPrice: b.unitPrice ?? item.price, sent: false, createdAt: new Date().toISOString(), listUnitPrice: item.openPrice ? item.price : null }));
+        break;
+      }
+      case 'MOVE_TABLE': {
+        if (b.tableId === 'tb-2') return bad(409, { code: 'TABLE_OCCUPIED', message: 'Masa 2 masasında açık adisyon var (#40); birleştirmeyi seçebilirsiniz.', tickets: [{ id: 'tk-2', number: 40, total: tickets['tk-2'].total }] });
+        next.tableId = b.tableId;
+        next.tableName = b.tableId === 'tb-3' ? 'Masa 3' : 'Masa 1';
+        break;
+      }
+      case 'CANCEL_TICKET':
+        if (!b.reason) return bad(400, { code: 'POS_REASON_REQUIRED', message: 'Sebep seçin.', kind: 'CANCEL', options: [] });
+        next = { ...next, status: 'CANCELLED', cancel: { reason: b.reason, note: b.reasonNote ?? null, byName: 'Ayşe Yılmaz' }, lock: null };
+        break;
+      case 'MERGE': {
+        const target = tickets[b.targetTicketId];
+        mergeState = { source: t, lineIds: t.lines.map((l) => l.id) };
+        tickets[target.id] = priced({ ...target, version: target.version + 1, lines: [...target.lines, ...t.lines], guestCount: (target.guestCount ?? 0) + (t.guestCount ?? 0) });
+        next = { ...next, status: 'MERGED', mergedIntoId: target.id, lines: [], lock: null };
+        break;
+      }
+      case 'UNDO_MERGE': {
+        const src = mergeState!.source;
+        tickets[src.id] = priced({ ...src, version: src.version + 2 });
+        next.lines = next.lines.filter((l) => !mergeState!.lineIds.includes(l.id));
+        next.guestCount = 3;
+        mergeState = null;
+        break;
+      }
+    }
+    tickets[id] = priced({ ...next, version: t.version + 1 });
+    return { ticket: tickets[id], duplicate: false };
+  }
+
+  const cfg = opts.cfg ?? cfgOf();
+  const floor = (): FloorView => ({
+    serverNow: new Date().toISOString(),
+    settingsVersion: 'v',
+    areas: [
+      {
+        id: 'a1', name: 'Salon', gridCols: 4, gridRows: 2, showPlan: true, colorRules: [], fixtures: [],
+        tables: [
+          table({ tickets: tickets['tk-1'].status === 'OPEN' ? [summary(tickets['tk-1'])] : [], state: tickets['tk-1'].status === 'OPEN' ? 'OPEN' : 'EMPTY' }),
+          table({ id: 'tb-2', name: 'Masa 2', x: 1, tickets: [summary(tickets['tk-2'])] }),
+          table({ id: 'tb-3', name: 'Masa 3', x: 2, state: 'EMPTY', minutesOpen: null }),
+        ],
+      },
+    ],
+    quickTickets: [],
+  });
+  const home: TerminalHome = { terminal, staff: [{ membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY', locked: false }], settings: cfg };
+  const routes: Record<string, Route> = {
+    'GET /pos/terminal': home,
+    'GET /pos/session': { staff: session.staff, terminal },
+    'GET /pos/terminal/settings': cfg,
+    'GET /pos/terminal/ops': opts.ops ?? baseOps(),
+    'GET /pos/terminal/approvers': [MANAGER],
+    'GET /pos/menu/terminal': pkg,
+    'GET /pos/floor': () => floor(),
+    'GET /pos/tickets': [],
+  };
+  for (const id of ['tk-1', 'tk-2']) {
+    routes[`GET /pos/tickets/${id}`] = () => tickets[id];
+    routes[`POST /pos/tickets/${id}/lock`] = () => ({ ticket: tickets[id] });
+    routes[`POST /pos/tickets/${id}/unlock`] = () => ({ ticket: tickets[id], released: true });
+    routes[`POST /pos/tickets/${id}/commands`] = (req: FakeRequest) => {
+      cmds.push({ ...req, path: id });
+      return apply(id, req.body);
+    };
+  }
+  return { routes, cmds, tickets };
+}
+
+function renderPos(routes: Record<string, Route>) {
+  localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
+  sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
+  const api = fakeApi(routes);
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith('/pos/stream') ? new Response('{}', { status: 404 }) : api.fetchImpl(input, init))) as typeof fetch;
+  render(
+    <CacheProvider value={freshEmotionCache()}>
+      <ThemeProvider theme={makeTheme('light')}>
+        <PosScreen fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} />
+      </ThemeProvider>
+    </CacheProvider>,
+  );
+  return api;
+}
+
+/** Masa 1'i açar ve işlem ayarının gelmesini bekler. */
+async function openTable1(api: ReturnType<typeof fakeApi>) {
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+  expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+  await waitFor(() => expect(api.find('GET', '/pos/terminal/ops').length).toBeGreaterThan(0));
+  await screen.findByRole('button', { name: 'Adisyon işlemleri' });
+}
+
+describe('adisyon işlemleri (POS-4)', () => {
+  it('kayda geçmiş kalemin iptali yönetici onayı ister; yanlış PIN kalan hakkı söyler; doğru PIN ile aynı komut onayla yeniden gider', async () => {
+    const srv = opsServer({ approval: ['VOID_LINE'] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+
+    // Kayda geçmiş kalemde "sil" iptal penceresini açar.
+    expect(screen.getByLabelText('Kayda geçti')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    expect(within(dlg).getByRole('button', { name: 'İptal' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Adet azalt' }));
+    expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺15,00');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İptal et · ₺15,00' }));
+
+    // Onay penceresi: ne onaylanıyor, kim onaylayabilir.
+    const ap = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(within(ap).getByText('Kalem iptali')).toBeInTheDocument();
+    expect(within(ap).getByText('Bu işlem için yetkiniz yok.')).toBeInTheDocument();
+    expect(within(ap).getByRole('radio', { name: 'Mehmet Yönetici' })).toHaveAttribute('aria-checked', 'true');
+    for (const k of '1111') await userEvent.click(within(ap).getByRole('button', { name: k }));
+    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    expect(await within(ap).findByText("Onay PIN'i hatalı. 4 deneme hakkı kaldı.")).toBeInTheDocument();
+    expect(within(ap).getByRole('status', { name: "Onay PIN'i: 0 hane girildi" })).toBeInTheDocument();
+
+    for (const k of '2468') await userEvent.click(within(ap).getByRole('button', { name: k }));
+    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: 'Çay: iptal / zayi' })).not.toBeInTheDocument();
+
+    const voids = srv.cmds.filter((c) => c.body.type === 'VOID_LINE');
+    expect(voids).toHaveLength(3);
+    expect(voids[0].body).toMatchObject({ lineId: 'l-cay', quantity: 1, reason: 'Müşteri vazgeçti' });
+    expect(voids[0].body.approval).toBeUndefined();
+    expect(voids[2].body).toMatchObject({ lineId: 'l-cay', quantity: 1, reason: 'Müşteri vazgeçti', approval: { membershipId: MANAGER.membershipId, pin: '2468' } });
+    expect(new Set(voids.map((v) => v.body.clientOpId)).size).toBe(3);
+    // İz: iptal edilenler listesi.
+    await userEvent.click(await screen.findByRole('button', { name: /İptal\/zayi edilenler \(1\)/ }));
+    expect(within(screen.getByRole('list', { name: 'İptal/zayi edilenler' })).getByText(/Müşteri vazgeçti/)).toBeInTheDocument();
+  });
+
+  it('sebep zorunlu; "Diğer" ve ayar açıklama ister; sunucunun 422 NOTE_REQUIRED yanıtı açıklama alanını zorunlu yapar', async () => {
+    const srv = opsServer({ noteRequiredFor: 'Yere düştü / döküldü' });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    await userEvent.click(within(dlg).getByRole('button', { name: /^İptal et/ }));
+    expect(within(dlg).getByText('Bir sebep seçin.')).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Diğer' }));
+    expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: /^İptal et/ }));
+    expect(within(dlg).getByText('Bu işlemde açıklama zorunlu.')).toBeInTheDocument();
+    expect(srv.cmds.filter((c) => c.body.type === 'VOID_LINE')).toHaveLength(0);
+
+    // Zayi sekmesi: sunucu açıklama ister.
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Zayi' }));
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Yere düştü / döküldü' }));
+    expect(within(dlg).getByLabelText(/Açıklama \(isteğe bağlı\)/)).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: /^Zayi olarak düş/ }));
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent('Bu işlemde açıklama zorunlu.');
+    expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
+    await userEvent.type(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/), 'Garson tepsiyi düşürdü');
+    await userEvent.click(within(dlg).getByRole('button', { name: /^Zayi olarak düş/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay: iptal / zayi' })).not.toBeInTheDocument());
+    const last = srv.cmds.filter((c) => c.body.type === 'WASTE_LINE').pop()!;
+    expect(last.body).toMatchObject({ lineId: 'l-cay', reason: 'Yere düştü / döküldü', reasonNote: 'Garson tepsiyi düşürdü' });
+    expect(last.body.quantity).toBeUndefined();
+  });
+
+  it('ayar açıkken (iptalde açıklama zorunlu) açıklama baştan zorunludur', async () => {
+    const srv = opsServer({ cfg: cfgOf({ noteOnVoid: true }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
+    expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
+  });
+
+  it('indirim penceresi: izinli oranlardan seçilir, önizleme indirim tutarını ve yeni tutarı gösterir; tutar sekmesi tuş takımıyla', async () => {
+    const srv = opsServer({ ops: baseOps({ policy: { ...baseOps().policy, allowedDiscountRates: [10, 20] } }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    const menu = await screen.findByRole('dialog', { name: 'Çay' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    expect(within(dlg).getByRole('tab', { name: 'Tanımlı' })).toBeInTheDocument();
+    // Serbest yüzde yok: yalnız izinli oranlar.
+    expect(within(dlg).queryByRole('group', { name: 'Yüzde tuş takımı' })).not.toBeInTheDocument();
+    expect(within(dlg).getAllByRole('radio').slice(0, 2).map((r) => r.textContent)).toEqual(['%10', '%20']);
+    await userEvent.click(within(dlg).getByRole('radio', { name: '%20' }));
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−₺6,00');
+    expect(within(dlg).getByLabelText('Yeni tutar')).toHaveTextContent('₺24,00');
+
+    // Tutar sekmesi: tuş takımı.
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tutar' }));
+    const pad = within(dlg).getByRole('group', { name: 'Tutar tuş takımı' });
+    await userEvent.click(within(pad).getByRole('button', { name: '5' }));
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−₺5,00');
+    expect(within(dlg).getByLabelText('Yeni tutar')).toHaveTextContent('₺25,00');
+
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Yüzde' }));
+    await userEvent.click(within(dlg).getByRole('radio', { name: '%10' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: /^İndirim uygula/ }));
+    expect(within(dlg).getByText('Bir sebep seçin.')).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Sadık müşteri' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İndirim uygula · −₺3,00' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay: indirim' })).not.toBeInTheDocument());
+    expect(srv.cmds.find((c) => c.body.type === 'DISCOUNT')!.body).toMatchObject({ lineId: 'l-cay', discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' });
+    expect(await screen.findByLabelText('İndirim -%10')).toBeInTheDocument();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺27,00');
+  });
+
+  it('ikram: kalemde "İkram" rozeti ve çizili tutar; toplam dökümü ara toplam, ikram, servis ücreti', async () => {
+    const srv = opsServer({ lines: [line({ quantity: 2 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Tost işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Tost' })).getByRole('menuitem', { name: /^İkram/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Tost: ikram' });
+    expect(within(dlg).getByLabelText('İkram tutarı')).toHaveTextContent('₺60,00');
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Sadık müşteri' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İkram et · ₺60,00' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tost: ikram' })).not.toBeInTheDocument());
+    expect(srv.cmds.find((c) => c.body.type === 'TREAT')!.body).toMatchObject({ lineId: 'l-tost', reason: 'Sadık müşteri' });
+
+    const row = (await screen.findByText('İkram', { selector: '.MuiChip-label' })).closest('li')!;
+    expect(within(row).getByLabelText('Liste tutarı ₺60,00')).toBeInTheDocument();
+    expect(within(row).getByText('₺0,00')).toBeInTheDocument();
+    const totals = screen.getByRole('definition', { name: 'İkram' });
+    expect(totals).toHaveTextContent('−₺60,00');
+    expect(screen.getByRole('definition', { name: 'Ara toplam' })).toHaveTextContent('₺90,00');
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺30,00');
+
+    // Adisyon menüsü: servis ücreti uygula → dökümde görünür.
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Servis ücreti uygula/ }));
+    expect(await screen.findByRole('definition', { name: 'Servis ücreti' })).toHaveTextContent('+₺3,00');
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺33,00');
+  });
+
+  it('kayda geçmiş kalemde eksi iptal/zayi penceresini 1 adetle açar; gönderilmemiş kalemde adet doğrudan azalır', async () => {
+    const srv = opsServer({ lines: [line({ quantity: 3 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000, quantity: 2, sent: false, createdAt: new Date().toISOString() })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay adedini azalt' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    expect(within(dlg).getByLabelText('Adet: 1')).toBeInTheDocument();
+    expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺15,00');
+    await userEvent.click(within(dlg).getByRole('button', { name: /^Vazgeç/ }));
+    expect(srv.cmds).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tost adedini azalt' }));
+    await waitFor(() => expect(srv.cmds).toHaveLength(1));
+    expect(srv.cmds[0].body).toMatchObject({ type: 'SET_QUANTITY', lineId: 'l-tost', quantity: 1 });
+    expect(screen.queryByRole('dialog', { name: /iptal \/ zayi/ })).not.toBeInTheDocument();
+  });
+
+  it('birleştirme: hedef masa seçilir, özet onaylanır, birleşen adisyona geçilir; "Geri al" UNDO_MERGE gönderir ve eski adisyon döner', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa birleştir/ }));
+    const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
+    expect(within(pick).getByRole('button', { name: /^Masa 3, Boş/ })).toBeDisabled();
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 2, Açık, ₺60,00/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Birleştirme' });
+    expect(within(confirm).getByTestId('merge-summary')).toHaveTextContent('Birleşince Salon · Masa 2: ₺90,00, 5 kişi. Bu adisyon kapanır; 30 dakika içinde geri alınabilir.');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Birleştir' }));
+
+    expect(await screen.findByRole('heading', { name: 'Masa 2 · #40' })).toBeInTheDocument();
+    expect(srv.cmds.find((c) => c.body.type === 'MERGE')).toMatchObject({ path: 'tk-1', body: { targetTicketId: 'tk-2' } });
+    expect(await screen.findByText('Adisyon #41, #40 ile birleştirildi.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(srv.cmds.some((c) => c.body.type === 'UNDO_MERGE')).toBe(true));
+    expect(srv.cmds.find((c) => c.body.type === 'UNDO_MERGE')).toMatchObject({ path: 'tk-2', body: { targetTicketId: 'tk-1' } });
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+    expect(await screen.findByText(/Birleştirme geri alındı/)).toBeInTheDocument();
+  });
+
+  it('açık fiyatlı ürün eklenmeden önce fiyat sorar (katalog fiyatı önerilir) ve ADD_ITEM fiyatla gider', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: /^Günün çorbası, ₺45,00/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Günün çorbası: fiyat' });
+    const input = within(dlg).getByLabelText('Birim fiyat');
+    expect(input).toHaveValue('45,00');
+    await userEvent.clear(input);
+    await userEvent.type(input, '52,50');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Adisyona ekle' }));
+    await waitFor(() => expect(srv.cmds.some((c) => c.body.type === 'ADD_ITEM')).toBe(true));
+    expect(srv.cmds.find((c) => c.body.type === 'ADD_ITEM')!.body).toMatchObject({ menuItemId: ITEM_CORBA, unitPrice: 5250 });
+    expect(await screen.findByText('Liste ₺45,00')).toBeInTheDocument();
+  });
+
+  it('bağlantı yokken işlemler kapalıdır ve nedeni yazılır', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    window.dispatchEvent(new Event('offline'));
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+      const menu = await screen.findByRole('dialog', { name: 'Çay' });
+      expect(within(menu).getByText(/^Bağlantı yok: bu işlem sunucu kararı ister/)).toBeInTheDocument();
+      expect(within(menu).getByRole('menuitem', { name: /^İkram/ })).toBeDisabled();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+      window.dispatchEvent(new Event('online'));
+    }
+  });
+
+  it('masa taşıma: boş masaya taşınır ve "Geri al" eski masaya taşır; dolu masaya taşımada birleştirme önerilir', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa taşı/ }));
+    let pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 3, Boş/ }));
+    let confirm = await screen.findByRole('dialog', { name: 'Masa taşıma' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Taşı' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 3 · #41' })).toBeInTheDocument();
+    expect(srv.cmds.find((c) => c.body.type === 'MOVE_TABLE')!.body).toMatchObject({ tableId: 'tb-3' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(srv.cmds.filter((c) => c.body.type === 'MOVE_TABLE')).toHaveLength(2));
+    expect(srv.cmds.filter((c) => c.body.type === 'MOVE_TABLE')[1].body).toMatchObject({ tableId: 'tb-1' });
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+
+    // Dolu masa: sunucu 409 TABLE_OCCUPIED → "#40 ile birleştir".
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa taşı/ }));
+    pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 2, Açık/ }));
+    confirm = await screen.findByRole('dialog', { name: 'Masa taşıma' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Taşı' }));
+    expect(await within(confirm).findByRole('alert')).toHaveTextContent('Masa 2 masasında açık adisyon var');
+    await userEvent.click(within(confirm).getByRole('button', { name: /#40 ile birleştir/ }));
+    const merge = await screen.findByRole('dialog', { name: 'Birleştirme' });
+    await userEvent.click(within(merge).getByRole('button', { name: 'Birleştir' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 2 · #40' })).toBeInTheDocument();
+    expect(srv.cmds.find((c) => c.body.type === 'MERGE')!.body).toMatchObject({ targetTicketId: 'tk-2' });
+  });
+
+  it('kayda geçmiş kalemi olan adisyonda "Temizle" sebepli adisyon iptaline gider; iptal sonrası masa planına dönülür', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Temizle' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: iptal' });
+    expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺30,00');
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri ayrıldı' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Adisyonu iptal et' }));
+    await waitFor(() => expect(srv.cmds.some((c) => c.body.type === 'CANCEL_TICKET')).toBe(true));
+    expect(srv.cmds.find((c) => c.body.type === 'CANCEL_TICKET')!.body).toMatchObject({ reason: 'Müşteri ayrıldı' });
+    expect(srv.cmds.some((c) => c.body.type === 'REMOVE_LINE' || c.body.type === 'DISCARD')).toBe(false);
+    expect(await screen.findByRole('tab', { name: /Salon/ })).toBeInTheDocument();
+  });
+
+  it('promosyon: kalemde promosyon rozeti, toplamda "Promosyon" satırı, "Neden bu indirim?" açıklamaları; elle indirim penceresi promosyonun yerine geçeceğini söyler', async () => {
+    const srv = opsServer({ lines: [line({ quantity: 2, promo: { name: 'Happy hour', amount: 600 } })] });
+    srv.tickets['tk-1'] = {
+      ...srv.tickets['tk-1'],
+      promotions: [
+        { promotionId: 'p1', name: 'Happy hour', applied: true, amount: 600, text: '1 kalemde %20' },
+        { promotionId: 'p2', name: 'Öğle menüsü', applied: false, amount: 0, text: 'Saat dışında (11:30–14:00)' },
+      ],
+    };
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    expect(screen.getByLabelText('Promosyon Happy hour, −₺6,00')).toBeInTheDocument();
+    expect(screen.getByLabelText('Liste tutarı ₺30,00')).toBeInTheDocument();
+    expect(screen.getByRole('definition', { name: 'Promosyon' })).toHaveTextContent('−₺6,00');
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺24,00');
+    // Elle indirim düğmesi yok: promosyon kaldırılamaz; neden açıklaması katlanır.
+    await userEvent.click(screen.getByRole('button', { name: /Neden bu indirim\?/ }));
+    const notes = screen.getByRole('list', { name: 'Promosyon açıklamaları' });
+    expect(within(notes).getByText(/1 kalemde %20/)).toBeInTheDocument();
+    expect(within(notes).getByText(/Saat dışında/)).toBeInTheDocument();
+    expect(within(notes).getByText(/uygulanmadı/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    expect(within(dlg).getByText(/Elle indirim promosyonun yerine geçer/)).toBeInTheDocument();
+  });
+});

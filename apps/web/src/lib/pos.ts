@@ -536,6 +536,19 @@ export interface TicketLine {
   /** Fiyat değiştirildiyse liste fiyatı ve sebebi. */
   listUnitPrice?: number | null;
   priceReason?: string | null;
+  /** Otomatik promosyon indirimi (`netTotal` bunu düşmüştür); personel kaldıramaz, elle indirim yerine geçer. */
+  promo?: { name: string; amount: number } | null;
+}
+
+/** POS-4: adisyona uygulanan (ya da neden uygulanmadığı) otomatik promosyon notu. */
+export interface TicketPromotion {
+  promotionId: string;
+  name: string;
+  applied: boolean;
+  /** Kuruş (uygulanmadıysa 0). */
+  amount: number;
+  /** Neden uygulandı / uygulanmadı. */
+  text: string;
 }
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
@@ -660,6 +673,9 @@ export interface Ticket {
   cancel?: { reason: string | null; note: string | null; byName: string | null } | null;
   mergedIntoId?: string | null;
   removed?: RemovedLine[];
+  /** Otomatik promosyonların toplamı. */
+  promoTotal?: number;
+  promotions?: TicketPromotion[];
 }
 
 /** POST /pos/tickets ve POST /pos/tickets/:id/commands yanıtı. */
