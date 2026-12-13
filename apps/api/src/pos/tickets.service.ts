@@ -720,6 +720,12 @@ export class PosTicketsService {
       const itemIds = [...new Set(after.map((l) => l.menuItemId).filter((x): x is string => !!x))];
       const items = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, productCategoryId: true } }) : [];
       const catOf = new Map(items.map((i) => [i.id, i.productCategoryId]));
+      // D1b: ciro dışı kategorinin (ya da üst kategorisi ciro dışı olanın) ürünleri.
+      const nonRevenueItems = new Set(
+        itemIds.length
+          ? (await tx.posMenuItem.findMany({ where: { id: { in: itemIds }, OR: [{ menuCategory: { kind: 'EXCLUDED' } }, { menuCategory: { parent: { kind: 'EXCLUDED' } } }] }, select: { id: true } })).map((i) => i.id)
+          : [],
+      );
       // Seçenek satırının rapor kategorisi üst ürününkidir.
       const byId = new Map(after.map((l) => [l.id, l]));
       const ownerItem = (l: (typeof after)[number]): string | null => (l.menuItemId ? l.menuItemId : l.parentLineId && byId.get(l.parentLineId) ? ownerItem(byId.get(l.parentLineId)!) : null);
@@ -729,7 +735,7 @@ export class PosTicketsService {
       for (const p of payments) if (p.takenByMembershipId) staff.set(p.takenByMembershipId, p.takenByName);
       const sale = ticketToSale(
         { ...updated, status: updated.status, tableName: t.table?.name ?? null, areaName: t.table?.area.name ?? null },
-        lines.map((l) => ({ ...l, quantity: Number(l.quantity) })),
+        lines.map((l) => ({ ...l, quantity: Number(l.quantity), ...(l.menuItemId ? { nonRevenue: nonRevenueItems.has(l.menuItemId) } : {}) })),
         payments,
         t.terminal?.name ?? null,
       );

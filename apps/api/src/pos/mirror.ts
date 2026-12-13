@@ -56,6 +56,8 @@ export interface MirrorLine {
   addedByMembershipId: string | null;
   addedByName: string;
   removedAt: Date | null;
+  /** D1b: ciro dışı kategoriden satıldı (seçenek satırı belirtilmezse üst satırınkini alır). */
+  nonRevenue?: boolean;
 }
 
 export interface MirrorPayment {
@@ -145,8 +147,8 @@ export function saleItems(active: MirrorLine[]): SaleItemOut[] {
     const children = l.id ? (kids.get(l.id) ?? []) : [];
     const silent = children.filter((c) => !c.asSaleLine && c.kind !== 'PORTION').map((c) => qtyText(c, l));
     const note = [bundleName, ...silent, l.note].filter(Boolean).join(' · ') || null;
-    out.push(item(l, { ...(inBundle ? { inBundle: true } : {}), ...(note ? { note } : {}) }));
-    for (const c of children) if (c.asSaleLine !== false) out.push(item(c, { category: l.categoryName, ...(inBundle ? { inBundle: true } : {}), note: `${l.name} seçeneği` }));
+    out.push(item(l, { ...(inBundle ? { inBundle: true } : {}), ...(note ? { note } : {}), ...(l.nonRevenue ? { nonRevenue: true } : {}) }));
+    for (const c of children) if (c.asSaleLine !== false) out.push(item(c, { category: l.categoryName, ...(inBundle ? { inBundle: true } : {}), note: `${l.name} seçeneği`, ...((c.nonRevenue ?? l.nonRevenue) ? { nonRevenue: true } : {}) }));
   };
   for (const l of active) {
     if (l.parentLineId) continue;

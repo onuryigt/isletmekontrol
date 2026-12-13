@@ -60,6 +60,10 @@ export class PinLoginDto {
 
 // ---- Katalog ----
 
+/** D1b: kategori tipi. EXCLUDED kategorinin satışı ciroya girmez. */
+export const CATEGORY_KINDS = ['MAIN', 'EXTRA', 'EXCLUDED'] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
 export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
@@ -74,6 +78,8 @@ export class CreateCategoryDto {
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   /** POS-1b: { "en": "...", ... }; boş metin o dili siler. */
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** D1b: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı). */
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class UpdateCategoryDto {
@@ -84,6 +90,7 @@ export class UpdateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class ReorderDto {

@@ -115,6 +115,9 @@ export class PosCatalogService {
           parentId: c.parentId,
           showOnPos: c.showOnPos,
           nameI18n: i18nOf(c.nameI18n),
+          // D1b
+          kind: c.kind,
+          imageUrl: imageUrlOf(c.imageKey),
           archived: !!c.archivedAt,
           itemCount: items.filter((i) => i.menuCategoryId === c.id && !i.archivedAt).length,
         })),
@@ -301,6 +304,7 @@ export class PosCatalogService {
           showOnPos: dto.showOnPos ?? true,
           nameI18n: jsonOrNull(names),
           sortOrder: (max._max.sortOrder ?? -1) + 1,
+          ...(dto.kind ? { kind: dto.kind } : {}),
         },
       });
       await audit(tx, access, { action: 'pos.menu_category_created', entityType: 'PosMenuCategory', entityId: c.id, meta: { name: c.name } });
@@ -329,6 +333,7 @@ export class PosCatalogService {
           ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
           ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
           ...(dto.productCategoryId !== undefined ? { productCategoryId: dto.productCategoryId } : {}),
@@ -633,7 +638,7 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey) })),
         items: sellable,
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
         optionGroups: [...optionGroups.values()],

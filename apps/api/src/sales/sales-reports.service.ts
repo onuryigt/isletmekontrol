@@ -81,12 +81,16 @@ export interface Totals {
   cancelledCount: number;
   cancelledTotal: number;
   returnCount: number;
+  /** D1b: ciro dışı kategorilerden satış (fiş toplamına dahil, ciroya girmez). */
+  nonRevenue: number;
 }
 
 const tl = (kurus: number) => Math.round(kurus) / 100;
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
-const SIGNED = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
+/** D1b: ciroya giren tutar — fiş toplamından ciro dışı satırlar (satış ekranının ciro dışı kategorisi) düşülür. */
+const REVENUE = Prisma.sql`(s.total - s.non_revenue_total)`;
+const SIGNED = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
 const DONE = Prisma.sql`s.status = 'COMPLETED'`;
 const ITEM_SIGNED = (col: Prisma.Sql) => Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${col} ELSE ${col} END)`;
 /** Garson bilgisi gelmemiş fişlerin satırı. */
@@ -197,8 +201,9 @@ export class SalesReportsService {
   private async totals(tx: Tx, scope: SalesScope, p: DayRange) {
     const rows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
       SELECT s.branch_id,
-        COALESCE(SUM(s.total) FILTER (WHERE ${DONE} AND s.type = 'SALE'), 0)::float8 AS gross,
-        COALESCE(SUM(s.total) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns,
+        COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'SALE'), 0)::float8 AS gross,
+        COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns,
+        COALESCE(SUM(s.non_revenue_total) FILTER (WHERE ${DONE} AND s.type = 'SALE'), 0)::float8 AS non_revenue,
         COUNT(*) FILTER (WHERE ${DONE} AND s.type = 'SALE')::int AS receipts,
         COUNT(*) FILTER (WHERE ${DONE} AND s.type = 'RETURN')::int AS return_count,
         COALESCE(SUM(s.discount_total) FILTER (WHERE ${DONE}), 0)::float8 AS discount,
@@ -222,6 +227,7 @@ export class SalesReportsService {
         cancelledCount: num(r.cancelled_count),
         cancelledTotal: num(r.cancelled_total),
         returnCount: num(r.return_count),
+        nonRevenue: num(r.non_revenue),
       });
     }
     return byBranch;
@@ -239,8 +245,9 @@ export class SalesReportsService {
         cancelledCount: a.cancelledCount + b.cancelledCount,
         cancelledTotal: a.cancelledTotal + b.cancelledTotal,
         returnCount: a.returnCount + b.returnCount,
+        nonRevenue: a.nonRevenue + b.nonRevenue,
       }),
-      { gross: 0, returns: 0, net: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 },
+      { gross: 0, returns: 0, net: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0, nonRevenue: 0 },
     );
     t.avgBasket = t.receipts ? Math.round(t.gross / t.receipts) : 0;
     return t;
@@ -414,7 +421,7 @@ export class SalesReportsService {
       SELECT s.staff_membership_id AS mid,
         CASE WHEN s.staff_membership_id IS NULL THEN NULLIF(btrim(s.staff_name), '') END AS raw,
         COALESCE(SUM(${SIGNED}), 0)::float8 AS net,
-        COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
+        COALESCE(SUM(${REVENUE}) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
         COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
         COALESCE(SUM(q.qty) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS qty,
         COALESCE(SUM(s.discount_total), 0)::float8 AS discount

@@ -23,6 +23,7 @@ import { detectImage } from '../workforce/task-photo-storage';
 import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
+import { PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -133,9 +134,11 @@ export class PosCatalogToolsService {
       if (items.length !== ids.length) throw bad('POS_BULK_INVALID', 'Listede bu işletmeye ait olmayan ürün var.');
       const byId = new Map(items.map((i) => [i.id, i]));
       const a = await this.actor(tx, access, dto.businessId);
-      const r = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now);
-      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at } });
-      return r;
+      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now);
+      // D1b: geri alınabilmesi için önceki hâl saklanır.
+      const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
+      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
+      return { ...r, batchId };
     });
   }
 
@@ -152,18 +155,23 @@ export class PosCatalogToolsService {
     let updated = 0;
     let scheduled = 0;
     let unchanged = 0;
+    const entries: PriceBatchEntry[] = [];
     for (const { item, price, taxRateBp } of list) {
       let touched = false;
       let later = false;
+      const entry: PriceBatchEntry = { itemId: item.id, name: item.name, price: item.price, taxRateBp: item.taxRateBp };
       if (taxRateBp !== undefined && taxRateBp !== item.taxRateBp) {
         await tx.posMenuItem.update({ where: { id: item.id }, data: { taxRateBp, updatedByName: a.changedByName } });
         touched = true;
+        entry.newTaxRateBp = taxRateBp;
       }
       if (price !== undefined && price !== item.price) {
+        entry.newPrice = price;
         if (at) {
           // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
           await tx.posMenuPriceSchedule.updateMany({ where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
-          await tx.posMenuPriceSchedule.create({ data: { accountId: access.accountId, businessId: a.businessId, itemId: item.id, branchId: null, price, effectiveFrom: at, reason, createdById: a.changedById, createdByName: a.changedByName } });
+          const s = await tx.posMenuPriceSchedule.create({ data: { accountId: access.accountId, businessId: a.businessId, itemId: item.id, branchId: null, price, effectiveFrom: at, reason, createdById: a.changedById, createdByName: a.changedByName } });
+          entry.scheduleId = s.id;
           scheduled += 1;
           later = true;
         } else {
@@ -173,8 +181,9 @@ export class PosCatalogToolsService {
       }
       if (touched) updated += 1;
       else if (!later) unchanged += 1;
+      if (touched || later) entries.push(entry);
     }
-    return { updated, scheduled, unchanged };
+    return { updated, scheduled, unchanged, entries };
   }
 
   // ---- Excel ile fiyat ----
@@ -312,9 +321,11 @@ export class PosCatalogToolsService {
       if (dto.dryRun) return { summary, rows: results, applied: 0 };
       const a = await this.actor(tx, access, dto.businessId);
       const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
-      const r = await this.applyChanges(tx, access, a, changes, reason, at, now);
-      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at } });
-      return { summary, rows: results, applied: r.updated + r.scheduled };
+      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now);
+      // D1b: geri alınabilmesi için önceki hâl saklanır.
+      const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'IMPORT', reason, effectiveFrom: at, createdByName: a.changedByName, entries });
+      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId } });
+      return { summary, rows: results, applied: r.updated + r.scheduled, batchId };
     });
   }
 
