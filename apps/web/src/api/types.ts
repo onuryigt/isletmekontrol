@@ -1519,6 +1519,11 @@ export interface SalesSource {
   lastImport: { createdAt: string; createdCount: number; fileName: string } | null;
   apiKeys: SalesApiKey[];
   createdAt: string;
+  /** Kaynak duraklatıldıysa gönderimler reddedilir (52. aşama). */
+  paused?: boolean;
+  pauseReason?: string | null;
+  /** Son 24 saatte kabul / ret / kuru deneme sayıları. */
+  today?: SourceCounters | null;
 }
 
 export interface SalesImportSummary {
@@ -2631,6 +2636,14 @@ export interface PosSource {
   sync: PosSyncInfo | null;
   unmapped: Partial<Record<PosMappingKind, number>>;
   uncategorizedItems30d: number;
+  /** 52. aşama alanları; eski sunucu yanıtlarında bulunmayabilir. "Koptu" eşiği (dakika); null: kapalı. */
+  downAfterMinutes?: number | null;
+  down?: boolean;
+  paused?: boolean;
+  pausedAt?: string | null;
+  pauseReason?: string | null;
+  today?: SourceCounters | null;
+  agents?: { total: number; ok: number; late: number; down: number };
 }
 
 export interface PosOverview {
@@ -3187,4 +3200,203 @@ export interface MemberProfile {
     topProducts: { name: string; quantity: number; revenue: number }[];
   } | null;
   tasks: { doneThisMonth: number; open: number; overdue: number } | null;
+}
+
+// ---------------------------------------------------------------------------
+// 52. aşama: olay günlüğü, yerel kasa ajanı, veri API'si
+// ---------------------------------------------------------------------------
+
+export interface SourceCounters {
+  accepted: number;
+  rejected: number;
+  dryRun: number;
+  lastRejectedAt: string | null;
+  lastErrorCode: string | null;
+}
+
+export type SourceEventKind = 'PUSH' | 'PRICE_CHANGES' | 'Z_REPORTS' | 'ROWS' | 'PULL' | 'HEARTBEAT' | 'API_WRITE';
+export type SourceEventOutcome = 'ACCEPTED' | 'REJECTED' | 'DRY_RUN';
+
+export interface SourceEvent {
+  id: string;
+  at: string;
+  sourceId: string;
+  sourceName: string;
+  sourceKind: SalesSourceKind | null;
+  branchId: string | null;
+  branchName: string | null;
+  kind: SourceEventKind;
+  outcome: SourceEventOutcome;
+  rowCount: number | null;
+  createdCount: number | null;
+  updatedCount: number | null;
+  errorCode: string | null;
+  message: string | null;
+  httpStatus: number | null;
+  durationMs: number | null;
+  keyPrefix: string | null;
+  agentId: string | null;
+  agentName: string | null;
+  guideTitle: string | null;
+}
+
+export interface SourceEventPage {
+  items: SourceEvent[];
+  nextCursor: string | null;
+  totals: { accepted: number; rejected: number; dryRun: number; heartbeat: number };
+  reasons: { code: string; count: number; lastAt: string | null; title: string }[];
+  from: string;
+  to: string;
+}
+
+export interface ErrorGuideEntry {
+  code: string;
+  title: string;
+  cause: string;
+  steps: string[];
+  retryable: boolean;
+}
+
+export type PosAgentStatus = 'OK' | 'LATE' | 'DOWN' | 'NEVER';
+
+export interface PosAgentInfo {
+  id: string;
+  name: string | null;
+  sourceId: string;
+  sourceName: string;
+  sourcePaused: boolean;
+  branchId: string;
+  branchName: string;
+  keyName: string;
+  keyPrefix: string;
+  keyRevoked: boolean;
+  version: string | null;
+  hostname: string | null;
+  platform: string | null;
+  adapter: string | null;
+  lastHeartbeatAt: string | null;
+  lastReadAt: string | null;
+  lastSentAt: string | null;
+  queueLength: number;
+  lastError: string | null;
+  details: Record<string, unknown> | null;
+  status: PosAgentStatus;
+  createdAt: string;
+}
+
+export interface PosAgentSetupResult {
+  sourceId: string;
+  sourceName: string;
+  sourceCreated: boolean;
+  keyId: string;
+  keyPrefix: string;
+  fileName: string;
+  config: Record<string, unknown>;
+}
+
+export type ApiKeyScope = 'READ' | 'READ_WRITE';
+export type ApiKeyStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+
+export interface DataApiKey {
+  id: string;
+  name: string;
+  note: string | null;
+  prefix: string;
+  scope: ApiKeyScope;
+  branches: { id: string; name: string }[];
+  allBranches: boolean;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  status: ApiKeyStatus;
+  today: { requests: number; rejected: number };
+}
+
+export interface SalesPushKeyInfo {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: 'SALES_PUSH';
+  branch: { id: string; name: string } | null;
+  source: { id: string; name: string; archived: boolean };
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  status: 'ACTIVE' | 'REVOKED';
+}
+
+export interface ApiKeyList {
+  limits: { perMinute: number; retentionDays: number; prefix: string };
+  archivable: number;
+  keys: DataApiKey[];
+  salesKeys: SalesPushKeyInfo[];
+}
+
+export interface CreatedApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: ApiKeyScope;
+  expiresAt: string | null;
+  createdAt: string;
+  key: string;
+}
+
+export interface ApiUsage {
+  days: number;
+  series: { day: string; requests: number; rejected: number; writes: number }[];
+  totals: { requests: number; rejected: number; writes: number };
+  byKey: { keyId: string; name: string; prefix: string; requests: number; rejected: number; writes: number }[];
+  reasons: { code: string; label: string; count: number }[];
+}
+
+export interface ApiRequestRow {
+  id: string;
+  at: string;
+  keyId: string;
+  keyName: string;
+  keyPrefix: string;
+  method: string;
+  path: string;
+  status: number;
+  ok: boolean;
+  durationMs: number;
+  reason: string | null;
+  reasonLabel: string;
+  isWrite: boolean;
+}
+
+export interface ApiRequestPage {
+  items: ApiRequestRow[];
+  nextCursor: string | null;
+}
+
+export type ApiToolType = 'SALES_PUSH' | 'DATA_API';
+
+export interface ApiWriteRow {
+  id: string;
+  at: string;
+  kind: SourceEventKind;
+  tool: { keyId: string | null; name: string; prefix: string; type: ApiToolType };
+  rows: number | null;
+  created: number | null;
+  updated: number | null;
+  sourceId: string;
+  sourceName: string;
+  approvedById: string | null;
+  approvedByName: string | null;
+  branchId: string | null;
+  branchName: string | null;
+  via: 'API';
+}
+
+export interface ApiWritePage {
+  items: ApiWriteRow[];
+  nextCursor: string | null;
+  filters: { tools: { keyId: string; name: string; prefix: string; type: ApiToolType }[]; approvers: { id: string; name: string }[] };
+  from: string;
+  to: string;
 }

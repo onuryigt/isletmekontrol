@@ -69,6 +69,7 @@ const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) =>
 const StaffPaymentsPage = lazy(() => import('./pages/panel/staffPayments/StaffPaymentsPage').then((m) => ({ default: m.StaffPaymentsPage })));
 const PayEstimatePage = lazy(() => import('./pages/panel/staffPayments/PayEstimatePage').then((m) => ({ default: m.PayEstimatePage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
+const ApiAccessPage = lazy(() => import('./pages/panel/ApiAccessPage').then((m) => ({ default: m.ApiAccessPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
@@ -369,6 +370,7 @@ export function AppRoutes() {
           <Route path="denetimler/formlar" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionFormsPage /></RequireAnyPermission>} />
           <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
+          <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

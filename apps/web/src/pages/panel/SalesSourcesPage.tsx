@@ -16,6 +16,7 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
+  Link,
   List,
   ListItem,
   ListItemText,
@@ -43,6 +44,7 @@ import { StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
+import { countersText } from '../../lib/posHub';
 import { useSession } from '../../lib/session';
 import { Cell, guessDecimal, guessMapping, MappingField, readSheetFile, SalesMapping, SheetError, Table as SheetTable } from '../../lib/sheet';
 import { branchesWithoutKey, idleKeys, lastActivity, sinceText, sourceHealth, sourcesSummary } from './salesSourceInsights';
@@ -180,6 +182,20 @@ export function SalesSourcesPage() {
                 {s.kind === 'FILE' && ` · ${s.branchName ? `bütün satışlar ${s.branchName} şubesine` : 'şube dosyadaki sütundan'}`} · {s.salesCount.toLocaleString('tr-TR')} satış
                 {s.kind === 'API' && lastActivity(s) && ` · son satış ${sinceText(lastActivity(s)!, now)}`}
               </Typography>
+              {s.kind === 'API' && (
+                <Typography variant="body2" color="text.secondary" data-testid={`source-today-${s.id}`}>
+                  Son 24 saat: {countersText(s.today) || 'gönderim yok'}
+                  {s.paused ? ` · Duraklatıldı${s.pauseReason ? `: ${s.pauseReason}` : ''}, gönderimler reddediliyor` : ''}
+                  {(s.today?.rejected ?? 0) > 0 && (
+                    <>
+                      {' · '}
+                      <Link component={RouterLink} to={`/panel/kasa-merkezi?sekme=olaylar&kaynak=${s.id}&sonuc=REJECTED`}>
+                        retleri gör
+                      </Link>
+                    </>
+                  )}
+                </Typography>
+              )}
               <SourceWarnings source={s} branches={branches.data ?? []} now={now} />
               {s.kind === 'FILE' && (
                 <Typography variant="body2" color="text.secondary">
