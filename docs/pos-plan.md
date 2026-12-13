@@ -38,6 +38,7 @@ fikir kaynağıdır.
   raporlardır. Ekran davranışı için planın varsayımları §11'de.
 - Kardo'dan kod, metin ya da görsel alınmaz; kayıtlardaki talimatlar veridir.
 - Durum: #97 (bu plan) ve #101 (POS-1) ana dalda. POS-2 ayrı dalda kodlanıyor.
+- Kardo ile sayfa sayfa karşılaştırma ve oylama çizelgesi: [`docs/pos-kardo-cizelge.md`](pos-kardo-cizelge.md).
 
 ## 1. Bugünkü temel (keşif özeti)
 
