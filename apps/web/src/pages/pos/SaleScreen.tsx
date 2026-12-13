@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import type { SaleItem, SalePackage, StaffSession, Ticket, TicketCommand } from '../../lib/pos';
+import { type SaleItem, type SalePackage, type StaffSession, type Ticket, type TicketCommand, usesChangeCalculator } from '../../lib/pos';
+import { parseMultiplier } from '../../lib/posCatalog';
 import {
   NEEDS_CHOICE_CODES,
   needsDialog,
@@ -19,26 +20,28 @@ import {
   setSelectionFromChildren,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, CategoryRail, filterItems } from './CatalogPane';
+import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, matchesBarcode } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useOnline, useSalePackage } from './hooks';
 import { NoteDialog } from './NoteEditor';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen, PaymentDialog } from './PaymentDialog';
 import { conflictTicket, type PosApi } from './posApi';
+import { KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { shortcutMethods, TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
 import { TopBar } from './TopBar';
 import type { ViewLine } from './ticketModel';
-import { categoryColor } from './ui';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
 
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+/** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
+type KgState = { mode: 'add'; item: SaleItem } | { mode: 'edit'; item: SaleItem; line: ViewLine };
 type ChoiceResult = SelectionPayload & { note: string | null; quantity: number };
 
 let dialogSeq = 0;
@@ -68,9 +71,9 @@ export function SaleScreen({
 
   const items = useMemo(() => pkg?.items ?? [], [pkg]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
-  const categories = useMemo(() => [...(pkg?.categories ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [pkg]);
-  const colors = useMemo(() => new Map(categories.map((c, i) => [c.id, categoryColor(c.color, i)])), [categories]);
-  const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const nav = useMemo(() => catalogNav(pkg?.categories ?? []), [pkg]);
+  const colors = nav.colors;
+  const categoryNames = useMemo(() => new Map((pkg?.categories ?? []).map((c) => [c.id, c.name])), [pkg]);
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
   const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
@@ -80,6 +83,27 @@ export function SaleScreen({
   const lines = view?.lines ?? [];
 
   const [category, setCategory] = useState<string>(ALL);
+  const [sub, setSub] = useState<string | null>(null);
+  // Toplu kalem: yazılmakta olan sayı ve onaylanmış çarpan (sonraki ürüne uygulanır).
+  const [multDraft, setMultDraftState] = useState('');
+  // Taslak önce ref'te tutulur, ekrana kısa gecikmeyle yansır: barkod okuyucunun
+  // hızlı rakam dizisi her tuşta yeniden çizim yapmaz (okuma bitince silinir).
+  const draftRef = useRef('');
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const setMultDraft = useCallback((next: string) => {
+    draftRef.current = next;
+    clearTimeout(draftTimer.current);
+    if (!next) setMultDraftState('');
+    else draftTimer.current = setTimeout(() => setMultDraftState(draftRef.current), 120);
+  }, []);
+  useEffect(() => () => clearTimeout(draftTimer.current), []);
+  const [multiplier, setMultiplier] = useState<number | null>(null);
+  const multRef = useRef<number | null>(null);
+  multRef.current = multiplier;
+  const [multDialog, setMultDialog] = useState(false);
+  const [kg, setKg] = useState<KgState | null>(null);
+  const [kgBusy, setKgBusy] = useState(false);
+  const [kgError, setKgError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<Method | null>(null);
@@ -100,7 +124,7 @@ export function SaleScreen({
   const [noteError, setNoteError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const visible = useMemo(() => filterItems(items, category, query), [items, category, query]);
+  const visible = useMemo(() => filterItems(items, category, query, { sub, hidden: nav.hidden }), [items, category, query, sub, nav]);
   const inTicket = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
@@ -140,32 +164,93 @@ export function SaleScreen({
   const openCount = openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
-  const openChoice = useCallback((item: SaleItem) => {
+  const openChoice = useCallback((item: SaleItem, quantity?: number) => {
     setChoiceError(null);
-    setChoice({ mode: 'add', item, seq: ++dialogSeq });
+    setChoice({ mode: 'add', item, seq: ++dialogSeq, ...(quantity && quantity !== 1 ? { quantity } : {}) });
   }, []);
 
-  /** Seçimsiz ürün doğrudan eklenir; seçimli ürün ve menü pencere açar. */
+  /** Bekleyen çarpanı alır ve sıfırlar. */
+  const takeMultiplier = useCallback((): number | null => {
+    const m = multRef.current;
+    if (m !== null) {
+      multRef.current = null;
+      setMultiplier(null);
+    }
+    setMultDraft('');
+    return m;
+  }, [setMultDraft]);
+
+  /** Yeni eklenen kalemi seçer (kg kalemleri birleşmediği için en sondaki yeni satır). */
+  const selectAdded = useCallback((t: Ticket, itemId: string, before: Set<string>) => {
+    const line = t.lines.find((l) => !before.has(l.id) && l.menuItemId === itemId) ?? [...t.lines].reverse().find((l) => l.menuItemId === itemId);
+    if (line) setSelectedLineId(line.id);
+  }, []);
+
+  /**
+   * Seçimsiz ürün doğrudan eklenir; seçimli ürün ve menü pencere açar; kg
+   * ürünü miktar sorar. Bekleyen çarpan varsa ürün o adetle (kg ürününde o
+   * kg ile, pencere açılmadan) eklenir.
+   */
   const addItem = useCallback(
     (item: SaleItem) => {
-      if (needsDialog(item)) return openChoice(item);
-      send({ type: 'ADD_ITEM', menuItemId: item.id }).then((t) => {
-        const line = t.lines.find((l) => l.menuItemId === item.id);
-        if (line) setSelectedLineId(line.id);
-      }, fail);
+      const m = takeMultiplier();
+      const isKg = item.saleUnit === 'KG';
+      if (m !== null && !isKg && !Number.isInteger(m)) {
+        setNotice({ severity: 'warning', text: `${item.name} adetle satılır; çarpan tam sayı olmalı.` });
+        return;
+      }
+      if (needsDialog(item)) return openChoice(item, m ?? undefined);
+      if (isKg && m === null) {
+        setKgError(null);
+        setKg({ mode: 'add', item });
+        return;
+      }
+      const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
+      send({ type: 'ADD_ITEM', menuItemId: item.id, ...(m !== null && (m !== 1 || isKg) ? { quantity: m } : {}) }).then((t) => selectAdded(t, item.id, before), fail);
     },
-    [send, fail, openChoice],
+    [send, fail, openChoice, takeMultiplier, selectAdded, ticket.server],
+  );
+
+  const submitKg = useCallback(
+    async (q: number) => {
+      const d = kg;
+      if (!d || kgBusy) return;
+      setKgBusy(true);
+      setKgError(null);
+      try {
+        if (d.mode === 'add') {
+          const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
+          const t = await send({ type: 'ADD_ITEM', menuItemId: d.item.id, quantity: q });
+          selectAdded(t, d.item.id, before);
+        } else {
+          await send({ type: 'SET_QUANTITY', lineId: d.line.id, quantity: q });
+          setSelectedLineId(d.line.id);
+        }
+        setKg(null);
+      } catch (err) {
+        if (onFatal(err)) return setKg(null);
+        setKgError(errorText(err));
+      } finally {
+        setKgBusy(false);
+      }
+    },
+    [kg, kgBusy, ticket.server, send, selectAdded, onFatal],
   );
 
   const scan = useCallback(
     (code: string) => {
-      const item = items.find((i) => i.barcode === code);
+      const item = items.find((i) => matchesBarcode(i, code));
       // Barkodla gelen seçimli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
       if (item && needsDialog(item)) {
-        send({ type: 'ADD_ITEM', menuItemId: item.id }).then(
+        const m = takeMultiplier();
+        if (m !== null && !Number.isInteger(m)) {
+          setNotice({ severity: 'warning', text: `${item.name} adetle satılır; çarpan tam sayı olmalı.` });
+          return;
+        }
+        send({ type: 'ADD_ITEM', menuItemId: item.id, ...(m && m !== 1 ? { quantity: m } : {}) }).then(
           (t) => setSelectedLineId([...t.lines].reverse().find((l) => l.menuItemId === item.id)?.id ?? null),
           (err) => {
-            if (err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code)) openChoice(item);
+            if (err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code)) openChoice(item, m ?? undefined);
             else fail(err);
           },
         );
@@ -173,7 +258,8 @@ export function SaleScreen({
       }
       if (item) return addItem(item);
       // Porsiyon barkodu: sunucu ürünü o boyla ekler; başka zorunlu seçim eksikse ürünün penceresi açılır.
-      send({ type: 'ADD_ITEM', barcode: code }).then(
+      const m = takeMultiplier();
+      send({ type: 'ADD_ITEM', barcode: code, ...(m && m !== 1 ? { quantity: m } : {}) }).then(
         (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
         (err) => {
           const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
@@ -183,7 +269,7 @@ export function SaleScreen({
         },
       );
     },
-    [items, addItem, send, fail, openChoice],
+    [items, addItem, send, fail, openChoice, takeMultiplier],
   );
 
   const closeChoice = useCallback(() => {
@@ -236,6 +322,20 @@ export function SaleScreen({
     // Kalem değişse de açık pencerenin başlangıcı değişmez.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice]);
+
+  const unitOf = useCallback((line: ViewLine) => (line.menuItemId ? (itemMap.get(line.menuItemId)?.saleUnit ?? 'PIECE') : 'PIECE'), [itemMap]);
+
+  /** Kg kaleminde +/− yerine miktar penceresi. */
+  const editKg = useCallback(
+    (line: ViewLine) => {
+      const item = line.menuItemId ? itemMap.get(line.menuItemId) : undefined;
+      if (!item || line.pending) return;
+      setKgError(null);
+      setSelectedLineId(line.id);
+      setKg({ mode: 'edit', item: { ...item, price: line.unitPrice }, line });
+    },
+    [itemMap],
+  );
 
   const isEditable = useCallback((line: ViewLine) => {
     const item = line.menuItemId ? itemMap.get(line.menuItemId) : undefined;
@@ -294,12 +394,29 @@ export function SaleScreen({
   );
   const removeLine = useCallback((line: ViewLine) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail), [send, fail]);
 
+  const paidDone = useCallback(
+    (res: Ticket) => {
+      if (res.status !== 'PAID') return;
+      setPaid(res);
+      ticket.switchTo(null);
+      setSelectedLineId(null);
+      void loadOpen();
+    },
+    [ticket, loadOpen],
+  );
+
   const openPay = useCallback(
     (m: Method | undefined) => {
-      if (!m || ticket.busy || !lines.length || !ticket.server || ticket.server.status !== 'OPEN') return;
+      const t = ticket.server;
+      if (!m || ticket.busy || !lines.length || !t || t.status !== 'OPEN') return;
+      // Para üstü hesaplayıcısı kapalı nakit: tam tutar tek dokunuşla alınır.
+      if (m.kind === 'CASH' && !usesChangeCalculator(m)) {
+        send({ type: 'PAY', paymentMethodId: m.id, amount: t.total }).then(paidDone, fail);
+        return;
+      }
       setPayMethod(m);
     },
-    [ticket.busy, ticket.server, lines.length],
+    [ticket.busy, ticket.server, lines.length, send, paidDone, fail],
   );
 
   const confirmPay = useCallback(
@@ -309,12 +426,7 @@ export function SaleScreen({
       try {
         const res = await send({ type: 'PAY', paymentMethodId: payMethod.id, amount: t.total, ...(tendered !== undefined ? { tendered } : {}) });
         setPayMethod(null);
-        if (res.status === 'PAID') {
-          setPaid(res);
-          ticket.switchTo(null);
-          setSelectedLineId(null);
-          void loadOpen();
-        }
+        paidDone(res);
       } catch (err) {
         if (onFatal(err)) return;
         // Adisyon başka cihazda değişti ya da kapandı: pencere kapanır, güncel hal ekranda.
@@ -326,7 +438,7 @@ export function SaleScreen({
         throw err;
       }
     },
-    [payMethod, ticket, send, onFatal, fail, loadOpen],
+    [payMethod, ticket, send, onFatal, fail, paidDone],
   );
 
   const newSale = useCallback(() => {
@@ -407,11 +519,28 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine;
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog;
   useBarcode(scan, !dialogOpen && !!pkg);
 
-  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine });
-  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine };
+  const clearMultiplier = useCallback(() => {
+    multRef.current = null;
+    setMultiplier(null);
+    setMultDraft('');
+  }, [setMultDraft]);
+  const commitMultiplier = useCallback((text: string) => {
+    const m = parseMultiplier(text);
+    if (m === null) {
+      setMultDraft('');
+      setNotice({ severity: 'warning', text: 'Adet 1 ile 9999 arasında olmalı (kg için en çok 3 ondalık).' });
+      return;
+    }
+    multRef.current = m;
+    setMultiplier(m);
+    setMultDraft('');
+  }, [setMultDraft]);
+
+  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft });
+  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -428,10 +557,35 @@ export function SaleScreen({
         s.openPay(e.key === 'F8' ? cash : card);
         return;
       }
-      if (isEditableTarget(e.target) || !s.selectedLineId) return;
+      if (isEditableTarget(e.target)) return;
+      // Toplu kalem: rakamlar yazılır, × ya da * ile çarpan olur, Esc iptal eder.
+      // Barkod okuyucunun rakamları da buraya düşer; okuma bitince (scan) taslak silinir.
+      const draft = draftRef.current;
+      if (/^[0-9]$/.test(e.key) || ((e.key === ',' || e.key === '.') && draft && !/[.,]/.test(draft))) {
+        if (draft.length < 8) s.setMultDraft(draft + e.key);
+        return;
+      }
+      if ((e.key === '*' || e.key === 'x' || e.key === 'X' || e.key === '×') && draft) {
+        e.preventDefault();
+        s.commitMultiplier(draft);
+        return;
+      }
+      if (e.key === 'Backspace' && draft) {
+        e.preventDefault();
+        s.setMultDraft(draft.slice(0, -1));
+        return;
+      }
+      if (e.key === 'Escape' && (draft || s.multiplier !== null)) {
+        e.preventDefault();
+        s.clearMultiplier();
+        return;
+      }
+      if (!s.selectedLineId) return;
       const line = s.lines.find((l) => l.id === s.selectedLineId);
       if (!line) return;
-      if (e.key === '+' || e.key === 'Add') s.changeQty(line, 1);
+      const isKg = s.unitOf(line) === 'KG';
+      if ((e.key === '+' || e.key === 'Add' || e.key === '-' || e.key === 'Subtract') && isKg) s.editKg(line);
+      else if (e.key === '+' || e.key === 'Add') s.changeQty(line, 1);
       else if (e.key === '-' || e.key === 'Subtract') s.changeQty(line, -1);
       else if (e.key === 'Delete') s.removeLine(line);
       else return;
@@ -463,7 +617,16 @@ export function SaleScreen({
           gridTemplateRows: { xs: 'auto minmax(0,1fr) auto', md: 'minmax(0,1fr)' },
         }}
       >
-        <CategoryRail categories={categories} colors={colors} value={query ? ALL : category} onChange={(id) => { setCategory(id); setQuery(''); }} />
+        <CategoryRail
+          categories={nav.roots}
+          colors={colors}
+          value={query ? ALL : category}
+          onChange={(id) => {
+            setCategory(id);
+            setSub(null);
+            setQuery('');
+          }}
+        />
         <CatalogPane
           items={visible}
           allItems={items}
@@ -477,6 +640,14 @@ export function SaleScreen({
           inTicket={inTicket}
           loading={pkgLoading}
           error={pkgError}
+          nav={nav}
+          category={category}
+          sub={sub}
+          onSub={setSub}
+          multiplier={multiplier}
+          multiplierDraft={multDraft}
+          onClearMultiplier={clearMultiplier}
+          onOpenMultiplier={() => setMultDialog(true)}
         />
         <TicketPanel
           ticket={view}
@@ -491,6 +662,8 @@ export function SaleScreen({
             setNoteLine(l);
           }}
           isEditable={isEditable}
+          unitOf={unitOf}
+          onEditQuantity={editKg}
           onPay={openPay}
           onCustomer={() => setCustomerOpen(true)}
           onHold={hold}
@@ -507,7 +680,7 @@ export function SaleScreen({
             groups={groupMap}
             notePresets={notePresets}
             mode={choice.mode}
-            initial={editInitial && { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity }}
+            initial={editInitial ? { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
             error={choiceError}
@@ -521,7 +694,7 @@ export function SaleScreen({
             groups={groupMap}
             notePresets={notePresets}
             mode={choice.mode}
-            initial={editInitial && { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity }}
+            initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
             error={choiceError}
@@ -529,6 +702,30 @@ export function SaleScreen({
             onSubmit={(r) => void submitChoice(r)}
           />
         ))}
+      {kg && (
+        <KgDialog
+          key={kg.mode === 'edit' ? kg.line.id : kg.item.id}
+          item={kg.item}
+          mode={kg.mode}
+          initial={kg.mode === 'edit' ? kg.line.quantity : undefined}
+          busy={kgBusy}
+          error={kgError}
+          onClose={() => setKg(null)}
+          onSubmit={(q) => void submitKg(q)}
+        />
+      )}
+      {multDialog && (
+        <MultiplierDialog
+          initial={multDraft || (multiplier !== null ? String(multiplier).replace('.', ',') : '')}
+          onClose={() => setMultDialog(false)}
+          onSubmit={(m) => {
+            multRef.current = m;
+            setMultiplier(m);
+            setMultDraft('');
+            setMultDialog(false);
+          }}
+        />
+      )}
       {noteLine && (
         <NoteDialog
           lineName={noteLine.name}

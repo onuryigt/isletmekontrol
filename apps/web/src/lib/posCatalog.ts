@@ -1,0 +1,275 @@
+/**
+ * POS-1b: satış kataloğu ekleri için saf yardımcılar (kg miktarı, toplu fiyat,
+ * Excel başlık eşleme, kategori ağacı, ileri tarihli fiyat). Para kuralları
+ * sunucudaki pos/money.ts ile aynıdır; tutarlar kuruş, KDV dahil.
+ */
+import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
+import type { Cell, Table } from './sheet';
+
+// ---- Satış birimi ve miktar ----
+
+/** Ondalık miktarın en çok basamağı (sunucu Decimal(12,3)). */
+export const KG_DECIMALS = 3;
+/** Bir kalemde en çok miktar (sunucu üst sınırı). */
+export const MAX_QUANTITY = 9999;
+
+export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: 'Adet', KG: 'Kilogram' };
+
+/**
+ * Kg girişi → kilogram. "0,350" ve "0.35" → 0.35; "350 g" → 0.35;
+ * "1,5 kg" → 1.5. En çok 3 ondalık; sıfır, eksi ve 9999 üstü geçersiz (null).
+ */
+export function parseKg(text: string): number | null {
+  const raw = text.trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  if (!raw) return null;
+  const m = /^(\d+(?:[.,]\d+)?)\s*(kg|gr|g)?$/.exec(raw);
+  if (!m) return null;
+  const [whole, frac = ''] = m[1].split(/[.,]/);
+  const grams = m[2] === 'g' || m[2] === 'gr';
+  if (grams) {
+    // Gram: tam sayı olmalı (0,5 g anlamsız; 1 g = 0,001 kg).
+    if (frac) return null;
+    const g = Number(whole);
+    return g > 0 && g / 1000 <= MAX_QUANTITY ? g / 1000 : null;
+  }
+  if (frac.length > KG_DECIMALS) return null;
+  const v = Number(`${whole}.${frac || '0'}`);
+  if (!(v > 0) || v > MAX_QUANTITY) return null;
+  return Math.round(v * 1000) / 1000;
+}
+
+/** Kg miktarı "0,350" (her zaman 3 ondalık). */
+export const kgText = (q: number) => q.toLocaleString('tr-TR', { minimumFractionDigits: KG_DECIMALS, maximumFractionDigits: KG_DECIMALS });
+
+/** Miktar gösterimi: kg ürününde "0,350 kg", adette "3". */
+export function quantityText(q: number, unit: SaleUnit | undefined): string {
+  return unit === 'KG' ? `${kgText(q)} kg` : q.toLocaleString('tr-TR', { maximumFractionDigits: KG_DECIMALS });
+}
+
+/** Satır tutarı ön izlemesi (sunucudaki lineTotal ile aynı: binde miktar, yarım kuruş yukarı). */
+export const previewLineTotal = (unitPrice: number, quantity: number) => lineTotal(unitPrice, quantity);
+
+/**
+ * Toplu kalem girişindeki çarpan: "3" → 3, "0,250" → 0.25. Adet için tam sayı
+ * 1–9999; ondalık (kg) en çok 3 basamak. Geçersizse null.
+ */
+export function parseMultiplier(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d+([.,]\d{1,3})?$/.test(t)) return null;
+  const v = Number(t.replace(',', '.'));
+  return v > 0 && v <= MAX_QUANTITY ? Math.round(v * 1000) / 1000 : null;
+}
+
+/** Çarpan çipinin metni: "3 ×", "0,250 ×". */
+export const multiplierText = (m: number) => `${Number.isInteger(m) ? String(m) : kgText(m)} ×`;
+
+// ---- Toplu fiyat ----
+
+/** "%10", "-5", "2,5" → yüzde (eksi olabilir, -90..1000). Geçersizse null. */
+export function parsePercent(text: string): number | null {
+  const t = text.trim().replace('%', '').replace(/[−–]/g, '-').replace(',', '.').trim();
+  if (!/^[-+]?\d+(\.\d{1,2})?$/.test(t)) return null;
+  const v = Number(t);
+  return v >= -90 && v <= 1000 ? v : null;
+}
+
+/** Yuvarlama adımları (kuruş): yok, 0,10, 0,50, 1, 5 TL. */
+export const ROUNDING_CHOICES = [
+  { value: 1, label: 'Yuvarlama yok' },
+  { value: 10, label: '0,10 TL' },
+  { value: 50, label: '0,50 TL' },
+  { value: 100, label: '1 TL' },
+  { value: 500, label: '5 TL' },
+] as const;
+
+/**
+ * Fiyata yüzde uygular ve en yakın adıma yuvarlar:
+ * applyPercent(4500, 10, 50) → 4950; applyPercent(4520, 10, 50) → 5000.
+ * Sonuç sıfırın altına inmez; sıfırdan büyük fiyat yuvarlamayla sıfıra düşmez.
+ */
+export function applyPercent(price: number, percent: number, step = 1): number {
+  const raw = (price * (100 + percent)) / 100;
+  const s = Math.max(1, Math.round(step));
+  let v = Math.round(raw / s) * s;
+  if (v <= 0 && price > 0) v = s;
+  return Math.max(0, v);
+}
+
+export interface BulkDraft {
+  price: number | null;
+  taxRateBp: number | null;
+}
+
+/** Toplu düzenlemede değişen satırlar: yalnız farklı alanlar gönderilir. Geçersiz satır atlanır. */
+export function bulkChanges(
+  items: { id: string; price: number; taxRateBp: number }[],
+  drafts: ReadonlyMap<string, BulkDraft>,
+): { id: string; price?: number; taxRateBp?: number }[] {
+  const out: { id: string; price?: number; taxRateBp?: number }[] = [];
+  for (const i of items) {
+    const d = drafts.get(i.id);
+    if (!d) continue;
+    const row: { id: string; price?: number; taxRateBp?: number } = { id: i.id };
+    if (d.price !== null && d.price !== i.price) row.price = d.price;
+    if (d.taxRateBp !== null && d.taxRateBp !== i.taxRateBp) row.taxRateBp = d.taxRateBp;
+    if (row.price !== undefined || row.taxRateBp !== undefined) out.push(row);
+  }
+  return out;
+}
+
+// ---- Excel ile fiyat ----
+
+export type PriceColumn = 'id' | 'category' | 'name' | 'code' | 'barcode' | 'unit' | 'price' | 'tax';
+
+export const PRICE_COLUMN_LABEL: Record<PriceColumn, string> = {
+  id: 'Kimlik',
+  category: 'Kategori',
+  name: 'Ürün',
+  code: 'Kod',
+  barcode: 'Barkod',
+  unit: 'Birim',
+  price: 'Fiyat (TL)',
+  tax: 'KDV (%)',
+};
+
+const fold = (s: string) =>
+  s
+    .toLocaleLowerCase('tr')
+    .replace(/[ıi̇]/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Başlık kalıpları (Türkçe harfler sadeleştirilmiş, küçük harf). */
+const PRICE_HEADERS: [PriceColumn, RegExp][] = [
+  ['id', /^(kimlik|id|urun kimligi|kayit no|uuid)$/],
+  ['category', /^(kategori|satis kategorisi|grup|category)$/],
+  ['name', /^(urun|urun adi|ad|adi|urun ismi|isim|name|product|item)$/],
+  ['code', /^(kod|kisa kod|urun kodu|stok kodu|plu|sku|code)$/],
+  ['barcode', /^(barkod|barkod no|barkodu|barcode|ean)$/],
+  ['unit', /^(birim|satis birimi|unit)$/],
+  ['price', /^(fiyat|fiyat tl|fiyati|satis fiyati|kdv dahil fiyat|fiyat kdv dahil|yeni fiyat|price|tutar)$/],
+  ['tax', /^(kdv|kdv orani|kdv yuzde|kdv %|vergi|vergi orani|tax|vat)$/],
+];
+
+/** Başlık satırını sütunlara eşler; ilk eşleşen sütun kazanır. Dönen değer sütun sırası (0'dan). */
+export function mapPriceHeaders(headers: Cell[]): Partial<Record<PriceColumn, number>> {
+  const out: Partial<Record<PriceColumn, number>> = {};
+  const keys = headers.map((h) => fold(h === null ? '' : String(h)));
+  for (const [col, re] of PRICE_HEADERS) {
+    const i = keys.findIndex((k, idx) => k !== '' && re.test(k) && !Object.values(out).includes(idx));
+    if (i >= 0) out[col] = i;
+  }
+  return out;
+}
+
+/** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat ya da KDV sütunu gerekir. */
+export function mappingProblem(m: Partial<Record<PriceColumn, number>>): string | null {
+  if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return 'Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.';
+  if (m.price === undefined && m.tax === undefined) return 'Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.';
+  return null;
+}
+
+export interface PriceImportRow {
+  row: number;
+  id?: string | null;
+  code?: string | null;
+  barcode?: string | null;
+  name?: string | null;
+  price?: string | number | null;
+  taxPercent?: string | number | null;
+}
+
+const cellText = (c: Cell | undefined) => (c === null || c === undefined ? null : String(c).trim() || null);
+const cellValue = (c: Cell | undefined) => (typeof c === 'number' ? c : cellText(c));
+
+/**
+ * Tablo (ilk satır başlık) → içe alma satırları. `row` dosyadaki satır
+ * numarasıdır (başlık 1. satır). Boş satırlar atlanır.
+ */
+export function priceImportRows(table: Table, m: Partial<Record<PriceColumn, number>>): PriceImportRow[] {
+  const out: PriceImportRow[] = [];
+  table.slice(1).forEach((r, i) => {
+    if (!r.some((c) => c !== null && String(c).trim() !== '')) return;
+    const get = (col: PriceColumn) => (m[col] === undefined ? undefined : r[m[col]!]);
+    const row: PriceImportRow = { row: i + 2 };
+    if (m.id !== undefined) row.id = cellText(get('id'));
+    if (m.code !== undefined) row.code = cellText(get('code'));
+    if (m.barcode !== undefined) row.barcode = cellText(get('barcode'));
+    if (m.name !== undefined) row.name = cellText(get('name'));
+    if (m.price !== undefined) row.price = cellValue(get('price'));
+    if (m.tax !== undefined) row.taxPercent = cellValue(get('tax'));
+    out.push(row);
+  });
+  return out;
+}
+
+// ---- Kategori ağacı ----
+
+/** Kök kategoriler sırasıyla, her birinin altında alt kategorileri (tek seviye). Üstü olmayan alt kategori köke çıkar. */
+export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder'>>(cats: T[]): { category: T; depth: 0 | 1 }[] {
+  const ids = new Set(cats.map((c) => c.id));
+  const bySort = (a: T, b: T) => a.sortOrder - b.sortOrder;
+  const roots = cats.filter((c) => !c.parentId || !ids.has(c.parentId)).sort(bySort);
+  const out: { category: T; depth: 0 | 1 }[] = [];
+  for (const r of roots) {
+    out.push({ category: r, depth: 0 });
+    for (const c of cats.filter((x) => x.parentId === r.id).sort(bySort)) out.push({ category: c, depth: 1 });
+  }
+  return out;
+}
+
+// ---- Diller ----
+
+export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export type Lang = (typeof LANGS)[number];
+export const LANG_LABEL: Record<Lang, string> = { en: 'İngilizce', ru: 'Rusça', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça' };
+
+/** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
+export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  let changed = false;
+  for (const l of LANGS) {
+    const v = (draft[l] ?? '').trim();
+    const before = (initial[l] ?? '').trim();
+    if (v !== before) changed = true;
+    if (v || before) out[l] = v;
+  }
+  return changed ? out : null;
+}
+
+// ---- Görsel ----
+
+/** Sunucunun kabul ettiği en büyük görsel (2 MB). */
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** Görselin en uzun kenarı (piksel). */
+export const IMAGE_MAX_SIDE = 800;
+
+/** Küçültülmüş boyut: en uzun kenar `max` pikseli geçmez. */
+export function fitWithin(w: number, h: number, max = IMAGE_MAX_SIDE): { width: number; height: number } {
+  const scale = Math.min(1, max / Math.max(w, h, 1));
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+}
+
+// ---- İleri tarihli fiyat ----
+
+/** `<input type="datetime-local">` değeri → ISO; geçersizse null. */
+export function localToIso(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Şu andan sonraki ilk tam saat, `datetime-local` biçiminde (yerel saat). */
+export function nextHourLocal(now = new Date()): string {
+  const d = new Date(now.getTime());
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
