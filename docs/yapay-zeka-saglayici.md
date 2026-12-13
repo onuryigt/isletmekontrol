@@ -49,8 +49,14 @@ interface AiProvider {
   readonly available: boolean;          // serbest metin üretebilir mi
   models(): AiModel[];                  // anahtar, ad, sağlayıcı, hız (1–3), kredi çarpanı, önerilen mi, açıklama
   complete(input: AiCompletionInput): Promise<AiCompletion>;
+  readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
 }
 ```
+
+`readDocument` belgeden alan okur (şimdilik yalnız `kind: 'INVOICE'`): girdi
+model, dosya adı, MIME türü ve dosyanın baytları; çıktı serbest JSON ve
+birimler. Uygulama JSON'u doğrulayıp kendi biçimine çevirir
+(`docs/e-belge-entegrator.md`, `INVOICE_READER_DRIVER=ai`).
 
 `complete` girdisi: seçilen model, Türkçe sistem yönergesi, konuşmanın son
 mesajları, varsa eklenen belgenin metni ve gerekiyorsa araçların ürettiği

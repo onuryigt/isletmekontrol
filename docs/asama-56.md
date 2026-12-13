@@ -155,9 +155,8 @@ Vardiya önerisi yapay zekâ kullanmaz; aynı plan ve kurallarla her zaman aynı
 - **Vardiya önerisi açıklaması** (`POST /ai/shift-explain`): sağlayıcı
   yokken plandaki `409` yerine `403 AI_FEATURE_OFF` döner; özellik kapalıyla
   aynı yanıt, ekranda tek bir durum.
-- **Fatura okuma** için `AiService.spendFor(access, 'INVOICE_READ', iş)`
-  kancası hazır: kredi denetimi, düşüm ve kayıt yapar. 55. aşamanın fatura
-  okuyucusu bu kancayla bağlanır (o aşama inince).
+- **Fatura okuma** `AiService.spendFor(access, 'INVOICE_READ', iş)` ile
+  kredi denetimi, düşüm ve kayıt yapar (55 ile bağ, yukarıda).
 - **Vardiya önerisi** `SHIFT_MANAGE` ister ve çekirdektedir. Geri alma yalnız
   haftanın en son uygulanan önerisi için açıktır.
 - **Rol sınırları** hesap genelinde vardiya yönetimi ister; kişi sınırı
@@ -167,9 +166,16 @@ Vardiya önerisi yapay zekâ kullanmaz; aynı plan ve kurallarla her zaman aynı
 - **Paketler arası bağlar:** 51. aşamanın üst çubuğu önce indi; asistan
   düğmesi yeni üst çubukta tema ile bildirim zili arasına oturdu, komut
   paleti Yapay zekâ sayfasını ve alt sekmelerini (bağlantılar, kredi) bulur.
-  57. aşamanın modül kategorisi kullanıldı. 55. aşamanın belgeden okuma
-  sürücüsü henüz inmedi: bağı (okuma sürücüsünü `spendFor` ile AI
-  sağlayıcısına bağlamak ve kredi düşmek) 55. aşama iner inmez kurar.
+  57. aşamanın modül kategorisi kullanıldı. 55. aşama önce indi; bu aşama
+  belgeden okuma bağını kurdu (aşağıda).
+- **Belgeden okuma (55 ile bağ):** `INVOICE_READER_DRIVER=ai` yeni okuyucu
+  sürücüsüdür (`finance/e-belge/ai-invoice-reader.ts`). Sağlayıcıya
+  `readDocument` eklendi; dönen JSON doğrulanıp taslak faturaya çevrilir,
+  kredi `spendFor(access, 'INVOICE_READ', …)` ile düşer, okunamayan belge
+  kredi harcamaz. Okuyucu durumu hesaba göredir (modül, ayar, kredi) ve
+  kapalıysa nedeni faturadaki "Belgeden oku" düğmesinin altında yazar.
+  Kredi Gider ve kasa yetkisiyle okuyan kişiden düşer; `AI_USE` istenmez
+  (özellik hesap ayarıyla açılıp kapanır). Varsayılan `none` olarak kalır.
 - **Belge ekleme** yalnız düz metin dosyalarını alır; PDF'ten metin çıkarma
   bu aşamada yok (yeni bağımlılık gerektirir).
 - Demo verisi eklenmedi (tasarım hattına ait). Önerilen demo verisi: yarı
@@ -217,9 +223,10 @@ Denetim kayıtları: `ai.settings_updated`, `ai.connection_created`,
 ## Testler
 
 - API birim: `src/ai/ai.spec.ts` (16), `src/workforce/planning-limits.spec.ts`
-  (5), `src/workforce/shift-suggest.spec.ts` (10).
-- API e2e: `test/ai.e2e-spec.ts` (27: sağlayıcısız ve sahte sağlayıcılı iki
-  uygulama, kredi, ay dönümü, kişi sınırı, konuşma gizliliği, MCP el
+  (5), `src/workforce/shift-suggest.spec.ts` (10),
+  `src/finance/e-belge/ai-invoice-reader.spec.ts` (4).
+- API e2e: `test/ai.e2e-spec.ts` (30: sağlayıcısız, sahte sağlayıcılı ve
+  yapay zekâ okuyuculu üç uygulama, belgeden okuma ve kredisi, kredi, ay dönümü, kişi sınırı, konuşma gizliliği, MCP el
   sıkışma, araçlar, yetki, süre, iptal, hız sınırı, hesaplar arası ayrım,
   kişisel dışa aktarım), `test/shift-suggest.e2e-spec.ts` (12: sınır
   doğrulama, kaynaklar, öneri, uygulama, çakışma, geri alma, hesaplar arası

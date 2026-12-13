@@ -507,3 +507,79 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
     }
   });
 });
+
+describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
+  let app: INestApplication;
+  let db: Client;
+  let D: SignedUp;
+  let E: SignedUp;
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const api = (p: SignedUp) => as(app, p.token, p.accountId);
+  const read = (p: SignedUp) => api(p).post('/finance/invoice-reader/read').query({ businessId: p.businessId }).attach('file', PNG, 'fis.png');
+  const status = async (p: SignedUp) => (await api(p).get('/finance/invoice-reader').expect(200)).body;
+
+  beforeAll(async () => {
+    const prev = { ai: process.env.AI_DRIVER, reader: process.env.INVOICE_READER_DRIVER };
+    process.env.AI_DRIVER = 'fake';
+    process.env.INVOICE_READER_DRIVER = 'ai';
+    try {
+      app = await createTestApp();
+    } finally {
+      if (prev.ai === undefined) delete process.env.AI_DRIVER;
+      else process.env.AI_DRIVER = prev.ai;
+      if (prev.reader === undefined) delete process.env.INVOICE_READER_DRIVER;
+      else process.env.INVOICE_READER_DRIVER = prev.reader;
+    }
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    D = await signup(app, 'Okuyan Kafe');
+    E = await signup(app, 'Komşu Okuyan');
+    for (const p of [D, E]) await api(p).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+  });
+  afterAll(async () => {
+    await db.end();
+    await app.close();
+  });
+
+  it('AI modülü kapalıyken okuyucu kapalı görünür ve okuma 403 döner', async () => {
+    expect(await status(D)).toMatchObject({ enabled: false, driver: 'ai', reason: expect.stringContaining('Yapay zekâ asistanı modülü') });
+    const res = await read(D).expect(403);
+    expect(res.body.code).toBe('AI_FEATURE_OFF');
+  });
+
+  it('modül açıkken fotoğraf okunur, taslak döner, kredi düşer, hiçbir fatura yazılmaz', async () => {
+    await api(D).put('/modules/AI').send({ enabled: true }).expect(200);
+    expect(await status(D)).toEqual({ enabled: true, driver: 'ai' });
+    const before = (await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [D.accountId])).rows[0].n;
+    const res = await read(D).expect(201);
+    expect(res.body.via).toBe('READER');
+    expect(res.body.draft).toMatchObject({ documentNo: 'YZ2027000000042', documentDate: '2027-01-15', supplierName: 'Yapay Zekâ Gıda Ltd.', expectedTotal: 300_000 });
+    expect(res.body.draft.lines).toEqual([
+      expect.objectContaining({ productName: 'Un (50 kg)', quantity: 2, unit: 'Çuval', unitPrice: 85_000, vatRate: 1, vatIncluded: false }),
+      expect.objectContaining({ productName: 'Zeytinyağı', quantity: 4, unitPrice: 32_500, vatRate: 10, vatIncluded: true }),
+    ]);
+    expect(res.body.draft.warnings).toContain('Bu okuma 2 yapay zekâ kredisi harcadı.');
+    const usage = await api(D).get('/ai/usage?feature=INVOICE_READ').expect(200);
+    expect(usage.body.items).toHaveLength(1);
+    expect(usage.body.items[0]).toMatchObject({ kind: 'USAGE', amount: -2, feature: 'INVOICE_READ' });
+    expect((await api(D).get('/ai').expect(200)).body.balance.balance).toBe(498);
+    expect((await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [D.accountId])).rows[0].n).toBe(before);
+    // Diğer hesap etkilenmez: kendi modülü kapalı, kredi defteri boş.
+    expect(await status(E)).toMatchObject({ enabled: false });
+    expect((await db.query(`SELECT count(*)::int AS n FROM ai_credit_entries WHERE account_id = $1 AND feature = 'INVOICE_READ'`, [E.accountId])).rows[0].n).toBe(0);
+  });
+
+  it('ayarda fatura okuma kapalıysa ve kredi bitince okunmaz', async () => {
+    await api(D).put('/ai/settings').send({ invoiceReadEnabled: false }).expect(200);
+    expect(await status(D)).toMatchObject({ enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' });
+    expect((await read(D).expect(403)).body.code).toBe('AI_FEATURE_OFF');
+    await api(D).put('/ai/settings').send({ invoiceReadEnabled: true }).expect(200);
+    await db.query(
+      `INSERT INTO ai_credit_entries (id, account_id, kind, amount, period, note)
+       SELECT gen_random_uuid(), account_id, 'USAGE', -498, period, 'test' FROM ai_credit_entries WHERE account_id = $1 AND kind = 'MONTHLY_GRANT' LIMIT 1`,
+      [D.accountId],
+    );
+    expect(await status(D)).toMatchObject({ enabled: false, reason: expect.stringContaining('kredisi bitti') });
+    expect((await read(D).expect(402)).body.code).toBe('AI_CREDITS_EXHAUSTED');
+  });
+});

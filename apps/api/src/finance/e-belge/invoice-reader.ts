@@ -6,18 +6,23 @@
  *  - `none` : okuyucu bağlı değil (varsayılan). Formdaki düğme "okuyucu
  *             bağlı değil" der.
  *  - `fake` : yalnızca testler: dosyadan bağımsız, sabit bir taslak döner.
+ *  - `ai`   : yapay zekâ sağlayıcısıyla okur (56. aşama, `ai-invoice-reader.ts`);
+ *             `AI_DRIVER` tanımlı, hesapta Yapay zekâ asistanı modülü açık
+ *             olmalı, her okuma kredi harcar.
  *
- * Yapay zekâ ile okuma (56. aşama) bu arayüze yeni bir sürücü olarak
- * bağlanır; okuyucunun döndüğü taslak hiçbir şey kaydetmez, kullanıcı
- * formda onaylayınca kaydedilir. e-Fatura XML'i sürücüye gitmez, her zaman
+ * Okuyucunun döndüğü taslak hiçbir şey kaydetmez, kullanıcı formda
+ * onaylayınca kaydedilir. e-Fatura XML'i sürücüye gitmez, her zaman
  * yerel UBL-TR okuyucusuyla okunur.
  */
+import type { Access } from '../../access/access';
 import type { InvoiceDraft } from './ubl';
 
 export interface InvoiceReaderInput {
   fileName: string;
   mimeType: string;
   bytes: Buffer;
+  /** Okumayı yapan kişi (kredi düşen sürücüler için). */
+  access?: Access;
 }
 
 export interface InvoiceReader {
@@ -25,6 +30,8 @@ export interface InvoiceReader {
   readonly enabled: boolean;
   /** Okur; okuyamazsa kullanıcıya gösterilecek mesajla `InvoiceReaderError`. */
   read(input: InvoiceReaderInput): Promise<InvoiceDraft>;
+  /** Hesaba ve kişiye göre durum (ör. modül kapalı); yoksa `enabled` geçer. */
+  statusFor?(access: Access): Promise<{ enabled: boolean; reason: string | null }>;
 }
 
 export const INVOICE_READER = Symbol('INVOICE_READER');
@@ -66,9 +73,13 @@ export class FakeInvoiceReader implements InvoiceReader {
   }
 }
 
-export function invoiceReaderFromEnv(env: NodeJS.ProcessEnv = process.env): InvoiceReader {
+export function invoiceReaderFromEnv(env: NodeJS.ProcessEnv = process.env, ai?: () => InvoiceReader): InvoiceReader {
   const d = (env.INVOICE_READER_DRIVER ?? 'none').trim().toLowerCase();
   if (d === 'none' || d === '') return new DisabledInvoiceReader();
   if (d === 'fake') return new FakeInvoiceReader();
-  throw new Error(`INVOICE_READER_DRIVER tanınmadı: ${d} (none ya da fake).`);
+  if (d === 'ai') {
+    if (!ai) throw new Error('INVOICE_READER_DRIVER=ai için yapay zekâ sağlayıcısı bağlanmadı.');
+    return ai();
+  }
+  throw new Error(`INVOICE_READER_DRIVER tanınmadı: ${d} (none, fake ya da ai).`);
 }

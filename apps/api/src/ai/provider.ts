@@ -53,12 +53,35 @@ export interface AiCompletion {
   outputUnits: number;
 }
 
+/** Belgeden yapılandırılmış veri okuma (ör. fatura fotoğrafı ya da PDF'i). */
+export interface AiDocumentReadInput {
+  model: string;
+  /** Okunacak belge türü; sağlayıcı buna göre alanları çıkarır. */
+  kind: 'INVOICE';
+  fileName: string;
+  mimeType: string;
+  bytes: Buffer;
+}
+
+export interface AiDocumentRead {
+  /**
+   * Sağlayıcının çıkardığı alanlar (JSON). Uygulama bunu doğrular ve
+   * kendi biçimine çevirir; sağlayıcıya güvenmez.
+   */
+  data: unknown;
+  model: string;
+  inputUnits: number;
+  outputUnits: number;
+}
+
 export interface AiProvider {
   readonly driver: AiDriver;
   /** Serbest metin üretebilir mi? `none` sağlayıcıda false. */
   readonly available: boolean;
   models(): AiModel[];
   complete(input: AiCompletionInput): Promise<AiCompletion>;
+  /** Belgeden alan okur (56. aşama: fatura okuma sürücüsü bunu kullanır). */
+  readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
 }
 
 export class NoAiProvider implements AiProvider {
@@ -68,6 +91,9 @@ export class NoAiProvider implements AiProvider {
     return [];
   }
   async complete(): Promise<AiCompletion> {
+    throw new Error('Yapay zekâ sağlayıcısı tanımlı değil.');
+  }
+  async readDocument(): Promise<AiDocumentRead> {
     throw new Error('Yapay zekâ sağlayıcısı tanımlı değil.');
   }
 }
@@ -85,6 +111,7 @@ export class FakeAiProvider implements AiProvider {
   readonly driver = 'fake' as const;
   readonly available = true;
   calls: AiCompletionInput[] = [];
+  documentCalls: Omit<AiDocumentReadInput, 'bytes'>[] = [];
 
   models(): AiModel[] {
     return [
@@ -130,6 +157,28 @@ export class FakeAiProvider implements AiProvider {
     const text = parts.join(' ');
     const inputUnits = wordCount(input.system) + input.messages.reduce((a, m) => a + wordCount(m.content), 0) + (input.document ? wordCount(input.document.text) : 0);
     return { text, model: input.model, inputUnits, outputUnits: wordCount(text) };
+  }
+
+  /** Belgeden bağımsız, her zaman aynı fatura alanlarını döner (birimler sabit: 2 kredi). */
+  async readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead> {
+    const { bytes: _bytes, ...rest } = input;
+    this.documentCalls.push(rest);
+    return {
+      model: input.model,
+      inputUnits: 500,
+      outputUnits: 100,
+      data: {
+        documentNo: 'YZ2027000000042',
+        documentDate: '2027-01-15',
+        supplierName: 'Yapay Zekâ Gıda Ltd.',
+        supplierTaxId: '1234567890',
+        lines: [
+          { productName: 'Un (50 kg)', quantity: 2, unit: 'Çuval', unitPrice: 85_000, vatRate: 1 },
+          { productName: 'Zeytinyağı', quantity: 4, unit: 'Lt', unitPrice: 32_500, vatRate: 10, vatIncluded: true },
+        ],
+        expectedTotal: 300_000,
+      },
+    };
   }
 }
 

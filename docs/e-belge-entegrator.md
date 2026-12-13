@@ -82,17 +82,25 @@ Sürücüyü `INVOICE_READER_DRIVER` seçer:
 | --- | --- |
 | `none` (varsayılan) | Okuyucu bağlı değil; formdaki "Belgeden oku" düğmesi kapalıdır. |
 | `fake` | Testler: dosyadan bağımsız sabit bir taslak döner. |
+| `ai` | Yapay zekâ sağlayıcısıyla okur (56. aşama). |
 
 ### 56. aşama: yapay zekâ okuyucusu
 
-Yapay zekâ ile okuma bu arayüze yeni bir sürücü olarak bağlanır:
+`INVOICE_READER_DRIVER=ai` seçilince `AiInvoiceReader`
+(`apps/api/src/finance/e-belge/ai-invoice-reader.ts`) okuyucu olur:
 
-1. 56. aşamanın AI sağlayıcısını saran bir `InvoiceReader` yazın; çıktıyı
-   `InvoiceDraft`'a çevirin (tutarlar kuruş, birim fiyat kuruşun iki
-   ondalığına kadar, KDV oranı yüzde).
-2. `invoiceReaderFromEnv` içine yeni bir değer ekleyin (ör.
-   `INVOICE_READER_DRIVER=ai`) ya da sağlayıcı açıksa onu seçin.
-3. Kota ve kredi düşümü sürücünün içinde yapılır; okuma başarısızsa kredi
-   düşülmemelidir.
-4. Okunan kalemler yine satır eşleşmelerinden geçer; kullanıcı kaydedene
+1. Belge, `AI_DRIVER` ile seçilen sağlayıcının `readDocument` yöntemine
+   gider (`kind: 'INVOICE'`). Sağlayıcı yoksa okuyucu kapalıdır.
+2. Sağlayıcının döndüğü JSON doğrulanıp `InvoiceDraft`'a çevrilir: bilinmeyen
+   alanlar atılır, tutarlar kuruş tam sayıya yuvarlanır, eksik kalemler
+   uyarıyla atlanır, geçersiz tarih boş bırakılır. Hiç kalem kalmazsa
+   "okunamadı" denir.
+3. Kredi `AiService.spendFor(access, 'INVOICE_READ', …)` ile düşer: hesapta
+   Yapay zekâ asistanı modülü açık, yapay zekâ ayarlarında "fatura okuma"
+   açık, kredi ve kişi sınırı yeterli olmalı. Okunamayan belge kredi
+   harcamaz. Harcanan kredi taslağın uyarılarında yazar ve kullanım
+   geçmişinde "Fatura okuma" özelliğiyle görünür.
+4. `GET /finance/invoice-reader` hesaba göre durum döner; kapalıysa nedeni
+   (`reason`) formda gösterilir.
+5. Okunan kalemler yine satır eşleşmelerinden geçer; kullanıcı kaydedene
    kadar hiçbir şey yazılmaz.

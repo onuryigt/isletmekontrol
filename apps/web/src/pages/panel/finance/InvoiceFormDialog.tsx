@@ -729,7 +729,7 @@ export function InvoiceFormDialog(props: {
               {importing
                 ? 'Okunuyor…'
                 : reader.data?.enabled === false
-                  ? "Belge okuyucu bağlı değil. e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz."
+                  ? `${reader.data.reason ?? 'Belge okuyucu bağlı değil.'} e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.`
                   : 'Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.'}
             </Typography>
           </Stack>

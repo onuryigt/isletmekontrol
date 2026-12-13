@@ -173,6 +173,23 @@ export class AiService {
   }
 
   /**
+   * Fatura okuma bu hesapta kullanılabilir mi (55. aşamanın okuyucu durumu
+   * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
+   */
+  async invoiceReadStatus(access: Access): Promise<{ enabled: boolean; reason: string | null }> {
+    if (!this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
+    if (!access.moduleEnabled('AI')) return { enabled: false, reason: 'Belgeden okuma için Yapay zekâ asistanı modülü açık olmalı.' };
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const settings = await loadAiSettings(tx, access.accountId);
+      if (!settings.invoiceReadEnabled) return { enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' };
+      const bal = await this.credit(tx, access.accountId, settings, now);
+      if (bal.balance <= 0) return { enabled: false, reason: 'Bu ayın yapay zekâ kredisi bitti; belgeden okuma ay başında açılır.' };
+      return { enabled: true, reason: null };
+    });
+  }
+
+  /**
    * Başka bir özelliğin (ör. fatura okuma) sağlayıcı kullanımı: ayar açık mı,
    * kredi yeter mi; tamamlanınca krediyi düşer. Asistan dışındaki işler
    * bunu kullanır.
