@@ -192,7 +192,7 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     // Terminal kapandı: kira dolunca (ve açılıştan 1 dk geçince) masa planı okunurken iptal olur.
     const crashed = (await openAt(L(), m1.id).expect(200)).body.ticket;
     expect((await floorTable(m1.id)).state).toBe('WAITING'); // kira canlı: dokunulmaz
-    await db.query(`UPDATE pos_tickets SET lock_expires_at = now() - interval '1 second', opened_at = now() - interval '2 minutes' WHERE id = $1`, [crashed.id]);
+    await db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second', opened_at = (now() AT TIME ZONE 'UTC') - interval '2 minutes' WHERE id = $1`, [crashed.id]);
     expect((await floorTable(m1.id)).state).toBe('EMPTY');
     expect(await status(crashed.id)).toBe('CANCELLED');
     expect((await db.query(`SELECT payload, actor_name FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'DISCARD'`, [crashed.id])).rows[0]).toMatchObject({ payload: { auto: 'lease_expired' }, actor_name: 'Sistem' });
