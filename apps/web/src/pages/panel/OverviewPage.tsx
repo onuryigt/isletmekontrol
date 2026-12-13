@@ -13,6 +13,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { AttentionCard } from './AttentionList';
 import { DailyOverview } from './DailyOverview';
 import { SetupCard } from './SetupWizard';
+import { TeamSection } from './TeamToday';
 
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
 function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
@@ -37,6 +38,9 @@ function Stat({ label, value, to }: { label: string; value: number | string; to?
 
 /** Dikkat listesine bir şey düşürebilen yetkiler. */
 const ATTENTION_PERMISSIONS = ['ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'COUNT_MANAGE', 'LEAVE_APPROVE'] as const;
+
+/** Günün ekibi ya da görevler bölümünü getirebilen yetkiler. */
+const TEAM_PERMISSIONS = ['SHIFT_VIEW', 'TASK_VIEW'] as const;
 
 function readFlag(key: string) {
   try {
@@ -128,11 +132,10 @@ export function OverviewPage() {
       {can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW') ? (
         <DailyOverview />
       ) : (
-        ATTENTION_PERMISSIONS.some((p) => can(access, p)) && (
-          <Box sx={{ mb: 3 }}>
-            <AttentionCard />
-          </Box>
-        )
+        <Box sx={{ mb: 3 }}>
+          {ATTENTION_PERMISSIONS.some((p) => can(access, p)) && <AttentionCard />}
+          {TEAM_PERMISSIONS.some((p) => can(access, p)) && <TeamSection day="" branchId="" multiBranch={(branches.data?.length ?? 0) > 1} />}
+        </Box>
       )}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (

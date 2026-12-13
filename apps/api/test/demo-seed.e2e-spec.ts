@@ -52,6 +52,11 @@ describe('Demo verisi', () => {
 
     const overview = await api.get('/overview/today').expect(200);
     expect(JSON.stringify(overview.body).length).toBeGreaterThan(500);
+    // Genel bakıştaki "Günün ekibi": dünün vardiyaları durumlarıyla, görevlerle dolu.
+    const team = await api.get(`/overview/team?day=${demoInternals.addDays(today, -1)}`).expect(200);
+    expect(team.body.shifts.length).toBeGreaterThan(3);
+    expect(team.body.shifts.some((s: { state: string }) => s.state === 'DONE')).toBe(true);
+    expect(team.body.tasks.total).toBeGreaterThan(0);
 
     const from = demoInternals.addDays(today, -7);
     const to = demoInternals.addDays(today, 1);

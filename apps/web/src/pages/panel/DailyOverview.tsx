@@ -21,6 +21,8 @@ import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionList, useToday } from './AttentionList';
 import { BranchSelect } from './BranchFilter';
+import { PeriodSales } from './PeriodSales';
+import { TeamSection } from './TeamToday';
 
 /** Yüzde değişim, bir ondalık; önceki değer sıfırsa hesaplanmaz. */
 export function pctChange(current: number, previous: number): number | null {
@@ -440,6 +442,12 @@ export function DailyOverview() {
                 {n}
               </Alert>
             ))}
+          <TeamSection day={day} branchId={branchId} multiBranch={multiBranch} />
+          {o.sales && !noSalesYet && (
+            <Box sx={{ mt: 2 }}>
+              <PeriodSales day={o.day} branchId={branchId} />
+            </Box>
+          )}
           <BranchBoard o={o} />
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }}>
             Tutarlar KDV dahil, iadeler düşülmüş; günler {o.timeZone} saatine göre.

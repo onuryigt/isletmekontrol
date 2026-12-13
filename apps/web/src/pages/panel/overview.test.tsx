@@ -2,12 +2,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { AttentionItem, CurrentPayRate, DailyOverview, DayFigures, DayLabor, PayRateHistory, TodayOverview } from '../../api/types';
+import type { AttentionItem, CurrentPayRate, DailyOverview, DayFigures, DayLabor, PayRateHistory, SalesSummary, TeamDay, TeamShift, TodayOverview } from '../../api/types';
 import { niceMax, visibleHours } from '../../components/charts/HourlyChart';
 import { attentionText } from '../../lib/attention';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { comparisonOf, fmtRatio, laborNotes, pctChange, targetStatus } from './DailyOverview';
+import { periodRange } from './PeriodSales';
+import { shiftBadge, sortShifts, teamSummary } from './TeamToday';
 import { parseTl, rateText } from './WageDialog';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -348,5 +350,162 @@ describe('ücret', () => {
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText(/gününden geçerli/);
     expect(within(dialog).queryByRole('button', { name: 'Ücreti kaydet' })).not.toBeInTheDocument();
+  });
+});
+
+const teamShift = (over: Partial<TeamShift>): TeamShift => ({
+  id: over.personName ?? 's',
+  branchId: BRANCH_ID,
+  branchName: 'Kadıköy',
+  membershipId: 'm',
+  personName: 'Kişi',
+  roleName: 'Barista',
+  startsAt: '2026-12-11T06:00:00Z',
+  endsAt: '2026-12-11T14:00:00Z',
+  note: null,
+  state: 'WORKING',
+  lateMinutes: 0,
+  earlyLeaveMinutes: 0,
+  firstClockIn: '2026-12-11T05:58:00Z',
+  lastClockOut: null,
+  ...over,
+});
+
+function teamDay(over: Partial<TeamDay> = {}): TeamDay {
+  return {
+    day: '2026-12-11',
+    isToday: true,
+    timeZone: 'Europe/Istanbul',
+    asOf: '2026-12-11T12:00:00Z',
+    graceMinutes: 5,
+    statusKnown: true,
+    shifts: [
+      teamShift({ personName: 'Ali Demir', state: 'WORKING' }),
+      teamShift({ personName: 'Ayşe Kara', state: 'WORKING', lateMinutes: 20, firstClockIn: '2026-12-11T06:20:00Z' }),
+      teamShift({ personName: 'Berk Can', state: 'NOT_ARRIVED', startsAt: '2026-12-11T11:00:00Z', firstClockIn: null }),
+      teamShift({ personName: 'Deniz Ak', state: 'ON_BREAK', branchId: BRANCH2, branchName: 'Moda' }),
+      teamShift({ personName: 'Ece Su', state: 'ON_LEAVE', firstClockIn: null }),
+    ],
+    unplanned: [{ membershipId: 'm9', personName: 'Cem Kaya', roleName: 'Garson', branchId: BRANCH2, branchName: 'Moda', firstClockIn: '2026-12-11T09:00:00Z', lastClockOut: null, onBreak: false }],
+    counts: { planned: 5, working: 4, onBreak: 1, late: 1, notArrived: 1, absent: 0, onLeave: 1, unplanned: 1 },
+    tasks: {
+      total: 6,
+      done: 4,
+      open: 2,
+      overdue: 1,
+      photoPending: 1,
+      branches: [
+        { branchId: BRANCH_ID, branchName: 'Kadıköy', total: 4, done: 3, overdue: 0 },
+        { branchId: BRANCH2, branchName: 'Moda', total: 2, done: 1, overdue: 1 },
+      ],
+      next: [{ id: 't1', title: 'Kasa sayımı', branchName: 'Moda', dueAt: '2026-12-11T19:00:00Z', assigneeName: null }],
+    },
+    ...over,
+  };
+}
+
+const summary = (): SalesSummary => {
+  const t = { gross: 1_250_000, returns: 0, net: 1_250_000, receipts: 410, avgBasket: 3_049, discount: 0, cancelledCount: 2, cancelledTotal: 9_000, returnCount: 0 };
+  return {
+    period: { from: '2026-12-05', to: '2026-12-11', timeZone: 'Europe/Istanbul' },
+    totals: t,
+    compare: { kind: 'previous', from: '2026-11-28', to: '2026-12-04', totals: { ...t, net: 1_000_000 }, change: { net: 25, gross: 25, receipts: 5, avgBasket: 3 } },
+    branches: [],
+    businesses: [],
+    days: [
+      { day: '2026-12-10', net: 700_000, receipts: 220 },
+      { day: '2026-12-11', net: 550_000, receipts: 190 },
+    ],
+    hours: [],
+    payments: [
+      { method: 'CARD', label: 'Kart', amount: 1_000_000, count: 300, share: 80 },
+      { method: 'CASH', label: 'Nakit', amount: 250_000, count: 110, share: 20 },
+    ],
+    products: [
+      { name: 'Latte', code: 'L1', category: 'Kahve', quantity: 120, revenue: 300_000, receipts: 110 },
+      { name: 'Tost', code: 'T1', category: 'Yemek', quantity: 60, revenue: 150_000, receipts: 55 },
+    ],
+    categories: [],
+  };
+};
+
+describe('günün ekibi ve satış eğilimi', () => {
+  it('rozet, sıralama ve özet satırı', () => {
+    const now = new Date('2026-12-11T11:40:00Z');
+    expect(shiftBadge(teamShift({ state: 'NOT_ARRIVED', startsAt: '2026-12-11T11:00:00Z' }), now)).toEqual({ status: 'critical', label: 'Gelmedi · 40 dk' });
+    expect(shiftBadge(teamShift({ state: 'NOT_ARRIVED', startsAt: '2026-12-11T11:30:00Z' }), now)).toEqual({ status: 'behind', label: 'Gelmedi · 10 dk' });
+    expect(shiftBadge(teamShift({ state: 'ON_BREAK' }))).toMatchObject({ label: 'Molada' });
+    expect(shiftBadge(teamShift({ state: 'ABSENT' }))).toEqual({ status: 'critical', label: 'Gelmedi' });
+    const order = sortShifts(teamDay().shifts!).map((s) => s.personName);
+    expect(order).toEqual(['Berk Can', 'Ayşe Kara', 'Ali Demir', 'Deniz Ak', 'Ece Su']);
+    expect(teamSummary(teamDay())).toBe('5 vardiya · 4 kişi içeride · 1 molada · 1 gelmedi · 1 geç · 1 izinli · 1 plansız giriş');
+    expect(teamSummary(teamDay({ shifts: [], unplanned: [], counts: { planned: 0, working: 0, onBreak: 0, late: 0, notArrived: 0, absent: 0, onLeave: 0, unplanned: 0 } }))).toBe('Bugün için vardiya yazılmamış');
+  });
+
+  it('dönem aralığı seçilen güne göre', () => {
+    expect(periodRange('2026-12-11', '7')).toEqual({ from: '2026-12-05', to: '2026-12-11' });
+    expect(periodRange('2026-12-11', '30')).toEqual({ from: '2026-11-12', to: '2026-12-11' });
+    expect(periodRange('2026-12-11', 'month')).toEqual({ from: '2026-12-01', to: '2026-12-11' });
+    expect(periodRange('2026-03-02', '7')).toEqual({ from: '2026-02-24', to: '2026-03-02' });
+  });
+
+  const routes = (team: TeamDay) => ({
+    ...signedInRoutes(ownerAccess()),
+    'GET /branches': [
+      { id: BRANCH_ID, businessId: BUSINESS_ID, name: 'Kadıköy', address: null, latitude: null, longitude: null, geofenceRadiusM: 100, timezone: null, createdAt: '' },
+      { id: BRANCH2, businessId: BUSINESS_ID, name: 'Moda', address: null, latitude: null, longitude: null, geofenceRadiusM: 100, timezone: null, createdAt: '' },
+    ],
+    'GET /overview/daily': overview(),
+    'GET /overview/team': team,
+    'GET /sales/summary': summary(),
+  });
+
+  it('ekip kartı kimin geldiğini, geç kaldığını, gelmediğini gösterir ve süzülür', async () => {
+    renderApp('/panel', { ...signedIn, routes: routes(teamDay()) });
+    const card = await screen.findByRole('region', { name: 'Günün ekibi' });
+    expect(within(card).getByText(/5 vardiya · 4 kişi içeride/)).toBeInTheDocument();
+    const list = within(card).getByRole('list', { name: 'Vardiyalar' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Berk Can');
+    expect(rows[0]).toHaveTextContent('Gelmedi');
+    expect(within(card).getByText('20 dk geç')).toBeInTheDocument();
+    expect(within(card).getByText('İzinli')).toBeInTheDocument();
+    expect(within(card).getByRole('list', { name: 'Vardiyasız girişler' })).toHaveTextContent('Cem Kaya');
+    expect(within(card).getByRole('list', { name: 'Vardiyasız girişler' })).toHaveTextContent('Plansız çalışıyor');
+    await userEvent.click(within(card).getByRole('button', { name: 'Geç kaldı 1' }));
+    expect(within(within(card).getByRole('list', { name: 'Vardiyalar' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(card).queryByRole('list', { name: 'Vardiyasız girişler' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Vardiya planı' })).toHaveAttribute('href', '/panel/vardiya');
+  });
+
+  it('görev kartı ilerlemeyi, gecikeni ve sıradakileri gösterir', async () => {
+    renderApp('/panel', { ...signedIn, routes: routes(teamDay()) });
+    const card = await screen.findByRole('region', { name: 'Günün görevleri' });
+    expect(within(card).getByText('4/6')).toBeInTheDocument();
+    expect(within(card).getByText('1 görevin saati geçti, hâlâ açık')).toBeInTheDocument();
+    expect(within(card).getByText('1 açık görev fotoğraf bekliyor')).toBeInTheDocument();
+    expect(within(card).getByRole('list', { name: 'Şubelere göre görevler' })).toHaveTextContent('Moda1/2 · 1 gecikmiş');
+    expect(within(card).getByRole('list', { name: 'Açık görevler' })).toHaveTextContent('Kasa sayımı');
+    expect(within(card).getByRole('list', { name: 'Açık görevler' })).toHaveTextContent('Atanmamış');
+  });
+
+  it('satış eğilimi: dönem toplamı, fark, en çok satanlar, ödeme dağılımı; dönem değişince yeniden ister', async () => {
+    const { api } = renderApp('/panel', { ...signedIn, routes: routes(teamDay()) });
+    const card = await screen.findByRole('region', { name: 'Satış eğilimi' });
+    expect(await within(card).findByText('+%25')).toBeInTheDocument();
+    expect(within(card).getByText(/önceki dönem/)).toHaveTextContent('10.000');
+    expect(within(card).getByRole('region', { name: 'En çok satanlar' })).toHaveTextContent('Latte');
+    expect(within(card).getByRole('region', { name: 'Ödeme dağılımı' })).toHaveTextContent('Kart');
+    expect(within(card).getByRole('region', { name: 'Ödeme dağılımı' })).toHaveTextContent('%80');
+    const first = api.find('GET', '/sales/summary');
+    expect(first[0].query.toString()).toMatch(/from=2026-12-05&to=2026-12-11&compare=previous/);
+    await userEvent.click(within(card).getByRole('button', { name: 'Bu ay' }));
+    await waitFor(() => expect(api.find('GET', '/sales/summary').some((c) => /from=2026-12-01/.test(c.query.toString()))).toBe(true));
+  });
+
+  it('yetkisi olmayan bölüm çizilmez', async () => {
+    renderApp('/panel', { ...signedIn, routes: routes(teamDay({ shifts: null, unplanned: null, counts: null, statusKnown: false })) });
+    expect(await screen.findByRole('region', { name: 'Günün görevleri' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Günün ekibi' })).not.toBeInTheDocument();
   });
 });
