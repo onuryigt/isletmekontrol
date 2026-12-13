@@ -59,10 +59,17 @@ REA izi `ev_1f1c199f…` `isOfflineMode` ve `CableUrl` birimlerine vardı; aşa�
 - **Mali cihaz:** Mali cihaz komutları (`pos_device_command`) cihaz grubuna gidiyor. Satış ekranı bunları kabuğa iletiyor (Windows WebView2, CefSharp ya da React Native WebView); tarayıcı mali cihazla doğrudan konuşamıyor.
 
 ## 3. Telefon uygulamaları (POS kabuğu, Boss, HR)
-- `analyze_javascript_application` hermes-dec çıktısını (POS kabuğu, 16 MB) **ayrıştıramadı**: parse_failures 1, incelenen kaynak 0 [REA: ev_c8333296…]. hermes-dec çıktısı geçerli JavaScript değil.
-- `search_android_classes` (Java tarafı) çalışmadı. REA'nın bunun için JADX bileşenine ihtiyacı var ve kurulu değil (`REA_JADX_MCP_JAR is not set`).
-- `inspect_artifact` POS kabuğu APK'sının dosya envanterini çıkardı (1069 dosya) [REA: ev_75b6b035…]. Ama envanter davranış göstermiyor.
-- **Sonuç:** Telefon uygulamalarının kesintide ne gösterdiği ve kuyruk ya da önbellek kullanıp kullanmadığı REA ile **belirlenemedi**. Kural gereği başka yolla doldurulmadı (bkz. Yapılmayanlar).
+**Kurulum (14 Aralık 2026, işletme sahibinin onayıyla):** REA'nın Android sağlayıcısı için `jadx-headless-mcp-0.8.0-all.jar` indirildi. SHA-256 doğrulandı (`4b9a01c2…0a2372`). Mevcut Homebrew JDK 21 kullanıldı. `rea doctor --provider jadx`: sağlıklı. Çalışan REA MCP sunucusu bu ayarı görmediği için Android araçları aynı REA 7.1.0 sürümünün komut satırından (`rea search-android-classes`, `rea inspect-android-class`) çalıştırıldı.
+
+**Bulgular (JADX ile, Java/Kotlin katmanı):**
+- Üç uygulamada da Kardo'ya ait Java sınıfları yalnız kabuk: `MainActivity`, `MainApplication`, `BuildConfig`, `R`. POS kabuğu sınıf incelemesi [REA: inspect_android_class ev_d2cb9527…]. Bu, iş mantığının tamamen React Native (Hermes) paketinde olduğunu gösteriyor.
+- Kayıtlı yerel modüller (sınıf adı aramaları, `search_android_classes`):
+  - Üçünde de `AsyncStorage` (anahtar-değer depolama) ve React Native ağ modülü var.
+  - POS kabuğu ve HR'de `react-native-webview` var. POS kabuğu satış ekranını WebView içinde açıyor; bu, satış ekranı kaynağındaki `ReactNativeWebView` köprüsüyle uyumlu.
+  - Üçünde de `NetInfo` (bağlantı durumu modülü) sınıfı **bulunmadı**.
+  - `androidx.sqlite` / `androidx.room` sınıfları var, ama bunlar kütüphane bağımlılığı olarak geliyor. Uygulamanın yerel veritabanı kullandığı buradan **kanıtlanamaz**.
+- **Kesintideki davranış:** ekran, kuyruk, yeniden bağlanma ve yerel sunucuyla ilişki Hermes bayt kodunda. JADX bunu okumuyor. REA'nın JS analizi de hermes-dec çıktısını ayrıştıramadı [REA: ev_c8333296…]. Bu yüzden bu sorular REA ile **cevaplanamadı** ve başka yolla doldurulmadı.
+- **Çıkarım:** POS kabuğu satış ekranını WebView'da açtığı için kesintide büyük olasılıkla 1. bölümdeki web davranışını gösterir. NetInfo olmaması, uygulamanın bağlantı durumunu yerel modülle izlemediğine işaret ediyor. İkisi de doğrulanmadı.
 
 ## 4. Yazdırma ve ÖKC
 - **Yerel sunucu kipinde** (koddan okundu, `socket/connection.js`):
@@ -101,9 +108,8 @@ REA izi `ev_1f1c199f…` `isOfflineMode` ve `CableUrl` birimlerine vardı; aşa�
 7. **Yerel sunucu (isteğe bağlı, ikinci adım).** Kardo'nun asıl çevrimdışı çözümü yerel ağ sunucusu. Bizde önce 1-6 yapılsın; çok kasalı işletmeler için yerel sunucu sonra düşünülsün.
 
 ## Yapılmayanlar
-1. **Telefon uygulamaları (3. bölüm):** yapılmadı.
-   - Neden: REA'nın JS analizi hermes-dec çıktısını ayrıştıramadı. Java tarafı için gereken JADX bileşeni kurulu değil.
-   - Ne gerekiyor: JADX bileşeninin kurulması (jadx-headless-mcp JAR ve JDK; işletme sahibinin onayı gerekir). Ya da REA'nın Hermes bayt kodunu okuyabilmesi.
+1. **Telefon uygulamalarının kesinti davranışı (3. bölüm):** kısmen yapıldı. JADX kuruldu; Java katmanı incelendi. Davranış Hermes bayt kodunda ve REA bunu okuyamıyor.
+   - Ne gerekiyor: REA'nın Hermes bayt kodu desteği; ya da işletme sahibinin telefonunda, REA'nın ADB araçlarıyla uçak kipinde gözlem (kayıt yazmadan).
 2. **Yerel sunucunun kendisi (KardoOffline):** incelenmedi.
    - Neden: kurulum dosyası elimizde yok.
    - Ne gerekiyor: Windows kurulum paketi. REA ile .NET analizi (`inspect_managed_artifact`) yapılabilir.

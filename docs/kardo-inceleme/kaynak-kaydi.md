@@ -161,3 +161,4 @@ Kaynak yollar `pos_react` kaynak haritasındaki uygulama yollarıdır (ör. `sto
 | "İnternet bağlantısı yok…" metinleri | `i18n/locales/tr.js` 714-716, 872-875 |
 | Çevrimdışı yeniden açılış: önbellekten 200, API'ler `ERR_INTERNET_DISCONNECTED`, worker 0, PIN ekranı | REA `ev_3141c5cd…` (capture_browser_scenario), `ev_c589e821…`, `ev_79809160…` (inspect_web_page) |
 | Hermes çıktısı ayrıştırılamadı; APK envanteri; JADX yok | REA `ev_c8333296…`, `ev_75b6b035…`; search_android_classes hata yanıtı |
+| Telefon uygulamaları Java katmanı (kabuk sınıfları, AsyncStorage, WebView, NetInfo yok) | REA 7.1.0 CLI + JADX 0.8.0: inspect_android_class `ev_d2cb9527…`, search_android_classes |
