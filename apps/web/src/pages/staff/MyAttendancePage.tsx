@@ -13,6 +13,7 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDay, fmtDuration, minutesBetween, timeOf } from '../../lib/format';
 import { getPosition } from '../../lib/geo';
 import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
+import { myAttendanceStats } from './myAttendanceInsights';
 import { StaffShell } from './StaffShell';
 
 function useNow(intervalMs = 30_000) {
@@ -211,6 +212,7 @@ export function MyAttendancePage() {
       <Typography variant="subtitle1" fontWeight={700} sx={{ mt: 3, mb: 1 }}>
         Son 14 gün
       </Typography>
+      {recent.length > 0 && <RecentSummary records={recent} />}
       {recent.length === 0 ? (
         <Typography color="text.secondary">Kayıt yok.</Typography>
       ) : (
@@ -236,5 +238,45 @@ export function MyAttendancePage() {
         </Card>
       )}
     </StaffShell>
+  );
+}
+
+function RecentSummary({ records }: { records: AttendanceRecord[] }) {
+  const s = myAttendanceStats(records);
+  const diff = s.thisWeekMinutes - s.lastWeekMinutes;
+  const items = [
+    { label: 'Çalışılan gün', value: String(s.days), note: s.days ? `günde ortalama ${fmtDuration(s.avgMinutes)}` : '' },
+    { label: 'Net çalışma', value: fmtDuration(s.netMinutes), note: s.breakMinutes ? `${fmtDuration(s.breakMinutes)} mola` : 'mola yok' },
+    {
+      label: 'Bu hafta',
+      value: fmtDuration(s.thisWeekMinutes),
+      note: s.lastWeekMinutes ? `geçen hafta ${fmtDuration(s.lastWeekMinutes)}${diff ? (diff > 0 ? ', daha fazla' : ', daha az') : ''}` : '',
+    },
+  ];
+  return (
+    <Card component="section" aria-label="Son 14 gün özeti" sx={{ mb: 1.5 }}>
+      <CardContent>
+        <Stack direction="row" spacing={2} justifyContent="space-between">
+          {items.map((it) => (
+            <Box key={it.label} sx={{ minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">
+                {it.label}
+              </Typography>
+              <Typography fontWeight={700}>{it.value}</Typography>
+              {it.note && (
+                <Typography variant="caption" color="text.secondary" component="div">
+                  {it.note}
+                </Typography>
+              )}
+            </Box>
+          ))}
+        </Stack>
+        {(s.missing > 0 || s.edited > 0) && (
+          <Typography variant="body2" color={s.missing ? 'warning.main' : 'text.secondary'} sx={{ mt: 1.5 }}>
+            {[s.missing && `${s.missing} kayıtta çıkış yapılmadı; yöneticinize bildirin`, s.edited && `${s.edited} kaydı yönetici düzeltti`].filter(Boolean).join(' · ')}.
+          </Typography>
+        )}
+      </CardContent>
+    </Card>
   );
 }
