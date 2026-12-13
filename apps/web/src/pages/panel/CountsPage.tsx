@@ -37,12 +37,12 @@ import {
 } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { CountEntryView, CountItemKind, CountSessionView, CountTemplate } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile, StatusBadge } from '../../components/ui';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import {
   EXPECTATION_OPTIONS,
@@ -59,7 +59,10 @@ import { MODULES_PATH } from '../../lib/modules';
 import { useAccountMutation, useBranches, useBusinesses, useCountReport, useCountTemplates } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useSession } from '../../lib/session';
+import { activeAttendancePreset, ATTENDANCE_PRESETS, attendancePreset } from './attendanceInsights';
 import { BranchSelect } from './BranchFilter';
+import { byCounter, filterSessions, flaggedNames, missingCounts, repeatedDifferences } from './countInsights';
+import { Row, SimpleTable } from './SalesInsights';
 
 const INVALIDATE = ['counts', 'count-templates'];
 
@@ -100,6 +103,17 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
     includeVoided: voided ? 'true' : undefined,
   });
   const data = report.data;
+  const templates = useCountTemplates();
+  const [q, setQ] = useState('');
+  const preset = activeAttendancePreset({ from, to });
+  const sessions = useMemo(() => filterSessions(data?.sessions ?? [], q), [data, q]);
+  const repeated = useMemo(() => repeatedDifferences(data?.sessions ?? []), [data]);
+  const counters = useMemo(() => byCounter(data?.sessions ?? []), [data]);
+  const missing = useMemo(
+    () => (data && templates.data && branches.data && !flagged ? missingCounts(templates.data, branches.data, data.sessions, { from: data.from, to: data.to }, today, branchId || undefined) : []),
+    [data, templates.data, branches.data, flagged, today, branchId],
+  );
+  const missingDays = missing.reduce((a, m) => a + m.days.length, 0);
   const setOpen = (id: string | null) => {
     const next = new URLSearchParams(search);
     if (id) next.set('sayim', id);
@@ -110,6 +124,23 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
   return (
     <>
       <Card sx={{ p: 2, mb: 2 }}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır aralıklar">
+          {ATTENDANCE_PRESETS.map((p) => (
+            <Chip
+              key={p.value}
+              label={p.label}
+              clickable
+              aria-pressed={preset === p.value}
+              color={preset === p.value ? 'primary' : 'default'}
+              variant={preset === p.value ? 'filled' : 'outlined'}
+              onClick={() => {
+                const r = attendancePreset(p.value);
+                setFrom(r.from);
+                setTo(r.to);
+              }}
+            />
+          ))}
+        </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
@@ -141,7 +172,11 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Sayım" value={String(data.totals.sessions)} />
+              <StatTile
+                label="Sayım"
+                value={String(data.totals.sessions)}
+                note={missingDays ? <StatusBadge status="behind" label={`${missingDays} gün sayılmadı`} /> : templates.data && !flagged ? 'eksik gün yok' : undefined}
+              />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
@@ -151,7 +186,11 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Farklı kalem" value={String(data.totals.flaggedItems)} />
+              <StatTile
+                label="Farklı kalem"
+                value={String(data.totals.flaggedItems)}
+                note={repeated.length ? `${repeated.length} kalem tekrar tekrar farklı` : data.totals.flaggedItems ? 'tekrarlayan fark yok' : undefined}
+              />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
@@ -167,26 +206,80 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
               />
             </Grid>
           </Grid>
-          <Card>
+          {(missing.length > 0 || repeated.length > 0) && (
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              {missing.length > 0 && (
+                <Grid size={{ xs: 12, md: repeated.length ? 5 : 12 }}>
+                  <SectionCard title="Sayımı girilmemiş günler" subtitle="Şablonu olan şubelerde dünden geriye sayım girilmemiş günler.">
+                    <SimpleTable label="Sayımı girilmemiş günler" head={['Şube', 'Gün', 'Günler']}>
+                      {missing.map((m) => (
+                        <Row key={m.branchId} cells={[m.branchName, m.days.length, missingDaysText(m.days)]} />
+                      ))}
+                    </SimpleTable>
+                  </SectionCard>
+                </Grid>
+              )}
+              {repeated.length > 0 && (
+                <Grid size={{ xs: 12, md: missing.length ? 7 : 12 }}>
+                  <SectionCard title="Tekrarlayan farklar" subtitle="Aynı şubede birden çok sayımda farklı çıkan kalemler; tek seferlik hatadan çok düzenli bir kayba işaret eder.">
+                    <SimpleTable label="Tekrarlayan farklar" head={['Kalem', 'Şube', 'Farklı çıktı', 'Toplam fark', 'Son']}>
+                      {repeated.slice(0, 8).map((r) => (
+                        <Row
+                          key={r.key}
+                          cells={[
+                            r.name,
+                            r.branchName,
+                            `${r.times} / ${r.counted} sayım`,
+                            <Box key="t" component="span" sx={{ color: diffColor(r.total), fontWeight: 600 }}>
+                              {fmtDifference(r.kind, Math.round(r.total * 100) / 100, r.unit)}
+                            </Box>,
+                            fmtDate(r.lastDay),
+                          ]}
+                        />
+                      ))}
+                    </SimpleTable>
+                  </SectionCard>
+                </Grid>
+              )}
+            </Grid>
+          )}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1 }}>
+            <Typography variant="h6" sx={{ flex: 1 }}>
+              Sayımlar
+            </Typography>
+            <TextField size="small" label="Şube, sayım, kişi ya da kalem ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 280 }} />
+          </Stack>
+          <Card sx={{ mb: 2 }}>
             <TableContainer>
-              <Table size="small">
+              <Table size="small" aria-label="Sayımlar">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>
                     <TableCell>Şube</TableCell>
                     <TableCell>Sayım</TableCell>
                     <TableCell>Sayan</TableCell>
+                    <TableCell>Farklı kalemler</TableCell>
                     <TableCell align="right">Nakit farkı</TableCell>
                     <TableCell>Durum</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {data.sessions.map((s) => (
+                  {sessions.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={7}>
+                        <Typography variant="body2" color="text.secondary">
+                          Aramaya uyan sayım yok.
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {sessions.map((s) => (
                     <TableRow key={s.id} hover sx={{ cursor: 'pointer', opacity: s.status === 'VOIDED' ? 0.55 : 1 }} onClick={() => setOpen(s.id)}>
                       <TableCell>{fmtDate(s.businessDate)}</TableCell>
                       <TableCell>{s.branchName}</TableCell>
                       <TableCell>{s.templateName}</TableCell>
                       <TableCell>{s.countedBy.name}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary' }}>{flaggedNames(s) || '–'}</TableCell>
                       <TableCell align="right" sx={{ color: diffColor(s.summary.cashDifference) }}>
                         {fmtDifference('CASH', s.summary.cashDifference)}
                       </TableCell>
@@ -199,11 +292,36 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
               </Table>
             </TableContainer>
           </Card>
+          {counters.length > 1 && (
+            <SectionCard title="Sayan kişiye göre" subtitle="Farklı çıkan sayım tek kişide toplanıyorsa sayım alışkanlığına ya da kasaya bakın.">
+              <SimpleTable label="Sayan kişiye göre" head={['Kişi', 'Sayım', 'Farklı çıkan', 'Nakit farkı toplamı']}>
+                {counters.map((c) => (
+                  <Row
+                    key={c.id}
+                    cells={[
+                      c.name,
+                      c.sessions,
+                      c.flagged ? <StatusBadge key="f" status="critical" label={`${c.flagged} sayım`} /> : '0',
+                      <Box key="c" component="span" sx={{ color: diffColor(c.cash) }}>
+                        {fmtDifference('CASH', c.cash)}
+                      </Box>,
+                    ]}
+                  />
+                ))}
+              </SimpleTable>
+            </SectionCard>
+          )}
         </>
       )}
       {openId && <SessionDialog id={openId} onClose={() => setOpen(null)} />}
     </>
   );
+}
+
+/** "1, 3, 4 Ara" ya da fazlası için "1, 3, 4 Ara ve 2 gün daha". */
+export function missingDaysText(days: string[]): string {
+  const head = days.slice(0, 3).map((d) => fmtDate(d)).join(', ');
+  return days.length > 3 ? `${head} ve ${days.length - 3} gün daha` : head;
 }
 
 /** Nakit farkının rengi: açık kritik, fazla dikkat; sıfır nötr. */

@@ -24,6 +24,7 @@ import {
   Grid,
   IconButton,
   LinearProgress,
+  Link,
   Menu,
   MenuItem,
   Stack,
@@ -37,11 +38,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { FormEvent, useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { BonusMemberResult, BonusPlan, BonusPlanKind, BonusResults } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import {
   ATTRIBUTION_LABEL,
   emptyForm,
@@ -63,7 +65,10 @@ import {
 } from '../../lib/bonus';
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { MODULES_PATH } from '../../lib/modules';
+import { can } from '../../lib/permissions';
 import { useAccountMutation, useBonusAdjustments, useBonusPlans, useBonusResults, useBranches, useBusinesses, useMembers, useRoles } from '../../lib/queries';
+import { useAccess } from '../../lib/session';
+import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
 
 const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
@@ -193,6 +198,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
               </Box>
             </Stack>
           )}
+          {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={false} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
               Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.
@@ -216,6 +222,9 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
   const [archiving, setArchiving] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
   const archive = useAccountMutation((api, _: void) => api.delete(`/bonus/plans/${id}`), INVALIDATE);
+  const { data: access } = useAccess();
+  const navigate = useNavigate();
+  const openPerson = can(access, 'MEMBER_VIEW') ? (mid: string) => navigate(`/panel/kisiler/${mid}`) : undefined;
   const setDay = (d: string | null) => {
     const next = new URLSearchParams(search);
     if (d) next.set('gun', d);
@@ -235,6 +244,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
     );
   const r = q.data;
   const p = r.plan;
+  const elapsed = periodElapsed(r.period);
 
   return (
     <>
@@ -285,6 +295,11 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         ) : (
           <Chip size="small" label="Dönem bitti" />
         )}
+        {!r.period.ended && (
+          <Box sx={{ flex: 1, maxWidth: 260, ml: 1 }}>
+            <PeriodMeter start={r.period.start} end={r.period.end} ended={r.period.ended} />
+          </Box>
+        )}
       </Stack>
 
       {r.salesUnavailable && (
@@ -298,13 +313,14 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         </Alert>
       )}
 
-      <Totals r={r} />
+      <Totals r={r} elapsed={elapsed} />
+      {r.members.length > 0 && <NearCard r={r} openPerson={openPerson} />}
       {r.members.length === 0 ? (
         <EmptyState title="Bu planda kimse yok" text="Planın şubesinde çalışan ve seçili rollerdeki kişiler burada görünür." />
       ) : p.kind === 'TARGET' ? (
-        <TargetTable r={r} />
+        <TargetTable r={r} elapsed={elapsed} openPerson={openPerson} />
       ) : (
-        <PointsTable r={r} />
+        <PointsTable r={r} openPerson={openPerson} />
       )}
       {r.unattributed ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
@@ -373,34 +389,156 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
   );
 }
 
-function Totals({ r }: { r: BonusResults }) {
-  const items =
-    r.plan.kind === 'TARGET'
-      ? [
-          { label: 'Kişi', value: String(r.totals.people) },
-          { label: 'Toplam prim', value: fmtTl(r.totals.amount) },
-          { label: 'Ödendi', value: fmtTl(r.totals.paid) },
-          { label: 'Ödenecek', value: fmtTl(r.totals.unpaid) },
-        ]
-      : [
-          { label: 'Kişi', value: String(r.totals.people) },
-          { label: 'Kazanılan ödül', value: String(r.totals.rewardsEarned ?? 0) },
-          { label: 'Verilen ödül', value: String(r.totals.rewardsGiven ?? 0) },
-        ];
+/** "Dönemin %40'ı geçti" çubuğu. */
+function PeriodMeter({ start, end, ended }: { start: string; end: string; ended: boolean }) {
+  const e = periodElapsed({ start, end, ended });
+  const pct = Math.round(e * 100);
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-      {items.map((x) => (
-        <Card key={x.label} sx={{ flex: 1 }}>
-          <CardContent>
-            <Typography variant="body2" color="text.secondary">
-              {x.label}
-            </Typography>
-            <Typography variant="h5" fontWeight={700}>
-              {x.value}
-            </Typography>
-          </CardContent>
-        </Card>
-      ))}
+    <Box sx={{ mt: 1.5 }}>
+      <Meter value={pct} max={100} label={`Dönemin %${pct}'i geçti`} height={6} />
+      <Typography variant="caption" color="text.secondary">
+        Dönemin %{pct}'i geçti
+      </Typography>
+    </Box>
+  );
+}
+
+function Totals({ r, elapsed }: { r: BonusResults; elapsed: number }) {
+  const m = r.members;
+  if (r.plan.kind === 'TARGET') {
+    const inTier = m.filter((x) => (x.tierIndex ?? -1) >= 0).length;
+    const share = bonusShareOfSales(r);
+    const projected = r.period.ended
+      ? null
+      : m.reduce<number | null>((a, x) => {
+          const pr = projectMember(x, r.plan.metric, r.plan.tiers, elapsed);
+          return pr ? (a ?? 0) + pr.amount : a;
+        }, null);
+    const unpaid = r.totals.unpaid ?? 0;
+    return (
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Kişi" value={String(r.totals.people)} note={`${inTier} kişi bir kademeye ulaştı`} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Toplam prim"
+            value={fmtTl(r.totals.amount)}
+            note={[share !== null ? `personele yazılan cironun %${share.toLocaleString('tr-TR')}'i` : null, projected !== null ? `bu hızla dönem sonunda ${fmtTl(projected)}` : null]
+              .filter(Boolean)
+              .join(' · ') || undefined}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Ödendi" value={fmtTl(r.totals.paid)} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Ödenecek"
+            value={fmtTl(r.totals.unpaid)}
+            note={unpaid > 0 ? r.period.ended ? <StatusBadge status="behind" label="Ödenmeyi bekliyor" /> : 'dönem bitince ödenir' : 'bekleyen yok'}
+          />
+        </Grid>
+      </Grid>
+    );
+  }
+  const earned = r.totals.rewardsEarned ?? 0;
+  const given = r.totals.rewardsGiven ?? 0;
+  const best = m.reduce<BonusMemberResult | null>((a, x) => ((x.value ?? 0) > (a?.value ?? 0) ? x : a), null);
+  return (
+    <Grid container spacing={2} sx={{ mb: 2 }}>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Kişi" value={String(r.totals.people)} note={best && (best.value ?? 0) > 0 ? `en çok ${best.name}, ${fmtNum(best.value)} puan` : undefined} />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Kazanılan ödül" value={String(earned)} />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Verilen ödül" value={String(given)} />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Verilecek ödül"
+          value={String(Math.max(0, earned - given))}
+          note={earned > given ? r.period.ended ? <StatusBadge status="behind" label="Verilmeyi bekliyor" /> : 'dönem bitince verilir' : 'bekleyen yok'}
+        />
+      </Grid>
+    </Grid>
+  );
+}
+
+function PersonName({ id, name, openPerson }: { id: string; name: string; openPerson?: (id: string) => void }) {
+  if (!openPerson) return <Typography fontWeight={600}>{name}</Typography>;
+  return (
+    <Link component="button" type="button" underline="hover" onClick={() => openPerson(id)} sx={{ color: 'text.primary', fontWeight: 600, textAlign: 'left', display: 'block' }}>
+      {name}
+    </Link>
+  );
+}
+
+/** Biraz daha satışla üst kademeye / ödüle geçecek kişiler, kademe dağılımı. */
+function NearCard({ r, openPerson }: { r: BonusResults; openPerson?: (id: string) => void }) {
+  const target = r.plan.kind === 'TARGET';
+  const near = useMemo(() => (target ? nearNextTier(r.members) : nearReward(r.members)), [r.members, target]);
+  const dist = useMemo(() => (target ? tierDistribution(r.members, r.plan.tiers) : []), [r.members, r.plan.tiers, target]);
+  if (near.length === 0 && dist.every((d) => d.label === 'Kademe yok' || d.count === 0)) return null;
+  const title = target ? 'Üst kademeye yakın' : 'Ödüle yakın';
+  return (
+    <Box sx={{ mb: 2 }}>
+      <SectionCard
+        title={title}
+        subtitle={
+          r.period.ended
+            ? 'Dönem bitti; bu kişiler eşiğin hemen altında kaldı.'
+            : target
+              ? 'Kalan tutar bir sonraki kademenin %15’inden az; biraz destekle üst kademeye geçerler.'
+              : 'Kalan puan ödül eşiğinin %20’sinden az.'
+        }
+      >
+        {target && (
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: near.length ? 2 : 0 }} aria-label="Kademe dağılımı" role="list">
+            {dist.map((d) => (
+              <Chip key={d.label} role="listitem" size="small" variant={d.count ? 'filled' : 'outlined'} label={`${d.label}: ${d.count} kişi`} />
+            ))}
+          </Stack>
+        )}
+        {near.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Eşiğe yakın kimse yok.
+          </Typography>
+        ) : (
+          <Stack spacing={1} role="list" aria-label={title}>
+            {near.slice(0, 6).map((m) => (
+              <Stack key={m.membershipId} role="listitem" direction="row" spacing={2} alignItems="center" justifyContent="space-between">
+                <PersonName id={m.membershipId} name={m.name} openPerson={openPerson} />
+                <Typography variant="body2" color="text.secondary">
+                  {target
+                    ? `${m.next!.index + 1}. kademeye ${fmtMetric(r.plan.metric, m.next!.remaining)}`
+                    : `${m.nextReward!.label} için ${fmtNum(m.nextReward!.remaining)} puan`}
+                </Typography>
+              </Stack>
+            ))}
+          </Stack>
+        )}
+      </SectionCard>
+    </Box>
+  );
+}
+
+function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; setQ(v: string): void; sort: BonusSort; setSort(v: BonusSort): void; total: number; shown: number }) {
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1.5 }}>
+      <TextField size="small" label="Kişi ya da rol ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+      <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
+        {BONUS_SORTS.map((o) => (
+          <MenuItem key={o.value} value={o.value}>
+            {o.label}
+          </MenuItem>
+        ))}
+      </TextField>
+      <Typography variant="body2" color="text.secondary">
+        {shown === total ? `${total} kişi` : `${total} kişiden ${shown} tanesi`}
+      </Typography>
     </Stack>
   );
 }
@@ -414,32 +552,41 @@ function progress(m: BonusMemberResult, r: BonusResults) {
   return span > 0 ? Math.max(0, Math.min(100, ((m.value - from) / span) * 100)) : 0;
 }
 
-function TargetTable({ r }: { r: BonusResults }) {
+function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: number; openPerson?: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<BonusSort>('amount');
+  const members = useMemo(() => arrangeMembers(r.members, q, sort, 'TARGET'), [r.members, q, sort]);
+  const showProjection = !r.period.ended && r.members.some((m) => projectMember(m, r.plan.metric, r.plan.tiers, elapsed));
   const [paying, setPaying] = useState<BonusMemberResult | null>(null);
   const [unpaying, setUnpaying] = useState<{ id: string; name: string } | null>(null);
   const unpay = useAccountMutation((api, id: string) => api.delete(`/bonus/payouts/${id}`), INVALIDATE);
   const metric = r.plan.metric;
   return (
     <>
+      <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
-          <Table size="small">
+          <Table size="small" aria-label="Prim sonuçları">
             <TableHead>
               <TableRow>
+                <TableCell sx={{ width: 40 }}>#</TableCell>
                 <TableCell>Kişi</TableCell>
                 <TableCell align="right">{METRIC_LABEL[metric]}</TableCell>
                 <TableCell sx={{ minWidth: 180 }}>Kademe</TableCell>
                 <TableCell align="right">Prim</TableCell>
+                {showProjection && <TableCell align="right">Bu hızla dönem sonunda</TableCell>}
                 <TableCell>Durum</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {r.members.map((m) => {
+              {members.map((m, i) => {
                 const paid = m.payouts[0];
+                const pr = showProjection ? projectMember(m, metric, r.plan.tiers, elapsed) : null;
                 return (
                   <TableRow key={m.membershipId}>
+                    <TableCell sx={{ color: 'text.secondary' }}>{i + 1}</TableCell>
                     <TableCell>
-                      <Typography fontWeight={600}>{m.name}</Typography>
+                      <PersonName id={m.membershipId} name={m.name} openPerson={openPerson} />
                       <Typography variant="caption" color="text.secondary">
                         {m.roleName}
                       </Typography>
@@ -459,6 +606,22 @@ function TargetTable({ r }: { r: BonusResults }) {
                     <TableCell align="right">
                       <Typography fontWeight={700}>{fmtTl(m.amount)}</Typography>
                     </TableCell>
+                    {showProjection && (
+                      <TableCell align="right">
+                        {pr ? (
+                          <Tooltip title={`Tahmini ${METRIC_LABEL[metric].toLocaleLowerCase('tr')}: ${fmtMetric(metric, pr.value)}`}>
+                            <Box component="span">
+                              <Typography variant="body2">{fmtTl(pr.amount)}</Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {pr.tierIndex >= 0 ? `${pr.tierIndex + 1}. kademe` : 'kademe yok'}
+                              </Typography>
+                            </Box>
+                          </Tooltip>
+                        ) : (
+                          '–'
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       {paid ? (
                         <Stack direction="row" spacing={1} alignItems="center">
@@ -505,7 +668,10 @@ function TargetTable({ r }: { r: BonusResults }) {
   );
 }
 
-function PointsTable({ r }: { r: BonusResults }) {
+function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<BonusSort>('amount');
+  const members = useMemo(() => arrangeMembers(r.members, q, sort, 'POINTS'), [r.members, q, sort]);
   const [unpaying, setUnpaying] = useState<{ id: string; name: string; label: string } | null>(null);
   const give = useAccountMutation(
     (api, v: { membershipId: string; rewardPoints: number }) => api.post('/bonus/payouts', { planId: r.plan.id, periodStart: r.period.start, ...v }),
@@ -515,11 +681,13 @@ function PointsTable({ r }: { r: BonusResults }) {
   return (
     <>
       <ErrorAlert error={give.error} />
+      <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
-          <Table size="small">
+          <Table size="small" aria-label="Puan sonuçları">
             <TableHead>
               <TableRow>
+                <TableCell sx={{ width: 40 }}>#</TableCell>
                 <TableCell>Kişi</TableCell>
                 <TableCell align="right">Ürün</TableCell>
                 <TableCell align="right">Görev</TableCell>
@@ -529,12 +697,13 @@ function PointsTable({ r }: { r: BonusResults }) {
               </TableRow>
             </TableHead>
             <TableBody>
-              {r.members.map((m) => {
+              {members.map((m, i) => {
                 const given = new Map(m.payouts.map((x) => [x.rewardPoints, x]));
                 return (
                   <TableRow key={m.membershipId}>
+                    <TableCell sx={{ color: 'text.secondary' }}>{i + 1}</TableCell>
                     <TableCell>
-                      <Typography fontWeight={600}>{m.name}</Typography>
+                      <PersonName id={m.membershipId} name={m.name} openPerson={openPerson} />
                       <Typography variant="caption" color="text.secondary">
                         {m.roleName}
                       </Typography>
