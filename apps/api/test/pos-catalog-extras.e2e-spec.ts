@@ -269,7 +269,7 @@ describe('POS-1b katalog ekleri', () => {
         .send({ businessId: A.businessId, priceReason: 'Yıllık zam', items: [{ id: a.id, price: 1_750 }, { id: b.id, taxRateBp: 2000 }, { id: c.id, price: 5_000, taxRateBp: 1000 }] })
         .expect(200)
     ).body;
-    expect(r).toEqual({ updated: 2, scheduled: 0, unchanged: 1 });
+    expect(r).toMatchObject({ updated: 2, scheduled: 0, unchanged: 1, batchId: expect.any(String) });
     const m = await menu();
     expect(m.items.find((i: any) => i.id === a.id)).toMatchObject({ price: 1_750 });
     expect(m.items.find((i: any) => i.id === b.id)).toMatchObject({ price: 2_000, taxRateBp: 2000 });
@@ -279,7 +279,7 @@ describe('POS-1b katalog ekleri', () => {
     ]);
     const later = new Date(Date.now() + 86_400_000).toISOString();
     const s = (await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, effectiveFrom: later, items: [{ id: c.id, price: 5_500 }] }).expect(200)).body;
-    expect(s).toEqual({ updated: 0, scheduled: 1, unchanged: 0 });
+    expect(s).toMatchObject({ updated: 0, scheduled: 1, unchanged: 0, batchId: expect.any(String) });
     expect((await menu()).items.find((i: any) => i.id === c.id)).toMatchObject({ price: 5_000, scheduledPrices: [expect.objectContaining({ price: 5_500, branchId: null })] });
     const bItem = (await api(B, B).post('/pos/menu/items').send({ businessId: B.businessId, name: 'Yabancı', price: 100 }).expect(201)).body;
     await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, items: [{ id: bItem.id, price: 1 }] }).expect(400);
