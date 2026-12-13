@@ -11,21 +11,25 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Grid,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { KioskDevice, KioskPairing, KioskStatus } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { fmtDateTime, timeOf } from '../../lib/format';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { addDays, fmtDateTime, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBusinesses, useKiosks } from '../../lib/queries';
+import { useAccountMutation, useAttendance, useBranches, useBusinesses, useKiosks } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { branchesWithoutKiosk, entryMethods, kioskHealth, silentText } from './kioskInsights';
+import { Row, SimpleTable } from './SalesInsights';
 
 const STATUS: Record<KioskStatus, { label: string; color: 'success' | 'warning' | 'default' | 'error' }> = {
   PAIRED: { label: 'Eşleşti', color: 'success' },
@@ -56,6 +60,21 @@ export function KiosksPage() {
   const newCode = useAccountMutation((api, id: string) => api.post<KioskPairing>(`/kiosks/${id}/pairing-code`, {}), ['kiosks']);
   const revoke = useAccountMutation((api, id: string) => api.post(`/kiosks/${id}/revoke`, {}), ['kiosks']);
   const list = kiosks.data ?? [];
+  // Son 7 günün girişleri: kiosk gerçekten kullanılıyor mu.
+  const range = useMemo(() => {
+    const to = new Date();
+    return { from: addDays(to, -7).toISOString(), to: to.toISOString(), branchId: branchId || undefined };
+  }, [branchId]);
+  const records = useAttendance(range);
+  const now = useMemo(() => new Date(), [kiosks.dataUpdatedAt]);
+  const health = list.map((k) => kioskHealth(k, now));
+  const online = health.filter((h) => h.state === 'online').length;
+  const offline = health.filter((h) => h.state === 'offline').length;
+  const entries = records.isSuccess ? entryMethods(records.data) : null;
+  const qr = entries?.reduce((s, r) => s + r.qr, 0) ?? 0;
+  const total = entries?.reduce((s, r) => s + r.total, 0) ?? 0;
+  const scopedBranches = (branches.data ?? []).filter((b) => !branchId || b.id === branchId);
+  const uncovered = kiosks.isSuccess ? branchesWithoutKiosk(scopedBranches, list) : [];
 
   return (
     <>
@@ -80,13 +99,43 @@ export function KiosksPage() {
         </Box>
       )}
       <ErrorAlert error={kiosks.error ?? newCode.error} />
+      {kiosks.isSuccess && (list.length > 0 || scopedBranches.length > 0) && (
+        <Grid container spacing={1.5} sx={{ mb: 2 }}>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile label="Kiosk" value={list.length} note={list.length ? `${online} tanesi şu an çalışıyor` : 'henüz cihaz yok'} />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label="Çevrimdışı"
+              value={offline}
+              trend={offline ? 'bad' : 'neutral'}
+              note={offline ? 'eşleşmiş ama 15 dakikadır sinyal yok' : 'eşleşmiş cihazların hepsi çalışıyor'}
+            />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label="QR ile giriş"
+              value={entries ? (total ? `%${Math.round((qr / total) * 100)}` : '—') : '—'}
+              note={entries ? (total ? `son 7 günde ${total} girişin ${qr} tanesi` : 'son 7 günde giriş yok') : 'giriş kayıtları okunamadı'}
+            />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label="Kioskı olmayan şube"
+              value={uncovered.length}
+              trend={uncovered.length ? 'bad' : 'neutral'}
+              note={uncovered.length ? uncovered.slice(0, 3).map((b) => b.name).join(', ') + (uncovered.length > 3 ? ` ve ${uncovered.length - 3} şube daha` : '') : 'her şubede eşleşmiş cihaz var'}
+            />
+          </Grid>
+        </Grid>
+      )}
       {kiosks.isPending ? (
         <Loading />
       ) : list.length === 0 ? (
         <EmptyState title="Henüz kiosk yok" text="Bir şube için kiosk ekleyin; tablet ya da ekranı verilen kodla eşleştirin." />
       ) : (
         <Stack spacing={1.5}>
-          {list.map((k) => (
+          {list.map((k, i) => (
             <Card key={k.id} component="section" aria-label={`Kiosk ${k.name}`}>
               <CardContent>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
@@ -96,6 +145,10 @@ export function KiosksPage() {
                         {k.name}
                       </Typography>
                       <Chip size="small" color={STATUS[k.status].color} label={STATUS[k.status].label} />
+                      {health[i].state === 'online' && <StatusBadge status="ontrack" label="Çalışıyor" />}
+                      {health[i].state === 'offline' && (
+                        <StatusBadge status="critical" label={health[i].minutesSilent === null ? 'Hiç sinyal gelmedi' : `Son sinyal ${silentText(health[i].minutesSilent!)} önce`} />
+                      )}
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
                       {k.businessName} · {k.branchName}
@@ -126,6 +179,17 @@ export function KiosksPage() {
             </Card>
           ))}
         </Stack>
+      )}
+      {entries && entries.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <SectionCard title="Girişler nasıl yapılıyor" subtitle="Son 7 gün, şube şube">
+            <SimpleTable head={['Şube', 'QR', 'Uygulama', 'Yönetici girdi', 'QR payı']} label="Giriş yolları">
+              {entries.map((r) => (
+                <Row key={r.branchId} cells={[r.branchName, r.qr, r.app, r.manager, `%${r.qrPct}`]} />
+              ))}
+            </SimpleTable>
+          </SectionCard>
+        </Box>
       )}
       {creating && (
         <CreateDialog
