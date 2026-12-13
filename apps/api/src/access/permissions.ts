@@ -65,6 +65,14 @@ export const PERMISSIONS = [
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },
   // Kasa bağlantı merkezi (34. aşama, POS_HUB modülü): eşlemeler, Z raporu, kaynak durumu.
   { key: 'POS_HUB_MANAGE', label: 'Kasa eşlemelerini ve gün sonu (Z) raporlarını yönet, kasa bağlantı durumunu gör', group: 'Satış', scopes: ABR },
+  // Gider ve kasa (47. aşama, FINANCE modülü). Kapanışı giren kişi sistem tutarını ve farkı
+  // yalnızca FINANCE_VIEW ile görür (kör sayım ilkesi).
+  { key: 'FINANCE_VIEW', label: 'Giderleri, kasa kapanışlarını ve finans raporlarını gör', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'FINANCE_MANAGE', label: 'Gider, sabit maliyet, diğer ödeme ve elle ciro gir; kategori ve ödeme kalemlerini yönet', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'FINANCE_APPROVE', label: 'Kasa kapanışını ve diğer ödemeleri onayla, onayı geri al', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'CASH_CLOSE_SUBMIT', label: 'Gün sonu kasa kapanışı gir ve gönder', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'CASH_CLOSE_EDIT', label: 'Gönderilmiş kasa kapanışını düzenle', group: 'Gider ve kasa', scopes: ABR },
+  { key: 'CASH_CLOSE_DELETE', label: 'Kasa kapanışını sil', group: 'Gider ve kasa', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },

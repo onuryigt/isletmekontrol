@@ -1,0 +1,277 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+
+import { MAX_AMOUNT } from './finance';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+const METHODS = ['CASH_REGISTER', 'CASH', 'CARD', 'BANK_TRANSFER', 'OTHER'] as const;
+const LINE_KINDS = ['CARD', 'MEAL_CARD', 'ONLINE', 'TRANSFER', 'OTHER'] as const;
+const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
+const nullable = (_: unknown, v: unknown) => v !== null;
+
+export type MethodKey = (typeof METHODS)[number];
+
+// --- Kategoriler ve ödeme kalemleri ---
+
+export class BusinessQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @Transform(bool) @IsBoolean() includeArchived?: boolean;
+}
+
+export class CreateCategoryDto {
+  @IsUUID() businessId!: string;
+  @IsString() @Length(1, 60) name!: string;
+}
+
+export class UpdateCategoryDto {
+  @IsOptional() @IsString() @Length(1, 60) name?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
+}
+
+export class CreatePaymentLineDto {
+  @IsUUID() businessId!: string;
+  @IsString() @Length(1, 60) name!: string;
+  /** Nakit kalemi tektir ve hazır gelir; yenisi eklenemez. */
+  @IsIn(LINE_KINDS) kind!: (typeof LINE_KINDS)[number];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(1, 60, { each: true }) labelMatch?: string[];
+}
+
+export class UpdatePaymentLineDto {
+  @IsOptional() @IsString() @Length(1, 60) name?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(1, 60, { each: true }) labelMatch?: string[];
+  @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
+}
+
+export class BranchSettingsDto {
+  @IsOptional() @IsBoolean() closingRequired?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(23) reminderHour?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(168) staleAfterHours?: number;
+  /** Kabul edilen kasa farkı (kuruş). */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) closingTolerance?: number;
+  @IsOptional() @IsBoolean() dailyEmailEnabled?: boolean;
+}
+
+// --- Giderler ---
+
+export class CreateExpenseDto {
+  @IsUUID() branchId!: string;
+  @IsUUID() categoryId!: string;
+  @Matches(DAY_RE, DAY_MSG) businessDate!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) description?: string | null;
+  /** Kuruş. */
+  @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
+  @IsIn(METHODS) paymentMethod!: MethodKey;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  /** Kasa kapanışı formundan eklendi. */
+  @IsOptional() @IsBoolean() fromClosing?: boolean;
+}
+
+export class UpdateExpenseDto {
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) businessDate?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) description?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+}
+
+export class RangeQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class ExpenseListQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  @IsOptional() @IsIn(['MANUAL', 'RECURRING', 'CLOSING']) source?: 'MANUAL' | 'RECURRING' | 'CLOSING';
+  /** Açıklamada ya da tedarikçi adında arama. */
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+}
+
+// --- Sabit maliyetler ---
+
+export class YearDateDto {
+  @IsInt() @Min(1) @Max(12) month!: number;
+  @IsInt() @Min(1) @Max(31) day!: number;
+}
+
+export class CreateRecurringCostDto {
+  @IsUUID() branchId!: string;
+  @IsUUID() categoryId!: string;
+  @IsString() @Length(1, 80) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
+  @IsOptional() @IsIn(['FIXED', 'VARIABLE']) amountType?: 'FIXED' | 'VARIABLE';
+  @IsIn(['NONE', 'DAILY', 'MONTHLY', 'YEARLY']) schedule!: 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
+  @IsOptional() @IsArray() @ArrayMaxSize(31) @IsInt({ each: true }) @Min(1, { each: true }) @Max(31, { each: true }) monthDays?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(24) @ValidateNested({ each: true }) @Type(() => YearDateDto) yearDates?: YearDateDto[];
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  /** Varsayılan: bugün. */
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) startDate?: string;
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) endDate?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class UpdateRecurringCostDto {
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @IsString() @Length(1, 80) name?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  @IsOptional() @IsIn(['FIXED', 'VARIABLE']) amountType?: 'FIXED' | 'VARIABLE';
+  @IsOptional() @IsIn(['NONE', 'DAILY', 'MONTHLY', 'YEARLY']) schedule?: 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
+  @IsOptional() @IsArray() @ArrayMaxSize(31) @IsInt({ each: true }) @Min(1, { each: true }) @Max(31, { each: true }) monthDays?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(24) @ValidateNested({ each: true }) @Type(() => YearDateDto) yearDates?: YearDateDto[];
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) startDate?: string;
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) endDate?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class RecurringListQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() includeArchived?: boolean;
+}
+
+export class OccurrenceQueryDto extends RangeQueryDto {
+  @IsOptional() @IsIn(['PENDING', 'PAID', 'SKIPPED']) status?: 'PENDING' | 'PAID' | 'SKIPPED';
+}
+
+export class PayOccurrenceDto {
+  /** Ödenen tutar (kuruş). Verilmezse beklenen tutar. */
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  /** Ödemenin yazılacağı gün. Verilmezse ödeme günü. */
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) paidDate?: string;
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class SkipOccurrenceDto {
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+// --- Diğer ödemeler / tahsilatlar ---
+
+export class CreateOtherPaymentDto {
+  @IsUUID() branchId!: string;
+  @IsIn(['PAYMENT', 'COLLECTION']) direction!: 'PAYMENT' | 'COLLECTION';
+  @Matches(DAY_RE, DAY_MSG) businessDate!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) counterparty?: string | null;
+  @IsString() @Length(1, 300) description!: string;
+  @IsIn(METHODS) paymentMethod!: MethodKey;
+  @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
+}
+
+export class UpdateOtherPaymentDto {
+  @IsOptional() @IsIn(['PAYMENT', 'COLLECTION']) direction?: 'PAYMENT' | 'COLLECTION';
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) businessDate?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) counterparty?: string | null;
+  @IsOptional() @IsString() @Length(1, 300) description?: string;
+  @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+}
+
+export class OtherPaymentQueryDto extends RangeQueryDto {
+  @IsOptional() @IsIn(['PAYMENT', 'COLLECTION']) direction?: 'PAYMENT' | 'COLLECTION';
+  @IsOptional() @IsIn(['PENDING', 'APPROVED', 'REJECTED']) status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+}
+
+export class RejectDto {
+  @IsString() @Length(3, 300) reason!: string;
+}
+
+// --- Elle ciro ---
+
+export class RevenueLineDto {
+  @IsUUID() lineId!: string;
+  @IsInt() @Min(0) @Max(MAX_AMOUNT) amount!: number;
+}
+
+export class SaveManualRevenueDto {
+  @IsUUID() branchId!: string;
+  @Matches(DAY_RE, DAY_MSG) businessDate!: string;
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => RevenueLineDto) lines!: RevenueLineDto[];
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class BranchDayQueryDto {
+  @IsUUID() branchId!: string;
+  @Matches(DAY_RE, DAY_MSG) businessDate!: string;
+}
+
+// --- Kasa kapanışı ---
+
+export class DenominationDto {
+  /** Banknot ya da madeni para (kuruş). */
+  @IsInt() @Min(1) value!: number;
+  @IsInt() @Min(0) @Max(1_000_000) count!: number;
+}
+
+export class ClosingLineDto {
+  @IsUUID() lineId!: string;
+  @IsInt() @Min(0) @Max(MAX_AMOUNT) declared!: number;
+}
+
+export class SaveClosingDto {
+  @IsUUID() branchId!: string;
+  @Matches(DAY_RE, DAY_MSG) businessDate!: string;
+  @IsInt() @Min(0) @Max(MAX_AMOUNT) openingFloat!: number;
+  /** Banknot sayımı. Verilirse sayılan nakit bundan hesaplanır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => DenominationDto) denominations?: DenominationDto[];
+  /** Sayılan nakit (kuruş). Banknot sayımı yoksa zorunlu. */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_AMOUNT) countedCash?: number;
+  /** Ertesi güne kasada bırakılan nakit. */
+  @IsInt() @Min(0) @Max(MAX_AMOUNT) carryOver!: number;
+  /** Nakit dışındaki kalemlerin beyanı. */
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ClosingLineDto) lines!: ClosingLineDto[];
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+  /** Sayılan nakit kör sayımdan alındıysa o sayım. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() countSessionId?: string | null;
+  /** true: say ve gönder. false ya da boş: taslak olarak kaydet. */
+  @IsOptional() @IsBoolean() submit?: boolean;
+  /** Uyarılar (gün açık, veri bayat) görüldü ve yine de gönderiliyor. */
+  @IsOptional() @IsBoolean() acknowledgeWarnings?: boolean;
+  /** Kasa verisi ve elle ciro yoksa beyanı günün cirosu olarak kaydet. */
+  @IsOptional() @IsBoolean() saveAsRevenue?: boolean;
+}
+
+export class ApproveClosingDto {
+  /** Veri bayat uyarısına rağmen onayla. Gerekçe zorunlu. */
+  @IsOptional() @IsBoolean() overrideStale?: boolean;
+  @IsOptional() @IsString() @Length(3, 300) reason?: string;
+}
+
+export class ReopenClosingDto {
+  @IsString() @Length(3, 300) reason!: string;
+}
+
+export class ClosingListQueryDto extends RangeQueryDto {
+  @IsOptional() @IsIn(['NOT_ENTERED', 'DRAFT', 'SUBMITTED', 'APPROVED', 'REOPENED']) status?: string;
+}
+
+// --- Raporlar ---
+
+export class ReportQueryDto extends RangeQueryDto {
+  @IsOptional() @IsIn(['day', 'week', 'month', 'year']) groupBy?: 'day' | 'week' | 'month' | 'year';
+  /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
+  @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
+}

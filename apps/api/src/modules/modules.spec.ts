@@ -22,6 +22,17 @@ describe('modül kaydı', () => {
     expect(moduleOfPermission('POS_HUB_MANAGE')).toBe('POS_HUB');
   });
 
+  it('gider ve kasa modülü varsayılan kapalı, tek başına çalışır ve altı iznini kapsar', () => {
+    expect(getModule('FINANCE')).toMatchObject({
+      defaultEnabled: false,
+      requires: [],
+      permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'],
+    });
+    expect(moduleOfPermission('CASH_CLOSE_SUBMIT')).toBe('FINANCE');
+    // Kör sayım modüle bağlı değil: gider ve kasa kapalıyken de çalışır.
+    expect(moduleOfPermission('COUNT_SUBMIT')).toBeUndefined();
+  });
+
   it('modüllerin izinleri kayıtlı izinler ve bir izin tek modüle bağlı', () => {
     const known = new Set<string>(PERMISSIONS.map((p) => p.key));
     const all = MODULES.flatMap((m) => [...m.permissions]);
@@ -38,7 +49,7 @@ describe('modül kaydı', () => {
 
 describe('modül hakkı', () => {
   it('aboneliği olmayan hesap hepsini dener; abonelikte yalnızca satın alınanlar', () => {
-    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB'], basis: 'TRIAL' });
+    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB', 'FINANCE'], basis: 'TRIAL' });
     expect(entitledModules('ACTIVE', null).basis).toBe('ACCOUNT');
     expect(entitledModules('ACTIVE', { modules: ['BONUS', 'ESKI'] })).toEqual({ keys: ['BONUS'], basis: 'SUBSCRIPTION' });
   });
@@ -82,7 +93,7 @@ describe('Access ve modüller', () => {
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(false);
     expect(a.visibleBusinessIds('SALES_VIEW')).toBeNull();
     expect(a.permissionMap()).toEqual({ SHIFT_MANAGE: 'BUSINESS' });
-    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false });
+    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false });
     expect(a.moduleEnabled('SALES')).toBe(false);
     expect(a.blockedByModule('SALES_VIEW')).toBe('SALES');
     // Rolde olmayan izin modül yüzünden değil, yetki yüzünden kapalı.
@@ -94,7 +105,7 @@ describe('Access ve modüller', () => {
     const a = new Access({ ...base, modules: ['SALES'] });
     expect(a.has('SALES_VIEW')).toBe(true);
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(true);
-    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false });
+    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false });
     expect(a.blockedByModule('SALES_VIEW')).toBeUndefined();
   });
 

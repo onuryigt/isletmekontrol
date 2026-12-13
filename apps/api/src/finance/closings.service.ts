@@ -1,0 +1,960 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { localClock } from '../common/clock';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
+import { MAIL_SENDER, MailSender } from '../mail/mail';
+import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses, membersCoveringBranch } from '../notifications/recipients';
+import {
+  closingFigures,
+  ClosingVerdict,
+  ClosingWarning,
+  closingWarnings,
+  dayOf,
+  DENOMINATIONS,
+  DenominationCount,
+  denominationTotal,
+  diffText,
+  eachDay,
+  LINE_KIND_LABEL,
+  LineKind,
+  MAX_CLOSING_RANGE_DAYS,
+  normalizeDenominations,
+  plusDays,
+  REVENUE_SOURCE_LABEL,
+  RevenueSource,
+  SUBMIT_BACK_DAYS,
+  systemByLine,
+  tl,
+  TillDay,
+  VERDICT_LABEL,
+} from './finance';
+import {
+  actorName,
+  allBranches,
+  businessToday,
+  coveredBranch,
+  dayEnd,
+  dayKey,
+  dbDate,
+  ensureCategories,
+  expenseDays,
+  financeRuns,
+  FinBranch,
+  LineRow,
+  manualDays,
+  ManualRow,
+  mustDay,
+  paymentLines,
+  requireAny,
+  resolveRange,
+  revenueDays,
+  tillDays,
+  visibleBranches,
+} from './finance-common';
+import { closingSummaryMail } from './finance-mail';
+import { BranchSettings, settingsOf } from './finance-setup.service';
+import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
+
+const CLOSERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'] as const;
+const SYSTEM_VIEWERS = ['FINANCE_VIEW', 'FINANCE_APPROVE'] as const;
+const CLOSING_VIEWERS = ['FINANCE_VIEW', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'] as const;
+
+const STATUS_LABEL: Record<string, string> = {
+  NOT_ENTERED: 'Girilmedi',
+  DRAFT: 'Taslak',
+  SUBMITTED: 'Onay bekliyor',
+  APPROVED: 'Onaylandı',
+  REOPENED: 'Yeniden açıldı',
+};
+
+const CLOSING_INCLUDE = { lines: { orderBy: { sortOrder: 'asc' as const } }, branch: { select: { name: true } } } satisfies Prisma.CashClosingInclude;
+type ClosingRow = Prisma.CashClosingGetPayload<{ include: typeof CLOSING_INCLUDE }>;
+
+interface DeclaredLine extends LineRow {
+  declared: number;
+}
+
+interface SystemSide {
+  source: RevenueSource;
+  total: number;
+  byLine: Map<string, number>;
+  unallocated: number;
+  receipts: number | null;
+}
+
+interface Snapshot {
+  source: RevenueSource;
+  total: number;
+}
+
+const clean = (v: string | null | undefined) => {
+  const t = (v ?? '').trim();
+  return t || null;
+};
+
+function denominationsOf(json: unknown): DenominationCount[] {
+  if (!Array.isArray(json)) return [];
+  return json.filter((d): d is DenominationCount => !!d && typeof d === 'object' && Number.isInteger((d as DenominationCount).value)).map((d) => ({ value: d.value, count: d.count }));
+}
+
+/**
+ * Karşılaştırılacak sistem tarafı. Elle ciro bu kapanışın kendi beyanından
+ * kaydedildiyse (kasası olmayan işletme) karşılaştırma anlamsızdır: yok sayılır.
+ */
+function comparable(lines: LineRow[], till: TillDay | undefined, manual: ManualRow | undefined): SystemSide | null {
+  const s = systemByLine(lines, till, manual);
+  if (!s) return null;
+  if (s.source === 'MANUAL' && manual?.origin === 'CLOSING') return null;
+  return s;
+}
+
+const dateLabel = (day: string) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' }).format(dbDate(day));
+const shortDate = (day: string) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(dbDate(day));
+const closingLink = (branchId: string, day: string) => `/panel/finans/kasa-kapanisi?sube=${branchId}&gun=${day}`;
+
+/** Gün sonu kasa kapanışı, elle günlük ciro, eksik gün takibi ve gün sonu e-postası. */
+@Injectable()
+export class ClosingsService {
+  private readonly logger = new Logger('ClosingsService');
+  now: () => Date = () => new Date();
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+    @Inject(MAIL_SENDER) private readonly mail: MailSender,
+  ) {}
+
+  // -------------------------------------------------------------------------
+  // Elle günlük ciro (kasası bağlı olmayan işletmeler)
+  // -------------------------------------------------------------------------
+
+  manualRevenueList(access: Access, q: RangeQueryDto) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
+      const today = branches.length ? businessToday(branches[0], this.now()) : dayOf(this.now());
+      const range = resolveRange(q.from, q.to, today, 30);
+      const useTill = access.moduleEnabled('SALES');
+      const lookup = await revenueDays(tx, branches, range.from, range.to, useTill);
+      const nameOf = new Map(branches.map((b) => [b.id, b]));
+      const items = [...lookup.manual.entries()]
+        .map(([key, m]) => {
+          const [branchId, day] = key.split('|');
+          const till = lookup.till.get(key);
+          const ignored = lookup.of(branchId, day).manualIgnored;
+          return {
+            id: m.id,
+            branchId,
+            branchName: nameOf.get(branchId)?.name ?? '',
+            businessDate: day,
+            total: m.total,
+            lines: m.lines,
+            origin: m.origin,
+            originLabel: m.origin === 'CLOSING' ? 'Kasa kapanışından' : 'Elle giriş',
+            note: m.note,
+            enteredByName: m.enteredByName,
+            updatedAt: m.updatedAt,
+            /** O gün kasa verisi var: bu kayıt raporlarda sayılmaz. */
+            ignored,
+            tillNet: ignored && till ? till.net : null,
+            canManage: access.coversBranch('FINANCE_MANAGE', nameOf.get(branchId)!),
+          };
+        })
+        .sort((a, b) => (a.businessDate < b.businessDate ? 1 : a.businessDate > b.businessDate ? -1 : a.branchName.localeCompare(b.branchName, 'tr')));
+      return {
+        from: range.from,
+        to: range.to,
+        items,
+        total: items.filter((i) => !i.ignored).reduce((a, i) => a + i.total, 0),
+        ignoredCount: items.filter((i) => i.ignored).length,
+        salesModuleOn: useTill,
+        canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
+      };
+    });
+  }
+
+  /** Bir şube-günün elle ciro formu: kalemler, varsa kayıt ve o günün kasa verisi. */
+  manualRevenueDay(access: Access, q: BranchDayQueryDto) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, q.branchId, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+      const day = mustDay(q.businessDate);
+      const lines = await paymentLines(tx, access.accountId, branch.businessId);
+      const manual = (await manualDays(tx, [branch.id], day, day)).get(dayKey(branch.id, day));
+      const till = access.moduleEnabled('SALES') ? (await tillDays(tx, [branch], day, day)).get(dayKey(branch.id, day)) : undefined;
+      const amountOf = new Map((manual?.lines ?? []).map((l) => [l.lineId, l.amount]));
+      return {
+        branchId: branch.id,
+        branchName: branch.name,
+        businessDate: day,
+        exists: !!manual,
+        origin: manual?.origin ?? null,
+        total: manual?.total ?? 0,
+        note: manual?.note ?? null,
+        lines: lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: amountOf.get(l.id) ?? 0 })),
+        tillNet: till && (till.receipts > 0 || till.net !== 0) ? till.net : null,
+        canManage: access.coversBranch('FINANCE_MANAGE', branch),
+      };
+    });
+  }
+
+  saveManualRevenue(access: Access, dto: SaveManualRevenueDto) {
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
+      const day = mustDay(dto.businessDate);
+      if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli ciro girilemez.');
+      const lines = await paymentLines(tx, access.accountId, branch.businessId);
+      const byId = new Map(lines.map((l) => [l.id, l]));
+      const seen = new Set<string>();
+      const stored: { lineId: string; name: string; kind: LineKind; amount: number }[] = [];
+      for (const l of dto.lines) {
+        const def = byId.get(l.lineId);
+        if (!def) throw new BadRequestException('Ödeme kalemi bu işletmeye ait değil ya da arşivlenmiş.');
+        if (seen.has(l.lineId)) throw new BadRequestException('Aynı ödeme kalemi iki kez gönderildi.');
+        seen.add(l.lineId);
+        if (l.amount > 0) stored.push({ lineId: def.id, name: def.name, kind: def.kind, amount: l.amount });
+      }
+      const total = stored.reduce((a, l) => a + l.amount, 0);
+      const name = await actorName(tx, access);
+      const where = { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } };
+      const before = await tx.manualRevenue.findUnique({ where });
+      const data = { origin: 'MANUAL' as const, total, lines: stored as unknown as Prisma.InputJsonValue, note: clean(dto.note), enteredById: access.membershipId, enteredByName: name };
+      const row = await tx.manualRevenue.upsert({ where, create: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, businessDate: dbDate(day), ...data }, update: data });
+      await audit(tx, access, {
+        action: 'finance.manual_revenue_saved',
+        entityType: 'MANUAL_REVENUE',
+        entityId: row.id,
+        meta: { branchName: branch.name, businessDate: day, total, previousTotal: before?.total ?? null },
+      });
+      const till = access.moduleEnabled('SALES') ? (await tillDays(tx, [branch], day, day)).get(dayKey(branch.id, day)) : undefined;
+      const hasTill = !!till && (till.receipts > 0 || till.net !== 0);
+      return {
+        id: row.id,
+        branchId: branch.id,
+        businessDate: day,
+        total,
+        lines: stored,
+        note: row.note,
+        /** O gün kasa verisi var: elle ciro raporlarda sayılmaz (çift sayım olmaz). */
+        ignored: hasTill,
+        tillNet: hasTill ? till!.net : null,
+      };
+    });
+  }
+
+  removeManualRevenue(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const row = await tx.manualRevenue.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException('Ciro kaydı bulunamadı.');
+      const branch = await coveredBranch(tx, access, row.branchId, ['FINANCE_MANAGE']);
+      await tx.manualRevenue.delete({ where: { id } });
+      await audit(tx, access, { action: 'finance.manual_revenue_deleted', entityType: 'MANUAL_REVENUE', entityId: id, meta: { branchName: branch.name, businessDate: dayOf(row.businessDate), total: row.total, origin: row.origin } });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Kasa kapanışı
+  // -------------------------------------------------------------------------
+
+  /** Kapanışta gösterilecek kalemler: işletmenin açık kalemleri + kapanışta kayıtlı olup sonradan arşivlenenler. */
+  private mergeLines(active: LineRow[], closing: ClosingRow | null): DeclaredLine[] {
+    const declaredOf = new Map((closing?.lines ?? []).map((l) => [l.lineId, l.declaredAmount]));
+    const out: DeclaredLine[] = active.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 }));
+    for (const l of closing?.lines ?? []) {
+      if (!active.some((a) => a.id === l.lineId)) {
+        out.push({ id: l.lineId, name: l.name, kind: l.kind as LineKind, labelMatch: l.labelMatch, sortOrder: 1000 + l.sortOrder, archived: true, declared: l.declaredAmount });
+      }
+    }
+    return out;
+  }
+
+  private async warnings(tx: Tx, branch: FinBranch, day: string, settings: BranchSettings, useTill: boolean, till: TillDay | undefined, manual: ManualRow | undefined): Promise<ClosingWarning[]> {
+    const sources = useTill
+      ? await tx.salesSource.findMany({
+          where: { businessId: branch.businessId, archivedAt: null, OR: [{ branchId: branch.id }, { branchId: null }] },
+          select: { name: true, kind: true, lastDataAt: true },
+        })
+      : [];
+    const hasTillSales = !!till && (till.receipts > 0 || till.net !== 0);
+    return closingWarnings({
+      now: this.now(),
+      dayEnd: dayEnd(branch, day),
+      salesModuleOn: useTill,
+      liveSources: sources.filter((s) => s.kind !== 'FILE').map((s) => ({ name: s.name, lastDataAt: s.lastDataAt })),
+      hasAnySource: sources.length > 0,
+      hasTillSales,
+      manualIgnored: hasTillSales && !!manual,
+      staleAfterHours: settings.staleAfterHours,
+    });
+  }
+
+  private perms(access: Access, branch: { id: string; businessId: string }) {
+    return {
+      canSubmit: access.coversBranch('CASH_CLOSE_SUBMIT', branch) || access.coversBranch('CASH_CLOSE_EDIT', branch),
+      canEdit: access.coversBranch('CASH_CLOSE_EDIT', branch),
+      canApprove: access.coversBranch('FINANCE_APPROVE', branch),
+      canDelete: access.coversBranch('CASH_CLOSE_DELETE', branch),
+      canManageExpenses: access.coversBranch('FINANCE_MANAGE', branch),
+      /** Sistem tutarını ve farkı görür mü? Yalnızca kapanış giren kişi görmez (kör beyan). */
+      seesSystem: SYSTEM_VIEWERS.some((p) => access.coversBranch(p, branch)),
+    };
+  }
+
+  private view(c: ClosingRow, lines: DeclaredLine[], system: SystemSide | null, cashExpenses: number, tolerance: number, sees: boolean) {
+    const f = closingFigures(
+      { openingFloat: c.openingFloat, countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
+      system,
+      tolerance,
+    );
+    const figureOf = new Map(f.lines.map((l) => [l.lineId, l]));
+    const snapshot = c.systemSnapshot as unknown as Snapshot | null;
+    const locked = c.status === 'SUBMITTED' || c.status === 'APPROVED';
+    return {
+      id: c.id,
+      businessId: c.businessId,
+      branchId: c.branchId,
+      branchName: c.branch.name,
+      businessDate: dayOf(c.businessDate),
+      status: c.status as string,
+      statusLabel: STATUS_LABEL[c.status],
+      openingFloat: c.openingFloat,
+      denominations: denominationsOf(c.denominations),
+      countedCash: c.countedCash,
+      carryOver: c.carryOver,
+      handedOver: f.handedOver,
+      cashExpenses,
+      cashDeclared: f.cashDeclared,
+      declaredTotal: f.declaredTotal,
+      note: c.note,
+      countSessionId: c.countSessionId,
+      createdByName: c.createdByName,
+      submittedAt: c.submittedAt,
+      submittedByName: c.submittedByName,
+      approvedAt: c.approvedAt,
+      approvedByName: c.approvedByName,
+      reopenedAt: c.reopenedAt,
+      reopenedByName: c.reopenedByName,
+      reopenReason: c.reopenReason,
+      staleOverrideReason: sees ? c.staleOverrideReason : null,
+      lines: lines.map((l) => ({
+        lineId: l.id,
+        name: l.name,
+        kind: l.kind,
+        kindLabel: LINE_KIND_LABEL[l.kind],
+        archived: l.archived,
+        declared: figureOf.get(l.id)!.declared,
+        system: sees ? figureOf.get(l.id)!.system : null,
+        diff: sees ? figureOf.get(l.id)!.diff : null,
+      })),
+      system: sees && system ? { source: system.source, sourceLabel: REVENUE_SOURCE_LABEL[system.source], total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
+      totalDiff: sees ? f.totalDiff : null,
+      verdict: (sees ? f.verdict : null) as ClosingVerdict | null,
+      verdictLabel: sees ? VERDICT_LABEL[f.verdict] : null,
+      /** Gönderildikten sonra sistem tutarı değişti (ör. geç gelen satış). */
+      systemChanged: sees && locked && !!snapshot && (snapshot.total !== (system?.total ?? 0) || snapshot.source !== (system?.source ?? 'NONE')),
+      _figures: f,
+    };
+  }
+
+  private strip<T extends { _figures: unknown }>(v: T): Omit<T, '_figures'> {
+    const { _figures: _omit, ...rest } = v;
+    void _omit;
+    return rest;
+  }
+
+  /** Bir şube-günün kapanışla ilgili bütün verisi. */
+  private async dayData(tx: Tx, accountId: string, branch: FinBranch, day: string, useTill: boolean) {
+    const [settingsMap, active, closing, expenses, tills, manuals] = [
+      await settingsOf(tx, [branch.id]),
+      await paymentLines(tx, accountId, branch.businessId),
+      await tx.cashClosing.findUnique({ where: { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } }, include: CLOSING_INCLUDE }),
+      await tx.expense.findMany({
+        where: { branchId: branch.id, businessDate: dbDate(day), deletedAt: null, paymentMethod: 'CASH_REGISTER' },
+        include: { category: { select: { name: true } } },
+        orderBy: { createdAt: 'asc' },
+      }),
+      useTill ? await tillDays(tx, [branch], day, day) : new Map<string, TillDay>(),
+      await manualDays(tx, [branch.id], day, day),
+    ];
+    const settings = settingsMap.get(branch.id)!;
+    const till = tills.get(dayKey(branch.id, day));
+    const manual = manuals.get(dayKey(branch.id, day));
+    const lines = this.mergeLines(active, closing);
+    return {
+      settings,
+      closing,
+      lines,
+      expenses,
+      cashExpenses: expenses.reduce((a, e) => a + e.amount, 0),
+      till,
+      manual,
+      system: comparable(lines, till, manual),
+      warnings: await this.warnings(tx, branch, day, settings, useTill, till, manual),
+    };
+  }
+
+  /** Kapanış formu: önceden doldurulmuş değerler, günün kasa giderleri, uyarılar ve (yetkiliyse) sistem tutarları. */
+  form(access: Access, q: BranchDayQueryDto) {
+    requireAny(access, CLOSING_VIEWERS);
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, q.branchId, CLOSING_VIEWERS);
+      const day = mustDay(q.businessDate);
+      const today = businessToday(branch, this.now());
+      if (day > today) throw new BadRequestException('İleri tarihli kapanış açılamaz.');
+      const p = this.perms(access, branch);
+      const d = await this.dayData(tx, access.accountId, branch, day, access.moduleEnabled('SALES'));
+
+      // Açılış tutarı önerisi: önceki kapanışın devreden kasası, yoksa kör sayım şablonundaki kasa avansı.
+      let opening: { amount: number; source: 'PREVIOUS_CLOSING' | 'COUNT_TEMPLATE' | 'NONE'; previousDate: string | null } = { amount: 0, source: 'NONE', previousDate: null };
+      const prev = await tx.cashClosing.findFirst({ where: { branchId: branch.id, businessDate: { lt: dbDate(day) } }, orderBy: { businessDate: 'desc' }, select: { carryOver: true, businessDate: true } });
+      if (prev) opening = { amount: prev.carryOver, source: 'PREVIOUS_CLOSING', previousDate: dayOf(prev.businessDate) };
+      else {
+        const item = await tx.countTemplateItem.findFirst({
+          where: { kind: 'CASH', archivedAt: null, openingAmount: { not: null }, template: { archivedAt: null, businessId: branch.businessId, OR: [{ branchId: branch.id }, { branchId: null }] } },
+          orderBy: { createdAt: 'asc' },
+          select: { openingAmount: true },
+        });
+        if (item?.openingAmount) opening = { amount: item.openingAmount, source: 'COUNT_TEMPLATE', previousDate: null };
+      }
+
+      // Kör sayım (33. aşama): o günün etkin sayımındaki nakit ve kasadan çıkanlar.
+      const session = await tx.countSession.findFirst({
+        where: { branchId: branch.id, businessDate: dbDate(day), status: 'ACTIVE' },
+        orderBy: { submittedAt: 'desc' },
+        include: { entries: { where: { kind: 'CASH' } } },
+      });
+      const cashEntries = session?.entries.filter((e) => e.countedAmount !== null) ?? [];
+      const blindCount =
+        session && cashEntries.length
+          ? {
+              sessionId: session.id,
+              countedCash: cashEntries.reduce((a, e) => a + (e.countedAmount ?? 0), 0),
+              countedByName: session.countedByName,
+              submittedAt: session.submittedAt,
+              cashOuts: cashEntries.flatMap((e) => (Array.isArray(e.cashOuts) ? (e.cashOuts as { amount?: number; note?: string }[]) : [])).map((o) => ({ amount: Number(o.amount) || 0, note: o.note ?? null })),
+            }
+          : null;
+
+      await ensureCategories(tx, access.accountId, branch.businessId);
+      const categories = p.canSubmit || p.canManageExpenses ? await tx.expenseCategory.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }) : [];
+
+      const closing = d.closing ? this.strip(this.view(d.closing, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, p.seesSystem)) : null;
+      const onlySubmitter = !access.coversBranch('CASH_CLOSE_EDIT', branch);
+      return {
+        branch: { id: branch.id, name: branch.name, businessId: branch.businessId, businessName: branch.businessName },
+        businessDate: day,
+        today,
+        closing,
+        lines: d.lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, kindLabel: LINE_KIND_LABEL[l.kind], archived: l.archived, declared: l.declared })),
+        opening,
+        cashExpenses: d.expenses.map((e) => ({
+          id: e.id,
+          categoryId: e.categoryId,
+          categoryName: e.category.name,
+          description: e.description,
+          supplierName: e.supplierName,
+          amount: e.amount,
+          createdByName: e.createdByName,
+          canManage: p.canManageExpenses || (e.source === 'CLOSING' && e.createdById === access.membershipId && p.canSubmit),
+        })),
+        cashExpensesTotal: d.cashExpenses,
+        expenseCategories: categories,
+        blindCount,
+        system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
+        /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
+        canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
+        revenueFromClosing: d.manual?.origin === 'CLOSING',
+        warnings: d.warnings,
+        tolerance: d.settings.closingTolerance,
+        denominations: DENOMINATIONS,
+        permissions: {
+          ...p,
+          /** Bu gün için kapanış girebilir ya da düzeltebilir mi (duruma ve geriye dönük sınıra göre). */
+          canWrite:
+            p.canSubmit &&
+            !branch.archived &&
+            d.closing?.status !== 'APPROVED' &&
+            (d.closing?.status !== 'SUBMITTED' || p.canEdit) &&
+            (!onlySubmitter || day >= plusDays(today, -SUBMIT_BACK_DAYS)),
+        },
+      };
+    });
+  }
+
+  /** Kapanışı kaydeder: taslak ya da "say ve gönder". Gönderilmiş kapanışı yalnızca düzenleme yetkisi olan değiştirir. */
+  save(access: Access, dto: SaveClosingDto) {
+    requireAny(access, CLOSERS);
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, dto.branchId, CLOSERS, { active: true });
+      const day = mustDay(dto.businessDate);
+      const today = businessToday(branch, this.now());
+      if (day > today) throw new BadRequestException('İleri tarihli kapanış girilemez.');
+      const canEdit = access.coversBranch('CASH_CLOSE_EDIT', branch);
+      if (!canEdit && day < plusDays(today, -SUBMIT_BACK_DAYS)) {
+        throw new ForbiddenException(`En fazla ${SUBMIT_BACK_DAYS} gün geriye kapanış girebilirsiniz. Daha eski gün için düzenleme yetkisi gerekir.`);
+      }
+      const useTill = access.moduleEnabled('SALES');
+      const d = await this.dayData(tx, access.accountId, branch, day, useTill);
+      const existing = d.closing;
+      if (existing?.status === 'APPROVED') throw new ConflictException('Bu kapanış onaylandı. Değiştirmek için önce yeniden açılmalı.');
+      const editingSubmitted = existing?.status === 'SUBMITTED';
+      if (editingSubmitted && !canEdit) throw new ForbiddenException('Gönderilmiş kapanışı düzenleme yetkiniz yok.');
+
+      const denominations = normalizeDenominations(dto.denominations);
+      if (!denominations) throw new BadRequestException('Banknot sayımı geçersiz.');
+      if (!denominations.length && dto.countedCash === undefined) throw new BadRequestException('Sayılan nakdi ya da banknot sayımını girin.');
+      const countedCash = denominations.length ? denominationTotal(denominations) : dto.countedCash!;
+      if (dto.carryOver > countedCash) throw new BadRequestException('Devreden kasa, sayılan nakitten büyük olamaz.');
+
+      const byId = new Map(d.lines.map((l) => [l.id, l]));
+      const declaredOf = new Map<string, number>();
+      for (const l of dto.lines) {
+        const def = byId.get(l.lineId);
+        if (!def) throw new BadRequestException('Ödeme kalemi bu işletmeye ait değil ya da arşivlenmiş.');
+        if (def.kind === 'CASH') throw new BadRequestException('Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.');
+        if (declaredOf.has(l.lineId)) throw new BadRequestException('Aynı ödeme kalemi iki kez gönderildi.');
+        declaredOf.set(l.lineId, l.declared);
+      }
+      // Arşivlenmiş kalem yalnızca daha önce beyan edildiyse ve hâlâ tutarı varsa saklanır.
+      const lines: DeclaredLine[] = d.lines.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 })).filter((l) => !l.archived || l.declared > 0);
+
+      let countSessionId: string | null = null;
+      if (dto.countSessionId) {
+        const s = await tx.countSession.findFirst({ where: { id: dto.countSessionId, branchId: branch.id, businessDate: dbDate(day), status: 'ACTIVE' }, select: { id: true } });
+        if (!s) throw new BadRequestException('Kör sayım bu şube ve güne ait değil ya da iptal edilmiş.');
+        countSessionId = s.id;
+      }
+
+      const submit = !!dto.submit || editingSubmitted;
+      if (dto.submit && !editingSubmitted) {
+        const blocking = d.warnings.filter((w) => w.code === 'DAY_OPEN' || w.code === 'STALE_DATA');
+        if (blocking.length && !dto.acknowledgeWarnings) {
+          throw new ConflictException({ statusCode: 409, code: 'CLOSING_WARNINGS', message: blocking[0].message, warnings: blocking.map((w) => ({ code: w.code, message: w.message })) });
+        }
+      }
+
+      const figures = closingFigures(
+        { openingFloat: dto.openingFloat, countedCash, carryOver: dto.carryOver, cashExpenses: d.cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
+        d.system,
+        d.settings.closingTolerance,
+      );
+      const name = await actorName(tx, access);
+      const now = this.now();
+      const snapshot: Snapshot | null = submit ? { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 } : null;
+      const data = {
+        openingFloat: dto.openingFloat,
+        denominations: denominations as unknown as Prisma.InputJsonValue,
+        countedCash,
+        carryOver: dto.carryOver,
+        cashExpenses: d.cashExpenses,
+        note: clean(dto.note),
+        countSessionId,
+        status: submit ? ('SUBMITTED' as const) : existing?.status === 'REOPENED' ? ('REOPENED' as const) : ('DRAFT' as const),
+        ...(submit && !editingSubmitted ? { submittedAt: now, submittedById: access.membershipId, submittedByName: name } : {}),
+        ...(submit ? { systemSnapshot: snapshot as unknown as Prisma.InputJsonValue } : {}),
+      };
+      const saved = existing
+        ? await tx.cashClosing.update({ where: { id: existing.id }, data })
+        : await tx.cashClosing.create({
+            data: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, businessDate: dbDate(day), createdById: access.membershipId, createdByName: name, ...data },
+          });
+      await tx.cashClosingLine.deleteMany({ where: { closingId: saved.id } });
+      await tx.cashClosingLine.createMany({
+        data: lines.map((l, i) => ({
+          accountId: access.accountId,
+          closingId: saved.id,
+          lineId: l.id,
+          name: l.name,
+          kind: l.kind,
+          labelMatch: l.labelMatch,
+          sortOrder: i,
+          declaredAmount: l.kind === 'CASH' ? figures.cashDeclared : l.declared,
+        })),
+      });
+
+      // Kasası olmayan işletme: beyan günün cirosu olarak kaydedilir (kasa verisi ya da elle giriş varsa dokunulmaz).
+      const hasTill = !!d.till && (d.till.receipts > 0 || d.till.net !== 0);
+      const wantsRevenue = dto.saveAsRevenue === undefined ? d.manual?.origin === 'CLOSING' : dto.saveAsRevenue;
+      if (submit && wantsRevenue && !hasTill && figures.declaredTotal >= 0 && (!d.manual || d.manual.origin === 'CLOSING')) {
+        const revLines = lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: l.kind === 'CASH' ? figures.cashDeclared : l.declared })).filter((l) => l.amount > 0);
+        const rev = { origin: 'CLOSING' as const, total: figures.declaredTotal, lines: revLines as unknown as Prisma.InputJsonValue, note: null, enteredById: access.membershipId, enteredByName: name };
+        await tx.manualRevenue.upsert({
+          where: { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } },
+          create: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, businessDate: dbDate(day), ...rev },
+          update: rev,
+        });
+      } else if (submit && dto.saveAsRevenue === false && d.manual?.origin === 'CLOSING') {
+        await tx.manualRevenue.delete({ where: { id: d.manual.id } });
+      }
+
+      const meta = {
+        branchName: branch.name,
+        businessDate: day,
+        countedCash,
+        openingFloat: dto.openingFloat,
+        carryOver: dto.carryOver,
+        declaredTotal: figures.declaredTotal,
+        systemTotal: figures.systemTotal,
+        totalDiff: figures.totalDiff,
+        acknowledgedWarnings: dto.submit && dto.acknowledgeWarnings ? d.warnings.map((w) => w.code) : [],
+        ...(editingSubmitted && existing ? { before: { countedCash: existing.countedCash, openingFloat: existing.openingFloat, carryOver: existing.carryOver } } : {}),
+      };
+      await audit(tx, access, {
+        action: editingSubmitted ? 'finance.closing_edited' : submit ? 'finance.closing_submitted' : 'finance.closing_saved',
+        entityType: 'CASH_CLOSING',
+        entityId: saved.id,
+        meta,
+      });
+
+      if (submit && !editingSubmitted) {
+        const approvers = await membersCoveringBranch(tx, access.accountId, 'FINANCE_APPROVE', branch);
+        await this.notifications.notify(tx, access.accountId, {
+          kind: 'FINANCE_CLOSING_SUBMITTED',
+          title: `Kasa kapanışı onay bekliyor: ${branch.name}`,
+          body:
+            figures.totalDiff === null
+              ? `${shortDate(day)} günü kapanışını ${name} gönderdi. Beyan ${tl(figures.declaredTotal)}; karşılaştırılacak sistem verisi yok.`
+              : `${shortDate(day)} günü kapanışını ${name} gönderdi. Beyan ${tl(figures.declaredTotal)}, sistem ${tl(figures.systemTotal ?? 0)}: ${diffText(figures.totalDiff)}.`,
+          entityType: 'CASH_CLOSING',
+          entityId: saved.id,
+          link: closingLink(branch.id, day),
+          branchId: branch.id,
+          recipients: approvers,
+          exclude: access.membershipId,
+        });
+        if (d.settings.dailyEmailEnabled && !saved.summaryEmailSentAt) {
+          await this.queueSummaryMail(tx, access.accountId, branch, day, saved.id, {
+            submittedByName: name,
+            declaredTotal: figures.declaredTotal,
+            lines: lines.map((l) => ({ name: l.name, declared: l.kind === 'CASH' ? figures.cashDeclared : l.declared })),
+            cashExpenses: d.cashExpenses,
+            countedCash,
+            carryOver: dto.carryOver,
+            handedOver: figures.handedOver,
+            systemTotal: figures.systemTotal,
+            totalDiff: figures.totalDiff,
+            systemSourceLabel: d.system ? REVENUE_SOURCE_LABEL[d.system.source] : null,
+            note: clean(dto.note),
+          });
+        }
+      }
+
+      const fresh = await tx.cashClosing.findUniqueOrThrow({ where: { id: saved.id }, include: CLOSING_INCLUDE });
+      const after = await this.dayData(tx, access.accountId, branch, day, useTill);
+      return this.strip(this.view(fresh, after.lines, after.system, after.cashExpenses, after.settings.closingTolerance, this.perms(access, branch).seesSystem));
+    });
+  }
+
+  /** Gün sonu özeti e-postası: şubeyi kapsayan ve e-postası doğrulanmış gider görüntüleyicilerine, bir kez. */
+  private async queueSummaryMail(
+    tx: Tx,
+    accountId: string,
+    branch: FinBranch,
+    day: string,
+    closingId: string,
+    figures: Omit<Parameters<typeof closingSummaryMail>[0], 'name' | 'branchName' | 'businessName' | 'dateLabel' | 'link'>,
+  ) {
+    const memberIds = (await memberAccesses(tx, accountId)).filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId);
+    const members = memberIds.length
+      ? await tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { user: { select: { email: true, fullName: true, emailVerifiedAt: true } } } })
+      : [];
+    const recipients = members.filter((m) => m.user.email && m.user.emailVerifiedAt).map((m) => ({ to: m.user.email!, name: m.user.fullName }));
+    await tx.cashClosing.update({ where: { id: closingId }, data: { summaryEmailSentAt: this.now() } });
+    if (!recipients.length) return;
+    const mails = recipients.map((r) => ({
+      to: r.to,
+      ...closingSummaryMail({ ...figures, name: r.name, branchName: branch.name, businessName: branch.businessName, dateLabel: dateLabel(day), link: closingLink(branch.id, day) }),
+    }));
+    // Kayıt kesinleşince gönder: işlem geri alınırsa e-posta gitmez.
+    onCommit(async () => {
+      for (const m of mails) {
+        try {
+          await this.mail.send(m);
+        } catch (e) {
+          this.logger.warn(`Gün sonu özeti gönderilemedi: ${(e as Error).message}`);
+        }
+      }
+    });
+  }
+
+  private async loadClosing(tx: Tx, access: Access, id: string, perms: readonly ('FINANCE_VIEW' | 'FINANCE_APPROVE' | 'CASH_CLOSE_SUBMIT' | 'CASH_CLOSE_EDIT' | 'CASH_CLOSE_DELETE')[]) {
+    const c = await tx.cashClosing.findUnique({ where: { id }, include: CLOSING_INCLUDE });
+    if (!c) throw new NotFoundException('Kasa kapanışı bulunamadı.');
+    const branch = await coveredBranch(tx, access, c.branchId, perms);
+    return { c, branch, day: dayOf(c.businessDate) };
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, CLOSING_VIEWERS);
+    return this.db.run(access, async (tx) => {
+      const { c, branch, day } = await this.loadClosing(tx, access, id, CLOSING_VIEWERS);
+      const d = await this.dayData(tx, access.accountId, branch, day, access.moduleEnabled('SALES'));
+      const p = this.perms(access, branch);
+      return { ...this.strip(this.view(c, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, p.seesSystem)), warnings: d.warnings, permissions: p };
+    });
+  }
+
+  /**
+   * Onaylar. Gün hâlâ açıksa onaylanamaz. Kasa verisi bayatsa yalnızca
+   * gerekçeyle (`overrideStale`) onaylanır; gerekçe işlem kaydına yazılır.
+   */
+  approve(access: Access, id: string, dto: ApproveClosingDto) {
+    return this.db.run(access, async (tx) => {
+      const { c, branch, day } = await this.loadClosing(tx, access, id, ['FINANCE_APPROVE']);
+      if (c.status !== 'SUBMITTED') throw new ConflictException(c.status === 'APPROVED' ? 'Bu kapanış zaten onaylandı.' : 'Yalnızca gönderilmiş kapanış onaylanabilir.');
+      const d = await this.dayData(tx, access.accountId, branch, day, access.moduleEnabled('SALES'));
+      const open = d.warnings.find((w) => w.code === 'DAY_OPEN');
+      if (open) throw new ConflictException({ statusCode: 409, code: 'CLOSING_DAY_OPEN', message: 'Bu iş günü henüz bitmedi: kapanış gün bittikten sonra onaylanabilir.' });
+      const stale = d.warnings.find((w) => w.code === 'STALE_DATA');
+      const reason = clean(dto.reason);
+      if (stale && !(dto.overrideStale && reason)) {
+        throw new ConflictException({ statusCode: 409, code: 'CLOSING_STALE_DATA', message: `${stale.message} Yine de onaylamak için gerekçe yazın.` });
+      }
+      const name = await actorName(tx, access);
+      const v = this.view(c, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true);
+      const snapshot: Snapshot = { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 };
+      const updated = await tx.cashClosing.update({
+        where: { id },
+        data: {
+          status: 'APPROVED',
+          approvedAt: this.now(),
+          approvedById: access.membershipId,
+          approvedByName: name,
+          cashExpenses: d.cashExpenses,
+          staleOverrideReason: stale ? reason : null,
+          systemSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        },
+        include: CLOSING_INCLUDE,
+      });
+      await audit(tx, access, {
+        action: 'finance.closing_approved',
+        entityType: 'CASH_CLOSING',
+        entityId: id,
+        meta: { branchName: branch.name, businessDate: day, declaredTotal: v.declaredTotal, systemTotal: v._figures.systemTotal, totalDiff: v._figures.totalDiff, verdict: v._figures.verdict, staleOverrideReason: stale ? reason : null },
+      });
+      return { ...this.strip(this.view(updated, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true)), warnings: d.warnings, permissions: this.perms(access, branch) };
+    });
+  }
+
+  /** Gönderilmiş ya da onaylanmış kapanışı yeniden açar: giren kişi düzeltip yeniden gönderir. */
+  reopen(access: Access, id: string, dto: ReopenClosingDto) {
+    return this.db.run(access, async (tx) => {
+      const { c, branch, day } = await this.loadClosing(tx, access, id, ['FINANCE_APPROVE']);
+      if (c.status !== 'SUBMITTED' && c.status !== 'APPROVED') throw new ConflictException('Yalnızca gönderilmiş ya da onaylanmış kapanış yeniden açılabilir.');
+      const name = await actorName(tx, access);
+      const reason = dto.reason.trim();
+      const updated = await tx.cashClosing.update({
+        where: { id },
+        data: { status: 'REOPENED', reopenedAt: this.now(), reopenedByName: name, reopenReason: reason, approvedAt: null, approvedById: null, approvedByName: null, staleOverrideReason: null },
+        include: CLOSING_INCLUDE,
+      });
+      await audit(tx, access, { action: 'finance.closing_reopened', entityType: 'CASH_CLOSING', entityId: id, meta: { branchName: branch.name, businessDate: day, was: c.status, reason } });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'FINANCE_CLOSING_REOPENED',
+        title: `Kasa kapanışı yeniden açıldı: ${branch.name}`,
+        body: `${shortDate(day)} günü kapanışını ${name} yeniden açtı. Gerekçe: ${reason}`,
+        entityType: 'CASH_CLOSING',
+        entityId: id,
+        link: closingLink(branch.id, day),
+        branchId: branch.id,
+        recipients: [c.submittedById, c.createdById],
+        exclude: access.membershipId,
+      });
+      const d = await this.dayData(tx, access.accountId, branch, day, access.moduleEnabled('SALES'));
+      return { ...this.strip(this.view(updated, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true)), warnings: d.warnings, permissions: this.perms(access, branch) };
+    });
+  }
+
+  /** Kapanışı siler: gün "Girilmedi" durumuna döner. Onaylanmış kapanış önce yeniden açılır. */
+  remove(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { c, branch, day } = await this.loadClosing(tx, access, id, ['CASH_CLOSE_DELETE']);
+      if (c.status === 'APPROVED') throw new ConflictException('Onaylanmış kapanış silinemez. Önce yeniden açılmalı.');
+      await tx.cashClosing.delete({ where: { id } });
+      // Kapanıştan kaydedilen ciro da kalkar; elle girilen ciroya dokunulmaz.
+      await tx.manualRevenue.deleteMany({ where: { branchId: c.branchId, businessDate: c.businessDate, origin: 'CLOSING' } });
+      await audit(tx, access, {
+        action: 'finance.closing_deleted',
+        entityType: 'CASH_CLOSING',
+        entityId: id,
+        meta: { branchName: branch.name, businessDate: day, status: c.status, countedCash: c.countedCash, openingFloat: c.openingFloat, carryOver: c.carryOver, lines: c.lines.map((l) => ({ name: l.name, declared: l.declaredAmount })) },
+      });
+    });
+  }
+
+  /**
+   * Kapanış listesi: aralıktaki her şube-gün bir satır. Kapanışı olmayan gün
+   * "Girilmedi" olarak görünür; takip açıksa ve şubenin ilk kapanışından
+   * sonraysa eksik sayılır.
+   */
+  list(access: Access, q: ClosingListQueryDto) {
+    requireAny(access, CLOSING_VIEWERS);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, CLOSING_VIEWERS, q);
+      const now = this.now();
+      const todayOf = new Map(branches.map((b) => [b.id, businessToday(b, now)]));
+      const maxToday = [...todayOf.values()].sort().pop() ?? dayOf(now);
+      const range = resolveRange(q.from, q.to, maxToday, 14, MAX_CLOSING_RANGE_DAYS);
+      const ids = branches.map((b) => b.id);
+      const useTill = access.moduleEnabled('SALES');
+      const closings = await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, include: CLOSING_INCLUDE });
+      const closingOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c]));
+      const expenses = await expenseDays(tx, ids, range.from, range.to);
+      const revenue = await revenueDays(tx, branches, range.from, range.to, useTill);
+      const settings = await settingsOf(tx, ids);
+      const first = ids.length ? await tx.cashClosing.groupBy({ by: ['branchId'], where: { branchId: { in: ids } }, _min: { businessDate: true } }) : [];
+      const firstOf = new Map(first.map((f) => [f.branchId, f._min.businessDate ? dayOf(f._min.businessDate) : null]));
+      const linesOf = new Map<string, LineRow[]>();
+      for (const businessId of new Set(branches.map((b) => b.businessId))) linesOf.set(businessId, await paymentLines(tx, access.accountId, businessId));
+
+      const rows = [];
+      for (const day of eachDay(range.from, range.to).reverse()) {
+        for (const b of branches) {
+          if (day > todayOf.get(b.id)!) continue;
+          const key = dayKey(b.id, day);
+          const sees = SYSTEM_VIEWERS.some((p) => access.coversBranch(p, b));
+          const c = closingOf.get(key);
+          const cashExpenses = expenses.get(key)?.cashRegister ?? 0;
+          const set = settings.get(b.id)!;
+          const till = revenue.till.get(key);
+          const manual = revenue.manual.get(key);
+          if (c) {
+            const lines = this.mergeLines([], c);
+            const system = comparable(lines, till, manual);
+            const v = this.view(c, lines, system, cashExpenses, set.closingTolerance, sees);
+            rows.push({
+              branchId: b.id,
+              branchName: b.name,
+              businessDate: day,
+              closingId: c.id,
+              status: c.status as string,
+              statusLabel: STATUS_LABEL[c.status],
+              countedCash: v.countedCash,
+              cashDeclared: v.cashDeclared,
+              otherDeclared: v.declaredTotal - v.cashDeclared,
+              declaredTotal: v.declaredTotal,
+              cashExpenses,
+              handedOver: v.handedOver,
+              carryOver: v.carryOver,
+              systemTotal: v.system?.total ?? null,
+              systemSource: v.system?.source ?? null,
+              totalDiff: v.totalDiff,
+              verdict: v.verdict,
+              verdictLabel: v.verdictLabel,
+              systemChanged: v.systemChanged,
+              enteredByName: c.submittedByName ?? c.createdByName,
+              approvedByName: c.approvedByName,
+              tracked: true,
+              missing: false,
+            });
+          } else {
+            const firstDay = firstOf.get(b.id) ?? null;
+            const tracked = set.closingRequired && !!firstDay && day > firstDay;
+            const system = sees ? systemByLine(linesOf.get(b.businessId) ?? [], till, manual) : null;
+            rows.push({
+              branchId: b.id,
+              branchName: b.name,
+              businessDate: day,
+              closingId: null,
+              status: 'NOT_ENTERED',
+              statusLabel: STATUS_LABEL.NOT_ENTERED,
+              countedCash: null,
+              cashDeclared: null,
+              otherDeclared: null,
+              declaredTotal: null,
+              cashExpenses,
+              handedOver: null,
+              carryOver: null,
+              systemTotal: system?.total ?? null,
+              systemSource: system?.source ?? null,
+              totalDiff: null,
+              verdict: null,
+              verdictLabel: null,
+              systemChanged: false,
+              enteredByName: null,
+              approvedByName: null,
+              tracked,
+              /** Takip edilen, bitmiş ve kapanışı girilmemiş gün. */
+              missing: tracked && day < todayOf.get(b.id)!,
+            });
+          }
+        }
+      }
+      const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
+      return {
+        from: range.from,
+        to: range.to,
+        items: filtered,
+        summary: {
+          entered: rows.filter((r) => r.status === 'SUBMITTED' || r.status === 'APPROVED').length,
+          missing: rows.filter((r) => r.missing).length,
+          pendingApproval: rows.filter((r) => r.status === 'SUBMITTED').length,
+          diffDays: rows.filter((r) => r.verdict === 'DIFF').length,
+          totalDiff: rows.reduce((a, r) => a + (r.totalDiff ?? 0), 0),
+        },
+        branches: branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, today: todayOf.get(b.id)!, ...this.perms(access, b) })),
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Eksik gün sonu hatırlatması (zamanlanmış)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Dünün kapanışı gönderilmemiş şubeler için hatırlatma. Şubenin
+   * hatırlatma saatinden sonra, takip açıksa ve şube daha önce en az bir
+   * kapanış girdiyse gider. Aynı şube-gün için bir kez (tekil kayıt).
+   */
+  async runReminders(): Promise<{ branchId: string; day: string; notified: number }[]> {
+    const now = this.now();
+    const ids = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT finance_account_ids AS id FROM finance_account_ids()`));
+    const out: { branchId: string; day: string; notified: number }[] = [];
+    for (const { id: accountId } of ids) {
+      try {
+        const done = await this.db.run({ accountId }, async (tx) => {
+          if (!(await financeRuns(tx, accountId, now))) return [];
+          const branches = await allBranches(tx);
+          const settings = await settingsOf(tx, branches.map((b) => b.id));
+          const res: { branchId: string; day: string; notified: number }[] = [];
+          for (const b of branches) {
+            const set = settings.get(b.id)!;
+            if (!set.closingRequired) continue;
+            if (localClock(now, b.tz).minute < set.reminderHour * 60) continue;
+            const day = plusDays(businessToday(b, now), -1);
+            const first = await tx.cashClosing.findFirst({ where: { branchId: b.id, businessDate: { lt: dbDate(day) } }, select: { id: true } });
+            if (!first) continue;
+            const closing = await tx.cashClosing.findUnique({ where: { branchId_businessDate: { branchId: b.id, businessDate: dbDate(day) } }, select: { status: true } });
+            if (closing && (closing.status === 'SUBMITTED' || closing.status === 'APPROVED')) continue;
+            // Tekil kayıt: aynı şube-gün için ikinci hatırlatma gitmez (iki sunucu aynı anda çalışsa da).
+            const marker = await tx.cashClosingReminder.createMany({ data: [{ accountId, branchId: b.id, businessDate: dbDate(day) }], skipDuplicates: true });
+            if (!marker.count) continue;
+            const recipients = await membersCoveringBranch(tx, accountId, 'CASH_CLOSE_SUBMIT', b);
+            await this.notifications.notify(tx, accountId, {
+              kind: 'FINANCE_CLOSING_MISSING',
+              title: `Gün sonu kasa kapanışı girilmedi: ${b.name}`,
+              body: closing ? `${shortDate(day)} günü kapanışı taslakta kaldı, henüz gönderilmedi.` : `${shortDate(day)} günü kapanışı henüz girilmedi.`,
+              entityType: 'BRANCH',
+              entityId: b.id,
+              link: closingLink(b.id, day),
+              branchId: b.id,
+              recipients,
+            });
+            await tx.cashClosingReminder.update({ where: { branchId_businessDate: { branchId: b.id, businessDate: dbDate(day) } }, data: { notified: recipients.length } });
+            res.push({ branchId: b.id, day, notified: recipients.length });
+          }
+          return res;
+        });
+        out.push(...done);
+      } catch (e) {
+        this.logger.error(`Gün sonu hatırlatması çalışmadı (${accountId}): ${(e as Error).message}`);
+      }
+    }
+    return out;
+  }
+}

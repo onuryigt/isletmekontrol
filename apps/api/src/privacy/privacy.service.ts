@@ -31,6 +31,7 @@ import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { financeExport } from '../finance/finance-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 
@@ -285,6 +286,7 @@ export class PrivacyService {
           tx.branchQuietHours.findMany({ orderBy: { updatedAt: 'asc' } }),
         ]);
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
+      const finance = await financeExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
@@ -311,6 +313,7 @@ export class PrivacyService {
         exportedAt: now,
         account,
         modules,
+        finance,
         businesses,
         branches,
         roles,

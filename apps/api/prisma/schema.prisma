@@ -153,6 +153,19 @@ model Account {
   invoices           Invoice[]
   billingNotices     BillingNotice[]
 
+  expenseCategories     ExpenseCategory[]
+  expenses              Expense[]
+  recurringCosts        RecurringCost[]
+  recurringOccurrences  RecurringCostOccurrence[]
+  otherPayments         OtherPayment[]
+  closingPaymentLines   ClosingPaymentLine[]
+  cashClosings          CashClosing[]
+  cashClosingLines      CashClosingLine[]
+  manualRevenues        ManualRevenue[]
+  financeBranchSettings FinanceBranchSettings[]
+  cashClosingReminders  CashClosingReminder[]
+  financeDocuments      FinanceDocument[]
+
   @@map("accounts")
 }
 
@@ -185,6 +198,15 @@ model Business {
   countTemplates    CountTemplate[]
   countSessions     CountSession[]
   bonusPlans        BonusPlan[]
+
+  expenseCategories    ExpenseCategory[]
+  expenses             Expense[]
+  recurringCosts       RecurringCost[]
+  recurringOccurrences RecurringCostOccurrence[]
+  otherPayments        OtherPayment[]
+  closingPaymentLines  ClosingPaymentLine[]
+  cashClosings         CashClosing[]
+  manualRevenues       ManualRevenue[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -230,6 +252,15 @@ model Branch {
   countTemplates     CountTemplate[]
   countSessions      CountSession[]
   bonusPlans         BonusPlan[]
+
+  expenses             Expense[]
+  recurringCosts       RecurringCost[]
+  recurringOccurrences RecurringCostOccurrence[]
+  otherPayments        OtherPayment[]
+  cashClosings         CashClosing[]
+  manualRevenues       ManualRevenue[]
+  financeSettings      FinanceBranchSettings?
+  cashClosingReminders CashClosingReminder[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -2395,4 +2426,444 @@ model PosDayClose {
   @@index([accountId])
   @@index([branchId, businessDate])
   @@map("pos_day_closes")
+}
+
+// ---------------------------------------------------------------------------
+// Gider ve kasa (47. aşama, FINANCE modülü). Tutarlar kuruş.
+// ---------------------------------------------------------------------------
+
+enum ExpensePaymentMethod {
+  /// Kasadaki nakitten ödendi: gün sonu kasa kapanışına taşınır.
+  CASH_REGISTER
+  /// Kasa dışı nakit.
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+enum ExpenseSource {
+  MANUAL
+  /// Sabit maliyet "ödendi" işaretlenince oluştu.
+  RECURRING
+  /// Kasa kapanışı formundan eklendi.
+  CLOSING
+}
+
+enum RecurringAmountType {
+  FIXED
+  /// Tutar her seferinde değişir (ör. elektrik); tanımdaki tutar tahmindir.
+  VARIABLE
+}
+
+enum RecurringSchedule {
+  /// Düzen belirtilmemiş: beklenen ödeme üretilmez.
+  NONE
+  DAILY
+  MONTHLY
+  YEARLY
+}
+
+enum RecurringOccurrenceStatus {
+  PENDING
+  PAID
+  SKIPPED
+}
+
+enum OtherPaymentDirection {
+  PAYMENT
+  COLLECTION
+}
+
+enum FinanceApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ClosingLineKind {
+  CASH
+  CARD
+  MEAL_CARD
+  ONLINE
+  /// Havale / EFT: kasada karşılığı olmayabilir.
+  TRANSFER
+  OTHER
+}
+
+enum CashClosingStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  /// Onay ya da gönderim geri alındı; yeniden düzenlenip gönderilir.
+  REOPENED
+}
+
+enum ManualRevenueOrigin {
+  MANUAL
+  /// Kasa kapanışındaki beyan ciro olarak kaydedildi.
+  CLOSING
+}
+
+enum FinanceDocumentOwner {
+  EXPENSE
+  RECURRING_COST
+  OTHER_PAYMENT
+}
+
+/// Gider kategorisi. İşletmeye özeldir; silinmez, arşivlenir.
+model ExpenseCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  /// Hazır kategorinin anahtarı (ör. RENT). Kullanıcının eklediğinde boş.
+  systemKey  String?   @map("system_key")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business       Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  expenses       Expense[]
+  recurringCosts RecurringCost[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, systemKey])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("expense_categories")
+}
+
+/// Gider kaydı. Silinen kayıt satır olarak kalır (deletedAt), raporlara girmez.
+model Expense {
+  id            String               @id @default(uuid()) @db.Uuid
+  accountId     String               @map("account_id") @db.Uuid
+  businessId    String               @map("business_id") @db.Uuid
+  branchId      String               @map("branch_id") @db.Uuid
+  categoryId    String               @map("category_id") @db.Uuid
+  /// Giderin yazıldığı iş günü.
+  businessDate  DateTime             @map("business_date") @db.Date
+  description   String?
+  amount        Int
+  paymentMethod ExpensePaymentMethod @map("payment_method")
+  /// Tedarikçi adı (serbest metin). Tedarikçi kartları 48. aşamada bağlanır.
+  supplierName  String?              @map("supplier_name")
+  source        ExpenseSource        @default(MANUAL)
+  createdById   String?              @map("created_by_id") @db.Uuid
+  createdByName String               @map("created_by_name")
+  updatedById   String?              @map("updated_by_id") @db.Uuid
+  updatedByName String?              @map("updated_by_name")
+  deletedAt     DateTime?            @map("deleted_at")
+  deletedById   String?              @map("deleted_by_id") @db.Uuid
+  deletedByName String?              @map("deleted_by_name")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  account    Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business   Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch     Branch                   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  category   ExpenseCategory          @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
+  occurrence RecurringCostOccurrence?
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, businessDate])
+  @@index([categoryId])
+  @@map("expenses")
+}
+
+/// Sabit maliyet (tekrarlayan gider) tanımı.
+model RecurringCost {
+  id            String               @id @default(uuid()) @db.Uuid
+  accountId     String               @map("account_id") @db.Uuid
+  businessId    String               @map("business_id") @db.Uuid
+  branchId      String               @map("branch_id") @db.Uuid
+  categoryId    String               @map("category_id") @db.Uuid
+  name          String
+  supplierName  String?              @map("supplier_name")
+  amount        Int
+  amountType    RecurringAmountType  @default(FIXED) @map("amount_type")
+  schedule      RecurringSchedule
+  /// Aylık: ayın günleri (1-31). Ay kısaysa ayın son günü.
+  monthDays     Int[]                @default([]) @map("month_days")
+  /// Yıllık: [{ month: 1-12, day: 1-31 }].
+  yearDates     Json                 @default("[]") @map("year_dates")
+  paymentMethod ExpensePaymentMethod @default(BANK_TRANSFER) @map("payment_method")
+  startDate     DateTime             @map("start_date") @db.Date
+  endDate       DateTime?            @map("end_date") @db.Date
+  note          String?
+  createdById   String?              @map("created_by_id") @db.Uuid
+  createdByName String               @map("created_by_name")
+  archivedAt    DateTime?            @map("archived_at")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  account     Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business    Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch      Branch                    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  category    ExpenseCategory           @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
+  occurrences RecurringCostOccurrence[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("recurring_costs")
+}
+
+/// Sabit maliyetin beklenen ödemesi. Aynı tanım ve gün için tek satır (üretim tekrar çalışsa da çoğalmaz).
+model RecurringCostOccurrence {
+  id              String                    @id @default(uuid()) @db.Uuid
+  accountId       String                    @map("account_id") @db.Uuid
+  businessId      String                    @map("business_id") @db.Uuid
+  branchId        String                    @map("branch_id") @db.Uuid
+  recurringCostId String                    @map("recurring_cost_id") @db.Uuid
+  dueDate         DateTime                  @map("due_date") @db.Date
+  /// Beklenen tutar (üretildiği andaki tanımdan).
+  amount          Int
+  status          RecurringOccurrenceStatus @default(PENDING)
+  /// Ödendi işaretlenince oluşan gider.
+  expenseId       String?                   @unique @map("expense_id") @db.Uuid
+  decidedAt       DateTime?                 @map("decided_at")
+  decidedById     String?                   @map("decided_by_id") @db.Uuid
+  decidedByName   String?                   @map("decided_by_name")
+  note            String?
+  createdAt       DateTime                  @default(now()) @map("created_at")
+  updatedAt       DateTime                  @updatedAt @map("updated_at")
+
+  account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business      Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch        Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  recurringCost RecurringCost @relation(fields: [accountId, recurringCostId], references: [accountId, id], onDelete: Cascade)
+  expense       Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+
+  @@unique([recurringCostId, dueDate])
+  @@index([accountId])
+  @@index([branchId, dueDate])
+  @@map("recurring_cost_occurrences")
+}
+
+/// Diğer ödeme / tahsilat (gider kategorisine girmeyen para hareketi), onaylı.
+model OtherPayment {
+  id            String                @id @default(uuid()) @db.Uuid
+  accountId     String                @map("account_id") @db.Uuid
+  businessId    String                @map("business_id") @db.Uuid
+  branchId      String                @map("branch_id") @db.Uuid
+  direction     OtherPaymentDirection
+  businessDate  DateTime              @map("business_date") @db.Date
+  /// Karşı taraf (tedarikçi ya da müşteri adı, serbest metin).
+  counterparty  String?
+  description   String
+  paymentMethod ExpensePaymentMethod  @map("payment_method")
+  amount        Int
+  status        FinanceApprovalStatus @default(PENDING)
+  decidedAt     DateTime?             @map("decided_at")
+  decidedById   String?               @map("decided_by_id") @db.Uuid
+  decidedByName String?               @map("decided_by_name")
+  rejectReason  String?               @map("reject_reason")
+  createdById   String?               @map("created_by_id") @db.Uuid
+  createdByName String                @map("created_by_name")
+  deletedAt     DateTime?             @map("deleted_at")
+  deletedById   String?               @map("deleted_by_id") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, businessDate])
+  @@map("other_payments")
+}
+
+/// Kasa kapanışında beyan edilen ödeme kalemi (işletmenin kendi listesi).
+model ClosingPaymentLine {
+  id         String          @id @default(uuid()) @db.Uuid
+  accountId  String          @map("account_id") @db.Uuid
+  businessId String          @map("business_id") @db.Uuid
+  name       String
+  kind       ClosingLineKind
+  /// Doluysa yalnızca kasadaki ödeme adı bunlardan biri olan ödemeler bu kaleme yazılır (ör. "Multinet").
+  labelMatch String[]        @default([]) @map("label_match")
+  systemKey  String?         @map("system_key")
+  sortOrder  Int             @default(0) @map("sort_order")
+  archivedAt DateTime?       @map("archived_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  account      Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business     Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  closingLines CashClosingLine[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, systemKey])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("closing_payment_lines")
+}
+
+/// Gün sonu kasa kapanışı: şube ve iş günü başına tek kayıt.
+model CashClosing {
+  id                  String            @id @default(uuid()) @db.Uuid
+  accountId           String            @map("account_id") @db.Uuid
+  businessId          String            @map("business_id") @db.Uuid
+  branchId            String            @map("branch_id") @db.Uuid
+  businessDate        DateTime          @map("business_date") @db.Date
+  status              CashClosingStatus @default(DRAFT)
+  /// Kasa açılış tutarı (kasa başı).
+  openingFloat        Int               @default(0) @map("opening_float")
+  /// Banknot ve madeni para sayımı: [{ value (kuruş), count }]. Boşsa tutar doğrudan girilmiştir.
+  denominations       Json              @default("[]")
+  /// Gün sonunda kasada sayılan nakit (kasa sonu).
+  countedCash         Int               @default(0) @map("counted_cash")
+  /// Ertesi güne kasada bırakılan nakit (devreden kasa).
+  carryOver           Int               @default(0) @map("carry_over")
+  /// Kaydedildiği anda o günün kasadan ödenen giderleri toplamı.
+  cashExpenses        Int               @default(0) @map("cash_expenses")
+  note                String?
+  /// Sayılan nakdin alındığı kör sayım (33. aşama), varsa.
+  countSessionId      String?           @map("count_session_id") @db.Uuid
+  createdById         String?           @map("created_by_id") @db.Uuid
+  createdByName       String            @map("created_by_name")
+  submittedAt         DateTime?         @map("submitted_at")
+  submittedById       String?           @map("submitted_by_id") @db.Uuid
+  submittedByName     String?           @map("submitted_by_name")
+  approvedAt          DateTime?         @map("approved_at")
+  approvedById        String?           @map("approved_by_id") @db.Uuid
+  approvedByName      String?           @map("approved_by_name")
+  reopenedAt          DateTime?         @map("reopened_at")
+  reopenedByName      String?           @map("reopened_by_name")
+  reopenReason        String?           @map("reopen_reason")
+  /// Bayat veriyle onaylandıysa gerekçesi.
+  staleOverrideReason String?           @map("stale_override_reason")
+  /// Gönderildiği / onaylandığı anda sistemin gösterdiği tutarlar (sonradan değişti mi diye).
+  systemSnapshot      Json?             @map("system_snapshot")
+  summaryEmailSentAt  DateTime?         @map("summary_email_sent_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  account  Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  lines    CashClosingLine[]
+
+  @@unique([accountId, id])
+  @@unique([branchId, businessDate])
+  @@index([accountId])
+  @@map("cash_closings")
+}
+
+/// Kapanışta bir ödeme kaleminin beyanı. Kalemin adı ve eşlemesi kayıt anında kopyalanır.
+model CashClosingLine {
+  id             String          @id @default(uuid()) @db.Uuid
+  accountId      String          @map("account_id") @db.Uuid
+  closingId      String          @map("closing_id") @db.Uuid
+  lineId         String          @map("line_id") @db.Uuid
+  name           String
+  kind           ClosingLineKind
+  labelMatch     String[]        @default([]) @map("label_match")
+  sortOrder      Int             @default(0) @map("sort_order")
+  declaredAmount Int             @map("declared_amount")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  closing CashClosing        @relation(fields: [accountId, closingId], references: [accountId, id], onDelete: Cascade)
+  line    ClosingPaymentLine @relation(fields: [accountId, lineId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([closingId, lineId])
+  @@index([accountId])
+  @@index([lineId])
+  @@map("cash_closing_lines")
+}
+
+/// Kasası bağlı olmayan işletmenin elle girdiği günlük ciro. Kasa verisi olan günde sayılmaz.
+model ManualRevenue {
+  id            String              @id @default(uuid()) @db.Uuid
+  accountId     String              @map("account_id") @db.Uuid
+  businessId    String              @map("business_id") @db.Uuid
+  branchId      String              @map("branch_id") @db.Uuid
+  businessDate  DateTime            @map("business_date") @db.Date
+  origin        ManualRevenueOrigin @default(MANUAL)
+  total         Int
+  /// [{ lineId, name, kind, amount }]
+  lines         Json                @default("[]")
+  note          String?
+  enteredById   String?             @map("entered_by_id") @db.Uuid
+  enteredByName String              @map("entered_by_name")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, businessDate])
+  @@index([accountId])
+  @@map("manual_revenues")
+}
+
+/// Şubenin gider ve kasa ayarları: eksik gün sonu takibi, hatırlatma, e-posta özeti, bayat veri sınırı.
+model FinanceBranchSettings {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  branchId          String   @map("branch_id") @db.Uuid
+  /// Kapanışı girilmeyen gün takip edilsin ve hatırlatılsın mı.
+  closingRequired   Boolean  @default(true) @map("closing_required")
+  /// Hatırlatmanın gönderildiği saat (ertesi gün, şubenin saatiyle, 0-23).
+  reminderHour      Int      @default(10) @map("reminder_hour")
+  /// Kasa verisi bu kadar saattir gelmiyorsa bayat sayılır.
+  staleAfterHours   Int      @default(12) @map("stale_after_hours")
+  /// Kapanışta "tutuyor" sayılan fark (kuruş).
+  closingTolerance  Int      @default(100) @map("closing_tolerance")
+  /// Kapanış gönderilince gün sonu özeti e-postası.
+  dailyEmailEnabled Boolean  @default(false) @map("daily_email_enabled")
+  updatedById       String?  @map("updated_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId])
+  @@index([accountId])
+  @@map("finance_branch_settings")
+}
+
+/// "Gün sonu girilmedi" hatırlatmasının gittiği şube-gün (ikinci kez gitmesin).
+model CashClosingReminder {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  notified     Int      @default(0)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, businessDate])
+  @@index([accountId])
+  @@map("cash_closing_reminders")
+}
+
+/// Gider, sabit maliyet ya da diğer ödemeye eklenen belge (fiş, fatura görseli ya da PDF).
+model FinanceDocument {
+  id             String               @id @default(uuid()) @db.Uuid
+  accountId      String               @map("account_id") @db.Uuid
+  ownerType      FinanceDocumentOwner @map("owner_type")
+  ownerId        String               @map("owner_id") @db.Uuid
+  storageKey     String               @map("storage_key")
+  mimeType       String               @map("mime_type")
+  sizeBytes      Int                  @map("size_bytes")
+  uploadedById   String?              @map("uploaded_by_id") @db.Uuid
+  uploadedByName String               @map("uploaded_by_name")
+  createdAt      DateTime             @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([ownerType, ownerId])
+  @@map("finance_documents")
 }

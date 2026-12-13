@@ -73,6 +73,18 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductCategory: 'accountId',
   PosMapping: 'accountId',
   PosDayClose: 'accountId',
+  ExpenseCategory: 'accountId',
+  Expense: 'accountId',
+  RecurringCost: 'accountId',
+  RecurringCostOccurrence: 'accountId',
+  OtherPayment: 'accountId',
+  ClosingPaymentLine: 'accountId',
+  CashClosing: 'accountId',
+  CashClosingLine: 'accountId',
+  ManualRevenue: 'accountId',
+  FinanceBranchSettings: 'accountId',
+  CashClosingReminder: 'accountId',
+  FinanceDocument: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

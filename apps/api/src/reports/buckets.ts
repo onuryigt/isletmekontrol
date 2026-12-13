@@ -5,7 +5,7 @@
  */
 import { formatDayRange } from '../notifications/format';
 
-export type BucketSize = 'week' | 'month';
+export type BucketSize = 'day' | 'week' | 'month';
 
 export interface Bucket {
   /** Hafta: pazartesinin tarihi; ay: "YYYY-MM". */
@@ -25,6 +25,7 @@ export function weekStart(day: Date): Date {
 }
 
 export function bucketKey(day: string, size: BucketSize): string {
+  if (size === 'day') return day;
   if (size === 'month') return day.slice(0, 7);
   return iso(weekStart(new Date(`${day}T00:00:00.000Z`)));
 }
@@ -35,7 +36,8 @@ export function buckets(firstDay: Date, lastDay: Date, size: BucketSize): Bucket
   let cur = firstDay;
   while (cur.getTime() <= lastDay.getTime()) {
     let end: Date;
-    if (size === 'week') end = new Date(weekStart(cur).getTime() + 6 * DAY);
+    if (size === 'day') end = cur;
+    else if (size === 'week') end = new Date(weekStart(cur).getTime() + 6 * DAY);
     else end = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 0));
     if (end.getTime() > lastDay.getTime()) end = lastDay;
     const key = bucketKey(iso(cur), size);
@@ -51,6 +53,7 @@ export function buckets(firstDay: Date, lastDay: Date, size: BucketSize): Bucket
 
 /** Seçim yapılmadığında varsayılan aralık: son 8 hafta ya da içinde bulunulan ay dahil son 3 ay. */
 export function defaultRange(today: Date, size: BucketSize): { from: string; to: string } {
+  if (size === 'day') return { from: iso(new Date(today.getTime() - 29 * DAY)), to: iso(today) };
   if (size === 'week') return { from: iso(new Date(weekStart(today).getTime() - 7 * 7 * DAY)), to: iso(today) };
   return { from: iso(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2, 1))), to: iso(today) };
 }
