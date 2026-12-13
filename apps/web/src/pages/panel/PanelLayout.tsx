@@ -128,6 +128,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
       { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE' },
+      { to: '/panel/planlama-ayarlari', label: 'Planlama ayarları', icon: <TuneIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE' },

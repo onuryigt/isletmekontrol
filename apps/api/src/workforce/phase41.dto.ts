@@ -15,6 +15,7 @@ import {
   Matches,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -233,4 +234,82 @@ export class ShiftListQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsUUID() roleId?: string;
   @IsOptional() @IsIn(LIST_FORMATS) format?: (typeof LIST_FORMATS)[number];
+}
+
+// ---- Planlama ayarları (41. aşama, 6) ----
+
+export const PLANNING_MODES = ['WARN', 'BLOCK'] as const;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+export class PlanningListQueryDto {
+  @IsUUID() businessId: string;
+  @IsOptional() @IsIn(['true', 'false']) archived?: 'true' | 'false';
+}
+
+export class CreateStationDto {
+  @IsUUID() businessId: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(60) name: string;
+  @IsOptional() @Matches(COLOR, { message: 'Renk #RRGGBB biçiminde olmalı.' }) color?: string | null;
+}
+export class UpdateStationDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(60) name?: string;
+  @IsOptional() @Matches(COLOR, { message: 'Renk #RRGGBB biçiminde olmalı.' }) color?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) sortOrder?: number;
+}
+
+export class CreateQuickShiftDto {
+  @IsUUID() businessId: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(60) name: string;
+  @IsInt() @Min(0) @Max(1439) startMinute: number;
+  @IsInt() @Min(0) @Max(1439) endMinute: number;
+  @IsOptional() @IsUUID() stationId?: string | null;
+}
+export class UpdateQuickShiftDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(60) name?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1439) startMinute?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1439) endMinute?: number;
+  @IsOptional() @IsUUID() stationId?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) sortOrder?: number;
+}
+
+export class StaffingRuleQueryDto {
+  @IsUUID() branchId: string;
+  @IsOptional() @IsIn(['true', 'false']) archived?: 'true' | 'false';
+}
+export class CreateStaffingRuleDto {
+  @IsUUID() branchId: string;
+  /** 1 Pazartesi ... 7 Pazar; verilmezse her gün. */
+  @IsOptional() @IsInt() @Min(1) @Max(7) weekday?: number | null;
+  @IsInt() @Min(0) @Max(1439) startMinute: number;
+  @IsInt() @Min(1) @Max(1440) endMinute: number;
+  @IsOptional() @IsInt() @Min(0) @Max(500) minPeople?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(500) maxPeople?: number | null;
+  @IsOptional() @IsIn(PLANNING_MODES) mode?: (typeof PLANNING_MODES)[number];
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+}
+export class UpdateStaffingRuleDto {
+  @IsOptional() @IsInt() @Min(1) @Max(7) weekday?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1439) startMinute?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(1440) endMinute?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(500) minPeople?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(500) maxPeople?: number | null;
+  @IsOptional() @IsIn(PLANNING_MODES) mode?: (typeof PLANNING_MODES)[number];
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+}
+
+export class PlanningRulesQueryDto {
+  @IsUUID() businessId: string;
+}
+export class UpdatePlanningRulesDto {
+  @IsUUID() businessId: string;
+  @IsInt() @Min(0) @Max(24) minRestHours: number;
+  @IsIn(PLANNING_MODES) restMode: (typeof PLANNING_MODES)[number];
+  /** Verilmezse ya da null ise ardışık gün denetimi kapalıdır. */
+  @IsOptional() @IsInt() @Min(1) @Max(13) maxConsecutiveDays?: number | null;
+  @IsIn(PLANNING_MODES) consecutiveMode: (typeof PLANNING_MODES)[number];
+}
+
+export class StaffingGapsQueryDto {
+  @IsUUID() branchId: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) weekStart: string;
 }

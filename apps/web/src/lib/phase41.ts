@@ -13,7 +13,12 @@ import type {
   OperationalRequest,
   OvertimeList,
   OvertimeRow,
+  PlanningRules,
+  QuickShift,
   ShiftList,
+  StaffingGaps,
+  StaffingRule,
+  Station,
   WorkingHoursReport,
 } from '../api/phase41';
 import { useAccountQuery } from './queries';
@@ -79,4 +84,27 @@ export const useShiftList = (p: ShiftListParams, enabled = true) => useAccountQu
 export function hoursLabel(minutes: number): string {
   const h = Math.round((Math.abs(minutes) / 60) * 100) / 100;
   return `${minutes < 0 ? '−' : ''}${h.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sa`;
+}
+
+// --- Planlama ayarları ---
+export const PLANNING_KEYS = ['planning', 'shifts'];
+const archivedFlag = (archived: boolean) => (archived ? 'true' : undefined);
+export const useStations = (businessId?: string, archived = false, enabled = true) =>
+  useAccountQuery<Station[]>('planning', `/planning/stations${qs({ businessId, archived: archivedFlag(archived) })}`, !!businessId && enabled, ['stations', businessId, archived]);
+export const useQuickShifts = (businessId?: string, archived = false, enabled = true) =>
+  useAccountQuery<QuickShift[]>('planning', `/planning/quick-shifts${qs({ businessId, archived: archivedFlag(archived) })}`, !!businessId && enabled, ['quick-shifts', businessId, archived]);
+export const useStaffingRules = (branchId?: string, archived = false, enabled = true) =>
+  useAccountQuery<StaffingRule[]>('planning', `/planning/staffing-rules${qs({ branchId, archived: archivedFlag(archived) })}`, !!branchId && enabled, ['staffing-rules', branchId, archived]);
+export const usePlanningRules = (businessId?: string, enabled = true) =>
+  useAccountQuery<PlanningRules>('planning', `/planning/rules${qs({ businessId })}`, !!businessId && enabled, ['rules', businessId]);
+export const useStaffingGaps = (branchId?: string, weekStart?: string, enabled = true) =>
+  useAccountQuery<StaffingGaps>('shifts', `/planning/staffing-gaps${qs({ branchId, weekStart })}`, !!branchId && !!weekStart && enabled, ['staffing-gaps', branchId, weekStart]);
+export const MODE_LABEL = { WARN: 'Uyar', BLOCK: 'Engelle' } as const;
+export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+/** "08:30" → 510; okunamazsa null. */
+export function minuteOf(clock: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(clock);
+  if (!m) return null;
+  const v = Number(m[1]) * 60 + Number(m[2]);
+  return Number(m[1]) <= 24 && Number(m[2]) < 60 && v <= 1440 ? v : null;
 }

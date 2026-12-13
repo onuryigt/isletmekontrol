@@ -44,6 +44,7 @@ const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ 
 const AckDocumentsPage = lazy(() => import('./pages/panel/AckDocumentsPage').then((m) => ({ default: m.AckDocumentsPage })));
 const AckDocumentDetailPage = lazy(() => import('./pages/panel/AckDocumentDetailPage').then((m) => ({ default: m.AckDocumentDetailPage })));
 const WorkingHoursPage = lazy(() => import('./pages/panel/WorkingHoursPage').then((m) => ({ default: m.WorkingHoursPage })));
+const PlanningSettingsPage = lazy(() => import('./pages/panel/PlanningSettingsPage').then((m) => ({ default: m.PlanningSettingsPage })));
 const ShiftListPrintPage = lazy(() => import('./pages/panel/ShiftListPrintPage').then((m) => ({ default: m.ShiftListPrintPage })));
 const AckRecordPrintPage = lazy(() => import('./pages/panel/AckRecordPrintPage').then((m) => ({ default: m.AckRecordPrintPage })));
 const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentsPage })));
@@ -255,6 +256,7 @@ export function AppRoutes() {
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />
+          <Route path="planlama-ayarlari" element={<RequirePermission permission="SHIFT_MANAGE"><PlanningSettingsPage /></RequirePermission>} />
           <Route path="calisma-saatleri" element={<RequirePermission permission="REPORT_VIEW"><WorkingHoursPage /></RequirePermission>} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />

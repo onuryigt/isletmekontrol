@@ -282,3 +282,66 @@ export interface ShiftList {
   dayTotals: Record<string, { people: number; minutes: number }>;
   totals: { people: number; shiftCount: number; totalMinutes: number };
 }
+
+// --- Planlama ayarları (41. aşama, 6) ---
+
+export type PlanningMode = 'WARN' | 'BLOCK';
+export interface Station {
+  id: string;
+  businessId: string;
+  name: string;
+  color: string | null;
+  sortOrder: number;
+  archived: boolean;
+}
+export interface QuickShift {
+  id: string;
+  businessId: string;
+  name: string;
+  startMinute: number;
+  endMinute: number;
+  start: string;
+  end: string;
+  overnight: boolean;
+  durationMinutes: number;
+  stationId: string | null;
+  stationName: string | null;
+  sortOrder: number;
+  archived: boolean;
+}
+export interface StaffingRule {
+  id: string;
+  branchId: string;
+  weekday: number | null;
+  startMinute: number;
+  endMinute: number;
+  start: string;
+  end: string;
+  minPeople: number;
+  maxPeople: number | null;
+  mode: PlanningMode;
+  modeLabel: string;
+  note: string | null;
+  label: string;
+  archived: boolean;
+}
+export interface PlanningRuleValues {
+  minRestHours: number;
+  restMode: PlanningMode;
+  maxConsecutiveDays: number | null;
+  consecutiveMode: PlanningMode;
+}
+export interface PlanningRules extends PlanningRuleValues {
+  businessId: string;
+  saved: boolean;
+  canManage: boolean;
+  defaults: PlanningRuleValues;
+}
+export interface StaffingGaps {
+  branchId: string;
+  weekStart: string;
+  ruleCount: number;
+  under: number;
+  over: number;
+  items: { ruleId: string; day: string; kind: 'UNDER' | 'OVER'; start: string; end: string; required: number; planned: number; mode: PlanningMode; message: string }[];
+}

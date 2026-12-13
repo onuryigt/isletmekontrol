@@ -9,6 +9,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -20,6 +21,7 @@ import {
   Menu,
   MenuItem,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -32,7 +34,7 @@ import { dsOf } from '../../design/ds';
 import { availabilityConflict } from '../../lib/availability';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDay, fmtLongDay, shiftTimes, timeOf } from '../../lib/format';
-import { shiftListPath } from '../../lib/phase41';
+import { shiftListPath, useQuickShifts, useStaffingGaps, useStations } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
@@ -310,5 +312,72 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
       </Menu>
       {error != null && <ErrorAlert error={error} />}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Planlama ayarlarıyla bağlantı (41. aşama, 6): hazır vardiyalar, istasyon, kadro
+// ---------------------------------------------------------------------------
+
+/** Hazır vardiyalar: dokunulan saat aralığı (ve varsa istasyonu) forma yazılır. Tanım yoksa hiçbir şey göstermez. */
+export function QuickShiftChips({ businessId, onPick }: { businessId?: string; onPick(start: string, end: string, stationId: string | null): void }) {
+  const quick = useQuickShifts(businessId);
+  if (!quick.data?.length) return null;
+  return (
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır vardiyalar">
+      {quick.data.map((q) => (
+        <Chip key={q.id} size="small" variant="outlined" label={`${q.name} ${q.start}–${q.end}`} onClick={() => onPick(q.start, q.end, q.stationId)} />
+      ))}
+    </Stack>
+  );
+}
+
+/** Vardiyanın istasyonu. İşletmede istasyon tanımlı değilse alan hiç görünmez. */
+export function StationField({ businessId, value, onChange }: { businessId?: string; value: string; onChange(id: string): void }) {
+  const stations = useStations(businessId);
+  const list = stations.data ?? [];
+  if (!list.length) return null;
+  // Arşive kalkmış istasyon seçiliyse seçim boşa düşmesin.
+  const known = list.some((x) => x.id === value);
+  return (
+    <TextField select label="İstasyon" value={known ? value : ''} onChange={(e) => onChange(e.target.value)}>
+      <MenuItem value="">İstasyon yok</MenuItem>
+      {list.map((x) => (
+        <MenuItem key={x.id} value={x.id}>
+          {x.name}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Haftanın kadro kurallarına göre eksik ya da fazla kalan saatleri (planın üstünde). */
+export function StaffingGapsAlert({ branchId, weekStart, enabled }: { branchId: string; weekStart: string; enabled: boolean }) {
+  const gaps = useStaffingGaps(branchId, weekStart, enabled);
+  const [open, setOpen] = useState(false);
+  const data = gaps.data;
+  if (!data || data.branchId !== branchId || data.weekStart !== weekStart || !data.items.length) return null;
+  const parts = [data.under ? `${data.under} aralıkta kadro eksik` : '', data.over ? `${data.over} aralıkta kadro fazla` : ''].filter(Boolean);
+  return (
+    <Alert
+      severity="warning"
+      sx={{ mb: 2, '@media print': { display: 'none' } }}
+      action={
+        <Button color="inherit" size="small" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? 'Gizle' : 'Ayrıntı'}
+        </Button>
+      }
+    >
+      Kadro kurallarına göre bu hafta {parts.join(', ')}.
+      {open && (
+        <Stack component="ul" spacing={0.25} sx={{ pl: 2.5, mt: 1, mb: 0 }} aria-label="Kadro uyarıları">
+          {data.items.map((it) => (
+            <Typography component="li" variant="body2" key={`${it.ruleId}-${it.day}-${it.kind}`}>
+              {fmtLongDay(new Date(`${it.day}T12:00:00`))}: {it.message}
+            </Typography>
+          ))}
+        </Stack>
+      )}
+    </Alert>
   );
 }

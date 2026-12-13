@@ -519,6 +519,8 @@ model Shift {
   startsAt     DateTime @map("starts_at")
   endsAt       DateTime @map("ends_at")
   note         String?
+  /// 41. aşama: vardiyanın çalışılacağı istasyon (bar, kasa, mutfak); boş olabilir.
+  stationId    String?  @map("station_id") @db.Uuid
   createdById  String   @map("created_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -3641,4 +3643,89 @@ model AttendanceCodeLock {
 
   @@index([accountId])
   @@map("attendance_code_locks")
+}
+
+/// 41. aşama (6): planlama ayarları.
+enum PlanningRuleMode {
+  WARN
+  BLOCK
+}
+
+/// İstasyon: vardiyanın çalışılacağı yer (bar, kasa, mutfak). İşletmeye bağlıdır.
+model Station {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  color      String?
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("stations")
+}
+
+/// Hazır vardiya: plana tek dokunuşla yazılan saat aralığı (örn. Açılış 08:00–16:00).
+/// Dakikalar gün başından sayılır; bitiş başlangıçtan küçükse ertesi güne sarkar.
+model QuickShift {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  name        String
+  startMinute Int       @map("start_minute")
+  endMinute   Int       @map("end_minute")
+  stationId   String?   @map("station_id") @db.Uuid
+  sortOrder   Int       @default(0) @map("sort_order")
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("quick_shifts")
+}
+
+/// Kadro kuralı: şubede bir gün (boşsa her gün) ve saat aralığında aynı anda
+/// çalışması gereken en az / en çok kişi. Üst sınır aşılırsa kurala göre uyarılır ya da engellenir.
+model StaffingRule {
+  id          String           @id @default(uuid()) @db.Uuid
+  accountId   String           @map("account_id") @db.Uuid
+  branchId    String           @map("branch_id") @db.Uuid
+  /// 1 Pazartesi ... 7 Pazar; boşsa her gün.
+  weekday     Int?
+  startMinute Int              @map("start_minute")
+  endMinute   Int              @map("end_minute")
+  minPeople   Int              @default(0) @map("min_people")
+  maxPeople   Int?             @map("max_people")
+  mode        PlanningRuleMode @default(WARN)
+  note        String?
+  archivedAt  DateTime?        @map("archived_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId])
+  @@map("staffing_rules")
+}
+
+/// İşletmenin planlama kuralları: iki vardiya arası dinlenme ve ardışık çalışma günü.
+/// Kayıt yoksa dinlenme 11 saat ve uyarı, ardışık gün denetimi kapalıdır.
+model PlanningRule {
+  id                 String           @id @default(uuid()) @db.Uuid
+  accountId          String           @map("account_id") @db.Uuid
+  businessId         String           @unique @map("business_id") @db.Uuid
+  minRestHours       Int              @default(11) @map("min_rest_hours")
+  restMode           PlanningRuleMode @default(WARN) @map("rest_mode")
+  /// Üst üste en fazla çalışma günü; boşsa denetlenmez.
+  maxConsecutiveDays Int?             @map("max_consecutive_days")
+  consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
+  updatedById        String?          @map("updated_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("planning_rules")
 }

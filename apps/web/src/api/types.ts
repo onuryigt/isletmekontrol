@@ -488,6 +488,8 @@ export interface Shift {
   startsAt: string;
   endsAt: string;
   note: string | null;
+  /** 41. aşama: vardiyanın istasyonu. */
+  stationId?: string | null;
   /** Yöneticiye: kişinin bildirdiği müsaitliğe göre bu vardiya (25. aşama). */
   availability?: AvailabilityCheck;
   /** Yalnız kaydetme yanıtında: onaylanarak yazılan uyarılar (36. aşama). */
@@ -496,7 +498,7 @@ export interface Shift {
 
 // ---- Vardiya çakışma ve uyarıları (36. aşama) ----
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
 
 /** Bir vardiya yazılırken çıkan engel (BLOCK) ya da onayla geçilen uyarı (WARN). */
 export interface ShiftIssue {

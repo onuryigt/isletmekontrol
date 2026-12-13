@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, Tx } from '../db/prisma.service';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
@@ -26,6 +26,7 @@ type ShiftRow = {
   startsAt: Date;
   endsAt: Date;
   note: string | null;
+  stationId?: string | null;
   membership: { user: { fullName: string } };
   branch: { name: string };
 };
@@ -58,6 +59,13 @@ export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings
   });
 }
 
+/** İstasyon verildiyse şubenin işletmesinde ve etkin olmalı (41. aşama). */
+async function assertStation(tx: Tx, businessId: string, stationId: string | null | undefined) {
+  if (!stationId) return;
+  const station = await tx.station.findUnique({ where: { id: stationId } });
+  if (!station || station.archivedAt || station.businessId !== businessId) throw new BadRequestException('İstasyon bu işletmede bulunamadı.');
+}
+
 export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warnings?: ShiftIssue[]) {
   return {
     id: s.id,
@@ -68,6 +76,8 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     startsAt: s.startsAt,
     endsAt: s.endsAt,
     note: s.note,
+    /** 41. aşama: vardiyanın istasyonu (yoksa null). */
+    stationId: s.stationId ?? null,
     /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
     ...(availability ? { availability } : {}),
     /** Kaydederken onaylanan uyarılar (36. aşama); yalnız kaydetme yanıtında. */
@@ -123,6 +133,7 @@ export class ShiftsService {
       }
       const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch)).get(dto.membershipId)!;
       assertShiftAllowed(found, dto);
+      await assertStation(tx, branch.businessId, dto.stationId);
       const availability = found.availability;
       const shift = await tx.shift.create({
         data: {
@@ -132,6 +143,7 @@ export class ShiftsService {
           startsAt: start,
           endsAt: end,
           note: dto.note || null,
+          stationId: dto.stationId ?? null,
           createdById: access.userId,
         },
         include: SHIFT_INCLUDE,
@@ -231,9 +243,10 @@ export class ShiftsService {
         membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
       // Yalnız not değişiyorsa uyarılar yeniden sorulmaz; engeller her zaman denetlenir.
       assertShiftAllowed(found, dto, { warnings: planChanged });
+      if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
       const shift = await tx.shift.update({
         where: { id },
-        data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null },
+        data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null, ...(dto.stationId !== undefined ? { stationId: dto.stationId } : {}) },
         include: SHIFT_INCLUDE,
       });
       const tz = branchTimeZone(branch);

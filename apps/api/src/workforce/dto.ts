@@ -40,6 +40,8 @@ export class CreateShiftDto {
   @IsISO8601() startsAt: string;
   @IsISO8601() endsAt: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  /** 41. aşama: vardiyanın çalışılacağı istasyon. */
+  @IsOptional() @IsUUID() stationId?: string | null;
   /** Kişi o saatlerde uygun olmadığını bildirmişse yine de yaz (25. aşama). */
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
   /** Bütün uyarıları (kısa dinlenme, haftalık sınır, müsaitlik) görüp onayladım (36. aşama). */
@@ -61,6 +63,7 @@ export class UpdateShiftDto {
   @IsOptional() @IsISO8601() startsAt?: string;
   @IsOptional() @IsISO8601() endsAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
+  @IsOptional() @IsUUID() stationId?: string | null;
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
   @IsOptional() @IsBoolean() allowWarnings?: boolean;
 }

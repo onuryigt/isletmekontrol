@@ -62,7 +62,7 @@ import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
-import { CopyShiftToWeekDialog, QuickHoursInput, ShiftListMenu } from './ShiftPlanExtras';
+import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
 type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
@@ -282,6 +282,7 @@ export function ShiftPlanPage() {
       )}
       {sum && <WeekTiles summary={sum} />}
       {sum && <WeekAlerts summary={sum} />}
+      {branchId && <StaffingGapsAlert branchId={branchId} weekStart={weekStart} enabled={canManage} />}
       {waiting > 0 && (
         <Alert
           severity="warning"
@@ -452,6 +453,7 @@ export function ShiftPlanPage() {
         <ShiftDialog
           editing={editing}
           branchId={branchId}
+          businessId={branches.data?.find((b) => b.id === branchId)?.businessId}
           people={people}
           availabilityOf={availability.data ? availabilityOf : undefined}
           weekDays={days}
@@ -466,6 +468,7 @@ export function ShiftPlanPage() {
 function ShiftDialog({
   editing,
   branchId,
+  businessId,
   people,
   availabilityOf,
   weekDays,
@@ -474,6 +477,8 @@ function ShiftDialog({
 }: {
   editing: Editing;
   branchId: string;
+  /** Şubenin işletmesi: hazır vardiyalar ve istasyonlar işletme genelinde tanımlıdır (41. aşama). */
+  businessId?: string;
   people: StaffPerson[];
   /** Plan haftasının müsaitlik bilgisi (yalnız o hafta içindeki günler için). */
   availabilityOf?: AvailabilityLookup;
@@ -489,6 +494,7 @@ function ShiftDialog({
   const [end, setEnd] = useState(s ? timeOf(s.endsAt) : (editing.end ?? '17:00'));
   const [copying, setCopying] = useState(false);
   const [note, setNote] = useState(s?.note ?? '');
+  const [stationId, setStationId] = useState(s?.stationId ?? '');
   const save = useAccountMutation(
     (api, body: object) => (s ? api.patch<Shift>(`/shifts/${s.id}`, body) : api.post<Shift>('/shifts', body)),
     ['shifts', 'attendance-me'],
@@ -528,7 +534,14 @@ function ShiftDialog({
   function submit(e: FormEvent) {
     e.preventDefault();
     const { startsAt, endsAt } = shiftTimes(day, start, end);
-    const base = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() || (s ? null : undefined) };
+    const base = {
+      membershipId,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      note: note.trim() || (s ? null : undefined),
+      // İstasyon yalnız seçildiyse ya da değiştiyse gönderilir.
+      ...(stationId !== (s?.stationId ?? '') ? { stationId: stationId || null } : {}),
+    };
     // Uyarılar formda göründüyse "Yine de kaydet" onay sayılır.
     const body = { ...(s ? base : { ...base, branchId }), ...(confirmInline ? { allowWarnings: true } : {}) };
     save.mutate(body, {
@@ -563,6 +576,14 @@ function ShiftDialog({
               ))}
             </TextField>
             <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <QuickShiftChips
+              businessId={businessId}
+              onPick={(qs, qe, station) => {
+                setStart(qs);
+                setEnd(qe);
+                if (station) setStationId(station);
+              }}
+            />
             <Stack direction="row" spacing={2}>
               <TextField fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
@@ -575,6 +596,7 @@ function ShiftDialog({
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
+            <StationField businessId={businessId} value={stationId} onChange={setStationId} />
             <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. açılış, kasa" />
             <ShiftIssueBox tone="block" title="Bu vardiya yazılamaz" issues={blocked ? blocks : (raceBlocks ?? [])} />
             {!blocked && <ShiftIssueBox tone="warn" title={planChanged ? 'Kaydetmeden önce bakın' : 'Bu vardiyadaki uyarılar'} issues={warns} />}
