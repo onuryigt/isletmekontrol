@@ -105,6 +105,14 @@ const PlatformPaymentsPage = platformPage('PlatformPaymentsPage');
 const PlatformInvoicesPage = platformPage('PlatformInvoicesPage');
 const PlatformNoticesPage = platformPage('PlatformNoticesPage');
 const PlatformAuditPage = platformPage('PlatformAuditPage');
+// 51. aşama: durum akışı, rehberler, yenilikler, yardım ve panel içi "sayfa bulunamadı".
+const ActivityPage = lazy(() => import('./pages/panel/pano/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const GuidesPage = lazy(() => import('./pages/panel/help/GuidesPage').then((m) => ({ default: m.GuidesPage })));
+const HelpPage = lazy(() => import('./pages/panel/help/HelpPage').then((m) => ({ default: m.HelpPage })));
+const ReleaseNotesPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNotesPage })));
+const ReleaseNoteDetailPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNoteDetailPage })));
+const PanelNotFound = lazy(() => import('./components/shell/PanelNotFound').then((m) => ({ default: m.PanelNotFound })));
+const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
 const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
@@ -376,6 +384,12 @@ export function AppRoutes() {
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
+          <Route path="akis" element={<ActivityPage />} />
+          <Route path="rehberler" element={<GuidesPage />} />
+          <Route path="yenilikler" element={<ReleaseNotesPage />} />
+          <Route path="yenilikler/:slug" element={<ReleaseNoteDetailPage />} />
+          <Route path="yardim" element={<HelpPage />} />
+          <Route path="*" element={<PanelNotFound />} />
         </Route>
         <Route
           path="/yonetim"
@@ -396,6 +410,7 @@ export function AppRoutes() {
           <Route path="faturalar" element={<PlatformInvoicesPage />} />
           <Route path="epostalar" element={<PlatformNoticesPage />} />
           <Route path="kayit" element={<PlatformAuditPage />} />
+          <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
         </Route>
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />

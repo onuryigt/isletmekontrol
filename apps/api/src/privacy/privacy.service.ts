@@ -439,6 +439,9 @@ export class PrivacyService {
       const taskRecurrences = await tx.taskRecurrence.findMany({ orderBy: { createdAt: 'asc' } });
       const taskTemplates = await tx.taskTemplate.findMany({ orderBy: { createdAt: 'asc' } });
       const taskPoolItems = await tx.taskPoolItem.findMany({ orderBy: { createdAt: 'asc' } });
+      // Rehber ilerlemesi ve okunan yenilikler (51. aşama).
+      const guideProgress = await tx.guideProgress.findMany({ orderBy: { createdAt: 'asc' } });
+      const releaseNoteReads = await tx.releaseNoteRead.findMany({ orderBy: { readAt: 'asc' } });
       // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
       const personnel = await accountPersonnelExport(tx, access.accountId);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
@@ -527,6 +530,8 @@ export class PrivacyService {
         taskRecurrences,
         taskTemplates,
         taskPoolItems,
+        guideProgress,
+        releaseNoteReads,
         leaveRequests: leaves,
         shiftRequests,
         availability,

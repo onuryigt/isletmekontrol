@@ -1,0 +1,63 @@
+import { Controller, Get, Query } from '@nestjs/common';
+import { Type } from 'class-transformer';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+
+import { Access } from '../access/access';
+import { CurrentAccess } from '../common/decorators';
+import { ActivityService } from './activity.service';
+import { PanoService } from './pano.service';
+import { PERIOD_PRESETS, PeriodPreset } from './period-range';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+
+export class PanoQueryDto {
+  @IsOptional() @IsIn(PERIOD_PRESETS, { message: 'Dönem geçersiz.' }) preset?: PeriodPreset;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class ActivityQueryDto {
+  @IsOptional() @IsString() @MaxLength(30) category?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() actorUserId?: string;
+  @IsOptional() @IsDateString() before?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+}
+
+/**
+ * Pano kartları (51. aşama): dönem seçicisi, kasa verisi tazeliği, canlı
+ * şerit ve durum akışı. Genel bakış denetleyicisiyle aynı önek; her uç kendi
+ * iznini serviste denetler.
+ */
+@Controller('overview')
+export class PanoController {
+  constructor(
+    private readonly pano: PanoService,
+    private readonly activity: ActivityService,
+  ) {}
+
+  @Get('period')
+  period(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.pano.period(access, q);
+  }
+
+  @Get('freshness')
+  freshness(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.pano.freshness(access, q);
+  }
+
+  @Get('pulse')
+  pulse(@CurrentAccess() access: Access) {
+    return this.pano.pulse(access);
+  }
+
+  @Get('activity')
+  list(@CurrentAccess() access: Access, @Query() q: ActivityQueryDto) {
+    return this.activity.list(access, q);
+  }
+}

@@ -14,6 +14,7 @@ import { AttentionCard } from './AttentionList';
 import { DailyOverview } from './DailyOverview';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
+import { PanoSection } from './pano/PanoSection';
 
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
 function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
@@ -137,6 +138,7 @@ export function OverviewPage() {
           {TEAM_PERMISSIONS.some((p) => can(access, p)) && <TeamSection day="" branchId="" multiBranch={(branches.data?.length ?? 0) > 1} />}
         </Box>
       )}
+      <PanoSection />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
