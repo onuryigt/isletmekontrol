@@ -5,7 +5,7 @@
  * işlem günlüğü ("şüpheli işlemler"). Terminal: sebepler, indirim türleri,
  * kurallar ve giriş yapan kişinin işlem yetkileri; onaylayabilecek kişiler.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -15,7 +15,8 @@ import { PosEventsService } from './events.service';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
-import { approversFor, opsPolicy, reasonOptions } from './ticket-ops';
+import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
+import { resolveRule, suspiciousFlags } from './approvals';
 import { activeAt } from './promotions';
 
 const PERM = 'POS_MANAGE';
@@ -67,9 +68,9 @@ export class PosOpsService {
     return b;
   }
 
-  /** Kurallar değişti: işletmenin terminalleri işlem verisini yeniden okur. */
-  private async notify(tx: Tx, businessId: string) {
-    const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+  /** Kurallar değişti: işletmenin (şube kuralında yalnız o şubenin) terminalleri işlem verisini yeniden okur. */
+  private async notify(tx: Tx, businessId: string, branchId?: string) {
+    const ids = branchId ? [branchId] : (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
     if (ids.length) this.events.publish(ids, { type: 'settings' });
   }
 
@@ -79,14 +80,20 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       const b = await this.business(tx, businessId);
-      const [policy, reasons, discounts, rules, limits, roles] = await Promise.all([
+      const [policy, reasons, discounts, allRules, limits, roles, branches, pinned] = await Promise.all([
         opsPolicy(tx, businessId),
         tx.posReason.findMany({ where: { businessId }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posDiscount.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posApprovalRule.findMany({ where: { businessId } }),
         tx.posRoleLimit.findMany({ where: { businessId } }),
         tx.role.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, isOwner: true, permissions: { select: { permission: true } } } }),
+        tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, businessId: true } }),
+        pinHolders(tx, access.accountId),
       ]);
+      // POS-4b: işletme geneli (branchId boş) ve şube kuralları ayrı listelenir.
+      const rules = allRules.filter((r) => !r.branchId);
+      const branchName = new Map(branches.map((x) => [x.id, x.name]));
+      const approversAt = (br: { id: string; businessId: string }) => pinned.filter((m) => m.access.coversBranch('POS_APPROVE', br)).length;
       const ruleOf = new Map(rules.map((r) => [r.action, r]));
       const limitOf = new Map(limits.map((l) => [l.roleId, l]));
       const policyRow = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { updatedByName: true, updatedAt: true } });
@@ -120,6 +127,14 @@ export class PosOpsService {
               updatedAt: l?.updatedAt ?? null,
             };
           }),
+        /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */
+        branchRules: allRules
+          .filter((r) => r.branchId)
+          .map((r) => ({ branchId: r.branchId, branchName: branchName.get(r.branchId!) ?? null, action: r.action, label: APPROVAL_ACTION_LABEL[r.action as ApprovalAction] ?? r.action, enabled: r.enabled, threshold: r.threshold, permission: ACTION_PERMISSION[r.action as ApprovalAction] ?? null, updatedByName: r.updatedByName, updatedAt: r.updatedAt }))
+          .sort((a, b) => (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr') || a.action.localeCompare(b.action)),
+        /** POS-4b: şubeler ve satış ekranı PIN'i + onay yetkisi olan kişi sayısı (0 ise o şubede etkin kural kaydedilemez). */
+        branches: branches.map((x) => ({ id: x.id, name: x.name, approverCount: approversAt(x) })),
+        approverCount: pinned.filter((m) => branches.some((x) => m.access.coversBranch('POS_APPROVE', x))).length,
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
       };
     });
@@ -234,20 +249,46 @@ export class PosOpsService {
     });
   }
 
+  /**
+   * Onay kuralları. `branchId` verilirse şube kuralıdır (o işlem için işletme
+   * kuralını ezer); `inherit: true` şube kuralını siler (işletme kuralına döner).
+   * Etkin kural, o kapsamda onaylayabilecek kimse (satış ekranı PIN'i, POS_APPROVE
+   * ve işlemin yetkisi) yoksa kaydedilmez: 422 APPROVER_REQUIRED.
+   */
   putRules(access: Access, dto: PutRulesDto) {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
+      const branchId = dto.branchId ?? null;
+      const scope = await tx.branch.findMany({ where: { businessId: dto.businessId, archivedAt: null, ...(branchId ? { id: branchId } : {}) }, select: { id: true, businessId: true, name: true } });
+      if (branchId && !scope.length) throw new NotFoundException('Şube bulunamadı.');
+      if (!branchId && dto.rules.some((r) => r.inherit)) throw bad('POS_RULE_INVALID', 'İşletme kuralına dönüş yalnız şube kuralında seçilir.');
+      const enabled = dto.rules.filter((r) => !r.inherit && r.enabled);
+      if (enabled.length) {
+        const pinned = await pinHolders(tx, access.accountId);
+        const missing = enabled.filter((r) => !pinned.some((m) => scope.some((b) => canApprove(m, b, ACTION_PERMISSION[r.action]))));
+        if (missing.length) {
+          throw new UnprocessableEntityException({
+            statusCode: 422,
+            code: 'APPROVER_REQUIRED',
+            actions: missing.map((r) => r.action),
+            ...(branchId ? { branchId } : {}),
+            message: `${branchId ? `${scope[0].name} şubesinde` : 'Bu işletmede'} ${missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ')} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.`,
+          });
+        }
+      }
       const by = await actorName(tx, access);
       for (const r of dto.rules) {
-        await tx.posApprovalRule.upsert({
-          where: { businessId_action: { businessId: dto.businessId, action: r.action } },
-          create: { accountId: access.accountId, businessId: dto.businessId, action: r.action, enabled: r.enabled, threshold: r.threshold, updatedByName: by },
-          update: { enabled: r.enabled, threshold: r.threshold, updatedByName: by },
-        });
+        const existing = await tx.posApprovalRule.findFirst({ where: { businessId: dto.businessId, branchId, action: r.action } });
+        if (r.inherit) {
+          if (existing) await tx.posApprovalRule.delete({ where: { id: existing.id } });
+          continue;
+        }
+        if (existing) await tx.posApprovalRule.update({ where: { id: existing.id }, data: { enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
+        else await tx.posApprovalRule.create({ data: { accountId: access.accountId, businessId: dto.businessId, branchId, action: r.action, enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
       }
-      await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: 'Business', entityId: dto.businessId, meta: { rules: dto.rules.map((r) => ({ ...r })) } });
-      await this.notify(tx, dto.businessId);
+      await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: branchId ? 'Branch' : 'Business', entityId: branchId ?? dto.businessId, meta: { businessId: dto.businessId, branchId, rules: dto.rules.map((r) => ({ ...r })) } });
+      await this.notify(tx, dto.businessId, branchId ?? undefined);
       return { ok: true };
     });
   }
@@ -311,11 +352,8 @@ export class PosOpsService {
       const rows = events.map((e) => {
         const p = (e.payload ?? {}) as Record<string, unknown>;
         const a = e.approvalId ? approvalOf.get(e.approvalId) : undefined;
-        const flags: Flag[] = [];
-        if (e.type === 'CANCEL_TICKET' && e.amount) flags.push('CANCEL_SENT');
-        if (e.type === 'DISCOUNT' && typeof p.percent === 'number' && p.percent >= 30) flags.push('LARGE_DISCOUNT');
-        if (e.type === 'PRICE_OVERRIDE' && typeof p.from === 'number' && typeof p.to === 'number' && p.from > 0 && (p.from - p.to) * 100 >= 30 * p.from) flags.push('PRICE_DROP');
-        if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && (voidsPerDay.get(dayKey(e)) ?? 0) >= 5) flags.push('REPEATED_VOID');
+        // Kurallar onay geçmişiyle ortak (approvals.ts `suspiciousFlags`).
+        const flags: Flag[] = suspiciousFlags(e, voidsPerDay.get(dayKey(e)) ?? 0);
         return {
           id: e.id,
           at: e.createdAt,
@@ -469,7 +507,7 @@ export class PosOpsService {
       const [policy, discounts, rules] = await Promise.all([
         opsPolicy(tx, ctx.businessId),
         tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-        tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, enabled: true } }),
+        tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, OR: [{ branchId: null }, { branchId: ctx.branchId }] } }),
       ]);
       const reasons: Record<string, { name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ name: o.name, needsNote: o.needsNote }));
@@ -479,7 +517,11 @@ export class PosOpsService {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope })),
         policy,
-        rules: rules.map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
+        // POS-4b: terminalin şubesine göre çözülmüş etkin kurallar (şube kuralı işletme kuralını ezer).
+        rules: APPROVAL_ACTIONS.flatMap((a) => {
+          const r = resolveRule(rules, a, ctx.branchId);
+          return r?.enabled ? [{ action: a, threshold: r.threshold, scope: r.scope }] : [];
+        }),
         limit: limit
           ? {
               maxDiscountPercent: limit.maxDiscountPercent,
