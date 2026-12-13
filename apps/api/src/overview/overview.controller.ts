@@ -4,11 +4,17 @@ import { IsOptional, IsUUID, Matches } from 'class-validator';
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import { OverviewService } from './overview.service';
+import { TeamService } from './team.service';
 import { TodayService } from './today.service';
 
 export class DailyOverviewQueryDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) day?: string;
   @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class TeamQueryDto {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) day?: string;
   @IsOptional() @IsUUID() branchId?: string;
 }
 
@@ -25,6 +31,7 @@ export class OverviewController {
   constructor(
     private readonly overview: OverviewService,
     private readonly todayService: TodayService,
+    private readonly teamService: TeamService,
   ) {}
 
   @Get('daily')
@@ -36,5 +43,11 @@ export class OverviewController {
   @Get('today')
   today(@CurrentAccess() access: Access, @Query() q: TodayQueryDto) {
     return this.todayService.today(access, q);
+  }
+
+  /** Günün ekibi: vardiyalar ve durumları, plansız girişler, günün görevleri. Her bölüm kendi izniyle; izin yoksa null. */
+  @Get('team')
+  team(@CurrentAccess() access: Access, @Query() q: TeamQueryDto) {
+    return this.teamService.team(access, q);
   }
 }

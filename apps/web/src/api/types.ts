@@ -1869,3 +1869,68 @@ export interface PosFlaggedReceipt {
   discount: number;
   issues: { code: string; label: string }[];
 }
+
+// ---- Genel bakış: günün ekibi ----
+
+export type TeamShiftState = 'PLANNED' | 'UPCOMING' | 'NOT_ARRIVED' | 'WORKING' | 'ON_BREAK' | 'DONE' | 'ABSENT' | 'ON_LEAVE';
+
+export interface TeamShift {
+  id: string;
+  branchId: string;
+  branchName: string;
+  membershipId: string;
+  personName: string;
+  roleName: string;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  state: TeamShiftState;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  firstClockIn: string | null;
+  lastClockOut: string | null;
+}
+
+export interface TeamUnplanned {
+  membershipId: string;
+  personName: string;
+  roleName: string;
+  branchId: string;
+  branchName: string;
+  firstClockIn: string;
+  lastClockOut: string | null;
+  onBreak: boolean;
+}
+
+export interface TeamTasks {
+  total: number;
+  done: number;
+  open: number;
+  overdue: number;
+  photoPending: number;
+  branches: { branchId: string; branchName: string; total: number; done: number; overdue: number }[];
+  next: { id: string; title: string; branchName: string; dueAt: string | null; assigneeName: string | null }[];
+}
+
+/** /overview/team: her bölüm kendi izniyle gelir; izin yoksa null. */
+export interface TeamDay {
+  day: string;
+  isToday: boolean;
+  timeZone: string;
+  asOf: string;
+  graceMinutes: number;
+  statusKnown: boolean;
+  shifts: TeamShift[] | null;
+  unplanned: TeamUnplanned[] | null;
+  counts: {
+    planned: number;
+    working: number;
+    onBreak: number;
+    late: number;
+    notArrived: number;
+    absent: number;
+    onLeave: number;
+    unplanned: number;
+  } | null;
+  tasks: TeamTasks | null;
+}
