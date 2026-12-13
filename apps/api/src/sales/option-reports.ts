@@ -25,7 +25,17 @@ export interface OptionReportCtx {
   businessIds: string[];
   groupBy?: string;
   q?: string;
+  /** d1c: seçim grubu çoklu süzgeci (grup kimlikleri). */
+  groupIds?: string[];
   limit: number;
+}
+
+/** Kardo ile aynı: seçenek raporlarında en uzun aralık 730 gün (B·R267–R269). */
+export const OPTION_REPORT_MAX_DAYS = 730;
+
+/** Seçim grubu çoklu süzgeci (`col` grup kimliği sütunu). */
+function groupFilter(ctx: OptionReportCtx, col: Sql): Sql {
+  return ctx.groupIds?.length ? sql`${col} = ANY(${ctx.groupIds}::uuid[])` : sql`TRUE`;
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -54,13 +64,16 @@ function tab(groupBy: string | undefined): Sql {
 const EXTRA = sql`(CASE WHEN l.kind = 'PORTION' THEN ROUND(l.price_delta * l.quantity) ELSE l.total END)`;
 
 export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
-  const search = ctx.q?.trim() ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  // Arama üst kalemin ürün adına da bakar ("Latte" yazınca Latte'de seçilenler).
+  const search = ctx.q?.trim()
+    ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.id = l.parent_line_id AND pp.name ILIKE ${like(ctx.q)}))`
+    : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
       COALESCE(SUM(l.quantity), 0)::float8 AS quantity, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra,
       COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines
     ${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
-    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${search}
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}
     GROUP BY 1, 2, 3 ORDER BY 1, quantity DESC, 2 LIMIT ${ctx.limit}`);
   const groupQty = new Map<string, number>();
   for (const r of raw) groupQty.set(String(r.grp), (groupQty.get(String(r.grp)) ?? 0) + num(r.quantity));
@@ -108,7 +121,7 @@ export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult
     LEFT JOIN pos_menu_items mi ON mi.id = p.menu_item_id
     LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
     LEFT JOIN sold ON sold.menu_item_id = p.menu_item_id
-    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${search}
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}
     GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
   const rows = raw.map((r) => {
     const productQty = num(r.product_qty);
@@ -173,6 +186,14 @@ export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult>
     { key: 'revenue', label: 'Menü cirosu', value: menuQty.reduce((a, r) => a + num(r.revenue), 0), kind: 'money' },
     { key: 'delta', label: 'Fiyat farkı cirosu', value: rows.reduce((a, r) => a + r.delta, 0), kind: 'money', hint: 'Fark ödenen bileşenlerden' },
   ];
+  // d1c: en çok ve en az seçilen bileşen yan yana (bölüm içinde seçilme payına göre).
+  const ranked = rows.filter((r) => r.quantity > 0).sort((a, b) => b.share - a.share || b.quantity - a.quantity);
+  if (ranked.length > 1) {
+    const top = ranked[0];
+    const low = ranked[ranked.length - 1];
+    cards.push({ key: 'top', label: 'En çok seçilen bileşen', value: `${top.component} (${top.slot}, %${top.share})`, kind: 'text' });
+    cards.push({ key: 'low', label: 'En az seçilen bileşen', value: `${low.component} (${low.slot}, %${low.share})`, kind: 'text' });
+  }
   return {
     columns: [c('menu', 'Menü'), c('slot', 'Bölüm'), c('component', 'Bileşen'), c('quantity', 'Adet', 'number'), c('share', 'Bölüm içi pay', 'percent'), c('perMenu', 'Menü başına', 'number'), c('delta', 'Fiyat farkı', 'money'), c('revenue', 'Paylaştırılan ciro', 'money')],
     rows,
@@ -197,7 +218,7 @@ export async function optionGroups(ctx: OptionReportCtx): Promise<ReportResult> 
       (SELECT COUNT(*) FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL WHERE x.group_id = g.id)::int AS products,
       COALESCE(u.qty, 0)::float8 AS qty, COALESCE(u.extra, 0)::float8 AS extra, COALESCE(u.lines, 0)::int AS lines
     FROM pos_option_groups g JOIN businesses bz ON bz.id = g.business_id LEFT JOIN used u ON u.gid = g.id
-    WHERE g.business_id = ANY(${ctx.businessIds}::uuid[]) AND ${tabSql} AND ${search}
+    WHERE g.business_id = ANY(${ctx.businessIds}::uuid[]) AND ${tabSql} AND ${groupFilter(ctx, sql`g.id`)} AND ${search}
     ORDER BY g.archived_at IS NOT NULL, g.sort_order, g.name LIMIT ${ctx.limit}`);
   const multi = ctx.businessIds.length > 1;
   const rows = raw.map((r) => ({

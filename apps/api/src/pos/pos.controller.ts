@@ -46,6 +46,7 @@ import { PosEventsService } from './events.service';
 import { PosFloorAdminService } from './floor-admin.service';
 import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
+import { CopyNameDto } from './pos.dto';
 import { AreaOrderDto, BulkTablesDto, BusinessSettingsQueryDto, CreateAreaDto, CreateProfileDto, FloorPlanQueryDto, LockDto, PutSettingsDto, SaveLayoutDto, StockOutDto, UpdateAreaDto, UpdateProfileDto } from './pos3.dto';
 
 /** SSE: canlılık sinyali ve oturumun yeniden denetlenme aralığı. */
@@ -173,8 +174,8 @@ export class PosAdminController {
 
   @Post('option-groups/:id/copy')
   @RequirePermission('POS_MANAGE')
-  copyOptionGroup(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.options.copyGroup(access, id);
+  copyOptionGroup(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CopyNameDto) {
+    return this.options.copyGroup(access, id, dto);
   }
 
   @Put('menu/items/:id/option-groups')
@@ -210,8 +211,8 @@ export class PosAdminController {
 
   @Post('set-slots/:id/copy')
   @RequirePermission('POS_MANAGE')
-  copySetSlot(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.options.copySlot(access, id);
+  copySetSlot(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CopyNameDto) {
+    return this.options.copySlot(access, id, dto);
   }
 
   @Put('menu/items/:id/set-slots')

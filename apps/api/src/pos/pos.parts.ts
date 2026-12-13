@@ -13,6 +13,8 @@ import { PosEventsService } from './events.service';
 import { PosFloorAdminService } from './floor-admin.service';
 import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
+import { PosOptionExtrasController } from './options-extra.controller';
+import { PosOptionRecipesService } from './option-recipes.service';
 
-export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController];
-export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService];
+export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOptionExtrasController];
+export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOptionRecipesService];

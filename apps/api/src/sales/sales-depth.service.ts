@@ -27,7 +27,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { DepthQueryDto, DepthReport } from './dto';
-import { OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
+import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
 
@@ -107,10 +107,10 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'discounts', title: 'İndirimler', group: GROUPS.audit, description: 'İndirimler adına, sebebine ya da garsona göre: kaç fişte, ne kadar.', filters: ['range', 'groupBy'] },
   { slug: 'treats', title: 'İkramlar', group: GROUPS.audit, description: 'İkram edilen ürünler: ürüne, garsona ya da güne göre adet ve liste değeri.', filters: ['range', 'groupBy'] },
   // POS-2 (satış ekranı): seçim grubu, ürün opsiyonu, menü bileşeni ve seçim grubu özeti.
-  { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'q'] },
-  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'q'] },
+  { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'q'] },
+  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'q'] },
   { slug: 'set-components', title: 'Menü bileşenleri', group: GROUPS.options, description: 'Set menülerde hangi bölümde hangi bileşen seçildi: adet, bölüm içi pay, fiyat farkı ve paylaştırılan ciro.', filters: ['range', 'q'] },
-  { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'q'] },
+  { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'optionGroups', 'q'] },
   { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı; seçtiğiniz ürünlerle de.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
 ];
 
@@ -158,6 +158,14 @@ const methodText = (v: unknown) => (PAYMENT_LABEL as Record<string, string>)[Str
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
 
 /** Çoklu ürün süzgeci: "a,b%2Cc" → ["a", "b,c"]. En fazla 100 ürün. */
+/** d1c: seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
+export function optionGroupIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const ids = [...new Set(raw.split(',').map((x) => x.trim()).filter(Boolean))];
+  if (ids.length > 100 || ids.some((x) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))) throw new BadRequestException('Seçim grubu süzgeci okunamadı.');
+  return ids;
+}
+
 export function productKeys(raw: string | undefined): string[] {
   if (!raw) return [];
   const keys = raw
@@ -328,10 +336,11 @@ export class SalesDepthService {
   private optionCtx(ctx: Ctx): OptionReportCtx {
     return {
       tx: ctx.tx,
-      where: and([this.ids(ctx.scope), this.days(this.range(ctx)), DONE]),
+      where: and([this.ids(ctx.scope), this.days(this.range(ctx, OPTION_REPORT_MAX_DAYS)), DONE]),
       businessIds: [...new Set(ctx.scope.branches.map((b) => b.businessId))],
       groupBy: ctx.q.groupBy,
       q: ctx.q.q,
+      groupIds: optionGroupIds(ctx.q.optionGroups),
       limit: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS,
     };
   }
@@ -414,6 +423,12 @@ export class SalesDepthService {
         tables: tables.map((t) => ({ value: t.key, label: [t.section, t.name].filter(Boolean).join(' / '), branch: t.branch })),
         groups,
         methods: METHODS.map((m) => ({ value: m, label: PAYMENT_LABEL[m] })),
+        // d1c: seçenek raporlarının seçim grubu süzgeci (arşivdekiler sonda).
+        optionGroups: (
+          await tx.posOptionGroup.findMany({ where: { businessId: { in: [...new Set(ctx.scope.branches.map((b) => b.businessId))] } }, select: { id: true, name: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 300 })
+        )
+          .sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))
+          .map((g) => ({ value: g.id, label: g.archivedAt ? `${g.name} (arşivde)` : g.name })),
       };
     });
   }

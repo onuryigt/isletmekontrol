@@ -75,6 +75,11 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- POS-2b → profil varsayılanı (d1c): Kardo'da satış ayarı ----
+  /** Seçenek penceresi eklemeden sonra açık kalsın (kasiyer terminalde değiştirirse onun tercihi geçer). */
+  keepChoiceOpen: boolean;
+  /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt (kapalıysa ürün bayrağı geçer). */
+  splitOptionsPerUnit: boolean;
 }
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
@@ -102,6 +107,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  keepChoiceOpen: false,
+  splitOptionsPerUnit: false,
 };
 
 export type SettingKey = keyof PosSettingsValues;

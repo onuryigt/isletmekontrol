@@ -127,6 +127,8 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
       // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).
       ...(l.showWhenOptionIds.length ? { showWhen: l.showWhenOptionIds } : {}),
+      // Ürün bağında gizlenen seçenekler (bu üründe sorulmaz).
+      ...(l.hiddenOptionIds?.length ? { hidden: l.hiddenOptionIds } : {}),
     });
     groupsOf.set(l.itemId, list);
   }
@@ -140,11 +142,12 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   const slotsOf = new Map<string, CatalogSlot[]>();
   for (const l of links) {
     const s = l.slot;
-    const components = (
+    // Geçici kapalı bölümün bileşeni yoktur (seçilemez); zorunluysa menü satılamaz.
+    const components = s.pausedAt ? [] : (
       s.sourceCategoryId ? catItems.filter((c) => c.menuCategoryId === s.sourceCategoryId).map((c) => component(c, 0, false)) : s.items.map((i) => (rows.has(i.menuItemId) ? component(rows.get(i.menuItemId)!, i.priceDelta, i.isDefault) : null))
     ).filter((c): c is CatalogComponent => !!c);
     const list = slotsOf.get(l.setItemId) ?? [];
-    list.push({ id: s.id, name: s.name, prompt: s.prompt, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, alternativeGroup: l.alternativeGroup?.trim() || null, components });
+    list.push({ id: s.id, name: s.name, prompt: s.prompt, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, alternativeGroup: l.alternativeGroup?.trim() || null, components, ...(s.pausedAt ? { paused: true } : {}) });
     slotsOf.set(l.setItemId, list);
   }
 

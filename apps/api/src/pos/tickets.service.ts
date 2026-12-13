@@ -459,6 +459,27 @@ export class PosTicketsService {
     throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
   }
 
+  /**
+   * d1c: birden çok ürüne bağlı porsiyon barkodunun adayları (Kardo
+   * `barcode_search` seçim listesi): şubede satıştaki, tükenmemiş ve bu boyu
+   * gizlemeyen ürünler; ad, boy ve o boyla birim fiyat.
+   */
+  private async barcodeCandidates(tx: Tx, ctx: StaffCtx, optionId: string) {
+    const opt = await tx.posOption.findUniqueOrThrow({ where: { id: optionId }, select: { id: true, name: true, priceDelta: true, groupId: true } });
+    const links = await tx.posMenuItemOptionGroup.findMany({
+      where: { groupId: opt.groupId, item: { archivedAt: null, active: true, businessId: ctx.businessId } },
+      select: { hiddenOptionIds: true, item: { select: { id: true, name: true, price: true, active: true, archivedAt: true, sortOrder: true, prices: { where: { branchId: ctx.branchId } } } } },
+    });
+    const out = await tx.posStockOut.findMany({ where: { branchId: ctx.branchId, menuItemId: { in: links.map((l) => l.item.id) } }, select: { menuItemId: true, remaining: true } });
+    const soldOut = new Set(out.filter((r) => r.remaining === null || r.remaining <= 0).map((r) => r.menuItemId));
+    return links
+      .filter((l) => !l.hiddenOptionIds.includes(opt.id))
+      .map((l) => ({ l, e: effectivePrice(l.item, l.item.prices[0]) }))
+      .filter(({ l, e }) => e.available && !soldOut.has(l.item.id))
+      .sort((a, b) => a.l.item.sortOrder - b.l.item.sortOrder || a.l.item.name.localeCompare(b.l.item.name, 'tr'))
+      .map(({ l, e }) => ({ menuItemId: l.item.id, name: l.item.name, portionName: opt.name, unitPrice: e.price + opt.priceDelta }));
+  }
+
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }): Promise<Record<string, unknown>> {
     const live = t.lines.filter((l) => !l.removedAt);
@@ -482,13 +503,18 @@ export class PosTicketsService {
     if (!item && dto.barcode && !dto.menuItemId) {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
       const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
-      if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
+      if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; hangi ürün olduğunu seçin.', { barcode: dto.barcode, candidates: await this.barcodeCandidates(tx, ctx, opt!.id) });
       if (opt && links.length === 1) {
         portionPick = opt.id;
         item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
       }
     }
     if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    // d1c: barkodun adaylarından seçilen ürün (ürün + barkod birlikte) okutulan boyla eklenir.
+    if (dto.menuItemId && dto.barcode && !dto.options && !portionPick) {
+      const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION', items: { some: { itemId: item.id } } } }, select: { id: true } });
+      if (opt) portionPick = opt.id;
+    }
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).

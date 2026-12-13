@@ -389,6 +389,8 @@ export class DepthQueryDto extends SalesQueryDto {
    */
   @IsOptional() @IsString() @MaxLength(6000) products?: string;
   @IsOptional() @IsUUID() groupId?: string;
+  /** d1c: seçenek raporlarında seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
+  @IsOptional() @IsString() @MaxLength(4000) optionGroups?: string;
   @IsOptional() @IsString() @MaxLength(120) device?: string;
   @IsOptional() @IsString() @MaxLength(120) channel?: string;
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';

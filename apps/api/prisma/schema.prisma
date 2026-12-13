@@ -7548,6 +7548,8 @@ model PosMenuItemOptionGroup {
   sortOrder Int      @default(0) @map("sort_order")
   /// POS-2b koşullu seçim: doluysa grup yalnız bu seçeneklerden biri (üründeki önceki gruplardan) seçilince sorulur.
   showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
+  /// POS-2 geriye dönük (d1c): bu üründe gizlenen seçenekler (Kardo override_activity karşılığı; ör. "bu üründe yulaf sütü yok").
+  hiddenOptionIds   String[] @default([]) @map("hidden_option_ids") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -7576,6 +7578,8 @@ model PosSetMenuSlot {
   nameI18n         Json?     @map("name_i18n")
   sortOrder        Int       @default(0) @map("sort_order")
   archivedAt       DateTime? @map("archived_at")
+  /// POS-2 geriye dönük (d1c): geçici kapalı (arşivlemeden satıştan çekilir; zorunluysa menü satılamaz).
+  pausedAt         DateTime? @map("paused_at")
   updatedByName    String?   @map("updated_by_name")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
