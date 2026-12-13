@@ -40,6 +40,7 @@ import { FINANCE_CONTROLLERS, FINANCE_PROVIDERS } from './finance/finance.parts'
 import { MAIL_SENDER, mailSenderFromEnv } from './mail/mail';
 import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personnel.providers';
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
+import { PHASE41_CONTROLLERS, PHASE41_PROVIDERS } from './workforce/phase41.parts';
 import { AuditService } from './audit/audit.service';
 import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
 import { NotificationsController } from './notifications/notifications.controller';
@@ -111,7 +112,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -126,6 +127,7 @@ function jwtSecret() {
     BillingService,
     RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
+    ...PHASE41_PROVIDERS,
     ...PERSONNEL_PROVIDERS,
     NotificationsService,
     NotificationOutboxScheduler,

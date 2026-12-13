@@ -21,7 +21,8 @@ import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { appUrl } from '../mail/mail';
 import { CreateKioskDto, UpdateKioskDto } from './dto';
-import { qrKeyFromEnv, signQr } from './kiosk-qr';
+import { policyOf } from './break-policy.service';
+import { numericCode, QrMode, qrKeyFromEnv, signQr } from './kiosk-qr';
 import { assertCoversBranch, loadBranch } from './workplace';
 
 const PERM = 'ATTENDANCE_MANAGE';
@@ -237,21 +238,21 @@ export class KioskService {
   }
 
   /** Kioskun gösterdiği güncel QR: kod, bağlantı, SVG ve ne zaman yenileneceği. */
-  async currentQr(authorization: unknown, now = Date.now()) {
+  async currentQr(authorization: unknown, now = Date.now(), mode: QrMode = 'shift') {
     const dev = await this.resolveDevice(authorization);
     const info = await this.db.run({ accountId: dev.account_id }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: dev.account_id } });
       const d = await tx.kioskDevice.findUnique({
         where: { id: dev.device_id },
-        include: { branch: { select: { name: true, archivedAt: true, timezone: true, business: { select: { name: true, archivedAt: true, timezone: true } } } } },
+        include: { branch: { select: { name: true, archivedAt: true, timezone: true, businessId: true, business: { select: { name: true, archivedAt: true, timezone: true } } } } },
       });
       if (!account || !d) throw new UnauthorizedException({ statusCode: 401, code: 'KIOSK_NOT_PAIRED', message: 'Bu cihaz eşleştirilmemiş.' });
       if (!d.lastSeenAt || now - d.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) {
         await tx.kioskDevice.update({ where: { id: d.id }, data: { lastSeenAt: new Date(now) } });
       }
-      return { account, d };
+      return { account, d, policy: d ? await policyOf(tx, d.branch.businessId) : null };
     });
-    const { account, d } = info;
+    const { account, d, policy } = info;
     const kiosk = {
       id: d.id,
       name: d.name,
@@ -266,12 +267,15 @@ export class KioskService {
     if (d.branch.archivedAt || d.branch.business.archivedAt) {
       throw new ForbiddenException({ statusCode: 403, code: 'KIOSK_BRANCH_CLOSED', message: 'Şube kapatılmış; bu kiosk kullanılamıyor.', kiosk });
     }
-    const qr = signQr(this.key(), d.id, now);
+    const qr = signQr(this.key(), d.id, now, mode);
     const url = `${appUrl()}/m/qr#${qr.token}`;
     const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
     return {
       kiosk,
+      mode,
       token: qr.token,
+      // Kamerasız telefon için dönen dört haneli kod (işletme kapatmadıysa).
+      code: policy?.codeEntryEnabled ? numericCode(this.key(), d.id, qr.step, mode) : null,
       url,
       svg,
       serverTime: new Date(now),

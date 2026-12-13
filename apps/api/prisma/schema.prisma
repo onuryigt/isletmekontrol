@@ -544,6 +544,8 @@ model Shift {
   startsAt     DateTime @map("starts_at")
   endsAt       DateTime @map("ends_at")
   note         String?
+  /// 41. aşama: vardiyanın çalışılacağı istasyon (bar, kasa, mutfak); boş olabilir.
+  stationId    String?  @map("station_id") @db.Uuid
   createdById  String   @map("created_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -819,6 +821,7 @@ enum AttendanceSource {
 enum AttendanceMethod {
   APP
   QR
+  CODE
 }
 
 /// Şubede dönen QR kodu gösteren kiosk cihazı (tablet/ekran). Yönetici oluşturur,
@@ -873,6 +876,10 @@ model AttendanceRecord {
   /// Çıkış unutuldu (cila 4): kayıt 14 saati geçince yeni girişte ya da çıkışta
   /// sistem kapattı; süresi sıfır sayılır, yönetici saat girince false olur.
   clockOutMissing   Boolean           @default(false) @map("clock_out_missing")
+  /// İkinci onay (41. aşama): EARLY_IN.
+  clockInConfirm    String?           @map("clock_in_confirm")
+  /// İkinci onay (41. aşama): LATE_OUT ya da EARLY_OUT.
+  clockOutConfirm   String?           @map("clock_out_confirm")
   note              String?
   editedById        String?           @map("edited_by_id") @db.Uuid
   createdAt         DateTime          @default(now()) @map("created_at")
@@ -927,6 +934,12 @@ model AttendanceBreak {
   paid               Boolean          @default(false)
   limitMinutes       Int              @map("limit_minutes")
   source             AttendanceSource @default(SELF)
+  /// Mola nasıl başlatıldı (41. aşama): uygulama, kioskun mola QR'ı ya da sayısal kodu.
+  method             AttendanceMethod @default(APP)
+  /// Aşım bildirimi kademesi (41. aşama): 0 gönderilmedi, 1 aşıldı, 2 +15 dk, 3 +30 dk.
+  alertLevel         Int              @default(0) @map("alert_level")
+  /// "Molanız açık kalmış olabilir" uyarısının gönderildiği an.
+  forgottenAlertedAt DateTime?        @map("forgotten_alerted_at")
   editedById         String?          @map("edited_by_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
@@ -4063,4 +4076,297 @@ model LedgerAllocation {
   @@index([accountId])
   @@index([invoiceId])
   @@map("ledger_allocations")
+}
+
+// ---------------------------------------------------------------------------
+// 41. aşama: mola kuralları, fazla mesai, birleşik onay kutusu
+// ---------------------------------------------------------------------------
+
+/// Mola hakkı kuralı: vardiya uzunluğu aralığına göre günlük mola süresi ve adedi.
+/// Alt sınır dahil, üst sınır hariçtir; üst sınır boşsa "ve üzeri".
+model BreakEntitlementRule {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  minShiftMinutes Int       @map("min_shift_minutes")
+  maxShiftMinutes Int?      @map("max_shift_minutes")
+  breakMinutes    Int       @map("break_minutes")
+  /// Vardiya başına en fazla mola sayısı; boşsa sınırsız.
+  maxBreaks       Int?      @map("max_breaks")
+  archivedAt      DateTime? @map("archived_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("break_entitlement_rules")
+}
+
+enum BreakAllowanceTarget {
+  BUSINESS
+  ROLE
+  MEMBER
+}
+
+/// Günlük toplam mola hakkı. Öncelik: kişi > rol > (vardiya uzunluğu kuralı) > işletme.
+/// 0 dakika geçerlidir: "mola hakkı yok".
+model BreakAllowance {
+  id           String               @id @default(uuid()) @db.Uuid
+  accountId    String               @map("account_id") @db.Uuid
+  businessId   String               @map("business_id") @db.Uuid
+  target       BreakAllowanceTarget
+  roleId       String?              @map("role_id") @db.Uuid
+  membershipId String?              @map("membership_id") @db.Uuid
+  dailyMinutes Int                  @map("daily_minutes")
+  maxBreaks    Int?                 @map("max_breaks")
+  updatedById  String?              @map("updated_by_id") @db.Uuid
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("break_allowances")
+}
+
+/// İşletmenin giriş-çıkış ve mola kuralları (41. aşama). Kayıt yoksa varsayılanlar geçerlidir.
+model AttendancePolicy {
+  id                    String   @id @default(uuid()) @db.Uuid
+  accountId             String   @map("account_id") @db.Uuid
+  businessId            String   @map("business_id") @db.Uuid
+  /// Mola hakkı aşılınca çalışana ve yöneticiye bildirim.
+  breakNotifyEnabled    Boolean  @default(true) @map("break_notify_enabled")
+  /// Bu kadar dakikadır açık kalan mola "unutulmuş olabilir" diye uyarılır.
+  forgottenBreakMinutes Int      @default(120) @map("forgotten_break_minutes")
+  /// Mola hakkı bitince yeni mola yönetici onayı ister (ek mola talebi).
+  breakBlockOnExhausted Boolean  @default(false) @map("break_block_on_exhausted")
+  /// Erken giriş, geç çıkış ve erken çıkışta çalışandan ikinci onay istenir.
+  secondConfirmEnabled  Boolean  @default(false) @map("second_confirm_enabled")
+  earlyCheckInMinutes   Int      @default(30) @map("early_check_in_minutes")
+  lateCheckOutMinutes   Int      @default(30) @map("late_check_out_minutes")
+  earlyCheckOutMinutes  Int      @default(15) @map("early_check_out_minutes")
+  /// Kioskta dönen dört haneli kodla giriş-çıkış.
+  codeEntryEnabled      Boolean  @default(true) @map("code_entry_enabled")
+  codeMaxAttempts       Int      @default(5) @map("code_max_attempts")
+  codeLockSeconds       Int      @default(60) @map("code_lock_seconds")
+  updatedById           String?  @map("updated_by_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, businessId])
+  @@index([accountId])
+  @@map("attendance_policies")
+}
+
+enum OvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Fazla mesai bildirimi ve kararı (41. aşama). Onaylanan dakika puantaja
+/// ve ileride bordro tahminine akar: kişi + gün + approvedMinutes.
+model OvertimeRecord {
+  id                 String         @id @default(uuid()) @db.Uuid
+  accountId          String         @map("account_id") @db.Uuid
+  branchId           String         @map("branch_id") @db.Uuid
+  membershipId       String         @map("membership_id") @db.Uuid
+  attendanceRecordId String?        @map("attendance_record_id") @db.Uuid
+  workDate           DateTime       @map("work_date") @db.Date
+  plannedEndAt       DateTime?      @map("planned_end_at")
+  declaredMinutes    Int            @map("declared_minutes")
+  approvedMinutes    Int?           @map("approved_minutes")
+  status             OvertimeStatus @default(PENDING)
+  /// CLOCK_OUT (geç çıkışta bildirim), SELF (sonradan bildirim), MANAGER (yönetici ekledi).
+  source             String         @default("CLOCK_OUT")
+  note               String?
+  decisionNote       String?        @map("decision_note")
+  createdById        String?        @map("created_by_id") @db.Uuid
+  decidedById        String?        @map("decided_by_id") @db.Uuid
+  decidedAt          DateTime?      @map("decided_at")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId, workDate])
+  @@index([membershipId, workDate])
+  @@map("overtime_records")
+}
+
+enum CorrectionStatus {
+  APPLIED
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Giriş-çıkış kaydı düzeltme geçmişi: eski ve yeni değerler, zorunlu neden.
+/// APPLIED: yönetici doğrudan düzeltti. PENDING: çalışan düzeltme istedi.
+model AttendanceCorrection {
+  id                 String           @id @default(uuid()) @db.Uuid
+  accountId          String           @map("account_id") @db.Uuid
+  branchId           String           @map("branch_id") @db.Uuid
+  membershipId       String           @map("membership_id") @db.Uuid
+  attendanceRecordId String?          @map("attendance_record_id") @db.Uuid
+  /// CREATE, UPDATE, DELETE
+  kind               String
+  status             CorrectionStatus @default(APPLIED)
+  oldValues          Json?            @map("old_values")
+  newValues          Json?            @map("new_values")
+  reason             String
+  requestedById      String?          @map("requested_by_id") @db.Uuid
+  decidedById        String?          @map("decided_by_id") @db.Uuid
+  decidedAt          DateTime?        @map("decided_at")
+  decisionNote       String?          @map("decision_note")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([attendanceRecordId])
+  @@index([branchId, status])
+  @@index([membershipId, createdAt])
+  @@map("attendance_corrections")
+}
+
+enum OperationalRequestKind {
+  BREAK_EXTENSION
+  EXTRA_BREAK
+  EARLY_LEAVE
+  LATE_EXCUSE
+}
+
+enum OperationalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+/// Gün içinde biten kısa ömürlü talepler: mola uzatma, ek mola, erken çıkış
+/// izni, gecikme mazereti. Yanıtlanmazsa süresi dolar.
+model OperationalRequest {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  accountId          String                   @map("account_id") @db.Uuid
+  branchId           String                   @map("branch_id") @db.Uuid
+  membershipId       String                   @map("membership_id") @db.Uuid
+  kind               OperationalRequestKind
+  status             OperationalRequestStatus @default(PENDING)
+  workDate           DateTime                 @map("work_date") @db.Date
+  minutes            Int?
+  grantedMinutes     Int?                     @map("granted_minutes")
+  attendanceRecordId String?                  @map("attendance_record_id") @db.Uuid
+  shiftId            String?                  @map("shift_id") @db.Uuid
+  note               String?
+  decisionNote       String?                  @map("decision_note")
+  decidedById        String?                  @map("decided_by_id") @db.Uuid
+  decidedAt          DateTime?                @map("decided_at")
+  expiresAt          DateTime                 @map("expires_at")
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId, status])
+  @@index([membershipId, workDate])
+  @@map("operational_requests")
+}
+
+/// Sayısal kodla girişte yanlış deneme sayacı ve geçici kilit.
+model AttendanceCodeLock {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  membershipId    String    @unique @map("membership_id") @db.Uuid
+  failedCount     Int       @default(0) @map("failed_count")
+  windowStartedAt DateTime  @default(now()) @map("window_started_at")
+  lockedUntil     DateTime? @map("locked_until")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("attendance_code_locks")
+}
+
+/// 41. aşama (6): planlama ayarları.
+enum PlanningRuleMode {
+  WARN
+  BLOCK
+}
+
+/// İstasyon: vardiyanın çalışılacağı yer (bar, kasa, mutfak). İşletmeye bağlıdır.
+model Station {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  color      String?
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("stations")
+}
+
+/// Hazır vardiya: plana tek dokunuşla yazılan saat aralığı (örn. Açılış 08:00–16:00).
+/// Dakikalar gün başından sayılır; bitiş başlangıçtan küçükse ertesi güne sarkar.
+model QuickShift {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  name        String
+  startMinute Int       @map("start_minute")
+  endMinute   Int       @map("end_minute")
+  stationId   String?   @map("station_id") @db.Uuid
+  sortOrder   Int       @default(0) @map("sort_order")
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("quick_shifts")
+}
+
+/// Kadro kuralı: şubede bir gün (boşsa her gün) ve saat aralığında aynı anda
+/// çalışması gereken en az / en çok kişi. Üst sınır aşılırsa kurala göre uyarılır ya da engellenir.
+model StaffingRule {
+  id          String           @id @default(uuid()) @db.Uuid
+  accountId   String           @map("account_id") @db.Uuid
+  branchId    String           @map("branch_id") @db.Uuid
+  /// 1 Pazartesi ... 7 Pazar; boşsa her gün.
+  weekday     Int?
+  startMinute Int              @map("start_minute")
+  endMinute   Int              @map("end_minute")
+  minPeople   Int              @default(0) @map("min_people")
+  maxPeople   Int?             @map("max_people")
+  mode        PlanningRuleMode @default(WARN)
+  note        String?
+  archivedAt  DateTime?        @map("archived_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId])
+  @@map("staffing_rules")
+}
+
+/// İşletmenin planlama kuralları: iki vardiya arası dinlenme ve ardışık çalışma günü.
+/// Kayıt yoksa dinlenme 11 saat ve uyarı, ardışık gün denetimi kapalıdır.
+model PlanningRule {
+  id                 String           @id @default(uuid()) @db.Uuid
+  accountId          String           @map("account_id") @db.Uuid
+  businessId         String           @unique @map("business_id") @db.Uuid
+  minRestHours       Int              @default(11) @map("min_rest_hours")
+  restMode           PlanningRuleMode @default(WARN) @map("rest_mode")
+  /// Üst üste en fazla çalışma günü; boşsa denetlenmez.
+  maxConsecutiveDays Int?             @map("max_consecutive_days")
+  consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
+  updatedById        String?          @map("updated_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("planning_rules")
 }

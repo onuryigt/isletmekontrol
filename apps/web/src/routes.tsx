@@ -22,6 +22,9 @@ import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
 // Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
+const ApprovalsPage = lazy(() => import('./pages/panel/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
+const AttendanceRulesPage = lazy(() => import('./pages/panel/AttendanceRulesPage').then((m) => ({ default: m.AttendanceRulesPage })));
+const OvertimePage = lazy(() => import('./pages/panel/OvertimePage').then((m) => ({ default: m.OvertimePage })));
 const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
 const KiosksPage = lazy(() => import('./pages/panel/KiosksPage').then((m) => ({ default: m.KiosksPage })));
 const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ default: m.KioskPage })));
@@ -41,6 +44,9 @@ const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => (
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
 const AckDocumentsPage = lazy(() => import('./pages/panel/AckDocumentsPage').then((m) => ({ default: m.AckDocumentsPage })));
 const AckDocumentDetailPage = lazy(() => import('./pages/panel/AckDocumentDetailPage').then((m) => ({ default: m.AckDocumentDetailPage })));
+const WorkingHoursPage = lazy(() => import('./pages/panel/WorkingHoursPage').then((m) => ({ default: m.WorkingHoursPage })));
+const PlanningSettingsPage = lazy(() => import('./pages/panel/PlanningSettingsPage').then((m) => ({ default: m.PlanningSettingsPage })));
+const ShiftListPrintPage = lazy(() => import('./pages/panel/ShiftListPrintPage').then((m) => ({ default: m.ShiftListPrintPage })));
 const AckRecordPrintPage = lazy(() => import('./pages/panel/AckRecordPrintPage').then((m) => ({ default: m.AckRecordPrintPage })));
 const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentsPage })));
 const MyDocumentPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentPage })));
@@ -259,6 +265,9 @@ export function AppRoutes() {
           <Route path="vardiya-sablonlari" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftTemplatesPage /></RequirePermission>} />
           <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
+          <Route path="onaylar" element={<RequireAnyPermission anyOf={['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']}><ApprovalsPage /></RequireAnyPermission>} />
+          <Route path="fazla-mesai" element={<RequirePermission permission="ATTENDANCE_MANAGE"><OvertimePage /></RequirePermission>} />
+          <Route path="mesai-kurallari" element={<RequirePermission permission="ATTENDANCE_MANAGE"><AttendanceRulesPage /></RequirePermission>} />
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="gorevler/bugun" element={<RequirePermission permission="TASK_MANAGE"><TaskDayPage /></RequirePermission>} />
@@ -266,6 +275,8 @@ export function AppRoutes() {
           <Route path="gorevler/rapor/gorev" element={<RequirePermission permission="TASK_MANAGE"><TaskSingleReportPage /></RequirePermission>} />
           <Route path="gorevler/sablonlar" element={<RequirePermission permission="TASK_MANAGE"><TaskLibraryPage /></RequirePermission>} />
           <Route path="izinler" element={<LeavesPanelPage />} />
+          <Route path="planlama-ayarlari" element={<RequirePermission permission="SHIFT_MANAGE"><PlanningSettingsPage /></RequirePermission>} />
+          <Route path="calisma-saatleri" element={<RequirePermission permission="REPORT_VIEW"><WorkingHoursPage /></RequirePermission>} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
           <Route path="belge-onaylari" element={<RequireAnyPermission anyOf={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentsPage /></RequireAnyPermission>} />
@@ -350,6 +361,19 @@ export function AppRoutes() {
               <Staff>
                 <RequireAnyPermission anyOf={['DOC_ACK_VIEW']}>
                   <AckRecordPrintPage />
+                </RequireAnyPermission>
+              </Staff>
+            </FixedColorMode>
+          }
+        />
+        <Route
+          path="/vardiya-listesi/yazdir"
+          element={
+            // Yazdırılabilir vardiya listesi: kâğıda açık zeminde çıkar.
+            <FixedColorMode mode="light">
+              <Staff>
+                <RequireAnyPermission anyOf={['SHIFT_VIEW']}>
+                  <ShiftListPrintPage />
                 </RequireAnyPermission>
               </Staff>
             </FixedColorMode>

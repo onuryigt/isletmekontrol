@@ -8,11 +8,14 @@ import { Alert, Box, Button, Card, CardContent, Divider, List, ListItem, ListIte
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import type { ConfirmRequired } from '../../api/phase41';
 import type { AttendanceBreak, AttendanceRecord } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDay, fmtDuration, minutesBetween, timeOf } from '../../lib/format';
 import { getPosition } from '../../lib/geo';
+import { confirmRequired } from '../../lib/phase41';
 import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
+import { AllowanceLine, AttendanceExtras, CodeEntry, SecondConfirmDialog } from './AttendanceExtras';
 import { myAttendanceStats } from './myAttendanceInsights';
 import { StaffShell } from './StaffShell';
 
@@ -34,6 +37,12 @@ export function MyAttendancePage() {
   const clockIn = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-in', body), ['attendance-me', 'attendance']);
   const clockOut = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-out', body), ['attendance-me', 'attendance', 'breaks']);
   const [breakTypeId, setBreakTypeId] = useState('');
+  // İkinci onay (41. aşama): sunucu sorarsa aynı istek onayla yinelenir.
+  const [confirm, setConfirm] = useState<{ need: ConfirmRequired; direction: 'in' | 'out'; body: object } | null>(null);
+  const ask = (direction: 'in' | 'out', body: object) => (err: unknown) => {
+    const need = confirmRequired(err);
+    if (need) setConfirm({ need, direction, body });
+  };
   const startBreak = useAccountMutation((api, body: object) => api.post<AttendanceBreak>('/attendance/break/start', body), ['attendance-me', 'attendance', 'breaks']);
   const endBreak = useAccountMutation((api) => api.post<AttendanceBreak>('/attendance/break/end', {}), ['attendance-me', 'attendance', 'breaks']);
 
@@ -68,7 +77,8 @@ export function MyAttendancePage() {
         return;
       }
     }
-    clockIn.mutate({ branchId: selected.id, ...(pos ?? {}) });
+    const body = { branchId: selected.id, ...(pos ?? {}) };
+    clockIn.mutate(body, { onError: ask('in', body) });
   }
 
   async function doClockOut() {
@@ -80,7 +90,8 @@ export function MyAttendancePage() {
       pos = await getPosition(5_000);
       setLocating(false);
     }
-    clockOut.mutate(pos ?? {});
+    const body = pos ?? {};
+    clockOut.mutate(body, { onError: ask('out', body) });
   }
 
   return (
@@ -135,9 +146,11 @@ export function MyAttendancePage() {
             </Alert>
           )}
 
+          {open && <AllowanceLine allowance={me.data.breakAllowance} />}
+
           <Box sx={{ mt: 3 }}>
             {localError && <Alert severity="error" sx={{ mb: 2 }}>{localError}</Alert>}
-            <ErrorAlert error={clockIn.error ?? clockOut.error ?? startBreak.error ?? endBreak.error} />
+            <ErrorAlert error={[clockIn.error, clockOut.error, startBreak.error, endBreak.error].find((e) => e && !confirmRequired(e)) ?? null} />
             {open && (
               <Box sx={{ mb: 2 }}>
                 {openBreak ? (
@@ -187,11 +200,24 @@ export function MyAttendancePage() {
                 <Button component={RouterLink} to="/m/qr" startIcon={<QrCodeScannerIcon />} disabled={busy}>
                   Kiosk QR'ı ile {open ? 'çıkış' : 'giriş'}
                 </Button>
+                {me.data.policy?.codeEntryEnabled !== false && <CodeEntry />}
               </Box>
             )}
           </Box>
         </CardContent>
       </Card>
+
+      {confirm && (
+        <SecondConfirmDialog
+          need={confirm.need}
+          busy={clockIn.isPending || clockOut.isPending}
+          error={confirm.direction === 'in' ? clockIn.error : clockOut.error}
+          onClose={() => setConfirm(null)}
+          onConfirm={(a) => (confirm.direction === 'in' ? clockIn : clockOut).mutate({ ...confirm.body, ...a }, { onSuccess: () => setConfirm(null) })}
+        />
+      )}
+
+      <AttendanceExtras me={me.data} />
 
       {nextShift && (
         <Card sx={{ mt: 2 }}>

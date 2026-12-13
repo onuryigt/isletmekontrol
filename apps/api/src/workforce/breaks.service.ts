@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { BreakPolicyService, policyOf } from './break-policy.service';
 import {
   breakMinutes,
   DEFAULT_BREAK_LIMIT_MINUTES,
@@ -40,6 +41,7 @@ type BreakRow = {
   paid: boolean;
   limitMinutes: number;
   source: 'SELF' | 'MANAGER';
+  method?: 'APP' | 'QR' | 'CODE';
   editedById: string | null;
   breakType: { name: string } | null;
 };
@@ -59,9 +61,13 @@ export function breakView(b: BreakRow, now = new Date()) {
     limitMinutes: b.limitMinutes,
     long: isLongBreak(b, now),
     source: b.source,
+    method: b.method ?? 'APP',
     edited: b.editedById !== null,
   };
 }
+
+/** Kişi mola türünü, molayı başlattıktan sonra bu süre içinde seçebilir (mola QR'ı). */
+export const BREAK_TYPE_CHOICE_MS = 5 * 60_000;
 
 type BreakTypeRow = { id: string; businessId: string; name: string; paid: boolean; maxMinutes: number | null };
 
@@ -87,51 +93,109 @@ const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownR
  */
 @Injectable()
 export class BreaksService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly policy: BreakPolicyService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Personel
   // ---------------------------------------------------------------------------
 
   async start(access: Access, dto: StartBreakDto) {
-    return this.db.run(access, async (tx) => {
-      const open = await tx.attendanceRecord.findFirst({
-        where: { membershipId: access.membershipId, clockOutAt: null },
-        include: { branch: { select: { businessId: true } } },
-      });
-      if (!open || isForgottenOpen(open, new Date())) throw new ConflictException('Mola için önce giriş yapın.');
-      const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
-      if (running) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
-      const type = dto.breakTypeId ? await this.usableType(tx, dto.breakTypeId, open.branch.businessId) : null;
-      try {
-        const row = await tx.attendanceBreak.create({
-          data: {
-            accountId: access.accountId,
-            attendanceRecordId: open.id,
-            membershipId: access.membershipId,
-            breakTypeId: type?.id ?? null,
-            startedAt: new Date(),
-            paid: type?.paid ?? false,
-            limitMinutes: type?.maxMinutes ?? DEFAULT_BREAK_LIMIT_MINUTES,
-            source: 'SELF',
-          },
-          include: BREAK_VIEW_INCLUDE,
-        });
-        return breakView(row);
-      } catch (e) {
-        if (isUniqueViolation(e)) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
-        throw e;
-      }
+    return this.db.run(access, (tx) => this.startIn(tx, access, dto));
+  }
+
+  /**
+   * Molayı başlatır (uygulama, mola QR'ı ya da sayısal kod). Günlük mola
+   * hakkı dolduysa ve işletme "hak bitince onay iste" demişse başlatmaz
+   * (`BREAK_ALLOWANCE_EXHAUSTED`); çalışan ek mola talebi açar.
+   */
+  async startIn(tx: Tx, access: Access, dto: StartBreakDto, opts: { method?: 'APP' | 'QR' | 'CODE'; now?: Date } = {}) {
+    const now = opts.now ?? new Date();
+    const open = await tx.attendanceRecord.findFirst({
+      where: { membershipId: access.membershipId, clockOutAt: null },
+      include: { branch: { select: { businessId: true } } },
     });
+    if (!open || isForgottenOpen(open, now)) throw new ConflictException({ statusCode: 409, code: 'NOT_IN', message: 'Mola için önce giriş yapın.' });
+    const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
+    if (running) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
+    const type = dto.breakTypeId ? await this.usableType(tx, dto.breakTypeId, open.branch.businessId) : null;
+    const ctx = await this.policy.contextOf(tx, open);
+    const before = ctx ? await this.policy.usage(tx, ctx, now) : null;
+    if (before?.exhausted && (await policyOf(tx, open.branch.businessId)).breakBlockOnExhausted) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'BREAK_ALLOWANCE_EXHAUSTED',
+        message:
+          before.dailyMinutes === 0
+            ? 'Bugün için mola hakkınız tanımlı değil. Mola için yöneticinizden ek mola isteyin.'
+            : 'Bugünkü mola hakkınız doldu. Yeni mola için yöneticinizden ek mola isteyin.',
+        allowance: before,
+      });
+    }
+    try {
+      const row = await tx.attendanceBreak.create({
+        data: {
+          accountId: access.accountId,
+          attendanceRecordId: open.id,
+          membershipId: access.membershipId,
+          breakTypeId: type?.id ?? null,
+          startedAt: now,
+          paid: type?.paid ?? false,
+          limitMinutes: type?.maxMinutes ?? DEFAULT_BREAK_LIMIT_MINUTES,
+          source: 'SELF',
+          method: opts.method ?? 'APP',
+        },
+        include: BREAK_VIEW_INCLUDE,
+      });
+      return { ...breakView(row, now), allowance: ctx ? await this.policy.usage(tx, ctx, now) : null };
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
+      throw e;
+    }
   }
 
   async end(access: Access) {
+    return this.db.run(access, (tx) => this.endIn(tx, access));
+  }
+
+  /** Molayı bitirir; günlük hak aşıldıysa çalışana ve yöneticiye bildirim gider. */
+  async endIn(tx: Tx, access: Access, now = new Date()) {
+    const running = await tx.attendanceBreak.findFirst({
+      where: { membershipId: access.membershipId, endedAt: null },
+      include: { record: { select: { branchId: true, clockInAt: true, membershipId: true } } },
+    });
+    if (!running) throw new ConflictException({ statusCode: 409, code: 'NOT_ON_BREAK', message: 'Açık bir molanız yok.' });
+    const row = await tx.attendanceBreak.update({
+      where: { id: running.id },
+      data: { endedAt: endAfter(running.startedAt, now) },
+      include: BREAK_VIEW_INCLUDE,
+    });
+    await this.policy.notifyIfExceeded(tx, access.accountId, { ...running, endedAt: row.endedAt }, now);
+    const ctx = await this.policy.contextOf(tx, running.record);
+    return { ...breakView(row, now), allowance: ctx ? await this.policy.usage(tx, ctx, now) : null };
+  }
+
+  /**
+   * Süren molanın türünü seçer ya da değiştirir. Mola QR'ı molayı hemen
+   * başlatır, türü (ücretli/ücretsiz) sonra sorar; seçim başlangıçtan
+   * sonraki birkaç dakika içinde yapılabilir.
+   */
+  async setType(access: Access, breakTypeId: string | null) {
     return this.db.run(access, async (tx) => {
-      const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
-      if (!running) throw new ConflictException('Açık bir molanız yok.');
+      const running = await tx.attendanceBreak.findFirst({
+        where: { membershipId: access.membershipId, endedAt: null },
+        include: { record: { select: { branch: { select: { businessId: true } } } } },
+      });
+      if (!running) throw new ConflictException({ statusCode: 409, code: 'NOT_ON_BREAK', message: 'Açık bir molanız yok.' });
+      if (Date.now() - running.startedAt.getTime() > BREAK_TYPE_CHOICE_MS) {
+        throw new ConflictException('Mola türü, mola başladıktan sonraki 5 dakika içinde seçilebilir. Düzeltme için yöneticinize haber verin.');
+      }
+      const type = breakTypeId ? await this.usableType(tx, breakTypeId, running.record.branch.businessId) : null;
       const row = await tx.attendanceBreak.update({
         where: { id: running.id },
-        data: { endedAt: endAfter(running.startedAt, new Date()) },
+        data: { breakTypeId: type?.id ?? null, paid: type?.paid ?? false, limitMinutes: type?.maxMinutes ?? DEFAULT_BREAK_LIMIT_MINUTES },
         include: BREAK_VIEW_INCLUDE,
       });
       return breakView(row);

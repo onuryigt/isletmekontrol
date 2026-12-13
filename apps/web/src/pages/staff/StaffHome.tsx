@@ -1,3 +1,4 @@
+import InboxIcon from '@mui/icons-material/InboxOutlined';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
@@ -40,6 +41,8 @@ interface StaffCard {
   text: string;
   icon: ReactNode;
   permission: PermissionKey;
+  /** Verilirse bu izinlerden biri yeter. */
+  anyOf?: PermissionKey[];
   /** Kartın açtığı ekran. */
   to: string;
 }
@@ -55,11 +58,13 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
   // Kapanış formu panelde açılır; dar ekranda tam ekran çalışır (47. aşama).
   { key: 'closing', title: 'Kasa kapanışı', text: 'Gün sonunda kasayı sayıp kapanışı gönderin.', icon: <PointOfSaleIcon />, permission: 'CASH_CLOSE_SUBMIT', to: '/panel/finans/kasa-kapanisi' },
+  // Onay kutusu panelde açılır; dar ekranda da çalışır (41. aşama). Mesai, vardiya ya da izin onayı olan görür.
+  { key: 'approvals', title: 'Onay kutusu', text: 'İzin, vardiya, fazla mesai ve gün içi talepleri yanıtlayın.', icon: <InboxIcon />, permission: 'ATTENDANCE_MANAGE', anyOf: ['ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'LEAVE_APPROVE'], to: '/panel/onaylar' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {
-  return STAFF_CARDS.filter((c) => can(access, c.permission));
+  return STAFF_CARDS.filter((c) => (c.anyOf ? c.anyOf.some((k) => can(access, k)) : can(access, c.permission)));
 }
 
 function greeting(now = new Date()) {

@@ -19,9 +19,11 @@ import { formatDayRange, formatShiftRange } from '../notifications/format';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
 import { AvailabilityCheck, addDays, checkAvailability, isoWeekday, localParts, SlotLike } from './availability';
 import { loadSlots } from './availability.service';
+import { dayStartIn } from '../reports/period';
 import { DAY, dayIn } from './dates';
+import { consecutiveRun, DEFAULT_PLANNING_RULES, headcountIn, PlanningMode, PlanningRuleValues, ruleWindow, clockOf, StaffingRuleLike } from './planning-rules';
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
 export type ShiftIssueSeverity = 'BLOCK' | 'WARN';
 
 export interface ShiftIssueShift {
@@ -46,6 +48,22 @@ export interface ShiftIssue {
   /** WEEKLY_HOURS: bu vardiyayla o haftanın planı ve işletmenin sınırı (dakika). */
   plannedMinutes?: number;
   limitMinutes?: number;
+  /** CONSECUTIVE_DAYS (41. aşama): bu vardiyayla üst üste çalışılan gün ve işletmenin sınırı. */
+  consecutiveDays?: number;
+  maxConsecutiveDays?: number;
+  /** STAFFING (41. aşama): kadro kuralı; bu vardiyayla aynı anda çalışan kişi ve üst sınır. */
+  staffingRuleId?: string;
+  people?: number;
+  maxPeople?: number;
+}
+
+/** Kadro kuralının üst sınırını aşan durum (yükleyici hesaplar). */
+export interface StaffingExcess {
+  ruleId: string;
+  mode: PlanningMode;
+  people: number;
+  maxPeople: number;
+  message: string;
 }
 
 /** İki iş günü arasında önerilen kesintisiz dinlenme (saat). */
@@ -81,6 +99,10 @@ export interface ShiftIssueInput {
   /** İşletmenin haftalık normal çalışma sınırı (dakika); null: denetlenmez. */
   weeklyLimitMinutes: number | null;
   availability?: AvailabilityCheck;
+  /** İşletmenin planlama kuralları (41. aşama); verilmezse 11 saat dinlenme uyarısı, ardışık gün denetimi kapalı. */
+  rules?: PlanningRuleValues;
+  /** Kadro kuralı aşımları (41. aşama). */
+  staffing?: StaffingExcess[];
 }
 
 const minutesBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 60_000);
@@ -145,17 +167,20 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
 
   // Dinlenme: yalnız farklı günlerde başlayan vardiyalar arasında bakılır;
   // aynı günün bölünmüş vardiyası (öğle + akşam) uyarı vermez.
-  const required = MIN_REST_HOURS * 60;
+  const rules = input.rules ?? DEFAULT_PLANNING_RULES;
+  const required = rules.minRestHours * 60;
+  const restBlocks = rules.restMode === 'BLOCK';
+  const restAdvice = `İki vardiya arasında en az ${rules.minRestHours} saat dinlenme ${restBlocks ? 'gerekir' : 'önerilir'}.`;
   const startDay = localParts(start, timeZone).day;
   const rest = (other: OtherShift, gap: number, before: boolean) => {
     if (gap < 0 || gap >= required) return;
     if (localParts(other.startsAt, timeZone).day === startDay) return;
-    warns.push({
+    (restBlocks ? blocks : warns).push({
       kind: 'REST',
-      severity: 'WARN',
+      severity: restBlocks ? 'BLOCK' : 'WARN',
       message: before
-        ? `${who} bir önceki vardiyasından (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}) ${hoursText(gap)} sonra başlıyor. İki vardiya arasında en az ${MIN_REST_HOURS} saat dinlenme önerilir.`
-        : `${who} bu vardiyadan ${hoursText(gap)} sonra yeni vardiyaya başlıyor (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}). İki vardiya arasında en az ${MIN_REST_HOURS} saat dinlenme önerilir.`,
+        ? `${who} bir önceki vardiyasından (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}) ${hoursText(gap)} sonra başlıyor. ${restAdvice}`
+        : `${who} bu vardiyadan ${hoursText(gap)} sonra yeni vardiyaya başlıyor (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}). ${restAdvice}`,
       shift: shiftRef(other),
       restMinutes: gap,
       requiredRestMinutes: required,
@@ -165,6 +190,27 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
   if (previous) rest(previous, minutesBetween(previous.endsAt, start), true);
   const next = others.find((s) => s.startsAt >= end);
   if (next) rest(next, minutesBetween(end, next.startsAt), false);
+
+  if (rules.maxConsecutiveDays !== null) {
+    const run = consecutiveRun(
+      others.map((s) => localParts(s.startsAt, timeZone).day),
+      startDay,
+    );
+    if (run > rules.maxConsecutiveDays) {
+      const blocksIt = rules.consecutiveMode === 'BLOCK';
+      (blocksIt ? blocks : warns).push({
+        kind: 'CONSECUTIVE_DAYS',
+        severity: blocksIt ? 'BLOCK' : 'WARN',
+        message: `${who} bu vardiyayla üst üste ${run} gün çalışmış oluyor; en fazla ${rules.maxConsecutiveDays} gün ${blocksIt ? 'çalışılabilir' : 'önerilir'}.`,
+        consecutiveDays: run,
+        maxConsecutiveDays: rules.maxConsecutiveDays,
+      });
+    }
+  }
+
+  for (const x of (input.staffing ?? []).slice(0, MAX_PER_KIND)) {
+    (x.mode === 'BLOCK' ? blocks : warns).push({ kind: 'STAFFING', severity: x.mode, message: x.message, staffingRuleId: x.ruleId, people: x.people, maxPeople: x.maxPeople });
+  }
 
   if (input.weeklyLimitMinutes !== null) {
     const week = weekOf(start, timeZone);
@@ -206,13 +252,58 @@ export function unconfirmedWarnings(issues: ShiftIssue[], confirm: { allowWarnin
 // ---------------------------------------------------------------------------
 
 /** Dinlenme ve haftalık toplam için öteki vardiyaların arandığı pencere. */
-const WINDOW = 8 * DAY;
+const WINDOW = 14 * DAY;
 
 export interface IssueBranch {
   id: string;
   businessId: string;
   timezone: string | null;
   business: { timezone: string };
+}
+
+/** İşletmenin planlama kuralları; kayıt yoksa varsayılanlar (11 saat dinlenme uyarısı). */
+export async function planningRulesOf(tx: Tx, businessId: string): Promise<PlanningRuleValues> {
+  const row = await tx.planningRule.findUnique({ where: { businessId } });
+  return row
+    ? { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode }
+    : DEFAULT_PLANNING_RULES;
+}
+
+/**
+ * Kadro kurallarının üst sınırı: bu vardiya yazılırsa kuralın saat aralığında
+ * aynı anda çalışan kişi sayısı sınırı aşıyor mu? `others`: şubenin o
+ * saatlerdeki öteki vardiyaları (bu kişi hariç).
+ */
+export function staffingExcess(
+  rulesList: StaffingRuleLike[],
+  others: { membershipId: string; startsAt: Date; endsAt: Date }[],
+  start: Date,
+  end: Date,
+  timeZone: string,
+): StaffingExcess[] {
+  const out: StaffingExcess[] = [];
+  const days = new Set([dayIn(start, timeZone), dayIn(new Date(end.getTime() - 1), timeZone)]);
+  for (const rule of rulesList) {
+    if (rule.maxPeople === null) continue;
+    for (const day of days) {
+      const w = ruleWindow(rule, day, isoWeekday(day), dayStartIn(new Date(`${day}T00:00:00.000Z`), timeZone));
+      if (!w) continue;
+      const from = new Date(Math.max(w.from.getTime(), start.getTime()));
+      const to = new Date(Math.min(w.to.getTime(), end.getTime()));
+      if (to <= from) continue;
+      const people = headcountIn(others, from, to).max + 1;
+      if (people <= rule.maxPeople) continue;
+      out.push({
+        ruleId: rule.id,
+        mode: rule.mode,
+        people,
+        maxPeople: rule.maxPeople,
+        message: `Kadro kuralı: ${clockOf(rule.startMinute)}–${clockOf(rule.endMinute)} arasında bu şubede aynı anda en çok ${rule.maxPeople} kişi çalışabilir; bu vardiyayla ${people} kişi oluyor.`,
+      });
+      break;
+    }
+  }
+  return out;
 }
 
 /** İşletmenin haftalık normal çalışma sınırı; ayar kaydı yoksa varsayılan (45 saat). */
@@ -245,6 +336,16 @@ export async function loadShiftIssues(
   if (!people.length) return out;
   const timeZone = branch.timezone ?? branch.business.timezone;
   const ids = people.map((p) => p.membershipId);
+  const [rules, staffingRules] = await Promise.all([
+    planningRulesOf(tx, branch.businessId),
+    tx.staffingRule.findMany({ where: { branchId: branch.id, archivedAt: null, maxPeople: { not: null } } }),
+  ]);
+  const branchShifts = staffingRules.length
+    ? await tx.shift.findMany({
+        where: { branchId: branch.id, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
+        select: { membershipId: true, startsAt: true, endsAt: true },
+      })
+    : [];
   const [shifts, leaves, slots, weeklyLimitMinutes] = await Promise.all([
     tx.shift.findMany({
       where: {
@@ -287,6 +388,16 @@ export async function loadShiftIssues(
         leaves: leaves.filter((l) => l.membershipId === p.membershipId),
         weeklyLimitMinutes,
         availability,
+        rules,
+        staffing: staffingRules.length
+          ? staffingExcess(
+              staffingRules,
+              branchShifts.filter((s) => s.membershipId !== p.membershipId),
+              start,
+              end,
+              timeZone,
+            )
+          : undefined,
       }),
     });
   }

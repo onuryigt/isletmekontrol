@@ -1,0 +1,83 @@
+/**
+ * Çalışma saatleri raporunun hesabı (saf mantık, 41. aşama).
+ *
+ * Altı sütun:
+ *  - Tanımlı vardiya: planlanan vardiyaların toplam süresi.
+ *  - Vardiyada geçen: girişten çıkışa geçen brüt süre.
+ *  - Mola: kullanılan molaların toplamı.
+ *  - Aktif çalışma: brüt süre eksi mola.
+ *  - Vardiyayla sınırlı: çalışılan sürenin planlı vardiya saatlerine düşen
+ *    kısmı (o saatlerdeki molalar düşülür). Erken giriş ve geç çıkış sayılmaz.
+ *  - Fark: vardiyayla sınırlı eksi tanımlı vardiya. Eksi değer eksik çalışmadır.
+ */
+export interface Interval {
+  start: Date;
+  end: Date;
+}
+export interface WorkedRecord extends Interval {
+  breaks: Interval[];
+}
+export interface WorkingHours {
+  plannedMinutes: number;
+  presenceMinutes: number;
+  breakMinutes: number;
+  activeMinutes: number;
+  limitedMinutes: number;
+  differenceMinutes: number;
+}
+
+const ms = (i: Interval) => Math.max(0, i.end.getTime() - i.start.getTime());
+const minutes = (v: number) => Math.round(v / 60_000);
+
+export function intersect(a: Interval, b: Interval): Interval | null {
+  const start = a.start > b.start ? a.start : b.start;
+  const end = a.end < b.end ? a.end : b.end;
+  return end > start ? { start, end } : null;
+}
+
+export function workingHoursOf(shifts: readonly Interval[], records: readonly WorkedRecord[]): WorkingHours {
+  let planned = 0;
+  let presence = 0;
+  let breaks = 0;
+  let limited = 0;
+  for (const s of shifts) planned += ms(s);
+  for (const r of records) {
+    presence += ms(r);
+    for (const b of r.breaks) {
+      const inside = intersect(b, r);
+      if (inside) breaks += ms(inside);
+    }
+    for (const s of shifts) {
+      const window = intersect(r, s);
+      if (!window) continue;
+      limited += ms(window);
+      for (const b of r.breaks) {
+        const cut = intersect(b, window);
+        if (cut) limited -= ms(cut);
+      }
+    }
+  }
+  const out = {
+    plannedMinutes: minutes(planned),
+    presenceMinutes: minutes(presence),
+    breakMinutes: minutes(breaks),
+    activeMinutes: minutes(presence - breaks),
+    limitedMinutes: minutes(Math.max(0, limited)),
+  };
+  return { ...out, differenceMinutes: out.limitedMinutes - out.plannedMinutes };
+}
+
+export function sumWorkingHours(list: readonly WorkingHours[]): WorkingHours {
+  const zero: WorkingHours = { plannedMinutes: 0, presenceMinutes: 0, breakMinutes: 0, activeMinutes: 0, limitedMinutes: 0, differenceMinutes: 0 };
+  return list.reduce(
+    (t, x) => ({
+      plannedMinutes: t.plannedMinutes + x.plannedMinutes,
+      presenceMinutes: t.presenceMinutes + x.presenceMinutes,
+      breakMinutes: t.breakMinutes + x.breakMinutes,
+      activeMinutes: t.activeMinutes + x.activeMinutes,
+      limitedMinutes: t.limitedMinutes + x.limitedMinutes,
+      differenceMinutes: t.differenceMinutes + x.differenceMinutes,
+    }),
+    zero,
+  );
+}

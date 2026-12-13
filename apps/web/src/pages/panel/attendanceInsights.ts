@@ -5,7 +5,7 @@
 import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { addDays, dayKey, fmtLongDay, startOfWeek } from '../../lib/format';
 
-export type AttendancePreset = 'today' | 'yesterday' | 'last-7' | 'this-week' | 'last-week' | 'this-month';
+export type AttendancePreset = 'today' | 'yesterday' | 'last-7' | 'this-week' | 'last-week' | 'this-month' | 'last-month';
 export const ATTENDANCE_PRESETS: { value: AttendancePreset; label: string }[] = [
   { value: 'today', label: 'Bugün' },
   { value: 'yesterday', label: 'Dün' },
@@ -13,6 +13,7 @@ export const ATTENDANCE_PRESETS: { value: AttendancePreset; label: string }[] = 
   { value: 'this-week', label: 'Bu hafta' },
   { value: 'last-week', label: 'Geçen hafta' },
   { value: 'this-month', label: 'Bu ay' },
+  { value: 'last-month', label: 'Geçen ay' },
 ];
 
 export function attendancePreset(p: AttendancePreset, now = new Date()): { from: string; to: string } {
@@ -32,6 +33,8 @@ export function attendancePreset(p: AttendancePreset, now = new Date()): { from:
     }
     case 'this-month':
       return { from: dayKey(new Date(today.getFullYear(), today.getMonth(), 1)), to: dayKey(today) };
+    case 'last-month':
+      return { from: dayKey(new Date(today.getFullYear(), today.getMonth() - 1, 1)), to: dayKey(new Date(today.getFullYear(), today.getMonth(), 0)) };
   }
 }
 
@@ -171,4 +174,11 @@ export function minutesText(min: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return m ? `${h} sa ${m} dk` : `${h} sa`;
+}
+
+/** Kayıtlarda geçen roller (ada göre sıralı): rol süzgecinin seçenekleri. */
+export function rolesIn(records: { roleId?: string; roleName?: string }[]): { id: string; name: string }[] {
+  const map = new Map<string, string>();
+  for (const r of records) if (r.roleId && r.roleName) map.set(r.roleId, r.roleName);
+  return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }

@@ -333,6 +333,18 @@ export class PrivacyService {
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
+      // 41. aşama: mola kuralları, günlük mola hakları, giriş-çıkış kuralları.
+      const breakEntitlementRules = await tx.breakEntitlementRule.findMany({ orderBy: { createdAt: 'asc' } });
+      const stations = await tx.station.findMany({ orderBy: { createdAt: 'asc' } });
+      const quickShifts = await tx.quickShift.findMany({ orderBy: { createdAt: 'asc' } });
+      const staffingRules = await tx.staffingRule.findMany({ orderBy: { createdAt: 'asc' } });
+      const planningRules = await tx.planningRule.findMany({ orderBy: { createdAt: 'asc' } });
+      const breakAllowances = await tx.breakAllowance.findMany({ orderBy: { createdAt: 'asc' } });
+      const attendancePolicies = await tx.attendancePolicy.findMany({ orderBy: { createdAt: 'asc' } });
+      const overtimeRecords = await tx.overtimeRecord.findMany({ orderBy: { createdAt: 'asc' } });
+      const attendanceCorrections = await tx.attendanceCorrection.findMany({ orderBy: { createdAt: 'asc' } });
+      const operationalRequests = await tx.operationalRequest.findMany({ orderBy: { createdAt: 'asc' } });
+      const attendanceCodeLocks = await tx.attendanceCodeLock.findMany({ orderBy: { updatedAt: 'asc' } });
       const holidays = await tx.businessHoliday.findMany({ orderBy: [{ businessId: 'asc' }, { date: 'asc' }] });
       const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
       const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
@@ -401,6 +413,17 @@ export class PrivacyService {
         attendance,
         breakTypes,
         attendanceBreaks,
+        breakEntitlementRules,
+        stations,
+        quickShifts,
+        staffingRules,
+        planningRules,
+        breakAllowances,
+        attendancePolicies,
+        overtimeRecords,
+        attendanceCorrections,
+        operationalRequests,
+        attendanceCodeLocks,
         timesheetSettings,
         holidays,
         memberRestDays,

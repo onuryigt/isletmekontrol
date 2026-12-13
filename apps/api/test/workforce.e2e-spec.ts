@@ -192,7 +192,7 @@ describe('personel işlevleri', () => {
     it('müdür kaydı düzeltir; kendi kaydına ve başka şubeye dokunamaz', async () => {
       const fixed = await api(mgr)
         .patch(`/attendance/${s1RecordId}`)
-        .send({ clockInAt: at(-1, 8), clockOutAt: at(-1, 16), note: 'Unutmuş' })
+        .send({ clockInAt: at(-1, 8), clockOutAt: at(-1, 16), note: 'Unutmuş', reason: 'Çıkışı unutmuş' })
         .expect(200);
       expect(fixed.body).toMatchObject({ edited: true, note: 'Unutmuş' });
       await api(mgr).patch(`/attendance/${s2RecordId}`).send({ note: 'x' }).expect(403);
@@ -210,7 +210,8 @@ describe('personel işlevleri', () => {
         .post('/attendance')
         .send({ membershipId: s1.membershipId, branchId: A.branchId, clockInAt: at(-3, 10), clockOutAt: at(-3, 12) })
         .expect(409);
-      await api(mgr).delete(`/attendance/${added.body.id}`).expect(200);
+      await api(mgr).delete(`/attendance/${added.body.id}`).expect(400);
+      await api(mgr).delete(`/attendance/${added.body.id}`).send({ reason: 'Yanlış kişiye eklendi' }).expect(200);
       await api(s1).patch(`/attendance/${s1RecordId}`).send({ note: 'x' }).expect(403);
     });
   });
