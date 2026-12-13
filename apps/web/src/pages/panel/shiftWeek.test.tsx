@@ -1,0 +1,190 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { Shift, ShiftTemplatePlan, ShiftWeekSummary } from '../../api/types';
+import { addDays, dayKey, startOfWeek } from '../../lib/format';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { coverageRows, shiftsCsv } from './ShiftWeekInsights';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const staff = [
+  { membershipId: 'm-1', fullName: 'Ayşe Yılmaz', roleName: 'Personel' },
+  { membershipId: 'm-2', fullName: 'Can Demir', roleName: 'Personel' },
+];
+const monday = dayKey(startOfWeek(new Date()));
+const at = (day: string, hm: string) => new Date(`${day}T${hm}:00`).toISOString();
+const shifts: Shift[] = [
+  { id: 'sh1', branchId: BRANCH_ID, branchName: 'Merkez', membershipId: 'm-1', personName: 'Ayşe Yılmaz', startsAt: at(monday, '09:00'), endsAt: at(monday, '17:00'), note: 'Kasa' },
+];
+
+const hours = (map: Record<number, number>) => Array.from({ length: 24 }, (_, h) => map[h] ?? 0);
+
+function summary(over: Partial<ShiftWeekSummary> = {}): ShiftWeekSummary {
+  const days = Array.from({ length: 7 }, (_, i) => ({
+    date: dayKey(addDays(new Date(`${monday}T00:00:00`), i)),
+    weekday: i + 1,
+    plannedMinutes: 0,
+    people: 0,
+    coverage: hours({}),
+    plannedCost: 0,
+    expectedNet: null as number | null,
+    expectedHours: null as number[] | null,
+    basisDays: 0,
+    ratio: null as number | null,
+  }));
+  days[0] = {
+    ...days[0],
+    plannedMinutes: 480,
+    people: 1,
+    coverage: hours({ 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 1 }),
+    plannedCost: 80000,
+    expectedNet: 60000,
+    expectedHours: hours({ 9: 5000, 10: 5000, 12: 30000, 18: 20000 }),
+    basisDays: 4,
+    ratio: 133.3,
+  };
+  return {
+    branchId: BRANCH_ID,
+    weekStart: monday,
+    timeZone: 'Europe/Istanbul',
+    weeklyLimitMinutes: 2700,
+    costVisible: true,
+    salesVisible: true,
+    lookbackWeeks: 4,
+    people: [
+      { membershipId: 'm-1', personName: 'Ayşe Yılmaz', branchMinutes: 480, weekMinutes: 2880, shiftCount: 1, overLimit: true },
+      { membershipId: 'm-2', personName: 'Can Demir', branchMinutes: 0, weekMinutes: 0, shiftCount: 0, overLimit: false },
+    ],
+    leaves: [{ id: 'l1', membershipId: 'm-2', personName: 'Can Demir', type: 'ANNUAL', status: 'APPROVED', startDate: monday, endDate: monday, days: [monday] }],
+    days,
+    missingRates: [{ membershipId: 'm-2', personName: 'Can Demir' }],
+    totals: { plannedMinutes: 480, plannedCost: 80000, expectedNet: 60000, ratio: 133.3, overLimit: 1 },
+    ...over,
+  };
+}
+
+const routes = (sum: ShiftWeekSummary | ((req: { query: URLSearchParams }) => ShiftWeekSummary), access = ownerAccess()) => ({
+  ...signedInRoutes(access),
+  'GET /shifts': shifts,
+  'GET /shifts/week-summary': sum,
+  [`GET /branches/${BRANCH_ID}/staff`]: staff,
+});
+
+describe('vardiya planı: haftalık özet', () => {
+  it('rakamlar, sınır aşımı, ücreti eksik olanlar ve izin rozeti', async () => {
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes(summary()) });
+    const tiles = await screen.findByRole('region', { name: 'Planlanan maliyet' });
+    expect(within(tiles).getByText('₺800,00')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Beklenen ciro' })).getByText('₺600,00')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Maliyet / ciro' })).getByText('%133,3')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: '45 sa sınırını aşan' })).getByText('1')).toBeInTheDocument();
+    expect(screen.getByText(/Haftalık 45 sa sınırını aşan plan: Ayşe Yılmaz 48 sa/)).toBeInTheDocument();
+    expect(screen.getByText(/maliyete katılmayanlar: Can Demir/)).toBeInTheDocument();
+    expect(screen.getByText('8 sa (tüm şubeler 48 sa) · sınır aşıldı')).toBeInTheDocument();
+    const plan = screen.getByRole('table', { name: 'Haftalık vardiya planı' });
+    expect(within(plan).getByText('İzinli')).toBeInTheDocument();
+    expect(within(plan).getByText('Planlanan maliyet')).toBeInTheDocument();
+    expect(within(plan).getByText('maliyet %133,3')).toBeInTheDocument();
+    expect(api.find('GET', '/shifts/week-summary')[0].query.get('weekStart')).toBe(monday);
+    expect(api.find('GET', '/shifts/week-summary')[0].query.get('branchId')).toBe(BRANCH_ID);
+  });
+
+  it('saat saat kapsama: kimsenin olmadığı ve yoğun saatler işaretli', async () => {
+    renderApp('/panel/vardiya', { ...signedIn, routes: routes(summary()) });
+    const panel = await screen.findByRole('region', { name: 'Saat saat kapsama' });
+    await userEvent.click(within(panel).getAllByRole('button')[0]);
+    const table = within(panel).getByRole('table', { name: 'Saat saat kapsama' });
+    const row18 = within(table).getByText('18:00–19:00').closest('tr')!;
+    expect(within(row18).getByText('Kimse yok')).toBeInTheDocument();
+    const row12 = within(table).getByText('12:00–13:00').closest('tr')!;
+    expect(within(row12).getByText('Yoğun, kişi az')).toBeInTheDocument();
+    expect(within(panel).getByText(/12:00 yoğun, kişi az, 18:00 kimse yok/)).toBeInTheDocument();
+  });
+
+  it('maliyet yetkisi yoksa maliyet görünmez', async () => {
+    renderApp('/panel/vardiya', { ...signedIn, routes: routes(summary({ costVisible: false, missingRates: [], totals: { ...summary().totals, plannedCost: null, ratio: null } })) });
+    await screen.findByRole('region', { name: 'Beklenen ciro' });
+    expect(screen.queryByRole('region', { name: 'Planlanan maliyet' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/maliyete katılmayanlar/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Haftalık vardiya planı' })).queryByText('Planlanan maliyet')).not.toBeInTheDocument();
+  });
+
+  it('özet gelmezse plan yine görünür', async () => {
+    const r = routes(summary());
+    delete (r as Record<string, unknown>)['GET /shifts/week-summary'];
+    renderApp('/panel/vardiya', { ...signedIn, routes: r });
+    expect(await screen.findByRole('table', { name: 'Haftalık vardiya planı' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Saat saat kapsama' })).not.toBeInTheDocument();
+  });
+});
+
+describe('vardiya planı: geçen haftayı kopyala', () => {
+  const nextMonday = dayKey(addDays(startOfWeek(new Date()), 7));
+  const plan: ShiftTemplatePlan = {
+    templateId: null,
+    templateName: 'hafta',
+    fromWeek: monday,
+    branchId: BRANCH_ID,
+    branchName: 'Merkez',
+    weekStart: nextMonday,
+    mode: 'ADD',
+    items: [
+      { day: nextMonday, weekday: 1, startsAt: at(nextMonday, '09:00'), endsAt: at(nextMonday, '17:00'), label: 'Kasa', membershipId: 'm-1', personName: 'Ayşe Yılmaz', action: 'SHIFT', reason: null, availability: null },
+    ],
+    existing: [],
+    existingOpen: [],
+    counts: { shifts: 1, openShifts: 0, skipped: 0, removed: 0, kept: 0, cancelledOpen: 0, warnings: 0 },
+    needsConfirmation: false,
+  };
+
+  it('önizler ve uygular', async () => {
+    const { api } = renderApp('/panel/vardiya', {
+      ...signedIn,
+      routes: {
+        ...routes((req) => summary({ weekStart: req.query.get('weekStart')! })),
+        'POST /shift-templates/copy-week/preview': plan,
+        'POST /shift-templates/copy-week/apply': { applied: true, ...plan },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonraki hafta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Geçen haftayı kopyala' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Kopyalanacaklar')).toBeInTheDocument();
+    expect(await within(dialog).findByText('1 vardiya yazılır.')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Şablon')).not.toBeInTheDocument();
+    expect(api.find('POST', '/shift-templates/copy-week/preview')[0].body).toEqual({ weekStart: nextMonday, mode: 'ADD', keepShiftIds: [], branchId: BRANCH_ID, fromWeek: monday });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', '/shift-templates/copy-week/apply')).toHaveLength(1));
+    expect(api.find('POST', '/shift-templates/copy-week/apply')[0].body).toEqual({
+      weekStart: nextMonday,
+      mode: 'ADD',
+      keepShiftIds: [],
+      allowUnavailable: false,
+      branchId: BRANCH_ID,
+      fromWeek: monday,
+    });
+    expect(await screen.findByText('Hafta kopyalandı')).toBeInTheDocument();
+  });
+});
+
+describe('yardımcılar', () => {
+  it('kapsama satırları: ilk ve son hareketli saat arası', () => {
+    const rows = coverageRows(summary().days[0]);
+    expect(rows[0].hour).toBe(9);
+    expect(rows[rows.length - 1].hour).toBe(18);
+    expect(rows.find((r) => r.hour === 18)).toMatchObject({ people: 0, expected: 20000, status: 'critical' });
+    expect(rows.find((r) => r.hour === 12)).toMatchObject({ people: 1, perHead: 30000, status: 'behind' });
+    expect(rows.find((r) => r.hour === 11)).toMatchObject({ expected: 0, status: 'info' });
+    expect(coverageRows(summary().days[3])).toEqual([]);
+  });
+
+  it('CSV: kişi, gün, saatler ve izinler', () => {
+    const csv = shiftsCsv(shifts, staff, summary());
+    const lines = csv.replace('﻿', '').trim().split('\n');
+    expect(lines[0]).toBe('Kişi;Görev;Gün;Başlangıç;Bitiş;Saat;Not');
+    expect(lines[1]).toMatch(/^Ayşe Yılmaz;Personel;.+;09:00;17:00;8;Kasa$/);
+    expect(lines[2]).toMatch(/^Can Demir;Personel;.+;;;;Yıllık izin$/);
+  });
+});

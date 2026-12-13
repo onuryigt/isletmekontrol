@@ -1502,8 +1502,11 @@ export interface ShiftTemplateSlotInput {
 export type ShiftTemplateMode = 'ADD' | 'REPLACE';
 
 export interface ShiftTemplatePlan {
-  templateId: string;
+  /** Hafta kopyalarken null. */
+  templateId: string | null;
   templateName: string;
+  /** Kopyalamada kaynak haftanın Pazartesisi. */
+  fromWeek?: string;
   branchId: string;
   branchName: string;
   weekStart: string;
@@ -1998,4 +2001,40 @@ export interface TeamDay {
     unplanned: number;
   } | null;
   tasks: TeamTasks | null;
+}
+
+/** GET /shifts/week-summary: vardiya planının haftalık özeti. */
+export interface ShiftWeekSummary {
+  branchId: string;
+  weekStart: string;
+  timeZone: string;
+  weeklyLimitMinutes: number | null;
+  costVisible: boolean;
+  salesVisible: boolean;
+  lookbackWeeks: number;
+  people: { membershipId: string; personName: string; branchMinutes: number; weekMinutes: number; shiftCount: number; overLimit: boolean }[];
+  leaves: {
+    id: string;
+    membershipId: string;
+    personName: string;
+    type: LeaveType;
+    status: 'APPROVED' | 'PENDING';
+    startDate: string;
+    endDate: string;
+    days: string[];
+  }[];
+  days: {
+    date: string;
+    weekday: number;
+    plannedMinutes: number;
+    people: number;
+    coverage: number[];
+    plannedCost: number | null;
+    expectedNet: number | null;
+    expectedHours: number[] | null;
+    basisDays: number;
+    ratio: number | null;
+  }[];
+  missingRates: { membershipId: string; personName: string }[];
+  totals: { plannedMinutes: number; plannedCost: number | null; expectedNet: number | null; ratio: number | null; overLimit: number };
 }
