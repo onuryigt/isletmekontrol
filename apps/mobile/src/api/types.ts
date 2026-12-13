@@ -663,7 +663,7 @@ export interface AuditPage {
   nextBefore: string | null;
 }
 
-export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'DOC_ACKS' | 'ACCOUNT';
+export type NotificationCategoryCode = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'ACCOUNT';
 
 export interface NotificationCategoryPref {
   code: NotificationCategoryCode;

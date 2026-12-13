@@ -135,6 +135,13 @@ Yapılanlar:
   okuyup parolasını yeniden girerek okundu onayı verir; sürüm, hatırlatma,
   son gün, soru ve itiraz, kişi kişi durum, CSV ve yazdırılabilir onay kaydı.
   Uygulama içi onay kaydıdır, elektronik imza değildir (`docs/asama-45.md`).
+- **39. aşama:** personel kartı ve özlük dosyası: kişiler listesinde arama,
+  rol ve şube süzgeci, ayrılanlar arşivi; sekmeli personel kartı (vardiya,
+  giriş-çıkış, izin, görev, prim, notlar, belgeler, özlük); işe giriş tarihi
+  ve kıdem, "mesai aktif" anahtarı; şifreli saklanan kimlik numarası ve IBAN;
+  uyarı ve teşekkür kayıtları; belge ve sertifika bitiş takibi; işten ayrılış
+  ve yeniden işe alma; çalışanın kendi dosyası ve onaylı düzeltme; hesap
+  sahipliğinin devri (`docs/asama-39.md`).
 
 ## Yapı
 

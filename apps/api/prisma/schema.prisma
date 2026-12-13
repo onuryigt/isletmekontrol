@@ -154,6 +154,11 @@ model Account {
   modules            AccountModule[]
   invoices           Invoice[]
   billingNotices     BillingNotice[]
+  memberProfiles     MemberProfile[]
+  memberRecords      MemberRecord[]
+  documentTypes      PersonnelDocumentType[]
+  memberDocuments    MemberDocument[]
+  profileChanges     MemberProfileChange[]
   ackDocumentTypes   AckDocumentType[]
   ackDocuments       AckDocument[]
   ackAudiences       AckDocumentAudience[]
@@ -292,13 +297,25 @@ model RolePermission {
 
 /// Üyelik: kullanıcı ile hesap arasındaki bağ. Rolü ve birimleri taşır.
 model Membership {
-  id        String           @id @default(uuid()) @db.Uuid
-  accountId String           @map("account_id") @db.Uuid
-  userId    String           @map("user_id") @db.Uuid
-  roleId    String           @map("role_id") @db.Uuid
-  status    MembershipStatus @default(ACTIVE)
-  createdAt DateTime         @default(now()) @map("created_at")
-  updatedAt DateTime         @updatedAt @map("updated_at")
+  id           String           @id @default(uuid()) @db.Uuid
+  accountId    String           @map("account_id") @db.Uuid
+  userId       String           @map("user_id") @db.Uuid
+  roleId       String           @map("role_id") @db.Uuid
+  status       MembershipStatus @default(ACTIVE)
+  /// İşe giriş tarihi (39. aşama). Kıdem bundan hesaplanır; boşsa bilinmiyor.
+  hiredOn      DateTime?        @map("hired_on") @db.Date
+  /// "Mesai aktif": kapalıysa kişiye vardiya yazılamaz ve puantajda beklenen
+  /// kişiler arasında sayılmaz (ör. yalnızca paneli kullanan sahip, muhasebeci).
+  shiftEnabled Boolean          @default(true) @map("shift_enabled")
+  /// İşten çıkış (39. aşama). Doluysa kişi "ayrılanlar" listesindedir; üyelik
+  /// DISABLED olur (giriş kapanır), geçmiş kayıtları ve raporlardaki yeri kalır.
+  leftOn       DateTime?        @map("left_on") @db.Date
+  leaveReason  DepartureReason? @map("leave_reason")
+  leaveNote    String?          @map("leave_note")
+  departedAt   DateTime?        @map("departed_at")
+  departedById String?          @map("departed_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
 
   account              Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
   user                 User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -329,6 +346,10 @@ model Membership {
   staffSales           Sale[]
   saleReviews          SaleReview[]
   staffSaleItems       SaleItem[]
+  profile              MemberProfile?
+  records              MemberRecord[]
+  documents            MemberDocument[]
+  profileChanges       MemberProfileChange[]
   ackAudiences         AckDocumentAudience[]
   ackMarks             AckDocumentMark[]
 
@@ -2724,4 +2745,212 @@ model AckDocumentMark {
   @@index([accountId])
   @@index([documentId])
   @@map("ack_document_marks")
+}
+
+/// İşten ayrılış nedeni (39. aşama).
+enum DepartureReason {
+  RESIGNED
+  DISMISSED
+  CONTRACT_END
+  MUTUAL
+  RETIRED
+  OTHER
+}
+
+// ---------------------------------------------------------------------------
+// 39. aşama: personel kartı ve özlük dosyası
+// ---------------------------------------------------------------------------
+
+/// Kişinin özlük bilgileri (kişisel, adres, banka, acil durum). Üyelikten
+/// ayrı tutulur ve ayrı izne bağlıdır. Kimlik numarası, IBAN ve hesap
+/// numarası yalnızca şifreli saklanır (src/personnel/field-crypto.ts).
+/// Sağlık verisi (kan grubu, engel durumu, sağlık notu) bilerek tutulmaz.
+model MemberProfile {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  membershipId      String    @unique @map("membership_id") @db.Uuid
+  /// Fotoğraf dosyasının yükleme klasörüne göre yolu.
+  photoKey          String?   @map("photo_key")
+  photoMime         String?   @map("photo_mime")
+  birthDate         DateTime? @map("birth_date") @db.Date
+  /// ISO 3166-1 alfa-2 ülke kodu (TR, DE...).
+  nationality       String?
+  /// Şifreli kimlik numarası (T.C. kimlik no ya da yabancı kimlik/pasaport no).
+  nationalIdEnc     String?   @map("national_id_enc")
+  gender            String?
+  maritalStatus     String?   @map("marital_status")
+  childCount        Int?      @map("child_count")
+  educationStatus   String?   @map("education_status")
+  educationLevel    String?   @map("education_level")
+  lastSchool        String?   @map("last_school")
+  // Adres
+  addressLine       String?   @map("address_line")
+  country           String?
+  city              String?
+  district          String?
+  postalCode        String?   @map("postal_code")
+  homePhone         String?   @map("home_phone")
+  // Banka
+  /// Maaşın ödendiği gün (ayın günü, 1-31).
+  salaryDay         Int?      @map("salary_day")
+  bankName          String?   @map("bank_name")
+  bankAccountType   String?   @map("bank_account_type")
+  /// Şifreli hesap numarası.
+  accountNumberEnc  String?   @map("account_number_enc")
+  /// Şifreli IBAN.
+  ibanEnc           String?   @map("iban_enc")
+  // Acil durum
+  emergencyName     String?   @map("emergency_name")
+  emergencyPhone    String?   @map("emergency_phone")
+  emergencyRelation String?   @map("emergency_relation")
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, membershipId])
+  @@index([accountId])
+  @@map("member_profiles")
+}
+
+/// Kişi dosyasındaki tarihli kayıt: not, uyarı, ikaz ya da teşekkür.
+enum MemberRecordKind {
+  NOTE
+  WARNING
+  REPRIMAND
+  COMMENDATION
+}
+
+model MemberRecord {
+  id              String           @id @default(uuid()) @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  membershipId    String           @map("membership_id") @db.Uuid
+  kind            MemberRecordKind
+  /// Olayın ya da kaydın tarihi (kayıt günü değil).
+  occurredOn      DateTime         @map("occurred_on") @db.Date
+  title           String
+  body            String?
+  /// Kişi kendi dosyasında bu kaydı görür mü?
+  visibleToMember Boolean          @default(false) @map("visible_to_member")
+  /// Kişinin kaydı ilk gördüğü an (yalnızca kişiye açık kayıtlarda).
+  seenAt          DateTime?        @map("seen_at")
+  createdById     String?          @map("created_by_id") @db.Uuid
+  createdByName   String           @map("created_by_name")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId, occurredOn])
+  @@map("member_records")
+}
+
+/// Hesabın tanımladığı belge/sertifika türü (hijyen belgesi, sağlık raporu
+/// değil: işe giriş evrakı, ehliyet, sertifika...).
+model PersonnelDocumentType {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  name       String
+  /// Bu türde bitiş tarihi beklenir mi?
+  hasExpiry  Boolean   @default(true) @map("has_expiry")
+  /// Bitişten kaç gün önce uyarılsın.
+  warnDays   Int       @default(30) @map("warn_days")
+  /// Her çalışanda bulunması beklenir mi (yoksa "eksik" görünür).
+  required   Boolean   @default(false)
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  documents MemberDocument[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("personnel_document_types")
+}
+
+/// Kişinin bir belgesi: tür, belge no, veriliş ve bitiş tarihi, isteğe bağlı dosya.
+model MemberDocument {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  membershipId       String    @map("membership_id") @db.Uuid
+  typeId             String    @map("type_id") @db.Uuid
+  number             String?
+  issuedOn           DateTime? @map("issued_on") @db.Date
+  expiresOn          DateTime? @map("expires_on") @db.Date
+  note               String?
+  /// Yükleme klasörüne göre dosya yolu (görsel ya da PDF).
+  fileKey            String?   @map("file_key")
+  fileName           String?   @map("file_name")
+  fileMime           String?   @map("file_mime")
+  fileSize           Int?      @map("file_size")
+  /// "Bitişe az kaldı" bildirimi hangi bitiş tarihi için gönderildi.
+  warnNotifiedFor    DateTime? @map("warn_notified_for") @db.Date
+  /// "Süresi doldu" bildirimi hangi bitiş tarihi için gönderildi.
+  expiredNotifiedFor DateTime? @map("expired_notified_for") @db.Date
+  createdById        String?   @map("created_by_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  account    Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership            @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  type       PersonnelDocumentType @relation(fields: [accountId, typeId], references: [accountId, id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([membershipId])
+  @@index([expiresOn])
+  @@map("member_documents")
+}
+
+enum ProfileChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ProfileChangeSource {
+  INVITATION
+  SELF
+}
+
+/// Çalışanın kendi özlük bilgileri için gönderdiği değişiklik: yönetici
+/// onaylayınca karta işlenir. Hassas alanlar (kimlik no, IBAN, hesap no)
+/// `sensitiveEnc` içinde şifreli durur; `changes` içinde yer almaz.
+model MemberProfileChange {
+  id              String              @id @default(uuid()) @db.Uuid
+  accountId       String              @map("account_id") @db.Uuid
+  membershipId    String              @map("membership_id") @db.Uuid
+  source          ProfileChangeSource @default(SELF)
+  status          ProfileChangeStatus @default(PENDING)
+  /// Hassas olmayan alanların yeni değerleri: { alan: değer | null }. Karar
+  /// verilince boşaltılır (veri küçültme); alan adları `fields` içinde kalır.
+  changes         Json                @default("{}")
+  /// Gönderilen bütün alanların adları (hassaslar dahil).
+  fields          String[]            @default([])
+  /// Onayda karta işlenen alanların adları.
+  appliedFields   String[]            @default([]) @map("applied_fields")
+  /// Hassas alanların yeni değerleri (şifreli JSON); karar verilince silinir.
+  sensitiveEnc    String?             @map("sensitive_enc")
+  /// Hangi hassas alanlar gönderildi (değerleri değil).
+  sensitiveFields String[]            @default([]) @map("sensitive_fields")
+  note            String?
+  decidedById     String?             @map("decided_by_id") @db.Uuid
+  decidedByName   String?             @map("decided_by_name")
+  decidedAt       DateTime?           @map("decided_at")
+  decisionNote    String?             @map("decision_note")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId, status])
+  @@map("member_profile_changes")
 }

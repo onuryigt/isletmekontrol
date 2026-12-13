@@ -1,0 +1,84 @@
+/**
+ * Personel kartının sekme kaydı (39. aşama).
+ *
+ * Hangi sekmenin açık, kilitli (modülü kapalı) ya da gizli olduğunu sunucu
+ * söyler (`GET /personnel/people/:id` yanıtındaki `tabs`); buradaki kayıt
+ * sekmenin adını, adres çubuğundaki karşılığını ve ekranını verir.
+ *
+ * Yeni bir sekme eklemek için (ör. izin bakiyesi, ödemeler) bu listeye bir
+ * satır eklemek yeter (ekranı `lazy` ile verilir). Sunucunun henüz bilmediği bir sekme `visible` ile
+ * kendi görünürlüğünü belirleyebilir.
+ */
+import { type ComponentType, lazy } from 'react';
+
+import type { MyAccess, PersonCard } from '../../../api/types';
+import type { PersonTabProps } from './parts';
+
+// Sekme ekranları ilk açıldıklarında yüklenir: kart açılırken yalnızca görünen sekmenin kodu iner.
+const work = () => import('./WorkTabs');
+const OverviewTab = lazy(() => work().then((m) => ({ default: m.OverviewTab })));
+const ShiftsTab = lazy(() => work().then((m) => ({ default: m.ShiftsTab })));
+const AttendanceTab = lazy(() => work().then((m) => ({ default: m.AttendanceTab })));
+const LeavesTab = lazy(() => work().then((m) => ({ default: m.LeavesTab })));
+const TasksTab = lazy(() => work().then((m) => ({ default: m.TasksTab })));
+const BonusTab = lazy(() => work().then((m) => ({ default: m.BonusTab })));
+const RecordsTab = lazy(() => import('./RecordsTab').then((m) => ({ default: m.RecordsTab })));
+const DocumentsTab = lazy(() => import('./DocumentsTab').then((m) => ({ default: m.DocumentsTab })));
+const ProfileTab = lazy(() => import('./ProfileTab').then((m) => ({ default: m.ProfileTab })));
+const AccountTab = lazy(() => import('./AccountTab').then((m) => ({ default: m.AccountTab })));
+
+export interface PersonTabDef {
+  /** Sunucudaki sekme anahtarı. */
+  key: string;
+  /** Adresteki karşılığı: `?sekme=belgeler`. */
+  slug: string;
+  label: string;
+  Component: ComponentType<PersonTabProps>;
+  /** Sekme başlığının yanındaki kısa sayı ya da işaret (ör. bekleyen düzeltme). */
+  badge?(card: PersonCard): string | undefined;
+  /** Sunucunun `tabs` listesinde olmayan sekmeler için görünürlük. */
+  visible?(card: PersonCard, access: MyAccess | undefined): 'open' | 'locked' | false;
+}
+
+export const PERSON_TABS: PersonTabDef[] = [
+  { key: 'overview', slug: 'genel', label: 'Genel görünüm', Component: OverviewTab },
+  { key: 'shifts', slug: 'vardiyalar', label: 'Vardiyalar', Component: ShiftsTab },
+  { key: 'attendance', slug: 'giris-cikis', label: 'Giriş-çıkış', Component: AttendanceTab },
+  { key: 'leaves', slug: 'izinler', label: 'İzinler', Component: LeavesTab },
+  { key: 'tasks', slug: 'gorevler', label: 'Görevler', Component: TasksTab },
+  { key: 'bonus', slug: 'prim', label: 'Prim ve hedef', Component: BonusTab },
+  { key: 'records', slug: 'notlar', label: 'Notlar ve uyarılar', Component: RecordsTab },
+  {
+    key: 'documents',
+    slug: 'belgeler',
+    label: 'Belgeler',
+    Component: DocumentsTab,
+    badge: (card) => {
+      const d = card.person.documents;
+      const n = d ? d.expired + d.missing + d.expiring : 0;
+      return n > 0 ? String(n) : undefined;
+    },
+  },
+  { key: 'profile', slug: 'ozluk', label: 'Özlük bilgileri', Component: ProfileTab, badge: (card) => (card.person.pendingChange ? '1' : undefined) },
+  { key: 'account', slug: 'hesap', label: 'Hesap', Component: AccountTab },
+];
+
+export interface VisibleTab {
+  def: PersonTabDef;
+  state: 'open' | 'locked';
+  module?: string;
+}
+
+/** Kişinin kartında gösterilecek sekmeler, kayıt sırasıyla. */
+export function visibleTabs(card: PersonCard, access: MyAccess | undefined, defs: PersonTabDef[] = PERSON_TABS): VisibleTab[] {
+  const out: VisibleTab[] = [];
+  for (const def of defs) {
+    const fromServer = card.tabs.find((t) => t.key === def.key);
+    if (fromServer) out.push({ def, state: fromServer.state, module: fromServer.module });
+    else {
+      const own = def.visible?.(card, access);
+      if (own) out.push({ def, state: own });
+    }
+  }
+  return out;
+}

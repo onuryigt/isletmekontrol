@@ -1,3 +1,4 @@
+import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HistoryEduIcon from '@mui/icons-material/HistoryEduOutlined';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
@@ -105,6 +106,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Personel',
     items: [
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
+      { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
@@ -425,6 +427,17 @@ export function PanelLayout() {
           <ColorModeSwitch />
         </Box>
         <Divider />
+        <MenuItem
+          onClick={() => {
+            setUserMenu(null);
+            navigate('/m/dosyam');
+          }}
+        >
+          <ListItemIcon>
+            <FolderSharedIcon fontSize="small" />
+          </ListItemIcon>
+          Dosyam
+        </MenuItem>
         <MenuItem
           onClick={() => {
             setUserMenu(null);

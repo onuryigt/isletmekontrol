@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Member, MemberOverviewRow, MemberProfile, ProfileDay } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes, STAFF_ROLE } from '../../test/fakeApi';
+import { card, overview as weekOverview } from '../../test/personnelFixtures';
 import { renderApp } from '../../test/render';
 import { filterMembers, monthLine } from './PeoplePage';
 import { shiftMonth, tenureText } from './PersonProfilePage';
@@ -126,6 +127,19 @@ function profile(over: Partial<MemberProfile> = {}): MemberProfile {
   };
 }
 
+/** Kartın kabuğu (künye ve sekmeler) personel dosyası ucundan gelir (39. aşama); ay görünümü `/members/:id/profile`. */
+const cardRoutes = {
+  'GET /personnel/people/m-1': card({
+    id: 'm-1',
+    user: { id: 'u-m-1', fullName: 'Ayşe Yılmaz', email: 'ayse@ornek.com', phone: '+905551112233' },
+    joinedAt: '2026-03-02T10:00:00Z',
+    hiredOn: null,
+    seniority: null,
+    documents: { total: 0, expired: 0, expiring: 0, missing: 0 },
+  }),
+  'GET /personnel/people/m-1/overview': weekOverview,
+};
+
 describe('kişiler listesi', () => {
   const routes = () => ({
     ...signedInRoutes(ownerAccess()),
@@ -164,7 +178,7 @@ describe('kişiler listesi', () => {
   });
 
   it('satıra basınca personel kartı açılır', async () => {
-    renderApp('/panel/kisiler', { ...signedIn, routes: { ...routes(), 'GET /members/m-1/profile': profile() } });
+    renderApp('/panel/kisiler', { ...signedIn, routes: { ...routes(), ...cardRoutes, 'GET /members/m-1/profile': profile() } });
     await userEvent.click(await screen.findByRole('button', { name: /Ayşe Yılmaz kartını aç/ }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/m-1'));
     expect(await screen.findByRole('heading', { name: 'Ayşe Yılmaz', level: 1 })).toBeInTheDocument();
@@ -183,6 +197,7 @@ describe('kişiler listesi', () => {
 describe('personel kartı', () => {
   const routes = (p: MemberProfile | ((req: { query: URLSearchParams }) => MemberProfile) = profile()) => ({
     ...signedInRoutes(ownerAccess()),
+    ...cardRoutes,
     'GET /members': members,
     'GET /members/m-1/profile': p,
   });

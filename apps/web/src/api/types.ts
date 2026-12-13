@@ -179,6 +179,259 @@ export interface Member {
   user: User;
   role: { id: string; name: string; isOwner: boolean };
   units: Unit[];
+  /** Personel kartı (39. aşama). Eski sunucu göndermez. */
+  hiredOn?: string | null;
+  shiftEnabled?: boolean;
+  leftOn?: string | null;
+  leaveReason?: DepartureReason | null;
+}
+
+// ---- Personel kartı ve özlük dosyası (39. aşama) ----
+
+export type DepartureReason = 'RESIGNED' | 'DISMISSED' | 'CONTRACT_END' | 'MUTUAL' | 'RETIRED' | 'OTHER';
+export type PersonState = 'ACTIVE' | 'PASSIVE' | 'DEPARTED';
+
+export interface Seniority {
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  text: string;
+}
+
+export interface DocumentSummary {
+  total: number;
+  expired: number;
+  expiring: number;
+  missing: number;
+}
+
+export interface PersonView {
+  id: string;
+  status: MembershipStatus;
+  state: PersonState;
+  user: User;
+  role: { id: string; name: string; isOwner: boolean };
+  units: Unit[];
+  allBranches: boolean;
+  branches: { id: string; name: string; businessName: string }[];
+  joinedAt: string;
+  hiredOn: string | null;
+  seniority: Seniority | null;
+  shiftEnabled: boolean;
+  leftOn: string | null;
+  leaveReason: DepartureReason | null;
+  leaveNote: string | null;
+}
+
+export interface PersonListItem extends PersonView {
+  self: boolean;
+  hasPhoto: boolean;
+  /** Yalnızca özlük dosyasını görebilen yetkiliye gelir. */
+  documents: DocumentSummary | null;
+  pendingChange: boolean;
+}
+
+export interface PeopleList {
+  counts: { active: number; passive: number; departed: number; total: number };
+  people: PersonListItem[];
+}
+
+export type PersonTabKey = 'overview' | 'shifts' | 'attendance' | 'leaves' | 'tasks' | 'bonus' | 'records' | 'documents' | 'profile' | 'account';
+
+export interface PersonTabState {
+  key: PersonTabKey | string;
+  state: 'open' | 'locked';
+  module?: string;
+}
+
+export interface PersonRights {
+  manageAccount: boolean;
+  depart: boolean;
+  fileView: boolean;
+  fileManage: boolean;
+  recordsView: boolean;
+  sensitive: boolean;
+  sensitiveManage: boolean;
+  transferOwnership: boolean;
+}
+
+export interface PersonCard {
+  person: PersonListItem & { departedAt: string | null; departedByName: string | null };
+  can: PersonRights;
+  tabs: PersonTabState[];
+}
+
+export interface PersonOverview {
+  timeZone: string;
+  today: string;
+  week: {
+    from: string;
+    to: string;
+    days: {
+      date: string;
+      shifts: { id: string; startsAt: string; endsAt: string; branchName: string }[];
+      plannedMinutes: number | null;
+      workedMinutes: number | null;
+      breakMinutes: number | null;
+      open: boolean;
+    }[];
+    plannedMinutes: number | null;
+    workedMinutes: number | null;
+    breakMinutes: number | null;
+  };
+  tasks: { open: number; overdue: number } | null;
+  leaves: { pending: number; upcoming: { id: string; type: LeaveType; startDate: string; endDate: string }[] } | null;
+}
+
+export interface SensitiveValue {
+  set: boolean;
+  masked: string | null;
+  /** Yalnızca açıkça istenince ve yetki varsa gelir. */
+  value?: string | null;
+}
+
+export interface PersonnelProfile {
+  birthDate: string | null;
+  age: number | null;
+  nationality: string | null;
+  gender: string | null;
+  maritalStatus: string | null;
+  childCount: number | null;
+  educationStatus: string | null;
+  educationLevel: string | null;
+  lastSchool: string | null;
+  addressLine: string | null;
+  country: string | null;
+  city: string | null;
+  district: string | null;
+  postalCode: string | null;
+  homePhone: string | null;
+  salaryDay: number | null;
+  bankName: string | null;
+  bankAccountType: string | null;
+  emergencyName: string | null;
+  emergencyPhone: string | null;
+  emergencyRelation: string | null;
+  hasPhoto: boolean;
+  sensitive: { nationalId: SensitiveValue; iban: SensitiveValue; accountNumber: SensitiveValue };
+  updatedAt: string | null;
+}
+
+export type MemberRecordKind = 'NOTE' | 'WARNING' | 'REPRIMAND' | 'COMMENDATION';
+
+export interface MemberRecord {
+  id: string;
+  membershipId: string;
+  kind: MemberRecordKind;
+  occurredOn: string;
+  title: string;
+  body: string | null;
+  visibleToMember: boolean;
+  seenAt: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberRecordList {
+  counts: Record<MemberRecordKind, number>;
+  records: MemberRecord[];
+}
+
+export interface PersonnelDocumentType {
+  id: string;
+  name: string;
+  hasExpiry: boolean;
+  warnDays: number;
+  required: boolean;
+  archived: boolean;
+  documentCount?: number;
+}
+
+export type DocumentStatus = 'VALID' | 'EXPIRING' | 'EXPIRED' | 'NO_EXPIRY';
+
+export interface MemberDocument {
+  id: string;
+  membershipId: string;
+  typeId: string;
+  typeName: string;
+  number: string | null;
+  issuedOn: string | null;
+  expiresOn: string | null;
+  note: string | null;
+  status: DocumentStatus;
+  daysLeft: number | null;
+  hasFile: boolean;
+  fileName: string | null;
+  fileMime: string | null;
+  fileSize: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberDocumentList {
+  documents: MemberDocument[];
+  missing: { typeId: string; typeName: string }[];
+}
+
+export interface DocumentTrackingRow {
+  membershipId: string;
+  personName: string;
+  branches: string[];
+  typeId: string;
+  typeName: string;
+  documentId: string | null;
+  number: string | null;
+  issuedOn: string | null;
+  expiresOn: string | null;
+  status: DocumentStatus | 'MISSING';
+  daysLeft: number | null;
+  hasFile: boolean;
+}
+
+export interface DocumentTracking {
+  today: string;
+  summary: { expired: number; expiring: number; missing: number; valid: number; people: number };
+  rows: DocumentTrackingRow[];
+}
+
+export type ProfileChangeStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface ProfileChange {
+  id: string;
+  membershipId: string;
+  source: 'INVITATION' | 'SELF';
+  status: ProfileChangeStatus;
+  note: string | null;
+  fields: { field: string; label: string; sensitive: boolean }[];
+  appliedFields: { field: string; label: string }[];
+  items: { field: string; label: string; sensitive: boolean; from: string | number | null; to: string | number | null; clears?: boolean }[];
+  createdAt: string;
+  updatedAt: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionNote: string | null;
+}
+
+export interface ProfileChangeRow extends ProfileChange {
+  person: { id: string; fullName: string; roleName: string; state: PersonState };
+  can: { decide: boolean; decideSensitive: boolean; reveal: boolean };
+}
+
+export interface MyPersonnelFile {
+  person: PersonView;
+  profile: PersonnelProfile;
+  documents: MemberDocument[];
+  missingDocuments: { typeId: string; typeName: string }[];
+  records: (MemberRecord & { isNew: boolean })[];
+  pendingChange: ProfileChange | null;
+  lastDecision: ProfileChange | null;
+}
+
+export interface OwnershipOptions {
+  candidates: { membershipId: string; fullName: string; email: string; roleName: string }[];
+  roles: { id: string; name: string }[];
 }
 
 export interface Invitation {
@@ -698,6 +951,8 @@ export interface StaffPerson {
   membershipId: string;
   fullName: string;
   roleName: string;
+  /** Kartında mesaisi kapalı kişiye yeni vardiya yazılamaz (39. aşama). Eski sunucu göndermez. */
+  shiftEnabled?: boolean;
 }
 
 // ---- Abonelik ----
@@ -1519,7 +1774,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'DOC_ACKS' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */

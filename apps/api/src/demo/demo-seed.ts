@@ -15,6 +15,7 @@
  * ve demo kişileri silinip baştan kurulur. Rastgelelik sabit tohumludur.
  */
 import { PrismaService } from '../db/prisma.service';
+import { seedDemoPersonnel } from './demo-personnel';
 import {
   BRANCHES,
   BUSINESS_MANAGER,
@@ -890,6 +891,8 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     if (req.status < 300) bump('vardiya isteği');
     else log(`  vardiya isteği atlandı: ${JSON.stringify(req.body?.message)}`);
   }
+
+  await seedDemoPersonnel({ call, owner, members: [...members, businessManager], today, addDays, bump, log });
 
   // Kurulumun bittiğini işaretle: bir sonraki çalıştırma hesaba dokunmaz.
   await db.run({ accountId }, (tx) =>

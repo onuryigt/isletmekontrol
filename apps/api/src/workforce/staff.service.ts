@@ -28,7 +28,8 @@ export class StaffService {
       const branches = await activeBranches(tx);
       return members
         .filter((m) => expandUnits(m.units, branches).branches.some((b) => b.id === branch.id))
-        .map((m) => ({ membershipId: m.id, fullName: m.user.fullName, roleName: m.role.name }))
+        // `shiftEnabled`: kartında mesaisi kapalı kişiye yeni vardiya yazılamaz (39. aşama).
+        .map((m) => ({ membershipId: m.id, fullName: m.user.fullName, roleName: m.role.name, shiftEnabled: m.shiftEnabled }))
         .sort((a, b) => a.fullName.localeCompare(b.fullName, 'tr'));
     });
   }

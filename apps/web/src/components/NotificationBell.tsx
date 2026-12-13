@@ -84,6 +84,14 @@ export function notificationTarget(
   if (['SHIFT_OPEN_POSTED', 'SHIFT_OPEN_NOT_SELECTED', 'SHIFT_OPEN_CANCELLED'].includes(n.kind)) {
     return openShiftId ? `/m/acik-vardiyalar?id=${openShiftId}` : '/m/acik-vardiyalar';
   }
+  // Personel dosyası (39. aşama): belge uyarısı ve onay bekleyen düzeltme
+  // kişinin kartındaki ilgili sekmeyi açar; kişinin kendi bildirimleri "Dosyam"a gider.
+  if (n.kind.startsWith('PERSONNEL_')) {
+    const toCard = n.link ? /^\/panel\/kisiler\/[0-9a-f-]{36}\?sekme=(belgeler|ozluk)$/.exec(n.link) : null;
+    if (toCard) return variant === 'panel' ? n.link! : null;
+    return '/m/dosyam';
+  }
+  if (n.kind === 'OWNERSHIP_TRANSFERRED') return variant === 'panel' ? '/panel/kisiler' : null;
   const personal: Record<string, string> = {
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',

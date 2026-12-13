@@ -136,14 +136,17 @@ export class LeavesService {
   /** Onaylayanın kapsadığı kişilerin talepleri. Bekleyenlerde vardiya çakışması sayısı da gelir. */
   async list(access: Access, q: LeaveQueryDto) {
     return this.db.run(access, async (tx) => {
-      const where = q.status
+      const byStatus = q.status
         ? { status: q.status as 'PENDING' }
-        : {
-            OR: [
-              { status: 'PENDING' as const },
-              { endDate: { gte: new Date(Date.now() - 60 * DAY) } },
-            ],
-          };
+        : q.membershipId
+          ? {}
+          : {
+              OR: [
+                { status: 'PENDING' as const },
+                { endDate: { gte: new Date(Date.now() - 60 * DAY) } },
+              ],
+            };
+      const where = { ...byStatus, ...(q.membershipId ? { membershipId: q.membershipId } : {}) };
       const rows = await tx.leaveRequest.findMany({
         where,
         include: LEAVE_INCLUDE,

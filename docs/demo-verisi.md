@@ -15,6 +15,8 @@ Panelin dolu hâlini göstermek için gerçekçi bir işletme kurar: **Kıyı Ka
 - **Prim:** aylık kademeli satış primi ve haftalık puan planı, geçmiş hakedişler.
 - **Gün sonu sayımı:** kasa ve vitrin şablonu, 2 haftalık sayım, bir iptal edilip yeniden sayılmış gün.
 - **Görevler:** açılış / kapanış listeleri, fotoğraflı haftalık temizlik, tamamlanmış ve gecikmiş görevler.
+- **Personel dosyası:** işe giriş tarihleri (kıdem), üç belge türü, kişilerin belgeleri (biri süresi dolmuş, biri dolmak
+  üzere, biri eksik), bir teşekkür ve bir uyarı kaydı, onay bekleyen bir özlük düzeltmesi. Kimlik numarası ve IBAN yoktur.
 - **Diğer:** müsaitlik, açık vardiya ve başvurular, bir vardiya devri isteği.
 
 Hesap 60 günlük denemede, Satış, Prim ve Kasa bağlantısı modülleri açık.

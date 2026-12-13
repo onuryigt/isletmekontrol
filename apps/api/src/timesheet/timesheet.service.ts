@@ -165,7 +165,8 @@ export class TimesheetService {
         if (!coversPerson(access, PERM, wp)) return false;
         if (q.membershipId) return true;
         if (active.has(m.id)) return true;
-        return m.status === 'ACTIVE' && !wp.all && wp.branches.some((b) => scopeSet.has(b.id));
+        // Mesaisi kapalı kişi (39. aşama) beklenenler arasında sayılmaz; kaydı ya da vardiyası varsa yukarıda zaten gelir.
+        return m.status === 'ACTIVE' && m.shiftEnabled && !wp.all && wp.branches.some((b) => scopeSet.has(b.id));
       });
       if (q.membershipId && people.length === 0) throw new ForbiddenException('Bu kişinin puantajını göremezsiniz.');
       const ids = people.map((p) => p.id);
