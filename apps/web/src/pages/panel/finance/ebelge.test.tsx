@@ -1,0 +1,330 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { notificationTarget } from '../../../components/NotificationBell';
+import { applyMultiplier, type EInvoiceSettings, type Incoming, type IncomingDetail, type LineMatch, matchSummary, multiplierOf, totalGap, type UploadResult } from '../../../lib/ebelge';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { navFor } from '../PanelLayout';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const INCOMING_ID = '66666666-6666-4666-8666-666666666666';
+
+const KEYS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE', 'STOCK_VIEW', 'STOCK_ENTRY'];
+
+function access(modules: Record<string, boolean> = { FINANCE: true, STOCK: true }): MyAccess {
+  const a = ownerAccess();
+  return { ...a, permissions: { ...a.permissions, ...Object.fromEntries(KEYS.map((k) => [k, 'ACCOUNT'])) }, modules } as MyAccess;
+}
+
+const scope = {
+  items: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canView: true, canCreate: true, canApprove: true, canDelete: true, canManage: true }],
+  businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', canManageDefinitions: true }],
+};
+const stockWarehouses = {
+  branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canManage: true }],
+  items: [{ id: 'w-main', name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, branchName: 'Kadıköy', isSales: true, archived: false, stockedProducts: 1, canManage: true }],
+};
+
+const settings = (over: Partial<EInvoiceSettings> = {}): EInvoiceSettings => ({
+  businessId: BUSINESS_ID,
+  provider: 'NONE',
+  providerAvailable: false,
+  providers: [
+    { key: 'NONE', label: 'Bağlı değil (XML yükleyerek)' },
+    { key: 'FAKE', label: 'Deneme sürücüsü' },
+  ],
+  username: null,
+  hasSecret: false,
+  secretHint: null,
+  paymentMappings: [],
+  paymentTypes: [
+    { key: 'CASH', label: 'Nakit' },
+    { key: 'CARD', label: 'Kart' },
+  ],
+  lastTestAt: null,
+  lastTestOk: null,
+  lastTestMessage: null,
+  lastSyncAt: null,
+  lastSyncMessage: null,
+  updatedByName: null,
+  updatedAt: null,
+  canManage: true,
+  readerEnabled: false,
+  ...over,
+});
+
+const incoming = (over: Partial<Incoming> = {}): Incoming => ({
+  id: INCOMING_ID,
+  businessId: BUSINESS_ID,
+  source: 'UPLOAD',
+  uuid: 'aaaaaaaa-0000-4000-8000-000000000001',
+  documentNo: 'ABC2026000000001',
+  issueDate: '2026-12-10',
+  dueDate: null,
+  profile: 'TICARIFATURA',
+  typeCode: 'SATIS',
+  senderTaxId: '4810058590',
+  senderName: 'Toptancı Ahmet',
+  currency: 'TRY',
+  lineTotal: 100000,
+  taxTotal: 20000,
+  payableAmount: 120000,
+  paymentMeans: '48',
+  paymentType: 'CARD',
+  paymentTypeLabel: 'Kart',
+  status: 'NEW',
+  partyId: null,
+  partyName: null,
+  invoiceId: null,
+  invoiceStatus: null,
+  paymentId: null,
+  convertedAt: null,
+  convertedByName: null,
+  ignoredAt: null,
+  ignoredByName: null,
+  lineCount: 2,
+  receivedAt: '2026-12-10T09:00:00.000Z',
+  ...over,
+});
+
+const detail = (over: Partial<IncomingDetail> = {}): IncomingDetail => ({
+  ...incoming(),
+  hasXml: true,
+  note: null,
+  stockEnabled: true,
+  supplier: { id: 'p1', name: 'Toptancı Ahmet', isSupplier: true, archived: false },
+  lines: [
+    {
+      index: 0, name: 'Süt 1L', sellerCode: 'S-1', barcode: '8690000000011', quantity: 12, unit: 'adet', unitCode: 'C62', unitPrice: 4000, vatRate: 1, discount: 0, lineTotal: 48000,
+      match: { id: 'm1', basis: 'BARCODE', productId: 'p-sut', productName: 'Süt', productCode: 'STK-0002', unitId: 'u-lt', unitName: 'Litre', multiplier: 1 },
+      suggestion: null,
+    },
+    {
+      index: 1, name: 'Un 25 kg', sellerCode: null, barcode: null, quantity: 2, unit: 'çuval', unitCode: null, unitPrice: 26000, vatRate: 1, discount: 0, lineTotal: 52000,
+      match: null,
+      suggestion: { productId: 'p-un', productName: 'Un', productCode: 'STK-0003', unitId: 'u-kg', unitName: 'Kilogram' },
+    },
+  ],
+  ...over,
+});
+
+const list = (items: Incoming[]) => ({ total: items.length, counts: { NEW: 1, CONVERTED: 3, IGNORED: 0 }, items });
+
+const baseRoutes = (a: MyAccess) => ({
+  ...signedInRoutes(a),
+  'GET /finance/ledger/scope': scope,
+  'GET /finance/e-belge/settings': settings(),
+  'GET /finance/e-belge/incoming': list([incoming()]),
+  'GET /stock/warehouses': stockWarehouses,
+  'GET /finance/parties': { items: [], truncated: false, partialScope: false, cities: [], totals: { count: 0, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
+});
+
+describe('e-Belge yardımcıları', () => {
+  it('çarpan metnini okur ve satıra sunucuyla aynı kuralla uygular', () => {
+    expect(multiplierOf('')).toBe(1);
+    expect(multiplierOf('12')).toBe(12);
+    expect(multiplierOf('0,5')).toBe(0.5);
+    expect(multiplierOf('-2')).toBeNull();
+    expect(multiplierOf('abc')).toBeNull();
+    expect(applyMultiplier(2, 26000, 25)).toEqual({ quantity: 50, unitPrice: 1040 });
+    expect(applyMultiplier(3, 1000, 3)).toEqual({ quantity: 9, unitPrice: 333.33 });
+    expect(applyMultiplier(3, 1000, 1)).toEqual({ quantity: 3, unitPrice: 1000 });
+    expect(matchSummary({ productName: 'Un', unitName: 'kg', multiplier: 25 })).toBe('Un · 1 birim = 25 kg');
+    expect(matchSummary({ productName: 'Süt', unitName: 'Litre', multiplier: 1 })).toBe('Süt (Litre)');
+    expect(totalGap(null, 100)).toBeNull();
+    expect(totalGap(12000, 11999)).toBe(1);
+  });
+
+  it('gelen e-Fatura bildirimi yalnızca e-Belge ekranını açar', () => {
+    const n = { kind: 'FINANCE_EINVOICE_INCOMING', entityType: 'BUSINESS' };
+    expect(notificationTarget({ ...n, link: `/panel/finans/e-belge?businessId=${BUSINESS_ID}` }, 'panel')).toBe(`/panel/finans/e-belge?businessId=${BUSINESS_ID}`);
+    expect(notificationTarget({ ...n, link: 'https://kotu.example/x' }, 'panel')).toBe('/panel/finans/e-belge');
+    expect(notificationTarget({ ...n, link: null }, 'staff')).toBeNull();
+  });
+
+  it('fatura eşleşmeleri menüsü stok modülü kapalıyken görünmez', () => {
+    const labels = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Cari ve fatura')?.items.map((i) => i.label) ?? [];
+    expect(labels(access())).toEqual(expect.arrayContaining(['e-Belge', 'Fatura eşleşmeleri']));
+    expect(labels(access({ FINANCE: true, STOCK: false }))).toContain('e-Belge');
+    expect(labels(access({ FINANCE: true, STOCK: false }))).not.toContain('Fatura eşleşmeleri');
+    expect(labels({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).not.toContain('e-Belge');
+  });
+});
+
+describe('e-Belge ekranı', () => {
+  it('gelen e-Faturaları sekme sayılarıyla listeler; entegratör yokken Yenile düğmesi çıkmaz', async () => {
+    const { api } = renderApp('/panel/finans/e-belge', { ...signedIn, routes: baseRoutes(access()) });
+    const table = await screen.findByRole('table', { name: 'Gelen e-Faturalar' });
+    expect(within(table).getByText('Toptancı Ahmet')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Aktarılmamışlar (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Aktarılmışlar (3)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yenile' })).not.toBeInTheDocument();
+    expect(screen.getByText('Entegratör ayarları')).toBeInTheDocument();
+    const call = api.find('GET', '/finance/e-belge/incoming')[0];
+    expect(call.query.get('businessId')).toBe(BUSINESS_ID);
+    expect(call.query.get('status')).toBe('NEW');
+  });
+
+  it('XML yükleme dosyayı işletmeyle birlikte gönderir', async () => {
+    const uploaded: UploadResult = {
+      duplicate: false,
+      incoming: incoming(),
+      party: null,
+      draft: { documentNo: 'ABC2026000000001', documentDate: '2026-12-10', dueDate: null, supplierName: 'Toptancı Ahmet', supplierTaxId: '4810058590', isReturn: false, lines: [], expectedTotal: 120000, rounding: 0, discount: 0, warnings: [] },
+    };
+    const { api } = renderApp('/panel/finans/e-belge', { ...signedIn, routes: { ...baseRoutes(access()), 'POST /finance/e-belge/upload': reply(201, uploaded) } });
+    await screen.findByRole('table', { name: 'Gelen e-Faturalar' });
+    const input = screen.getAllByLabelText('e-Fatura XML dosyası')[0];
+    fireEvent.change(input, { target: { files: [new File(['<Invoice/>'], 'fatura.xml', { type: 'text/xml' })] } });
+    await waitFor(() => expect(api.find('POST', '/finance/e-belge/upload')).toHaveLength(1));
+    const call = api.find('POST', '/finance/e-belge/upload')[0];
+    expect(call.query.get('businessId')).toBe(BUSINESS_ID);
+    expect(call.body).toBeInstanceOf(FormData);
+  });
+
+  it('e-Fatura açılır, eşleşmeler görünür ve alış faturasına aktarma gövdesi gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`/panel/finans/e-belge?belge=${INCOMING_ID}`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(access()),
+        [`GET /finance/e-belge/incoming/${INCOMING_ID}`]: detail(),
+        [`POST /finance/e-belge/incoming/${INCOMING_ID}/convert`]: (r: FakeRequest) => reply(201, { incoming: incoming({ status: 'CONVERTED' }), invoiceId: 'i9', paymentId: (r.body as { createPayment: boolean }).createPayment ? 'pay1' : null, partyId: 'p1', difference: 0 }),
+      },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Toptancı Ahmet · ABC2026000000001' });
+    const lines = await within(dialog).findByRole('table', { name: 'Kalemler' });
+    expect(within(lines).getByText('Süt 1L')).toBeInTheDocument();
+    expect(within(lines).getByText('Öneri: Un')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Alış faturasına aktar' }));
+    const form = await within(dialog).findByRole('region', { name: 'Alış faturasına aktar' });
+    await user.click(within(form).getByRole('checkbox', { name: /Un 25 kg → Un/ }));
+    await user.click(within(form).getByRole('checkbox', { name: /Ödemesini de taslak olarak ekle/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Taslak faturayı aç' }));
+    await waitFor(() => expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/convert`)).toHaveLength(1));
+    expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/convert`)[0].body).toEqual({
+      branchId: BRANCH_ID,
+      stockWarehouseId: 'w-main',
+      createPayment: true,
+      lines: [{ index: 1, stockProductId: 'p-un', stockUnitId: 'u-kg' }],
+    });
+  });
+
+  it('gider ve kasa modülü kapalıyken sayfa modülün kapalı olduğunu söyler', async () => {
+    const off = { ...ownerAccess(), modules: { FINANCE: false } } as MyAccess;
+    renderApp('/panel/finans/e-belge', { ...signedIn, routes: signedInRoutes(off) });
+    expect(await screen.findByText(/Gider ve kasa modülü bu hesapta kapalı/)).toBeInTheDocument();
+  });
+});
+
+const lineMatch = (over: Partial<LineMatch> = {}): LineMatch => ({
+  id: 'lm1',
+  businessId: BUSINESS_ID,
+  supplierTaxId: '4810058590',
+  supplierName: 'Toptancı Ahmet',
+  lineText: 'un 25 kg',
+  barcode: null,
+  supplierCode: null,
+  productId: 'p-un',
+  productName: 'Un',
+  productCode: 'STK-0003',
+  productArchived: false,
+  unitId: 'u-kg',
+  unitName: 'Kilogram',
+  multiplier: 25,
+  source: 'LEARNED',
+  useCount: 4,
+  lastUsedAt: '2026-12-10T09:00:00.000Z',
+  archivedAt: null,
+  createdByName: 'Ayşe Yılmaz',
+  updatedAt: '2026-12-10T09:00:00.000Z',
+  ...over,
+});
+
+describe('fatura satırı eşleşmeleri', () => {
+  it('eşleşmeleri listeler; eşlenmemiş satırlar sekmesi öneriyi gösterir', async () => {
+    const user = userEvent.setup();
+    renderApp('/panel/finans/fatura-eslesmeleri', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(access()),
+        'GET /finance/line-matches': { total: 1, items: [lineMatch()] },
+        'GET /finance/line-matches/unmatched': {
+          total: 1,
+          items: [{ name: 'Şeker 5 kg', supplierTaxId: '4810058590', supplierName: 'Toptancı Ahmet', barcode: null, code: null, count: 3, lastDate: '2026-12-10', suggestion: { productId: 'p-seker', productName: 'Şeker', productCode: 'STK-0004', unitId: 'u-kg', unitName: 'Kilogram' } }],
+        },
+      },
+    });
+    expect(await screen.findByText('"un 25 kg"')).toBeInTheDocument();
+    expect(screen.getByText(/Un · 1 birim = 25 Kilogram/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Yalnızca eşlenmemiş/ }));
+    expect(await screen.findByText('Şeker 5 kg')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Şeker 5 kg satırını eşle' })).toHaveTextContent('Öneriyle eşle');
+  });
+
+  it('stok modülü kapalıyken eşleşme yapılamayacağını söyler', async () => {
+    renderApp('/panel/finans/fatura-eslesmeleri', { ...signedIn, routes: { ...baseRoutes(access({ FINANCE: true, STOCK: false })), 'GET /finance/line-matches': { total: 0, items: [] } } });
+    expect(await screen.findByText(/Stok/)).toBeInTheDocument();
+  });
+});
+
+describe('tam sayfa alış faturası', () => {
+  const formRoutes = (a: MyAccess, readerEnabled: boolean) => ({
+    ...baseRoutes(a),
+    'GET /finance/invoice-reader': { enabled: readerEnabled, driver: readerEnabled ? 'fake' : 'none' },
+    'GET /finance/vat-groups': { canManage: true, items: [{ id: 'g20', businessId: BUSINESS_ID, name: 'Genel', rate: 20, sortOrder: 0, system: true, archived: false, usage: 0, canManage: true }] },
+    'GET /finance/invoice-lines/price-hints': { items: [] },
+    'GET /finance/invoice-lines/product-names': { items: [] },
+    'GET /finance/categories': { canManage: true, items: [] },
+    'GET /finance/tags': { canManage: true, items: [] },
+    'GET /stock/products/lookup': { items: [], units: [] },
+  });
+
+  it('belge okuyucu bağlı değilse düğme kapalıdır, XML aktarımı formu doldurur ve kayıttan sonra e-Faturaya bağlar', async () => {
+    const user = userEvent.setup();
+    const uploaded: UploadResult = {
+      duplicate: false,
+      incoming: incoming(),
+      party: { id: 'p1', name: 'Toptancı Ahmet' },
+      draft: {
+        documentNo: 'ABC2026000000001',
+        documentDate: '2026-12-10',
+        dueDate: null,
+        supplierName: 'Toptancı Ahmet',
+        supplierTaxId: '4810058590',
+        isReturn: false,
+        lines: [{ productName: 'Un 25 kg', quantity: 2, unit: 'çuval', unitPrice: 26000, vatRate: 1, vatIncluded: false, discount: 0, barcode: null, sellerCode: null }],
+        expectedTotal: 52520,
+        rounding: 0,
+        discount: 0,
+        warnings: [],
+      },
+    };
+    const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', {
+      ...signedIn,
+      routes: {
+        ...formRoutes(access(), false),
+        'POST /finance/e-belge/upload': reply(201, uploaded),
+        'POST /finance/line-matches/resolve': { supplierTaxId: '4810058590', lines: [{ match: { id: 'lm1', basis: 'TEXT', productId: 'p-un', productName: 'Un', productCode: 'STK-0003', unitId: 'u-kg', unitName: 'Kilogram', multiplier: 25 }, suggestion: null }] },
+        'POST /finance/invoices': (r: FakeRequest) => reply(201, { id: 'i9', ...(r.body as object) }),
+        [`POST /finance/e-belge/incoming/${INCOMING_ID}/link`]: { ok: true },
+      },
+    });
+    const group = await screen.findByRole('group', { name: 'Belgeden doldur' });
+    expect(await within(group).findByText(/Belge okuyucu bağlı değil/)).toBeInTheDocument();
+    expect(within(group).getByText('Belgeden oku').closest('label')).toHaveClass('Mui-disabled');
+    fireEvent.change(within(group).getByLabelText('e-Fatura XML dosyası'), { target: { files: [new File(['<Invoice/>'], 'f.xml', { type: 'text/xml' })] } });
+    expect(await screen.findByText(/1 kalem dolduruldu, 1 kalem stok kartına eşlendi/)).toBeInTheDocument();
+    expect(api.find('POST', '/finance/line-matches/resolve')[0].body).toMatchObject({ businessId: BUSINESS_ID, supplierTaxId: '4810058590', lines: [{ name: 'Un 25 kg' }] });
+    await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));
+    const body = api.find('POST', '/finance/invoices')[0].body;
+    expect(body).toMatchObject({ kind: 'PURCHASE', partyId: 'p1', documentNo: 'ABC2026000000001', stockWarehouseId: 'w-main' });
+    expect(body.lines[0]).toMatchObject({ productName: 'Un 25 kg', quantity: 50, unitPrice: 1040, stockProductId: 'p-un', stockUnitId: 'u-kg' });
+    await waitFor(() => expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/link`)).toHaveLength(1));
+    expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/link`)[0].body).toEqual({ invoiceId: 'i9' });
+  });
+});

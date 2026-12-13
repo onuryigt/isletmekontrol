@@ -28,6 +28,11 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class LoyaltyController {
   constructor(private readonly loyalty: LoyaltyService) {}
 
+  @Get('scope')
+  scope(@CurrentAccess() access: Access) {
+    return this.loyalty.scope(access);
+  }
+
   @Get('program')
   program(@CurrentAccess() access: Access, @Query() q: LoyaltyBusinessQueryDto) {
     return this.loyalty.program(access, q.businessId);

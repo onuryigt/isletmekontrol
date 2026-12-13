@@ -6,7 +6,7 @@ import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
-import { coversAnyBranch } from '../finance/ledger-common';
+import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { moduleDisabled } from '../modules/errors';
 import { asciiOnly, codeHash, codeMatches, newPhoneCode } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
@@ -132,6 +132,35 @@ export class LoyaltyService {
 
   private canManage(access: Access, businessId: string) {
     return access.coversBusiness('LOYALTY_MANAGE', businessId);
+  }
+
+  /**
+   * Kişinin sadakat ekranlarında seçebileceği şubeler ve işletmeler (arşivli
+   * şubeler hariç), her işletmenin programının özetiyle.
+   */
+  scope(access: Access) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      const { branches } = await ledgerScope(tx, access, LOYALTY_ALL);
+      const items = branches
+        .filter((b) => !b.archived)
+        .map((b) => ({ branchId: b.id, branchName: b.name, businessId: b.businessId, businessName: b.businessName, canManage: access.coversBranch('LOYALTY_MANAGE', b) }));
+      const ids = [...new Set(items.map((b) => b.businessId))];
+      const programs = ids.length ? await tx.loyaltyProgram.findMany({ where: { businessId: { in: ids } }, select: { businessId: true, type: true, active: true, name: true } }) : [];
+      const programOf = new Map(programs.map((p) => [p.businessId, p]));
+      const businesses = ids.map((id) => {
+        const p = programOf.get(id);
+        return {
+          id,
+          name: items.find((b) => b.businessId === id)?.businessName ?? '',
+          canManage: this.canManage(access, id),
+          programActive: !!p?.active,
+          programType: p?.type ?? null,
+          programName: p?.name ?? null,
+        };
+      });
+      return { items, businesses, smsEnabled: this.sms.enabled };
+    });
   }
 
   private async programOf(tx: Tx, businessId: string) {

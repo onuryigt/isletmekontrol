@@ -217,6 +217,12 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **55. aşama:** gelen e-Faturalar (entegratör ayarı, UBL-TR XML yükleme,
+  taslak alış faturasına aktarma, ödeme eşlemesi), fatura satırı
+  eşleşmeleri (barkod, kod ya da satır adı, çarpan), tam sayfa fatura formu,
+  XML'den aktarma ve belgeden okuma arayüzü; yeni Sadakat modülü (damga,
+  para puan ya da yüzde indirim, rızalı üye kaydı, SMS ya da kart koduyla
+  ödül, satıştan puan, rapor) (`docs/asama-55.md`).
 
 ## Yapı
 

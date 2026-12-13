@@ -3,7 +3,7 @@ import type { Tx } from '../db/prisma.service';
 /**
  * Hesap verisi dışa aktarımına (gizlilik) giren sadakat ve e-Belge kayıtları
  * (55. aşama). Sadakat üyesinin telefonu kişisel veridir ve dışa aktarıma
- * girer; telefon özeti girmez. e-Belge entegratör parolası (şifreli) ve
+ * girer; telefon özeti ve SMS kodunun özeti girmez. e-Belge entegratör parolası (şifreli) ve
  * gelen e-Faturanın ham XML'i dışa aktarıma girmez (XML'in okunmuş bilgileri
  * ve kalemleri girer).
  */
@@ -13,6 +13,8 @@ export async function loyaltyExport(tx: Tx) {
     programs: await tx.loyaltyProgram.findMany({ orderBy: { createdAt: 'asc' } }),
     members: members.map(({ phoneHash: _hash, ...m }) => m),
     transactions: await tx.loyaltyTransaction.findMany({ orderBy: { createdAt: 'asc' } }),
+    // SMS ödül kodları: ne zaman istendiği ve kullanıldığı; kodun özeti girmez.
+    redeemCodes: await tx.loyaltyRedeemCode.findMany({ orderBy: { createdAt: 'asc' }, omit: { codeHash: true } }),
   };
 }
 

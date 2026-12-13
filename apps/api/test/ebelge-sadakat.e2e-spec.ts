@@ -180,6 +180,7 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
         expect(res.body).toMatchObject({ code: 'MODULE_DISABLED', module: 'FINANCE' });
       }
       for (const res of [
+        await api(A).get('/loyalty/scope'),
         await api(A).get('/loyalty/program').query({ businessId: id }),
         await api(A).get('/loyalty/members').query({ businessId: id }),
         await api(A).post('/loyalty/members').send({ businessId: id, name: 'Deneme', consent: true }),
@@ -503,6 +504,12 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
       await api(bm).put('/loyalty/program').send({ businessId: A.businessId, type: 'POINTS', active: true, name: 'Puan' }).expect(403);
       const p = await api(A).put('/loyalty/program').send({ businessId: A.businessId, type: 'POINTS', active: true, name: 'Kafe Puan', earnRateBp: 500, minSpend: 5_000 }).expect(200);
       expect(p.body).toMatchObject({ saved: true, type: 'POINTS', earnRateBp: 500, minSpend: 5_000, canEdit: true });
+      // Seçiciler için kapsam: personel kendi şubesini görür, yönetemez; yönetici programın durumunu da görür.
+      const staffScope = await api(staff).get('/loyalty/scope').expect(200);
+      expect(staffScope.body.items).toEqual([expect.objectContaining({ branchId: A.branchId, businessId: A.businessId, canManage: false })]);
+      expect(staffScope.body.smsEnabled).toBe(false);
+      const ownerScope = await api(A).get('/loyalty/scope').expect(200);
+      expect(ownerScope.body.businesses).toEqual(expect.arrayContaining([expect.objectContaining({ id: A.businessId, canManage: true, programActive: true, programType: 'POINTS', programName: 'Kafe Puan' })]));
     });
 
     it('üye kaydı rıza ister; telefon tekil; personel yalnızca arar ve gizli telefon görür', async () => {
@@ -686,6 +693,8 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
       expect(exp.body.einvoice.settings[0]).toMatchObject({ provider: 'FAKE', hasSecret: true });
       expect(body).not.toContain('secretSealed');
       expect(body).not.toContain('phoneHash');
+      expect(body).not.toContain('codeHash');
+      expect(Array.isArray(exp.body.loyalty.redeemCodes)).toBe(true);
       expect(exp.body.einvoice.incoming.length).toBeGreaterThanOrEqual(3);
       expect(exp.body.einvoice.incoming[0]).not.toHaveProperty('xml');
       expect(exp.body.einvoice.lineMatches.length).toBeGreaterThanOrEqual(2);
