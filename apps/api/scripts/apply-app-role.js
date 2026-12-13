@@ -54,6 +54,7 @@ async function applyAppRole(databaseUrl, role) {
       // silemez, rolünü değiştiremez; yalnızca kişinin kendi 2FA alanlarını
       // günceller. Yöneticiler scripts/platform-admin.js ile (sahip rolüyle) eklenir.
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,

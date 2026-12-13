@@ -47,12 +47,14 @@ import { fmtDateTime } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
 
-type TabKey = 'anahtarlar' | 'kullanim' | 'yazma';
+type TabKey = 'anahtarlar' | 'kullanim' | 'yazma' | 'yenilikler';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'anahtarlar', label: 'Anahtarlar' },
   { key: 'kullanim', label: 'Kullanım' },
   { key: 'yazma', label: 'Yazma kayıtları' },
+  { key: 'yenilikler', label: 'Yenilikler' },
 ];
 
 const KEY_QUERIES = ['api-keys', 'api-usage', 'api-requests'];
@@ -99,6 +101,7 @@ export function ApiAccessPage() {
       {tab === 'anahtarlar' && <KeysTab showArchived={params.get('arsiv') === '1'} onArchived={(v) => go({ arsiv: v ? '1' : null })} />}
       {tab === 'kullanim' && <UsageTab params={params} go={go} />}
       {tab === 'yazma' && <WritesTab params={params} go={go} />}
+      {tab === 'yenilikler' && <ApiReleaseNotesTab />}
     </>
   );
 }

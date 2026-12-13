@@ -11,6 +11,7 @@ const NAV = [
   { to: '/yonetim/faturalar', label: 'Faturalar' },
   { to: '/yonetim/epostalar', label: 'E-postalar' },
   { to: '/yonetim/kayit', label: 'İşlem kaydı' },
+  { to: '/yonetim/yenilikler', label: 'Yenilikler' },
 ];
 
 function activeTab(pathname: string): string {

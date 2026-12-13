@@ -124,6 +124,11 @@ export function notificationTarget(
     const annId = n.entityType === 'ANNOUNCEMENT' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
     return annId ? `/m/duyurular/${annId}` : '/m/duyurular';
   }
+  // Yenilikler (51. aşama): yeniliğin ayrıntısı panelde açılır; personel görünümünde gidilecek yer yok.
+  if (n.kind === 'RELEASE_NOTE' || n.kind === 'ACCOUNT_API_CHANGE') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/yenilikler\/[a-z0-9-]+$/.test(n.link) ? n.link : '/panel/yenilikler';
+  }
   const personal: Record<string, string> = {
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',

@@ -1,0 +1,281 @@
+/**
+ * Rehber turları: sayfadaki öğeyi işaretleyen balonlar ve sayfa açılınca
+ * çıkan kısa öneri kutusu. Balonda Geri, İleri/Bitir; ayrıca "Sonra
+ * hatırlat" (bir gün sonra yeniden önerilir) ve "Bir daha gösterme".
+ * İlerleme kişiye özeldir ve sunucuda tutulur.
+ */
+import CloseIcon from '@mui/icons-material/Close';
+import TourIcon from '@mui/icons-material/TourOutlined';
+import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useTheme } from '@mui/material';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+import type { MyAccess } from '../../api/types';
+import { useDs } from '../../design/ds';
+import { suggestedTour, type TourDef, toursFor, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { TOUR_EVENT } from './events';
+
+const BALLOON_W = 340;
+
+function useTargetRect(selector: string | undefined, step: number) {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  useLayoutEffect(() => {
+    setRect(null);
+    if (!selector) return;
+    let el: Element | null = null;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setRect(r.width || r.height ? r : null);
+    };
+    // Sayfa geç yüklenebilir (tur başka sayfadan başlatıldıysa): öğe birkaç kez aranır.
+    const find = () => {
+      try {
+        el = document.querySelector(selector);
+      } catch {
+        el = null;
+      }
+      if (el) {
+        el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+        update();
+      } else if (tries++ < 10) timer = setTimeout(find, 200);
+    };
+    find();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [selector, step]);
+  return rect;
+}
+
+function balloonPosition(rect: DOMRect | null): { top: number; left: number } | null {
+  if (!rect || typeof window === 'undefined') return null;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - BALLOON_W - 12));
+  const below = rect.bottom + 12;
+  const top = below + 220 < vh ? below : Math.max(12, rect.top - 232);
+  return { top, left };
+}
+
+function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismiss }: {
+  tour: TourDef;
+  step: number;
+  onStep(n: number): void;
+  onFinish(): void;
+  onClose(): void;
+  onSnooze(): void;
+  onDismiss(): void;
+}) {
+  const ds = useDs();
+  const theme = useTheme();
+  const s = tour.steps[step]!;
+  const rect = useTargetRect(s.target, step);
+  const pos = balloonPosition(rect);
+  const last = step === tour.steps.length - 1;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') (last ? onFinish : () => onStep(step + 1))();
+      else if (e.key === 'ArrowLeft' && step > 0) onStep(step - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step, last, onClose, onFinish, onStep]);
+
+  const scrim = alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.6 : 0.45);
+  return (
+    <Portal>
+      {rect ? (
+        <Box
+          aria-hidden
+          sx={{
+            position: 'fixed',
+            top: rect.top - 6,
+            left: rect.left - 6,
+            width: rect.width + 12,
+            height: rect.height + 12,
+            borderRadius: 2,
+            boxShadow: `0 0 0 9999px ${scrim}`,
+            outline: `2px solid ${ds.accent}`,
+            zIndex: 1500,
+            pointerEvents: 'none',
+            transition: 'all .15s ease',
+          }}
+        />
+      ) : (
+        <Box aria-hidden sx={{ position: 'fixed', inset: 0, bgcolor: scrim, zIndex: 1500 }} />
+      )}
+      <Paper
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="tour-title"
+        aria-describedby="tour-text"
+        elevation={8}
+        sx={{
+          position: 'fixed',
+          zIndex: 1501,
+          width: { xs: 'calc(100vw - 24px)', sm: BALLOON_W },
+          p: 2,
+          ...(pos ? { top: pos.top, left: { xs: 12, sm: pos.left } } : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }),
+        }}
+      >
+        <Stack direction="row" alignItems="flex-start" spacing={1}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" component="p">
+              {tour.title} · Adım {step + 1} / {tour.steps.length}
+            </Typography>
+            <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
+              {s.title}
+            </Typography>
+          </Box>
+          <IconButton size="small" onClick={onClose} aria-label="Turu kapat">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+        <Typography id="tour-text" variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
+          {s.text}
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 0.5, mt: 1.5 }} aria-hidden>
+          {tour.steps.map((_, i) => (
+            <Box key={i} sx={{ height: 4, flex: 1, borderRadius: 999, bgcolor: i <= step ? ds.series1 : ds.line }} />
+          ))}
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
+          <Button size="small" onClick={onSnooze} sx={{ px: 0.5, minWidth: 0 }}>
+            Sonra hatırlat
+          </Button>
+          <Button size="small" onClick={onDismiss} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
+            Bir daha gösterme
+          </Button>
+          <Box sx={{ flex: 1 }} />
+          <Button size="small" variant="outlined" disabled={step === 0} onClick={() => onStep(step - 1)}>
+            Geri
+          </Button>
+          <Button size="small" variant="contained" onClick={last ? onFinish : () => onStep(step + 1)} autoFocus>
+            {last ? 'Bitir' : 'İleri'}
+          </Button>
+        </Stack>
+      </Paper>
+    </Portal>
+  );
+}
+
+function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+  return (
+    <Paper
+      role="region"
+      aria-label="Rehber önerisi"
+      elevation={6}
+      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 24 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
+    >
+      <Stack direction="row" spacing={1.25} alignItems="flex-start">
+        <TourIcon color="action" sx={{ mt: 0.25 }} />
+        <Box sx={{ flex: 1 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>Kısa bir tur ister misiniz?</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+            {tour.title}: {tour.summary} {tour.steps.length} adım.
+          </Typography>
+        </Box>
+        <IconButton size="small" onClick={onHide} aria-label="Öneriyi gizle">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </Stack>
+      <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
+        <Button size="small" color="inherit" onClick={onDismiss}>
+          Bir daha gösterme
+        </Button>
+        <Button size="small" onClick={onSnooze}>
+          Sonra
+        </Button>
+        <Button size="small" variant="contained" onClick={onStart}>
+          Turu başlat
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
+
+export function TourHost({ access }: { access: MyAccess | undefined }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const progress = useGuideProgress(!!access);
+  const { set } = useGuideMutations();
+  const [active, setActive] = useState<{ tour: TourDef; step: number } | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const save = set.mutate;
+
+  const begin = useCallback(
+    (tour: TourDef, from = 0) => {
+      const clean = pathname.replace(/\/+$/, '') || '/';
+      const step = Math.min(Math.max(0, from), tour.steps.length - 1);
+      if (clean !== tour.path) navigate(tour.path);
+      setActive({ tour, step });
+      save({ key: tour.key, status: 'STARTED', step });
+    },
+    [pathname, navigate, save],
+  );
+
+  useEffect(() => {
+    const onTour = (e: Event) => {
+      const detail = (e as CustomEvent<{ key: string; step?: number }>).detail;
+      const tour = toursFor(access).find((t) => t.key === detail?.key);
+      if (tour) begin(tour, detail?.step ?? 0);
+    };
+    window.addEventListener(TOUR_EVENT, onTour);
+    return () => window.removeEventListener(TOUR_EVENT, onTour);
+  }, [access, begin]);
+
+  // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
+  useEffect(() => {
+    setActive((a) => (a && a.tour.path !== (pathname.replace(/\/+$/, '') || '/') ? null : a));
+  }, [pathname]);
+
+  if (active) {
+    const { tour, step } = active;
+    const end = (status: 'DONE' | 'SKIPPED' | 'SNOOZED' | 'DISMISSED') => {
+      setActive(null);
+      save({ key: tour.key, status, step, remindDays: status === 'SNOOZED' ? 1 : undefined });
+    };
+    return (
+      <TourBalloon
+        tour={tour}
+        step={step}
+        onStep={(n) => {
+          setActive({ tour, step: n });
+          save({ key: tour.key, status: 'STARTED', step: n });
+        }}
+        onFinish={() => end('DONE')}
+        onClose={() => end('SKIPPED')}
+        onSnooze={() => end('SNOOZED')}
+        onDismiss={() => end('DISMISSED')}
+      />
+    );
+  }
+
+  const suggestion = suggestedTour(access, pathname, progress.data);
+  if (!suggestion || hidden.has(suggestion.key)) return null;
+  const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
+  return (
+    <SuggestBox
+      tour={suggestion}
+      onStart={() => begin(suggestion)}
+      onSnooze={() => {
+        hide();
+        save({ key: suggestion.key, status: 'SNOOZED', remindDays: 1 });
+      }}
+      onDismiss={() => {
+        hide();
+        save({ key: suggestion.key, status: 'DISMISSED' });
+      }}
+      onHide={hide}
+    />
+  );
+}

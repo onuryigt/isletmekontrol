@@ -229,6 +229,13 @@ Yapılanlar:
   "koptu" eşiği, duraklatma, kuru deneme ve arıza kılavuzu; hesap düzeyinde
   veri API'si anahtarları, `/v1` uçları, kullanım ve yazma kayıtları
   (`docs/asama-52.md`).
+- **51. aşama:** pano dönem görünümü (hazır dönemler, en fazla 92 günlük
+  özel aralık, önceki dönem farkı, haftalık eğilim, kasa verisi tazeliği,
+  stok ve fatura kartları, durum akışı, kısayollar), komut paleti ve kayıt
+  araması, konum satırı, canlı durum şeridi, yardım sayfası, kabuk içinde 404,
+  sayfa turları ve rehberler, yönetim panelinden yazılan yenilikler (uyumsuz
+  API değişikliği duyurusu dahil), ortak dışa aktarma, tarih aralığı, adreste
+  süzgeç ve arşiv desenleri (`docs/asama-51.md`, `docs/ortak-desenler.md`).
 - **55. aşama:** gelen e-Faturalar (entegratör ayarı, UBL-TR XML yükleme,
   taslak alış faturasına aktarma, ödeme eşlemesi), fatura satırı
   eşleşmeleri (barkod, kod ya da satır adı, çarpan), tam sayfa fatura formu,
