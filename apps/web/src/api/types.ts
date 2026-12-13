@@ -463,6 +463,30 @@ export interface AttendanceRecord {
   breaks: AttendanceBreak[];
   openBreak: AttendanceBreak | null;
   longBreaks: number;
+  /** Derinlik turu: kaydın planlanan vardiyası; vardiyasız kayıtta `null`. */
+  plan?: AttendancePlan | null;
+}
+
+/** Kaydın eşleştiği vardiya: geç giriş ilk, erken çıkış son kayda yazılır. */
+export interface AttendancePlan {
+  shiftId: string;
+  startsAt: string;
+  endsAt: string;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+}
+
+/** Başlamış ama girişi yapılmamış vardiya. */
+export interface MissedShift {
+  shiftId: string;
+  membershipId: string;
+  personName: string;
+  branchId: string;
+  branchName: string;
+  startsAt: string;
+  endsAt: string;
+  /** ABSENT: vardiya bitti, gelmedi. NOT_ARRIVED: vardiya sürüyor, henüz giriş yok. */
+  state: 'ABSENT' | 'NOT_ARRIVED';
 }
 
 /** Mola (29. aşama). */
