@@ -142,6 +142,12 @@ Yapılanlar:
   uyarı ve teşekkür kayıtları; belge ve sertifika bitiş takibi; işten ayrılış
   ve yeniden işe alma; çalışanın kendi dosyası ve onaylı düzeltme; hesap
   sahipliğinin devri (`docs/asama-39.md`).
+- **47. aşama:** gider ve kasa modülü (varsayılan kapalı, ücretli): gider
+  kayıtları ve kategorileri, takvimli sabit maliyetler ve ödeme takvimi,
+  onaylı diğer ödeme ve tahsilatlar, gün sonu kasa kapanışı (banknot dökümü,
+  ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
+  takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
+  tahmini kâr raporları (`docs/asama-47.md`).
 
 ## Yapı
 

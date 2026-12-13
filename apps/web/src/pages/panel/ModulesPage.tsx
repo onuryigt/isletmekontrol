@@ -21,6 +21,8 @@ const OFF_TEXT: Record<string, string> = {
     'Bu modülün ekranları menüden kalkar, kasa bağlantıları satış göndermeyi durdurur, ciro uyarıları gitmez. Satış verileri silinmez; modülü yeniden açınca kaldığı yerden görünür.',
   BONUS: 'Prim ve hedef ekranları menüden kalkar, personel Primim ekranını göremez. Kurallar ve geçmiş hakedişler silinmez.',
   POS_HUB: 'Kasa bağlantıları satış çekmeyi durdurur. Eşlemeler ve geçmiş kayıtlar silinmez.',
+  FINANCE:
+    'Gider, sabit maliyet ve kasa kapanışı ekranları menüden kalkar; eksik gün sonu hatırlatması ve gün sonu e-postası gitmez. Kayıtlar silinmez; modülü yeniden açınca kaldığı yerden görünür.',
 };
 
 type Status = { label: string; color: 'success' | 'info' | 'default' | 'warning' };

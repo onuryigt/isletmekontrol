@@ -1,6 +1,6 @@
 # Ücretli modüller
 
-Modüller (Satış ve kasa, Prim ve hedef, Kasa bağlantı merkezi) artık abonelikte
+Modüller (Satış ve kasa, Prim ve hedef, Kasa bağlantı merkezi, Gider ve kasa) artık abonelikte
 ayrı ücretlendirilir. Temel paket (personel, vardiya, puantaj, izin, görev,
 bildirim) şube sayısına göre ücretlenir; seçilen her modül şube başına ayrıca
 eklenir.
@@ -34,6 +34,19 @@ modülleri yazar: kimse hiçbir şey kaybetmez.
 ## Fiyatlar
 
 Varsayılan modül fiyatları **öneridir** (şube başına aylık, KDV hariç):
-Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390.
+Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
+Gider ve kasa ₺340.
 Gerçek fiyatlar `BILLING_PRICING_JSON` içinde `modulePricesKurus` ile verilir,
 ör. `{"modulePricesKurus":{"SALES":34900}}` (verilmeyenler varsayılanda kalır).
+
+## Gider ve kasa modülü (47. aşama)
+
+`FINANCE` anahtarlı **Gider ve kasa** modülü (gider, sabit maliyet, kasa
+kapanışı, elle günlük ciro ve raporları; `docs/asama-47.md`) diğer modüllerle
+aynı kurallara uyar: varsayılan kapalıdır, denemede denenebilir, abonelikte
+satın alınmadıysa kilitlidir. Başka bir modül gerektirmez; Satış ve kasa
+modülü yoksa yalnızca elle girilen ciroyla çalışır.
+
+Fiyatı **yer tutucudur**: şube başına aylık ₺340 (KDV hariç). Gerçek fiyat
+belirlenince `BILLING_PRICING_JSON` içinde
+`{"modulePricesKurus":{"FINANCE":…}}` ile verilir.

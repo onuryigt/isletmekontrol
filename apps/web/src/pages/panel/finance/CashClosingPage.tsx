@@ -1,0 +1,254 @@
+/**
+ * Gün sonu kasa kapanışı: şube ve gün listesi (girilmeyen günler dahil),
+ * özet ve kapanış formu. Bildirimler bu ekrana `?sube=…&gun=…` ile gelir;
+ * form o şube ve günle açılır.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import {
+  Alert,
+  Button,
+  Card,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Grid,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { StatTile, StatusBadge } from '../../../components/ui';
+import { type ClosingBranch, type ClosingListRow, CLOSING_STATUS_BADGE, diffLabel, useClosings, VERDICT_BADGE } from '../../../lib/finance';
+import { fmtDate, fmtMoney } from '../../../lib/format';
+import { ClosingFormDialog } from './ClosingFormDialog';
+import { DayField, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
+const STATUS_FILTERS: { value: string; label: string }[] = [
+  { value: '', label: 'Bütün durumlar' },
+  { value: 'NOT_ENTERED', label: 'Girilmedi' },
+  { value: 'DRAFT', label: 'Taslak' },
+  { value: 'SUBMITTED', label: 'Onay bekliyor' },
+  { value: 'APPROVED', label: 'Onaylandı' },
+  { value: 'REOPENED', label: 'Yeniden açıldı' },
+];
+
+function statusLabel(r: ClosingListRow): string {
+  return r.missing ? 'Girilmedi (eksik gün)' : r.statusLabel;
+}
+
+/** Yeni kapanış: şube ve gün seçimi. */
+function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branches: ClosingBranch[]; initialBranch: string; onPick(branchId: string, day: string): void; onClose(): void }) {
+  const [branchId, setBranchId] = useState(() => (branches.some((b) => b.id === initialBranch) ? initialBranch : (branches[0]?.id ?? '')));
+  const branch = branches.find((b) => b.id === branchId);
+  const [day, setDay] = useState(() => branch?.today ?? '');
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Kapanış gir</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            select
+            size="small"
+            label="Şube"
+            value={branchId}
+            onChange={(e) => {
+              setBranchId(e.target.value);
+              setDay(branches.find((b) => b.id === e.target.value)?.today ?? '');
+            }}
+            fullWidth
+          >
+            {branches.map((b) => (
+              <MenuItem key={b.id} value={b.id}>
+                {b.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <DayField label="İş günü" value={day} onChange={setDay} max={branch?.today} fullWidth />
+          <Typography variant="body2" color="text.secondary">
+            Kapanış, gün bittikten sonra girilir. Düzenleme yetkisi olmayanlar en fazla 2 gün geriye girebilir.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={!branchId || !DAY_RE.test(day)} onClick={() => onPick(branchId, day)}>
+          Formu aç
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function CashClosingPage() {
+  const scope = useFinanceScope();
+  const { range, setRange, error: rangeError } = useRange(14);
+  const [status, setStatus] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [open, setOpen] = useState<{ branchId: string; day: string } | null>(() => {
+    const branchId = params.get('sube') ?? '';
+    const day = params.get('gun') ?? '';
+    return UUID_RE.test(branchId) && DAY_RE.test(day) ? { branchId, day } : null;
+  });
+  const [picking, setPicking] = useState(false);
+  const list = useClosings({ ...filterOf(range, scope.branchId), status });
+  const data = list.data;
+  const submitBranches = (data?.branches ?? []).filter((b) => b.canSubmit);
+  const seesSystem = (data?.branches ?? []).some((b) => b.seesSystem);
+  const canSubmitIn = new Set(submitBranches.map((b) => b.id));
+
+  const close = () => {
+    setOpen(null);
+    if (params.has('gun')) {
+      const next = new URLSearchParams(params);
+      next.delete('gun');
+      setParams(next, { replace: true });
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Kasa kapanışı"
+        subtitle="Gün sonunda kasayı sayın, ödeme kalemlerini beyan edin; yönetici satış verisiyle karşılaştırıp onaylar."
+        action={
+          submitBranches.length > 0 && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setPicking(true)}>
+              Kapanış gir
+            </Button>
+          )
+        }
+      />
+      <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
+        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
+          {STATUS_FILTERS.map((s) => (
+            <MenuItem key={s.value} value={s.value}>
+              {s.label}
+            </MenuItem>
+          ))}
+        </TextField>
+      </FilterBar>
+      {rangeError && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {rangeError}
+        </Alert>
+      )}
+      {list.isPending && <Loading />}
+      <ErrorAlert error={list.error} />
+
+      {data && (
+        <>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Girilen kapanış" value={String(data.summary.entered)} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Eksik gün" value={String(data.summary.missing)} trend={data.summary.missing ? 'bad' : 'neutral'} note={data.summary.missing ? 'Günü biten ama kapanışı girilmeyen' : undefined} />
+            </Grid>
+            <Grid size={{ xs: 6, md: 3 }}>
+              <StatTile label="Onay bekleyen" value={String(data.summary.pendingApproval)} />
+            </Grid>
+            {seesSystem && (
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label="Toplam fark" value={diffLabel(data.summary.totalDiff, fmtMoney)} note={`${data.summary.diffDays} günde fark var`} trend={data.summary.diffDays ? 'bad' : 'neutral'} />
+              </Grid>
+            )}
+          </Grid>
+
+          {data.items.length === 0 ? (
+            <EmptyState title="Bu aralıkta gösterilecek gün yok" text="Tarih aralığını ya da durum süzgecini değiştirin." />
+          ) : (
+            <TableContainer component={Card}>
+              <Table size="small" aria-label="Kasa kapanışları">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Gün</TableCell>
+                    <TableCell>Şube</TableCell>
+                    <TableCell>Durum</TableCell>
+                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Sayılan nakit
+                    </TableCell>
+                    <TableCell align="right">Beyan toplamı</TableCell>
+                    {seesSystem && (
+                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        Sistem
+                      </TableCell>
+                    )}
+                    {seesSystem && <TableCell>Fark</TableCell>}
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Giren</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.items.map((r) => (
+                    <TableRow key={`${r.branchId}|${r.businessDate}`} hover>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.businessDate)}</TableCell>
+                      <TableCell>{r.branchName}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={r.missing ? 'critical' : CLOSING_STATUS_BADGE[r.status]} label={statusLabel(r)} />
+                      </TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        <Money v={r.countedCash} />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money v={r.declaredTotal} />
+                      </TableCell>
+                      {seesSystem && (
+                        <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          <Money v={r.systemTotal} />
+                        </TableCell>
+                      )}
+                      {seesSystem && (
+                        <TableCell>
+                          {r.verdict && r.verdict !== 'NO_SYSTEM' ? (
+                            <StatusBadge status={VERDICT_BADGE[r.verdict]} label={r.verdict === 'OK' ? 'Fark yok' : diffLabel(r.totalDiff, fmtMoney)} />
+                          ) : (
+                            '–'
+                          )}
+                        </TableCell>
+                      )}
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>
+                      <TableCell align="right">
+                        {(r.closingId || canSubmitIn.has(r.branchId)) && (
+                          <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={`${r.branchName} ${fmtDate(r.businessDate)} kapanışını aç`}>
+                            {r.closingId ? 'Aç' : 'Gir'}
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+
+      {picking && (
+        <NewClosingDialog
+          branches={submitBranches}
+          initialBranch={scope.branchId}
+          onClose={() => setPicking(false)}
+          onPick={(branchId, day) => {
+            setPicking(false);
+            setOpen({ branchId, day });
+          }}
+        />
+      )}
+      {open && <ClosingFormDialog branchId={open.branchId} day={open.day} onClose={close} />}
+    </>
+  );
+}

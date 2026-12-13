@@ -20,6 +20,13 @@ import HubIcon from '@mui/icons-material/Hub';
 import FindInPageIcon from '@mui/icons-material/FindInPageOutlined';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptIcon from '@mui/icons-material/ReceiptLong';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
+import InsightsIcon from '@mui/icons-material/Insights';
+import PriceCheckIcon from '@mui/icons-material/PriceCheck';
+import SavingsIcon from '@mui/icons-material/Savings';
+import TuneIcon from '@mui/icons-material/Tune';
+import EditNoteIcon from '@mui/icons-material/EditNote';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
@@ -57,7 +64,8 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { BRAND } from '../../config';
-import { accountStatusText, can, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
@@ -77,8 +85,8 @@ interface NavItem {
   icon: ReactNode;
   /** Menüde görünmesi için gereken izin. Yoksa herkese açık. */
   permission?: PermissionKey;
-  /** Bu izinlerden biri yeterli (ör. belgeyi yöneten ya da kayıtları gören). */
-  anyOf?: PermissionKey[];
+  /** İzinlerden biri yeter (ör. kasa kapanışını giren ya da onaylayan). `permission` yerine kullanılır. */
+  anyOf?: readonly PermissionKey[];
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
@@ -131,6 +139,18 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Gider ve kasa',
+    items: [
+      { to: '/panel/finans/kasa-kapanisi', label: 'Kasa kapanışı', icon: <PriceCheckIcon />, anyOf: CLOSING_READERS },
+      { to: '/panel/finans/giderler', label: 'Giderler', icon: <AccountBalanceWalletIcon />, anyOf: FINANCE_READERS },
+      { to: '/panel/finans/sabit-maliyetler', label: 'Sabit maliyetler', icon: <EventRepeatIcon />, anyOf: FINANCE_READERS },
+      { to: '/panel/finans/diger-odemeler', label: 'Diğer ödemeler', icon: <SavingsIcon />, anyOf: OTHER_PAYMENT_READERS },
+      { to: '/panel/finans/elle-ciro', label: 'Elle günlük ciro', icon: <EditNoteIcon />, anyOf: FINANCE_READERS },
+      { to: '/panel/finans/raporlar', label: 'Gider ve kasa raporları', icon: <InsightsIcon />, permission: 'FINANCE_VIEW' },
+      { to: '/panel/finans/ayarlar', label: 'Gider ve kasa ayarları', icon: <TuneIcon />, anyOf: FINANCE_READERS },
+    ],
+  },
+  {
     label: 'Yönetim',
     items: [
       { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
@@ -158,14 +178,14 @@ export interface NavView {
  */
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
-  const visible = (n: NavItem) =>
-    n.ownerOnly ? owner : n.anyOf ? n.anyOf.some((p) => can(access, p)) : !n.permission || can(access, n.permission);
+  const visible = (n: NavItem) => (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
   const groups = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
   const canEnable = can(access, 'ACCOUNT_MANAGE');
   const seen = new Set<ModuleKey>();
   const locked = canEnable
     ? NAV.flatMap((n) => {
-        const module = n.permission && !visible(n) ? moduleBlocking(access, n.permission) : undefined;
+        const key = n.permission ?? n.anyOf?.[0];
+        const module = key && !visible(n) ? moduleBlocking(access, key) : undefined;
         if (!module || seen.has(module)) return [];
         seen.add(module);
         return [{ ...n, module }];
