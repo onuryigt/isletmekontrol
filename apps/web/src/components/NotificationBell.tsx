@@ -71,6 +71,12 @@ export function notificationTarget(
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
   }
+  // Stok (49. aşama): kritik stok bildirimi şubenin kritik listesini açar.
+  // Bu bildirimi yalnızca stok durumunu görebilenler alır.
+  if (n.kind.startsWith('STOCK_')) {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
+  }
   // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
   const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
   if (n.kind === 'SHIFT_REQUEST_PENDING' || n.kind === 'SHIFT_REQUEST_EXPIRED_MANAGER') {

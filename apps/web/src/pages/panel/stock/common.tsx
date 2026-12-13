@@ -1,0 +1,859 @@
+/**
+ * Stok ekranlarının ortak parçaları: şube ve işletme kapsamı, adreste
+ * saklanan süzgeçler, tarih aralığı, miktar kutusu, sıralanabilir başlık,
+ * dışa aktarma, barkodla ürün seçici ve ön izlemeli içe aktarma penceresi.
+ */
+import CameraAltOutlinedIcon from '@mui/icons-material/CameraAltOutlined';
+import DownloadIcon from '@mui/icons-material/Download';
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  InputAdornment,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TableSortLabel,
+  TextField,
+  type TextFieldProps,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import { ErrorAlert } from '../../../components/common';
+import { saveBlob } from '../../../lib/download';
+import { dayKey, fmtMoney } from '../../../lib/format';
+import { useAccountMutation } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
+import { useSharedBranch } from '../../../lib/sharedBranch';
+import { readSheetFile } from '../../../lib/sheet';
+import {
+  findByCode,
+  IMPORT_ACTION_LABEL,
+  type ImportResult,
+  importReportCsv,
+  type LookupProduct,
+  mapImportRows,
+  matchProduct,
+  presetRange,
+  RANGE_PRESETS,
+  STOCK_INVALIDATE,
+  type StockBranch,
+  type UnitRef,
+  useWarehouses,
+  type Warehouse,
+} from '../../../lib/stock';
+
+export const todayKey = () => dayKey(new Date());
+
+// ---------------------------------------------------------------------------
+// Kapsam: şube, işletme, depolar
+// ---------------------------------------------------------------------------
+
+/**
+ * Kişinin gördüğü şubeler ve depolar. Şube seçimi ekranlar arasında korunur.
+ * Ürün kartı işletmeye aittir: şube seçiliyse onun işletmesi, değilse seçilen
+ * (ya da tek) işletme kullanılır.
+ */
+export function useStockScope() {
+  const list = useWarehouses();
+  const branches = useMemo(() => list.data?.branches ?? [], [list.data]);
+  const warehouses = useMemo(() => (list.data?.items ?? []).filter((w) => !w.archived), [list.data]);
+  const [branchId, setBranchId] = useSharedBranch(list.data ? branches : undefined);
+  const businesses = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const b of branches) m.set(b.businessId, b.businessName);
+    return [...m.entries()].map(([id, name]) => ({ id, name }));
+  }, [branches]);
+  const [pickedBusiness, setPickedBusiness] = useState('');
+  const branchBusiness = branches.find((b) => b.id === branchId)?.businessId;
+  const businessId = branchBusiness ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
+  const setBusinessId = useCallback(
+    (id: string) => {
+      setPickedBusiness(id);
+      // Seçili şube başka işletmedeyse seçim kalkar: iki süzgeç çelişmez.
+      if (branchBusiness && branchBusiness !== id) setBranchId('');
+    },
+    [branchBusiness, setBranchId],
+  );
+  return { list, branches, warehouses, branchId, setBranchId, businesses, businessId, setBusinessId };
+}
+
+export type StockScope = ReturnType<typeof useStockScope>;
+
+export function branchLabel(b: { name: string; businessName: string }, all: { businessId: string }[]): string {
+  return new Set(all.map((x) => x.businessId)).size > 1 ? `${b.businessName} · ${b.name}` : b.name;
+}
+
+export function BranchSelect(props: { branches: StockBranch[]; value: string; onChange(id: string): void; allLabel?: string; label?: string; required?: boolean; fullWidth?: boolean; disabled?: boolean }) {
+  return (
+    <TextField
+      select
+      size="small"
+      label={props.label ?? 'Şube'}
+      value={props.branches.some((b) => b.id === props.value) ? props.value : ''}
+      onChange={(e) => props.onChange(e.target.value)}
+      required={props.required}
+      fullWidth={props.fullWidth}
+      disabled={props.disabled}
+      sx={props.fullWidth ? undefined : { minWidth: 190 }}
+    >
+      {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
+      {props.branches.map((b) => (
+        <MenuItem key={b.id} value={b.id}>
+          {branchLabel(b, props.branches)}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Birden çok işletme varsa görünür. */
+export function BusinessSelect({ scope }: { scope: StockScope }) {
+  if (scope.businesses.length < 2) return null;
+  return (
+    <TextField select size="small" label="İşletme" value={scope.businessId ?? ''} onChange={(e) => scope.setBusinessId(e.target.value)} sx={{ minWidth: 170 }}>
+      {scope.businesses.map((b) => (
+        <MenuItem key={b.id} value={b.id}>
+          {b.name}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Depo seçimi; birden çok şube varsa depo adının yanında şube yazar. */
+export function WarehouseSelect(props: {
+  warehouses: Pick<Warehouse, 'id' | 'name' | 'branchId' | 'branchName' | 'isSales'>[];
+  value: string;
+  onChange(id: string): void;
+  allLabel?: string;
+  label?: string;
+  required?: boolean;
+  fullWidth?: boolean;
+  disabled?: boolean;
+}) {
+  const many = new Set(props.warehouses.map((w) => w.branchId)).size > 1;
+  return (
+    <TextField
+      select
+      size="small"
+      label={props.label ?? 'Depo'}
+      value={props.warehouses.some((w) => w.id === props.value) ? props.value : ''}
+      onChange={(e) => props.onChange(e.target.value)}
+      required={props.required}
+      fullWidth={props.fullWidth}
+      disabled={props.disabled}
+      sx={props.fullWidth ? undefined : { minWidth: 190 }}
+    >
+      {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
+      {props.warehouses.map((w) => (
+        <MenuItem key={w.id} value={w.id}>
+          {many ? `${w.branchName} · ${w.name}` : w.name}
+          {w.isSales ? ' (satış deposu)' : ''}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Adreste saklanan süzgeçler
+// ---------------------------------------------------------------------------
+
+/**
+ * Süzgeç değerini adreste tutar: sayfa yenilenince ya da bağlantı
+ * paylaşılınca aynı görünüm açılır. Varsayılan değer adrese yazılmaz.
+ */
+export function useUrlParam(key: string, fallback = ''): [string, (v: string) => void] {
+  const [params, setParams] = useSearchParams();
+  const value = params.get(key) ?? fallback;
+  const set = useCallback(
+    (v: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (!v || v === fallback) next.delete(key);
+          else next.set(key, v);
+          if (key !== 'sayfa') next.delete('sayfa');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [key, fallback, setParams],
+  );
+  return [value, set];
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Tarih aralığı adreste (?bas=&bit=); varsayılan bu ayın başından bugüne. */
+export function useUrlRange(defaultPreset: 'month' | 'last30' | 'week' = 'month') {
+  const today = todayKey();
+  const def = presetRange(defaultPreset, today);
+  const [fromRaw, setFrom] = useUrlParam('bas', def.from);
+  const [toRaw, setTo] = useUrlParam('bit', def.to);
+  const [, setParams] = useSearchParams();
+  const range = { from: DAY.test(fromRaw) ? fromRaw : def.from, to: DAY.test(toRaw) ? toRaw : def.to };
+  const setRange = useCallback(
+    (r: { from: string; to: string }) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('bas', r.from);
+          next.set('bit', r.to);
+          next.delete('sayfa');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+  const error = range.from > range.to ? 'Başlangıç günü bitişten sonra olamaz.' : null;
+  return { range, setRange, setFrom, setTo, error, today };
+}
+
+export function DayField(props: { label: string; value: string; onChange(v: string): void; max?: string; min?: string; required?: boolean; fullWidth?: boolean; disabled?: boolean }) {
+  return (
+    <TextField
+      size="small"
+      type="date"
+      label={props.label}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value)}
+      required={props.required}
+      fullWidth={props.fullWidth}
+      disabled={props.disabled}
+      slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: props.max, min: props.min } }}
+    />
+  );
+}
+
+/** Başlangıç ve bitiş günü ile hazır aralıklar. */
+export function RangeFields({ range, onRange, today }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string }) {
+  return (
+    <>
+      <DayField label="Başlangıç" value={range.from} onChange={(from) => from && onRange({ ...range, from })} />
+      <DayField label="Bitiş" value={range.to} onChange={(to) => to && onRange({ ...range, to })} />
+      <Stack direction="row" spacing={0.5} alignItems="center" role="group" aria-label="Hazır tarih aralıkları">
+        {RANGE_PRESETS.map((p) => {
+          const r = presetRange(p.key, today);
+          const active = r.from === range.from && r.to === range.to;
+          return <Chip key={p.key} size="small" label={p.label} variant={active ? 'filled' : 'outlined'} color={active ? 'primary' : 'default'} onClick={() => onRange(r)} />;
+        })}
+      </Stack>
+    </>
+  );
+}
+
+export function Filters({ children }: { children: ReactNode }) {
+  return (
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      {children}
+    </Stack>
+  );
+}
+
+export function SearchField({ value, onChange, placeholder }: { value: string; onChange(v: string): void; placeholder: string }) {
+  return <TextField size="small" label="Ara" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ minWidth: 200 }} />;
+}
+
+// ---------------------------------------------------------------------------
+// Sayılar
+// ---------------------------------------------------------------------------
+
+export function Money({ v }: { v: number | null | undefined }) {
+  return <>{v === null || v === undefined ? '–' : fmtMoney(v)}</>;
+}
+
+export const numCell = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
+
+/** Miktar kutusu: "12,5" yazılır; sayıya `parseQty` çevirir. Birim kısaltması sağda görünür. */
+export function QtyField(props: Omit<TextFieldProps, 'onChange' | 'value'> & { value: string; onChange(v: string): void; unit?: string }) {
+  const { value, onChange, unit, slotProps, ...rest } = props;
+  return (
+    <TextField
+      size="small"
+      {...rest}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      slotProps={{
+        ...slotProps,
+        htmlInput: { inputMode: 'decimal', ...(slotProps?.htmlInput as object | undefined) },
+        input: { endAdornment: unit ? <InputAdornment position="end">{unit}</InputAdornment> : undefined, ...(slotProps?.input as object | undefined) },
+      }}
+    />
+  );
+}
+
+export function MoneyField(props: Omit<TextFieldProps, 'onChange' | 'value'> & { value: string; onChange(v: string): void }) {
+  const { value, onChange, slotProps, ...rest } = props;
+  return (
+    <TextField
+      size="small"
+      {...rest}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      slotProps={{
+        ...slotProps,
+        htmlInput: { inputMode: 'decimal', ...(slotProps?.htmlInput as object | undefined) },
+        input: { startAdornment: <InputAdornment position="start">₺</InputAdornment>, ...(slotProps?.input as object | undefined) },
+      }}
+    />
+  );
+}
+
+/** "12,50" → 1250 kuruş; boş ya da geçersizse null. */
+export function kurusOf(text: string): number | null {
+  let s = text.trim().replace(/\s/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+
+export const tlInput = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? '' : (kurus / 100).toFixed(2).replace('.', ','));
+
+/** Ürünün ailesindeki birimler; ürünün gösterim birimi (yoksa stok birimi) başta gelir. */
+export function unitsOfFamily(units: UnitRef[], family: string, first?: string | null): UnitRef[] {
+  const list = units.filter((u) => u.family === family).sort((a, b) => a.ratio - b.ratio);
+  const head = list.find((u) => u.id === first);
+  return head ? [head, ...list.filter((u) => u !== head)] : list;
+}
+
+// ---------------------------------------------------------------------------
+// Sıralama
+// ---------------------------------------------------------------------------
+
+export interface SortState<K extends string> {
+  key: K;
+  dir: 'asc' | 'desc';
+}
+
+/** Sıralama adreste (?sirala=ad:artan) tutulur. */
+export function useSort<K extends string>(keys: readonly K[], initial: SortState<K>): [SortState<K>, (key: K) => void] {
+  const [raw, setRaw] = useUrlParam('sirala');
+  const [k, d] = raw.split(':');
+  const sort: SortState<K> = (keys as readonly string[]).includes(k) ? { key: k as K, dir: d === 'azalan' ? 'desc' : 'asc' } : initial;
+  const toggle = (key: K) => {
+    const dir = sort.key === key && sort.dir === 'asc' ? 'desc' : 'asc';
+    setRaw(key === initial.key && dir === initial.dir ? '' : `${key}:${dir === 'desc' ? 'azalan' : 'artan'}`);
+  };
+  return [sort, toggle];
+}
+
+export function sortRows<T, K extends string>(rows: T[], sort: SortState<K>, value: (row: T, key: K) => string | number | null): T[] {
+  const sign = sort.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a, sort.key);
+    const y = value(b, sort.key);
+    if (x === null && y === null) return 0;
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'tr')) * sign;
+  });
+}
+
+export function SortCell<K extends string>(props: { id: K; sort: SortState<K>; onSort(key: K): void; align?: 'right' | 'left'; children: ReactNode; sx?: object }) {
+  const active = props.sort.key === props.id;
+  return (
+    <TableCell align={props.align} sortDirection={active ? props.sort.dir : false} sx={props.sx}>
+      <TableSortLabel active={active} direction={active ? props.sort.dir : 'asc'} onClick={() => props.onSort(props.id)}>
+        {props.children}
+      </TableSortLabel>
+    </TableCell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Dışa aktarma
+// ---------------------------------------------------------------------------
+
+/** CSV ve Excel indirme. `path` sorgu metniyle birlikte `/export` adresidir. */
+export function ExportButtons({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async (format: 'csv' | 'xlsx') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const sep = path.includes('?') ? '&' : '?';
+      const file = await api.download(`${path}${sep}format=${format}`, `${name}.${format}`);
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Box>
+      <Stack direction="row" spacing={1}>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
+          CSV
+        </Button>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('xlsx')}>
+          Excel
+        </Button>
+      </Stack>
+      {!!error && (
+        <Box sx={{ mt: 1 }}>
+          <ErrorAlert error={error} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** Sayfalama: önceki ve sonraki; sayfa adreste (?sayfa=) tutulur. */
+export function Pager({ page, pageSize, count, onPage }: { page: number; pageSize: number; count: number; onPage(p: number): void }) {
+  const pages = Math.max(1, Math.ceil(count / pageSize));
+  if (pages <= 1) return null;
+  return (
+    <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end" sx={{ mt: 1.5 }}>
+      <Typography variant="body2" color="text.secondary">
+        Sayfa {page} / {pages}
+      </Typography>
+      <Button size="small" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        Önceki
+      </Button>
+      <Button size="small" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        Sonraki
+      </Button>
+    </Stack>
+  );
+}
+
+export function usePage(): [number, (p: number) => void] {
+  const [raw, setRaw] = useUrlParam('sayfa');
+  const n = Number(raw);
+  return [Number.isInteger(n) && n > 0 ? n : 1, (p) => setRaw(p <= 1 ? '' : String(p))];
+}
+
+// ---------------------------------------------------------------------------
+// Barkod: kamera ile okutma
+// ---------------------------------------------------------------------------
+
+type Detector = { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };
+type DetectorCtor = new (o: { formats: string[] }) => Detector;
+const BARCODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
+
+/** Tarayıcının kendi barkod okuyucusu (BarcodeDetector) ve kamera erişimi varsa kamera ile okutma sunulur. */
+export function cameraScanSupported(): boolean {
+  return typeof (globalThis as { BarcodeDetector?: DetectorCtor }).BarcodeDetector === 'function' && !!globalThis.navigator?.mediaDevices?.getUserMedia;
+}
+
+export function ScanDialog({ onText, onClose }: { onText(text: string): void; onClose(): void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    async function start() {
+      const BD = (globalThis as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
+      if (!BD) return setError('Bu tarayıcı kamerayla barkod okuyamıyor. Barkodu yazın ya da barkod okuyucu kullanın.');
+      let detector: Detector;
+      try {
+        detector = new BD({ formats: BARCODE_FORMATS });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      } catch {
+        return setError('Kamera açılamadı. Tarayıcı ayarlarından kamera iznini açın ya da barkodu yazın.');
+      }
+      if (stopped || !videoRef.current) return;
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play().catch(() => undefined);
+      const tick = async () => {
+        if (stopped || !videoRef.current) return;
+        try {
+          const found = await detector.detect(videoRef.current);
+          const text = found[0]?.rawValue?.trim();
+          if (text) {
+            stopped = true;
+            onText(text);
+            return;
+          }
+        } catch {
+          /* bir kare okunamadı: devam */
+        }
+        timer = setTimeout(() => void tick(), 250);
+      };
+      void tick();
+    }
+    void start();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Barkodu kameraya gösterin</DialogTitle>
+      <DialogContent>
+        {error ? (
+          <Alert severity="warning">{error}</Alert>
+        ) : (
+          <Box sx={{ width: '100%', aspectRatio: '4 / 3', bgcolor: 'black', borderRadius: 2, overflow: 'hidden' }}>
+            <video ref={videoRef} muted playsInline aria-label="Kamera görüntüsü" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ürün seçici
+// ---------------------------------------------------------------------------
+
+/**
+ * Ürün seçici: ad, stok kodu, marka ya da barkodla arar. Barkod okuyucu
+ * klavye gibi yazıp Enter gönderir; yazılan metin bir barkod ya da stok
+ * koduyla birebir eşleşiyorsa Enter o ürünü seçer. Tarayıcı destekliyorsa
+ * kamera ile de okutulur.
+ */
+export function ProductPicker(props: {
+  products: LookupProduct[];
+  value: string;
+  onChange(product: LookupProduct | null): void;
+  label?: string;
+  required?: boolean;
+  autoFocus?: boolean;
+  disabled?: boolean;
+  allLabel?: string;
+  sx?: object;
+  fullWidth?: boolean;
+}) {
+  const [input, setInput] = useState('');
+  const [scan, setScan] = useState(false);
+  const [notFound, setNotFound] = useState<string | null>(null);
+  const selected = props.products.find((p) => p.id === props.value) ?? null;
+  const camera = cameraScanSupported();
+
+  const pickCode = (text: string): boolean => {
+    const hit = findByCode(props.products, text);
+    if (!hit) return false;
+    props.onChange(hit);
+    setInput('');
+    setNotFound(null);
+    return true;
+  };
+
+  return (
+    <>
+      <Autocomplete
+        size="small"
+        fullWidth={props.fullWidth}
+        sx={props.sx}
+        options={props.products}
+        value={selected}
+        disabled={props.disabled}
+        inputValue={input}
+        onInputChange={(_, v, reason) => {
+          if (reason === 'reset' && !selected) return;
+          setInput(v);
+          setNotFound(null);
+        }}
+        onChange={(_, p) => props.onChange(p)}
+        getOptionLabel={(p) => p.name}
+        isOptionEqualToValue={(a, b) => a.id === b.id}
+        filterOptions={(options, state) => options.filter((p) => matchProduct(p, state.inputValue)).slice(0, 50)}
+        noOptionsText="Eşleşen ürün yok"
+        autoHighlight
+        renderOption={(optionProps, p) => (
+          <li {...optionProps} key={p.id}>
+            <Box>
+              <Typography variant="body2">{p.name}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {p.code} · {p.categoryName}
+                {p.brand ? ` · ${p.brand}` : ''}
+              </Typography>
+            </Box>
+          </li>
+        )}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            label={props.label ?? 'Ürün'}
+            placeholder={props.allLabel ?? 'Ad, stok kodu ya da barkod'}
+            required={props.required}
+            autoFocus={props.autoFocus}
+            error={!!notFound}
+            helperText={notFound ?? undefined}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              const text = (e.target as HTMLInputElement).value;
+              if (!text.trim() || (selected && text === selected.name)) return;
+              // Barkod okuyucu: birebir eşleşme, açılır listedeki vurgulu seçenekten önce gelir.
+              if (pickCode(text)) {
+                e.preventDefault();
+                (e as unknown as { defaultMuiPrevented?: boolean }).defaultMuiPrevented = true;
+              } else if (/^\d{6,}$/.test(text.trim())) {
+                e.preventDefault();
+                (e as unknown as { defaultMuiPrevented?: boolean }).defaultMuiPrevented = true;
+                setNotFound(`"${text.trim()}" barkodlu ürün bulunamadı.`);
+              }
+            }}
+            slotProps={{
+              input: {
+                ...params.InputProps,
+                endAdornment: (
+                  <>
+                    {camera && !props.disabled && (
+                      <Tooltip title="Barkodu kamerayla okut">
+                        <IconButton size="small" aria-label="Barkodu kamerayla okut" onClick={() => setScan(true)}>
+                          <CameraAltOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                    {params.InputProps.endAdornment}
+                  </>
+                ),
+              },
+            }}
+          />
+        )}
+      />
+      {scan && (
+        <ScanDialog
+          onClose={() => setScan(false)}
+          onText={(text) => {
+            setScan(false);
+            if (!pickCode(text)) setNotFound(`"${text}" barkodlu ürün bulunamadı.`);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Gerekçeli onay
+// ---------------------------------------------------------------------------
+
+/** İptal gibi geri alınması zor işlemler için gerekçe isteyen onay penceresi. */
+export function ReasonDialog(props: { title: string; text: string; confirmLabel: string; minLength?: number; busy?: boolean; error?: unknown; onConfirm(reason: string): void; onClose(): void }) {
+  const [reason, setReason] = useState('');
+  const min = props.minLength ?? 3;
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{props.title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 0.5 }}>
+          <Typography variant="body2" color="text.secondary">
+            {props.text}
+          </Typography>
+          <TextField size="small" label="Gerekçe" value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth multiline minRows={2} autoFocus slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <ErrorAlert error={props.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button variant="contained" color="error" disabled={props.busy || reason.trim().length < min} onClick={() => props.onConfirm(reason.trim())}>
+          {props.confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// İçe aktarma
+// ---------------------------------------------------------------------------
+
+/**
+ * Excel ya da CSV içe aktarma: dosya okunur, sunucuda önce yalnızca denenir
+ * (hiçbir şey yazılmaz), satır satır sonuç gösterilir; hatasız satırlar
+ * onaydan sonra işlenir. Rapor CSV olarak indirilebilir.
+ */
+export function ImportDialog(props: {
+  title: string;
+  intro: string;
+  columns: { key: string; header: string }[];
+  /** Zorunlu sütun anahtarları: dosyada yoksa deneme yapılmaz. */
+  required: string[];
+  endpoint: string;
+  body: Record<string, unknown>;
+  templatePath: string;
+  templateName: string;
+  onClose(): void;
+}) {
+  const { api } = useSession();
+  const [fileName, setFileName] = useState('');
+  const [rows, setRows] = useState<Record<string, string | number | null>[] | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ImportResult | null>(null);
+  const [done, setDone] = useState<ImportResult | null>(null);
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const [templateError, setTemplateError] = useState<unknown>(null);
+  const run = useAccountMutation((a, dryRun: boolean) => a.post<ImportResult>(props.endpoint, { ...props.body, dryRun, rows }), STOCK_INVALIDATE);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setFileName(file.name);
+    setFileError(null);
+    setWarning(null);
+    setPreview(null);
+    setDone(null);
+    setRows(null);
+    run.reset();
+    try {
+      const table = await readSheetFile(file);
+      const mapped = mapImportRows(table, props.columns);
+      const missing = props.columns.filter((c) => props.required.includes(c.key) && mapped.missing.includes(c.header)).map((c) => c.header);
+      if (missing.length) return setFileError(`Dosyada şu sütunlar yok: ${missing.join(', ')}. Şablonu indirip başlıkları değiştirmeden doldurun.`);
+      if (mapped.rows.length === 0) return setFileError('Dosyada dolu satır yok.');
+      if (mapped.rows.length > 2000) return setFileError('Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.');
+      if (mapped.unknown.length) setWarning(`Tanınmayan sütunlar yok sayıldı: ${mapped.unknown.join(', ')}.`);
+      setRows(mapped.rows);
+    } catch (e) {
+      setFileError(e instanceof Error && e.message ? e.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
+    }
+  };
+
+  const template = async () => {
+    setTemplateError(null);
+    try {
+      const file = await api.download(props.templatePath, props.templateName);
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setTemplateError(e);
+    }
+  };
+
+  const result = done ?? preview;
+  const shown = result ? (onlyErrors ? result.rows.filter((r) => r.action === 'ERROR') : result.rows) : [];
+  const applicable = preview ? preview.summary.create + (preview.summary.update ?? 0) : 0;
+
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{props.title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 0.5 }}>
+          <Typography variant="body2" color="text.secondary">
+            {props.intro}
+          </Typography>
+          <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap">
+            <Button component="label" variant="outlined" size="small">
+              Dosya seç
+              <input
+                type="file"
+                hidden
+                accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                aria-label="İçe aktarılacak dosya"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void pick(file);
+                }}
+              />
+            </Button>
+            <Button size="small" startIcon={<DownloadIcon />} onClick={() => void template()}>
+              Şablonu indir
+            </Button>
+            <Typography variant="body2" color="text.secondary" noWrap>
+              {fileName ? `${fileName}${rows ? ` · ${rows.length} satır` : ''}` : 'Excel (.xlsx) ya da CSV'}
+            </Typography>
+          </Stack>
+          {fileError && <Alert severity="error">{fileError}</Alert>}
+          {warning && <Alert severity="info">{warning}</Alert>}
+          <ErrorAlert error={run.error ?? templateError} />
+
+          {result && (
+            <>
+              <Alert severity={done ? 'success' : result.summary.error > 0 ? 'warning' : 'info'}>
+                {done
+                  ? `İçe aktarma tamamlandı: ${done.summary.create} satır eklendi${done.summary.update ? `, ${done.summary.update} satır güncellendi` : ''}${done.summary.skip ? `, ${done.summary.skip} satır atlandı` : ''}${done.summary.error ? `, ${done.summary.error} hatalı satır işlenmedi` : ''}.`
+                  : `Ön izleme (henüz hiçbir şey kaydedilmedi): ${result.summary.total} satırdan ${result.summary.create} eklenecek${result.summary.update !== undefined ? `, ${result.summary.update} güncellenecek` : ''}${result.summary.skip !== undefined ? `, ${result.summary.skip} atlanacak` : ''}, ${result.summary.error} hatalı.`}
+                {!done && result.summary.newCategories?.length ? ` Yeni kategoriler: ${result.summary.newCategories.join(', ')}.` : ''}
+              </Alert>
+              <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                <Chip
+                  size="small"
+                  label={`Yalnızca hatalı satırlar (${result.summary.error})`}
+                  variant={onlyErrors ? 'filled' : 'outlined'}
+                  color={onlyErrors ? 'primary' : 'default'}
+                  onClick={() => setOnlyErrors((v) => !v)}
+                  disabled={result.summary.error === 0}
+                />
+                <Button size="small" startIcon={<DownloadIcon />} onClick={() => saveBlob(new Blob(['﻿', importReportCsv(result.rows)], { type: 'text/csv;charset=utf-8' }), 'ice-aktarma-raporu.csv')}>
+                  Raporu indir
+                </Button>
+              </Stack>
+              <TableContainer sx={{ maxHeight: 320, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                <Table size="small" stickyHeader aria-label="İçe aktarma ön izlemesi">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Satır</TableCell>
+                      <TableCell>Stok kodu</TableCell>
+                      <TableCell>Ürün</TableCell>
+                      <TableCell>Sonuç</TableCell>
+                      <TableCell>Açıklama</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {shown.slice(0, 300).map((r) => (
+                      <TableRow key={r.row}>
+                        <TableCell>{r.row}</TableCell>
+                        <TableCell>{r.code || '–'}</TableCell>
+                        <TableCell>{r.name || '–'}</TableCell>
+                        <TableCell sx={{ color: r.action === 'ERROR' ? 'error.main' : undefined, whiteSpace: 'nowrap' }}>{IMPORT_ACTION_LABEL[r.action]}</TableCell>
+                        <TableCell>{r.messages.join(' ')}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              {shown.length > 300 && (
+                <Typography variant="caption" color="text.secondary">
+                  İlk 300 satır gösteriliyor; tamamı raporda.
+                </Typography>
+              )}
+            </>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
+        {!done && !preview && (
+          <Button variant="contained" disabled={!rows || run.isPending} onClick={() => run.mutate(true, { onSuccess: (r) => setPreview(r) })}>
+            Ön izle
+          </Button>
+        )}
+        {!done && preview && (
+          <Button variant="contained" disabled={run.isPending || applicable === 0} onClick={() => run.mutate(false, { onSuccess: (r) => setDone(r) })}>
+            {preview.summary.error > 0 ? `Hatasız ${applicable} satırı içe aktar` : `${applicable} satırı içe aktar`}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** "YYYY-MM-DD" gününe gün ekler. */
+export { shiftDay as shiftDayKey } from '../../../lib/stock';

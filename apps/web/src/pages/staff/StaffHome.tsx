@@ -10,6 +10,7 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
+import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
@@ -55,6 +56,8 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
   // Kapanış formu panelde açılır; dar ekranda tam ekran çalışır (47. aşama).
   { key: 'closing', title: 'Kasa kapanışı', text: 'Gün sonunda kasayı sayıp kapanışı gönderin.', icon: <PointOfSaleIcon />, permission: 'CASH_CLOSE_SUBMIT', to: '/panel/finans/kasa-kapanisi' },
+  // Zayi kaydı panelde açılır; dar ekranda tam ekran çalışır (49. aşama).
+  { key: 'waste', title: 'Zayi kaydı', text: 'Bozulan ya da dökülen ürünü kaydedin.', icon: <DeleteSweepIcon />, permission: 'STOCK_WASTE', to: '/panel/stok/zayi' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 

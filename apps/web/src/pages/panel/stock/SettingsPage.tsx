@@ -1,0 +1,533 @@
+/**
+ * Stok tanımları: depolar (şube başına, bir satış deposu), birimler (hazır
+ * ve özel, çevrim oranıyla), stok kategorileri ve zayi nedenleri.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  MenuItem,
+  Stack,
+  Switch,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useState } from 'react';
+
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { StatusBadge } from '../../../components/ui';
+import { useAccountMutation } from '../../../lib/queries';
+import { fmtQty, type NamedItem, parseQty, STOCK_INVALIDATE, type StockUnit, type UnitFamily, useCategories, useStockMeta, useUnits, useWarehouses, useWasteReasons, type Warehouse } from '../../../lib/stock';
+import { BranchSelect, BusinessSelect, branchLabel, numCell, type StockScope, useStockScope, useUrlParam } from './common';
+
+const TABS = [
+  { key: 'depolar', label: 'Depolar' },
+  { key: 'birimler', label: 'Birimler' },
+  { key: 'kategoriler', label: 'Kategoriler' },
+  { key: 'nedenler', label: 'Zayi nedenleri' },
+] as const;
+
+function ShowArchived({ value, onChange }: { value: boolean; onChange(v: boolean): void }) {
+  return <FormControlLabel control={<Switch size="small" checked={value} onChange={(e) => onChange(e.target.checked)} />} label="Arşivlenenleri göster" />;
+}
+
+// --- Depolar ---
+
+function WarehouseDialog({ warehouse, scope, onClose }: { warehouse: Warehouse | null; scope: StockScope; onClose(): void }) {
+  const writable = scope.branches.filter((b) => b.canManage);
+  const [branchId, setBranchId] = useState(warehouse?.branchId ?? (writable.some((b) => b.id === scope.branchId) ? scope.branchId : (writable[0]?.id ?? '')));
+  const [name, setName] = useState(warehouse?.name ?? '');
+  const [isSales, setIsSales] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = useAccountMutation(
+    (api, body: Record<string, unknown>) => (warehouse ? api.patch(`/stock/warehouses/${warehouse.id}`, body) : api.post('/stock/warehouses', body)),
+    STOCK_INVALIDATE,
+  );
+  const submit = () => {
+    if (!branchId) return setError('Şubeyi seçin.');
+    if (!name.trim()) return setError('Depo adını yazın.');
+    setError(null);
+    save.mutate(warehouse ? { name: name.trim() } : { branchId, name: name.trim(), ...(isSales ? { isSales: true } : {}) }, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{warehouse ? 'Depoyu düzenle' : 'Depo ekle'}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <BranchSelect branches={warehouse ? scope.branches : writable} value={branchId} onChange={setBranchId} required fullWidth disabled={!!warehouse} />
+          <TextField size="small" label="Depo adı" value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          {!warehouse && (
+            <FormControlLabel
+              control={<Checkbox checked={isSales} onChange={(e) => setIsSales(e.target.checked)} />}
+              label="Satış deposu olsun (şubenin şimdiki satış deposunun yerine geçer)"
+            />
+          )}
+          {error && <Alert severity="error">{error}</Alert>}
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function WarehousesTab({ scope }: { scope: StockScope }) {
+  const [archived, setArchived] = useState(false);
+  const list = useWarehouses({ includeArchived: archived });
+  const [editing, setEditing] = useState<Warehouse | 'new' | null>(null);
+  const [confirm, setConfirm] = useState<{ w: Warehouse; action: 'archive' | 'restore' | 'sales' } | null>(null);
+  const act = useAccountMutation((api, v: { w: Warehouse; action: 'archive' | 'restore' | 'sales' }) => (v.action === 'sales' ? api.patch(`/stock/warehouses/${v.w.id}`, { isSales: true }) : api.post(`/stock/warehouses/${v.w.id}/${v.action}`, {})), STOCK_INVALIDATE);
+  const items = (list.data?.items ?? []).filter((w) => !scope.branchId || w.branchId === scope.branchId);
+  const canAdd = scope.branches.some((b) => b.canManage);
+  const text = {
+    archive: { title: 'Depo arşivlensin mi?', confirm: 'Arşivle', body: (w: Warehouse) => `"${w.name}" deposu listelerden kalkar; hareket geçmişi korunur. Bakiyesi olan depo arşivlenemez.` },
+    restore: { title: 'Depo geri alınsın mı?', confirm: 'Geri al', body: (w: Warehouse) => `"${w.name}" deposu yeniden kullanılabilir olur.` },
+    sales: { title: 'Satış deposu değişsin mi?', confirm: 'Satış deposu yap', body: (w: Warehouse) => `${w.branchName} şubesinin satış deposu "${w.name}" olur. Satıştan düşüm bu depodan yapılır; önceki satış deposu normal depo olarak kalır.` },
+  };
+  return (
+    <>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
+          <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
+          <ShowArchived value={archived} onChange={setArchived} />
+        </Stack>
+        {canAdd && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            Depo ekle
+          </Button>
+        )}
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Her şubede tam bir satış deposu bulunur. Stok modülü açıldığında her şubeye bir "Ana depo" kendiliğinden eklenir.
+      </Typography>
+      {list.isPending && <Loading />}
+      <ErrorAlert error={list.error} />
+      {list.data &&
+        (items.length === 0 ? (
+          <EmptyState title="Depo yok" text="Bu şube için ilk depoyu ekleyin." action={canAdd && <Button variant="contained" onClick={() => setEditing('new')}>Depo ekle</Button>} />
+        ) : (
+          <TableContainer component={Card}>
+            <Table size="small" aria-label="Depolar">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Depo</TableCell>
+                  <TableCell>Şube</TableCell>
+                  <TableCell>Durum</TableCell>
+                  <TableCell align="right">Bakiyesi olan ürün</TableCell>
+                  <TableCell align="right">İşlemler</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {items.map((w) => (
+                  <TableRow key={w.id} hover>
+                    <TableCell>{w.name}</TableCell>
+                    <TableCell>{w.branchName}</TableCell>
+                    <TableCell>{w.archived ? <StatusBadge status="locked" label="Arşivli" /> : w.isSales ? <StatusBadge status="info" label="Satış deposu" /> : <StatusBadge status="ontrack" label="Depo" />}</TableCell>
+                    <TableCell align="right" sx={numCell}>
+                      {w.stockedProducts}
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {w.canManage && !w.archived && (
+                        <>
+                          <Button size="small" onClick={() => setEditing(w)}>
+                            Düzenle
+                          </Button>
+                          {!w.isSales && (
+                            <>
+                              <Button size="small" onClick={() => setConfirm({ w, action: 'sales' })}>
+                                Satış deposu yap
+                              </Button>
+                              <Button size="small" color="error" onClick={() => setConfirm({ w, action: 'archive' })}>
+                                Arşivle
+                              </Button>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {w.canManage && w.archived && (
+                        <Button size="small" onClick={() => setConfirm({ w, action: 'restore' })}>
+                          Geri al
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        ))}
+      {editing && <WarehouseDialog warehouse={editing === 'new' ? null : editing} scope={scope} onClose={() => setEditing(null)} />}
+      {confirm && (
+        <ConfirmDialog
+          open
+          title={text[confirm.action].title}
+          text={text[confirm.action].body(confirm.w)}
+          confirmLabel={text[confirm.action].confirm}
+          danger={confirm.action === 'archive'}
+          busy={act.isPending}
+          error={act.error}
+          onConfirm={() => act.mutate(confirm, { onSuccess: () => setConfirm(null) })}
+          onClose={() => {
+            act.reset();
+            setConfirm(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --- Birimler ---
+
+function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void }) {
+  const meta = useStockMeta();
+  const [name, setName] = useState(unit?.name ?? '');
+  const [abbreviation, setAbbreviation] = useState(unit?.abbreviation ?? '');
+  const [family, setFamily] = useState<UnitFamily>(unit?.family ?? 'PIECE');
+  const [ratio, setRatio] = useState(unit ? String(unit.ratio).replace('.', ',') : '');
+  const [error, setError] = useState<string | null>(null);
+  const save = useAccountMutation((api, body: Record<string, unknown>) => (unit ? api.patch(`/stock/units/${unit.id}`, body) : api.post('/stock/units', body)), STOCK_INVALIDATE);
+  const base = meta.data?.unitFamilies.find((f) => f.key === family)?.base ?? '';
+  const submit = () => {
+    const r = parseQty(ratio);
+    if (!name.trim()) return setError('Birim adını yazın.');
+    if (!abbreviation.trim()) return setError('Kısaltmayı yazın.');
+    if (!unit?.builtin && (!r || r <= 0)) return setError('Çevrim oranı sıfırdan büyük bir sayı olmalı.');
+    setError(null);
+    const body = unit
+      ? { name: name.trim(), abbreviation: abbreviation.trim(), ...(!unit.builtin && r !== unit.ratio ? { ratio: r } : {}) }
+      : { name: name.trim(), abbreviation: abbreviation.trim(), family, ratio: r };
+    save.mutate(body, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{unit ? 'Birimi düzenle' : 'Özel birim ekle'}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField size="small" label="Birim adı" placeholder="Koli" value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
+          <TextField size="small" label="Kısaltma" placeholder="koli" value={abbreviation} onChange={(e) => setAbbreviation(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 12 } }} />
+          <TextField select size="small" label="Birim ailesi" value={family} onChange={(e) => setFamily(e.target.value as UnitFamily)} fullWidth disabled={!!unit} helperText="Çevrim yalnızca aynı ailedeki birimler arasında yapılır.">
+            {(meta.data?.unitFamilies ?? []).map((f) => (
+              <MenuItem key={f.key} value={f.key}>
+                {f.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            size="small"
+            label={`Çevrim oranı (1 birim kaç ${base || 'temel birim'})`}
+            placeholder="24"
+            value={ratio}
+            onChange={(e) => setRatio(e.target.value)}
+            required
+            fullWidth
+            disabled={!!unit?.builtin}
+            helperText={unit?.builtin ? 'Hazır birimin çevrim oranı değiştirilemez.' : 'Örnek: 1 koli = 24 adet ise 24 yazın. Kayıt girildikten sonra oran değiştirilemez.'}
+            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+          />
+          {error && <Alert severity="error">{error}</Alert>}
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function UnitsTab() {
+  const [archived, setArchived] = useState(false);
+  const list = useUnits(archived);
+  const [editing, setEditing] = useState<StockUnit | 'new' | null>(null);
+  const [confirm, setConfirm] = useState<{ u: StockUnit; action: 'archive' | 'restore' } | null>(null);
+  const act = useAccountMutation((api, v: { u: StockUnit; action: 'archive' | 'restore' }) => api.post(`/stock/units/${v.u.id}/${v.action}`, {}), STOCK_INVALIDATE);
+  const data = list.data;
+  return (
+    <>
+      <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        <ShowArchived value={archived} onChange={setArchived} />
+        {data?.canManage && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            Özel birim ekle
+          </Button>
+        )}
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Birimler bütün işletmelerinizde ortaktır. Miktar hangi birimle girilirse girilsin ürünün stok birimine burada tanımlı oranla çevrilir.
+      </Typography>
+      {list.isPending && <Loading />}
+      <ErrorAlert error={list.error} />
+      {data && (
+        <TableContainer component={Card}>
+          <Table size="small" aria-label="Stok birimleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Birim</TableCell>
+                <TableCell>Kısaltma</TableCell>
+                <TableCell>Aile</TableCell>
+                <TableCell>Çevrim</TableCell>
+                <TableCell>Tür</TableCell>
+                <TableCell align="right">Kullanan ürün</TableCell>
+                <TableCell align="right">İşlemler</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {data.items.map((u) => (
+                <TableRow key={u.id} hover>
+                  <TableCell>{u.name}</TableCell>
+                  <TableCell>{u.abbreviation}</TableCell>
+                  <TableCell>{u.familyLabel}</TableCell>
+                  <TableCell>{u.example}</TableCell>
+                  <TableCell>{u.archived ? <StatusBadge status="locked" label="Arşivli" /> : u.builtin ? <StatusBadge status="ontrack" label="Hazır" /> : <StatusBadge status="info" label="Özel" />}</TableCell>
+                  <TableCell align="right" sx={numCell}>
+                    {u.productCount}
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {data.canManage && !u.archived && (
+                      <Button size="small" onClick={() => setEditing(u)}>
+                        Düzenle
+                      </Button>
+                    )}
+                    {data.canManage && !u.builtin && !u.archived && (
+                      <Button size="small" color="error" onClick={() => setConfirm({ u, action: 'archive' })}>
+                        Arşivle
+                      </Button>
+                    )}
+                    {data.canManage && u.archived && (
+                      <Button size="small" onClick={() => setConfirm({ u, action: 'restore' })}>
+                        Geri al
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {editing && <UnitDialog unit={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {confirm && (
+        <ConfirmDialog
+          open
+          title={confirm.action === 'archive' ? 'Birim arşivlensin mi?' : 'Birim geri alınsın mı?'}
+          text={confirm.action === 'archive' ? `"${confirm.u.name}" birimi seçeneklerden kalkar; geçmiş kayıtlar değişmez. Ürünlerde kullanılan birim arşivlenemez.` : `"${confirm.u.name}" birimi yeniden seçilebilir olur.`}
+          confirmLabel={confirm.action === 'archive' ? 'Arşivle' : 'Geri al'}
+          danger={confirm.action === 'archive'}
+          busy={act.isPending}
+          error={act.error}
+          onConfirm={() => act.mutate(confirm, { onSuccess: () => setConfirm(null) })}
+          onClose={() => {
+            act.reset();
+            setConfirm(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --- Kategoriler ve zayi nedenleri ---
+
+function NamedDialog({ item, kind, businessId, onClose }: { item: NamedItem | null; kind: 'categories' | 'waste-reasons'; businessId: string; onClose(): void }) {
+  const [name, setName] = useState(item?.name ?? '');
+  const save = useAccountMutation((api, body: Record<string, unknown>) => (item ? api.patch(`/stock/${kind}/${item.id}`, body) : api.post(`/stock/${kind}`, body)), STOCK_INVALIDATE);
+  const what = kind === 'categories' ? 'Kategori' : 'Zayi nedeni';
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{item ? `${what} adını değiştir` : `${what} ekle`}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField size="small" label={`${what} adı`} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={save.isPending || !name.trim()} onClick={() => save.mutate(item ? { name: name.trim() } : { businessId, name: name.trim() }, { onSuccess: onClose })}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'waste-reasons' }) {
+  const [archived, setArchived] = useState(false);
+  const categories = useCategories(kind === 'categories' ? scope.businessId : undefined, archived);
+  const reasons = useWasteReasons(kind === 'waste-reasons' ? scope.businessId : undefined, archived);
+  const list = kind === 'categories' ? categories : reasons;
+  const [editing, setEditing] = useState<NamedItem | 'new' | null>(null);
+  const [confirm, setConfirm] = useState<{ item: NamedItem; action: 'archive' | 'restore' } | null>(null);
+  const act = useAccountMutation((api, v: { item: NamedItem; action: 'archive' | 'restore' }) => api.post(`/stock/${kind}/${v.item.id}/${v.action}`, {}), STOCK_INVALIDATE);
+  const reorder = useAccountMutation((api, ids: string[]) => api.post('/stock/categories/reorder', { businessId: scope.businessId, ids }), STOCK_INVALIDATE);
+  const data = list.data;
+  const what = kind === 'categories' ? 'kategori' : 'zayi nedeni';
+  const active = (data?.items ?? []).filter((i) => !i.archived);
+  const move = (item: NamedItem, by: -1 | 1) => {
+    const ids = active.map((i) => i.id);
+    const at = ids.indexOf(item.id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    reorder.mutate(ids);
+  };
+  return (
+    <>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <BusinessSelect scope={scope} />
+          <ShowArchived value={archived} onChange={setArchived} />
+        </Stack>
+        {data?.canManage && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            {kind === 'categories' ? 'Kategori ekle' : 'Zayi nedeni ekle'}
+          </Button>
+        )}
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        {kind === 'categories'
+          ? 'Stok kategorileri ürün kartlarını gruplar ve işletmeye özeldir. Sıra, listelerde ve seçeneklerde kullanılır.'
+          : 'Zayi kaydı girilirken bu nedenlerden biri seçilir; zayi raporu nedenlere göre gruplanır.'}
+      </Typography>
+      {list.isPending && scope.businessId && <Loading />}
+      <ErrorAlert error={list.error ?? reorder.error} />
+      {data &&
+        (data.items.length === 0 ? (
+          <EmptyState title={`Henüz ${what} yok`} text={`İlk ${what} kaydını ekleyin.`} />
+        ) : (
+          <TableContainer component={Card}>
+            <Table size="small" aria-label={kind === 'categories' ? 'Stok kategorileri' : 'Zayi nedenleri'}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Ad</TableCell>
+                  <TableCell>Durum</TableCell>
+                  <TableCell align="right">{kind === 'categories' ? 'Ürün' : 'Zayi kaydı'}</TableCell>
+                  <TableCell align="right">İşlemler</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.items.map((item) => (
+                  <TableRow key={item.id} hover>
+                    <TableCell>{item.name}</TableCell>
+                    <TableCell>{item.archived ? <StatusBadge status="locked" label="Arşivli" /> : <StatusBadge status="ontrack" label="Açık" />}</TableCell>
+                    <TableCell align="right" sx={numCell}>
+                      {fmtQty((kind === 'categories' ? item.productCount : item.wasteCount) ?? 0)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {data.canManage && !item.archived && (
+                        <>
+                          {kind === 'categories' && (
+                            <>
+                              <Tooltip title="Yukarı taşı">
+                                <span>
+                                  <IconButton size="small" aria-label={`${item.name}: yukarı taşı`} disabled={reorder.isPending || active[0]?.id === item.id} onClick={() => move(item, -1)}>
+                                    <ArrowUpwardIcon fontSize="inherit" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <Tooltip title="Aşağı taşı">
+                                <span>
+                                  <IconButton size="small" aria-label={`${item.name}: aşağı taşı`} disabled={reorder.isPending || active[active.length - 1]?.id === item.id} onClick={() => move(item, 1)}>
+                                    <ArrowDownwardIcon fontSize="inherit" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            </>
+                          )}
+                          <Button size="small" onClick={() => setEditing(item)}>
+                            Düzenle
+                          </Button>
+                          <Button size="small" color="error" onClick={() => setConfirm({ item, action: 'archive' })}>
+                            Arşivle
+                          </Button>
+                        </>
+                      )}
+                      {data.canManage && item.archived && (
+                        <Button size="small" onClick={() => setConfirm({ item, action: 'restore' })}>
+                          Geri al
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        ))}
+      {editing && scope.businessId && <NamedDialog item={editing === 'new' ? null : editing} kind={kind} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {confirm && (
+        <ConfirmDialog
+          open
+          title={confirm.action === 'archive' ? 'Arşivlensin mi?' : 'Geri alınsın mı?'}
+          text={
+            confirm.action === 'archive'
+              ? kind === 'categories'
+                ? `"${confirm.item.name}" kategorisi seçeneklerden kalkar. İçinde ürün olan kategori arşivlenemez.`
+                : `"${confirm.item.name}" nedeni yeni zayi kayıtlarında seçilemez; geçmiş kayıtlar değişmez.`
+              : `"${confirm.item.name}" yeniden seçilebilir olur.`
+          }
+          confirmLabel={confirm.action === 'archive' ? 'Arşivle' : 'Geri al'}
+          danger={confirm.action === 'archive'}
+          busy={act.isPending}
+          error={act.error}
+          onConfirm={() => act.mutate(confirm, { onSuccess: () => setConfirm(null) })}
+          onClose={() => {
+            act.reset();
+            setConfirm(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function StockSettingsPage() {
+  const scope = useStockScope();
+  const [tabRaw, setTab] = useUrlParam('sekme', 'depolar');
+  const tab = TABS.some((t) => t.key === tabRaw) ? tabRaw : 'depolar';
+  return (
+    <>
+      <PageHeader title="Stok tanımları" subtitle="Depolar, birimler, stok kategorileri ve zayi nedenleri." />
+      <Tabs value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Stok tanımları">
+        {TABS.map((t) => (
+          <Tab key={t.key} value={t.key} label={t.label} />
+        ))}
+      </Tabs>
+      <ErrorAlert error={scope.list.error} />
+      {tab === 'depolar' && <WarehousesTab scope={scope} />}
+      {tab === 'birimler' && <UnitsTab />}
+      {tab === 'kategoriler' && <NamedTab scope={scope} kind="categories" />}
+      {tab === 'nedenler' && <NamedTab scope={scope} kind="waste-reasons" />}
+    </>
+  );
+}
+
+export { branchLabel };
