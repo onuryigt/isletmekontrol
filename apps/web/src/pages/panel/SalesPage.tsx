@@ -1,85 +1,63 @@
 import DownloadIcon from '@mui/icons-material/Download';
+import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
   Box,
   Button,
   Card,
-  Chip,
   Grid,
+  InputAdornment,
   MenuItem,
   Stack,
   Tab,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import type { SaleListRow, SalesSummary } from '../../api/types';
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import type { SalesSummary } from '../../api/types';
+import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { BarChart } from '../../components/charts/BarChart';
 import { StatTile, type Trend } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { dsOf } from '../../design/ds';
-import { addDays, dayKey, fmtDate, fmtDateTime, fmtChange, fmtMoney } from '../../lib/format';
+import { fmtDate, fmtChange, fmtMoney, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel } from './SalesInsights';
 import { SalesTargets } from './SalesTargets';
+import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
 
-export type SalesTab = 'branches' | 'businesses' | 'days' | 'hours' | 'payments' | 'products' | 'categories' | 'cancellations';
+export { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters };
 
-export interface SalesFilters {
-  from: string;
-  to: string;
-  businessId: string;
-  branchId: string;
-  compare: '' | 'previous' | 'lastYear';
-}
+export type SalesTab = 'branches' | 'businesses' | 'days' | 'hours' | 'payments' | 'products' | 'categories' | 'staff' | 'tax' | 'receipts';
 
 const TABS: { value: SalesTab; label: string; csv?: string }[] = [
   { value: 'branches', label: 'Şubeler', csv: 'branches' },
   { value: 'businesses', label: 'İşletmeler' },
   { value: 'days', label: 'Günler', csv: 'days' },
-  { value: 'hours', label: 'Saatler', csv: 'hours' },
+  { value: 'hours', label: 'Saatler ve yoğunluk', csv: 'hours' },
   { value: 'payments', label: 'Ödeme tipleri', csv: 'payments' },
   { value: 'products', label: 'Ürünler', csv: 'products' },
   { value: 'categories', label: 'Kategoriler', csv: 'categories' },
-  { value: 'cancellations', label: 'İptal ve iade' },
+  { value: 'staff', label: 'Personel', csv: 'staff' },
+  { value: 'tax', label: 'KDV', csv: 'tax' },
+  { value: 'receipts', label: 'Fişler' },
 ];
 
-/** Son 30 gün, bugün dahil; önceki dönemle karşılaştırmalı. */
-export function defaultSalesFilters(now = new Date()): SalesFilters {
-  return { from: dayKey(addDays(now, -29)), to: dayKey(now), businessId: '', branchId: '', compare: 'previous' };
-}
-
-/** Satış raporu sorgu dizesi. Şube seçiliyse işletme gönderilmez. */
-export function salesQuery(f: SalesFilters, extra: Record<string, string> = {}): string {
-  const p = new URLSearchParams();
-  p.set('from', f.from);
-  p.set('to', f.to);
-  if (f.branchId) p.set('branchId', f.branchId);
-  else if (f.businessId) p.set('businessId', f.businessId);
-  for (const [k, v] of Object.entries(extra)) p.set(k, v);
-  return p.toString();
-}
-
-export function salesRangeError(f: SalesFilters): string | null {
-  if (!f.from || !f.to) return 'Başlangıç ve bitiş gününü seçin.';
-  if (f.from > f.to) return 'Başlangıç günü bitişten sonra olamaz.';
-  const days = (new Date(`${f.to}T00:00:00Z`).getTime() - new Date(`${f.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
-  if (days > 366) return 'Bir rapor en fazla 366 günü kapsayabilir.';
-  return null;
+/** Ürün sekmesinin süzgeci: ad ya da kod araması, kategori ve sıralama. */
+export function filterProducts(products: SalesSummary['products'], search: string, category: string, sort: 'revenue' | 'quantity') {
+  const q = search.trim().toLocaleLowerCase('tr');
+  return products
+    .filter((p) => !category || (p.category ?? 'Kategorisiz') === category)
+    .filter((p) => !q || p.name.toLocaleLowerCase('tr').includes(q) || (p.code ?? '').toLocaleLowerCase('tr').includes(q))
+    .sort((a, b) => (sort === 'quantity' ? b.quantity - a.quantity : b.revenue - a.revenue) || a.name.localeCompare(b.name, 'tr'));
 }
 
 export function SalesPage() {
@@ -91,9 +69,13 @@ export function SalesPage() {
   const [filters, setFilters] = useState<SalesFilters>(() => defaultSalesFilters());
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [downloading, setDownloading] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategory, setProductCategory] = useState('');
+  const [productSort, setProductSort] = useState<'revenue' | 'quantity'>('revenue');
+  const [product, setProduct] = useState<string | null>(null);
 
   const invalid = salesRangeError(filters);
-  const path = `/sales/summary?${salesQuery(filters, filters.compare ? { compare: filters.compare } : {})}`;
+  const path = `/sales/summary?${salesQuery(filters, { ...(filters.compare ? { compare: filters.compare } : {}), top: '200' })}`;
   const summary = useQuery({
     queryKey: ['sales-summary', accountId, path],
     queryFn: () => api.get<SalesSummary>(path),
@@ -121,13 +103,16 @@ export function SalesPage() {
   }
 
   const data = summary.data;
+  const products = useMemo(() => filterProducts(data?.products ?? [], productSearch, productCategory, productSort), [data, productSearch, productCategory, productSort]);
+  const categoryTotal = (data?.categories ?? []).reduce((a, c) => a + c.revenue, 0);
+  const maxCategory = Math.max(0, ...(data?.categories ?? []).map((c) => c.revenue));
   const noSales = data && data.totals.receipts === 0 && data.totals.returnCount === 0 && data.totals.cancelledCount === 0;
 
   return (
     <>
       <PageHeader
         title="Satışlar"
-        subtitle="Kasadan gelen satışlar: ciro, fiş, ödeme tipleri ve en çok satanlar. Tutarlar KDV dahil, iadeler düşülmüş."
+        subtitle="Kasadan gelen satışlar: ciro, yoğun saatler, ürünler, personel, KDV ve tek tek fişler. Tutarlar KDV dahil, iadeler düşülmüş."
         action={
           <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!csvTable || !!invalid || downloading}>
             CSV indir
@@ -208,33 +193,97 @@ export function SalesPage() {
           )}
           {tab === 'businesses' && <UnitTable first="İşletme" compare={!!data.compare} rows={data.businesses.map((r) => ({ key: r.businessId, name: r.businessName, ...r }))} />}
           {tab === 'days' && <DaysTable data={data} />}
-          {tab === 'hours' && <HoursTable data={data} />}
+          {tab === 'hours' && <HoursPanel filters={filters} hours={data.hours} />}
           {tab === 'payments' && (
-            <SimpleTable empty={data.payments.length === 0} head={['Ödeme tipi', 'Tutar', 'Pay', 'Fiş']}>
+            <SimpleTable label="Ödeme tipleri" empty={data.payments.length === 0} head={['Ödeme tipi', 'Tutar', 'Pay', 'Fiş']}>
               {data.payments.map((p) => (
                 <Row key={p.method} cells={[p.label, fmtMoney(p.amount), `%${p.share.toLocaleString('tr-TR')}`, p.count]} />
               ))}
             </SimpleTable>
           )}
           {tab === 'products' && (
-            <SimpleTable
-              empty={data.products.length === 0}
-              emptyText="Ürün bilgisi, kasa ya da dosya ürün satırlarını gönderdiğinde görünür."
-              head={['Ürün', 'Kategori', 'Miktar', 'Ciro', 'Fiş']}
-            >
-              {data.products.map((p) => (
-                <Row key={p.name} cells={[p.name, p.category ?? '–', p.quantity.toLocaleString('tr-TR'), fmtMoney(p.revenue), p.receipts]} />
-              ))}
-            </SimpleTable>
+            <>
+              {data.products.length > 0 && (
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
+                  <TextField
+                    size="small"
+                    label="Ürün ara"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+                    sx={{ minWidth: 220 }}
+                  />
+                  {data.categories.length > 1 && (
+                    <TextField select size="small" label="Kategori" value={productCategory} onChange={(e) => setProductCategory(e.target.value)} sx={{ minWidth: 180 }}>
+                      <MenuItem value="">Bütün kategoriler</MenuItem>
+                      {data.categories.map((c) => (
+                        <MenuItem key={c.category} value={c.category}>
+                          {c.category}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                  <TextField select size="small" label="Sırala" value={productSort} onChange={(e) => setProductSort(e.target.value as 'revenue' | 'quantity')} sx={{ minWidth: 160 }}>
+                    <MenuItem value="revenue">Ciroya göre</MenuItem>
+                    <MenuItem value="quantity">Adede göre</MenuItem>
+                  </TextField>
+                </Stack>
+              )}
+              <SimpleTable
+                label="Ürünler"
+                empty={products.length === 0}
+                emptyText={data.products.length ? 'Aramaya uyan ürün yok.' : 'Ürün bilgisi, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.'}
+                head={['Ürün', 'Kategori', 'Miktar', 'Ciro', 'Ciro payı', 'Fiş']}
+              >
+                {products.map((p) => (
+                  <Row
+                    key={p.name}
+                    onClick={() => setProduct(p.name)}
+                    cells={[
+                      <Button key="n" size="small" variant="text" onClick={(e) => { e.stopPropagation(); setProduct(p.name); }} sx={{ p: 0, minWidth: 0, fontWeight: 600, textAlign: 'left' }}>
+                        {p.name}
+                      </Button>,
+                      p.category ?? '–',
+                      p.quantity.toLocaleString('tr-TR'),
+                      fmtMoney(p.revenue),
+                      categoryTotal ? fmtPct((p.revenue / categoryTotal) * 100) : '–',
+                      p.receipts,
+                    ]}
+                  />
+                ))}
+              </SimpleTable>
+              {data.products.length >= 200 && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                  En çok satan 200 ürün gösteriliyor; hepsi için CSV indirin.
+                </Typography>
+              )}
+            </>
           )}
           {tab === 'categories' && (
-            <SimpleTable empty={data.categories.length === 0} emptyText="Kategori bilgisi, ürün satırlarıyla birlikte gelir." head={['Kategori', 'Miktar', 'Ciro']}>
+            <SimpleTable label="Kategoriler" empty={data.categories.length === 0} emptyText="Kategori bilgisi, ürün satırlarıyla birlikte gelir." head={['Kategori', 'Miktar', 'Ciro', 'Pay', '']}>
               {data.categories.map((c) => (
-                <Row key={c.category} cells={[c.category, c.quantity.toLocaleString('tr-TR'), fmtMoney(c.revenue)]} />
+                <Row
+                  key={c.category}
+                  onClick={() => {
+                    setProductCategory(c.category);
+                    setProductSearch('');
+                    setTab('products');
+                  }}
+                  cells={[
+                    c.category,
+                    c.quantity.toLocaleString('tr-TR'),
+                    fmtMoney(c.revenue),
+                    categoryTotal ? fmtPct((c.revenue / categoryTotal) * 100) : '–',
+                    <Bar key="b" value={c.revenue} max={maxCategory} />,
+                  ]}
+                />
               ))}
             </SimpleTable>
           )}
-          {tab === 'cancellations' && <Cancellations filters={filters} />}
+          {tab === 'staff' && <StaffPanel filters={filters} canManage={can(access.data, 'SALES_MANAGE')} />}
+          {tab === 'tax' && <TaxPanel filters={filters} />}
+          {tab === 'receipts' && <ReceiptsPanel filters={filters} />}
+          <ProductDrawer name={product} filters={filters} onClose={() => setProduct(null)} />
         </>
       )}
       <SalesTargets />
@@ -253,6 +302,12 @@ function changeNote(change: number | null | undefined, cmpNote: string, extra?: 
   return parts.length ? parts.join(' · ') : undefined;
 }
 
+/** İndirimin indirimsiz satış tutarına oranı (%). */
+export function discountRate(t: { gross: number; discount: number }): number {
+  const before = t.gross + t.discount;
+  return before ? Math.round((t.discount / before) * 1000) / 10 : 0;
+}
+
 function Kpis({ data }: { data: SalesSummary }) {
   const t = data.totals;
   const c = data.compare;
@@ -265,52 +320,23 @@ function Kpis({ data }: { data: SalesSummary }) {
         {cmpLabel ? ` · karşılaştırma ${cmpLabel}` : ''}
       </Typography>
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile label="Net ciro" value={fmtMoney(t.net)} {...changeProps(c?.change.net, cmpNote)} note={changeNote(c?.change.net, cmpNote, t.returns ? `iadeler ${fmtMoney(t.returns)}` : undefined)} />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile label="Fiş sayısı" value={t.receipts.toLocaleString('tr-TR')} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile label="Ortalama sepet" value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="İptal" value={`${t.cancelledCount} fiş`} note={t.cancelledCount ? fmtMoney(t.cancelledTotal) : 'iptal yok'} />
+        <Grid size={{ xs: 6, md: 'grow' }}>
+          <StatTile label="İndirim" value={fmtMoney(t.discount)} note={t.discount ? `indirimsiz tutarın ${fmtPct(discountRate(t))}` : 'indirim yok'} />
+        </Grid>
+        <Grid size={{ xs: 12, md: 'grow' }}>
+          <StatTile label="İptal ve iade" value={`${t.cancelledCount} iptal · ${t.returnCount} iade`} note={t.cancelledCount || t.returnCount ? `${fmtMoney(t.cancelledTotal)} iptal · ${fmtMoney(t.returns)} iade` : 'iptal ve iade yok'} />
         </Grid>
       </Grid>
     </>
-  );
-}
-
-function SimpleTable({ head, children, empty, emptyText }: { head: ReactNode[]; children: ReactNode; empty: boolean; emptyText?: string }) {
-  if (empty) return <EmptyState title="Bu aralıkta kayıt yok" text={emptyText ?? 'Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.'} />;
-  return (
-    <TableContainer component={Card}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            {head.map((h, i) => (
-              <TableCell key={i} align={i === 0 ? 'left' : 'right'}>
-                {h}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>{children}</TableBody>
-      </Table>
-    </TableContainer>
-  );
-}
-
-function Row({ cells }: { cells: ReactNode[] }) {
-  return (
-    <TableRow>
-      {cells.map((c, i) => (
-        <TableCell key={i} align={i === 0 ? 'left' : 'right'}>
-          {c}
-        </TableCell>
-      ))}
-    </TableRow>
   );
 }
 
@@ -349,15 +375,6 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
 
 const compactMoney = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
 
-function Bar({ value, max }: { value: number; max: number }) {
-  const pct = max > 0 ? Math.max(0, Math.round((value / max) * 100)) : 0;
-  return (
-    <Box sx={{ width: 160, height: 8, bgcolor: (t) => dsOf(t).accentSoft, borderRadius: 999, display: 'inline-block', verticalAlign: 'middle' }}>
-      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: (t) => dsOf(t).series1, borderRadius: 999 }} />
-    </Box>
-  );
-}
-
 function DaysTable({ data }: { data: SalesSummary }) {
   const max = Math.max(0, ...data.days.map((d) => d.net));
   return (
@@ -366,52 +383,5 @@ function DaysTable({ data }: { data: SalesSummary }) {
         <Row key={d.day} cells={[fmtDate(d.day), fmtMoney(d.net), d.receipts, <Bar key="b" value={d.net} max={max} />]} />
       ))}
     </SimpleTable>
-  );
-}
-
-function HoursTable({ data }: { data: SalesSummary }) {
-  const rows = data.hours.filter((h) => h.receipts > 0 || h.net !== 0);
-  const max = Math.max(0, ...rows.map((h) => h.net));
-  return (
-    <SimpleTable empty={rows.length === 0} head={['Saat', 'Net ciro', 'Fiş', '']}>
-      {rows.map((h) => (
-        <Row key={h.hour} cells={[`${String(h.hour).padStart(2, '0')}:00–${String(h.hour + 1).padStart(2, '0')}:00`, fmtMoney(h.net), h.receipts, <Bar key="b" value={h.net} max={max} />]} />
-      ))}
-    </SimpleTable>
-  );
-}
-
-function Cancellations({ filters }: { filters: SalesFilters }) {
-  const { api, accountId } = useSession();
-  const [kind, setKind] = useState<'CANCELLED' | 'RETURN'>('CANCELLED');
-  const path = `/sales?${salesQuery(filters, { kind, limit: '100' })}`;
-  const list = useQuery({
-    queryKey: ['sales-list', accountId, path],
-    queryFn: () => api.get<{ total: number; rows: SaleListRow[] }>(path),
-    enabled: !!accountId,
-  });
-  return (
-    <>
-      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-        <Chip label="İptaller" color={kind === 'CANCELLED' ? 'primary' : 'default'} onClick={() => setKind('CANCELLED')} />
-        <Chip label="İadeler" color={kind === 'RETURN' ? 'primary' : 'default'} onClick={() => setKind('RETURN')} />
-      </Stack>
-      <ErrorAlert error={list.error} />
-      {list.isPending && <Loading />}
-      {list.data && (
-        <>
-          {list.data.total > list.data.rows.length && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              {list.data.total} kaydın en yeni {list.data.rows.length} tanesi gösteriliyor.
-            </Typography>
-          )}
-          <SimpleTable empty={list.data.rows.length === 0} emptyText={kind === 'CANCELLED' ? 'Bu aralıkta iptal edilen fiş yok.' : 'Bu aralıkta iade yok.'} head={['Fiş no', 'Şube', 'Zaman', 'Tutar', 'Ödeme']}>
-            {list.data.rows.map((s) => (
-              <Row key={s.id} cells={[s.receiptNo ?? s.externalId, s.branchName, fmtDateTime(s.soldAt), fmtMoney(s.total), s.payments.map((p) => p.label).join(', ') || '–']} />
-            ))}
-          </SimpleTable>
-        </>
-      )}
-    </>
   );
 }

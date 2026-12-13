@@ -11,6 +11,8 @@ import { BreaksService } from './breaks.service';
 import {
   ApplyOpenShiftDto,
   ApplyShiftTemplateDto,
+  CopyShiftWeekDto,
+  ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
   ShiftTemplateFromWeekDto,
   ShiftTemplateQueryDto,
@@ -64,6 +66,7 @@ import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
+import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
 import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
@@ -75,12 +78,22 @@ const Id = () => Param('id', ParseUUIDPipe);
 
 @Controller('shifts')
 export class ShiftsController {
-  constructor(private readonly service: ShiftsService) {}
+  constructor(
+    private readonly service: ShiftsService,
+    private readonly weekSummary: ShiftWeekSummaryService,
+  ) {}
 
   @RequirePermission('SHIFT_VIEW')
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: ShiftQueryDto) {
     return this.service.list(access, q);
+  }
+
+  /** Haftalık özet: izinler, kişi başı haftalık saat, saat saat kapsama, maliyet ve beklenen ciro. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('week-summary')
+  summary(@CurrentAccess() access: Access, @Query() q: ShiftWeekSummaryQueryDto) {
+    return this.weekSummary.summary(access, q);
   }
 
   /** Yazmadan önce çakışma ve uyarı önizlemesi; bir şey kaydetmez (36. aşama). */
@@ -279,6 +292,21 @@ export class ShiftTemplatesController {
     return this.service.fromWeek(access, dto);
   }
 
+  /** Başka bir haftanın vardiyalarını bu haftaya kopyalamanın önizlemesi; bir şey kaydetmez. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('copy-week/preview')
+  @HttpCode(200)
+  copyPreview(@CurrentAccess() access: Access, @Body() dto: CopyShiftWeekDto) {
+    return this.service.copyPreview(access, dto);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('copy-week/apply')
+  @HttpCode(200)
+  copyApply(@CurrentAccess() access: Access, @Body() dto: CopyShiftWeekDto) {
+    return this.service.copyApply(access, dto);
+  }
+
   @RequirePermission('SHIFT_MANAGE')
   @Patch(':id')
   update(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateShiftTemplateDto) {
@@ -352,6 +380,13 @@ export class AttendanceController {
   @Post('break/end')
   endBreak(@CurrentAccess() access: Access) {
     return this.breaks.end(access);
+  }
+
+  /** Başlamış ama girişi yapılmamış vardiyalar (gelmedi / henüz gelmedi). */
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('missed')
+  missed(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
+    return this.service.missed(access, q);
   }
 
   @RequirePermission('ATTENDANCE_VIEW')
@@ -681,6 +716,7 @@ export const WORKFORCE_PROVIDERS = [
   AvailabilityService,
   OpenShiftsService,
   ShiftTemplatesService,
+  ShiftWeekSummaryService,
   AttendanceService,
   BreaksService,
   TasksService,

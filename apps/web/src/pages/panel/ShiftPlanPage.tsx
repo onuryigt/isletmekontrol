@@ -1,4 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DownloadIcon from '@mui/icons-material/Download';
+import PrintIcon from '@mui/icons-material/Print';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ViewWeekIcon from '@mui/icons-material/ViewWeek';
@@ -38,7 +41,7 @@ import { ShiftAlternatives, ShiftIssueBox, ShiftWarningDialog } from '../../comp
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dsOf } from '../../design/ds';
 import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
-import { addDays, dayKey, fmtDay, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtDay, fmtMoney, fmtPct, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import {
   type ShiftCheckInput,
@@ -50,6 +53,7 @@ import {
   useShiftCheck,
   useShiftRequestsToDecide,
   useShifts,
+  useShiftWeekSummary,
 } from '../../lib/queries';
 import { blockingIssues, hoursText, shiftBlockConflict, shiftWarningConflict, type ShownIssue, warningIssues } from '../../lib/shiftIssues';
 import { useDebounced } from '../../lib/useDebounced';
@@ -58,6 +62,7 @@ import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
+import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
 type Editing = { shift?: Shift; day: string; membershipId: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
@@ -150,7 +155,7 @@ export function ShiftPlanPage() {
   const [showAvailability, setShowAvailability] = useState(true);
   // Şablonlar sayfasındaki "Bir haftaya uygula" buraya ?sablon=<id> ile gelir.
   const [search, setSearch] = useSearchParams();
-  const [applying, setApplying] = useState<{ templateId?: string } | null>(() => (search.get('sablon') ? { templateId: search.get('sablon')! } : null));
+  const [applying, setApplying] = useState<{ templateId?: string; copyFrom?: string } | null>(() => (search.get('sablon') ? { templateId: search.get('sablon')! } : null));
   const [savingWeek, setSavingWeek] = useState(false);
   const closeApply = () => {
     setApplying(null);
@@ -175,6 +180,12 @@ export function ShiftPlanPage() {
     const byPerson = new Map((availability.data?.people ?? []).map((p) => [p.membershipId, new Map(p.days.map((d) => [d.date, d]))]));
     return (membershipId, day) => byPerson.get(membershipId)?.get(day);
   }, [availability.data]);
+  const weekStart = dayKey(days[0]);
+  const summary = useShiftWeekSummary(branchId || undefined, weekStart, canManage);
+  const sum = summary.data?.weekStart === weekStart && summary.data.branchId === branchId ? summary.data : undefined;
+  const personSummary = (membershipId: string) => sum?.people.find((p) => p.membershipId === membershipId);
+  const daySummary = (d: Date) => sum?.days.find((x) => x.date === dayKey(d));
+  const branchName = branches.data?.find((b) => b.id === branchId)?.name ?? '';
   const openShiftIds = useMemo(() => new Set((requests.data ?? []).flatMap((r) => [r.shift.id, ...(r.targetShift ? [r.targetShift.id] : [])])), [requests.data]);
 
   const people: StaffPerson[] = useMemo(() => {
@@ -226,9 +237,12 @@ export function ShiftPlanPage() {
           <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
         )}
         {canManage && branchId && (
-          <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' } }}>
+          <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
             <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
               Şablondan oluştur
+            </Button>
+            <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => setApplying({ copyFrom: dayKey(addDays(week, -7)) })}>
+              Geçen haftayı kopyala
             </Button>
             <Button onClick={() => setSavingWeek(true)} disabled={!shifts.data?.length}>
               Haftayı şablon yap
@@ -236,6 +250,18 @@ export function ShiftPlanPage() {
           </Stack>
         )}
       </Stack>
+      {branchId && (shifts.data?.length ?? 0) > 0 && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2, '@media print': { display: 'none' } }}>
+          <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
+            Listeyi indir
+          </Button>
+          <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
+            Yazdır
+          </Button>
+        </Stack>
+      )}
+      {sum && <WeekTiles summary={sum} />}
+      {sum && <WeekAlerts summary={sum} />}
       {waiting > 0 && (
         <Alert
           severity="warning"
@@ -287,12 +313,17 @@ export function ShiftPlanPage() {
                       {p.fullName}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {[p.roleName, `${Math.round(totalHours(p.membershipId) * 10) / 10} sa`].filter(Boolean).join(' · ')}
+                      {p.roleName ? `${p.roleName} · ` : ''}
+                      <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={sum?.weeklyLimitMinutes ?? null} />
                     </Typography>
                   </TableCell>
                   {days.map((d) => (
                     <TableCell key={d.toISOString()} align="center" sx={(t) => ({ verticalAlign: 'top', bgcolor: dayKey(d) === todayKey ? dsOf(t).surface2 : undefined })}>
                       <Stack spacing={0.5} alignItems="center">
+                        {(() => {
+                          const leave = leaveOn(sum, p.membershipId, dayKey(d));
+                          return leave ? <LeaveBadge leave={leave} /> : null;
+                        })()}
                         {canManage && showAvailability && availability.data && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
                         {cell(p.membershipId, d).map((s) => {
                           const warn = availabilityWarning(s.availability);
@@ -336,11 +367,55 @@ export function ShiftPlanPage() {
                   );
                 })}
               </TableRow>
+              {sum?.costVisible && (
+                <TableRow>
+                  <TableCell>Planlanan maliyet</TableCell>
+                  {days.map((d) => {
+                    const x = daySummary(d);
+                    return (
+                      <TableCell key={d.toISOString()} align="center">
+                        {x && x.plannedCost ? fmtMoney(x.plannedCost) : '–'}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              )}
+              {sum?.salesVisible && (
+                <TableRow>
+                  <TableCell>Beklenen ciro</TableCell>
+                  {days.map((d) => {
+                    const x = daySummary(d);
+                    return (
+                      <TableCell key={d.toISOString()} align="center">
+                        {x?.expectedNet != null ? fmtMoney(x.expectedNet) : '–'}
+                        {x?.ratio != null && (
+                          <Typography component="div" variant="caption" color="text.secondary">
+                            maliyet {fmtPct(x.ratio)}
+                          </Typography>
+                        )}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              )}
             </TableFooter>
           </Table>
         </TableContainer>
       )}
-      {applying && branchId && <ApplyTemplateDialog branchId={branchId} weekStart={dayKey(week)} initialTemplateId={applying.templateId} onClose={closeApply} />}
+      {sum && people.length > 0 && (
+        <Box sx={{ mt: 3, '@media print': { display: 'none' } }}>
+          <CoveragePanel summary={sum} initialDay={todayKey} />
+        </Box>
+      )}
+      {applying && branchId && (
+        <ApplyTemplateDialog
+          branchId={branchId}
+          weekStart={dayKey(week)}
+          initialTemplateId={applying.templateId}
+          copyFrom={applying.copyFrom}
+          onClose={closeApply}
+        />
+      )}
       {savingWeek && branchId && <SaveWeekAsTemplateDialog branchId={branchId} weekStart={dayKey(week)} onClose={() => setSavingWeek(false)} />}
       {editing && (
         <ShiftDialog

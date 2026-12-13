@@ -20,6 +20,7 @@ import {
   List,
   ListItem,
   ListItemAvatar,
+  ListItemButton,
   ListItemText,
   MenuItem,
   Stack,
@@ -31,18 +32,61 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
-import type { CreatedInvitation, CurrentPayRate, Invitation, Member, Role, Unit } from '../../api/types';
+import type { Branch, CreatedInvitation, CurrentPayRate, Invitation, Member, MemberOverviewRow, Role, Unit } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { fmtDate } from '../../lib/format';
 import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
-import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useRoles } from '../../lib/queries';
+import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useMembersOverview, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
+
+export type PeopleStateFilter = 'all' | 'working' | 'leave' | 'disabled';
+
+export interface PeopleFilter {
+  query: string;
+  branchId: string;
+  roleId: string;
+  state: PeopleStateFilter;
+}
+
+/** Kişi listesini arama, şube, rol ve duruma göre süzer (saf mantık). */
+export function filterMembers(members: Member[], f: PeopleFilter, overview: Map<string, MemberOverviewRow>, branches: Branch[] = []): Member[] {
+  const q = f.query.trim().toLocaleLowerCase('tr');
+  const branch = branches.find((b) => b.id === f.branchId);
+  return members.filter((m) => {
+    if (q) {
+      const hay = [m.user.fullName, m.user.email, m.user.phone ?? ''].join(' ').toLocaleLowerCase('tr');
+      if (!hay.includes(q)) return false;
+    }
+    if (f.branchId) {
+      const works = m.units.length === 0 || m.units.some((u) => u.branchId === f.branchId || (!!branch && u.businessId === branch.businessId));
+      if (!works) return false;
+    }
+    if (f.roleId && m.role.id !== f.roleId) return false;
+    const now = overview.get(m.id)?.now.state;
+    if (f.state === 'working' && now !== 'WORKING' && now !== 'ON_BREAK') return false;
+    if (f.state === 'leave' && now !== 'ON_LEAVE') return false;
+    if (f.state === 'disabled' && m.status !== 'DISABLED') return false;
+    return true;
+  });
+}
+
+/** Satırın ay özeti: "Bu ay 112 sa / 120 sa planlı · 2 geç · 1 gelmedi". */
+export function monthLine(r: MemberOverviewRow | undefined): string | null {
+  if (!r) return null;
+  if (!r.workedMinutes && !r.plannedMinutes) return 'Bu ay kayıt yok';
+  const parts = [`Bu ay ${hoursText(r.workedMinutes)}${r.plannedMinutes ? ` / ${hoursText(r.plannedMinutes)} planlı` : ''}`];
+  if (r.late) parts.push(`${r.late} geç`);
+  if (r.absent) parts.push(`${r.absent} gelmedi`);
+  return parts.join(' · ');
+}
 
 export function inviteLink(token: string, origin = window.location.origin) {
   return `${origin}/davet#${token}`;
@@ -79,6 +123,27 @@ export function PeoplePage() {
   });
   const rateOf = new Map((rates.data ?? []).map((r) => [r.membershipId, r]));
   const remove = useAccountMutation<string>((api, id) => api.delete(`/members/${id}`), ['members']);
+  const navigate = useNavigate();
+  const overview = useMembersOverview(undefined, can(access, 'ATTENDANCE_VIEW'));
+  const ov = useMemo(() => new Map((overview.data?.people ?? []).map((r) => [r.membershipId, r])), [overview.data]);
+  const [filter, setFilter] = useState<PeopleFilter>({ query: '', branchId: '', roleId: '', state: 'all' });
+  const all = members.data ?? [];
+  const shown = filterMembers(all, filter, ov, branches.data);
+  const counts = {
+    working: all.filter((m) => ['WORKING', 'ON_BREAK'].includes(ov.get(m.id)?.now.state ?? '')).length,
+    leave: all.filter((m) => ov.get(m.id)?.now.state === 'ON_LEAVE').length,
+    disabled: all.filter((m) => m.status === 'DISABLED').length,
+  };
+  const stateChip = (key: PeopleStateFilter, label: string) => (
+    <Chip
+      key={key}
+      label={label}
+      clickable
+      color={filter.state === key ? 'primary' : 'default'}
+      variant={filter.state === key ? 'filled' : 'outlined'}
+      onClick={() => setFilter((f) => ({ ...f, state: f.state === key && key !== 'all' ? 'all' : key }))}
+    />
+  );
 
   const label = (u: Unit) => unitLabel(u, businesses.data, branches.data);
   const pendingCount = invitations.data?.length ?? 0;
@@ -107,16 +172,63 @@ export function PeoplePage() {
         (members.isPending ? (
           <Loading />
         ) : (
+          <>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+              <TextField
+                size="small"
+                label="Ara"
+                placeholder="İsim, e-posta ya da telefon"
+                value={filter.query}
+                onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
+                sx={{ flex: 1 }}
+              />
+              {(branches.data?.length ?? 0) > 1 && (
+                <TextField select size="small" label="Şube" value={filter.branchId} onChange={(e) => setFilter((f) => ({ ...f, branchId: e.target.value }))} sx={{ minWidth: 180 }}>
+                  <MenuItem value="">Bütün şubeler</MenuItem>
+                  {(branches.data ?? []).map((b) => (
+                    <MenuItem key={b.id} value={b.id}>
+                      {b.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+              {(roles.data?.length ?? 0) > 0 && (
+                <TextField select size="small" label="Rol" value={filter.roleId} onChange={(e) => setFilter((f) => ({ ...f, roleId: e.target.value }))} sx={{ minWidth: 170 }}>
+                  <MenuItem value="">Bütün roller</MenuItem>
+                  {(roles.data ?? []).map((r) => (
+                    <MenuItem key={r.id} value={r.id}>
+                      {r.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Stack>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }}>
+              {stateChip('all', `Hepsi ${all.length}`)}
+              {overview.data && stateChip('working', `Şu an işte ${counts.working}`)}
+              {overview.data && stateChip('leave', `Bugün izinde ${counts.leave}`)}
+              {counts.disabled > 0 && stateChip('disabled', `Pasif ${counts.disabled}`)}
+            </Stack>
+            {shown.length === 0 ? (
+              all.length ? (
+                <EmptyState title="Bu süzgece uyan kişi yok" text="Aramayı ya da seçimleri değiştirerek tekrar bakabilirsiniz." />
+              ) : (
+                <EmptyState title="Henüz ekipte kimse yok" text="Kişi davet ederek ekibinizi kurabilirsiniz." />
+              )
+            ) : (
           <Card>
-            <List disablePadding>
-              {members.data!.map((m, i) => {
+            <List disablePadding aria-label="Ekip">
+              {shown.map((m, i) => {
                 const self = m.id === access?.membershipId;
                 const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
                 const pay = rateOf.get(m.id);
+                const row = ov.get(m.id);
+                const line = monthLine(row);
                 return (
                   <ListItem
                     key={m.id}
-                    divider={i < members.data!.length - 1}
+                    disablePadding
+                    divider={i < shown.length - 1}
                     secondaryAction={
                       (editable || pay) && (
                         <Stack direction="row">
@@ -144,8 +256,12 @@ export function PeoplePage() {
                         </Stack>
                       )
                     }
-                    sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)) }}
                   >
+                    <ListItemButton
+                      onClick={() => navigate(`/panel/kisiler/${m.id}`)}
+                      aria-label={`${m.user.fullName} kartını aç`}
+                      sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)), py: 1.25 }}
+                    >
                     <ListItemAvatar>
                       <Avatar sx={(t) => ({ bgcolor: m.status === 'ACTIVE' ? dsOf(t).accentSoft : dsOf(t).surface2, color: m.status === 'ACTIVE' ? dsOf(t).accent : dsOf(t).ink3, fontSize: 14, fontWeight: 600 })}>{initials(m.user.fullName)}</Avatar>
                     </ListItemAvatar>
@@ -155,6 +271,7 @@ export function PeoplePage() {
                           <span>{m.user.fullName}</span>
                           {self && <Chip size="small" label="Siz" />}
                           {m.status === 'DISABLED' && <StatusBadge status="locked" label="Pasif" />}
+                          <NowBadge now={row?.now} />
                         </Stack>
                       }
                       secondary={
@@ -163,6 +280,12 @@ export function PeoplePage() {
                           <br />
                           <strong>{m.role.name}</strong>
                           {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
+                          {line && (
+                            <>
+                              <br />
+                              {line}
+                            </>
+                          )}
                           {pay && (
                             <>
                               <br />
@@ -174,11 +297,14 @@ export function PeoplePage() {
                       }
                       secondaryTypographyProps={{ component: 'div' }}
                     />
+                    </ListItemButton>
                   </ListItem>
                 );
               })}
             </List>
           </Card>
+            )}
+          </>
         ))}
       {tab === 1 && canManage && <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={roles.data ?? []} label={label} />}
 
@@ -337,7 +463,7 @@ function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): void }) {
   );
 }
 
-function MemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+export function MemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
