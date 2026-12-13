@@ -178,6 +178,9 @@ function opsServer(opts: { lines?: TicketLine[]; ops?: TerminalOps; approval?: s
         next.lines[i] = { ...next.lines[i], discount: { type: b.discountType, value: b.discountValue, name: null, reason: b.reason, byName: 'Ayşe Yılmaz', amount: 0 } };
         break;
       }
+      case 'SET_TICKET_NOTE':
+        next.ticketNote = b.ticketNote ?? null;
+        break;
       case 'SERVICE_CHARGE':
         next.serviceCharge = { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false };
         break;
@@ -526,6 +529,26 @@ describe('adisyon işlemleri (POS-4)', () => {
     await userEvent.click(within(merge).getByRole('button', { name: 'Birleştir' }));
     expect(await screen.findByRole('heading', { name: 'Masa 2 · #40' })).toBeInTheDocument();
     expect(srv.cmds.find((c) => c.body.type === 'MERGE')!.body).toMatchObject({ targetTicketId: 'tk-2' });
+  });
+
+  it('adisyon notu: adisyon menüsünden yazılır, panelde görünür, boş bırakılınca kaldırılır', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon notu/ }));
+    let dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: not' });
+    await userEvent.type(within(dlg).getByLabelText('Adisyon notu'), 'Doğum günü');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Kaydet' }));
+    expect(await screen.findByRole('note', { name: 'Adisyon notu' })).toHaveTextContent('Doğum günü');
+    expect(srv.cmds.find((c) => c.body.type === 'SET_TICKET_NOTE')!.body).toMatchObject({ ticketNote: 'Doğum günü' });
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon notu/ }));
+    dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: not' });
+    await userEvent.clear(within(dlg).getByLabelText('Adisyon notu'));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('note', { name: 'Adisyon notu' })).not.toBeInTheDocument());
+    expect(srv.cmds.filter((c) => c.body.type === 'SET_TICKET_NOTE')[1].body).toMatchObject({ ticketNote: null });
   });
 
   it('kayda geçmiş kalemi olan adisyonda "Temizle" sebepli adisyon iptaline gider; iptal sonrası masa planına dönülür', async () => {

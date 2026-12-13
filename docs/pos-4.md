@@ -31,8 +31,9 @@ Hepsi `POST /pos/tickets/:id/commands` ile gelir ve `apply` içinde kira, sürü
 | `VOID_LINE` | Kayda geçmiş kalemi iptal eder; kısmi adet olabilir. Taslak kalemde sebepsiz ve onaysızdır. Kalan adet sayacı geri döner. |
 | `WASTE_LINE` | Zayi. Ayrı işlem ve ayrı yetki; sayaç geri dönmez, stokta zayi hareketi yazılır. |
 | `DISCOUNT` / `REMOVE_DISCOUNT` | Kalem (`lineId`) ya da adisyon indirimi. Tanımlı tür (`discountId`) ya da elle yüzde/tutar. Kaldırma satış yapabilen herkese açık (müşteri aleyhine değil, Kardo'da da kapı dışında); olay günlüğünde eski değer ve indirimi yapan durur. |
-| `SERVICE_CHARGE` | İşletmenin servis ücretini uygular ya da kaldırır (kaldırma indirim sayılır). |
-| `PRICE_OVERRIDE` | Kalemin birim fiyatını değiştirir. Liste fiyatı ve sebep saklanır. |
+| `SERVICE_CHARGE` | İşletmenin servis ücretini uygular ya da kaldırır. Kaldırma indirim sayılır: sebep ister, indirim yetkisi ve kuralına tabidir (Kardo'da kapı dışında). |
+| `PRICE_OVERRIDE` | Kalemin birim fiyatını değiştirir. Liste fiyatı ve sebep saklanır; değişiklik 38. aşamanın "fiyat değişiklikleri" raporuna da düşer. |
+| `SET_TICKET_NOTE` | Adisyon notu (en çok 300 karakter; boş bırakmak kaldırır). |
 | `CANCEL_TICKET` | Ödemesi alınmamış adisyonu sebeple iptal eder. Kalemler adisyonda kalır; satış kaydı ürünleriyle "iptal" olur. |
 | `MOVE_TABLE` | Adisyonu başka masaya taşır. Hızlı satıştan masaya da taşınabilir. |
 | `MERGE` / `UNDO_MERGE` | Adisyonu başka adisyona birleştirir; kaynak `MERGED` olur. 30 dk içinde geri alınabilir. |
@@ -247,6 +248,36 @@ Uygulama:
 - Satış kaydında indirim olarak, promosyon adıyla yazılır.
 
 Panel uçları: `GET/POST /pos/ops/promotions`, `PUT /pos/ops/promotions/:id` (arşivleme dahil). Liste "şu an etkin" bilgisini verir.
+
+## Yapılmayanlar
+
+Plandan ve `docs/pos-kardo-cizelge.md`'nin POS-4 bölümünden yapılmayanlar:
+
+| Madde | Durum | Neden | Nerede kapanacak |
+| --- | --- | --- | --- |
+| Uzaktan onay talebi, talep listesi, bağlam kartı, medyan karar süresi, talepte süre aşımı ve iptal, onaycı başına bildirim kanalı | Ertelendi | Uzaktan kanal POS-10'un işi. Bu aşamada kural modeli, yerinde PIN ve onay kaydı var; onaylayan ve hatalı PIN işlem günlüğünde. | POS-10 |
+| Ödeme silme ve iade onay kuralı | Kural kaydı hazır, uygulanmadı | Ödeme silme ve iade POS-5'te geliyor. | POS-5 |
+| "Ödeme alabilir" kişi yetkisi (`POS_TAKE_PAYMENT`) | Yapılmadı | Ödeme yetkileri (`POS_PAYMENT_VOID`, `POS_PAYMENT_EDIT`, `POS_UNPAID`) planda POS-5 grubunda; şimdilik terminal rolü (sipariş terminali ödeme alamaz) ve `POS_SELL` geçerli. | POS-5 |
+| Onay kuralının şube başına ezilmesi | Yapılmadı | Kardo gibi işletme başına. | Gerekirse sonraki tur (`branchId` eklenir) |
+| "Son 30 günde kaç işlem onaya düşerdi" önizlemesi | Yapılmadı | Olay günlüğü ve `amount` alanı buna hazır. | Sonraki tur |
+| Elle kampanya seçimi (Kardo "kampanya seçiniz") ve kupon | Yapılmadı | Elle seçilen indirim bugün "tanımlı indirim türü" ile yapılıyor. Promosyonlar otomatik; elle uygulanan promosyon ve kupon kodu ayrı akış ister. | POS-4 sonrası tur / POS-7 (kupon, QR) |
+| Promosyon: kullanım sayacı ve ciro etkisi, örnek sepet simülatörü, sürükle-bırak öncelik, bitişte otomatik özet, "başlamasına X saat" rozeti, yoğunluk haritasından saat seçimi | Yapılmadı | Motor ve açıklamalar var; rapor ve simülatör ayrı iş. | POS-8 (raporlar) / sonraki tur |
+| İndirim türünde üst sınır, "not zorunlu" bayrağı, rol kısıtı, aktif/pasif, kullanım sayısı | Yapılmadı | Bugün arşivle kapatılır; sınır rol limitiyle konur. | Sonraki tur |
+| Silmede 5 sn "Geri al", sağ tık / uzun basış menüsü, sürükle-bırak taşıma | Yapılmadı | Kalem menüsü düğme ve F4 ile açılıyor; geri alma yalnız taşıma ve birleştirmede. | Sonraki tur |
+| Zayi sebeplerinin stoktaki zayi sebepleriyle ortak listesi; zayi hareketine doğrudan adisyon bağı | Yapılmadı | POS sebepleri ayrı liste; zayi hareketi satış kaydı üzerinden (`SALE_WASTE`) bağlı. | Sonraki tur |
+| İkram maliyetinin reçeteden raporu, fiyat değişikliğinin 7 günlük adet etkisi, "sebebe göre tutar" raporu | Yapılmadı | Rapor işi. | POS-8 |
+| Taşıma/birleştirme/iptal fişi yazdırma, "ikramlar ortalamaya katılmasın" | Yapılmadı | Yazdırma ve gün sonu raporu. | POS-6, POS-8 |
+| Hızlı satıştan masaya taşımanın geri alınması | Yapılmadı | `MOVE_TABLE` masayı boşaltamıyor; ekranda "Geri al" bu durumda sunulmuyor. | Sonraki tur |
+| Kişi başı serviste kişi sayısının uygularken sorulması | Kısmen | Kişi sayısı yoksa 1 sayılır ve ekranda uyarı çıkar; ayrıca sorulmuyor. | Sonraki tur |
+
+## POS-5 için notlar
+
+- **Toplam:** ödeme toplamı `pricingOf(t).total`. İndirim, ikram, promosyon ve servis ücreti sonrasıdır. Parçalı ödemede kalan tutar buradan hesaplanmalı. Tamamı ikram/indirimli adisyon 0 ₺ ile kapanır.
+- **Ödenmiş adisyon:** `CANCEL_TICKET` ve `MERGE` ödemeli adisyonda 409 `POS_TICKET_PAID` döner. Kısmi ödeme gelince kalem taşıma (`MOVE_LINES`), kalem iptali ve birleştirme ödenmiş kalemi korumalı (Kardo: ödenmiş kalem ödeme silinmeden kaldırılamaz, `K kod/A:88`).
+- **Onay kuralları:** `PAYMENT_DELETE` ve `REFUND` kuralları kayıtlı ve panelde düzenlenebilir. Uygulamak için `ticket-ops.ts` `gate()` çağrılmalı (`ACTION_PERMISSION` şimdilik `POS_VOID`; POS-5 yetkileri gelince değiştirilmeli).
+- **Ödemeye geçiş şartı:** Kardo'da ödemeye geçmek için taslak kalem ve bekleyen marş kalmamalı (`K pos/14`). Bizde taslak, düzenleme oturumunun kalemidir (`sentAt`); POS-6 mutfağa gönderimle `sentAt`'ı doldurunca bu şart eklenebilir.
+- **Satış kaydı:** satır `total` net, `grossTotal` brüt, `discountTotal` ve fiş `serviceCharge`, `treatTotal` yazılıyor. Ödeme silme `NormalizedPayment.removed` ile yansıtılabilir.
+- **Bölme:** hesap bölmede indirim ve promosyon paylaşımı `pricing.ts` satır netinden (`PricedLine.net`) yapılmalı; kuruş kalanı son parçaya (`allocate`).
 
 ## Bilinen eksikler
 

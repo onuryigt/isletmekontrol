@@ -672,6 +672,8 @@ export interface Ticket {
   serviceChargeRemoved?: boolean;
   cancel?: { reason: string | null; note: string | null; byName: string | null } | null;
   mergedIntoId?: string | null;
+  /** POS-4: adisyon notu. */
+  ticketNote?: string | null;
   removed?: RemovedLine[];
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
@@ -714,6 +716,7 @@ export type TicketCommand =
   | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)
   | ({ type: 'MERGE'; targetTicketId: string } & Approval)
   | ({ type: 'UNDO_MERGE'; targetTicketId: string } & Approval)
+  | { type: 'SET_TICKET_NOTE'; ticketNote: string | null }
   | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval);
 
 /** POS-4: sebep (listeden) ve açıklama. */

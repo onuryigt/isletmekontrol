@@ -406,7 +406,7 @@ export class UnitSelectionDto {
 export const COMMAND_TYPES = [
   'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE',
   // POS-4
-  'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES',
+  'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
 ] as const;
 
 /** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
@@ -474,6 +474,8 @@ export class TicketCommandDto {
   /** MERGE / MOVE_LINES: hedef adisyon; UNDO_MERGE: birleştirilmiş (kapanmış) adisyon. */
   @IsOptional() @IsUUID() targetTicketId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines?: MoveLineDto[];
+  /** SET_TICKET_NOTE: adisyon notu (boş: kaldırır). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
   /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }

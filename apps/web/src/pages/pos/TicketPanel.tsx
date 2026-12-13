@@ -293,6 +293,14 @@ export function TicketPanel({
           </Box>
         )}
         {!!ticket?.removed?.length && <RemovedList removed={ticket.removed} />}
+        {ticket?.ticketNote && (
+          <Box role="note" aria-label="Adisyon notu" sx={{ mx: 1, mt: 1, px: 1.5, py: 1, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2, fontSize: 14, whiteSpace: 'pre-wrap' }}>
+            <Box component="span" sx={{ fontWeight: 700, mr: 0.75 }}>
+              Not:
+            </Box>
+            {ticket.ticketNote}
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, pb: 2, bgcolor: ds.surface2 }}>

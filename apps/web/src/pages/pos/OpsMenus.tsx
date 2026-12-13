@@ -6,6 +6,7 @@
  * ve "onay gerekir" ipucuyla yine seçilebilir (yönetici onayına gider).
  */
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
+import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
@@ -31,7 +32,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO';
+export type TicketAction = 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO';
 
 interface MenuItem<A> {
   action: A;
@@ -207,6 +208,7 @@ export function TicketMenuDialog({
     items.push({ action: 'MOVE_LINES', label: 'Ürünleri taşı', hint: 'Seçilen ürünleri başka masaya', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
   if (ticket.tableId) {
+    items.push({ action: 'NOTE', label: 'Adisyon notu', hint: ticket.ticketNote ? ticket.ticketNote.slice(0, 60) : 'Yok', icon: <StickyNote2OutlinedIcon />, disabled: off });
     items.push({ action: 'GUESTS', label: 'Kişi sayısı', hint: ticket.guestCount ? `${ticket.guestCount} kişi` : 'Girilmedi', icon: <PeopleOutlineIcon />, disabled: off });
     items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? `Garson: ${ticket.waiterName}` : undefined, icon: <BadgeOutlinedIcon />, disabled: off });
   }

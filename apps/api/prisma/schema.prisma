@@ -7383,6 +7383,8 @@ model PosTicket {
   serviceChargeValue   Int?            @map("service_charge_value")
   /// Otomatik servis ücreti elle kaldırıldı (yeniden uygulanmaz).
   serviceChargeRemoved Boolean         @default(false) @map("service_charge_removed")
+  /// POS-4: adisyon notu (Kardo "adisyon notu"); fişte ve mutfakta görünür (POS-6).
+  ticketNote           String?         @map("ticket_note")
   cancelReason         String?         @map("cancel_reason")
   cancelNote           String?         @map("cancel_note")
   cancelledByName      String?         @map("cancelled_by_name")

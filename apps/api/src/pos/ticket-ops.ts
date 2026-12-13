@@ -31,6 +31,7 @@ import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_T
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { discountAmount, percentOf, priceTicket } from './pricing';
+import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
@@ -428,11 +429,11 @@ async function serviceCharge(env: OpsEnv) {
   if (dto.serviceCharge !== 'REMOVE') throw bad('POS_COMMAND_INVALID', 'Uygula ya da kaldır seçin.');
   if (!t.serviceChargeType) throw bad('POS_NO_SERVICE_CHARGE', 'Adisyonda servis ücreti yok.');
   const amount = t.serviceChargeTotal;
-  const r = await takeReason(env, 'DISCOUNT', { optional: true });
-  await gate(env, { action: 'DISCOUNT', amount, summary: `Servis ücreti kaldırıldı (${tl(amount)})` });
+  const r = await takeReason(env, 'DISCOUNT');
+  await gate(env, { action: 'DISCOUNT', amount, summary: `Servis ücreti kaldırıldı (${tl(amount)}) · ${r.reason}` });
   Object.assign(env.ticketData, { serviceChargeType: null, serviceChargeValue: null, serviceChargeRemoved: true });
   env.event.amount = amount;
-  return { action: 'REMOVE', amount, from: { type: t.serviceChargeType, value: t.serviceChargeValue }, ...(r.reason ? { reason: r.reason } : {}) };
+  return { action: 'REMOVE', amount, from: { type: t.serviceChargeType, value: t.serviceChargeValue }, reason: r.reason, ...(r.note ? { note: r.note } : {}) };
 }
 
 async function priceOverride(env: OpsEnv) {
@@ -448,6 +449,10 @@ async function priceOverride(env: OpsEnv) {
   await gate(env, { action: 'PRICE_DROP', amount: drop, percent, summary: `Fiyat: ${line.name} ${tl(line.unitPrice)} → ${tl(dto.unitPrice)} · ${r.reason}` });
   await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice: dto.unitPrice, total: lineTotal(dto.unitPrice, qty), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });
   env.event.amount = drop || null;
+  // 38. aşamanın "fiyat değişiklikleri" raporuna (kalem bazında, sebep ve değiştirenle).
+  await recordPriceChanges(tx, { accountId: ctx.accountId, businessId: ctx.businessId }, [
+    { externalId: `pos-line:${line.id}:${env.dto.clientOpId}`, productName: line.name, productCode: line.code, category: line.categoryName, oldPrice: line.unitPrice, newPrice: dto.unitPrice, reason: [r.reason, r.note].filter(Boolean).join(' · ') || null, changedById: ctx.membershipId, changedByName: ctx.staffName, changedAt: env.now, branchId: ctx.branchId },
+  ]);
   return { lineId: line.id, name: line.name, from: line.unitPrice, to: dto.unitPrice, listUnitPrice: line.listUnitPrice ?? line.unitPrice, quantity: qty, amount: drop, reason: r.reason, ...(r.note ? { note: r.note } : {}) };
 }
 

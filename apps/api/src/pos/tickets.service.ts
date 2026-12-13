@@ -151,6 +151,7 @@ export function ticketView(t: TicketRow) {
     serviceChargeRemoved: t.serviceChargeRemoved,
     cancel: t.status === 'CANCELLED' && (t.cancelReason || t.cancelledByName) ? { reason: t.cancelReason, note: t.cancelNote, byName: t.cancelledByName } : null,
     mergedIntoId: t.mergedIntoId,
+    ticketNote: t.ticketNote,
     lines: active.map((l) => {
       const children = (kids.get(l.id) ?? []).map((c) => childView(c, kids));
       const lineTotal = l.total + children.reduce((a, c) => a + subtreeTotal(c), 0);
@@ -804,6 +805,13 @@ export class PosTicketsService {
         if (!m || !m.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw bad('POS_WAITER_INVALID', 'Bu kişi bu şubede satış yapamaz.');
         Object.assign(ticketData, { waiterMembershipId: m.membershipId, waiterName: m.fullName });
         payload = { from: { membershipId: t.waiterMembershipId, name: t.waiterName }, to: { membershipId: m.membershipId, name: m.fullName } };
+        break;
+      }
+      // ---- POS-4 ----
+      case 'SET_TICKET_NOTE': {
+        const note = dto.ticketNote?.trim() || null;
+        ticketData.ticketNote = note;
+        payload = { from: t.ticketNote, note };
         break;
       }
       case 'SET_STAGE': {

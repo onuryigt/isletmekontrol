@@ -28,7 +28,8 @@ ADD COLUMN     "treat_note" TEXT,
 ADD COLUMN     "treat_reason" TEXT,
 ADD COLUMN     "treated_by_name" TEXT;
 
-ALTER TABLE "pos_tickets" ADD COLUMN     "cancel_note" TEXT,
+ALTER TABLE "pos_tickets" ADD COLUMN     "ticket_note" TEXT,
+ADD COLUMN     "cancel_note" TEXT,
 ADD COLUMN     "cancel_reason" TEXT,
 ADD COLUMN     "cancelled_by_name" TEXT,
 ADD COLUMN     "discount_by_name" TEXT,

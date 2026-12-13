@@ -30,6 +30,7 @@ import {
   wholeQuantity,
 } from '../../lib/posTicketOps';
 import { ApprovalDialog } from './ApprovalDialog';
+import { TicketNoteDialog } from './TicketNoteDialog';
 import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
@@ -63,7 +64,8 @@ type Flow =
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
-  | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] };
+  | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
+  | { kind: 'note' };
 
 interface Pending {
   req: ApprovalRequest;
@@ -267,7 +269,6 @@ export function useTicketOps(d: TicketOpsDeps) {
     reason({
       title: 'Servis ücretini kaldır',
       modes: [{ kind: 'DISCOUNT', label: 'Servis ücreti' }],
-      reasonOptional: () => true,
       effect: () => ({ label: 'Kaldırılacak servis ücreti', amount }),
       confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount)}`,
       approvalHint: () => approvalHint(ops, 'DISCOUNT', amount),
@@ -363,6 +364,8 @@ export function useTicketOps(d: TicketOpsDeps) {
           return setFlow({ kind: 'pick', mode: a });
         case 'MOVE_LINES':
           return setFlow({ kind: 'pick', mode: 'MOVE_LINES', lines: [] });
+        case 'NOTE':
+          return setFlow({ kind: 'note' });
         case 'GUESTS':
           setFlow(null);
           return depsRef.current.onGuests();
@@ -476,6 +479,23 @@ export function useTicketOps(d: TicketOpsDeps) {
           if (!t) return;
           setFlow(null);
           depsRef.current.notify({ severity: 'success', text: line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.' });
+        }}
+      />
+    );
+  } else if (flow?.kind === 'note' && server) {
+    layer = (
+      <TicketNoteDialog
+        number={server.number}
+        initial={server.ticketNote ?? null}
+        onClose={close}
+        onSubmit={async (note) => {
+          const t = await exec({ type: 'SET_TICKET_NOTE', ticketNote: note }).catch((err) => {
+            report(err);
+            return null;
+          });
+          if (!t) return;
+          setFlow(null);
+          depsRef.current.notify({ severity: 'success', text: note ? 'Adisyon notu kaydedildi.' : 'Adisyon notu kaldırıldı.' });
         }}
       />
     );

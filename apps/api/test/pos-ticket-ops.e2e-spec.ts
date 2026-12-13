@@ -249,6 +249,13 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     expect(t.lines[0]).toMatchObject({ unitPrice: 35_000, listUnitPrice: 30_000, priceReason: 'Fiyat hatalı' });
     t = (await cmd(S(), t, { type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: 25_000, reason: 'Fiyat hatalı', ...approve() })).ticket;
     expect(t.total).toBe(50_000);
+    // Fiyat değişiklikleri raporuna (38. aşama) kalem bazında düşer.
+    const pc = (await db.query(`SELECT old_price, new_price, reason, changed_by_name FROM sale_price_changes WHERE product_name = 'Kebap' ORDER BY changed_at`)).rows;
+    expect(pc.map((r: any) => [r.old_price, r.new_price])).toEqual([
+      [30_000, 35_000],
+      [35_000, 25_000],
+    ]);
+    expect(pc[0]).toMatchObject({ reason: 'Fiyat hatalı', changed_by_name: 'Can Kıdemli' });
     // Garsonun fiyat yetkisi yok: artış bile onay ister.
     const w = await ticketWith(W(), [[cayId, 1]]);
     expect((await cmd(W(), w, { type: 'PRICE_OVERRIDE', lineId: w.lines[0].id, unitPrice: 3_000, reason: 'Fiyat hatalı' }, 403)).reasons).toEqual(['PERMISSION']);
@@ -272,13 +279,14 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     const lock = (await W().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket;
     t = (await cmd(W(), lock, { type: 'SET_INFO', guestCount: 3 })).ticket;
     expect(t).toMatchObject({ serviceChargeTotal: 4_500, total: 34_500 });
-    expect((await cmd(W(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE' }, 403)).code).toBe('POS_APPROVAL_REQUIRED');
+    expect((await cmd(W(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE' }, 400)).code).toBe('POS_REASON_REQUIRED');
+    expect((await cmd(W(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason: 'Şikâyet telafisi' }, 403)).code).toBe('POS_APPROVAL_REQUIRED');
     const sale = await saleOf(t.id);
     expect(sale.service_charge).toBe(4_500);
     const paid = await cmd(W(), t, { type: 'PAY', paymentMethodId: cash.id, amount: 34_500, tendered: 35_000 });
     expect(paid.ticket).toMatchObject({ status: 'PAID', paidTotal: 34_500, changeGiven: 500 });
     t = await ticketWith(M(), [[cayId, 1]]);
-    t = (await cmd(M(), (await M().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE' })).ticket;
+    t = (await cmd(M(), (await M().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason: 'Şikâyet telafisi' })).ticket;
     expect(t).toMatchObject({ serviceCharge: null, serviceChargeRemoved: true, total: 2_000 });
     t = (await cmd(M(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' })).ticket;
     expect(t.serviceChargeTotal).toBe(1_500);
@@ -400,6 +408,16 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     t = (await cmd(M(), t, { type: 'SET_NOTE', lineId: cay.id, note: 'şekersiz' })).ticket;
     expect(t.promoTotal).toBe(0);
     expect(p1.id).toBeTruthy();
+  });
+
+  it('adisyon notu yazılır, değiştirilir, kaldırılır; olay günlüğünde eski değer durur', async () => {
+    let t = await ticketWith(W(), [[cayId, 1]], false);
+    t = (await cmd(W(), t, { type: 'SET_TICKET_NOTE', ticketNote: '  Doğum günü, pasta 21:00  ' })).ticket;
+    expect(t.ticketNote).toBe('Doğum günü, pasta 21:00');
+    t = (await cmd(W(), t, { type: 'SET_TICKET_NOTE', ticketNote: null })).ticket;
+    expect(t.ticketNote).toBeNull();
+    const ev = (await db.query(`SELECT payload FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'SET_TICKET_NOTE' ORDER BY version_after DESC LIMIT 1`, [t.id])).rows[0].payload;
+    expect(ev).toEqual({ from: 'Doğum günü, pasta 21:00', note: null });
   });
 
   it('olay günlüğü değiştirilemez', async () => {
