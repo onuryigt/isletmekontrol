@@ -22,6 +22,7 @@ const AttendanceTab = lazy(() => work().then((m) => ({ default: m.AttendanceTab 
 const LeavesTab = lazy(() => work().then((m) => ({ default: m.LeavesTab })));
 const TasksTab = lazy(() => work().then((m) => ({ default: m.TasksTab })));
 const BonusTab = lazy(() => work().then((m) => ({ default: m.BonusTab })));
+const PaymentsTab = lazy(() => import('./PaymentsTab').then((m) => ({ default: m.PaymentsTab })));
 const RecordsTab = lazy(() => import('./RecordsTab').then((m) => ({ default: m.RecordsTab })));
 const DocumentsTab = lazy(() => import('./DocumentsTab').then((m) => ({ default: m.DocumentsTab })));
 const ProfileTab = lazy(() => import('./ProfileTab').then((m) => ({ default: m.ProfileTab })));
@@ -47,6 +48,7 @@ export const PERSON_TABS: PersonTabDef[] = [
   { key: 'leaves', slug: 'izinler', label: 'İzinler', Component: LeavesTab },
   { key: 'tasks', slug: 'gorevler', label: 'Görevler', Component: TasksTab },
   { key: 'bonus', slug: 'prim', label: 'Prim ve hedef', Component: BonusTab },
+  { key: 'payments', slug: 'odemeler', label: 'Ödemeler', Component: PaymentsTab },
   { key: 'records', slug: 'notlar', label: 'Notlar ve uyarılar', Component: RecordsTab },
   {
     key: 'documents',

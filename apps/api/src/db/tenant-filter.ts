@@ -78,6 +78,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   CountEntry: 'accountId',
   BonusPlan: 'accountId',
   BonusPayout: 'accountId',
+  StaffLedgerEntry: 'accountId',
+  StaffLedgerDocument: 'accountId',
   BonusPointAdjustment: 'accountId',
   ProductCategory: 'accountId',
   PosMapping: 'accountId',

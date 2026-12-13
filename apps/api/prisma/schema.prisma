@@ -121,6 +121,8 @@ model Account {
   bonusPlans            BonusPlan[]
   bonusPayouts          BonusPayout[]
   bonusAdjustments      BonusPointAdjustment[]
+  staffLedgerEntries    StaffLedgerEntry[]
+  staffLedgerDocuments  StaffLedgerDocument[]
   countEntries          CountEntry[]
   tasks                 Task[]
   taskRecurrences       TaskRecurrence[]
@@ -417,6 +419,7 @@ model Membership {
   countSessions        CountSession[]          @relation("CountSessionCountedBy")
   bonusPayouts         BonusPayout[]
   bonusAdjustments     BonusPointAdjustment[]
+  staffLedgerEntries   StaffLedgerEntry[]
   assignedTasks        Task[]
   assignedRecurrences  TaskRecurrence[]
   leaveRequests        LeaveRequest[]
@@ -5241,4 +5244,94 @@ model InspectionPhoto {
   @@index([accountId])
   @@index([answerId])
   @@map("inspection_photos")
+}
+
+// ---------------------------------------------------------------------------
+// 46. aşama: personel ödemeleri (hak ediş ve ödeme kayıtları). Tutarlar kuruş.
+// ---------------------------------------------------------------------------
+
+/// Hak ediş (işletmenin personele borcu) ya da ödeme.
+enum StaffLedgerKind {
+  ACCRUAL
+  PAYMENT
+}
+
+enum StaffPaymentCategory {
+  SALARY
+  BONUS
+  PENSION
+  OVERTIME
+  ADVANCE
+  TRAVEL
+  OTHER
+}
+
+enum StaffPaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+/// Personelin hak ediş ve ödeme hareketi. Bakiye = hak edişler − ödemeler.
+model StaffLedgerEntry {
+  id            String               @id @default(uuid()) @db.Uuid
+  accountId     String               @map("account_id") @db.Uuid
+  membershipId  String               @map("membership_id") @db.Uuid
+  kind          StaffLedgerKind
+  category      StaffPaymentCategory
+  amount        Int
+  /// Hak edişin ya da ödemenin günü.
+  entryDate     DateTime             @map("entry_date") @db.Date
+  /// Hangi dönem için (ör. Kasım maaşı); isteğe bağlı.
+  periodStart   DateTime?            @map("period_start") @db.Date
+  periodEnd     DateTime?            @map("period_end") @db.Date
+  /// Yalnızca ödemede.
+  method        StaffPaymentMethod?
+  bankName      String?              @map("bank_name")
+  description   String?
+  /// MANUAL, BONUS (prim "ödendi" işareti), ESTIMATE (tahmini maaştan).
+  source        String               @default("MANUAL")
+  /// Kaynaktan gelen kaydın tekil anahtarı (çift kaydı önler).
+  sourceKey     String?              @map("source_key")
+  createdById   String?              @map("created_by_id") @db.Uuid
+  createdByName String               @map("created_by_name")
+  updatedById   String?              @map("updated_by_id") @db.Uuid
+  updatedByName String?              @map("updated_by_name")
+  deletedAt     DateTime?            @map("deleted_at")
+  deletedById   String?              @map("deleted_by_id") @db.Uuid
+  deletedByName String?              @map("deleted_by_name")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  account    Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership            @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  documents  StaffLedgerDocument[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, sourceKey])
+  @@index([accountId])
+  @@index([membershipId, entryDate])
+  @@index([accountId, entryDate])
+  @@map("staff_ledger_entries")
+}
+
+/// Ödeme belgesi ya da bordro (görsel veya PDF).
+model StaffLedgerDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  entryId        String   @map("entry_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String   @map("uploaded_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  entry   StaffLedgerEntry @relation(fields: [accountId, entryId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([entryId])
+  @@map("staff_ledger_documents")
 }

@@ -81,6 +81,11 @@ import { TeamService } from './overview/team.service';
 import { TodayService } from './overview/today.service';
 import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
+import { HrReportService } from './staff-payments/hr-report.service';
+import { PayEstimatesService } from './staff-payments/pay-estimates.service';
+import { StaffPaymentStorage } from './staff-payments/staff-payment-storage';
+import { STAFF_PAYMENT_CONTROLLERS } from './staff-payments/staff-payments.controller';
+import { StaffPaymentsService } from './staff-payments/staff-payments.service';
 import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
 import { SalesTargetsController } from './sales/targets.controller';
@@ -120,7 +125,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...INSPECTION_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -158,6 +163,10 @@ function jwtSecret() {
     SalesDepthAdminService,
     SaleAlertsService,
     PayrollService,
+    StaffPaymentsService,
+    StaffPaymentStorage,
+    PayEstimatesService,
+    HrReportService,
     LaborReportService,
     SalesTargetsService,
     SalesTargetScheduler,

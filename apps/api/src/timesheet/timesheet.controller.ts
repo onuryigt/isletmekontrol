@@ -21,13 +21,13 @@ export class TimesheetController {
     private readonly auditLog: AuditService,
   ) {}
 
-  /** Puantaj. `format`: json (varsayılan), csv (bordro özeti), csv-grid (gün gün tablo), xlsx (ikisi ve bilgi sayfası). */
+  /** Puantaj. `format`: json (varsayılan), csv (bordro özeti), csv-grid (gün gün tablo), xlsx (ikisi ve bilgi sayfası), pdf (puantaj cetveli). */
   @Get()
   @RequirePermission('REPORT_VIEW')
   async get(@CurrentAccess() access: Access, @Query() q: TimesheetQueryDto, @Res({ passthrough: true }) res: Response) {
     const r = await this.timesheets.timesheet(access, q);
     if (!q.format || q.format === 'json') return r;
-    const file = this.timesheets.exportFile(r, q.format);
+    const file = await this.timesheets.exportFile(r, q.format);
     await this.auditLog.record(
       { accountId: access.accountId, userId: access.userId },
       {
