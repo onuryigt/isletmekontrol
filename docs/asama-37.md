@@ -239,6 +239,20 @@ döner. Tutarlar yanıtlarda kuruştur.
   fiş, biri "sorun yok" biri "sorunlu" notlu iki üç inceleme ve bir şubede
   özel kural.
 
+## Bu aşamada düzeltilen hata
+
+Testler çalışırken kasa bağlantı merkezinin (34. aşama) eşleme adımında bir
+yavaşlama bulundu ve düzeltildi. Kasadan fiş geldiğinde çalışan keşif ve
+çözüm sorguları (`apps/api/src/pos-hub/resolve.ts`) fişleri kalemlerle
+birleştirirken, veritabanı istatistikleri gönderen hesabı henüz tanımıyorsa
+(yeni hesap, ilk toplu gönderim) kötü bir sorgu planı seçiliyordu: gönderim
+hesap büyüdükçe karesel yavaşlıyor, birkaç bin fişte dakikalarca sürüyordu.
+Artık gönderilen fişler önce küçük bir küme olarak ayrılıyor ve kalemler bu
+kümeyle birleştiriliyor; süre gönderilen fiş sayısıyla sınırlı. Sonuç
+(eşlemeler, görülme sayıları, satırlara yazılan değerler) değişmedi.
+Kaynağın tamamını yeniden tarayan yol (elle "yeniden tara") olduğu gibi
+bırakıldı. Sınama: `apps/api/test/ingest-stale-stats.e2e-spec.ts`.
+
 ## Kapsam dışı
 
 - İndirim türü adı, kampanya ve kalem düzeyinde indirim (38. aşama, S5).
