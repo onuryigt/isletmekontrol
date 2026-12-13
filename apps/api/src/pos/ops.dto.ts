@@ -55,13 +55,46 @@ export class PutPolicyDto {
 
 export class RuleDto {
   @IsIn(APPROVAL_ACTIONS) action!: (typeof APPROVAL_ACTIONS)[number];
-  @IsBoolean() enabled!: boolean;
-  @IsInt() @Min(0) @Max(100_000_000) threshold!: number;
+  /** POS-4b: yalnız şube kuralında; şube kuralı silinir, işletme kuralı geçerli olur (enabled/threshold gerekmez). */
+  @IsOptional() @IsBoolean() inherit?: boolean;
+  @ValidateIf((o: RuleDto) => !o.inherit) @IsBoolean() enabled!: boolean;
+  @ValidateIf((o: RuleDto) => !o.inherit) @IsInt() @Min(0) @Max(100_000_000) threshold!: number;
 }
 
 export class PutRulesDto {
   @IsUUID() businessId!: string;
+  /** POS-4b: verilirse kurallar o şubenin kuralıdır (işletme kuralını ezer). */
+  @IsOptional() @IsUUID() branchId?: string;
   @IsArray() @ArrayMaxSize(APPROVAL_ACTIONS.length) @ValidateNested({ each: true }) @Type(() => RuleDto) rules!: RuleDto[];
+}
+
+export class PreviewRuleDto {
+  @IsIn(APPROVAL_ACTIONS) action!: (typeof APPROVAL_ACTIONS)[number];
+  @IsBoolean() enabled!: boolean;
+  @IsInt() @Min(0) @Max(100_000_000) threshold!: number;
+}
+
+/** POS-4b: "son 30 günde kaç işlem onaya düşerdi". */
+export class PreviewRulesDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsArray() @ArrayMaxSize(APPROVAL_ACTIONS.length) @ValidateNested({ each: true }) @Type(() => PreviewRuleDto) rules!: PreviewRuleDto[];
+}
+
+/** POS-4b: onay talepleri / onay geçmişi. */
+export class ApprovalsQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(['APPROVED', 'PIN_FAILED']) status?: 'APPROVED' | 'PIN_FAILED';
+  @IsOptional() @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES']) action?: string;
+  /** İsteyen personel (üyelik kimliği). */
+  @IsOptional() @IsUUID() requester?: string;
+  /** Onaylayan (üyelik kimliği). */
+  @IsOptional() @IsUUID() approver?: string;
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @IsString() @Length(1, 200) cursor?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
 }
 
 export class LimitDto {

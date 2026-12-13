@@ -4,15 +4,19 @@ import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, P
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { REASON_KINDS, ReasonKind } from './ops-policy';
-import { ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { ApprovalsQueryDto, ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PreviewRulesDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import { PosOpsService } from './ops-admin.service';
+import { PosApprovalsService } from './ops-approvals.service';
 import { PosAuthService } from './pos-auth.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
 @Controller('pos/ops')
 export class PosOpsAdminController {
-  constructor(private readonly ops: PosOpsService) {}
+  constructor(
+    private readonly ops: PosOpsService,
+    private readonly approvals: PosApprovalsService,
+  ) {}
 
   @Get()
   @RequirePermission('POS_MANAGE')
@@ -30,6 +34,21 @@ export class PosOpsAdminController {
   @RequirePermission('POS_MANAGE')
   putRules(@CurrentAccess() access: Access, @Body() dto: PutRulesDto) {
     return this.ops.putRules(access, dto);
+  }
+
+  /** POS-4b: taslak kurallarla son 30 günde kaç işlem onaya düşerdi (yalnız kural). */
+  @Post('rules/preview')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  previewRules(@CurrentAccess() access: Access, @Body() dto: PreviewRulesDto) {
+    return this.approvals.preview(access, dto);
+  }
+
+  /** POS-4b: onay talepleri / onay geçmişi (yerinde PIN kararları). */
+  @Get('approvals')
+  @RequirePermission('POS_MANAGE')
+  listApprovals(@CurrentAccess() access: Access, @Query() q: ApprovalsQueryDto) {
+    return this.approvals.list(access, q);
   }
 
   @Put('limits')

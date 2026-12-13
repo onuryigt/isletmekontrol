@@ -30,6 +30,7 @@ import { isValidQuantity, lineTotal } from './money';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, MERGE_UNDO_MS, NOTE_SETTING, ReasonKind, ReasonOption, RoleLimitValues } from './ops-policy';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
+import { clampRequestedAt, resolveRule } from './approvals';
 import { discountAmount, percentOf, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
@@ -160,15 +161,40 @@ function startOfDay(tz: string, now: Date): Date {
   return new Date(Date.UTC(get('year'), get('month') - 1, get('day')) - offset);
 }
 
-/** Bu işlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan; kendisi hariç). */
-export async function approversFor(tx: Tx, ctx: StaffCtx, permission: string) {
+/** Satış ekranı PIN'i olan etkin üyeler (onaycı adayları). */
+export async function pinHolders(tx: Tx, accountId: string): Promise<MemberAccess[]> {
   const pins = await tx.posStaffPin.findMany({ select: { membershipId: true } });
   if (!pins.length) return [];
-  const members = await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) });
+  return membersWithAccess(tx, accountId, { ids: pins.map((p) => p.membershipId) });
+}
+
+/** POS-4b: şubede bu yetkideki işlemi onaylayabilir mi (POS_APPROVE + işlemin yetkisi). */
+export const canApprove = (m: MemberAccess, branch: { id: string; businessId: string }, permission: string) => m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
+
+/** Bu işlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan; kendisi hariç). */
+export async function approversFor(tx: Tx, ctx: StaffCtx, permission: string) {
+  const members = await pinHolders(tx, ctx.accountId);
   return members
-    .filter((m) => m.membershipId !== ctx.membershipId && m.access.coversBranch('POS_APPROVE', branchOf(ctx)) && m.access.coversBranch(permission, branchOf(ctx)))
+    .filter((m) => m.membershipId !== ctx.membershipId && canApprove(m, branchOf(ctx), permission))
     .map((m) => ({ membershipId: m.membershipId, name: m.fullName }))
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+}
+
+/** Onay anındaki görüntü: ilgili kalemler (kalem işleminde kalem ve alt satırları, taşımada seçilenler, adisyon işleminde tümü), adisyon toplamı ve sürüm. */
+function approvalSnapshot(env: OpsEnv) {
+  const { dto, t } = env;
+  const ids = dto.lineId ? subtree(env.live, dto.lineId).map((l) => l.id) : dto.lines?.length ? dto.lines.flatMap((p) => subtree(env.live, p.lineId).map((l) => l.id)) : null;
+  const rows = ids ? env.live.filter((l) => ids.includes(l.id)) : env.live;
+  return {
+    command: dto.type,
+    ticketId: t.id,
+    number: t.number,
+    version: t.version,
+    ticketTotal: t.total,
+    lines: rows.slice(0, 100).map((l) => ({ lineId: l.id, parentLineId: l.parentLineId, name: l.name, quantity: Number(l.quantity), unitPrice: l.unitPrice, total: l.total, treat: l.treat })),
+    ...(dto.quantity !== undefined ? { quantity: dto.quantity } : {}),
+    ...(dto.unitPrice !== undefined ? { unitPrice: dto.unitPrice } : {}),
+  };
 }
 
 interface GateInput {
@@ -194,7 +220,9 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   let usedToday: { amount: number; count: number } | undefined;
   if (isRuleAction && !isApprover) {
     limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
-    rule = await tx.posApprovalRule.findUnique({ where: { businessId_action: { businessId: ctx.businessId, action: i.action } } });
+    // POS-4b: şube kuralı varsa o işlem için işletme kuralını ezer.
+    const rules = await tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, action: i.action, OR: [{ branchId: null }, { branchId: ctx.branchId }] } });
+    rule = resolveRule(rules, i.action, ctx.branchId);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -208,16 +236,21 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const label = isRuleAction ? APPROVAL_ACTION_LABEL[i.action as ApprovalAction] : { MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma' }[i.action as 'MOVE_TABLE'];
   const a = env.approver;
   if (!a) {
+    const approvers = await approversFor(tx, ctx, permission);
+    // POS-4b: onaylayabilecek kimse yoksa terminal boş PIN penceresi açmasın (POS_NO_APPROVER).
     throw new ForbiddenException({
       statusCode: 403,
-      code: 'POS_APPROVAL_REQUIRED',
-      message: `${label} için yönetici onayı gerekli.`,
+      code: approvers.length ? 'POS_APPROVAL_REQUIRED' : 'POS_NO_APPROVER',
+      message: approvers.length ? `${label} için yönetici onayı gerekli.` : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`,
+      approvalRequired: true,
       action: i.action,
       actionLabel: label,
       amount: i.amount,
       reasons: d.reasons,
       details: d.details,
-      approvers: await approversFor(tx, ctx, permission),
+      approvers,
+      /** Karar süresi için: terminal onaylı yeniden gönderimde `approval.requestedAt` olarak geri yollar. */
+      requestedAt: env.now.toISOString(),
     });
   }
   if (a.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', 'Kendi işleminizi onaylayamazsınız.');
@@ -243,6 +276,10 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       terminalId: ctx.terminalId,
       terminalName: ctx.terminalName,
       summary: i.summary.slice(0, 300),
+      ...(clampRequestedAt(env.dto.approval?.requestedAt, env.now) ?? {}),
+      decidedVia: 'POS_PIN',
+      snapshot: approvalSnapshot(env) as Prisma.InputJsonValue,
+      applyStatus: 'APPLIED',
     },
   });
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: env.t.id, meta: { action: i.action, amount: i.amount, approver: a.fullName, number: env.t.number } });

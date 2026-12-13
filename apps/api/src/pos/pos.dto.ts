@@ -413,6 +413,8 @@ export const COMMAND_TYPES = [
 export class ApprovalPinDto {
   @IsUUID() membershipId!: string;
   @IsString() @Matches(/^\d{4,6}$/) pin!: string;
+  /** POS-4b: 403 POS_APPROVAL_REQUIRED gövdesindeki `requestedAt` (karar süresi; sunucu kırpar). */
+  @IsOptional() @IsDateString() requestedAt?: string;
 }
 
 /** POS-4 MOVE_LINES: taşınacak kalem ve (kısmi taşımada) adet. */

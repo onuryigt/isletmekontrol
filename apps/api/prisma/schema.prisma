@@ -7983,6 +7983,10 @@ model PosApprovalRule {
   id            String   @id @default(uuid()) @db.Uuid
   accountId     String   @map("account_id") @db.Uuid
   businessId    String   @map("business_id") @db.Uuid
+  /// POS-4b: boş = işletme geneli; dolu = o şubenin kuralı (o işlem için işletme kuralını ezer).
+  /// Tekillik kısmi indekslerle (göç 20270301000900): (business_id, action) WHERE branch_id IS NULL ve
+  /// (business_id, branch_id, action) WHERE branch_id IS NOT NULL; şube FK'si (account_id, branch_id) göçte.
+  branchId      String?  @map("branch_id") @db.Uuid
   /// LINE_VOID, TICKET_CANCEL, TREAT, PRICE_DROP, PAYMENT_DELETE, WASTE, DISCOUNT, REFUND
   action        String
   enabled       Boolean  @default(true)
@@ -7995,7 +7999,7 @@ model PosApprovalRule {
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
 
-  @@unique([businessId, action])
+  @@index([businessId, action])
   @@index([accountId])
   @@map("pos_approval_rules")
 }
@@ -8024,12 +8028,22 @@ model PosApproval {
   terminalId              String?  @map("terminal_id") @db.Uuid
   terminalName            String?  @map("terminal_name")
   summary                 String
+  /// POS-4b: onayın istendiği an (403 gövdesindeki `requestedAt`, [kayıt-2 sa, kayıt] aralığına kırpılır) ve karar süresi.
+  requestedAt             DateTime? @map("requested_at")
+  decisionMs              Int?      @map("decision_ms")
+  /// POS-4b (7.4/Y-3 hazırlığı): kararın kanalı (POS_PIN; uzaktan onay POS-10).
+  decidedVia              String?   @map("decided_via")
+  /// Onay anındaki ilgili kalemler (adet, birim fiyat), adisyon toplamı ve sürüm.
+  snapshot                Json?
+  /// APPLIED (yerinde onay işlemle aynı anda uygulanır; uzaktan onayda bekleyen/başarısız POS-10).
+  applyStatus             String?   @map("apply_status")
   createdAt               DateTime @default(now()) @map("created_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
   @@index([branchId, createdAt])
+  @@index([businessId, createdAt])
   @@map("pos_approvals")
 }
 
