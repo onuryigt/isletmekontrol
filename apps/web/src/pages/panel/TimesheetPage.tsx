@@ -3,6 +3,8 @@
  * izin, devamsızlık, hafta tatili ve resmi tatil; fazla mesai ve bordro özeti.
  * Hesabın tamamı sunucuda yapılır; bu sayfa gösterir ve dışa aktarır.
  */
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import DownloadIcon from '@mui/icons-material/Download';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -17,6 +19,7 @@ import {
   DialogTitle,
   Divider,
   IconButton,
+  Link,
   List,
   ListItem,
   ListItemText,
@@ -34,15 +37,16 @@ import {
 } from '@mui/material';
 import { Grid as MuiGrid } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import type { Timesheet, TimesheetCell, TimesheetRow, TimesheetSettings, TimesheetSettingsView } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile } from '../../components/ui';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import type { DesignTokens } from '../../design/tokens';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, LEAVE_TYPE_LABEL } from '../../lib/format';
+import { dayKey, fmtDate, LEAVE_TYPE_LABEL } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
@@ -141,6 +145,119 @@ export function settingsSummary(s: TimesheetSettings): string {
   return `${limit}; ${rest}.`;
 }
 
+/** "2026-12" + (-1) → "2026-11". */
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Ay adı: "2026-11" → "Kasım 2026". */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+}
+
+export interface PersonDays {
+  membershipId: string;
+  name: string;
+  days: string[];
+}
+
+export interface PersonExtra {
+  membershipId: string;
+  name: string;
+  minutes: number;
+}
+
+export interface PayrollChecks {
+  open: PersonDays[];
+  absent: PersonDays[];
+  extra: PersonExtra[];
+}
+
+/**
+ * Bordrodan önce bakılacaklar: çıkışı yapılmamış günler, devamsız günler ve
+ * en çok fazla mesai / tatil çalışması olan kişiler (ilk beş).
+ */
+export function payrollChecks(rows: TimesheetRow[]): PayrollChecks {
+  const pick = (pred: (c: TimesheetCell) => boolean) =>
+    rows
+      .map((r) => ({ membershipId: r.membershipId, name: r.personName, days: r.cells.filter(pred).map((c) => c.day) }))
+      .filter((x) => x.days.length > 0)
+      .sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name, 'tr'));
+  const extra = rows
+    .map((r) => ({ membershipId: r.membershipId, name: r.personName, minutes: extraMinutes(r.totals) }))
+    .filter((x) => x.minutes > 0)
+    .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'tr'))
+    .slice(0, 5);
+  return { open: pick((c) => c.open), absent: pick((c) => c.status === 'ABSENT'), extra };
+}
+
+/** Fazla mesai + hafta tatili + resmi tatil çalışması. */
+export function extraMinutes(t: { overtimeMinutes: number; restDayWorkMinutes: number; holidayWorkMinutes: number }): number {
+  return t.overtimeMinutes + t.restDayWorkMinutes + t.holidayWorkMinutes;
+}
+
+/** Gün sütunlarının alt toplamı: o gün toplam net çalışma ve çalışan kişi sayısı. */
+export function dayTotals(data: Pick<Timesheet, 'days' | 'rows'>): { day: string; netMinutes: number; people: number }[] {
+  return data.days.map((d, i) => {
+    let net = 0;
+    let people = 0;
+    for (const r of data.rows) {
+      const c = r.cells[i]?.day === d.day ? r.cells[i] : r.cells.find((x) => x.day === d.day);
+      if (c && c.netMinutes > 0) {
+        net += c.netMinutes;
+        people += 1;
+      }
+    }
+    return { day: d.day, netMinutes: net, people };
+  });
+}
+
+export type TimesheetSort = 'name' | 'net' | 'extra' | 'absent';
+export const TIMESHEET_SORTS: { value: TimesheetSort; label: string }[] = [
+  { value: 'name', label: 'Ada göre' },
+  { value: 'net', label: 'En çok çalışan' },
+  { value: 'extra', label: 'En çok fazla mesai' },
+  { value: 'absent', label: 'En çok devamsızlık' },
+];
+
+/** Kişi aramasıyla süzer, seçilen sıraya dizer; sunucunun sırası "ada göre" kabul edilir. */
+export function arrangeRows(rows: TimesheetRow[], q: string, sort: TimesheetSort): TimesheetRow[] {
+  const needle = q.trim().toLocaleLowerCase('tr');
+  const list = needle ? rows.filter((r) => r.personName.toLocaleLowerCase('tr').includes(needle)) : [...rows];
+  const by: Record<TimesheetSort, (r: TimesheetRow) => number> = {
+    name: () => 0,
+    net: (r) => r.totals.netMinutes,
+    extra: (r) => extraMinutes(r.totals),
+    absent: (r) => r.totals.absentDays,
+  };
+  if (sort === 'name') return list.sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
+  return list.sort((a, b) => by[sort](b) - by[sort](a) || a.personName.localeCompare(b.personName, 'tr'));
+}
+
+/** Gün listesini kısaltır: 3 güne kadar "1, 4, 9 Ara", fazlası "1, 4, 9 Ara ve 2 gün daha". */
+export function daysText(days: string[]): string {
+  const shown = days.slice(0, 3).map((d) => Number(d.slice(8)));
+  const month = days[0] ? new Date(`${days[0]}T12:00:00`).toLocaleDateString('tr-TR', { month: 'short' }) : '';
+  const head = `${shown.join(', ')} ${month}`;
+  return days.length > 3 ? `${head} ve ${days.length - 3} gün daha` : head;
+}
+
+/**
+ * Bir önceki aya göre fark notu: "geçen ay 120 saat · +%8". Ay sürüyorsa
+ * yüzde verilmez; yarım ayı tam ayla kıyaslamak yanıltır.
+ */
+export function compareNote(now: number, prev: number | undefined, partial: boolean): string | undefined {
+  if (prev === undefined) return undefined;
+  if (partial) return `geçen ayın tamamı ${hoursText(prev)} saat`;
+  const base = `geçen ay ${hoursText(prev)} saat`;
+  if (prev === 0) return base;
+  const pct = Math.round(((now - prev) / prev) * 100);
+  return `${base} · ${pct > 0 ? '+' : ''}%${pct}`;
+}
+
 export function TimesheetPage() {
   const { api, accountId } = useSession();
   const access = useAccess();
@@ -157,6 +274,16 @@ export function TimesheetPage() {
     enabled: !!accountId && !!filters.month,
   });
   const data = sheet.data;
+  // Geçen ayla kıyas için aynı süzgeçle bir önceki ay; hata verirse kıyas sessizce düşer.
+  const prevPath = filters.month ? timesheetQuery({ ...filters, month: shiftMonth(filters.month, -1) }) : '';
+  const prevSheet = useQuery({
+    queryKey: ['timesheet', accountId, prevPath],
+    queryFn: () => api.get<Timesheet>(prevPath),
+    enabled: !!accountId && !!prevPath && !!data,
+  });
+  const navigate = useNavigate();
+  const openPerson = can(access.data, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
+  const thisMonth = currentMonth();
   const businessId = data?.business.id ?? filters.businessId;
   const branchList = (branches.data ?? []).filter((b) => !businessId || b.businessId === businessId);
   const set = (patch: Partial<TimesheetFilters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -190,7 +317,15 @@ export function TimesheetPage() {
       />
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
-          <TextField type="month" label="Ay" value={filters.month} onChange={(e) => set({ month: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <IconButton aria-label="Önceki ay" onClick={() => set({ month: shiftMonth(filters.month || thisMonth, -1) })}>
+              <ChevronLeftIcon />
+            </IconButton>
+            <TextField type="month" label="Ay" value={filters.month} onChange={(e) => set({ month: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <IconButton aria-label="Sonraki ay" disabled={!filters.month || filters.month >= thisMonth} onClick={() => set({ month: shiftMonth(filters.month, 1) })}>
+              <ChevronRightIcon />
+            </IconButton>
+          </Stack>
           {(data?.businesses.length ?? 0) > 1 && (
             <TextField select label="İşletme" value={businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
               {data!.businesses.map((b) => (
@@ -227,8 +362,9 @@ export function TimesheetPage() {
             <EmptyState title="Bu dönemde kimse yok" text="Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı." />
           ) : (
             <>
-              <MonthTiles data={data} />
-              <Grid data={data} />
+              <MonthTiles data={data} prev={prevSheet.data} partial={filters.month === thisMonth} />
+              <ChecksCard data={data} openPerson={openPerson} />
+              <Grid data={data} openPerson={openPerson} />
               <Legend />
               <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>
                 Bordro özeti
@@ -245,79 +381,237 @@ export function TimesheetPage() {
 
 const sticky = { position: 'sticky' as const, left: 0, zIndex: 2, bgcolor: 'background.paper', minWidth: 160 };
 
-function Grid({ data }: { data: Timesheet }) {
-  const ds = useDs();
+function PersonName({ id, name, openPerson }: { id: string; name: string; openPerson?: (id: string) => void }) {
+  if (!openPerson) return <>{name}</>;
   return (
-    <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>
-      <Table size="small" stickyHeader aria-label="Puantaj tablosu">
-        <TableHead>
-          <TableRow>
-            <TableCell sx={{ ...sticky, zIndex: 3 }}>Kişi</TableCell>
-            {data.days.map((d) => (
-              <TableCell key={d.day} align="center" sx={{ px: 0.5, minWidth: 44, color: d.holiday || d.weekday === data.settings.weeklyRestDay ? 'text.secondary' : undefined }}>
-                <Tooltip title={d.holiday ?? ''}>
-                  <span>
-                    {d.day.slice(8)}
-                    <br />
-                    {WEEKDAY_SHORT[d.weekday]}
-                  </span>
-                </Tooltip>
-              </TableCell>
-            ))}
-            <TableCell align="right">Net</TableCell>
-            <TableCell align="right">Fazla mesai</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {data.rows.map((r) => (
-            <TableRow key={r.membershipId} hover>
-              <TableCell sx={sticky}>{r.personName}</TableCell>
-              {r.cells.map((c) => (
-                <Tooltip key={c.day} title={cellTitle(c)}>
-                  <TableCell align="center" sx={{ px: 0.5, bgcolor: cellColor(c, ds), fontWeight: c.overtimeMinutes > 0 ? 600 : undefined, fontVariantNumeric: 'tabular-nums' }}>
-                    {cellText(c)}
-                    {c.open ? '*' : ''}
-                  </TableCell>
-                </Tooltip>
-              ))}
-              <TableCell align="right">{hm(r.totals.netMinutes)}</TableCell>
-              <TableCell align="right">{r.totals.overtimeMinutes ? hm(r.totals.overtimeMinutes) : '–'}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
+    <Link component="button" type="button" underline="hover" onClick={() => openPerson(id)} sx={{ color: 'text.primary', fontWeight: 600, textAlign: 'left' }}>
+      {name}
+    </Link>
   );
 }
 
-/** Ayın özeti: puantajı açan kişinin ilk sorduğu dört rakam. */
-function MonthTiles({ data }: { data: Timesheet }) {
+function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string) => void }) {
+  const ds = useDs();
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<TimesheetSort>('name');
+  const rows = useMemo(() => arrangeRows(data.rows, q, sort), [data.rows, q, sort]);
+  const totals = useMemo(() => dayTotals(data), [data]);
+  const today = dayKey(new Date());
+  const todayBg = (day: string) => (day === today ? { boxShadow: `inset 2px 0 0 ${ds.accent}, inset -2px 0 0 ${ds.accent}` } : {});
+  return (
+    <>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 1.5 }} alignItems={{ sm: 'center' }}>
+        <TextField size="small" label="Kişi ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+        <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as TimesheetSort)} sx={{ minWidth: 200 }}>
+          {TIMESHEET_SORTS.map((o) => (
+            <MenuItem key={o.value} value={o.value}>
+              {o.label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Typography variant="body2" color="text.secondary">
+          {rows.length === data.rows.length ? `${rows.length} kişi` : `${data.rows.length} kişiden ${rows.length} tanesi`}
+        </Typography>
+      </Stack>
+      <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>
+        <Table size="small" stickyHeader aria-label="Puantaj tablosu">
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ ...sticky, zIndex: 3 }}>Kişi</TableCell>
+              {data.days.map((d) => (
+                <TableCell
+                  key={d.day}
+                  align="center"
+                  aria-current={d.day === today ? 'date' : undefined}
+                  sx={{
+                    px: 0.5,
+                    minWidth: 44,
+                    color: d.day === today ? ds.accent : d.holiday || d.weekday === data.settings.weeklyRestDay ? 'text.secondary' : undefined,
+                    fontWeight: d.day === today ? 700 : undefined,
+                    ...todayBg(d.day),
+                  }}
+                >
+                  <Tooltip title={d.day === today ? `Bugün${d.holiday ? ` · ${d.holiday}` : ''}` : (d.holiday ?? '')}>
+                    <span>
+                      {d.day.slice(8)}
+                      <br />
+                      {WEEKDAY_SHORT[d.weekday]}
+                    </span>
+                  </Tooltip>
+                </TableCell>
+              ))}
+              <TableCell align="right">Net</TableCell>
+              <TableCell align="right">Fazla mesai</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={data.days.length + 3}>
+                  <Typography variant="body2" color="text.secondary">
+                    Aramaya uyan kişi yok.
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+            {rows.map((r) => (
+              <TableRow key={r.membershipId} hover>
+                <TableCell sx={sticky}>
+                  <PersonName id={r.membershipId} name={r.personName} openPerson={openPerson} />
+                </TableCell>
+                {r.cells.map((c) => (
+                  <Tooltip key={c.day} title={cellTitle(c)}>
+                    <TableCell
+                      align="center"
+                      sx={{ px: 0.5, bgcolor: cellColor(c, ds), fontWeight: c.overtimeMinutes > 0 ? 600 : undefined, fontVariantNumeric: 'tabular-nums', ...todayBg(c.day) }}
+                    >
+                      {cellText(c)}
+                      {c.open ? '*' : ''}
+                    </TableCell>
+                  </Tooltip>
+                ))}
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {hm(r.totals.netMinutes)}
+                </TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {r.totals.overtimeMinutes ? hm(r.totals.overtimeMinutes) : '–'}
+                </TableCell>
+              </TableRow>
+            ))}
+            <TableRow aria-label="Gün toplamı" sx={{ '& td': { borderTop: `2px solid ${ds.line}`, color: 'text.secondary' } }}>
+              <TableCell sx={{ ...sticky, fontWeight: 600 }}>Gün toplamı</TableCell>
+              {totals.map((t) => (
+                <Tooltip key={t.day} title={t.people ? `${fmtDate(t.day)} · ${t.people} kişi çalıştı · net ${hm(t.netMinutes)}` : `${fmtDate(t.day)} · kimse çalışmadı`}>
+                  <TableCell align="center" sx={{ px: 0.5, fontVariantNumeric: 'tabular-nums', fontSize: 12, ...todayBg(t.day) }}>
+                    {t.people ? (
+                      <>
+                        {hm(t.netMinutes)}
+                        <br />
+                        {t.people} kişi
+                      </>
+                    ) : (
+                      '–'
+                    )}
+                  </TableCell>
+                </Tooltip>
+              ))}
+              <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                {hm(data.totals.netMinutes)}
+              </TableCell>
+              <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                {data.totals.overtimeMinutes ? hm(data.totals.overtimeMinutes) : '–'}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </>
+  );
+}
+
+/** Ayın özeti: puantajı açan kişinin ilk sorduğu dört rakam; geçen ayla kıyaslı. */
+function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet; partial: boolean }) {
   const t = data.totals;
   const open = data.rows.reduce((a, r) => a + r.cells.filter((c) => c.open).length, 0);
-  const extra = t.overtimeMinutes + t.restDayWorkMinutes + t.holidayWorkMinutes;
+  const extra = extraMinutes(t);
+  const prevExtra = prev ? extraMinutes(prev.totals) : undefined;
+  const avg = t.people ? Math.round(t.netMinutes / t.people) : 0;
   return (
     <MuiGrid container spacing={2} sx={{ mb: 2 }}>
       <MuiGrid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Net çalışma" value={`${hoursText(t.netMinutes)} saat`} note={`${t.people} kişi, ${t.workedDays} gün`} />
+        <StatTile
+          label="Net çalışma"
+          value={`${hoursText(t.netMinutes)} saat`}
+          note={[`${t.people} kişi, ${t.workedDays} gün`, t.people ? `kişi başı ${hoursText(avg)} saat` : null, compareNote(t.netMinutes, prev?.totals.netMinutes, partial)].filter(Boolean).join(' · ')}
+        />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
           label="Fazla mesai ve tatil çalışması"
           value={`${hoursText(extra)} saat`}
-          note={extra ? `fazla mesai ${hm(t.overtimeMinutes)} · hafta tatili ${hm(t.restDayWorkMinutes)} · resmi tatil ${hm(t.holidayWorkMinutes)}` : 'yok'}
+          note={[
+            extra ? `fazla mesai ${hm(t.overtimeMinutes)} · hafta tatili ${hm(t.restDayWorkMinutes)} · resmi tatil ${hm(t.holidayWorkMinutes)}` : 'yok',
+            compareNote(extra, prevExtra, partial),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
-      </MuiGrid>
-      <MuiGrid size={{ xs: 6, md: 3 }}>
-        <StatTile label="İzin ve devamsızlık" value={`${t.leaveDays + t.absentDays} gün`} note={`${t.leaveDays} gün izin · ${t.absentDays} gün devamsız`} />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Çıkışı yapılmamış"
-          value={`${open} kayıt`}
-          note={open ? 'bordrodan önce Giriş-çıkış ekranında düzeltin' : 'bütün kayıtlar kapanmış'}
+          label="İzin ve devamsızlık"
+          value={`${t.leaveDays + t.absentDays} gün`}
+          note={[`${t.leaveDays} gün izin · ${t.absentDays} gün devamsız`, prev ? `geçen ay ${prev.totals.absentDays} gün devamsız` : null].filter(Boolean).join(' · ')}
         />
       </MuiGrid>
+      <MuiGrid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Çıkışı yapılmamış" value={`${open} kayıt`} note={open ? 'bordrodan önce Giriş-çıkış ekranında düzeltin' : 'bütün kayıtlar kapanmış'} />
+      </MuiGrid>
     </MuiGrid>
+  );
+}
+
+/** Bordroyu kapatmadan önce gözden geçirilecekler; her satır kişi kartına götürür. */
+function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: string) => void }) {
+  const navigate = useNavigate();
+  const checks = useMemo(() => payrollChecks(data.rows), [data.rows]);
+  const clean = !checks.open.length && !checks.absent.length;
+  const block = (title: string, status: 'critical' | 'behind' | 'info', items: { id: string; name: string; text: string }[], empty: string) => (
+    <Box sx={{ flex: 1, minWidth: 220 }}>
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+        <Typography variant="subtitle2">{title}</Typography>
+        {items.length > 0 && <StatusBadge status={status} label={`${items.length} kişi`} />}
+      </Stack>
+      {items.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          {empty}
+        </Typography>
+      ) : (
+        <List dense disablePadding aria-label={title}>
+          {items.map((i) => (
+            <ListItem key={i.id} disableGutters sx={{ py: 0.25 }}>
+              <ListItemText primary={<PersonName id={i.id} name={i.name} openPerson={openPerson} />} secondary={i.text} />
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Box>
+  );
+  return (
+    <Box sx={{ mb: 2 }}>
+      <SectionCard
+        title="Bordrodan önce bakın"
+        subtitle={clean ? 'Açık kayıt ya da devamsızlık yok; puantaj bordroya hazır görünüyor.' : 'Bu kişilerin günlerini kapatmadan bordroya geçmeyin.'}
+        action={
+          checks.open.length > 0 ? (
+            <Button size="small" onClick={() => navigate('/panel/giris-cikis')}>
+              Giriş-çıkış ekranı
+            </Button>
+          ) : undefined
+        }
+      >
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
+          {block(
+            'Çıkışı yapılmamış günler',
+            'critical',
+            checks.open.map((x) => ({ id: x.membershipId, name: x.name, text: `${x.days.length} gün · ${daysText(x.days)}` })),
+            'Bütün kayıtlar kapanmış.',
+          )}
+          {block(
+            'Devamsız günler',
+            'behind',
+            checks.absent.map((x) => ({ id: x.membershipId, name: x.name, text: `${x.days.length} gün · ${daysText(x.days)}` })),
+            'Planlı vardiyasına gelmeyen yok.',
+          )}
+          {block(
+            'En çok fazla mesai',
+            'info',
+            checks.extra.map((x) => ({ id: x.membershipId, name: x.name, text: `${hoursText(x.minutes)} saat fazla mesai ve tatil çalışması` })),
+            'Fazla mesai yok.',
+          )}
+        </Stack>
+      </SectionCard>
+    </Box>
   );
 }
 
