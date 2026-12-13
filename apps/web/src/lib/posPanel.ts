@@ -29,6 +29,12 @@ export const POS_PATHS = {
   opsLog: '/panel/satis-ekrani/islem-gunlugu',
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
+  /** POS-5: personel ürün puanları (Kardo /products/staff-points). */
+  staffPoints: '/panel/satis-ekrani/personel-puanlari',
+  /** POS-5: personel indirimleri — puan cüzdanları (Kardo /staff-discounts). */
+  staffWallets: '/panel/satis-ekrani/personel-indirimleri',
+  /** POS-5: ödemeler, bahşiş, iade, ödenmez, bekleyen, puanla satış, personel tüketimi, sadakat ürünleri, cari bakiyeleri. */
+  paymentReports: '/panel/satis-ekrani/odeme-raporlari',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;

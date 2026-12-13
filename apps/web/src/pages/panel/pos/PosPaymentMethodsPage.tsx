@@ -2,11 +2,15 @@
  * Satış ekranı ödeme yöntemleri (POS-1): tür, ad ve gün sonu kasa
  * kapanışındaki karşılığı. İlk açılışta Nakit, Kredi kartı ve Yemek kartı
  * sunucuda kendiliğinden oluşur. POS-1b: POS ödeme tipi ve davranış
- * bayrakları (fiş, çekmece, para üstü, entegrasyonsuz kapanış).
+ * bayrakları (fiş, çekmece, para üstü, entegrasyonsuz kapanış). POS-5:
+ * yemek kartı sağlayıcısı, hızlı ödeme ve kısayol tuşu (işletmede tekil),
+ * sadakat ve bahşiş izni, yeni türler (cari, sadakat, ödenmez, personel
+ * puanı, mobil), Banka QR ve sürükle-bırak sıralama.
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -34,40 +38,59 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ArchiveToggle, type ArchiveView } from '../../../components/table/ArchiveToggle';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import {
-  PAYMENT_KIND_LABEL,
-  type PaymentKind,
-  type PaymentMethodFlags,
-  type PosPaymentMethodRow,
-  type PosPaymentMethodsResponse,
-  TERMINAL_TYPE_INFO,
-  TERMINAL_TYPES,
-  type TerminalType,
-} from '../../../lib/pos';
+import type { PosPaymentMethodRow, PosPaymentMethodsResponse } from '../../../lib/pos';
 import { POS_METHODS_INVALIDATE, usePosPaymentMethods } from '../../../lib/posPanel';
+import { MEAL_PROVIDERS, type MethodPos5, PAY_KINDS, payKindText, type PosPayKind, providerText, SHORTCUT_KEYS, shortcutOwner, SPECIAL_KIND_HINT, TERMINAL_KEYS, TERMINAL_TEXT } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { draggingSx, useSortable } from './Sortable';
 
-const KINDS = Object.keys(PAYMENT_KIND_LABEL) as PaymentKind[];
+/** Liste satırı: POS-5 alanları eski sunucuda gelmeyebilir. */
+type MethodRow = Omit<PosPaymentMethodRow, 'kind' | 'terminalType'> & MethodPos5 & { kind: string; terminalType?: string };
+
+/** Formdaki bayraklar (POS-1b + POS-5). */
+export interface MethodFlags {
+  terminalType: string;
+  printReceipt: boolean;
+  openDrawer: boolean;
+  showChangeCalculator: boolean;
+  allowCloseWithoutIntegration: boolean;
+  provider: string | null;
+  fastPayment: boolean;
+  shortcutKey: string | null;
+  loyaltyAllowed: boolean;
+  allowTip: boolean;
+}
 
 /** Yeni yöntemde türe göre önerilen bayraklar (sunucudaki hazır yöntemlerle aynı). */
-export function defaultFlags(kind: PaymentKind): PaymentMethodFlags {
+export function defaultFlags(kind: string): MethodFlags {
+  const special = kind === 'ACCOUNT' || kind === 'LOYALTY' || kind === 'UNPAID' || kind === 'STAFF_POINTS';
   return {
-    terminalType: kind === 'CASH' ? 'CASH' : kind === 'CARD' ? 'CARD' : 'NONE',
+    terminalType: kind === 'CASH' ? 'CASH' : kind === 'CARD' ? 'CARD' : kind === 'MOBILE' ? 'MOBILE' : 'NONE',
     printReceipt: kind === 'CARD',
     openDrawer: kind === 'CASH',
     showChangeCalculator: kind === 'CASH',
     allowCloseWithoutIntegration: true,
+    provider: null,
+    fastPayment: kind === 'CASH' || kind === 'CARD',
+    shortcutKey: null,
+    loyaltyAllowed: !special,
+    allowTip: kind === 'CASH' || kind === 'CARD',
   };
 }
 
 /** Listedeki ayar rozetleri. */
-function FlagBadges({ m }: { m: PosPaymentMethodRow }) {
+function FlagBadges({ m }: { m: MethodRow }) {
   const badges: { key: string; label: string; status: 'info' | 'ontrack' | 'behind' }[] = [];
-  if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TYPE_INFO[m.terminalType].label}`, status: 'info' });
+  if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TEXT[m.terminalType]?.label ?? m.terminalType}`, status: 'info' });
+  if (m.provider) badges.push({ key: 'pr', label: providerText(m.provider)!, status: 'info' });
+  if (m.shortcutKey) badges.push({ key: 'k', label: `Kısayol ${m.shortcutKey}`, status: 'info' });
+  if (m.fastPayment) badges.push({ key: 'f', label: 'Hızlı ödeme', status: 'ontrack' });
   if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
   if (m.openDrawer) badges.push({ key: 'd', label: 'Çekmece', status: 'ontrack' });
   if (m.showChangeCalculator) badges.push({ key: 'c', label: 'Para üstü', status: 'ontrack' });
+  if (m.allowTip) badges.push({ key: 'tip', label: 'Bahşiş', status: 'ontrack' });
+  if (m.loyaltyAllowed === false) badges.push({ key: 'l', label: 'Sadakatte kapalı', status: 'behind' });
   if (m.allowCloseWithoutIntegration === false) badges.push({ key: 'i', label: 'Cihaz onayı şart', status: 'behind' });
   if (!badges.length) return <Typography variant="body2" color="text.secondary">—</Typography>;
   return (
@@ -83,18 +106,22 @@ export function PosPaymentMethodsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
   const methods = usePosPaymentMethods(businessId);
   const [view, setView] = useState<ArchiveView>('active');
-  const [editing, setEditing] = useState<PosPaymentMethodRow | 'new' | null>(null);
+  const [editing, setEditing] = useState<MethodRow | 'new' | null>(null);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/payment-methods/${v.id}`, { archived: v.archived }), POS_METHODS_INVALIDATE);
+  const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const narrow = useNarrow();
+
+  const all = (methods.data?.methods ?? []) as MethodRow[];
+  const active = all.filter((m) => !m.archived).sort((a, b) => a.sortOrder - b.sortOrder);
+  const sort = useSortable<MethodRow>({ items: active, getId: (m) => m.id, getLabel: (m) => m.name, onReorder: (ids) => reorder.mutateAsync(ids), disabled: view !== 'active' || active.length < 2 });
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
-  const all = methods.data?.methods ?? [];
-  const rows = all.filter((m) => m.archived === (view === 'archived'));
-  const counterpart = (m: PosPaymentMethodRow) =>
-    m.closingLine ? m.closingLine.name : <StatusBadge status="behind" label="Bağlı değil" />;
-  const actions = (m: PosPaymentMethodRow) => (
+  const rows = view === 'active' ? sort.ordered : all.filter((m) => m.archived);
+  const sortable = view === 'active' && rows.length > 1;
+  const counterpart = (m: MethodRow) => (m.closingLine ? m.closingLine.name : <StatusBadge status="behind" label="Bağlı değil" />);
+  const actions = (m: MethodRow) => (
     <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'}>
       {!m.archived && (
         <Button size="small" onClick={() => setEditing(m)} aria-label={`${m.name} yöntemini düzenle`}>
@@ -112,12 +139,13 @@ export function PosPaymentMethodsPage() {
       </Button>
     </Stack>
   );
+  const kindCell = (m: MethodRow) => m.kindLabel || payKindText(m.kind);
 
   return (
     <>
       <PageHeader
         title="Ödeme yöntemleri"
-        subtitle="Satış ekranındaki ödeme düğmeleri. Her yöntem gün sonu kasa kapanışında bir kaleme sayılır; böylece satış ekranı ile kasa sayımı aynı dili konuşur."
+        subtitle="Satış ekranındaki ödeme düğmeleri. Her yöntem gün sonu kasa kapanışında bir kaleme sayılır; böylece satış ekranı ile kasa sayımı aynı dili konuşur. Sıra, satış ekranındaki düğme sırasıdır."
         action={
           units.businesses.length > 0 && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} disabled={!methods.data}>
@@ -132,9 +160,10 @@ export function PosPaymentMethodsPage() {
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
-            <ArchiveToggle value={view} onChange={setView} counts={{ active: all.filter((m) => !m.archived).length, archived: all.filter((m) => m.archived).length }} />
+            <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
-          <ErrorAlert error={methods.error ?? archive.error} />
+          <ErrorAlert error={methods.error ?? archive.error ?? reorder.error} />
+          {sort.live}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
               Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.{' '}
@@ -148,10 +177,13 @@ export function PosPaymentMethodsPage() {
           ) : narrow ? (
             <Stack spacing={1} component="ul" aria-label="Ödeme yöntemleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {rows.map((m) => (
-                <Card key={m.id} component="li" variant="outlined" sx={{ p: 1.5 }} aria-label={m.name}>
-                  <Typography fontWeight={600}>{m.name}</Typography>
+                <Card key={m.id} component="li" variant="outlined" sx={{ p: 1.5, ...draggingSx }} aria-label={m.name} {...(sortable ? sort.rowProps(m) : {})}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    {sortable && sort.handle(m)}
+                    <Typography fontWeight={600}>{m.name}</Typography>
+                  </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {m.kindLabel || PAYMENT_KIND_LABEL[m.kind]}
+                    {kindCell(m)}
                   </Typography>
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
                     Kasadaki karşılık: {counterpart(m)}
@@ -169,6 +201,13 @@ export function PosPaymentMethodsPage() {
                 <Table size="small" aria-label="Ödeme yöntemleri">
                   <TableHead>
                     <TableRow>
+                      {sortable && (
+                        <TableCell padding="checkbox">
+                          <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                            Sıra
+                          </Box>
+                        </TableCell>
+                      )}
                       <TableCell>Ad</TableCell>
                       <TableCell>Tür</TableCell>
                       <TableCell>Kasadaki karşılık</TableCell>
@@ -178,9 +217,10 @@ export function PosPaymentMethodsPage() {
                   </TableHead>
                   <TableBody>
                     {rows.map((m) => (
-                      <TableRow key={m.id}>
+                      <TableRow key={m.id} {...(sortable ? sort.rowProps(m) : {})} sx={draggingSx}>
+                        {sortable && <TableCell padding="checkbox">{sort.handle(m)}</TableCell>}
                         <TableCell sx={{ fontWeight: 600 }}>{m.name}</TableCell>
-                        <TableCell>{m.kindLabel || PAYMENT_KIND_LABEL[m.kind]}</TableCell>
+                        <TableCell>{kindCell(m)}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
                         <TableCell>
                           <FlagBadges m={m} />
@@ -195,28 +235,33 @@ export function PosPaymentMethodsPage() {
           )}
         </>
       )}
-      {editing && methods.data && businessId && <MethodDialog businessId={businessId} data={methods.data} method={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && methods.data && businessId && <MethodDialog businessId={businessId} data={methods.data} all={all} method={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
 
-function MethodDialog({ businessId, data, method, onClose }: { businessId: string; data: PosPaymentMethodsResponse; method: PosPaymentMethodRow | null; onClose(): void }) {
-  const [kind, setKind] = useState<PaymentKind>(method?.kind ?? 'CARD');
+function flagsOf(m: MethodRow): MethodFlags {
+  return {
+    terminalType: m.terminalType ?? 'NONE',
+    printReceipt: !!m.printReceipt,
+    openDrawer: !!m.openDrawer,
+    showChangeCalculator: !!m.showChangeCalculator,
+    allowCloseWithoutIntegration: m.allowCloseWithoutIntegration !== false,
+    provider: m.provider ?? null,
+    fastPayment: !!m.fastPayment,
+    shortcutKey: m.shortcutKey ?? null,
+    loyaltyAllowed: m.loyaltyAllowed !== false,
+    allowTip: !!m.allowTip,
+  };
+}
+
+function MethodDialog({ businessId, data, all, method, onClose }: { businessId: string; data: PosPaymentMethodsResponse; all: MethodRow[]; method: MethodRow | null; onClose(): void }) {
+  const [kind, setKind] = useState<string>(method?.kind ?? 'CARD');
   const [name, setName] = useState(method?.name ?? '');
   const [lineId, setLineId] = useState(method?.closingLine?.id ?? '');
-  const [flags, setFlags] = useState<PaymentMethodFlags>(() =>
-    method
-      ? {
-          terminalType: method.terminalType ?? 'NONE',
-          printReceipt: !!method.printReceipt,
-          openDrawer: !!method.openDrawer,
-          showChangeCalculator: !!method.showChangeCalculator,
-          allowCloseWithoutIntegration: method.allowCloseWithoutIntegration !== false,
-        }
-      : defaultFlags('CARD'),
-  );
+  const [flags, setFlags] = useState<MethodFlags>(() => (method ? flagsOf(method) : defaultFlags('CARD')));
   const [flagsTouched, setFlagsTouched] = useState(false);
-  const setFlag = <K extends keyof PaymentMethodFlags>(k: K, v: PaymentMethodFlags[K]) => {
+  const setFlag = <K extends keyof MethodFlags>(k: K, v: MethodFlags[K]) => {
     setFlagsTouched(true);
     setFlags((f) => ({ ...f, [k]: v }));
   };
@@ -225,9 +270,13 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
     POS_METHODS_INVALIDATE,
   );
   const line = data.closingLines.find((l) => l.id === lineId);
+  const keyOwner = shortcutOwner(all, flags.shortcutKey, method?.id);
+  const mealish = kind === 'MEAL_CARD' || flags.terminalType === 'MEAL_CARD_APP';
+  const special = SPECIAL_KIND_HINT[kind as PosPayKind];
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ kind, name: name.trim(), closingLineId: lineId || null, ...flags }, { onSuccess: onClose });
+    if (keyOwner) return;
+    save.mutate({ kind, name: name.trim(), closingLineId: lineId || null, ...flags, provider: mealish ? flags.provider?.trim() || null : null }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
@@ -240,19 +289,37 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
               label="Tür"
               value={kind}
               onChange={(e) => {
-                const k = e.target.value as PaymentKind;
+                const k = e.target.value;
                 setKind(k);
                 // Yeni yöntemde, elle değiştirilmediyse türün önerdiği ayarlar gelir.
                 if (!method && !flagsTouched) setFlags(defaultFlags(k));
               }}
             >
-              {KINDS.map((k) => (
+              {PAY_KINDS.map((k) => (
                 <MenuItem key={k} value={k}>
-                  {PAYMENT_KIND_LABEL[k]}
+                  {payKindText(k)}
                 </MenuItem>
               ))}
             </TextField>
+            {special && (
+              <Alert severity="info" icon={false}>
+                {special}
+              </Alert>
+            )}
             <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText="Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale." slotProps={{ htmlInput: { maxLength: 40 } }} />
+            {mealish && (
+              <Autocomplete
+                freeSolo
+                options={MEAL_PROVIDERS.map((p) => p.key)}
+                getOptionLabel={(o) => providerText(o) ?? o}
+                value={flags.provider ?? ''}
+                onChange={(_, v) => setFlag('provider', v || null)}
+                onInputChange={(_, v, reason) => {
+                  if (reason === 'input') setFlag('provider', v || null);
+                }}
+                renderInput={(params) => <TextField {...params} label="Yemek kartı sağlayıcısı" helperText="Listede yoksa adını yazın. Raporlarda ve kasa kapanışında sağlayıcıya göre ayrılır." slotProps={{ htmlInput: { ...params.inputProps, maxLength: 40 } }} />}
+              />
+            )}
             <TextField select label="Kasa kapanış kalemi" value={lineId} onChange={(e) => setLineId(e.target.value)} helperText="Gün sonu kasa kapanışında bu yöntemle alınan ödemeler hangi kaleme sayılsın.">
               <MenuItem value="">Bağlama</MenuItem>
               {data.closingLines.map((l) => (
@@ -270,13 +337,13 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
               select
               label="POS ödeme tipi"
               value={flags.terminalType}
-              onChange={(e) => setFlag('terminalType', e.target.value as TerminalType)}
-              helperText={TERMINAL_TYPE_INFO[flags.terminalType].hint}
-              slotProps={{ select: { renderValue: (v) => TERMINAL_TYPE_INFO[v as TerminalType].label } }}
+              onChange={(e) => setFlag('terminalType', e.target.value)}
+              helperText={TERMINAL_TEXT[flags.terminalType]?.hint}
+              slotProps={{ select: { renderValue: (v) => TERMINAL_TEXT[v as string]?.label ?? String(v) } }}
             >
-              {TERMINAL_TYPES.map((t) => (
+              {TERMINAL_KEYS.map((t) => (
                 <MenuItem key={t} value={t}>
-                  <ListItemText primary={TERMINAL_TYPE_INFO[t].label} secondary={TERMINAL_TYPE_INFO[t].hint} slotProps={{ secondary: { sx: { whiteSpace: 'normal' } } }} />
+                  <ListItemText primary={TERMINAL_TEXT[t].label} secondary={TERMINAL_TEXT[t].hint} slotProps={{ secondary: { sx: { whiteSpace: 'normal' } } }} />
                 </MenuItem>
               ))}
             </TextField>
@@ -295,16 +362,37 @@ function MethodDialog({ businessId, data, method, onClose }: { businessId: strin
                 checked={flags.allowCloseWithoutIntegration}
                 onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
               />
+              <FlagSwitch label="Hızlı ödeme" hint="Adisyonda tek dokunuşla kalanın tamamını bu yöntemle alan düğme gösterilir." checked={flags.fastPayment} onChange={(v) => setFlag('fastPayment', v)} />
+              <FlagSwitch label="Bahşiş alınabilir" hint="Bu yöntemle ödemede bahşiş eklenebilir (satış ekranı ayarlarında bahşiş açıksa)." checked={flags.allowTip} onChange={(v) => setFlag('allowTip', v)} />
+              <FlagSwitch label="Sadakatli adisyonda kullanılabilir" hint="Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları)." checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
             </Box>
+            <TextField
+              select
+              label="Kısayol tuşu"
+              value={flags.shortcutKey ?? ''}
+              onChange={(e) => setFlag('shortcutKey', e.target.value || null)}
+              error={!!keyOwner}
+              helperText={keyOwner ? `${flags.shortcutKey} tuşu "${keyOwner}" yönteminde kullanılıyor. Başka bir tuş seçin.` : 'Kasada klavyeyle tek tuşla bu yöntemle ödeme alınır. Her tuş işletmede bir yönteme verilir.'}
+            >
+              <MenuItem value="">Yok</MenuItem>
+              {SHORTCUT_KEYS.map((k) => {
+                const owner = shortcutOwner(all, k, method?.id);
+                return (
+                  <MenuItem key={k} value={k}>
+                    {owner ? `${k} (${owner})` : k}
+                  </MenuItem>
+                );
+              })}
+            </TextField>
             <Alert severity="info" icon={false}>
-              Fiş çıktısı, çekmece ve POS cihazına gönderim, cihaz bağlantıları geldiğinde çalışmaya başlar; ayarlarınız şimdiden kaydedilir. Para üstü hesaplayıcı satış ekranında hemen geçerlidir.
+              Fiş çıktısı ve çekmece, cihaz bağlantıları geldiğinde çalışmaya başlar; ayarlarınız şimdiden kaydedilir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında hemen geçerlidir.
             </Alert>
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
+          <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || !!keyOwner}>
             {method ? 'Kaydet' : 'Ekle'}
           </Button>
         </DialogActions>

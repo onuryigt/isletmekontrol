@@ -1,0 +1,71 @@
+/**
+ * Ödeme tuş takımı: 0–9, 00, virgül, sil, temizle ve kesir düğmeleri
+ * (1/2, 1/3, 1/4, 1/n). Dokunmatik hedefler ≥ 56 px. Klavye girişi ödeme
+ * ekranında dinlenir (rakamlar, Backspace, Delete).
+ */
+import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
+import { Box, ButtonBase } from '@mui/material';
+import type { ReactNode } from 'react';
+
+import { useDs } from '../../../design/ds';
+import { useFocusRing } from '../ui';
+import type { KeypadKey } from './paymentModel';
+
+const KEYS: KeypadKey[] = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', ','];
+
+export function Keypad({
+  onKey,
+  onSplit,
+  disabled,
+  splitDisabled,
+}: {
+  onKey(k: KeypadKey): void;
+  /** 2, 3, 4 ya da 'n' (kişi sayısı sorulur). */
+  onSplit(parts: number | 'n'): void;
+  disabled?: boolean;
+  /** Kesir düğmeleri kapalıysa nedeni. */
+  splitDisabled?: string | null;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const key = (label: ReactNode, onClick: () => void, aria: string, opts: { tone?: 'soft' | 'accent'; off?: boolean; title?: string } = {}) => (
+    <ButtonBase
+      key={aria}
+      onClick={onClick}
+      disabled={disabled || opts.off}
+      aria-label={aria}
+      title={opts.title}
+      sx={{
+        minHeight: 56,
+        borderRadius: '12px',
+        border: `1px solid ${ds.line2}`,
+        bgcolor: opts.tone === 'accent' ? ds.accentSoft : opts.tone === 'soft' ? ds.surface2 : ds.surface,
+        color: opts.tone === 'accent' ? ds.accent : ds.ink,
+        fontSize: 22,
+        fontWeight: 700,
+        fontVariantNumeric: 'tabular-nums',
+        '&.Mui-disabled': { opacity: 0.45 },
+        '&:active': { transform: 'scale(0.98)' },
+        ...ring,
+      }}
+    >
+      {label}
+    </ButtonBase>
+  );
+  return (
+    <Box role="group" aria-label="Tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1 }}>
+      {KEYS.slice(0, 3).map((k) => key(k, () => onKey(k), k))}
+      {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {KEYS.slice(3, 6).map((k) => key(k, () => onKey(k), k))}
+      {key('1/3', () => onSplit(3), 'Üçe böl (1/3)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {KEYS.slice(6, 9).map((k) => key(k, () => onKey(k), k))}
+      {key('1/4', () => onSplit(4), 'Dörde böl (1/4)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {key('00', () => onKey('00'), '00')}
+      {key('0', () => onKey('0'), '0')}
+      {key(',', () => onKey(','), 'Virgül')}
+      {key('1/n', () => onSplit('n'), 'Kişi sayısına böl (1/n)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      <Box sx={{ gridColumn: '1 / span 2', display: 'grid' }}>{key('Temizle', () => onKey('clear'), 'Temizle', { tone: 'soft' })}</Box>
+      <Box sx={{ gridColumn: '3 / span 2', display: 'grid' }}>{key(<BackspaceOutlinedIcon />, () => onKey('back'), 'Sil', { tone: 'soft' })}</Box>
+    </Box>
+  );
+}

@@ -1,0 +1,271 @@
+/**
+ * POS-5 raporları (panel, SALES_VIEW): Puan ile satışlar (Kardo D·P13),
+ * İkram ve Personel — Personel sekmesi karşılığı personel tüketimi (D·P12;
+ * stok modülü açıkken reçete maliyeti), Loyalty ürünleri (D·P15: ürün,
+ * kategori, adet, toplam sadakat indirimi, ürün cirosuna oranı) ve cari
+ * bakiyeleri (vadesi geçmiş).
+ */
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { zonedInstant } from '../common/clock';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { isModuleEnabled } from '../modules/module-state';
+import { recipeCost } from '../stock/stock-calc';
+import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
+import { dayIn } from '../workforce/dates';
+import { accountSummaries, DEFAULT_TERM_DAYS } from './accounts';
+import { lineTotal } from './money';
+import type { AllocationRow } from './payment-kinds';
+import type { PaymentReportQueryDto } from './pos5-extras.dto';
+import type { StaffItem } from './staff-points';
+
+const PERM = 'SALES_VIEW';
+const DEFAULT_DAYS = 30;
+const MAX_ROWS = 5000;
+const COST_NOTE = 'Maliyet, stok modülü açıkken ürünün reçetesinden hesaplanır.';
+
+@Injectable()
+export class PosStaffAccountReportsService {
+  constructor(private readonly db: PrismaService) {}
+
+  /** Görülebilen şubeler ve tarih aralığı (işletmenin saat diliminde, iki uç dahil). */
+  private async scope(tx: Tx, access: Access, q: PaymentReportQueryDto) {
+    const business = await tx.business.findUnique({ where: { id: q.businessId }, select: { id: true, name: true, timezone: true } });
+    if (!business) throw new NotFoundException('İşletme bulunamadı.');
+    const branches = await tx.branch.findMany({ where: { businessId: q.businessId }, select: { id: true, businessId: true, name: true } });
+    const allowed = branches.filter((b) => access.coversBranch(PERM, b) && (!q.branchId || b.id === q.branchId));
+    if (!allowed.length) throw new ForbiddenException('Bu işletmenin satış raporlarını görme yetkiniz yok.');
+    const tz = business.timezone ?? 'Europe/Istanbul';
+    const to = q.to ?? dayIn(new Date(), tz);
+    const from = q.from ?? dayIn(new Date(zonedInstant(to, 0, tz).getTime() - (DEFAULT_DAYS - 1) * 86_400_000), tz);
+    return {
+      business,
+      tz,
+      from,
+      to,
+      start: zonedInstant(from, 0, tz),
+      end: zonedInstant(to, 24 * 60, tz),
+      branchIds: allowed.map((b) => b.id),
+      branchName: new Map(branches.map((b) => [b.id, b.name])),
+      wholeBusiness: allowed.length === branches.length && !q.branchId,
+    };
+  }
+
+  private async spends(tx: Tx, s: Awaited<ReturnType<PosStaffAccountReportsService['scope']>>, q: PaymentReportQueryDto) {
+    return tx.posStaffPointTx.findMany({
+      where: { businessId: q.businessId, kind: 'SPEND', reversedAt: null, branchId: { in: s.branchIds }, createdAt: { gte: s.start, lt: s.end }, ...(q.membershipId ? { membershipId: q.membershipId } : {}) },
+      orderBy: { createdAt: 'asc' },
+      take: MAX_ROWS,
+    });
+  }
+
+  /** Puan ile satışlar: tarih, personel, ürün, adet, puan, liste değeri. */
+  pointSales(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const txs = await this.spends(tx, s, q);
+      const rows = txs.flatMap((t) =>
+        ((t.items as unknown as StaffItem[]) ?? [])
+          .filter((i) => !q.menuItemId || i.menuItemId === q.menuItemId)
+          .map((i) => ({
+            date: dayIn(t.createdAt, s.tz),
+            createdAt: t.createdAt,
+            membershipId: t.membershipId,
+            staffName: t.staffName,
+            branchName: t.branchId ? (s.branchName.get(t.branchId) ?? null) : null,
+            ticketId: t.ticketId,
+            ticketNumber: t.ticketNumber,
+            menuItemId: i.menuItemId,
+            name: i.name,
+            categoryName: i.categoryName,
+            quantity: i.quantity,
+            points: i.points,
+            listValue: i.listValue ?? i.amount,
+            amount: i.amount,
+            byName: t.byName,
+          })),
+      );
+      return {
+        from: s.from,
+        to: s.to,
+        rows: rows.reverse(),
+        totals: { count: rows.length, quantity: rows.reduce((a, r) => a + r.quantity, 0), points: rows.reduce((a, r) => a + r.points, 0), listValue: rows.reduce((a, r) => a + r.listValue, 0), amount: rows.reduce((a, r) => a + r.amount, 0) },
+        truncated: txs.length >= MAX_ROWS,
+      };
+    });
+  }
+
+  /** Personel tüketimi: kişi / ürün / gün kırılımı; ciroya girmez, liste değeri ve (varsa) reçete maliyetiyle. */
+  staffConsumption(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const txs = await this.spends(tx, s, q);
+      const flat = txs.flatMap((t) => ((t.items as unknown as StaffItem[]) ?? []).filter((i) => !q.menuItemId || i.menuItemId === q.menuItemId).map((i) => ({ t, i })));
+      // Reçete maliyeti (birim, kuruş): yalnız stok modülü açıkken.
+      const stockOn = await isModuleEnabled(tx, 'STOCK');
+      const unitCost = new Map<string, number | null>();
+      if (stockOn && flat.length) {
+        const data = await loadRecipeData(tx, q.businessId);
+        const items = await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(flat.map((f) => f.i.menuItemId))] } }, select: { id: true, productKey: true } });
+        for (const it of items) {
+          const r = data.menuByKey.get(it.productKey);
+          unitCost.set(it.id, r && !r.ignored && r.lines.length ? recipeCost(toShape(r), data.lookup).cost : null);
+        }
+      }
+      const groupBy = q.groupBy ?? 'STAFF';
+      const groups = new Map<string, { key: string; label: string; quantity: number; points: number; listValue: number; cost: number | null; costMissing: boolean; tickets: Set<string> }>();
+      for (const { t, i } of flat) {
+        const key = groupBy === 'STAFF' ? t.membershipId : groupBy === 'ITEM' ? i.menuItemId : dayIn(t.createdAt, s.tz);
+        const label = groupBy === 'STAFF' ? t.staffName : groupBy === 'ITEM' ? i.name : key;
+        const g = groups.get(key) ?? { key, label, quantity: 0, points: 0, listValue: 0, cost: stockOn ? 0 : null, costMissing: false, tickets: new Set<string>() };
+        g.quantity += i.quantity;
+        g.points += i.points;
+        g.listValue += i.listValue ?? i.amount;
+        if (t.ticketId) g.tickets.add(t.ticketId);
+        const uc = unitCost.get(i.menuItemId);
+        if (g.cost !== null) {
+          if (uc === null || uc === undefined) g.costMissing = true;
+          else g.cost += Math.round(uc * i.quantity);
+        }
+        groups.set(key, g);
+      }
+      const rows = [...groups.values()]
+        .map((g) => ({ key: g.key, label: g.label, quantity: Math.round(g.quantity * 1000) / 1000, points: g.points, listValue: g.listValue, cost: g.cost, costIncomplete: g.costMissing, ticketCount: g.tickets.size }))
+        .sort((a, b) => (groupBy === 'DAY' ? b.key.localeCompare(a.key) : b.listValue - a.listValue));
+      const detail = flat.map(({ t, i }) => ({
+        date: dayIn(t.createdAt, s.tz),
+        createdAt: t.createdAt,
+        staffName: t.staffName,
+        membershipId: t.membershipId,
+        ticketNumber: t.ticketNumber,
+        name: i.name,
+        quantity: i.quantity,
+        points: i.points,
+        listValue: i.listValue ?? i.amount,
+        cost: stockOn ? (unitCost.get(i.menuItemId) != null ? Math.round((unitCost.get(i.menuItemId) as number) * i.quantity) : null) : null,
+      }));
+      return {
+        from: s.from,
+        to: s.to,
+        groupBy,
+        costAvailable: stockOn,
+        note: stockOn ? null : COST_NOTE,
+        rows,
+        detail: detail.reverse(),
+        totals: {
+          quantity: Math.round(rows.reduce((a, r) => a + r.quantity, 0) * 1000) / 1000,
+          points: rows.reduce((a, r) => a + r.points, 0),
+          listValue: rows.reduce((a, r) => a + r.listValue, 0),
+          cost: stockOn ? rows.reduce((a, r) => a + (r.cost ?? 0), 0) : null,
+          revenue: 0,
+        },
+        truncated: txs.length >= MAX_ROWS,
+      };
+    });
+  }
+
+  /** Loyalty ürünleri: ürün, kategori, adet, toplam sadakat indirimi ve ürün cirosuna oranı. */
+  loyaltyProducts(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const pays = await tx.posTicketPayment.findMany({
+        where: { kind: 'LOYALTY', status: 'SUCCESS', createdAt: { gte: s.start, lt: s.end }, ticket: { businessId: q.businessId, branchId: { in: s.branchIds } } },
+        select: { id: true, amount: true, refundedAmount: true, allocation: true, ticketId: true },
+        take: MAX_ROWS,
+      });
+      const lineIds = pays.flatMap((p) => ((p.allocation as unknown as AllocationRow[]) ?? []).map((a) => a.lineId));
+      const lines = lineIds.length ? await tx.posTicketLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, quantity: true, menuItemId: true, name: true } }) : [];
+      const lineOf = new Map(lines.map((l) => [l.id, l]));
+      const itemIds = [...new Set([...lines.map((l) => l.menuItemId), ...pays.flatMap((p) => ((p.allocation as unknown as AllocationRow[]) ?? []).map((a) => a.menuItemId))].filter((x): x is string => !!x))];
+      const items = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true, menuCategoryId: true, menuCategory: { select: { name: true } } } }) : [];
+      const itemOf = new Map(items.map((i) => [i.id, i]));
+      const groups = new Map<string, { menuItemId: string | null; name: string; categoryId: string | null; categoryName: string | null; quantity: number; discount: number; tickets: Set<string> }>();
+      for (const p of pays) {
+        const factor = p.amount > 0 ? (p.amount - p.refundedAmount) / p.amount : 0;
+        for (const a of (p.allocation as unknown as AllocationRow[]) ?? []) {
+          const line = lineOf.get(a.lineId);
+          const itemId = a.menuItemId ?? line?.menuItemId ?? null;
+          const it = itemId ? itemOf.get(itemId) : undefined;
+          if (q.categoryId && it?.menuCategoryId !== q.categoryId) continue;
+          if (q.menuItemId && itemId !== q.menuItemId) continue;
+          const key = itemId ?? `name:${a.name}`;
+          const g = groups.get(key) ?? { menuItemId: itemId, name: it?.name ?? a.name, categoryId: it?.menuCategoryId ?? null, categoryName: it?.menuCategory?.name ?? a.categoryName ?? null, quantity: 0, discount: 0, tickets: new Set<string>() };
+          g.quantity += a.quantity ?? (line ? Number(line.quantity) : 1);
+          g.discount += Math.round(a.amount * factor);
+          g.tickets.add(p.ticketId);
+          groups.set(key, g);
+        }
+      }
+      // Ürün cirosu: aynı aralıkta ödenmiş adisyonlardaki kalemlerin liste tutarı.
+      const ids = [...groups.values()].map((g) => g.menuItemId).filter((x): x is string => !!x);
+      const sold = ids.length
+        ? await tx.posTicketLine.findMany({
+            where: { menuItemId: { in: ids }, parentLineId: null, removedAt: null, ticket: { businessId: q.businessId, branchId: { in: s.branchIds }, status: 'PAID', closedAt: { gte: s.start, lt: s.end } } },
+            select: { menuItemId: true, unitPrice: true, quantity: true, treat: true },
+          })
+        : [];
+      const revenue = new Map<string, number>();
+      for (const l of sold) if (!l.treat) revenue.set(l.menuItemId as string, (revenue.get(l.menuItemId as string) ?? 0) + lineTotal(l.unitPrice, Number(l.quantity)));
+      const rows = [...groups.values()]
+        .map((g) => {
+          const rev = g.menuItemId ? (revenue.get(g.menuItemId) ?? 0) : 0;
+          return { menuItemId: g.menuItemId, name: g.name, categoryId: g.categoryId, categoryName: g.categoryName, quantity: Math.round(g.quantity * 1000) / 1000, discount: g.discount, ticketCount: g.tickets.size, productRevenue: rev, ratio: rev > 0 ? Math.round((g.discount * 1000) / rev) / 10 : null };
+        })
+        .sort((a, b) => b.discount - a.discount);
+      const totalDiscount = rows.reduce((a, r) => a + r.discount, 0);
+      const totalRevenue = rows.reduce((a, r) => a + r.productRevenue, 0);
+      const categories = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+      return {
+        from: s.from,
+        to: s.to,
+        rows,
+        categories,
+        totals: { quantity: Math.round(rows.reduce((a, r) => a + r.quantity, 0) * 1000) / 1000, discount: totalDiscount, productRevenue: totalRevenue, ratio: totalRevenue > 0 ? Math.round((totalDiscount * 1000) / totalRevenue) / 10 : null },
+      };
+    });
+  }
+
+  /** Cari bakiyeleri: satış ekranı carileri, bakiye, limit, vadesi geçmiş. */
+  accounts(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, { ...q, branchId: undefined, from: undefined, to: undefined });
+      const parties = await tx.ledgerParty.findMany({ where: { businessId: q.businessId, posAccount: true }, orderBy: { name: 'asc' }, take: MAX_ROWS });
+      const sums = await accountSummaries(tx, parties);
+      const rows = parties
+        .map((p) => {
+          const x = sums.get(p.id)!;
+          return {
+            partyId: p.id,
+            name: p.name,
+            phone: p.phone,
+            archived: !!p.archivedAt,
+            balance: x.balance,
+            allowNegative: p.allowNegative,
+            creditLimit: p.creditLimit,
+            remainingLimit: x.remainingLimit,
+            paymentTermDays: p.paymentTermDays ?? DEFAULT_TERM_DAYS,
+            overdue: x.overdue,
+            overdueAmount: x.overdueAmount,
+            lastEntryAt: x.lastEntryAt,
+          };
+        })
+        .filter((r) => !q.overdue || r.overdue)
+        .filter((r) => !r.archived || r.balance !== 0);
+      return {
+        business: { id: s.business.id, name: s.business.name },
+        rows,
+        totals: {
+          count: rows.length,
+          debt: rows.reduce((a, r) => a + Math.min(0, r.balance), 0),
+          credit: rows.reduce((a, r) => a + Math.max(0, r.balance), 0),
+          overdueAmount: rows.reduce((a, r) => a + r.overdueAmount, 0),
+          overdueCount: rows.filter((r) => r.overdue).length,
+        },
+      };
+    });
+  }
+}
+
+export type { Prisma };

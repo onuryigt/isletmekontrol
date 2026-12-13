@@ -60,6 +60,7 @@ import {
   wholePercentOf,
 } from '../../../lib/posOps';
 import { POS_PATHS } from '../../../lib/posPanel';
+import { PAYMENT_POLICY_SWITCHES, type PaymentPolicy, paymentPolicyOf, policyHasPayment, TIP_DISTRIBUTION_TEXT, type TipDistribution } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
@@ -71,6 +72,7 @@ const TABS = [
   { value: 'sebepler', label: 'Sebepler' },
   { value: 'onay', label: 'Onay kuralları' },
   { value: 'limitler', label: 'Rol limitleri' },
+  { value: 'odeme', label: 'Ödeme' },
 ] as const;
 type TabValue = (typeof TABS)[number]['value'];
 
@@ -101,7 +103,7 @@ export function PosOpsRulesPage() {
     <>
       <PageHeader
         title="İşlem kuralları"
-        subtitle="İkram, iptal, zayi, indirim ve fiyat değişikliğinin sebepleri, hangi işlemin yönetici onayı istediği ve her rolün sınırları. Kurallar işletmenin bütün terminallerinde geçerlidir."
+        subtitle="İkram, iptal, zayi, indirim, fiyat değişikliği ve ödeme işlemlerinin sebepleri, hangi işlemin yönetici onayı istediği, her rolün sınırları ve işletmenin ödeme ayarları (cari hesap, bahşiş). Kurallar işletmenin bütün terminallerinde geçerlidir."
       />
       {!businessId ? (
         <NoUnits />
@@ -134,6 +136,7 @@ export function PosOpsRulesPage() {
                 {tab === 'sebepler' && <ReasonsTab data={data} />}
                 {tab === 'onay' && <RulesTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
                 {tab === 'limitler' && <LimitsTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
+                {tab === 'odeme' && <PaymentPolicyTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
               </Box>
             </>
           )}
@@ -282,6 +285,8 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
         serviceChargeOrderTypes: draft.orderTypes,
         allowedDiscountRates: draft.rates,
         onlyDefinedDiscounts: draft.onlyDefined,
+        // POS-5: politika bütün olarak yazılır; ödeme ayarları olduğu gibi gider.
+        ...(policyHasPayment(data.policy) ? paymentPolicyOf(data.policy) : {}),
       },
       { onSuccess: () => setSaved(true) },
     );
@@ -702,5 +707,99 @@ function ApproverNote() {
       <StatusBadge status="ontrack" label="Onaycı — limit uygulanmaz" />
       <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Bu rol işlemleri onaylayabildiği için kendi işlemlerinde de sınıra takılmaz.</Typography>
     </Stack>
+  );
+}
+
+// ---- POS-5: işletme ödeme ayarları ----
+
+/** Cari hesap, bahşiş dağıtımı, şube personel puanı ve rapor ortalaması (Kardo "Ödeme" ayarları + bizim fazlamız). */
+function PaymentPolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: boolean): void }) {
+  const ds = useDs();
+  const base = paymentPolicyOf(data.policy);
+  const [draft, setDraft] = useState<PaymentPolicy>(base);
+  const [saved, setSaved] = useState(false);
+  const save = useAccountMutation((api, body: object) => api.put('/pos/ops/policy', body), POS_OPS_INVALIDATE);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+  useReportDirty(dirty, onDirtyChange);
+  const distHintId = useId();
+  const set = (patch: Partial<PaymentPolicy>) => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, ...patch }));
+  };
+  const p = data.policy;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!dirty) return;
+    // Sunucu politikayı bütün olarak alır: servis ücreti ve indirim alanları olduğu gibi gider.
+    save.mutate(
+      {
+        businessId: data.business.id,
+        serviceChargeType: p.serviceChargeType,
+        serviceChargeValue: p.serviceChargeValue,
+        serviceChargeAuto: p.serviceChargeAuto,
+        serviceChargeOrderTypes: p.serviceChargeOrderTypes,
+        allowedDiscountRates: p.allowedDiscountRates,
+        onlyDefinedDiscounts: p.onlyDefinedDiscounts,
+        ...draft,
+      },
+      { onSuccess: () => setSaved(true) },
+    );
+  };
+  return (
+    <Box component="form" onSubmit={submit} noValidate>
+      <Stack spacing={3}>
+        {!policyHasPayment(data.policy) && (
+          <Alert severity="info">Sunucu henüz ödeme ayarlarını bildirmiyor; varsayılanlar gösteriliyor. Kaydedince işletmeye yazılır.</Alert>
+        )}
+        <SectionCard title="Ödeme ayarları" subtitle="İşletmenin bütün şubelerinde geçerli. Satış ekranının ödeme davranışı (hızlı ödeme, bahşiş yüzdeleri, kendiliğinden kapanma) Ayarlar ve profiller sayfasındadır.">
+          <Stack spacing={1.5} role="group" aria-label="Ödeme ayarları">
+            {PAYMENT_POLICY_SWITCHES.map((sw) => (
+              <PolicySwitch key={sw.key} label={sw.label} hint={sw.hint} checked={draft[sw.key]} disabled={save.isPending} onChange={(v) => set({ [sw.key]: v } as Partial<PaymentPolicy>)} />
+            ))}
+            <Box>
+              <TextField
+                select
+                size="small"
+                label="Bahşiş kime yazılır"
+                value={draft.tipDistribution}
+                disabled={save.isPending}
+                onChange={(e) => set({ tipDistribution: e.target.value as TipDistribution })}
+                slotProps={{ htmlInput: { 'aria-describedby': distHintId } }}
+                sx={{ minWidth: 240 }}
+              >
+                {(Object.keys(TIP_DISTRIBUTION_TEXT) as TipDistribution[]).map((k) => (
+                  <MenuItem key={k} value={k}>
+                    {TIP_DISTRIBUTION_TEXT[k].label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <Typography id={distHintId} sx={{ fontSize: 12.5, color: ds.ink3, mt: 0.5 }}>
+                {TIP_DISTRIBUTION_TEXT[draft.tipDistribution].hint}
+              </Typography>
+            </Box>
+          </Stack>
+        </SectionCard>
+        <SectionCard title="Ödeme doğrulaması" subtitle="Adisyon, ödenen tutar toplamı tam tutmadan kapanmaz (0,01 ₺ eksik dahil). Bu kural kapatılamaz; tutarı hatalı adisyon oluşmaz.">
+          <Typography sx={{ fontSize: 13, color: ds.ink2 }}>
+            Ödeme silme, ödeme düzenleme, iade ve yeniden açmanın onay kuralları "Onay kuralları" sekmesinde; sebep listeleri "Sebepler" sekmesindedir.
+          </Typography>
+        </SectionCard>
+      </Stack>
+      <ErrorAlert error={save.error} />
+      <SaveBar dirty={dirty} problem={null} busy={save.isPending} saved={saved} label="Ödeme ayarlarını kaydet" onReset={() => setDraft(base)} />
+    </Box>
+  );
+}
+
+function PolicySwitch({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange(v: boolean): void }) {
+  const ds = useDs();
+  const hintId = useId();
+  return (
+    <Box>
+      <FormControlLabel control={<Switch checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-describedby': hintId } }} />} label={label} />
+      <Typography id={hintId} sx={{ fontSize: 12.5, color: ds.ink3, pl: 6.5, mt: -0.5 }}>
+        {hint}
+      </Typography>
+    </Box>
   );
 }

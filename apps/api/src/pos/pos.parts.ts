@@ -15,6 +15,14 @@ import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
+// POS-5: kart terminali sürücüsü (CARD_TERMINAL_DRIVER=fake|none).
+import { CARD_TERMINAL } from './card-terminal';
+import { cardTerminalFromEnv } from './card-terminal-drivers';
+// POS-5: panelden adisyon düzeltme ve ödeme raporları.
+import { PosPanelTicketsController } from './panel-tickets.controller';
+import { PosPanelTicketsService } from './panel-tickets.service';
+import { PosPaymentReportsService } from './payment-reports.service';
 
-export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController];
-export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService];
+export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, PosPanelTicketsController];
+export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosPanelTicketsService, PosPaymentReportsService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
+

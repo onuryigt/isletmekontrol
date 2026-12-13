@@ -13,8 +13,8 @@
  * bulunmalıdır ve isteyenle aynı kişi olamaz.
  */
 
-/** Onay kuralı işlemleri: Kardo'nun 7 işlemi + iade (iade ve ödeme silme POS-5'te uygulanır). */
-export const APPROVAL_ACTIONS = ['LINE_VOID', 'TICKET_CANCEL', 'TREAT', 'PRICE_DROP', 'PAYMENT_DELETE', 'WASTE', 'DISCOUNT', 'REFUND'] as const;
+/** Onay kuralı işlemleri: Kardo'nun 7 işlemi + iade; POS-5: ödeme düzenleme ve yeniden açma. */
+export const APPROVAL_ACTIONS = ['LINE_VOID', 'TICKET_CANCEL', 'TREAT', 'PRICE_DROP', 'PAYMENT_DELETE', 'WASTE', 'DISCOUNT', 'REFUND', 'PAYMENT_EDIT', 'REOPEN'] as const;
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
 
 export const APPROVAL_ACTION_LABEL: Record<ApprovalAction, string> = {
@@ -26,6 +26,9 @@ export const APPROVAL_ACTION_LABEL: Record<ApprovalAction, string> = {
   WASTE: 'Zayi',
   DISCOUNT: 'İndirim',
   REFUND: 'İade',
+  // POS-5
+  PAYMENT_EDIT: 'Ödeme düzenleme',
+  REOPEN: 'Yeniden açma',
 };
 
 /** İşlem → gereken yetki. */
@@ -34,10 +37,13 @@ export const ACTION_PERMISSION: Record<ApprovalAction | 'MOVE_TABLE' | 'MERGE' |
   TICKET_CANCEL: 'POS_VOID',
   TREAT: 'POS_TREAT',
   PRICE_DROP: 'POS_PRICE_OVERRIDE',
-  PAYMENT_DELETE: 'POS_VOID',
+  PAYMENT_DELETE: 'POS_PAYMENT_VOID',
   WASTE: 'POS_WASTE',
   DISCOUNT: 'POS_DISCOUNT',
-  REFUND: 'POS_VOID',
+  REFUND: 'POS_REFUND',
+  // POS-5
+  PAYMENT_EDIT: 'POS_PAYMENT_EDIT',
+  REOPEN: 'POS_REOPEN',
   MOVE_TABLE: 'POS_MOVE_TABLE',
   MERGE: 'POS_MERGE_TABLE',
   MOVE_LINES: 'POS_MOVE_LINES',
@@ -126,7 +132,7 @@ export function decide(i: DecisionInput): Decision {
 
 // ---- Sebepler ----
 
-export const REASON_KINDS = ['VOID', 'WASTE', 'TREAT', 'CANCEL', 'DISCOUNT', 'PRICE'] as const;
+export const REASON_KINDS = ['VOID', 'WASTE', 'TREAT', 'CANCEL', 'DISCOUNT', 'PRICE', 'UNPAID', 'REFUND', 'PAYMENT_VOID', 'REOPEN'] as const;
 export type ReasonKind = (typeof REASON_KINDS)[number];
 
 export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
@@ -136,6 +142,11 @@ export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
   CANCEL: 'Adisyon iptali',
   DISCOUNT: 'İndirim',
   PRICE: 'Fiyat değişikliği',
+  // POS-5
+  UNPAID: 'Ödenmez',
+  REFUND: 'İade',
+  PAYMENT_VOID: 'Ödeme silme',
+  REOPEN: 'Yeniden açma',
 };
 
 /** İşletme kendi listesini tanımlamadıysa geçen hazır liste. "Diğer" açıklama ister. */
@@ -146,6 +157,11 @@ export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
   CANCEL: ['Müşteri ayrıldı', 'Yanlış adisyon', 'Deneme', 'Diğer'],
   DISCOUNT: ['Sadık müşteri', 'Şikâyet telafisi', 'Personel', 'Diğer'],
   PRICE: ['Fiyat hatalı', 'Açık fiyatlı ürün', 'Pazarlık', 'Diğer'],
+  // POS-5
+  UNPAID: ['İşletme hesabı', 'Personel yemeği', 'Müşteri şikâyeti', 'Ödemeden ayrıldı', 'Diğer'],
+  REFUND: ['Müşteri iade etti', 'Ürün hatalı', 'Hatalı tahsilat', 'Şikâyet', 'Diğer'],
+  PAYMENT_VOID: ['Yanlış yöntem', 'Yanlış tutar', 'Müşteri vazgeçti', 'Diğer'],
+  REOPEN: ['Ödeme düzeltme', 'Ürün eklenecek', 'Yanlış kapatıldı', 'Diğer'],
 };
 
 export interface ReasonOption {
@@ -166,6 +182,11 @@ export const NOTE_SETTING: Record<ReasonKind, 'noteOnVoid' | 'noteOnWaste' | 'no
   CANCEL: 'noteOnCancel',
   DISCOUNT: 'noteOnDiscount',
   PRICE: 'noteOnPriceChange',
+  // POS-5: ayrı ayar yok; en yakın ayar geçerli (ödeme silme/iade iptal, ödenmez ikram, yeniden açma adisyon iptali gibi).
+  UNPAID: 'noteOnTreat',
+  REFUND: 'noteOnVoid',
+  PAYMENT_VOID: 'noteOnVoid',
+  REOPEN: 'noteOnCancel',
 };
 
 /** İşlem türü → olay günlüğündeki komut türleri (günlük limit sayımı). */
@@ -174,6 +195,9 @@ export const DAILY_EVENT_TYPES: Partial<Record<ApprovalAction, string[]>> = {
   LINE_VOID: ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'],
   WASTE: ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'],
   TICKET_CANCEL: ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'],
+  // POS-5
+  PAYMENT_DELETE: ['PAYMENT_VOID'],
+  REFUND: ['REFUND'],
 };
 
 /** Birleştirmenin geri alınabileceği süre. */

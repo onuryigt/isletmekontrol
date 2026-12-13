@@ -1,13 +1,251 @@
-/** POS-5: geçici iskelet — uygulaması bu aşamada yazılacak (bkz. payment-kinds.ts). */
-import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
+/**
+ * POS-5: cari hesap (veresiye) ödemesi ve bakiye/limit hesapları.
+ *
+ * Bakiye = Σ PosAccountEntry.amount (geri alınmamış): harcama eksi, tahsilat
+ * artı. Harcama sonrası bakiye < 0 iken `allowNegative=false` → 422
+ * ACCOUNT_LIMIT; `creditLimit` varsa bakiye < −limit → 422 ACCOUNT_LIMIT.
+ * Limit, POS_ACCOUNT_MANAGE yetkili kişinin yerinde PIN onayıyla aşılır
+ * (onay kaydı yazılır). Kardo'da istemcide ne müşteri seçimi ne limit
+ * denetimi var (K kod/B:168); burada ikisi de sunucuda.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 
-export async function prepareAccountPayment(_i: KindInput): Promise<KindResult> {
-  throw new Error('POS-5: henüz uygulanmadı');
+/** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
+export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
+export type CollectMethod = (typeof COLLECT_METHODS)[number];
+export const COLLECT_METHOD_LABEL: Record<CollectMethod, string> = {
+  CASH: 'Nakit',
+  CARD: 'Kredi kartı',
+  EFT: 'EFT / havale',
+  PAID_TO_ACCOUNT: 'Hesaba ödeme',
+  OTHER: 'Diğer',
+};
+export const ENTRY_KIND_LABEL: Record<string, string> = { CHARGE: 'Harcama', COLLECTION: 'Tahsilat', ADJUST: 'Düzeltme' };
+
+/** Vade günü girilmemiş caride borcun vadesi (gün). */
+export const DEFAULT_TERM_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
+
+export interface LimitInfo {
+  balance: number;
+  allowNegative: boolean;
+  creditLimit: number | null;
 }
 
-/** Ödeme silinince ya da iade edilince (amount: geri alınan tutar; tam geri alma için ödeme tutarı). */
-export async function reverseAccountPayment(_tx: Tx, _ctx: Pick<StaffCtx, 'accountId' | 'businessId' | 'staffName' | 'membershipId'>, _p: PaymentRef, _amount: number, _why: string): Promise<void> {
-  throw new Error('POS-5: henüz uygulanmadı');
+/**
+ * Harcamanın limit denetimi. `remaining`: bu caride daha ne kadar harcanabilir
+ * (null: sınırsız).
+ */
+export function limitCheck(p: LimitInfo, charge: number): { ok: boolean; after: number; remaining: number | null } {
+  const after = p.balance - charge;
+  const remaining = !p.allowNegative ? Math.max(0, p.balance) : p.creditLimit === null ? null : Math.max(0, p.balance + p.creditLimit);
+  if (charge <= 0) return { ok: true, after, remaining };
+  if (after >= 0) return { ok: true, after, remaining };
+  if (!p.allowNegative) return { ok: false, after, remaining };
+  if (p.creditLimit !== null && after < -p.creditLimit) return { ok: false, after, remaining };
+  return { ok: true, after, remaining };
+}
+
+/** Harcanabilecek kalan tutar (null: sınırsız). */
+export const remainingLimit = (p: LimitInfo) => limitCheck(p, 0).remaining;
+
+/**
+ * Vadesi geçmiş borç: tahsilatlar en eski harcamadan başlayarak düşülür
+ * (FIFO); kapanmamış harcamalardan vadesi (tarih + vade günü) geçenlerin
+ * kalanı toplanır.
+ */
+export function overdueOf(entries: { amount: number; createdAt: Date }[], termDays: number, now: Date): { overdue: boolean; overdueAmount: number; oldestDueAt: Date | null } {
+  let credit = entries.filter((e) => e.amount > 0).reduce((a, e) => a + e.amount, 0);
+  const charges = entries.filter((e) => e.amount < 0).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  let overdueAmount = 0;
+  let oldestDueAt: Date | null = null;
+  for (const c of charges) {
+    const owed = -c.amount;
+    const covered = Math.min(owed, credit);
+    credit -= covered;
+    const open = owed - covered;
+    if (open <= 0) continue;
+    const due = new Date(c.createdAt.getTime() + termDays * DAY_MS);
+    if (!oldestDueAt) oldestDueAt = due;
+    if (due.getTime() < now.getTime()) overdueAmount += open;
+  }
+  return { overdue: overdueAmount > 0, overdueAmount, oldestDueAt };
+}
+
+/** Carilerin bakiyesi (geri alınmamış hareketlerin toplamı). */
+export async function accountBalances(tx: Tx, partyIds: string[]): Promise<Map<string, number>> {
+  if (!partyIds.length) return new Map();
+  const g = await tx.posAccountEntry.groupBy({ by: ['partyId'], where: { partyId: { in: partyIds }, reversedAt: null }, _sum: { amount: true } });
+  return new Map(g.map((r) => [r.partyId, r._sum.amount ?? 0]));
+}
+
+/** Carilerin bakiye, limit ve vade özeti (liste ve rozet). */
+export async function accountSummaries(
+  tx: Tx,
+  parties: { id: string; allowNegative: boolean; creditLimit: number | null; paymentTermDays: number | null }[],
+  now = new Date(),
+): Promise<Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>> {
+  const out = new Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>();
+  if (!parties.length) return out;
+  const rows = await tx.posAccountEntry.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, reversedAt: null }, select: { partyId: true, amount: true, createdAt: true } });
+  const by = new Map<string, { amount: number; createdAt: Date }[]>();
+  for (const r of rows) by.set(r.partyId, [...(by.get(r.partyId) ?? []), r]);
+  for (const p of parties) {
+    const list = by.get(p.id) ?? [];
+    const balance = list.reduce((a, e) => a + e.amount, 0);
+    const o = overdueOf(list, p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
+    const last = list.reduce<Date | null>((a, e) => (!a || e.createdAt > a ? e.createdAt : a), null);
+    out.set(p.id, { balance, remainingLimit: remainingLimit({ balance, allowNegative: p.allowNegative, creditLimit: p.creditLimit }), overdue: o.overdue, overdueAmount: o.overdueAmount, lastEntryAt: last });
+  }
+  return out;
+}
+
+/** İşletmede satış ekranında cari açık mı. */
+export async function accountsEnabled(tx: Tx, businessId: string): Promise<boolean> {
+  const p = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { accountsEnabled: true } });
+  return !!p?.accountsEnabled;
+}
+
+export const accountsDisabled = () => new ConflictException({ statusCode: 409, code: 'ACCOUNTS_DISABLED', message: 'Bu işletmede satış ekranından cari hesap kullanımı kapalı.' });
+
+/** Cariye yazar (ACCOUNT ödemesi). Ödeme kaydıyla aynı işlemde. */
+export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
+  const { tx, ctx, ticket } = i;
+  if (!(await accountsEnabled(tx, ticket.businessId))) throw accountsDisabled();
+  const partyId = i.dto.partyId ?? ticket.partyId;
+  if (!partyId) throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_REQUIRED', message: 'Cariye yazmak için müşteri seçin.' });
+  // Aynı cariye eşzamanlı iki harcama limiti birlikte aşmasın.
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM ledger_parties WHERE id = ${partyId}::uuid FOR UPDATE`);
+  const party = await tx.ledgerParty.findUnique({ where: { id: partyId } });
+  if (!party || party.businessId !== ticket.businessId || party.archivedAt || !party.posAccount) {
+    throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_INVALID', message: 'Bu cari satış ekranında kullanılamıyor (cari kartında "satış ekranında cari" açık olmalı).' });
+  }
+  const balance = (await accountBalances(tx, [party.id])).get(party.id) ?? 0;
+  const check = limitCheck({ balance, allowNegative: party.allowNegative, creditLimit: party.creditLimit }, i.amount);
+  let approvalId: string | null = null;
+  if (!check.ok) {
+    const a = i.approver;
+    const branch = { id: ctx.branchId, businessId: ctx.businessId };
+    if (!a) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'ACCOUNT_LIMIT',
+        message: party.allowNegative
+          ? `${party.name} carisinin limiti yetmiyor: kalan limit ${tl(check.remaining ?? 0)}, ödeme ${tl(i.amount)}. Cari yetkilisinin onayıyla aşılabilir.`
+          : `${party.name} carisi eksi bakiyeye izin vermiyor: bakiye ${tl(balance)}, ödeme ${tl(i.amount)}. Cari yetkilisinin onayıyla aşılabilir.`,
+        partyId: party.id,
+        partyName: party.name,
+        balance,
+        creditLimit: party.creditLimit,
+        allowNegative: party.allowNegative,
+        remainingLimit: check.remaining,
+        amount: i.amount,
+        approvable: true,
+        permission: 'POS_ACCOUNT_MANAGE',
+      });
+    }
+    if (!a.access.coversBranch('POS_ACCOUNT_MANAGE', branch)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: `${a.fullName} cari limitini onaylayamaz (cari yönetme yetkisi yok).` });
+    }
+    approvalId = await recordApproval(tx, ctx, ticket, {
+      action: 'ACCOUNT_LIMIT',
+      amount: i.amount,
+      reasons: ['LIMIT'],
+      approver: a,
+      summary: `Cari limiti aşıldı: ${party.name} · ${tl(i.amount)} (bakiye ${tl(balance)} → ${tl(check.after)})`,
+    });
+  }
+  await tx.posAccountEntry.create({
+    data: {
+      accountId: ctx.accountId,
+      businessId: ticket.businessId,
+      partyId: party.id,
+      branchId: ticket.branchId,
+      kind: 'CHARGE',
+      amount: -i.amount,
+      ticketId: ticket.id,
+      ticketNumber: ticket.number,
+      paymentId: i.paymentId,
+      byMembershipId: ctx.membershipId,
+      byName: ctx.staffName,
+      terminalId: ctx.terminalId,
+      businessDate: ticket.businessDate,
+    },
+  });
+  return {
+    data: { partyId: party.id },
+    payload: { partyId: party.id, partyName: party.name, balanceBefore: balance, balanceAfter: check.after, limitApproved: !!approvalId },
+    approvalId,
+  };
+}
+
+/** Ödeme silinince ya da iade edilince cari harcamayı (tamamen ya da kısmen) geri alır. */
+export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'accountId' | 'businessId' | 'staffName' | 'membershipId'>, p: PaymentRef, amount: number, why: string): Promise<void> {
+  const charge = await tx.posAccountEntry.findFirst({ where: { paymentId: p.id, kind: 'CHARGE' } });
+  if (!charge || charge.reversedAt || amount <= 0) return;
+  const back = await tx.posAccountEntry.aggregate({ where: { paymentId: p.id, kind: 'ADJUST', reversedAt: null }, _sum: { amount: true } });
+  const already = back._sum.amount ?? 0;
+  const give = Math.min(amount, -charge.amount - already);
+  if (give <= 0) return;
+  if (already === 0 && give === -charge.amount) {
+    await tx.posAccountEntry.update({ where: { id: charge.id }, data: { reversedAt: new Date(), note: why.slice(0, 200) } });
+    return;
+  }
+  await tx.posAccountEntry.create({
+    data: {
+      accountId: ctx.accountId,
+      businessId: charge.businessId,
+      partyId: charge.partyId,
+      branchId: charge.branchId,
+      kind: 'ADJUST',
+      amount: give,
+      ticketId: charge.ticketId,
+      ticketNumber: charge.ticketNumber,
+      paymentId: p.id,
+      note: why.slice(0, 200),
+      byMembershipId: ctx.membershipId,
+      byName: ctx.staffName,
+      businessDate: charge.businessDate,
+    },
+  });
+}
+
+/** Yerinde onay kaydı (ticket-ops `gate` ile aynı biçim): onay kaydını yazar, kimliğini döner. */
+export async function recordApproval(
+  tx: Tx,
+  ctx: StaffCtx,
+  ticket: { id: string; number: number } | null,
+  i: { action: string; amount: number; reasons: string[]; approver: { membershipId: string; fullName: string }; summary: string },
+): Promise<string> {
+  const row = await tx.posApproval.create({
+    data: {
+      accountId: ctx.accountId,
+      businessId: ctx.businessId,
+      branchId: ctx.branchId,
+      ticketId: ticket?.id ?? null,
+      ticketNumber: ticket?.number ?? null,
+      action: i.action,
+      amount: i.amount,
+      reasons: i.reasons,
+      method: 'PIN',
+      status: 'APPROVED',
+      requestedByMembershipId: ctx.membershipId,
+      requestedByName: ctx.staffName,
+      approverMembershipId: i.approver.membershipId,
+      approverName: i.approver.fullName,
+      terminalId: ctx.terminalId,
+      terminalName: ctx.terminalName,
+      summary: i.summary.slice(0, 300),
+    },
+  });
+  await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: ticket?.id ?? row.id, meta: { action: i.action, amount: i.amount, approver: i.approver.fullName, number: ticket?.number ?? null } });
+  return row.id;
 }

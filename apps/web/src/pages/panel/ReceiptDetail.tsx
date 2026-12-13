@@ -37,6 +37,7 @@ import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
 import { SALE_REVIEW_INVALIDATE, useAccountMutation, useSaleDetail } from '../../lib/queries';
+import { PosReceiptActions } from './PosReceiptActions';
 import { itemDepthNote, ReceiptDepthSections, receiptDepthFacts } from './sales-reports/ReceiptDepth';
 import { fmtTaxRate, receiptBadges, receiptTitle, reviewBadge, SOURCE_KIND_LABEL, SUSPICIOUS_LABEL, suspiciousBadge } from '../../lib/receipts';
 
@@ -192,7 +193,8 @@ function SectionTitle({ children }: { children: ReactNode }) {
 function DetailBody({ sale }: { sale: SaleDetail }) {
   const itemsTotal = sale.items.reduce((a, i) => a + i.total, 0);
   const itemStaff = sale.items.some((i) => i.staffName && i.staffName !== sale.staffName);
-  const paidDiff = sale.paidTotal === null || sale.status === 'CANCELLED' ? 0 : sale.paidTotal - sale.total;
+  // Açık adisyonda kısmi ödeme olağandır (POS-5): kalan ayrıca gösterilir, "eksik" uyarısı çıkmaz.
+  const paidDiff = sale.paidTotal === null || sale.status === 'CANCELLED' || sale.status === 'OPEN' ? 0 : sale.paidTotal - sale.total;
   return (
     <>
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 2, m: 0 }}>
@@ -329,6 +331,8 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
       )}
 
       <ReceiptDepthSections sale={sale} />
+
+      {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} />}
 
       {(sale.flags.length > 0 || sale.review) && (
         <Box component="section" aria-label="İnceleme">

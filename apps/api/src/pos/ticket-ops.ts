@@ -273,6 +273,10 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
         total: lineTotal(r.unitPrice, q),
         discountValue: splitAmount,
         sortOrder: r.sortOrder,
+        // POS-5: ayrılan adet ödenmemiş adetten gelir (ödenmiş adet kalanda kalır).
+        paidQuantity: new Prisma.Decimal(0),
+        paidAmount: 0,
+        refundedQuantity: new Prisma.Decimal(0),
         // Ayrılan kalem kalanın hemen arkasında görünsün (sıra eşitse zamana bakılır).
         createdAt: new Date(r.createdAt.getTime() + 1),
       },
@@ -294,6 +298,7 @@ async function treat(env: OpsEnv) {
   if (line.treat) throw bad('POS_ALREADY_TREAT', 'Bu kalem zaten ikram.');
   const r = await takeReason(env, 'TREAT');
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
+  paidGuard(line, qty);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
   await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) line = await splitLine(env, line, qty);
@@ -317,6 +322,7 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   const draft = isDraft(line, env.t, ctx.membershipId);
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet geçersiz.');
+  paidGuard(line, qty);
   // Taslak kalemi iptal etmek sebepsiz ve onaysızdır (gönderilmeden çıkarıldı); zayi her zaman kayıtlıdır.
   const kind: ReasonKind = waste ? 'WASTE' : 'VOID';
   const r = !waste && draft ? await takeReason(env, kind, { optional: true }) : await takeReason(env, kind);
@@ -379,12 +385,17 @@ async function discount(env: OpsEnv) {
       }
     }
   }
+  // POS-5: sadakat ödemesi alınmış adisyonda elle indirim yapılmaz (Kardo: sadakat ve elle indirim birlikte olmaz).
+  if (livePayments(env.t).some((p) => p.kind === 'LOYALTY')) {
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Sadakat puanıyla ödeme alınmış adisyonda elle indirim yapılamaz; önce sadakat ödemesini silin.' });
+  }
   const r = await takeReason(env, 'DISCOUNT', name ? { fallback: name } : {});
   let base: number;
   let line: LineRow | null = null;
   if (forLine) {
     line = topLine(env, dto.lineId);
     if (line.treat) throw bad('POS_LINE_TREAT', 'İkram kaleme indirim yapılamaz.');
+    paidGuard(line, Number(line.quantity));
     base = grossOf(subtree(env.live, line.id));
   } else {
     // Taban: kalem indirimleri ve otomatik promosyonlardan sonra (fiyatlamadaki sırayla aynı).
@@ -442,6 +453,7 @@ async function priceOverride(env: OpsEnv) {
   if (line.kind === 'SET') throw bad('POS_PRICE_SET', 'Menü ürününün fiyatı değiştirilemez.');
   if (dto.unitPrice === undefined) throw bad('POS_COMMAND_INVALID', 'Yeni fiyatı girin.');
   if (dto.unitPrice === line.unitPrice) throw bad('POS_PRICE_SAME', 'Fiyat aynı.');
+  paidGuard(line, Number(line.quantity));
   const r = await takeReason(env, 'PRICE');
   const qty = Number(line.quantity);
   const drop = dto.unitPrice < line.unitPrice ? lineTotal(line.unitPrice, qty) - lineTotal(dto.unitPrice, qty) : 0;
@@ -458,7 +470,8 @@ async function priceOverride(env: OpsEnv) {
 
 async function cancelTicket(env: OpsEnv) {
   const { ctx, t, now } = env;
-  if (t.payments.length || t.paidTotal > 0) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır.' });
+  // POS-5: başarılı ya da bekleyen ödeme (silinen ve geçmeyen ödeme sayılmaz).
+  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da kapanınca iade edin.' });
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
@@ -517,7 +530,7 @@ async function merge(env: OpsEnv) {
   const { tx, ctx, t, dto, now } = env;
   if (!dto.targetTicketId) throw bad('POS_COMMAND_INVALID', 'Birleştirilecek adisyonu seçin.');
   const target = await loadTarget(env, dto.targetTicketId);
-  if (t.payments.length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon birleştirilemez.' });
+  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon birleştirilemez.' });
   if (t.discountType) throw new ConflictException({ statusCode: 409, code: 'POS_MERGE_DISCOUNT', message: 'Önce bu adisyonun indirimini kaldırın (birleşen adisyonda hedefin indirimi geçerlidir).' });
   await gate(env, { action: 'MERGE', amount: 0, summary: `Birleştirme #${t.number} → #${target.number}` });
   await tableLock(tx, [t.tableId, target.tableId]);
@@ -590,6 +603,7 @@ async function moveLines(env: OpsEnv) {
   for (const pick of picks) {
     let line = topLine(env, pick.lineId);
     const qty = pick.quantity !== undefined && pick.quantity < Number(line.quantity) ? pick.quantity : Number(line.quantity);
+    paidGuard(line, qty);
     if (qty < Number(line.quantity)) {
       line = await splitLine(env, line, qty);
       env.live.push(...(await tx.posTicketLine.findMany({ where: { ticketId: t.id, removedAt: null, id: { notIn: env.live.map((l) => l.id) } } })));
@@ -647,3 +661,33 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
       throw bad('POS_COMMAND_INVALID', 'Bilinmeyen komut.');
   }
 }
+
+// ---- POS-5: ödenmiş kalem koruması ve ödeme motoruna açılanlar ----
+
+/** Adisyona sayılan ödemeler: başarılı, bekleyen ve cihazda iptali beklenen (silinen ve geçmeyen hariç). */
+export const LIVE_PAYMENT_STATUSES = ['SUCCESS', 'PENDING', 'PENDING_DEVICE_VOID'] as const;
+export function livePayments<P extends { status: string }>(t: { payments: P[] }): P[] {
+  return t.payments.filter((p) => (LIVE_PAYMENT_STATUSES as readonly string[]).includes(p.status));
+}
+
+/**
+ * Ödenmiş kalem koruması: kalem bazlı ödemeyle ödenmiş adet ödeme
+ * silinmeden değiştirilemez. `qty` işlemin dokunduğu adet; ödenmemiş adedi
+ * aşarsa 409 LINE_PAID.
+ */
+export function paidGuard(line: { id: string; name: string; quantity: Prisma.Decimal | number; paidQuantity: Prisma.Decimal | number }, qty: number) {
+  const paid = Number(line.paidQuantity);
+  if (paid <= 0) return;
+  const open = roundQty(Number(line.quantity) - paid);
+  if (qty > open + 1e-9) {
+    throw new ConflictException({
+      statusCode: 409,
+      code: 'LINE_PAID',
+      lineId: line.id,
+      paidQuantity: paid,
+      message: open > 0 ? `${line.name}: ${paid} adedin ödemesi alınmış; en çok ${open} adet değiştirilebilir.` : `${line.name} ödendi; değiştirmek için önce ödemesini silin.`,
+    });
+  }
+}
+
+export { gate, takeReason, tl };

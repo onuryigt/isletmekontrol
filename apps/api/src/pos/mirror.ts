@@ -15,8 +15,8 @@
  */
 import type { SalePaymentMethod } from '@prisma/client';
 
-import type { NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
-import { totalsOf } from './money';
+import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
+import { allocate, totalsOf, vatOf } from './money';
 import type { Pricing } from './pricing';
 
 export interface MirrorTicket {
@@ -44,6 +44,8 @@ export interface MirrorTicket {
   guestCount?: number | null;
   waiterMembershipId?: string | null;
   waiterName?: string | null;
+  // POS-5: bahşiş toplamı (fiş toplamına dahil değil).
+  tipTotal?: number;
 }
 
 export interface MirrorLine {
@@ -83,6 +85,64 @@ export interface MirrorPayment {
   takenByMembershipId: string | null;
   takenByName: string;
   createdAt: Date;
+  // ---- POS-5 (verilmezse başarılı, elle alınmış) ----
+  /** PENDING, SUCCESS, FAILED, VOIDED, PENDING_DEVICE_VOID. */
+  status?: string;
+  source?: string | null;
+  bankName?: string | null;
+  authCode?: string | null;
+  referenceNo?: string | null;
+  cardLast4?: string | null;
+  settledAt?: Date | null;
+  voidedByName?: string | null;
+  /** Ödenmez / personel puanı / sadakat ödemesinin kalemlere payı (`SERVICE`: servis ücreti). */
+  allocation?: { lineId: string; amount: number }[] | null;
+}
+
+/** POS-5: satış kaydına ödeme satırı olarak yazılmayan, kalemlere yansıyan türler. */
+const ALLOCATED_KINDS: Partial<Record<string, { as: 'treat' | 'discount'; label: string }>> = {
+  UNPAID: { as: 'treat', label: 'Ödenmez' },
+  STAFF_POINTS: { as: 'treat', label: 'Personel tüketimi' },
+  LOYALTY: { as: 'discount', label: 'Sadakat' },
+};
+const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'Banka QR', ECR: 'ÖKC', PANEL: 'Panel' };
+/** Adisyona sayılan (başarılı ya da cihazda iptali beklenen) ödeme. */
+const counts = (p: MirrorPayment) => !p.status || p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID';
+
+type Cut = { amount: number; as: 'treat' | 'discount'; label: string };
+
+/**
+ * POS-5: ödenmez, personel puanı ve sadakat paylarının satırlara dağılımı.
+ * Üst kalemin payı alt satırlarına net tutarlarıyla paylaştırılır.
+ */
+function allocationCuts(active: MirrorLine[], payments: MirrorPayment[], pricing?: Pricing) {
+  const rows = new Map<string, Cut[]>();
+  const service: Cut[] = [];
+  if (!pricing) return { rows, service };
+  const kids = new Map<string, MirrorLine[]>();
+  for (const l of active) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+  const subtree = (l: MirrorLine): MirrorLine[] => [l, ...(l.id ? (kids.get(l.id) ?? []) : []).flatMap(subtree)];
+  const byId = new Map(active.map((l) => [l.id, l]));
+  for (const p of payments) {
+    const rule = ALLOCATED_KINDS[p.kind];
+    if (!rule || !counts(p) || !p.allocation?.length) continue;
+    for (const a of p.allocation) {
+      if (a.amount <= 0) continue;
+      if (a.lineId === 'SERVICE') {
+        service.push({ amount: a.amount, ...rule });
+        continue;
+      }
+      const top = byId.get(a.lineId);
+      if (!top) continue;
+      const tree = subtree(top);
+      const nets = tree.map((r) => (r.id ? (pricing.lines.get(r.id)?.net ?? 0) : 0));
+      const parts = allocate(a.amount, nets);
+      tree.forEach((r, i) => {
+        if (parts[i] > 0 && r.id) rows.set(r.id, [...(rows.get(r.id) ?? []), { amount: parts[i], ...rule }]);
+      });
+    }
+  }
+  return { rows, service };
 }
 
 /** Satış kaydında POS masasının anahtarı: masa kimliği (ad ya da bölüm değişse de masa aynı kalır). */
@@ -99,6 +159,31 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   // POS-4: indirim, ikram ve servis ücreti fiyatlamadan; verilmezse (eski çağrı) düz toplam.
   const totals = pricing ? { total: pricing.total, taxTotal: pricing.taxTotal } : plain;
   const cancelled = t.status === 'CANCELLED';
+  // POS-5: ödenmez/personel puanı ikram gibi, sadakat indirim gibi kalemlere yansır; ödeme satırı yazılmaz.
+  const cuts = allocationCuts(active, payments, pricing);
+  let cutTotal = 0;
+  let cutTax = 0;
+  let cutDiscount = 0;
+  let cutTreat = 0;
+  for (const l of active) {
+    const list = l.id ? cuts.rows.get(l.id) : undefined;
+    const p = l.id ? pricing?.lines.get(l.id) : undefined;
+    if (!list || !p || p.treat) continue;
+    const cut = Math.min(p.net, list.reduce((a, c) => a + c.amount, 0));
+    const treatPart = Math.min(cut, list.filter((c) => c.as === 'treat').reduce((a, c) => a + c.amount, 0));
+    cutTotal += cut;
+    cutTax += vatOf(p.net, l.taxRateBp) - vatOf(p.net - cut, l.taxRateBp);
+    cutDiscount += cut - treatPart;
+    cutTreat += cut >= p.net && treatPart > 0 ? p.gross - (cut - treatPart) : treatPart;
+  }
+  const serviceCut = Math.min(pricing?.serviceCharge ?? 0, cuts.service.reduce((a, c) => a + c.amount, 0));
+  if (serviceCut > 0 && pricing) {
+    cutTotal += serviceCut;
+    cutTax += pricing.serviceCharge ? Math.round((pricing.serviceChargeTax * serviceCut) / pricing.serviceCharge) : 0;
+    const treatService = Math.min(serviceCut, cuts.service.filter((c) => c.as === 'treat').reduce((a, c) => a + c.amount, 0));
+    cutTreat += treatService;
+    cutDiscount += serviceCut - treatService;
+  }
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -107,9 +192,9 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     soldAt: t.closedAt ?? t.openedAt,
     type: 'SALE',
     status: STATUS[t.status],
-    total: totals.total,
-    discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0),
-    taxTotal: totals.taxTotal,
+    total: totals.total - cutTotal,
+    discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount,
+    taxTotal: totals.taxTotal - cutTax,
     ...(t.discountName || t.discountReason ? { discountName: t.discountName ?? null, discountReason: t.discountReason ?? null } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
     // Masanın garsonu satışın personelidir (varsayılan: adisyonu açan).
@@ -123,27 +208,39 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     openedAt: t.openedAt,
     closedAt: t.closedAt,
     customerRef: t.customerRef,
-    tipTotal: 0,
-    serviceCharge: pricing?.serviceCharge ?? 0,
-    ...(pricing ? { treatTotal: pricing.treatTotal } : {}),
-    items: saleItems(active, pricing),
+    tipTotal: t.tipTotal ?? 0,
+    serviceCharge: (pricing?.serviceCharge ?? 0) - serviceCut,
+    ...(pricing ? { treatTotal: pricing.treatTotal + cutTreat } : {}),
+    items: saleItems(active, pricing, cuts.rows),
     removedItems: removedItems(lines),
-    payments: payments.map((p) => ({
-      method: p.kind,
-      label: p.name,
-      amount: p.amount,
-      paidAt: p.createdAt,
-      staffId: p.takenByMembershipId,
-      staffName: p.takenByName,
-      origin: 'Satış ekranı',
-    })),
+    payments: payments.filter((p) => !ALLOCATED_KINDS[p.kind]).map(salePayment),
+  };
+}
+
+/** POS-5: ödeme satırı durumu, banka künyesi ve kaynağıyla (başarısız/bekleyen/silinen toplamlara girmez). */
+function salePayment(p: MirrorPayment): NormalizedPayment {
+  const st = p.status ?? 'SUCCESS';
+  return {
+    method: p.kind,
+    label: p.name,
+    amount: p.amount,
+    paidAt: p.settledAt ?? p.createdAt,
+    staffId: p.takenByMembershipId,
+    staffName: p.takenByName,
+    origin: p.source && SOURCE_LABEL[p.source] ? `Satış ekranı · ${SOURCE_LABEL[p.source]}` : 'Satış ekranı',
+    ...(p.bankName ? { bankName: p.bankName } : {}),
+    ...(p.authCode ? { authCode: p.authCode } : {}),
+    ...(p.referenceNo ? { referenceNo: p.referenceNo } : {}),
+    ...(p.cardLast4 ? { cardLast4: p.cardLast4 } : {}),
+    ...(st === 'PENDING' ? { state: 'PENDING' as const } : st === 'FAILED' ? { state: 'FAILED' as const } : {}),
+    ...(st === 'VOIDED' ? { removed: true, removedByName: p.voidedByName ?? null } : {}),
   };
 }
 
 type SaleItemOut = NormalizedSale['items'][number];
 
 /** Adisyon satır ağacını satış satırlarına çevirir (sıra korunur). */
-export function saleItems(active: MirrorLine[], pricing?: Pricing): SaleItemOut[] {
+export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<string, Cut[]>): SaleItemOut[] {
   const kids = new Map<string, MirrorLine[]>();
   for (const l of active) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
   const out: SaleItemOut[] = [];
@@ -156,6 +253,14 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing): SaleItemOut[
     const root = rootOf(l);
     const disc = p.lineDiscount + p.ticketDiscount + p.promo;
     if (p.treat) return { treat: true, grossTotal: p.gross, total: 0 };
+    // POS-5: ödenmez / personel puanı / sadakat payı.
+    const list = l.id ? cuts?.get(l.id) : undefined;
+    if (list?.length) {
+      const cut = Math.min(p.net, list.reduce((a, c) => a + c.amount, 0));
+      const label = list[0].label;
+      if (cut >= p.net && list.some((c) => c.as === 'treat')) return { treat: true, grossTotal: p.gross, total: 0, discountName: label };
+      return { total: p.net - cut, grossTotal: p.gross, discountTotal: disc + cut, discountName: label, discountReason: root.discountReason ?? label };
+    }
     if (!disc) return {};
     return { total: p.net, grossTotal: p.gross, discountTotal: disc, discountName: root.discountName ?? root.promoName ?? null, discountReason: root.discountReason ?? (root.promoName ? 'Promosyon' : null) };
   };

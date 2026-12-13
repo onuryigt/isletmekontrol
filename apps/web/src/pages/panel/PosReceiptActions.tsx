@@ -1,0 +1,592 @@
+/**
+ * POS-5 (D·P14): satış ekranından gelen fişin panelden düzeltilmesi. Fiş
+ * ayrıntısında, kaynak "Satış ekranı" ise adisyon okunur: ödeme ekle
+ * (yöntem, tutar = kalan, not), adisyonu kapat (kalan varken pasif + neden),
+ * kalem kaldır / 14 gün içinde geri al, ödeme sil, yeniden aç, iadeler ve
+ * olay günlüğü zaman çizelgesi. Bütün işlemler satış ekranı motorundan
+ * geçer (yetki, onay kuralı, tutar eşitliği); kasa kapanışı onaylı günde
+ * parasal düzeltme yapılmaz (409 CLOSING_LOCKED).
+ */
+import AddIcon from '@mui/icons-material/Add';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Drawer,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
+
+import { ApiError } from '../../api/client';
+import { ErrorAlert, Loading } from '../../components/common';
+import { StatusBadge } from '../../components/ui';
+import { dsOf } from '../../design/ds';
+import { fmtDateTime, fmtMoney } from '../../lib/format';
+import {
+  type AdminPaymentStatus,
+  type AdminTicket,
+  type AdminTicketPayment,
+  closeBlocker,
+  eventAt,
+  eventText,
+  kurusText,
+  lineRemoveBlocker,
+  PANEL_PAY_KINDS,
+  PAYMENT_SOURCE_TEXT,
+  PAYMENT_STATUS_TEXT,
+  payKindText,
+  POS_ADMIN_TICKET_INVALIDATE,
+  positiveKurus,
+  remainingOf,
+  TICKET_STATUS_TEXT,
+  useAdminTicket,
+} from '../../lib/posPayments';
+import { financeQs } from '../../lib/finance';
+import { useAccountMutation } from '../../lib/queries';
+import { useSession } from '../../lib/session';
+
+const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
+const frame = (t: Parameters<typeof dsOf>[0]) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 });
+
+function Title({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mt: 3, mb: 1 }}>
+      <Typography component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>
+        {children}
+      </Typography>
+      {action}
+    </Stack>
+  );
+}
+
+const statusOf = (p: AdminTicketPayment): AdminPaymentStatus => p.status ?? 'SUCCESS';
+
+/** İşletmenin ödeme yöntemleri: şubenin işletmesi `/me/branches` ile bulunur. */
+function usePanelMethods(branchId: string, given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined, enabled: boolean) {
+  const { api, accountId } = useSession();
+  const branches = useQuery({
+    queryKey: ['pos-admin-branches', accountId],
+    queryFn: () => api.get<{ id: string; businessId: string }[]>('/me/branches?permission=SALES_VIEW'),
+    enabled: !!accountId && enabled && !given,
+  });
+  const businessId = branches.data?.find((b) => b.id === branchId)?.businessId;
+  const methods = useQuery({
+    queryKey: ['pos-payment-methods', accountId, `/pos/payment-methods${financeQs({ businessId })}`],
+    queryFn: () => api.get<{ methods: { id: string; name: string; kind: string; archived: boolean }[] }>(`/pos/payment-methods${financeQs({ businessId })}`),
+    enabled: !!accountId && enabled && !given && !!businessId,
+  });
+  const list = (given ?? methods.data?.methods ?? []).filter((m) => !m.archived && PANEL_PAY_KINDS.includes(m.kind));
+  return { list, pending: !given && (branches.isPending || (!!businessId && methods.isPending)), error: branches.error ?? methods.error };
+}
+
+/** Fiş ayrıntısının POS bölümü. Fiş POS adisyonu değilse ya da okunamıyorsa sessizce bilgi verir. */
+export function PosReceiptActions({ saleId, branchId }: { saleId: string; branchId: string }) {
+  const q = useAdminTicket(saleId, true);
+  const [adding, setAdding] = useState(false);
+  const [reasonFor, setReasonFor] = useState<ReasonTarget | null>(null);
+  const close = useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
+  const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
+  const closeHintId = useId();
+
+  if (q.isPending) return <Loading label="Adisyon yükleniyor" rows={2} />;
+  if (q.error) {
+    const e = q.error;
+    if (e instanceof ApiError && e.status === 404) return null;
+    if (e instanceof ApiError && e.status === 403)
+      return (
+        <Alert severity="info" sx={{ mt: 2 }}>
+          Bu adisyonu panelden düzeltme yetkiniz yok.
+        </Alert>
+      );
+    return <ErrorAlert error={e} />;
+  }
+  const data = q.data!;
+  const t = data.ticket;
+  const panel = data.panel;
+  const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false };
+  const rest = remainingOf(t);
+  const blocker = closeBlocker(t);
+  const locked = !!panel?.closingLocked;
+  const open = t.status === 'OPEN';
+  const addBlocker = !can.addPayment ? 'Ödeme alma yetkiniz yok.' : locked ? 'Günün kasa kapanışı onaylı.' : !open ? 'Adisyon açık değil; önce yeniden açın.' : rest <= 0 ? 'Kalan tutar yok.' : null;
+  const st = TICKET_STATUS_TEXT[t.status] ?? { label: t.status, status: 'info' as const };
+  const restorable = new Set(panel?.restorable ?? []);
+  // Silinen kalemlerin tamamı fişin "Silinen kalemler" bölümünde; burada yalnız geri alınabilenler.
+  const removed = (t.removed ?? []).filter((r) => restorable.has(r.id));
+  const events = data.events ?? [];
+  const refunds = data.refunds ?? [];
+
+  return (
+    <Box component="section" aria-label="Adisyon düzeltme" sx={{ mt: 3 }}>
+      <Title>Satış ekranı adisyonu #{t.number}</Title>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+        <StatusBadge status={st.status} label={st.label} />
+        {(t.reopenCount ?? 0) > 0 && <StatusBadge status="behind" label={`${t.reopenCount} kez yeniden açıldı`} />}
+        {t.partyName && <StatusBadge status="info" label={`Cari: ${t.partyName}`} />}
+      </Stack>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' }, gap: 2, m: 0 }}>
+        <Fact label="Toplam" value={fmtMoney(t.total)} />
+        <Fact label="Ödenen" value={fmtMoney(t.paidTotal)} />
+        <Fact label="Kalan" value={fmtMoney(rest)} strong={rest > 0} />
+        {(t.pendingTotal ?? 0) > 0 && <Fact label="Bekleyen" value={fmtMoney(t.pendingTotal!)} />}
+        {(t.tipTotal ?? 0) > 0 && <Fact label="Bahşiş" value={`${fmtMoney(t.tipTotal!)} (toplama girmez)`} />}
+        {(t.refundedTotal ?? 0) > 0 && <Fact label="İade" value={fmtMoney(t.refundedTotal!)} />}
+      </Box>
+      {locked && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          Bu iş gününün kasa kapanışı {panel?.closingApprovedByName ? `${panel.closingApprovedByName} tarafından ` : ''}onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.
+        </Alert>
+      )}
+      <ErrorAlert error={close.error ?? restore.error} />
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }} alignItems="center">
+        <DisabledHint hint={addBlocker}>
+          <Button variant="contained" startIcon={<AddIcon />} disabled={!!addBlocker} onClick={() => setAdding(true)}>
+            Ödeme ekle
+          </Button>
+        </DisabledHint>
+        {open && (
+          <Button variant="outlined" disabled={!!blocker || !can.close || close.isPending} aria-describedby={closeHintId} onClick={() => close.mutate(t.id)}>
+            Adisyonu kapat
+          </Button>
+        )}
+        {t.status === 'PAID' && can.reopen && (
+          <Button variant="outlined" onClick={() => setReasonFor({ kind: 'reopen', ticketId: t.id })}>
+            Yeniden aç
+          </Button>
+        )}
+        <Tooltip title="Fiş yazdırma, yazıcı bağlantısıyla (POS-6) gelir.">
+          <span>
+            <Button disabled>Tekrar yazdır</Button>
+          </span>
+        </Tooltip>
+      </Stack>
+      {open && (
+        <Typography id={closeHintId} variant="body2" color={blocker ? 'text.secondary' : 'success.main'} sx={{ mt: 0.75 }}>
+          {blocker ?? (can.close ? 'Ödemeler toplamı tutuyor; adisyon kapatılabilir.' : 'Adisyonu kapatma yetkiniz yok.')}
+        </Typography>
+      )}
+
+      <Title>Ödemeler</Title>
+      {t.payments.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Bu adisyona henüz ödeme alınmadı.
+        </Typography>
+      ) : (
+        <TableContainer sx={frame}>
+          <Table size="small" aria-label="Adisyon ödemeleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Yöntem</TableCell>
+                <TableCell>Durum</TableCell>
+                <TableCell>Kaynak</TableCell>
+                <TableCell>Alan</TableCell>
+                <TableCell align="right">Tutar</TableCell>
+                <TableCell align="right">İşlem</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {t.payments.map((p) => {
+                const s = statusOf(p);
+                const badge = PAYMENT_STATUS_TEXT[s] ?? { label: s, status: 'locked' as const };
+                const voidable = open && can.voidPayment && !locked && (s === 'SUCCESS' || s === 'PENDING');
+                return (
+                  <TableRow key={p.id}>
+                    <TableCell>
+                      {p.name}
+                      <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+                        {[payKindText(p.kind), p.bankName, p.cardLast4 ? `•••• ${p.cardLast4}` : null, p.note, p.voidReason ? `Silme sebebi: ${p.voidReason}` : null, p.edited ? 'Düzenlendi' : null].filter(Boolean).join(' · ')}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={badge.status} label={badge.label} />
+                    </TableCell>
+                    <TableCell>{p.source ? (PAYMENT_SOURCE_TEXT[p.source] ?? p.source) : '–'}</TableCell>
+                    <TableCell>{p.takenByName ?? '–'}</TableCell>
+                    <TableCell align="right" sx={numeric}>
+                      {fmtMoney(p.amount)}
+                      {(p.tip ?? 0) > 0 && (
+                        <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+                          + {fmtMoney(p.tip!)} bahşiş
+                        </Box>
+                      )}
+                    </TableCell>
+                    <TableCell align="right">
+                      {voidable ? (
+                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount)}` })} aria-label={`${p.name} ödemesini sil`}>
+                          Sil
+                        </Button>
+                      ) : (
+                        '–'
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {t.status === 'PAID' && can.voidPayment && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          Kapanmış adisyonda ödeme silinmez: önce yeniden açın ya da satış ekranından iade alın.
+        </Typography>
+      )}
+
+      <Title>Adisyon kalemleri</Title>
+      {t.lines.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Adisyonda kalem yok.
+        </Typography>
+      ) : (
+        <TableContainer sx={frame}>
+          <Table size="small" aria-label="Adisyon kalemleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Ürün</TableCell>
+                <TableCell align="right">Adet</TableCell>
+                <TableCell align="right">Ödenen adet</TableCell>
+                <TableCell align="right">Tutar</TableCell>
+                <TableCell align="right">İşlem</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {t.lines.map((l) => {
+                const why = lineRemoveBlocker(l, t.status, panel);
+                return (
+                  <TableRow key={l.id}>
+                    <TableCell>
+                      {l.name}
+                      {l.addedByName && (
+                        <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+                          {l.addedByName}
+                        </Box>
+                      )}
+                    </TableCell>
+                    <TableCell align="right" sx={numeric}>
+                      {l.quantity.toLocaleString('tr-TR')}
+                    </TableCell>
+                    <TableCell align="right" sx={numeric}>
+                      {(l.paidQuantity ?? 0).toLocaleString('tr-TR')}
+                      {(l.refundedQuantity ?? 0) > 0 && ` (iade ${l.refundedQuantity})`}
+                    </TableCell>
+                    <TableCell align="right" sx={numeric}>
+                      {fmtMoney(l.netTotal ?? l.displayTotal ?? l.total)}
+                    </TableCell>
+                    <TableCell align="right">
+                      <DisabledHint hint={why}>
+                        <Button size="small" color="error" disabled={!!why} onClick={() => setReasonFor({ kind: 'remove', ticketId: t.id, lineId: l.id, label: l.name, max: l.quantity - (t.status === 'OPEN' ? (l.paidQuantity ?? 0) : 0) })} aria-label={`${l.name} kalemini kaldır`}>
+                          Kaldır
+                        </Button>
+                      </DisabledHint>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {panel?.editUntil && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          Kapanmış adisyonda kalem kaldırma ve geri alma {fmtDateTime(panel.editUntil)} tarihine kadar ({panel.editWindowDays} gün) yapılabilir; kaldırma adisyonu yeniden açıp kapatır.
+        </Typography>
+      )}
+
+      {removed.length > 0 && (
+        <>
+          <Title>Geri alınabilir kalemler</Title>
+          <TableContainer sx={frame}>
+            <Table size="small" aria-label="Geri alınabilir kalemler">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Ürün</TableCell>
+                  <TableCell align="right">Adet</TableCell>
+                  <TableCell align="right">Tutar</TableCell>
+                  <TableCell>Kaldıran</TableCell>
+                  <TableCell>Sebep</TableCell>
+                  <TableCell align="right">İşlem</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {removed.map((r) => {
+                  const ok = can.removeLine && !locked;
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell>{r.name}</TableCell>
+                      <TableCell align="right" sx={numeric}>
+                        {r.quantity.toLocaleString('tr-TR')}
+                      </TableCell>
+                      <TableCell align="right" sx={numeric}>
+                        {fmtMoney(r.total)}
+                      </TableCell>
+                      <TableCell>
+                        {r.byName ?? '–'}
+                        {r.at && (
+                          <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+                            {fmtDateTime(r.at)}
+                          </Box>
+                        )}
+                      </TableCell>
+                      <TableCell>{[r.reason, r.note].filter(Boolean).join(' · ') || '–'}</TableCell>
+                      <TableCell align="right">
+                        {ok ? (
+                          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate({ id: t.id, lineId: r.id })} aria-label={`${r.name} kalemini geri al`}>
+                            Geri al
+                          </Button>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary" component="span">
+                            {locked ? 'Kasa kapanışı onaylı' : 'Yetki yok'}
+                          </Typography>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
+
+      {refunds.length > 0 && (
+        <>
+          <Title>İadeler</Title>
+          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="İadeler">
+            {refunds.map((r) => (
+              <Box component="li" key={r.id} sx={(th) => ({ ...frame(th), p: 1.25 })}>
+                <Stack direction="row" justifyContent="space-between" spacing={1}>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                    {r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade'}
+                    {r.seq ? ` #${r.seq}` : ''}
+                  </Typography>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14, ...numeric }}>{fmtMoney(r.amount)}</Typography>
+                </Stack>
+                <Typography variant="body2" color="text.secondary">
+                  {[r.byName, fmtDateTime(r.createdAt), r.reason].filter(Boolean).join(' · ')}
+                </Typography>
+                {!!r.lines?.length && (
+                  <Typography variant="body2" sx={{ mt: 0.5 }}>
+                    {r.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ')}
+                  </Typography>
+                )}
+              </Box>
+            ))}
+          </Stack>
+        </>
+      )}
+
+      <Title>Olay günlüğü</Title>
+      {events.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Kayıtlı olay yok.
+        </Typography>
+      ) : (
+        <Box component="ol" aria-label="Olay günlüğü" sx={{ listStyle: 'none', p: 0, m: 0, borderLeft: (th) => `2px solid ${dsOf(th).line}`, pl: 2 }}>
+          {events.map((e) => (
+            <Box component="li" key={e.id} sx={{ position: 'relative', pb: 1.25 }}>
+              <Box aria-hidden sx={(th) => ({ position: 'absolute', left: -21, top: 6, width: 8, height: 8, borderRadius: '50%', bgcolor: e.panel ? dsOf(th).accent : dsOf(th).ink3 })} />
+              <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{eventText(e)}</Typography>
+                {e.amount !== null && e.amount !== undefined && e.amount !== 0 && <Typography sx={{ fontSize: 13, ...numeric }}>{fmtMoney(e.amount)}</Typography>}
+                {e.panel && <StatusBadge status="info" label="Panel" />}
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                {[eventAt(e) ? fmtDateTime(eventAt(e)) : null, e.actorName, e.terminalName && e.terminalName !== 'Panel' ? e.terminalName : null, e.approverName ? `onay: ${e.approverName}` : null, eventReason(e.payload)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
+
+      {adding && <AddPaymentDrawer ticket={t} branchId={branchId} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
+      {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
+    </Box>
+  );
+}
+
+function eventReason(p: Record<string, unknown> | null | undefined): string | null {
+  if (!p) return null;
+  const parts = [p.reason, p.reasonNote ?? p.note].filter((x): x is string => typeof x === 'string' && !!x);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function Fact({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography component="dt" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>
+        {label}
+      </Typography>
+      <Typography component="dd" sx={{ m: 0, fontSize: 14, fontWeight: strong ? 700 : 400, ...numeric }}>
+        {value}
+      </Typography>
+    </Box>
+  );
+}
+
+/** Pasif düğmenin nedeni ipucunda (pasif düğme olay almadığı için sarmalanır). */
+function DisabledHint({ hint, children }: { hint: string | null; children: ReactNode }) {
+  if (!hint) return <>{children}</>;
+  return (
+    <Tooltip title={hint}>
+      <span>{children}</span>
+    </Tooltip>
+  );
+}
+
+// ---- Ödeme ekle çekmecesi ----
+
+function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { ticket: AdminTicket; branchId: string; given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined; remaining: number; onClose(): void }) {
+  const methods = usePanelMethods(branchId, given, true);
+  const [methodId, setMethodId] = useState('');
+  const [amount, setAmount] = useState(kurusText(remaining));
+  const [note, setNote] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useAccountMutation((api, body: { paymentMethodId: string; amount: number; note: string | null }) => api.post(`/pos-admin/tickets/${ticket.id}/payments`, body), POS_ADMIN_TICKET_INVALIDATE);
+  const picked = methodId || methods.list[0]?.id || '';
+  const titleId = useId();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const k = positiveKurus(amount);
+    if (!picked) return setProblem('Ödeme yöntemi seçin.');
+    if (k === null) return setProblem('Tutarı TL olarak yazın (ör. 120 ya da 85,50).');
+    if (k > remaining) return setProblem(`Tutar kalandan (${fmtMoney(remaining)}) fazla olamaz.`);
+    setProblem(null);
+    save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
+  };
+  return (
+    <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
+      <Box component="form" onSubmit={submit} noValidate>
+        <Typography id={titleId} component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 0.5 }}>
+          Ödeme ekle
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Adisyon #{ticket.number} · kalan {fmtMoney(remaining)}. Ödeme "Panel" kaynağıyla kaydedilir ve olay günlüğüne yazılır.
+        </Typography>
+        <Stack spacing={2}>
+          {methods.pending ? (
+            <Loading label="Ödeme yöntemleri yükleniyor" rows={1} />
+          ) : (
+            <TextField select label="Ödeme yöntemi" value={picked} onChange={(e) => setMethodId(e.target.value)} required helperText={methods.list.length ? 'Cari, sadakat, personel puanı ve ödenmez satış ekranından alınır.' : 'Panelden alınabilecek açık ödeme yöntemi yok.'}>
+              {methods.list.map((m) => (
+                <MenuItem key={m.id} value={m.id}>
+                  {m.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <ErrorAlert error={methods.error} />
+          <TextField label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText="Kalanın tamamı önerilir; kısmi ödeme de olur." />
+          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText="İsteğe bağlı. Örn. müşteri havaleyle ödedi." />
+          {problem && (
+            <Alert severity="error" role="alert">
+              {problem}
+            </Alert>
+          )}
+          <ErrorAlert error={save.error} />
+          <Stack direction="row" spacing={1} justifyContent="flex-end">
+            <Button onClick={onClose}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={save.isPending || !methods.list.length}>
+              Ödemeyi kaydet
+            </Button>
+          </Stack>
+        </Stack>
+      </Box>
+    </Drawer>
+  );
+}
+
+// ---- Sebep isteyen işlemler ----
+
+type ReasonTarget =
+  | { kind: 'remove'; ticketId: string; lineId: string; label: string; max: number }
+  | { kind: 'void'; ticketId: string; paymentId: string; label: string }
+  | { kind: 'reopen'; ticketId: string };
+
+const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
+  remove: { title: 'Kalemi kaldır', action: 'Kaldır', reasons: ['Hatalı giriş', 'Müşteri vazgeçti', 'Ürün gelmedi', 'Diğer'], hint: 'Kalem iptal edilir; tutarı adisyondan düşer. 14 gün içinde geri alınabilir.' },
+  void: { title: 'Ödemeyi sil', action: 'Sil', reasons: ['Yanlış yöntem', 'Yanlış tutar', 'Müşteri vazgeçti', 'Diğer'], hint: 'Kart ödemesi cihazda iptal edilir. Silinen ödeme fişte "silindi" olarak kalır, toplamlara girmez.' },
+  reopen: { title: 'Adisyonu yeniden aç', action: 'Yeniden aç', reasons: ['Ödeme düzeltme', 'Ürün eklenecek', 'Yanlış kapatıldı', 'Diğer'], hint: 'Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.' },
+};
+
+function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): void }) {
+  const copy = REASON_COPY[target.kind];
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [qty, setQty] = useState(target.kind === 'remove' ? String(target.max) : '');
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = useAccountMutation((api, body: Record<string, unknown>) => {
+    if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
+    if (target.kind === 'void') return api.post(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/void`, body);
+    return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
+  }, POS_ADMIN_TICKET_INVALIDATE);
+  const titleId = useId();
+  const subject = useMemo(() => ('label' in target ? target.label : null), [target]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!reason) return setProblem('Sebep seçin.');
+    if (reason === 'Diğer' && !note.trim()) return setProblem('"Diğer" seçince açıklama yazın.');
+    const body: Record<string, unknown> = { reason, reasonNote: note.trim() || null };
+    if (target.kind === 'remove') {
+      const n = Number(qty.replace(',', '.'));
+      if (!Number.isFinite(n) || n <= 0 || n > target.max) return setProblem(`Adet 0 ile ${target.max.toLocaleString('tr-TR')} arasında olmalı.`);
+      if (n !== target.max) body.quantity = n;
+    }
+    setProblem(null);
+    run.mutate(body, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <form onSubmit={submit} noValidate>
+        <DialogTitle id={titleId}>{copy.title}</DialogTitle>
+        <DialogContent>
+          {subject && <Typography sx={{ fontWeight: 600, mb: 1 }}>{subject}</Typography>}
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {copy.hint}
+          </Typography>
+          <Stack spacing={2}>
+            <TextField select label="Sebep" value={reason} onChange={(e) => setReason(e.target.value)} required>
+              {copy.reasons.map((r) => (
+                <MenuItem key={r} value={r}>
+                  {r}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField label="Açıklama" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
+            {target.kind === 'remove' && target.max > 1 && (
+              <TextField label="Adet" value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={`En çok ${target.max.toLocaleString('tr-TR')}`} />
+            )}
+            {problem && (
+              <Alert severity="error" role="alert">
+                {problem}
+              </Alert>
+            )}
+            <ErrorAlert error={run.error} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" variant="contained" color={target.kind === 'reopen' ? 'primary' : 'error'} disabled={run.isPending}>
+            {copy.action}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}

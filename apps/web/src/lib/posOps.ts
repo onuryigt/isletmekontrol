@@ -16,10 +16,10 @@ import { useSession } from './session';
 
 export type ServiceChargeKind = 'NONE' | 'FIXED' | 'PERCENT' | 'PER_GUEST';
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
-export type ReasonKindKey = 'VOID' | 'WASTE' | 'TREAT' | 'CANCEL' | 'DISCOUNT' | 'PRICE';
+export type ReasonKindKey = 'VOID' | 'WASTE' | 'TREAT' | 'CANCEL' | 'DISCOUNT' | 'PRICE' | 'UNPAID' | 'REFUND' | 'PAYMENT_VOID' | 'REOPEN';
 export type OpsDiscountType = 'PERCENT' | 'AMOUNT';
 export type DiscountScope = 'ANY' | 'LINE' | 'TICKET';
-export type ApprovalActionKey = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND';
+export type ApprovalActionKey = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'PAYMENT_EDIT' | 'REOPEN';
 
 export interface OpsPolicy {
   serviceChargeType: ServiceChargeKind;
@@ -30,6 +30,13 @@ export interface OpsPolicy {
   /** Tam yüzde (10 = %10). */
   allowedDiscountRates: number[];
   onlyDefinedDiscounts: boolean;
+  // ---- POS-5 (eski sunucuda yok) ----
+  accountsEnabled?: boolean;
+  tipDistribution?: 'TAKER' | 'WAITER' | 'POOL';
+  branchStaffPoints?: boolean;
+  staffNoFreeExtras?: boolean;
+  excludeAccountFromAvg?: boolean;
+  excludeTreatFromAvg?: boolean;
   updatedByName?: string | null;
   updatedAt?: string | null;
 }
@@ -341,4 +348,9 @@ export const OPS_PERMISSION_TEXT: Record<string, string> = {
   POS_PRICE_OVERRIDE: 'fiyat değiştirme yetkisi',
   POS_WASTE: 'zayi yetkisi',
   POS_DISCOUNT: 'indirim yetkisi',
+  // POS-5
+  POS_PAYMENT_VOID: 'ödeme silme yetkisi',
+  POS_PAYMENT_EDIT: 'ödeme düzenleme yetkisi',
+  POS_REFUND: 'iade yetkisi',
+  POS_REOPEN: 'yeniden açma yetkisi',
 };
