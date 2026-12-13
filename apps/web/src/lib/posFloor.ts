@@ -57,6 +57,13 @@ export interface PosSettingsValues {
   hideSoftKeyboard: boolean;
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // POS-4 (eski sunucuda yok: varsayılan kapalı)
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
   /** D3-13: renk zamanlayıcısı tabanı (son sipariş ya da açılış). */
   colorBase: ColorBase;
 }
@@ -88,11 +95,17 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
   colorBase: 'LAST_ORDER',
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
-export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' }[] = [
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' }[] = [
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
@@ -114,6 +127,12 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+  { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },
+  { key: 'noteOnVoid', label: 'İptalde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnWaste', label: 'Zayide açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
 ];
 
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */

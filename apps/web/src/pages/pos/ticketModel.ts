@@ -36,16 +36,24 @@ export function vatOf(gross: number, rateBp: number): number {
   return Math.sign(gross) * (g - net);
 }
 
-function retotal(lines: ViewLine[]): { total: number; taxTotal: number; itemCount: number } {
+/**
+ * İyimser toplam. POS-4: ikram kalem 0, kalem indirimi düşülür; adisyon
+ * indirimi ve servis ücreti sunucunun son tutarıyla yaklaşık eklenir (yanıt
+ * gelince sunucunun toplamı geçer).
+ */
+function retotal(lines: ViewLine[], base?: Pick<Ticket, 'discount' | 'serviceChargeTotal' | 'promoTotal' | 'lines'> | null): { total: number; taxTotal: number; itemCount: number } {
   let total = 0;
   let taxTotal = 0;
   let itemCount = 0;
   for (const l of lines) {
-    const t = shownTotal(l);
+    const t = l.treat ? 0 : Math.max(0, shownTotal(l) - (l.discount?.amount ?? 0) - (l.promo?.amount ?? 0));
     total += t;
     taxTotal += vatOf(t, l.taxRateBp);
     itemCount += l.quantity;
   }
+  // Adisyon kapsamlı promosyon: toplam promosyondan kalem promosyonları düşülünce kalan.
+  const ticketPromo = Math.max(0, (base?.promoTotal ?? 0) - (base?.lines ?? []).reduce((a, l) => a + (l.promo?.amount ?? 0), 0));
+  total = Math.max(0, total - ticketPromo - (base?.discount?.amount ?? 0)) + (base?.serviceChargeTotal ?? 0);
   return { total, taxTotal, itemCount };
 }
 
@@ -183,13 +191,18 @@ export function applyOptimistic(
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       // Seçimsiz ürün aynı seçimsiz kalemle birleşir; seçimli kalemin birleşmesine sunucu karar verir.
       // Kg kalemleri birleşmez: her tartım ayrı satır (POS-1b).
-      const same = configured || item.saleUnit === 'KG' ? -1 : lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price && !l.children?.length && !l.note);
+      // POS-4: açık fiyatlı ürün ayrı kalemdir; ikram/indirimli ya da kayda geçmiş kalemle birleşmez.
+      const same =
+        configured || item.saleUnit === 'KG' || cmd.unitPrice !== undefined || item.openPrice
+          ? -1
+          : lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price && !l.children?.length && !l.note && !l.treat && !l.discount && l.sent !== true);
       if (same >= 0) {
         const l = lines[same];
         const quantity = l.quantity + qty;
         lines[same] = { ...l, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity) };
       } else {
-        const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: item.price, unit: item.price, children: [] };
+        const price = cmd.unitPrice ?? item.price;
+        const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
         lines.push(pendingLine(item, `tmp-${opId}`, p, qty, cmd.note));
       }
       touched = true;
@@ -227,7 +240,7 @@ export function applyOptimistic(
   }
   const base = ticket ?? EMPTY;
   if (!touched) return base;
-  return { ...base, lines, ...retotal(lines) };
+  return { ...base, lines, ...retotal(lines, ticket) };
 }
 
 function pendingLine(item: SaleItem, id: string, p: { name: string; unitPrice: number; unit: number; children: TicketChildLine[] }, qty: number, note: string | null | undefined): ViewLine {

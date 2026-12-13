@@ -173,7 +173,7 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Tükenen ürünler', 'Ayarlar ve profiller', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im"]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
@@ -219,6 +219,39 @@ describe('satış kataloğu', () => {
       active: true,
     });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ürün ekle' })).not.toBeInTheDocument());
+  });
+
+  it('açık fiyatlı ürün anahtarı openPrice gönderir; kapatılınca false gider', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), {
+        'POST /pos/menu/items': (r: FakeRequest) => reply(201, item({ id: 'new', name: r.body.name })),
+        'GET /pos/menu': menu({ items: [item({ openPrice: true })] }),
+        [`PATCH /pos/menu/items/${ITEM_ID}`]: item(),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ürün ekle' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
+    await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Günün balığı');
+    await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '400');
+    const sw = within(dialog).getByRole('switch', { name: 'Açık fiyatlı ürün (fiyat satışta sorulur)' });
+    expect(sw).toHaveAccessibleDescription(/önerilen fiyat/);
+    await user.click(sw);
+    await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
+    expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Günün balığı', price: 40000, openPrice: true });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ürün ekle' })).not.toBeInTheDocument());
+
+    // Düzenlemede değişmezse gönderilmez; kapatılınca false gider.
+    await user.click(screen.getByRole('button', { name: 'Latte ürününü düzenle' }));
+    dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    const edit = within(dialog).getByRole('switch', { name: 'Açık fiyatlı ürün (fiyat satışta sorulur)' });
+    expect(edit).toBeChecked();
+    await user.click(edit);
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)[0].body).toMatchObject({ openPrice: false });
   });
 
   it('arşivdeki aynı ürün için "Arşivden geri al" sunar', async () => {

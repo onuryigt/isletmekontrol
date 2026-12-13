@@ -23,7 +23,7 @@ const PARENT_TEXT: Record<ParentLayer, { from: string; reset: string }> = {
   profile: { from: 'Profilden', reset: 'Profile bırak' },
 };
 
-const GROUPS = ['Akış', 'Masa', 'Cihaz'] as const;
+const GROUPS = ['Akış', 'Masa', 'Cihaz', 'İşlemler'] as const;
 
 function EnumField<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Record<T, string>; onChange(v: T): void; disabled?: boolean }) {
   return (

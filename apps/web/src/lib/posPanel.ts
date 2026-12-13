@@ -23,6 +23,12 @@ export const POS_PATHS = {
   floor: '/panel/satis-ekrani/salon',
   /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
   settings: '/panel/satis-ekrani/ayarlar',
+  /** POS-4: servis ücreti, indirim türleri, sebepler, onay kuralları, rol limitleri. */
+  opsRules: '/panel/satis-ekrani/islem-kurallari',
+  /** POS-4: ikram, iptal, indirim… günlüğü ve şüpheli işlemler. */
+  opsLog: '/panel/satis-ekrani/islem-gunlugu',
+  /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
+  promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-3 geriye dönük (D3-8): şubenin tükendi listesi. */
   stockOuts: '/panel/satis-ekrani/tukenenler',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */

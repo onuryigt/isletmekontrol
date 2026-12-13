@@ -75,6 +75,13 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
   /**
    * Renk zamanlayıcısının tabanı (D3-13): LAST_ORDER son siparişten (Kardo ile
    * aynı, K kod/A:145), OPENED masanın açılışından. Bölüm kendi tabanını seçebilir.
@@ -110,6 +117,12 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
   colorBase: 'LAST_ORDER',
 };
 

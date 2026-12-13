@@ -117,6 +117,8 @@ export class CreateItemDto {
   @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
   /** POS-2b: menü ürünü fişte tek satır. */
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
+  /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
+  @IsOptional() @IsBoolean() openPrice?: boolean;
 }
 
 export class UpdateItemDto {
@@ -139,6 +141,8 @@ export class UpdateItemDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Matches(BARCODE, BARCODE_MSG) barcodes?: string[];
   @IsOptional() @IsBoolean() splitOptionsPerUnit?: boolean;
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
+  /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
+  @IsOptional() @IsBoolean() openPrice?: boolean;
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
@@ -399,7 +403,23 @@ export class UnitSelectionDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
 }
 
-export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE'] as const;
+export const COMMAND_TYPES = [
+  'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE',
+  // POS-4
+  'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
+] as const;
+
+/** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
+export class ApprovalPinDto {
+  @IsUUID() membershipId!: string;
+  @IsString() @Matches(/^\d{4,6}$/) pin!: string;
+}
+
+/** POS-4 MOVE_LINES: taşınacak kalem ve (kısmi taşımada) adet. */
+export class MoveLineDto {
+  @IsUUID() lineId!: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
+}
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
@@ -436,4 +456,26 @@ export class TicketCommandDto {
   @IsOptional() @IsIn(['ORDERING', 'BILL', 'PAYING']) stage?: 'ORDERING' | 'BILL' | 'PAYING';
   /** POS-2b ADD_ITEM: "seçenekleri adet boyunca dağıt" — her adedin seçimi ayrı (adet = liste uzunluğu). */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => UnitSelectionDto) units?: UnitSelectionDto[];
+  // ---- POS-4 ----
+  /** TREAT / VOID_LINE / WASTE_LINE / DISCOUNT / PRICE_OVERRIDE / CANCEL_TICKET: sebep (listeden). */
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80) reason?: string;
+  /** Sebebin açıklaması (ayar ya da "Diğer" sebebi zorunlu kılabilir). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
+  /** DISCOUNT: tanımlı indirim türü ya da elle tür ve değer (PERCENT: on binde, AMOUNT: kuruş). */
+  @IsOptional() @IsUUID() discountId?: string;
+  @IsOptional() @IsIn(['PERCENT', 'AMOUNT']) discountType?: 'PERCENT' | 'AMOUNT';
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) discountValue?: number;
+  /** SERVICE_CHARGE: işletmenin servis ücretini uygula ya da kaldır. */
+  @IsOptional() @IsIn(['APPLY', 'REMOVE']) serviceCharge?: 'APPLY' | 'REMOVE';
+  /** PRICE_OVERRIDE / ADD_ITEM (açık fiyatlı ürün): birim fiyat, kuruş. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) unitPrice?: number;
+  /** MOVE_TABLE / MOVE_LINES: hedef masa. */
+  @IsOptional() @IsUUID() tableId?: string;
+  /** MERGE / MOVE_LINES: hedef adisyon; UNDO_MERGE: birleştirilmiş (kapanmış) adisyon. */
+  @IsOptional() @IsUUID() targetTicketId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines?: MoveLineDto[];
+  /** SET_TICKET_NOTE: adisyon notu (boş: kaldırır). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
+  /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
