@@ -29,10 +29,12 @@ import { useSearchParams } from 'react-router-dom';
 
 import type { AccountModule, BillingOverview, BillingPeriod, BillingProfile, Payment, Quote } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { Meter } from '../../components/ui';
 import { MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { readPlanIntent, savePlanIntent } from '../../lib/planIntent';
 import { useAccountMutation, useModules } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { branchUsageText, paymentsSummary, periodProgress, periodText } from './billingInsights';
 
 const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
 export const tl = (kurus: number) => money.format(kurus / 100);
@@ -224,6 +226,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
   const st = statusLine(o);
   const s = o.subscription;
   const paid = !!s && o.account.status === 'ACTIVE';
+  const progress = s && s.status !== 'CANCELED' ? periodProgress(s, new Date()) : null;
   const canUpdateCard = paid && !!o.provider.cardUpdate;
   const [confirmCard, setConfirmCard] = useState(false);
   const [notice, setNotice] = useState('');
@@ -245,7 +248,23 @@ function StatusCard({ o }: { o: BillingOverview }) {
         <Divider sx={{ my: 2 }} />
         <Stack spacing={1}>
           <Row label="Etkin şube" value={o.branches.limit === null ? String(o.branches.active) : `${o.branches.active} / ${o.branches.limit}`} />
+          {o.branches.limit !== null && (
+            <Box>
+              <Meter value={o.branches.active} max={o.branches.limit} label="Şube kullanımı" height={6} />
+              <Typography variant="caption" color="text.secondary">
+                {branchUsageText(o.branches)}
+              </Typography>
+            </Box>
+          )}
           {s && <Row label="Ödeme dönemi" value={PERIOD_LABEL[s.period]} />}
+          {s && progress && (
+            <Box>
+              <Meter value={progress.elapsed} max={progress.total} label="Dönem ilerlemesi" height={6} />
+              <Typography variant="caption" color="text.secondary">
+                {periodText(progress, s.cancelAtPeriodEnd)}
+              </Typography>
+            </Box>
+          )}
           {s?.modules && <Row label="Modüller" value={moduleList(s.modules)} />}
           {s?.nextModules && !s.cancelAtPeriodEnd && <Row label={`${day(s.currentPeriodEnd)} sonrası modüller`} value={moduleList(s.nextModules)} />}
           {s?.paymentMethodLabel && (
@@ -865,6 +884,11 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
         <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
           Ödemeler
         </Typography>
+        {paymentsSummary(payments, new Date()).length > 0 && (
+          <Typography variant="body2" color="text.secondary" aria-label="Ödeme özeti" sx={{ mb: 1.5 }}>
+            {paymentsSummary(payments, new Date()).join(' ')}
+          </Typography>
+        )}
         {payments.length === 0 ? (
           <Typography color="text.secondary">Henüz ödeme yok.</Typography>
         ) : (
