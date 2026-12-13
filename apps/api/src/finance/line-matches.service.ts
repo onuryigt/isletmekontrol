@@ -1,0 +1,413 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { PermissionKey } from '../access/permissions';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { moduleDisabled } from '../modules/errors';
+import { actorName, requireAny } from './finance-common';
+import { normalizeTaxId } from './ledger';
+import { clean, coversAnyBranch } from './ledger-common';
+import { applyMultiplier, codeKeyOf, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
+import { LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
+
+/** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
+export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
+
+const MAX_LIST = 500;
+
+type MatchRow = Prisma.InvoiceLineMatchGetPayload<object>;
+
+export interface ResolvedLine {
+  match: {
+    id: string;
+    basis: MatchBasis;
+    productId: string;
+    productName: string;
+    productCode: string;
+    unitId: string;
+    unitName: string;
+    multiplier: number;
+  } | null;
+  /** Eşleşme yoksa tek aday önerisi. */
+  suggestion: { productId: string; productName: string; productCode: string; unitId: string; unitName: string } | null;
+}
+
+/** Stok modülü kapalıysa eşleşme kullanılamaz (stok kartı yoktur). */
+export function requireStock(access: Access) {
+  if (!access.moduleEnabled('STOCK')) throw moduleDisabled('STOCK');
+}
+
+/** İşletmenin etkin eşleşmeleri, ürün ve birim adlarıyla. */
+async function activeRules(tx: Tx, businessId: string) {
+  return tx.invoiceLineMatch.findMany({ where: { businessId, archivedAt: null } });
+}
+
+async function productInfo(tx: Tx, ids: string[]) {
+  if (!ids.length) return new Map<string, { id: string; name: string; code: string; unitId: string; archivedAt: Date | null }>();
+  const rows = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, unitId: true, archivedAt: true } });
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+async function unitNames(tx: Tx, ids: string[]) {
+  if (!ids.length) return new Map<string, string>();
+  const rows = await tx.stockUnit.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/**
+ * Satırları eşleşmelere göre çözer (yazmaz). Eşleşme yoksa tek aday
+ * önerisi döner. Arşivlenmiş stok kartına giden eşleşme yok sayılır.
+ */
+export async function resolveLines(tx: Tx, businessId: string, taxId: string | null, lines: ResolveLineDto[]): Promise<ResolvedLine[]> {
+  const rules = await activeRules(tx, businessId);
+  const picked = lines.map((l) => pickMatch(rules, taxId, l));
+  const needSuggest = picked.some((p) => !p);
+  let candidates: (ProductCandidate & { unitId: string })[] = [];
+  if (needSuggest) {
+    const products = await tx.stockProduct.findMany({
+      where: { businessId, archivedAt: null },
+      select: { id: true, name: true, code: true, unitId: true, barcodes: { select: { barcode: true } } },
+      take: 5000,
+    });
+    candidates = products.map((p) => ({ id: p.id, name: p.name, code: p.code, unitId: p.unitId, barcodes: p.barcodes.map((b) => b.barcode) }));
+  }
+  const products = await productInfo(tx, picked.filter((p) => p).map((p) => p!.rule.productId));
+  const units = await unitNames(tx, [...picked.filter((p) => p).map((p) => p!.rule.unitId), ...candidates.map((c) => c.unitId)]);
+  return lines.map((l, i) => {
+    const p = picked[i];
+    const product = p ? products.get(p.rule.productId) : undefined;
+    if (p && product && !product.archivedAt) {
+      return {
+        match: {
+          id: p.rule.id,
+          basis: p.basis,
+          productId: product.id,
+          productName: product.name,
+          productCode: product.code,
+          unitId: p.rule.unitId,
+          unitName: units.get(p.rule.unitId) ?? '',
+          multiplier: Number(p.rule.multiplier),
+        },
+        suggestion: null,
+      };
+    }
+    const s = suggestProduct(l, candidates) as (ProductCandidate & { unitId: string }) | null;
+    return { match: null, suggestion: s ? { productId: s.id, productName: s.name, productCode: s.code, unitId: s.unitId, unitName: units.get(s.unitId) ?? '' } : null };
+  });
+}
+
+/** Eşleşmeyi satıra uygular: stok bağlantısı ve çarpan (miktar ve birim fiyat). */
+export function applyResolved<T extends { quantity: number; unitPrice: number; unit: string }>(line: T, r: ResolvedLine): T & { stockProductId?: string; stockUnitId?: string } {
+  if (!r.match) return line;
+  const { quantity, unitPrice } = applyMultiplier(line.quantity, line.unitPrice, r.match.multiplier);
+  return {
+    ...line,
+    quantity,
+    unitPrice,
+    unit: r.match.multiplier !== 1 && r.match.unitName ? r.match.unitName.slice(0, 20) : line.unit,
+    stockProductId: r.match.productId,
+    stockUnitId: r.match.unitId,
+  };
+}
+
+/**
+ * Onaylanan alış faturasından öğrenir: tedarikçinin VKN'si ve satır adı ->
+ * stok kartı. Elle girilmiş eşleşmeye dokunmaz; öğrenilmiş eşleşme başka
+ * karta bağlandıysa güncellenir.
+ */
+export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string, actor: string): Promise<number> {
+  const inv = await tx.ledgerInvoice.findUnique({
+    where: { id: invoiceId },
+    select: { kind: true, partyType: true, businessId: true, party: { select: { taxId: true } } },
+  });
+  if (!inv || inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER' || !inv.party?.taxId) return 0;
+  const taxId = inv.party.taxId;
+  const lines = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId, stockProductId: { not: null } }, select: { productName: true, stockProductId: true, stockUnitId: true } });
+  if (!lines.length) return 0;
+  const products = await productInfo(tx, [...new Set(lines.map((l) => l.stockProductId as string))]);
+  const existing = await tx.invoiceLineMatch.findMany({ where: { businessId: inv.businessId, archivedAt: null, supplierTaxId: taxId, textKey: { in: lines.map((l) => textKeyOf(l.productName)).filter((k): k is string => !!k) } } });
+  const byKey = new Map(existing.map((m) => [m.textKey as string, m]));
+  let learned = 0;
+  const seen = new Set<string>();
+  for (const l of lines) {
+    const key = textKeyOf(l.productName);
+    const product = products.get(l.stockProductId as string);
+    if (!key || !product || seen.has(key)) continue;
+    seen.add(key);
+    const unitId = l.stockUnitId ?? product.unitId;
+    const cur = byKey.get(key);
+    if (!cur) {
+      await tx.invoiceLineMatch.create({
+        data: {
+          accountId: access.accountId,
+          businessId: inv.businessId,
+          supplierTaxId: taxId,
+          lineText: l.productName.slice(0, 160),
+          textKey: key,
+          productId: product.id,
+          unitId,
+          source: 'LEARNED',
+          useCount: 1,
+          lastUsedAt: new Date(),
+          createdById: access.membershipId,
+          createdByName: actor,
+        },
+      });
+      learned += 1;
+    } else if (cur.productId === product.id) {
+      await tx.invoiceLineMatch.update({ where: { id: cur.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
+    } else if (cur.source === 'LEARNED') {
+      await tx.invoiceLineMatch.update({ where: { id: cur.id }, data: { productId: product.id, unitId, multiplier: 1, useCount: 1, lastUsedAt: new Date() } });
+      learned += 1;
+    }
+  }
+  return learned;
+}
+
+@Injectable()
+export class LineMatchesService {
+  constructor(private readonly db: PrismaService) {}
+
+  private async assertBusiness(tx: Tx, access: Access, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true } });
+    if (!b) throw new NotFoundException('İşletme bulunamadı.');
+    if (!(await coversAnyBranch(tx, access, businessId, LINE_MATCH_PERMS))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
+  }
+
+  private async view(tx: Tx, rows: MatchRow[]) {
+    const products = await productInfo(tx, [...new Set(rows.map((r) => r.productId))]);
+    const units = await unitNames(tx, [...new Set(rows.map((r) => r.unitId))]);
+    const parties = rows.some((r) => r.supplierTaxId)
+      ? await tx.ledgerParty.findMany({ where: { businessId: { in: [...new Set(rows.map((r) => r.businessId))] }, taxId: { in: rows.map((r) => r.supplierTaxId).filter((t): t is string => !!t) } }, select: { taxId: true, name: true } })
+      : [];
+    const partyOf = new Map(parties.map((p) => [p.taxId as string, p.name]));
+    return rows.map((r) => {
+      const p = products.get(r.productId);
+      return {
+        id: r.id,
+        businessId: r.businessId,
+        supplierTaxId: r.supplierTaxId,
+        supplierName: r.supplierTaxId ? (partyOf.get(r.supplierTaxId) ?? null) : null,
+        lineText: r.lineText,
+        barcode: r.barcode,
+        supplierCode: r.supplierCode,
+        productId: r.productId,
+        productName: p?.name ?? '',
+        productCode: p?.code ?? '',
+        productArchived: !!p?.archivedAt,
+        unitId: r.unitId,
+        unitName: units.get(r.unitId) ?? '',
+        multiplier: Number(r.multiplier),
+        source: r.source,
+        useCount: r.useCount,
+        lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
+        archivedAt: r.archivedAt?.toISOString() ?? null,
+        createdByName: r.createdByName,
+        updatedAt: r.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  list(access: Access, q: LineMatchQueryDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, q.businessId);
+      const term = clean(q.q);
+      const where: Prisma.InvoiceLineMatchWhereInput = {
+        businessId: q.businessId,
+        archivedAt: q.archived ? { not: null } : null,
+        ...(q.supplierTaxId ? { supplierTaxId: normalizeTaxId(q.supplierTaxId) } : {}),
+        ...(term
+          ? {
+              OR: [
+                { lineText: { contains: term, mode: 'insensitive' } },
+                { textKey: { contains: textKeyOf(term) ?? term } },
+                { barcode: { contains: term.toUpperCase() } },
+                { supplierCode: { contains: term.toUpperCase() } },
+                { supplierTaxId: { contains: term } },
+              ],
+            }
+          : {}),
+      };
+      const [total, rows] = await Promise.all([
+        tx.invoiceLineMatch.count({ where }),
+        tx.invoiceLineMatch.findMany({ where, orderBy: [{ updatedAt: 'desc' }], take: q.limit ?? 100, skip: q.offset ?? 0 }),
+      ]);
+      return { total, items: await this.view(tx, rows) };
+    });
+  }
+
+  /**
+   * Eşlenmemiş satırlar: alış faturalarında stok kartına bağlanmamış ve
+   * gelen (aktarılmamış) e-Faturalardaki, eşleşmesi olmayan satır adları.
+   * Her biri için tek aday önerisi de döner.
+   */
+  unmatched(access: Access, q: UnmatchedQueryDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, q.businessId);
+      const fromInvoices = await tx.$queryRaw<{ name: string; tax_id: string | null; supplier: string | null; n: bigint; last: Date }[]>`
+        SELECT l.product_name AS name, p.tax_id, p.name AS supplier, count(*)::bigint AS n, max(i.document_date) AS last
+          FROM ledger_invoice_lines l
+          JOIN ledger_invoices i ON i.id = l.invoice_id
+          LEFT JOIN ledger_parties p ON p.id = i.party_id
+         WHERE i.business_id = ${q.businessId}::uuid AND i.kind = 'PURCHASE' AND i.status <> 'CANCELLED' AND l.stock_product_id IS NULL
+         GROUP BY l.product_name, p.tax_id, p.name
+         ORDER BY max(i.document_date) DESC
+         LIMIT 2000`;
+      const fromIncoming = await tx.$queryRaw<{ name: string; tax_id: string; supplier: string; barcode: string | null; code: string | null; n: bigint; last: Date }[]>`
+        SELECT l.name, e.sender_tax_id AS tax_id, e.sender_name AS supplier, max(l.barcode) AS barcode, max(l.seller_code) AS code, count(*)::bigint AS n, max(e.issue_date) AS last
+          FROM incoming_einvoice_lines l
+          JOIN incoming_einvoices e ON e.id = l.incoming_id
+         WHERE e.business_id = ${q.businessId}::uuid AND e.status = 'NEW'
+         GROUP BY l.name, e.sender_tax_id, e.sender_name
+         ORDER BY max(e.issue_date) DESC
+         LIMIT 2000`;
+      const merged = new Map<string, { name: string; supplierTaxId: string | null; supplierName: string | null; barcode: string | null; code: string | null; count: number; lastDate: string }>();
+      for (const r of [...fromIncoming.map((x) => ({ ...x })), ...fromInvoices.map((x) => ({ ...x, barcode: null, code: null }))]) {
+        const key = `${r.tax_id ?? ''}|${textKeyOf(r.name)}`;
+        const cur = merged.get(key);
+        const last = r.last.toISOString().slice(0, 10);
+        if (cur) {
+          cur.count += Number(r.n);
+          if (last > cur.lastDate) cur.lastDate = last;
+          cur.barcode ??= r.barcode;
+          cur.code ??= r.code;
+        } else merged.set(key, { name: r.name, supplierTaxId: r.tax_id, supplierName: r.supplier, barcode: r.barcode, code: r.code, count: Number(r.n), lastDate: last });
+      }
+      const term = textKeyOf(q.q);
+      let items = [...merged.values()].filter((m) => !term || (textKeyOf(m.name) ?? '').includes(term) || (m.supplierName ?? '').toLocaleLowerCase('tr-TR').includes(term) || (m.supplierTaxId ?? '').includes(term));
+      // Eşleşmesi olanlar listeden çıkar (tedarikçiye göre ayrı ayrı çözülür).
+      const out: (typeof items[number] & { suggestion: ResolvedLine['suggestion'] })[] = [];
+      const byTax = new Map<string, typeof items>();
+      for (const m of items) {
+        const k = m.supplierTaxId ?? '';
+        byTax.set(k, [...(byTax.get(k) ?? []), m]);
+      }
+      for (const [tax, group] of byTax) {
+        const res = await resolveLines(tx, q.businessId, tax || null, group.map((g) => ({ name: g.name, barcode: g.barcode, code: g.code })));
+        group.forEach((g, i) => {
+          if (!res[i].match) out.push({ ...g, suggestion: res[i].suggestion });
+        });
+      }
+      items = out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : a.name.localeCompare(b.name, 'tr')));
+      return { total: items.length, items: items.slice(0, q.limit ?? 200) };
+    });
+  }
+
+  private async validate(tx: Tx, businessId: string, dto: SaveLineMatchDto) {
+    const product = await tx.stockProduct.findUnique({ where: { id: dto.productId }, select: { id: true, name: true, businessId: true, archivedAt: true, unit: { select: { family: true } } } });
+    if (!product || product.businessId !== businessId) throw new BadRequestException('Stok kartı bu işletmeye ait değil.');
+    if (product.archivedAt) throw new BadRequestException('Arşivlenmiş stok kartına eşlenemez.');
+    const unit = await tx.stockUnit.findUnique({ where: { id: dto.unitId }, select: { id: true, name: true, family: true, archivedAt: true } });
+    if (!unit) throw new BadRequestException('Birim bulunamadı.');
+    if (unit.family !== product.unit.family) throw new BadRequestException(`${unit.name} birimi ${product.name} kartının birimine çevrilemez.`);
+    const taxId = normalizeTaxId(dto.supplierTaxId ?? null);
+    if (taxId && !/^\d{10,11}$/.test(taxId)) throw new BadRequestException('Tedarikçi VKN 10, TCKN 11 haneli olmalı.');
+    const lineText = clean(dto.lineText ?? null)?.slice(0, 160) ?? null;
+    const barcode = codeKeyOf(dto.barcode);
+    const supplierCode = codeKeyOf(dto.supplierCode);
+    if (!lineText && !barcode && !supplierCode) throw new BadRequestException('Fatura satırı, barkod ya da stok kodundan en az biri girilmeli.');
+    return { taxId, lineText, textKey: textKeyOf(lineText), barcode, supplierCode, product, unit };
+  }
+
+  private duplicate(e: unknown) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      return new ConflictException({ statusCode: 409, code: 'LINE_MATCH_EXISTS', message: 'Bu tedarikçi ve satır adı için bir eşleşme zaten var.' });
+    }
+    return e;
+  }
+
+  create(access: Access, dto: SaveLineMatchDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      const v = await this.validate(tx, dto.businessId, dto);
+      const actor = await actorName(tx, access);
+      let row: MatchRow;
+      try {
+        row = await tx.invoiceLineMatch.create({
+          data: {
+            accountId: access.accountId,
+            businessId: dto.businessId,
+            supplierTaxId: v.taxId,
+            lineText: v.lineText,
+            textKey: v.textKey,
+            barcode: v.barcode,
+            supplierCode: v.supplierCode,
+            productId: v.product.id,
+            unitId: v.unit.id,
+            multiplier: dto.multiplier ?? 1,
+            source: 'MANUAL',
+            createdById: access.membershipId,
+            createdByName: actor,
+          },
+        });
+      } catch (e) {
+        throw this.duplicate(e);
+      }
+      await audit(tx, access, { action: 'line_match.saved', entityType: 'LINE_MATCH', entityId: row.id, meta: { lineText: v.lineText, supplierTaxId: v.taxId, barcode: v.barcode, supplierCode: v.supplierCode, product: v.product.name, unit: v.unit.name, multiplier: dto.multiplier ?? 1 } });
+      return (await this.view(tx, [row]))[0];
+    });
+  }
+
+  update(access: Access, id: string, dto: SaveLineMatchDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
+      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
+      await this.assertBusiness(tx, access, cur.businessId);
+      if (dto.businessId !== cur.businessId) throw new BadRequestException('Eşleşmenin işletmesi değiştirilemez.');
+      const v = await this.validate(tx, cur.businessId, dto);
+      let row: MatchRow;
+      try {
+        row = await tx.invoiceLineMatch.update({
+          where: { id },
+          data: { supplierTaxId: v.taxId, lineText: v.lineText, textKey: v.textKey, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.product.id, unitId: v.unit.id, multiplier: dto.multiplier ?? 1, source: 'MANUAL' },
+        });
+      } catch (e) {
+        throw this.duplicate(e);
+      }
+      await audit(tx, access, { action: 'line_match.saved', entityType: 'LINE_MATCH', entityId: id, meta: { lineText: v.lineText, supplierTaxId: v.taxId, product: v.product.name, unit: v.unit.name, multiplier: dto.multiplier ?? 1, updated: true } });
+      return (await this.view(tx, [row]))[0];
+    });
+  }
+
+  setArchived(access: Access, id: string, archived: boolean) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
+      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
+      await this.assertBusiness(tx, access, cur.businessId);
+      let row: MatchRow;
+      try {
+        row = await tx.invoiceLineMatch.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
+      } catch (e) {
+        throw this.duplicate(e);
+      }
+      await audit(tx, access, { action: 'line_match.archived', entityType: 'LINE_MATCH', entityId: id, meta: { lineText: cur.lineText, archived } });
+      return (await this.view(tx, [row]))[0];
+    });
+  }
+
+  resolve(access: Access, dto: ResolveDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      let taxId = normalizeTaxId(dto.supplierTaxId ?? null);
+      if (!taxId && dto.partyId) {
+        const party = await tx.ledgerParty.findUnique({ where: { id: dto.partyId }, select: { businessId: true, taxId: true } });
+        if (party && party.businessId === dto.businessId) taxId = party.taxId;
+      }
+      return { supplierTaxId: taxId, lines: await resolveLines(tx, dto.businessId, taxId, dto.lines) };
+    });
+  }
+}

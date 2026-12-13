@@ -1,0 +1,739 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { LoyaltyMember, LoyaltyProgram, Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { PermissionKey } from '../access/permissions';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { actorName, coveredBranch } from '../finance/finance-common';
+import { coversAnyBranch } from '../finance/ledger-common';
+import { moduleDisabled } from '../modules/errors';
+import { asciiOnly, codeHash, codeMatches, newPhoneCode } from '../phone/phone-code';
+import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
+import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
+import { dayIn } from '../workforce/dates';
+import { available, discountFor, earnFor, formatMobile, FREQUENCY_LABEL, maskMobile, newMemberCode, PROGRAM_TYPE_LABEL, ProgramRules, ProgramType, qualifies, sameWindow } from './loyalty';
+import {
+  AdjustDto,
+  CreateMemberDto,
+  EarnDto,
+  MemberQueryDto,
+  RedeemDto,
+  ReportQueryDto,
+  SaveProgramDto,
+  SendCodeDto,
+  TransactionQueryDto,
+  UpdateMemberDto,
+} from './loyalty.dto';
+
+export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
+const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
+
+const CODE_TTL_MS = 5 * 60_000;
+const CODE_COOLDOWN_MS = 60_000;
+const CODES_PER_HOUR = 5;
+const MAX_CODE_ATTEMPTS = 5;
+const DELETED_NAME = 'Silinmiş üye';
+
+/** Sadakat izinlerinden biri yoksa: modül kapalıysa 403 MODULE_DISABLED, değilse 403. */
+export function requireLoyalty(access: Access, perms: readonly PermissionKey[]) {
+  if (perms.some((p) => access.has(p))) return;
+  if (perms.some((p) => access.blockedByModule(p))) throw moduleDisabled('LOYALTY');
+  throw new ForbiddenException('Bu işlem için yetkiniz yok.');
+}
+
+const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'createdAt' | 'updatedAt' | 'updatedById' | 'updatedByName'> = {
+  type: 'STAMP',
+  active: false,
+  name: 'Sadakat kartı',
+  stampThreshold: 10,
+  stampReward: 'Ücretsiz ürün',
+  earnRateBp: 500,
+  minSpend: 0,
+  discountRateBp: 1_000,
+  discountCap: null,
+  discountFrequency: 'UNLIMITED',
+  expiryDays: null,
+  codeFormat: 'QR',
+  cardTitle: null,
+};
+
+const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp' | 'minSpend' | 'discountRateBp' | 'discountCap' | 'discountFrequency'>): ProgramRules => ({
+  type: p.type as ProgramType,
+  stampThreshold: p.stampThreshold,
+  earnRateBp: p.earnRateBp,
+  minSpend: p.minSpend,
+  discountRateBp: p.discountRateBp,
+  discountCap: p.discountCap,
+  discountFrequency: p.discountFrequency,
+});
+
+/** Üyenin bakiyesini işlemle birlikte günceller. */
+export async function applyTx(
+  tx: Tx,
+  member: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>,
+  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date },
+) {
+  const at = data.at ?? new Date();
+  const row = await tx.loyaltyTransaction.create({
+    data: {
+      accountId: member.accountId,
+      businessId: member.businessId,
+      memberId: member.id,
+      branchId: data.branchId ?? null,
+      kind: data.kind,
+      points: data.points,
+      amount: data.amount ?? null,
+      saleId: data.saleId ?? null,
+      verifiedBy: data.verifiedBy ?? null,
+      note: data.note ?? null,
+      createdById: data.createdById ?? null,
+      createdByName: data.createdByName,
+      createdAt: at,
+    },
+  });
+  await tx.loyaltyMember.update({
+    where: { id: member.id },
+    data: {
+      balance: { increment: data.points },
+      ...(data.kind === 'EARN' ? { earnedTotal: { increment: data.points }, visitCount: { increment: 1 }, lastVisitAt: at } : {}),
+      ...(data.kind === 'REDEEM' ? { redeemedTotal: { increment: -data.points } } : {}),
+      ...(data.kind !== 'EXPIRE' ? { lastActivityAt: new Date() } : {}),
+    },
+  });
+  return row;
+}
+
+/** İşlemi geri alır (satış iptali): kayıt durur, bakiyeden düşer. */
+export async function reverseTx(tx: Tx, t: { id: string; memberId: string; kind: string; points: number }) {
+  await tx.loyaltyTransaction.update({ where: { id: t.id }, data: { reversedAt: new Date() } });
+  await tx.loyaltyMember.update({
+    where: { id: t.memberId },
+    data: {
+      balance: { increment: -t.points },
+      ...(t.kind === 'EARN' ? { earnedTotal: { increment: -t.points }, visitCount: { increment: -1 } } : {}),
+    },
+  });
+}
+
+@Injectable()
+export class LoyaltyService {
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+  ) {}
+
+  private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true } });
+    if (!b) throw new NotFoundException('İşletme bulunamadı.');
+    if (!(await coversAnyBranch(tx, access, businessId, perms))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
+    return b;
+  }
+
+  private canManage(access: Access, businessId: string) {
+    return access.coversBusiness('LOYALTY_MANAGE', businessId);
+  }
+
+  private async programOf(tx: Tx, businessId: string) {
+    return tx.loyaltyProgram.findUnique({ where: { businessId } });
+  }
+
+  private programView(access: Access, businessId: string, row: LoyaltyProgram | null) {
+    const p = row ?? { ...DEFAULT_RULES, updatedByName: null, updatedAt: null };
+    return {
+      businessId,
+      saved: !!row,
+      type: p.type,
+      typeLabel: PROGRAM_TYPE_LABEL[p.type as ProgramType],
+      active: p.active,
+      name: p.name,
+      stampThreshold: p.stampThreshold,
+      stampReward: p.stampReward,
+      earnRateBp: p.earnRateBp,
+      minSpend: p.minSpend,
+      discountRateBp: p.discountRateBp,
+      discountCap: p.discountCap,
+      discountFrequency: p.discountFrequency,
+      discountFrequencyLabel: FREQUENCY_LABEL[p.discountFrequency as keyof typeof FREQUENCY_LABEL] ?? p.discountFrequency,
+      expiryDays: p.expiryDays,
+      codeFormat: p.codeFormat,
+      cardTitle: p.cardTitle,
+      updatedByName: p.updatedByName,
+      updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString() : null,
+      canEdit: this.canManage(access, businessId),
+      smsEnabled: this.sms.enabled,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Program
+  // -------------------------------------------------------------------------
+
+  program(access: Access, businessId: string) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, businessId);
+      return this.programView(access, businessId, await this.programOf(tx, businessId));
+    });
+  }
+
+  saveProgram(access: Access, dto: SaveProgramDto) {
+    requireLoyalty(access, MANAGE);
+    if (!this.canManage(access, dto.businessId)) throw new ForbiddenException('Sadakat programını işletmenin tamamında sadakat yönetme yetkisi olan kişi değiştirir.');
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId, MANAGE);
+      const actor = await actorName(tx, access);
+      const cur = await this.programOf(tx, dto.businessId);
+      const data = {
+        type: dto.type,
+        active: dto.active,
+        name: dto.name.trim(),
+        stampThreshold: dto.stampThreshold ?? cur?.stampThreshold ?? DEFAULT_RULES.stampThreshold,
+        stampReward: dto.stampReward?.trim() || cur?.stampReward || DEFAULT_RULES.stampReward,
+        earnRateBp: dto.earnRateBp ?? cur?.earnRateBp ?? DEFAULT_RULES.earnRateBp,
+        minSpend: dto.minSpend ?? cur?.minSpend ?? 0,
+        discountRateBp: dto.discountRateBp ?? cur?.discountRateBp ?? DEFAULT_RULES.discountRateBp,
+        discountCap: dto.discountCap !== undefined ? dto.discountCap : (cur?.discountCap ?? null),
+        discountFrequency: dto.discountFrequency ?? cur?.discountFrequency ?? 'UNLIMITED',
+        expiryDays: dto.expiryDays !== undefined ? dto.expiryDays : (cur?.expiryDays ?? null),
+        codeFormat: dto.codeFormat ?? cur?.codeFormat ?? 'QR',
+        cardTitle: dto.cardTitle !== undefined ? dto.cardTitle?.trim() || null : (cur?.cardTitle ?? null),
+        updatedById: access.membershipId,
+        updatedByName: actor,
+      };
+      // Program türü değişince eski bakiyeler başka birimde kalır: üye varken tür değiştirilmez.
+      if (cur && cur.type !== dto.type && (await tx.loyaltyMember.count({ where: { businessId: dto.businessId, balance: { not: 0 }, deletedAt: null } }))) {
+        throw new ConflictException('Bakiyesi olan üyeler varken program türü değiştirilemez. Önce bakiyeleri kullandırın ya da sıfırlayın.');
+      }
+      const row = cur
+        ? await tx.loyaltyProgram.update({ where: { id: cur.id }, data })
+        : await tx.loyaltyProgram.create({ data: { ...data, accountId: access.accountId, businessId: dto.businessId } });
+      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays } });
+      return this.programView(access, dto.businessId, row);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Üyeler
+  // -------------------------------------------------------------------------
+
+  /** Süresi dolan bakiyeyi düşer (üye açıldığında, kazanımda, kullanımda ve raporda). */
+  private async expire(tx: Tx, program: LoyaltyProgram | null, member: LoyaltyMember, now = new Date()): Promise<LoyaltyMember> {
+    if (!program?.expiryDays || member.balance <= 0 || !member.lastActivityAt || member.deletedAt) return member;
+    if (member.lastActivityAt.getTime() + program.expiryDays * 86_400_000 > now.getTime()) return member;
+    await applyTx(tx, member, { kind: 'EXPIRE', points: -member.balance, note: `${program.expiryDays} gün hareketsiz kaldı`, createdByName: 'Sistem' });
+    return (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
+  }
+
+  private memberView(access: Access, m: LoyaltyMember, program: LoyaltyProgram | null, partyName?: string | null) {
+    const full = this.canManage(access, m.businessId) || access.has('LOYALTY_MANAGE');
+    const rules = program ? rulesOf(program) : null;
+    return {
+      id: m.id,
+      businessId: m.businessId,
+      code: m.code,
+      name: m.name,
+      // Yalnızca sadakat yöneten tam telefonu görür; kasadaki personel gizli görür.
+      phone: full ? formatMobile(m.phone) : maskMobile(m.phone),
+      hasPhone: !!m.phone,
+      consentAt: m.consentAt.toISOString(),
+      partyId: full ? m.partyId : null,
+      partyName: full ? (partyName ?? null) : null,
+      balance: m.balance,
+      available: rules ? available(rules, m.balance) : 0,
+      earnedTotal: m.earnedTotal,
+      redeemedTotal: m.redeemedTotal,
+      visitCount: m.visitCount,
+      lastVisitAt: m.lastVisitAt?.toISOString() ?? null,
+      expiresAt: program?.expiryDays && m.lastActivityAt && m.balance > 0 ? new Date(m.lastActivityAt.getTime() + program.expiryDays * 86_400_000).toISOString() : null,
+      note: full ? m.note : null,
+      archivedAt: m.archivedAt?.toISOString() ?? null,
+      deleted: !!m.deletedAt,
+      createdByName: m.createdByName,
+      createdAt: m.createdAt.toISOString(),
+    };
+  }
+
+  private async partyNames(tx: Tx, ids: (string | null)[]) {
+    const list = [...new Set(ids.filter((i): i is string => !!i))];
+    if (!list.length) return new Map<string, string>();
+    return new Map((await tx.ledgerParty.findMany({ where: { id: { in: list } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+  }
+
+  /**
+   * Üye listesi. Sadakat yöneten kişi bütün üyeleri görür; yalnızca puan
+   * veren personel ad, telefon ya da kart koduyla arar (en az 3 karakter,
+   * en çok 10 sonuç): kişisel veriler göz atılarak listelenmez.
+   */
+  members(access: Access, q: MemberQueryDto) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, q.businessId);
+      const manager = await coversAnyBranch(tx, access, q.businessId, MANAGE);
+      const term = q.q?.trim() ?? '';
+      if (!manager && term.length < 3) return { total: 0, items: [], searchOnly: true };
+      const or: Prisma.LoyaltyMemberWhereInput[] = [];
+      if (term) {
+        or.push({ name: { contains: term, mode: 'insensitive' } });
+        const code = normalizeMemberCode(term);
+        if (code) or.push({ code: { startsWith: code } });
+        const phone = normalizeMobile(term);
+        if (phone) or.push({ phoneHash: phoneRefHash(phone) });
+        else if (/^\d{3,}$/.test(term.replace(/\s/g, ''))) or.push({ phone: { contains: term.replace(/\s/g, '') } });
+      }
+      const where: Prisma.LoyaltyMemberWhereInput = {
+        businessId: q.businessId,
+        deletedAt: null,
+        archivedAt: q.archived ? { not: null } : null,
+        ...(or.length ? { OR: or } : {}),
+      };
+      const orderBy: Prisma.LoyaltyMemberOrderByWithRelationInput[] =
+        q.sort === 'name' ? [{ name: 'asc' }] : q.sort === 'balance' ? [{ balance: 'desc' }] : q.sort === 'visits' ? [{ visitCount: 'desc' }] : [{ lastVisitAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }];
+      const limit = manager ? (q.limit ?? 50) : Math.min(q.limit ?? 10, 10);
+      const [total, rows, program] = await Promise.all([
+        tx.loyaltyMember.count({ where }),
+        tx.loyaltyMember.findMany({ where, orderBy, take: limit, skip: manager ? (q.offset ?? 0) : 0 }),
+        this.programOf(tx, q.businessId),
+      ]);
+      const parties = await this.partyNames(tx, rows.map((r) => r.partyId));
+      return { total, items: rows.map((r) => this.memberView(access, r, program, r.partyId ? parties.get(r.partyId) : null)), searchOnly: !manager };
+    });
+  }
+
+  private async loadMember(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+    const m = await tx.loyaltyMember.findUnique({ where: { id } });
+    if (!m || m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
+    await this.assertBusiness(tx, access, m.businessId, perms);
+    return m;
+  }
+
+  member(access: Access, id: string) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      const program = await this.programOf(tx, (await this.loadMember(tx, access, id)).businessId);
+      const m = await this.expire(tx, program, await this.loadMember(tx, access, id));
+      const manager = await coversAnyBranch(tx, access, m.businessId, MANAGE);
+      const txs = await tx.loyaltyTransaction.findMany({ where: { memberId: id }, orderBy: { createdAt: 'desc' }, take: manager ? 50 : 5 });
+      const branches = await this.branchNames(tx, txs.map((t) => t.branchId));
+      const parties = await this.partyNames(tx, [m.partyId]);
+      return {
+        ...this.memberView(access, m, program, m.partyId ? parties.get(m.partyId) : null),
+        program: this.programView(access, m.businessId, program),
+        transactions: txs.map((t) => this.txView(t, branches)),
+      };
+    });
+  }
+
+  private async branchNames(tx: Tx, ids: (string | null)[]) {
+    const list = [...new Set(ids.filter((i): i is string => !!i))];
+    if (!list.length) return new Map<string, string>();
+    return new Map((await tx.branch.findMany({ where: { id: { in: list } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
+  }
+
+  private txView(t: Prisma.LoyaltyTransactionGetPayload<object>, branches: Map<string, string>, memberName?: string) {
+    return {
+      id: t.id,
+      memberId: t.memberId,
+      memberName: memberName ?? null,
+      kind: t.kind,
+      points: t.points,
+      amount: t.amount,
+      branchId: t.branchId,
+      branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null,
+      fromSale: !!t.saleId,
+      verifiedBy: t.verifiedBy,
+      note: t.note,
+      reversed: !!t.reversedAt,
+      createdByName: t.createdByName,
+      createdAt: t.createdAt.toISOString(),
+    };
+  }
+
+  private async phoneFields(tx: Tx, businessId: string, raw: string | null | undefined, exceptId?: string) {
+    if (raw === undefined) return {};
+    if (raw === null || !raw.trim()) return { phone: null, phoneHash: null };
+    const phone = normalizeMobile(raw);
+    if (!phone) throw new BadRequestException('Telefon numarası bir cep telefonu olmalı (05xx xxx xx xx).');
+    const phoneHash = phoneRefHash(phone);
+    const other = await tx.loyaltyMember.findFirst({ where: { businessId, phoneHash, deletedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    if (other) throw new ConflictException({ statusCode: 409, code: 'MEMBER_PHONE_IN_USE', message: 'Bu telefonla kayıtlı bir üye var.', memberId: other.id });
+    return { phone, phoneHash };
+  }
+
+  private async validParty(tx: Tx, businessId: string, partyId: string | null | undefined) {
+    if (!partyId) return partyId === undefined ? undefined : null;
+    const p = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { businessId: true, isCustomer: true } });
+    if (!p || p.businessId !== businessId) throw new BadRequestException('Cari kart bu işletmeye ait değil.');
+    if (!p.isCustomer) throw new BadRequestException('Üye yalnızca müşteri cari kartına bağlanır.');
+    return partyId;
+  }
+
+  createMember(access: Access, dto: CreateMemberDto) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      const program = await this.programOf(tx, dto.businessId);
+      const phone = await this.phoneFields(tx, dto.businessId, dto.phone ?? null);
+      const manager = await coversAnyBranch(tx, access, dto.businessId, MANAGE);
+      const partyId = manager ? await this.validParty(tx, dto.businessId, dto.partyId) : null;
+      const actor = await actorName(tx, access);
+      let row: LoyaltyMember | null = null;
+      for (let i = 0; i < 5 && !row; i++) {
+        const code = newMemberCode();
+        if (await tx.loyaltyMember.findUnique({ where: { businessId_code: { businessId: dto.businessId, code } }, select: { id: true } })) continue;
+        row = await tx.loyaltyMember.create({
+          data: {
+            accountId: access.accountId,
+            businessId: dto.businessId,
+            code,
+            name: dto.name.trim(),
+            ...phone,
+            consentAt: new Date(),
+            partyId: partyId ?? null,
+            note: manager ? dto.note?.trim() || null : null,
+            lastActivityAt: new Date(),
+            createdById: access.membershipId,
+            createdByName: actor,
+          },
+        });
+      }
+      if (!row) throw new ConflictException('Kart kodu üretilemedi, yeniden deneyin.');
+      await audit(tx, access, { action: 'loyalty.member_created', entityType: 'LOYALTY_MEMBER', entityId: row.id, meta: { code: row.code, hasPhone: !!row.phone, partyLinked: !!row.partyId } });
+      return this.memberView(access, row, program);
+    });
+  }
+
+  updateMember(access: Access, id: string, dto: UpdateMemberDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const m = await this.loadMember(tx, access, id, MANAGE);
+      const phone = await this.phoneFields(tx, m.businessId, dto.phone, id);
+      const partyId = await this.validParty(tx, m.businessId, dto.partyId);
+      const row = await tx.loyaltyMember.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...phone,
+          ...(partyId !== undefined ? { partyId } : {}),
+          ...(dto.note !== undefined ? { note: dto.note?.trim() || null } : {}),
+        },
+      });
+      await audit(tx, access, { action: 'loyalty.member_updated', entityType: 'LOYALTY_MEMBER', entityId: id, meta: { code: row.code, phoneChanged: dto.phone !== undefined, partyChanged: partyId !== undefined } });
+      const parties = await this.partyNames(tx, [row.partyId]);
+      return this.memberView(access, row, await this.programOf(tx, m.businessId), row.partyId ? parties.get(row.partyId) : null);
+    });
+  }
+
+  setArchived(access: Access, id: string, archived: boolean) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const m = await this.loadMember(tx, access, id, MANAGE);
+      const row = await tx.loyaltyMember.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
+      await audit(tx, access, { action: 'loyalty.member_archived', entityType: 'LOYALTY_MEMBER', entityId: id, meta: { code: m.code, archived } });
+      return this.memberView(access, row, await this.programOf(tx, m.businessId));
+    });
+  }
+
+  /**
+   * Üyeyi siler: ad, telefon, not ve cari bağlantısı silinir, kayıt
+   * anonimleşir; hareketler tutarlarıyla kalır (raporlar bozulmaz), notları
+   * silinir. Bu üyeyle eşleşen fişlerin müşteri alanı da boşaltılır.
+   */
+  deleteMember(access: Access, id: string) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const m = await this.loadMember(tx, access, id, MANAGE);
+      const refs = [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])];
+      await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
+      await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
+      await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
+      await tx.loyaltyMember.update({
+        where: { id },
+        data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },
+      });
+      await audit(tx, access, { action: 'loyalty.member_deleted', entityType: 'LOYALTY_MEMBER', entityId: id, meta: { code: m.code } });
+      return { id, deleted: true };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Puan verme ve ödül
+  // -------------------------------------------------------------------------
+
+  private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
+    const m = await this.loadMember(tx, access, memberId);
+    if (m.archivedAt) throw new ConflictException('Üye arşivde.');
+    const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
+    if (branch.businessId !== m.businessId) throw new BadRequestException('Şube bu üyenin işletmesinde değil.');
+    const program = await this.programOf(tx, m.businessId);
+    if (!program?.active) throw new ConflictException({ statusCode: 409, code: 'PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
+    const member = await this.expire(tx, program, m);
+    return { member, branch, program, rules: rulesOf(program) };
+  }
+
+  /** Personel ekranından puan ya da damga verir (kasası bağlı olmayan ya da müşteri alanı gönderilmeyen satış için). */
+  earn(access: Access, memberId: string, dto: EarnDto) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
+      if (!qualifies(rules, dto.amount)) throw new BadRequestException(`En az ${(rules.minSpend / 100).toLocaleString('tr-TR')} TL harcamada puan verilir.`);
+      const points = earnFor(rules, dto.amount);
+      const actor = await actorName(tx, access);
+      const t = await applyTx(tx, member, { kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.points_earned', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, amount: dto.amount, points, type: program.type } });
+      const fresh = (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
+      return { member: this.memberView(access, fresh, program), transaction: this.txView(t, new Map([[branch.id, branch.name]])) };
+    });
+  }
+
+  /** Ödül kullanımı için üyenin telefonuna tek kullanımlık kod gönderir. */
+  async sendCode(access: Access, memberId: string, dto: SendCodeDto) {
+    requireLoyalty(access, LOYALTY_ALL);
+    if (!this.sms.enabled) throw new ConflictException({ statusCode: 409, code: 'SMS_DISABLED', message: 'SMS gönderimi kapalı. Üyenin kart kodunu girerek doğrulayın.' });
+    const { phone, code, id, businessName } = await this.db.run(access, async (tx) => {
+      const { member } = await this.operateContext(tx, access, memberId, dto.branchId);
+      if (!member.phone) throw new BadRequestException('Üyenin telefonu kayıtlı değil. Kart koduyla doğrulayın.');
+      const recent = await tx.loyaltyRedeemCode.findMany({ where: { memberId, createdAt: { gte: new Date(Date.now() - 3_600_000) } }, orderBy: { createdAt: 'desc' } });
+      const wait = recent[0] ? recent[0].createdAt.getTime() + CODE_COOLDOWN_MS - Date.now() : 0;
+      if (wait > 0) throw new HttpException({ statusCode: 429, code: 'CODE_COOLDOWN', message: `Yeni kod için ${Math.ceil(wait / 1000)} saniye bekleyin.` }, HttpStatus.TOO_MANY_REQUESTS);
+      if (recent.length >= CODES_PER_HOUR) throw new HttpException({ statusCode: 429, code: 'CODE_LIMIT', message: 'Bu üyeye bir saatte en fazla 5 kod gönderilir. Kart koduyla doğrulayın.' }, HttpStatus.TOO_MANY_REQUESTS);
+      const row = await tx.loyaltyRedeemCode.create({ data: { accountId: access.accountId, memberId, codeHash: 'pending', expiresAt: new Date(Date.now() + CODE_TTL_MS) } });
+      const code = newPhoneCode();
+      await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { codeHash: codeHash(row.id, code) } });
+      await audit(tx, access, { action: 'loyalty.code_sent', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: member.code } });
+      const business = await tx.business.findUnique({ where: { id: member.businessId }, select: { name: true } });
+      return { phone: member.phone, code, id: row.id, businessName: business?.name ?? '' };
+    });
+    try {
+      const name = asciiOnly(businessName).trim().slice(0, 40) || 'Sadakat';
+      await this.sms.send({ to: phone, text: `${name} odul kodunuz: ${code}. Kod 5 dakika gecerlidir, yalnizca kasada soyleyin.` });
+    } catch (e) {
+      await this.db.run(access, (tx) => tx.loyaltyRedeemCode.update({ where: { id }, data: { usedAt: new Date() } }));
+      throw new ConflictException({ statusCode: 409, code: 'SMS_FAILED', message: e instanceof SmsSendError ? 'SMS gönderilemedi. Kart koduyla doğrulayın.' : 'SMS gönderilemedi.' });
+    }
+    return { sent: true, expiresInSeconds: CODE_TTL_MS / 1000 };
+  }
+
+  private async verify(tx: Tx, member: LoyaltyMember, v: RedeemDto['verification']) {
+    if (v.method === 'CARD') {
+      if (normalizeMemberCode(v.code) !== member.code) throw new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kart kodu bu üyenin kodu değil.' });
+      return 'CARD';
+    }
+    const row = await tx.loyaltyRedeemCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' } });
+    if (!row || row.expiresAt < new Date()) throw new BadRequestException({ statusCode: 400, code: 'CODE_EXPIRED', message: 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.' });
+    if (row.attempts >= MAX_CODE_ATTEMPTS) throw new BadRequestException({ statusCode: 400, code: 'CODE_LOCKED', message: 'Çok fazla yanlış deneme. Yeni kod gönderin.' });
+    const digits = v.code.replace(/\D/g, '');
+    if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
+      await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
+      throw new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kod yanlış.' });
+    }
+    await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+    return 'SMS';
+  }
+
+  /** Ödül ya da indirim kullandırır. Üyenin SMS kodu ya da kart koduyla doğrulanır. */
+  async redeem(access: Access, memberId: string, dto: RedeemDto) {
+    requireLoyalty(access, LOYALTY_ALL);
+    // Yanlış kod denemesi sayılsın diye doğrulama ayrı işlemde yazılır.
+    const verifiedBy = await this.db.run(access, async (tx) => {
+      const { member } = await this.operateContext(tx, access, memberId, dto.branchId);
+      return this.verify(tx, member, dto.verification);
+    });
+    return this.db.run(access, async (tx) => {
+      const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
+      let points = 0;
+      let amount: number | null = null;
+      let note = dto.note?.trim() || null;
+      if (rules.type === 'STAMP') {
+        if (member.balance < rules.stampThreshold) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: `Ödül için ${rules.stampThreshold} damga gerekir; üyenin ${member.balance} damgası var.` });
+        points = -rules.stampThreshold;
+        note = note ?? program.stampReward;
+      } else if (rules.type === 'POINTS') {
+        const use = dto.points ?? member.balance;
+        if (use <= 0 || use > member.balance) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: `Üyenin kullanılabilir puanı ${(member.balance / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL.` });
+        points = -use;
+        amount = use;
+      } else {
+        if (!dto.amount) throw new BadRequestException('İndirim için alışveriş tutarı girilmeli.');
+        if (!qualifies(rules, dto.amount)) throw new BadRequestException(`İndirim en az ${(rules.minSpend / 100).toLocaleString('tr-TR')} TL harcamada geçerli.`);
+        if (rules.discountFrequency !== 'UNLIMITED') {
+          const last = await tx.loyaltyTransaction.findMany({ where: { memberId, kind: 'REDEEM', reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
+          if (last.some((t) => sameWindow(rules.discountFrequency, t.createdAt, new Date(), branch.tz))) {
+            throw new ConflictException({ statusCode: 409, code: 'FREQUENCY_LIMIT', message: `İndirim ${FREQUENCY_LABEL[rules.discountFrequency as keyof typeof FREQUENCY_LABEL].toLocaleLowerCase('tr-TR')} kullanılabilir; bu dönemde kullanıldı.` });
+          }
+        }
+        amount = discountFor(rules, dto.amount);
+        note = note ?? `${(dto.amount / 100).toLocaleString('tr-TR')} TL alışverişte %${rules.discountRateBp / 100} indirim`;
+      }
+      const actor = await actorName(tx, access);
+      const t = await applyTx(tx, member, { kind: 'REDEEM', points, amount, branchId: branch.id, verifiedBy, note, createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.reward_redeemed', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, type: program.type, points, amount, verifiedBy } });
+      const fresh = (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
+      return { member: this.memberView(access, fresh, program), transaction: this.txView(t, new Map([[branch.id, branch.name]])), discount: rules.type === 'DISCOUNT' ? amount : null };
+    });
+  }
+
+  adjust(access: Access, memberId: string, dto: AdjustDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const m = await this.loadMember(tx, access, memberId, MANAGE);
+      if (!this.canManage(access, m.businessId)) throw new ForbiddenException('Bakiyeyi işletmenin tamamında sadakat yönetme yetkisi olan kişi düzeltir.');
+      if (dto.points === 0) throw new BadRequestException('Düzeltme sıfır olamaz.');
+      if (m.balance + dto.points < 0) throw new BadRequestException('Bakiye eksiye düşemez.');
+      const actor = await actorName(tx, access);
+      await applyTx(tx, m, { kind: 'ADJUST', points: dto.points, note: dto.note.trim(), createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.points_adjusted', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, note: dto.note.trim() } });
+      return this.memberView(access, (await tx.loyaltyMember.findUnique({ where: { id: memberId } })) as LoyaltyMember, await this.programOf(tx, m.businessId));
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Hareketler ve rapor
+  // -------------------------------------------------------------------------
+
+  private async managedBranchIds(tx: Tx, access: Access, businessId: string) {
+    const branches = await tx.branch.findMany({ where: { businessId }, select: { id: true, businessId: true } });
+    return branches.filter((b) => access.coversBranch('LOYALTY_MANAGE', b)).map((b) => b.id);
+  }
+
+  private rangeOf(from?: string, to?: string) {
+    const toDay = to ?? dayIn(new Date(), 'Europe/Istanbul');
+    const fromDay = from ?? new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
+    if (fromDay > toDay) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
+    // İstanbul günü (UTC+3) sınırları.
+    return { fromDay, toDay, gte: new Date(new Date(`${fromDay}T00:00:00.000Z`).getTime() - 3 * 3_600_000), lt: new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() + 21 * 3_600_000) };
+  }
+
+  /** Şube kapsamındaki yönetici yalnızca kendi şubelerindeki hareketleri (ve şubesiz düzeltmeleri) görür. */
+  private async txScope(tx: Tx, access: Access, businessId: string, branchId?: string): Promise<Prisma.LoyaltyTransactionWhereInput> {
+    if (this.canManage(access, businessId)) return branchId ? { branchId } : {};
+    const own = await this.managedBranchIds(tx, access, businessId);
+    if (branchId && !own.includes(branchId)) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
+    return { branchId: { in: branchId ? [branchId] : own } };
+  }
+
+  transactions(access: Access, q: TransactionQueryDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, q.businessId, MANAGE);
+      const r = this.rangeOf(q.from, q.to);
+      const where: Prisma.LoyaltyTransactionWhereInput = {
+        businessId: q.businessId,
+        createdAt: { gte: r.gte, lt: r.lt },
+        ...(q.memberId ? { memberId: q.memberId } : {}),
+        ...(q.kind ? { kind: q.kind } : {}),
+        ...(await this.txScope(tx, access, q.businessId, q.branchId)),
+      };
+      const [total, rows] = await Promise.all([
+        tx.loyaltyTransaction.count({ where }),
+        tx.loyaltyTransaction.findMany({ where, orderBy: { createdAt: 'desc' }, take: q.limit ?? 100, skip: q.offset ?? 0, include: { member: { select: { name: true } } } }),
+      ]);
+      const branches = await this.branchNames(tx, rows.map((t) => t.branchId));
+      return { total, from: r.fromDay, to: r.toDay, items: rows.map((t) => this.txView(t, branches, t.member.name)) };
+    });
+  }
+
+  /**
+   * Rapor: etkin üye (dönemde hareketi olan), yeni üye, kazanılan ve
+   * kullanılan puan ya da damga, verilen indirim, ziyaret ve geri gelme
+   * oranı (dönemde birden fazla ziyareti olan üyelerin payı).
+   */
+  report(access: Access, q: ReportQueryDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, q.businessId, MANAGE);
+      const program = await this.programOf(tx, q.businessId);
+      // Süresi dolan bakiyeler raporda düşülür.
+      if (program?.expiryDays) {
+        const stale = await tx.loyaltyMember.findMany({ where: { businessId: q.businessId, deletedAt: null, balance: { gt: 0 }, lastActivityAt: { lt: new Date(Date.now() - program.expiryDays * 86_400_000) } }, take: 2000 });
+        for (const m of stale) await this.expire(tx, program, m);
+      }
+      const r = this.rangeOf(q.from, q.to);
+      const scope = await this.txScope(tx, access, q.businessId, q.branchId);
+      const where: Prisma.LoyaltyTransactionWhereInput = { businessId: q.businessId, reversedAt: null, createdAt: { gte: r.gte, lt: r.lt }, ...scope };
+      const rows = await tx.loyaltyTransaction.findMany({ where, select: { memberId: true, kind: true, points: true, amount: true, createdAt: true } });
+      const visits = new Map<string, number>();
+      const active = new Set<string>();
+      let earned = 0;
+      let redeemed = 0;
+      let redemptions = 0;
+      let discountGiven = 0;
+      let spend = 0;
+      let expired = 0;
+      const daily = new Map<string, { visits: number; redemptions: number }>();
+      for (const t of rows) {
+        const day = dayIn(t.createdAt, 'Europe/Istanbul');
+        const d = daily.get(day) ?? { visits: 0, redemptions: 0 };
+        if (t.kind === 'EARN') {
+          visits.set(t.memberId, (visits.get(t.memberId) ?? 0) + 1);
+          active.add(t.memberId);
+          earned += t.points;
+          spend += t.amount ?? 0;
+          d.visits += 1;
+        } else if (t.kind === 'REDEEM') {
+          active.add(t.memberId);
+          redeemed += -t.points;
+          redemptions += 1;
+          if (program?.type === 'DISCOUNT') discountGiven += t.amount ?? 0;
+          else if (program?.type === 'POINTS') discountGiven += -t.points;
+          d.redemptions += 1;
+        } else if (t.kind === 'EXPIRE') expired += -t.points;
+        daily.set(day, d);
+      }
+      const visitors = visits.size;
+      const returning = [...visits.values()].filter((v) => v >= 2).length;
+      const [totalMembers, newMembers, outstanding] = await Promise.all([
+        tx.loyaltyMember.count({ where: { businessId: q.businessId, deletedAt: null, archivedAt: null } }),
+        tx.loyaltyMember.count({ where: { businessId: q.businessId, deletedAt: null, createdAt: { gte: r.gte, lt: r.lt } } }),
+        tx.loyaltyMember.aggregate({ where: { businessId: q.businessId, deletedAt: null }, _sum: { balance: true } }),
+      ]);
+      const topIds = [...visits.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const topMembers = topIds.length ? await tx.loyaltyMember.findMany({ where: { id: { in: topIds.map(([id]) => id) } }, select: { id: true, name: true, code: true, balance: true } }) : [];
+      const topOf = new Map(topMembers.map((m) => [m.id, m]));
+      return {
+        from: r.fromDay,
+        to: r.toDay,
+        programType: program?.type ?? null,
+        programActive: !!program?.active,
+        totalMembers,
+        newMembers,
+        activeMembers: active.size,
+        visits: [...visits.values()].reduce((a, b) => a + b, 0),
+        returningMembers: returning,
+        returnRate: visitors ? returning / visitors : null,
+        earned,
+        redeemed,
+        redemptions,
+        expired,
+        discountGiven,
+        memberSpend: spend,
+        outstandingBalance: outstanding._sum.balance ?? 0,
+        daily: [...daily.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, ...v })),
+        topMembers: topIds.map(([id, n]) => ({ id, name: topOf.get(id)?.name ?? '', code: topOf.get(id)?.code ?? '', balance: topOf.get(id)?.balance ?? 0, visits: n })),
+      };
+    });
+  }
+
+  /** Müşteri cari kartının sadakat sekmesi: karta bağlı üye ve son hareketleri. */
+  forParty(access: Access, partyId: string) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, isCustomer: true } });
+      if (!party) throw new NotFoundException('Cari kart bulunamadı.');
+      await this.assertBusiness(tx, access, party.businessId, MANAGE);
+      const program = await this.programOf(tx, party.businessId);
+      const members = await tx.loyaltyMember.findMany({ where: { partyId, deletedAt: null }, orderBy: { createdAt: 'asc' } });
+      const txs = members.length ? await tx.loyaltyTransaction.findMany({ where: { memberId: { in: members.map((m) => m.id) } }, orderBy: { createdAt: 'desc' }, take: 20 }) : [];
+      const branches = await this.branchNames(tx, txs.map((t) => t.branchId));
+      const nameOf = new Map(members.map((m) => [m.id, m.name]));
+      return {
+        partyId,
+        isCustomer: party.isCustomer,
+        program: this.programView(access, party.businessId, program),
+        members: members.map((m) => this.memberView(access, m, program)),
+        transactions: txs.map((t) => this.txView(t, branches, nameOf.get(t.memberId))),
+      };
+    });
+  }
+}
+

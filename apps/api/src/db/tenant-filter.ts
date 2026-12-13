@@ -166,6 +166,14 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  EInvoiceSettings: 'accountId',
+  IncomingEInvoice: 'accountId',
+  IncomingEInvoiceLine: 'accountId',
+  InvoiceLineMatch: 'accountId',
+  LoyaltyProgram: 'accountId',
+  LoyaltyMember: 'accountId',
+  LoyaltyTransaction: 'accountId',
+  LoyaltyRedeemCode: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

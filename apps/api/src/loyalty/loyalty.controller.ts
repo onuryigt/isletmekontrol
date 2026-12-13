@@ -1,0 +1,110 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { CurrentAccess } from '../common/decorators';
+import {
+  AdjustDto,
+  CreateMemberDto,
+  EarnDto,
+  LoyaltyBusinessQueryDto,
+  MemberQueryDto,
+  RedeemDto,
+  ReportQueryDto,
+  SaveProgramDto,
+  SendCodeDto,
+  TransactionQueryDto,
+  UpdateMemberDto,
+} from './loyalty.dto';
+import { LoyaltyService } from './loyalty.service';
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+
+/**
+ * Sadakat (55. aşama, LOYALTY modülü). Tutarlar kuruştur; damga programında
+ * bakiye damga sayısıdır. İzin denetimi serviste yapılır; modül kapalıysa
+ * 403 MODULE_DISABLED döner.
+ */
+@Controller('loyalty')
+export class LoyaltyController {
+  constructor(private readonly loyalty: LoyaltyService) {}
+
+  @Get('program')
+  program(@CurrentAccess() access: Access, @Query() q: LoyaltyBusinessQueryDto) {
+    return this.loyalty.program(access, q.businessId);
+  }
+
+  @Put('program')
+  saveProgram(@CurrentAccess() access: Access, @Body() dto: SaveProgramDto) {
+    return this.loyalty.saveProgram(access, dto);
+  }
+
+  @Get('members')
+  members(@CurrentAccess() access: Access, @Query() q: MemberQueryDto) {
+    return this.loyalty.members(access, q);
+  }
+
+  @Post('members')
+  createMember(@CurrentAccess() access: Access, @Body() dto: CreateMemberDto) {
+    return this.loyalty.createMember(access, dto);
+  }
+
+  @Get('members/:id')
+  member(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.loyalty.member(access, id);
+  }
+
+  @Patch('members/:id')
+  updateMember(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateMemberDto) {
+    return this.loyalty.updateMember(access, id, dto);
+  }
+
+  @Post('members/:id/archive')
+  archive(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.loyalty.setArchived(access, id, true);
+  }
+
+  @Post('members/:id/restore')
+  restore(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.loyalty.setArchived(access, id, false);
+  }
+
+  @Delete('members/:id')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.loyalty.deleteMember(access, id);
+  }
+
+  @Post('members/:id/earn')
+  earn(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: EarnDto) {
+    return this.loyalty.earn(access, id, dto);
+  }
+
+  @Post('members/:id/send-code')
+  sendCode(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SendCodeDto) {
+    return this.loyalty.sendCode(access, id, dto);
+  }
+
+  @Post('members/:id/redeem')
+  redeem(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RedeemDto) {
+    return this.loyalty.redeem(access, id, dto);
+  }
+
+  @Post('members/:id/adjust')
+  adjust(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: AdjustDto) {
+    return this.loyalty.adjust(access, id, dto);
+  }
+
+  @Get('transactions')
+  transactions(@CurrentAccess() access: Access, @Query() q: TransactionQueryDto) {
+    return this.loyalty.transactions(access, q);
+  }
+
+  @Get('report')
+  report(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
+    return this.loyalty.report(access, q);
+  }
+
+  @Get('parties/:partyId')
+  party(@CurrentAccess() access: Access, @Id('partyId') partyId: string) {
+    return this.loyalty.forParty(access, partyId);
+  }
+}
