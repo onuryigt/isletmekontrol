@@ -18,7 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import { MAX_POINT_RULES, MAX_PRODUCT_MATCH, MAX_REWARDS, MAX_TIERS } from './bonus';
+import { MAX_POINT_RULES, MAX_PRODUCT_MATCH, MAX_REWARDS, MAX_TIERS, PAYMENT_METHODS, TARGET_SCOPES, TargetScope } from './bonus';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Sınırlar: ciro TL, adet ve fiş birim. */
@@ -50,7 +50,21 @@ export class RewardDto {
 }
 
 export class BonusPlanBaseDto {
-  @IsOptional() @IsIn(['WEEKLY', 'MONTHLY']) period?: 'WEEKLY' | 'MONTHLY';
+  /** CUSTOM: serbest tarih aralığı (startsOn ve endsOn zorunlu); yalnızca hedef planında. */
+  @IsOptional() @IsIn(['WEEKLY', 'MONTHLY', 'CUSTOM']) period?: 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
+  @IsOptional() @Matches(DAY_RE, { message: 'startsOn YYYY-AA-GG olmalı.' }) startsOn?: string;
+  @IsOptional() @Matches(DAY_RE, { message: 'endsOn YYYY-AA-GG olmalı.' }) endsOn?: string;
+  /** Hedef türü: genel, ürün, kategori ya da ödeme tipi (38. aşama). */
+  @IsOptional() @IsIn(TARGET_SCOPES) targetScope?: TargetScope;
+  /** Kategori hedefinde sayılan kategori adları. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_PRODUCT_MATCH)
+  @IsString({ each: true })
+  @Length(1, 120, { each: true })
+  categoryMatch?: string[];
+  /** Ödeme tipi hedefinde sayılan ödeme tipleri. */
+  @IsOptional() @IsArray() @ArrayMaxSize(PAYMENT_METHODS.length) @IsIn(PAYMENT_METHODS, { each: true }) paymentMethods?: string[];
   /** Hedef planında ölçülen değer. */
   @IsOptional() @IsIn(['REVENUE', 'QUANTITY', 'RECEIPTS']) metric?: 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
   /** Satışın kişilere yazılma biçimi. */
@@ -102,6 +116,8 @@ export class UpdateBonusPlanDto extends BonusPlanBaseDto {
 
 export class BonusPlanQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
+  /** active: yürüyen; past: tarih aralığı bitmiş; deleted: kaldırılmış. Verilmezse kaldırılmamış bütün planlar. */
+  @IsOptional() @IsIn(['active', 'past', 'deleted']) state?: 'active' | 'past' | 'deleted';
 }
 
 export class BonusResultsQueryDto {

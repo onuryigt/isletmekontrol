@@ -2,7 +2,7 @@
  * Prim ve hedef (35. aşama): biçimlendirme ve plan formu yardımcıları.
  * Hesap sunucuda yapılır; burada yalnızca gösterim ve form ↔ istek dönüşümü.
  */
-import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTier } from '../api/types';
+import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTargetScope, BonusTier } from '../api/types';
 import { splitMatch } from './counts';
 
 const tl = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13,7 +13,32 @@ export const fmtTl = (v: number | null | undefined) => (v === null || v === unde
 export const fmtNum = (v: number | null | undefined) => (v === null || v === undefined ? '–' : num.format(v));
 
 export const KIND_LABEL: Record<BonusPlanKind, string> = { TARGET: 'Kademeli hedef primi', POINTS: 'Puan ve ödül' };
-export const PERIOD_LABEL: Record<BonusPeriod, string> = { WEEKLY: 'Haftalık', MONTHLY: 'Aylık' };
+export const PERIOD_LABEL: Record<BonusPeriod, string> = { WEEKLY: 'Haftalık', MONTHLY: 'Aylık', CUSTOM: 'Tarih aralığı' };
+/** Hedef türleri (38. aşama). */
+export const SCOPE_LABEL: Record<BonusTargetScope, string> = {
+  ALL: 'Genel satış hedefi',
+  PRODUCT: 'Ürün satış hedefi',
+  CATEGORY: 'Kategori satış hedefi',
+  PAYMENT: 'Ödeme tipi hedefi',
+};
+export const BONUS_PAYMENT_LABEL: Record<string, string> = { CASH: 'Nakit', CARD: 'Kredi/banka kartı', MEAL_CARD: 'Yemek kartı', ONLINE: 'Online / paket platformu', OTHER: 'Diğer' };
+/** Hedef türünde seçilebilen ölçüler. */
+export const SCOPE_METRICS: Record<BonusTargetScope, BonusMetric[]> = {
+  ALL: ['REVENUE', 'QUANTITY', 'RECEIPTS'],
+  PRODUCT: ['QUANTITY', 'REVENUE', 'RECEIPTS'],
+  CATEGORY: ['QUANTITY', 'REVENUE', 'RECEIPTS'],
+  PAYMENT: ['REVENUE', 'RECEIPTS'],
+};
+
+/** Planın neyi ölçtüğü: "Satılan ürün adedi · ürün: latte, mocha". */
+export function targetText(p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null }): string {
+  const scope = p.targetScope ?? (p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL');
+  const metric = METRIC_LABEL[p.metric];
+  if (scope === 'PRODUCT') return `${metric} · ürün: ${p.productMatch.join(', ')}`;
+  if (scope === 'CATEGORY') return `${metric} · kategori: ${(p.categoryMatch ?? []).join(', ')}`;
+  if (scope === 'PAYMENT') return `${metric} · ödeme tipi: ${(p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ')}`;
+  return metric;
+}
 export const METRIC_LABEL: Record<BonusMetric, string> = {
   REVENUE: 'Ciro (TL)',
   QUANTITY: 'Satılan ürün adedi',
@@ -93,6 +118,12 @@ export interface PlanForm {
   metric: BonusMetric;
   attribution: BonusAttribution;
   productMatch: string;
+  /** 38. aşama: hedef türü, kategori ve ödeme tipi eşleşmesi, serbest tarih aralığı. */
+  targetScope?: BonusTargetScope;
+  categoryMatch?: string;
+  paymentMethods?: string[];
+  startsOn?: string;
+  endsOn?: string;
   roleIds: string[];
   memberIds: string[];
   tiers: TierRow[];
@@ -117,6 +148,11 @@ export function emptyForm(kind: BonusPlanKind, businessId: string): PlanForm {
     metric: 'REVENUE',
     attribution: 'SHIFT',
     productMatch: '',
+    targetScope: 'ALL',
+    categoryMatch: '',
+    paymentMethods: [],
+    startsOn: '',
+    endsOn: '',
     roleIds: [],
     memberIds: [],
     tiers: [newTier({ min: '0' })],
@@ -136,6 +172,11 @@ export function formFromPlan(p: BonusPlan): PlanForm {
     metric: p.metric,
     attribution: p.attribution,
     productMatch: p.productMatch.join(', '),
+    targetScope: p.targetScope ?? (p.kind === 'TARGET' && p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL'),
+    categoryMatch: (p.categoryMatch ?? []).join(', '),
+    paymentMethods: p.paymentMethods ?? [],
+    startsOn: p.startsOn ?? '',
+    endsOn: p.endsOn ?? '',
     roleIds: p.roleIds,
     memberIds: p.memberIds,
     tiers: p.tiers.length
@@ -166,11 +207,29 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
     body.kind = f.kind;
   }
 
+  if (f.period === 'CUSTOM') {
+    if (f.kind !== 'TARGET') return { error: 'Tarih aralığı yalnızca hedef planında seçilir.' };
+    if (!f.startsOn || !f.endsOn) return { error: 'Hedefin başlangıç ve bitiş gününü seçin.' };
+    if (f.endsOn < f.startsOn) return { error: 'Bitiş günü başlangıçtan önce olamaz.' };
+    body.startsOn = f.startsOn;
+    body.endsOn = f.endsOn;
+  }
+
   if (f.kind === 'TARGET') {
     body.metric = f.metric;
+    // Tür seçilmeden adet hedefi kurulduysa ürün hedefidir (eski davranış).
+    const scope: BonusTargetScope = (f.targetScope ?? 'ALL') === 'ALL' && f.metric === 'QUANTITY' ? 'PRODUCT' : (f.targetScope ?? 'ALL');
     const match = splitMatch(f.productMatch);
-    if (f.metric === 'QUANTITY' && match.length === 0) return { error: 'Adet hedefinde hangi ürünlerin sayılacağını yazın.' };
-    body.productMatch = f.metric === 'QUANTITY' ? match : [];
+    const categories = splitMatch(f.categoryMatch ?? '');
+    const methods = f.paymentMethods ?? [];
+    if (scope === 'PRODUCT' && match.length === 0) return { error: f.metric === 'QUANTITY' ? 'Adet hedefinde hangi ürünlerin sayılacağını yazın.' : 'Ürün hedefinde hangi ürünlerin sayılacağını yazın.' };
+    if (scope === 'CATEGORY' && categories.length === 0) return { error: 'Kategori hedefinde hangi kategorilerin sayılacağını yazın.' };
+    if (scope === 'PAYMENT' && methods.length === 0) return { error: 'Ödeme tipi hedefinde en az bir ödeme tipi seçin.' };
+    if (scope === 'PAYMENT' && f.metric === 'QUANTITY') return { error: 'Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.' };
+    body.targetScope = scope;
+    body.productMatch = scope === 'PRODUCT' ? match : [];
+    body.categoryMatch = scope === 'CATEGORY' ? categories : [];
+    body.paymentMethods = scope === 'PAYMENT' ? methods : [];
     const tiers = [];
     for (const [i, t] of f.tiers.entries()) {
       const n = i + 1;

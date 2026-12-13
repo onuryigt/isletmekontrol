@@ -10,7 +10,7 @@ import { parseAmount } from './bonus';
 import { addDays, dayKey } from './format';
 
 export type ReceiptTab = 'fisler' | 'supheli' | 'indirim';
-export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED';
+export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED' | 'OPEN';
 export type PaymentFilter = '' | 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
 export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT';
 export type ReviewFilter = 'ALL' | 'PENDING' | 'OK' | 'ISSUE';
@@ -34,6 +34,7 @@ export const RECEIPT_KINDS: Option<ReceiptKind>[] = [
   { value: 'CANCELLED', slug: 'iptal', label: 'İptaller' },
   { value: 'RETURN', slug: 'iade', label: 'İadeler' },
   { value: 'DISCOUNTED', slug: 'indirimli', label: 'İndirimli fişler' },
+  { value: 'OPEN', slug: 'acik', label: 'Açık adisyonlar' },
 ];
 
 export const PAYMENT_FILTERS: Option<PaymentFilter>[] = [
@@ -253,6 +254,7 @@ export function receiptBadges(s: {
   reviewStatus?: SaleReviewStatus | null;
 }): Badge[] {
   const out: Badge[] = [];
+  if (s.status === 'OPEN') out.push({ key: 'open', status: 'info', label: 'Açık adisyon' });
   if (s.status === 'CANCELLED') out.push(suspiciousBadge(s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'));
   if (s.type === 'RETURN') out.push(suspiciousBadge('RETURN'));
   if (s.flags.includes('HIGH_DISCOUNT')) out.push(suspiciousBadge('HIGH_DISCOUNT'));

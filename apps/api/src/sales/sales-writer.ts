@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { afterWrite } from '../pos-hub/resolve';
-import { categoryKeyOf, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, taxKeyOf } from './normalized';
+import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
 
 const CHUNK = 1000;
 
@@ -36,9 +36,24 @@ export async function existingIds(tx: Tx, sourceId: string, externalIds: string[
   return out;
 }
 
+const text = (v: string | null | undefined, n: number) => v?.trim().slice(0, n) || null;
+
+/** İkram satırının liste değeri: verilen indirimsiz tutar, yoksa satır tutarı, o da yoksa adet × fiyat. */
+function treatValue(it: { grossTotal?: number | null; total: number; unitPrice: number; quantity: number }): number {
+  return it.grossTotal ?? (it.total > 0 ? it.total : Math.round(it.unitPrice * it.quantity));
+}
+
+/** Fişteki ikramların liste değeri: kasa verdiyse o, yoksa ikram satırlarının toplamı. */
+export function treatTotalOf(s: NormalizedSale): number {
+  if (s.treatTotal !== null && s.treatTotal !== undefined) return s.treatTotal;
+  return s.items.reduce((a, it) => a + (it.treat ? treatValue(it) : 0), 0);
+}
+
 async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sale: NormalizedSale }[]) {
   const items: Prisma.SaleItemCreateManyInput[] = [];
   const payments: Prisma.SalePaymentCreateManyInput[] = [];
+  const removed: Prisma.SaleRemovedItemCreateManyInput[] = [];
+  const voids: Prisma.SaleVoidPaymentCreateManyInput[] = [];
   for (const { id, sale } of pairs) {
     for (const it of sale.items) {
       items.push({
@@ -49,7 +64,15 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         productCode: it.productCode,
         quantity: new Prisma.Decimal(it.quantity),
         unitPrice: it.unitPrice,
-        total: it.total,
+        // İkram müşteriden alınmaz: satır tutarı 0, liste değeri grossTotal'da.
+        total: it.treat ? 0 : it.total,
+        treat: !!it.treat,
+        inBundle: !!it.inBundle,
+        grossTotal: it.treat ? treatValue(it) : (it.grossTotal ?? null),
+        discountTotal: it.discountTotal ?? 0,
+        discountName: text(it.discountName, 120),
+        discountReason: text(it.discountReason, 200),
+        note: text(it.note, 300),
         productKey: productKeyOf(it.name, it.productCode),
         categoryKey: categoryKeyOf(it.category),
         taxKey: taxKeyOf(it.taxLabel, it.taxRateBp),
@@ -59,10 +82,51 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         staffName: it.staffName?.trim().slice(0, 120) || null,
       });
     }
-    for (const p of sale.payments) payments.push({ accountId, saleId: id, method: p.method, label: p.label, labelKey: paymentKeyOf(p.label, p.method), amount: p.amount });
+    for (const p of sale.payments) {
+      const bank = {
+        bankName: text(p.bankName, 80),
+        authCode: text(p.authCode, 40),
+        referenceNo: text(p.referenceNo, 60),
+        terminalId: text(p.terminalId, 40),
+        batchNo: text(p.batchNo, 40),
+        cardLast4: p.cardLast4 && /^\d{4}$/.test(p.cardLast4.trim()) ? p.cardLast4.trim() : null,
+        origin: text(p.origin, 60),
+        paidAt: p.paidAt ?? null,
+        staffName: text(p.staffName, 120),
+      };
+      const state = p.removed ? 'REMOVED' : p.state && p.state !== 'SUCCESS' ? p.state : null;
+      // Silinmiş, başarısız ve bekleyen ödemeler toplamlara girmez; ayrı saklanır.
+      if (state) voids.push({ accountId, saleId: id, method: p.method, label: p.label, amount: p.amount, state, ...bank, removedByName: text(p.removedByName, 120) });
+      else payments.push({ accountId, saleId: id, method: p.method, label: p.label, labelKey: paymentKeyOf(p.label, p.method), amount: p.amount, ...bank, staffRef: staffKeyOf(p.staffId, p.staffName) });
+    }
+    for (const r of sale.removedItems ?? []) {
+      removed.push({
+        accountId,
+        saleId: id,
+        name: r.name,
+        category: r.category,
+        productCode: r.productCode,
+        productKey: productKeyOf(r.name, r.productCode),
+        categoryKey: categoryKeyOf(r.category),
+        quantity: new Prisma.Decimal(r.quantity),
+        unitPrice: r.unitPrice,
+        total: r.total,
+        waste: r.waste,
+        sentToKitchen: r.sentToKitchen ?? null,
+        reason: text(r.reason, 200),
+        note: text(r.note, 300),
+        removedAt: r.removedAt ?? null,
+        removedByRef: staffKeyOf(r.removedById, r.removedByName),
+        removedByName: text(r.removedByName, 120),
+        staffRef: staffKeyOf(r.staffId, r.staffName),
+        staffName: text(r.staffName, 120),
+      });
+    }
   }
   for (const part of chunks(items)) await tx.saleItem.createMany({ data: part });
   for (const part of chunks(payments)) await tx.salePayment.createMany({ data: part });
+  for (const part of chunks(removed)) await tx.saleRemovedItem.createMany({ data: part });
+  for (const part of chunks(voids)) await tx.saleVoidPayment.createMany({ data: part });
 }
 
 function saleData(t: WriteTarget, s: NormalizedSale) {
@@ -80,6 +144,27 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
     cancelledAt: s.status === 'CANCELLED' ? new Date() : null,
     staffRef: staffKeyOf(s.staffId, s.staffName),
     staffName: s.staffName?.trim().slice(0, 120) || null,
+    // 38. aşama: isteğe bağlı ek alanlar. Verilmeyen alan boş kalır; güncellemede de öyle yazılır.
+    givenBusinessDate: s.businessDate ? new Date(`${s.businessDate}T00:00:00.000Z`) : null,
+    tableName: text(s.tableName, 80),
+    tableSection: text(s.tableSection, 80),
+    tableKey: tableKeyOf(s.tableSection, s.tableName),
+    guestCount: s.guestCount ?? null,
+    channel: text(s.channel, 80),
+    channelKey: labelKeyOf(s.channel),
+    orderType: s.orderType ?? null,
+    tipTotal: s.tipTotal ?? 0,
+    serviceCharge: s.serviceCharge ?? 0,
+    treatTotal: treatTotalOf(s),
+    discountName: text(s.discountName, 120),
+    discountReason: text(s.discountReason, 200),
+    cancelNote: text(s.cancelNote, 300),
+    cancelledByRef: staffKeyOf(s.cancelledById, s.cancelledByName),
+    cancelledByName: text(s.cancelledByName, 120),
+    deviceName: text(s.deviceName, 80),
+    deviceKey: labelKeyOf(s.deviceName),
+    openedAt: s.openedAt ?? null,
+    closedAt: s.closedAt ?? null,
   };
 }
 
@@ -110,6 +195,32 @@ export interface SaleWatch {
 
 const worthWatching = (s: NormalizedSale) => s.status === 'CANCELLED' || s.type === 'RETURN' || s.discountTotal > 0;
 
+/** Fiyat değişikliklerini yazar (38. aşama). Aynı kaynağın aynı kaydı ikinci kez gelirse atlanır. */
+export async function insertPriceChanges(tx: Tx, t: { accountId: string; businessId: string; branchId: string; sourceId: string }, changes: NormalizedPriceChange[]): Promise<number> {
+  if (!changes.length) return 0;
+  const res = await tx.salePriceChange.createMany({
+    skipDuplicates: true,
+    data: changes.map((c) => ({
+      accountId: t.accountId,
+      businessId: t.businessId,
+      branchId: t.branchId,
+      sourceId: t.sourceId,
+      externalId: c.externalId.slice(0, 160),
+      productName: c.productName.slice(0, 200),
+      productCode: text(c.productCode, 100),
+      productKey: productKeyOf(c.productName, c.productCode),
+      category: text(c.category, 100),
+      oldPrice: c.oldPrice,
+      newPrice: c.newPrice,
+      reason: text(c.reason, 200),
+      changedByRef: staffKeyOf(c.changedById, c.changedByName),
+      changedByName: text(c.changedByName, 120),
+      changedAt: c.changedAt,
+    })),
+  });
+  return res.count;
+}
+
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
 export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
@@ -132,6 +243,8 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     const prev = new Map(before.map((b) => [b.id, b]));
     await tx.saleItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.salePayment.deleteMany({ where: { saleId: { in: ids } } });
+    await tx.saleRemovedItem.deleteMany({ where: { saleId: { in: ids } } });
+    await tx.saleVoidPayment.deleteMany({ where: { saleId: { in: ids } } });
     for (const { id, sale } of changed) {
       const p = prev.get(id);
       // Tamamlanmış olarak alınmış fiş iptale döndü: "kapandıktan sonra iptal".

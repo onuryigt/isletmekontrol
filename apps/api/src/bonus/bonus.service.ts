@@ -17,6 +17,7 @@ import {
   evaluateRewards,
   evaluateTiers,
   KIND_LABEL,
+  MAX_CUSTOM_DAYS,
   MAX_PLANS_PER_BUSINESS,
   METRIC_LABEL,
   metricValue,
@@ -32,8 +33,10 @@ import {
   previousPeriod,
   Reward,
   SaleFact,
+  SCOPE_LABEL,
   ShiftFact,
   targetMeasure,
+  TargetScope,
   Tier,
   toKurus,
   toTl,
@@ -50,6 +53,9 @@ const PLAN_INCLUDE = {
 
 const dateStr = (d: Date) => d.toISOString().slice(0, 10);
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+/** Tarih aralıklı hedef bittikten sonra personele kaç gün daha gösterilir. */
+const STAFF_CUSTOM_DAYS = 60;
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 /** Personelin göreceği geçmiş dönem sayısı (içinde bulunulan hariç). */
 const STAFF_HISTORY = 2;
 
@@ -132,10 +138,10 @@ export class BonusService {
 
   async plans(access: Access, q: BonusPlanQueryDto) {
     return this.db.run(access, async (tx) => {
-      const where: Prisma.BonusPlanWhereInput = { archivedAt: null, ...this.businessWhere(access) };
+      const where: Prisma.BonusPlanWhereInput = { archivedAt: q.state === 'deleted' ? { not: null } : null, ...this.businessWhere(access) };
       if (q.businessId) where.businessId = q.businessId;
       const rows = await tx.bonusPlan.findMany({ where, include: PLAN_INCLUDE, orderBy: { createdAt: 'asc' } });
-      const visible = rows.filter((p) => this.coversPlan(access, p));
+      const visible = rows.filter((p) => this.coversPlan(access, p) && (!q.state || q.state === 'deleted' || (q.state === 'past') === (this.stateOf(p) === 'PAST')));
       const roles = await tx.role.findMany({ select: { id: true, name: true } });
       const out = [];
       for (const p of visible) {
@@ -206,6 +212,20 @@ export class BonusService {
     });
   }
 
+  /** Kaldırılan planı geri alır (ödeme kayıtları ve puanlar yerinde durur). */
+  async restorePlan(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const p = await tx.bonusPlan.findUnique({ where: { id }, include: PLAN_INCLUDE });
+      if (!p || !this.coversPlan(access, p)) throw new NotFoundException('Prim planı bulunamadı.');
+      if (!p.archivedAt) return this.planView(p, await tx.role.findMany({ select: { id: true, name: true } }));
+      const count = await tx.bonusPlan.count({ where: { businessId: p.businessId, archivedAt: null } });
+      if (count >= MAX_PLANS_PER_BUSINESS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_PLANS_PER_BUSINESS} prim planı olabilir.`);
+      const restored = await tx.bonusPlan.update({ where: { id }, data: { archivedAt: null }, include: PLAN_INCLUDE });
+      await audit(tx, access, { action: 'bonus_plan.restored', entityType: 'BONUS_PLAN', entityId: id, meta: { name: p.name } });
+      return this.planView(restored, await tx.role.findMany({ select: { id: true, name: true } }));
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Sonuçlar ve hakediş
   // ---------------------------------------------------------------------------
@@ -214,15 +234,16 @@ export class BonusService {
   async results(access: Access, id: string, q: BonusResultsQueryDto) {
     return this.db.run(access, async (tx) => {
       const p = await this.loadPlan(tx, access, id);
-      const period = q.day ? periodOf(q.day, p.period) : this.currentPeriod(p);
+      const period = this.periodAt(p, q.day);
       const c = await this.compute(tx, access, p, period);
       const roles = await tx.role.findMany({ select: { id: true, name: true } });
       const current = this.currentPeriod(p);
       return {
         plan: this.planView(p, roles),
         period: { start: c.period.start, end: c.period.end, label: c.label, ended: c.ended, current: c.period.start === current.start },
-        previous: previousPeriod(c.period, p.period).start,
-        next: c.period.start < current.start ? addDays(c.period.end, 1) : null,
+        // Tarih aralıklı hedefin tek dönemi vardır.
+        previous: p.period === 'CUSTOM' ? null : previousPeriod(c.period, p.period).start,
+        next: p.period !== 'CUSTOM' && c.period.start < current.start ? addDays(c.period.end, 1) : null,
         salesUnavailable: c.salesUnavailable,
         salesUnavailableText: c.salesUnavailable ? SALES_UNAVAILABLE_TEXT : null,
         unattributed: c.unattributed,
@@ -236,7 +257,7 @@ export class BonusService {
   async markPaid(access: Access, dto: MarkPaidDto) {
     return this.db.run(access, async (tx) => {
       const p = await this.loadPlan(tx, access, dto.planId);
-      const period = periodOf(dto.periodStart, p.period);
+      const period = this.periodAt(p, dto.periodStart);
       if (period.start !== dto.periodStart) throw new BadRequestException('periodStart dönemin ilk günü olmalı.');
       const c = await this.compute(tx, access, p, period);
       if (!c.ended) throw new BadRequestException('Dönem bitmeden hakediş ödendi işaretlenemez.');
@@ -342,7 +363,7 @@ export class BonusService {
   async adjustments(access: Access, planId: string, q: BonusResultsQueryDto) {
     return this.db.run(access, async (tx) => {
       const p = await this.loadPlan(tx, access, planId);
-      const period = q.day ? periodOf(q.day, p.period) : this.currentPeriod(p);
+      const period = this.periodAt(p, q.day);
       const rows = await tx.bonusPointAdjustment.findMany({
         where: { planId, businessDate: { gte: parseDay(period.start)!, lte: parseDay(period.end)! } },
         include: { membership: { include: { user: { select: { fullName: true } } } } },
@@ -380,8 +401,10 @@ export class BonusService {
         const members = await this.eligibleMembers(tx, p);
         if (!members.some((m) => m.id === access.membershipId)) continue;
         const current = this.currentPeriod(p);
+        // Tarih aralıklı hedef bittikten bir süre sonra personelin listesinden düşer.
+        if (p.period === 'CUSTOM' && daysBetween(current.end, dayIn(this.now(), p.business.timezone)) > STAFF_CUSTOM_DAYS) continue;
         const periods = [current];
-        for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
+        if (p.period !== 'CUSTOM') for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
         const results = [];
         for (const period of periods) {
           const c = await this.compute(tx, access, p, period, { only: access.membershipId, members });
@@ -409,6 +432,10 @@ export class BonusService {
           businessName: p.business.name,
           branchName: p.branch?.name ?? null,
           productMatch: p.productMatch,
+          targetScope: p.kind === 'TARGET' ? this.scopeOf(p) : null,
+          targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
+          categoryMatch: p.categoryMatch,
+          paymentMethods: p.paymentMethods,
           tiers: p.kind === 'TARGET' ? this.tiersOf(p) : [],
           pointsPerTask: p.kind === 'POINTS' ? p.pointsPerTask : 0,
           productPoints: p.kind === 'POINTS' ? this.pointRulesOf(p) : [],
@@ -445,16 +472,19 @@ export class BonusService {
     const rules = this.pointRulesOf(p);
     const needSales = p.kind === 'TARGET' || rules.length > 0;
     const salesUnavailable: SalesUnavailable = needSales && !access.moduleEnabled('SALES') ? 'SALES_MODULE_OFF' : null;
-    const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY';
+    const scope = this.scopeOf(p);
+    const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY' || scope === 'PRODUCT' || scope === 'CATEGORY';
+    const needPayments = p.kind === 'TARGET' && scope === 'PAYMENT';
 
     let byMember = new Map<string, number>();
     let unattributed: number | null = null;
     if (needSales && !salesUnavailable && from < until) {
-      const sales = await this.loadSales(tx, scopeBranchIds, from, until, needItems || p.attribution === 'SHIFT');
+      const sales = await this.loadSales(tx, scopeBranchIds, from, until, needItems || p.attribution === 'SHIFT', needPayments);
       const shifts = p.attribution === 'SHIFT' ? await this.loadShifts(tx, scopeBranchIds, from, until, now) : [];
       const branchMembers = new Map<string, string[]>();
       for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
-      const measure = p.kind === 'TARGET' ? targetMeasure(p.metric, p.productMatch) : pointsMeasure(rules);
+      const measure =
+        p.kind === 'TARGET' ? targetMeasure(p.metric, p.productMatch, { scope, categoryMatch: p.categoryMatch, paymentMethods: p.paymentMethods }) : pointsMeasure(rules);
       const r = attribute(sales, measure, { mode: p.attribution, eligible, shifts, branchMembers });
       byMember = r.byMember;
       unattributed = r.unattributed;
@@ -531,25 +561,31 @@ export class BonusService {
    * ilişki yüklemesi (hesap, fiş) çiftlerini tek tek listeler ve birkaç bin
    * fişte PostgreSQL "stack depth limit exceeded" ile düşer.
    */
-  private async loadSales(tx: Tx, branchIds: string[], from: Date, to: Date, items: boolean): Promise<SaleFact[]> {
+  private async loadSales(tx: Tx, branchIds: string[], from: Date, to: Date, items: boolean, payments = false): Promise<SaleFact[]> {
     if (branchIds.length === 0) return [];
     const saleWhere: Prisma.SaleWhereInput = { branchId: { in: branchIds }, soldAt: { gte: from, lt: to }, status: 'COMPLETED' };
-    const [rows, itemRows] = await Promise.all([
+    const [rows, itemRows, paymentRows] = await Promise.all([
       tx.sale.findMany({
         where: saleWhere,
         select: { id: true, branchId: true, soldAt: true, type: true, total: true, staffMembershipId: true },
       }),
       items
         ? tx.saleItem.findMany({
-            where: { sale: { is: saleWhere } },
-            select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true },
+            // İkram satırı satış değildir: adet ve ürün hedeflerine yazılmaz (38. aşama).
+            where: { sale: { is: saleWhere }, treat: false },
+            select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true, category: true, ourCategory: { select: { name: true } } },
           })
         : Promise.resolve([]),
+      // Ödeme tipi hedefi (38. aşama): yalnızca geçen ödemeler bu tabloda durur.
+      payments ? tx.salePayment.findMany({ where: { sale: { is: saleWhere } }, select: { saleId: true, method: true, amount: true } }) : Promise.resolve([]),
     ]);
+    const paidBySale = new Map<string, { method: string; amount: number }[]>();
+    for (const pay of paymentRows) paidBySale.set(pay.saleId, [...(paidBySale.get(pay.saleId) ?? []), { method: pay.method, amount: pay.amount }]);
     const bySale = new Map<string, SaleFact['items']>();
     for (const i of itemRows) {
       const list = bySale.get(i.saleId) ?? [];
-      list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId });
+      const categories = [i.category, i.ourCategory?.name].filter((c): c is string => !!c);
+      list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId, categories });
       bySale.set(i.saleId, list);
     }
     return rows.map((r) => ({
@@ -559,6 +595,7 @@ export class BonusService {
       total: r.total,
       staffId: r.staffMembershipId,
       items: bySale.get(r.id) ?? [],
+      ...(payments ? { payments: paidBySale.get(r.id) ?? [] } : {}),
     }));
   }
 
@@ -626,8 +663,28 @@ export class BonusService {
   // Yardımcılar
   // ---------------------------------------------------------------------------
 
-  private currentPeriod(p: { period: BonusPeriod; business: { timezone: string } }): PeriodRange {
-    return periodOf(dayIn(this.now(), p.business.timezone), p.period);
+  private currentPeriod(p: { period: BonusPeriod; startsOn: Date | null; endsOn: Date | null; business: { timezone: string } }): PeriodRange {
+    return this.periodAt(p, undefined);
+  }
+
+  /** Verilen günün dönemi; gün yoksa bugünün. Tarih aralıklı hedefin tek dönemi kendi aralığıdır. */
+  private periodAt(p: { period: BonusPeriod; startsOn: Date | null; endsOn: Date | null; business: { timezone: string } }, day: string | undefined): PeriodRange {
+    if (p.period === 'CUSTOM') {
+      const today = dayIn(this.now(), p.business.timezone);
+      return { start: p.startsOn ? dateStr(p.startsOn) : today, end: p.endsOn ? dateStr(p.endsOn) : today };
+    }
+    return periodOf(day ?? dayIn(this.now(), p.business.timezone), p.period);
+  }
+
+  private scopeOf(p: { kind: BonusPlanKind; targetScope: string }): TargetScope {
+    return p.kind === 'TARGET' && (p.targetScope === 'PRODUCT' || p.targetScope === 'CATEGORY' || p.targetScope === 'PAYMENT') ? p.targetScope : 'ALL';
+  }
+
+  /** ACTIVE: yürüyor; PAST: tarih aralığı bitmiş; DELETED: kaldırılmış. */
+  private stateOf(p: PlanRow): 'ACTIVE' | 'PAST' | 'DELETED' {
+    if (p.archivedAt) return 'DELETED';
+    if (p.period === 'CUSTOM' && p.endsOn && dateStr(p.endsOn) < dayIn(this.now(), p.business.timezone)) return 'PAST';
+    return 'ACTIVE';
   }
 
   private businessWhere(access: Access): Prisma.BonusPlanWhereInput {
@@ -672,15 +729,56 @@ export class BonusService {
       const n = await tx.membership.count({ where: { id: { in: memberIds } } });
       if (n !== memberIds.length) throw new BadRequestException('Kişilerden biri bulunamadı.');
     }
-    const base = { period, attribution, roleIds, memberIds };
+    // Tarih aralığı (38. aşama): yalnızca hedef planında.
+    const startsOn = period === 'CUSTOM' ? (dto.startsOn ?? (prev?.startsOn ? dateStr(prev.startsOn) : undefined)) : undefined;
+    const endsOn = period === 'CUSTOM' ? (dto.endsOn ?? (prev?.endsOn ? dateStr(prev.endsOn) : undefined)) : undefined;
+    if (period === 'CUSTOM') {
+      if (kind !== 'TARGET') throw new BadRequestException('Puan planı haftalık ya da aylık olur; tarih aralığı yalnızca hedef planında seçilir.');
+      if (!startsOn || !endsOn || !parseDay(startsOn) || !parseDay(endsOn)) throw new BadRequestException('Tarih aralığı için başlangıç ve bitiş günü girin.');
+      if (endsOn < startsOn) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
+      if (daysBetween(startsOn, endsOn) + 1 > MAX_CUSTOM_DAYS) throw new BadRequestException(`Hedefin aralığı en fazla ${MAX_CUSTOM_DAYS} gün olabilir.`);
+      if (prev && prev.period === 'CUSTOM' && prev.startsOn && dateStr(prev.startsOn) !== startsOn) {
+        const paid = await tx.bonusPayout.count({ where: { planId: prev.id } });
+        if (paid > 0) throw new BadRequestException('Bu hedefte ödendi işaretli hakediş var; başlangıç günü değiştirilemez.');
+      }
+    }
+    const base = { period, attribution, roleIds, memberIds, startsOn: startsOn ? parseDay(startsOn)! : null, endsOn: endsOn ? parseDay(endsOn)! : null };
     if (kind === 'TARGET') {
-      if (metric === 'QUANTITY' && productMatch.length === 0) throw new BadRequestException('Adet hedefinde en az bir ürün adı ya da kodu girin.');
+      // Hedef türü gönderilmediyse eski davranış: adet hedefi ürün hedefidir, diğerleri genel.
+      const prevScope = prev ? this.scopeOf(prev) : null;
+      const scope: TargetScope =
+        dto.targetScope ??
+        (dto.metric === undefined
+          ? (prevScope ?? (metric === 'QUANTITY' ? 'PRODUCT' : 'ALL'))
+          : metric === 'QUANTITY'
+            ? prevScope === 'CATEGORY'
+              ? 'CATEGORY'
+              : 'PRODUCT'
+            : prev && prev.metric === metric
+              ? (prevScope ?? 'ALL')
+              : 'ALL');
+      const categoryMatch = dto.categoryMatch !== undefined ? normalizeMatch(dto.categoryMatch) : prev?.categoryMatch ?? [];
+      const paymentMethods = dto.paymentMethods !== undefined ? [...new Set(dto.paymentMethods)] : prev?.paymentMethods ?? [];
+      if (scope === 'ALL' && metric === 'QUANTITY') throw new BadRequestException('Adet hedefi ürün ya da kategori hedefinde seçilir.');
+      if (scope === 'PRODUCT' && productMatch.length === 0)
+        throw new BadRequestException(metric === 'QUANTITY' ? 'Adet hedefinde en az bir ürün adı ya da kodu girin.' : 'Ürün hedefinde en az bir ürün adı ya da kodu girin.');
+      if (scope === 'CATEGORY' && categoryMatch.length === 0) throw new BadRequestException('Kategori hedefinde en az bir kategori girin.');
+      if (scope === 'PAYMENT' && paymentMethods.length === 0) throw new BadRequestException('Ödeme tipi hedefinde en az bir ödeme tipi seçin.');
+      if (scope === 'PAYMENT' && metric === 'QUANTITY') throw new BadRequestException('Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.');
       const input: Tier[] | undefined = dto.tiers?.map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }));
       const tiers = input ?? (prev ? this.tiersOf(prev) : []);
       const { tiers: sorted, error } = normalizeTiers(tiers);
       if (error) throw new BadRequestException(error);
       if (metric === 'REVENUE' && sorted.some((t) => t.rate > 100)) throw new BadRequestException('Ciro priminde oran yüzde 100\'den büyük olamaz.');
-      return { ...base, metric, productMatch: metric === 'QUANTITY' ? productMatch : [], tiers: sorted as unknown as Prisma.InputJsonValue };
+      return {
+        ...base,
+        metric,
+        targetScope: scope,
+        productMatch: scope === 'PRODUCT' ? productMatch : [],
+        categoryMatch: scope === 'CATEGORY' ? categoryMatch : [],
+        paymentMethods: scope === 'PAYMENT' ? paymentMethods : [],
+        tiers: sorted as unknown as Prisma.InputJsonValue,
+      };
     }
     const pointsPerTask = dto.pointsPerTask ?? prev?.pointsPerTask ?? 0;
     const rules: PointRule[] =
@@ -733,6 +831,14 @@ export class BonusService {
       attribution: p.attribution,
       attributionLabel: ATTRIBUTION_LABEL[p.attribution],
       productMatch: p.productMatch,
+      targetScope: this.scopeOf(p),
+      targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
+      categoryMatch: p.categoryMatch,
+      paymentMethods: p.paymentMethods,
+      startsOn: p.startsOn ? dateStr(p.startsOn) : null,
+      endsOn: p.endsOn ? dateStr(p.endsOn) : null,
+      state: this.stateOf(p),
+      archivedAt: p.archivedAt,
       roleIds: p.roleIds,
       roleNames: p.roleIds.map((id) => roleName.get(id) ?? ''),
       memberIds: p.memberIds,

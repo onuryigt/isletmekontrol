@@ -21,13 +21,88 @@ export interface NormalizedItem {
   /** Satırı giren garson, kasa veriyorsa (kimlik ve/veya ad). */
   staffId?: string | null;
   staffName?: string | null;
+  // ---- 38. aşama: isteğe bağlı ek alanlar ----
+  /** İkram: `total` 0 yazılır, liste değeri `grossTotal`da kalır. */
+  treat?: boolean;
+  /** Menü (set) içinde satıldı. */
+  inBundle?: boolean;
+  /** İndirim ve ikram öncesi satır tutarı (kuruş). */
+  grossTotal?: number | null;
+  /** Satır indirimi (kuruş), adı ve sebebi. */
+  discountTotal?: number;
+  discountName?: string | null;
+  discountReason?: string | null;
+  note?: string | null;
 }
+
+/** Fişten silinen kalem (38. aşama): satış sayılmaz, ayrı saklanır. */
+export interface NormalizedRemovedItem {
+  name: string;
+  category: string | null;
+  productCode: string | null;
+  quantity: number;
+  /** Kuruş. */
+  unitPrice: number;
+  total: number;
+  /** Atık (zayi): hazırlandıktan sonra silindi. */
+  waste: boolean;
+  sentToKitchen?: boolean | null;
+  reason?: string | null;
+  note?: string | null;
+  removedAt?: Date | null;
+  removedById?: string | null;
+  removedByName?: string | null;
+  staffId?: string | null;
+  staffName?: string | null;
+}
+
+export type PaymentState = 'SUCCESS' | 'PENDING' | 'FAILED';
 
 export interface NormalizedPayment {
   method: SalePaymentMethod;
   label: string | null;
   /** Kuruş. */
   amount: number;
+  // ---- 38. aşama: banka künyesi ve ödeme ayrıntısı ----
+  bankName?: string | null;
+  authCode?: string | null;
+  referenceNo?: string | null;
+  terminalId?: string | null;
+  batchNo?: string | null;
+  cardLast4?: string | null;
+  origin?: string | null;
+  paidAt?: Date | null;
+  staffId?: string | null;
+  staffName?: string | null;
+  /** Verilmezse başarılı. Başarısız ve bekleyen ödemeler toplamlara girmez. */
+  state?: PaymentState;
+  /** Silinmiş ödeme: toplamlara girmez. */
+  removed?: boolean;
+  removedByName?: string | null;
+}
+
+export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+export const ORDER_TYPES: OrderType[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
+export const ORDER_TYPE_LABEL: Record<OrderType | 'UNKNOWN', string> = {
+  DINE_IN: 'Masa (salon)',
+  TAKEAWAY: 'Gel-al',
+  DELIVERY: 'Paket servis',
+  UNKNOWN: 'Belirtilmemiş',
+};
+
+/** Kasadan gelen ürün fiyatı değişikliği (38. aşama). */
+export interface NormalizedPriceChange {
+  externalId: string;
+  productName: string;
+  productCode: string | null;
+  category: string | null;
+  /** Kuruş. */
+  oldPrice: number;
+  newPrice: number;
+  reason: string | null;
+  changedById: string | null;
+  changedByName: string | null;
+  changedAt: Date;
 }
 
 export interface NormalizedSale {
@@ -48,6 +123,30 @@ export interface NormalizedSale {
   staffName?: string | null;
   /** Dosyada fişin ilk satırı (hata ve önizleme için). */
   row?: number;
+  // ---- 38. aşama: isteğe bağlı ek alanlar (her kaynakta aynı) ----
+  tableName?: string | null;
+  tableSection?: string | null;
+  guestCount?: number | null;
+  /** Satış kanalı: kasadaki adı. */
+  channel?: string | null;
+  orderType?: OrderType | null;
+  /** Kuruş; fiş toplamına dahil değildir. */
+  tipTotal?: number;
+  /** Kuruş; fiş toplamına dahildir. */
+  serviceCharge?: number;
+  /** İkramların liste değeri (kuruş). Verilmezse ikram satırlarından toplanır. */
+  treatTotal?: number | null;
+  discountName?: string | null;
+  discountReason?: string | null;
+  cancelNote?: string | null;
+  cancelledById?: string | null;
+  cancelledByName?: string | null;
+  deviceName?: string | null;
+  openedAt?: Date | null;
+  closedAt?: Date | null;
+  /** Kasanın kendi iş günü (YYYY-MM-DD); verilirse hesaplananın yerine geçer. */
+  businessDate?: string | null;
+  removedItems?: NormalizedRemovedItem[];
 }
 
 export const PAYMENT_METHODS: SalePaymentMethod[] = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'];
@@ -76,6 +175,39 @@ export function paymentMethodOf(label: string): SalePaymentMethod {
   const k = normKey(label);
   for (const [re, m] of RULES) if (re.test(k)) return m;
   return 'OTHER';
+}
+
+/** Kasadaki satış türü yazısını türe çevirir ("Paket", "Gel al", "Masa"). Tanınmazsa null. */
+export function orderTypeOf(v: string | null | undefined): OrderType | null {
+  if (!v) return null;
+  const upper = v.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if ((ORDER_TYPES as string[]).includes(upper)) return upper as OrderType;
+  const k = normKey(v);
+  if (/paket|delivery|kurye|eve ?teslim|adrese|online/.test(k)) return 'DELIVERY';
+  if (/gel ?al|take ?away|takeaway|al ?g[oö]t[uü]r|to ?go|tezgah|pickup/.test(k)) return 'TAKEAWAY';
+  if (/masa|salon|dine ?in|restoran|servis|bah[cç]e|teras/.test(k)) return 'DINE_IN';
+  return null;
+}
+
+/** "Evet", "1", "true", "x", "ikram" gibi değerler evet sayılır. */
+export function isYesText(v: string): boolean {
+  return /^(1|e|evet|true|yes|y|x|var|ikram|silindi|at[iı]k|zayi)$/.test(normKey(v));
+}
+
+/** "Açık", "open" gibi değerler açık adisyon sayılır. */
+export function isOpenText(v: string): boolean {
+  return /^(a[cç][iı]k|open|bekliyor|devam)/.test(normKey(v));
+}
+
+/** Kanal ve cihaz gibi serbest adların karşılaştırma anahtarı. */
+export function labelKeyOf(v: string | null | undefined): string | null {
+  return v && v.trim() ? clip(normKey(v)) : null;
+}
+
+/** Masa anahtarı: bölüm + ad. */
+export function tableKeyOf(section: string | null | undefined, name: string | null | undefined): string | null {
+  if (!name || !name.trim()) return null;
+  return clip(`${section && section.trim() ? normKey(section) : ''}|${normKey(name)}`);
 }
 
 /** "İptal", "cancelled", "void" gibi değerler iptal sayılır. */

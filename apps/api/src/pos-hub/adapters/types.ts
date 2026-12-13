@@ -6,7 +6,7 @@
  * markası eklemek için bu arayüzü uygulayan bir dosya yazıp
  * `adapters/index.ts`'e eklemek yeter.
  */
-import type { NormalizedSale } from '../../sales/normalized';
+import type { NormalizedPriceChange, NormalizedSale } from '../../sales/normalized';
 
 export type Json = Record<string, unknown>;
 
@@ -35,6 +35,8 @@ export interface PullContext<C, S> {
 
 export interface PullResult<S> {
   sales: NormalizedSale[];
+  /** Ürün fiyatı değişiklikleri, kasa veriyorsa (38. aşama). */
+  priceChanges?: NormalizedPriceChange[];
   dayCloses: PulledDayClose[];
   state: Json;
   /** Değiştiyse (ör. yenilenen erişim jetonu) yeniden şifrelenip saklanır. */

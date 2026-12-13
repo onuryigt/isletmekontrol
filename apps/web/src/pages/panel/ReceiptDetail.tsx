@@ -37,6 +37,7 @@ import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
 import { SALE_REVIEW_INVALIDATE, useAccountMutation, useSaleDetail } from '../../lib/queries';
+import { itemDepthNote, ReceiptDepthSections, receiptDepthFacts } from './sales-reports/ReceiptDepth';
 import { fmtTaxRate, receiptBadges, receiptTitle, reviewBadge, SOURCE_KIND_LABEL, SUSPICIOUS_LABEL, suspiciousBadge } from '../../lib/receipts';
 
 const NOTE_MAX = 500;
@@ -198,7 +199,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         <Fact label="Şube">{sale.branchName}</Fact>
         <Fact label="Fiş zamanı">{fmtDateTime(sale.soldAt)}</Fact>
         <Fact label="Personel">{sale.staffName ?? 'Belirtilmemiş'}</Fact>
-        <Fact label="Tür">{sale.type === 'RETURN' ? 'İade fişi' : 'Satış fişi'}</Fact>
+        <Fact label="Tür">{sale.type === 'RETURN' ? 'İade fişi' : sale.status === 'OPEN' ? 'Açık adisyon' : 'Satış fişi'}</Fact>
         <Fact label="Toplam">
           <Box component="span" sx={{ fontWeight: 600, ...numeric }}>
             {fmtMoney(sale.total)}
@@ -216,6 +217,11 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         <Fact label="Kasadaki kimlik">{sale.externalId}</Fact>
         <Fact label="Bize ulaştı">{fmtDateTime(sale.receivedAt)}</Fact>
         {sale.cancelledAt && <Fact label="İptal zamanı">{fmtDateTime(sale.cancelledAt)}</Fact>}
+        {receiptDepthFacts(sale).map(([label, value]) => (
+          <Fact key={label} label={label}>
+            {value}
+          </Fact>
+        ))}
       </Box>
       {paidDiff !== 0 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
@@ -255,6 +261,11 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                     {i.productCode && (
                       <Box component="span" sx={{ color: 'text.secondary', fontSize: 12, ml: 0.75 }}>
                         {i.productCode}
+                      </Box>
+                    )}
+                    {itemDepthNote(i) && (
+                      <Box component="span" sx={{ display: 'block', color: 'text.secondary', fontSize: 12 }}>
+                        {itemDepthNote(i)}
                       </Box>
                     )}
                   </TableCell>
@@ -316,6 +327,8 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
           </Table>
         </TableContainer>
       )}
+
+      <ReceiptDepthSections sale={sale} />
 
       {(sale.flags.length > 0 || sale.review) && (
         <Box component="section" aria-label="İnceleme">

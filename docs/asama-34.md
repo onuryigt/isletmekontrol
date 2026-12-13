@@ -47,6 +47,11 @@ kapsamı işletme ya da şube olabilir).
 - fişte ve satırda `staff: { id, name }` (garson),
 - ödemede kasadaki ödeme adı (`label`).
 
+38. aşamada eklenen alanlar (masa, kişi sayısı, kanal, ikram, bahşiş, servis
+bedeli, indirim adı, iptal notu, cihaz, açık adisyon, iş günü, silinen
+kalemler, banka künyesi, fiyat değişiklikleri) `docs/asama-38.md` içinde
+anlatılır; çekme bağlantıları da aynı alanları taşır.
+
 Z raporu: `POST /integrations/sales/z-reports`, aynı şube anahtarıyla.
 
 ```json
