@@ -206,6 +206,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosMenuCategory: 'accountId',
   PosMenuItem: 'accountId',
   PosMenuItemPrice: 'accountId',
+  // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
+  PosMenuItemBarcode: 'accountId',
+  PosMenuPriceSchedule: 'accountId',
   PosPaymentMethod: 'accountId',
   PosTicket: 'accountId',
   PosTicketLine: 'accountId',
