@@ -32,6 +32,7 @@ const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => (
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
+const PersonProfilePage = lazy(() => import('./pages/panel/PersonProfilePage').then((m) => ({ default: m.PersonProfilePage })));
 const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
 const BonusPage = lazy(() => import('./pages/panel/BonusPage').then((m) => ({ default: m.BonusPage })));
@@ -206,6 +207,7 @@ export function AppRoutes() {
           <Route path="isletmeler" element={<BusinessesPage />} />
           <Route path="subeler" element={<BranchesPage />} />
           <Route path="kisiler" element={<PeoplePage />} />
+          <Route path="kisiler/:id" element={<PersonProfilePage />} />
           <Route path="roller" element={<RolesPage />} />
           <Route path="vardiya" element={<ShiftPlanPage />} />
           <Route path="vardiya-talepleri" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftRequestsPage /></RequirePermission>} />
