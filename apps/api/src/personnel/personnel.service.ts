@@ -180,6 +180,8 @@ export class PersonnelService {
     if (covers(access, 'TASK_VIEW', ctx)) tabs.push({ key: 'tasks', state: 'open' });
     if (covers(access, 'BONUS_MANAGE', ctx)) tabs.push({ key: 'bonus', state: 'open' });
     else if (access.blockedByModule('BONUS_MANAGE')) tabs.push({ key: 'bonus', state: 'locked', module: 'BONUS' });
+    // 46. aşama: hak ediş ve ödemeler (ücret yetkisiyle; kapsam ücret ekranıyla aynı).
+    if (covers(access, 'PAYROLL_VIEW', ctx)) tabs.push({ key: 'payments', state: 'open' });
     if (rights.recordsView) tabs.push({ key: 'records', state: 'open' });
     if (rights.fileView) tabs.push({ key: 'documents', state: 'open' });
     if (rights.fileView) tabs.push({ key: 'profile', state: 'open' });

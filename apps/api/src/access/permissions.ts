@@ -98,8 +98,8 @@ export const PERMISSIONS = [
   { key: 'INSPECTION_PERFORM', label: 'Denetim yap (kendi kapsamında: yalnızca kendisine atanan denetimler)', group: 'Operasyon denetimi', scopes: ALL },
   { key: 'INSPECTION_VIEW', label: 'Denetim sonuçlarını, şube karşılaştırmasını ve raporları gör', group: 'Operasyon denetimi', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
-  { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
-  { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },
+  { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
+  { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

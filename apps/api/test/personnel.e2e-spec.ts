@@ -159,7 +159,7 @@ describe('personel kartı ve özlük dosyası', () => {
       expect(card.person.user.fullName).toBe('Ali Çalışkan');
       expect(card.person.state).toBe('ACTIVE');
       const tabs = Object.fromEntries(card.tabs.map((t: any) => [t.key, t]));
-      expect(Object.keys(tabs)).toEqual(['overview', 'shifts', 'attendance', 'leaves', 'tasks', 'bonus', 'records', 'documents', 'profile', 'account']);
+      expect(Object.keys(tabs)).toEqual(['overview', 'shifts', 'attendance', 'leaves', 'tasks', 'bonus', 'payments', 'records', 'documents', 'profile', 'account']);
       expect(tabs.bonus).toEqual({ key: 'bonus', state: 'locked', module: 'BONUS' });
       expect(card.can).toMatchObject({ manageAccount: true, depart: true, fileManage: true, sensitive: true, sensitiveManage: true, transferOwnership: true });
 

@@ -1,0 +1,270 @@
+/**
+ * Personel ödemeleri ve tahmini maaş (46. aşama): yanıt tipleri, adlar,
+ * sorgular. Sunucu tutarları kuruş olarak alır ve verir; ekranda TL yazılır.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { financeQs } from './finance';
+import { useSession } from './session';
+
+export type StaffLedgerKind = 'ACCRUAL' | 'PAYMENT';
+export type StaffPaymentCategory = 'SALARY' | 'BONUS' | 'PENSION' | 'OVERTIME' | 'ADVANCE' | 'TRAVEL' | 'OTHER';
+export type StaffPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'OTHER';
+export type OvertimeMode = 'APPROVED' | 'TIMESHEET' | 'NONE';
+
+export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: 'Hak ediş', PAYMENT: 'Ödeme' };
+export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
+  SALARY: 'Maaş',
+  BONUS: 'Prim',
+  PENSION: 'BES',
+  OVERTIME: 'Fazla mesai',
+  ADVANCE: 'Avans',
+  TRAVEL: 'Yol',
+  OTHER: 'Diğer',
+};
+export const CATEGORIES = Object.keys(CATEGORY_LABEL) as StaffPaymentCategory[];
+export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: 'Nakit', BANK_TRANSFER: 'Havale / EFT', CARD: 'Kart', OTHER: 'Diğer' };
+export const METHODS = Object.keys(METHOD_LABEL) as StaffPaymentMethod[];
+export const SOURCE_LABEL: Record<string, string> = { MANUAL: 'Elle', BONUS: 'Prim', ESTIMATE: 'Tahmini maaş' };
+export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {
+  APPROVED: 'Onaylı fazla mesai',
+  TIMESHEET: 'Puantajda sınırı aşan süre',
+  NONE: 'Fazla mesai hariç',
+};
+
+/** Banka adı önerileri (serbest yazılabilir). */
+export const BANK_SUGGESTIONS = [
+  'Ziraat Bankası',
+  'Halkbank',
+  'VakıfBank',
+  'İş Bankası',
+  'Garanti BBVA',
+  'Akbank',
+  'Yapı Kredi',
+  'QNB',
+  'DenizBank',
+  'TEB',
+  'ING',
+  'Kuveyt Türk',
+  'Enpara',
+];
+
+export const PAYMENTS_PATH = '/panel/personel-odemeleri';
+export const ESTIMATE_PATH = '/panel/tahmini-maas';
+export const STAFF_PAYMENT_INVALIDATE = ['staff-payments', 'staff-balances', 'staff-person', 'pay-estimates'];
+
+export interface StaffDocument {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+export interface StaffEntry {
+  id: string;
+  membershipId: string;
+  personName: string;
+  kind: StaffLedgerKind;
+  category: StaffPaymentCategory;
+  amount: number;
+  entryDate: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  method: StaffPaymentMethod | null;
+  bankName: string | null;
+  description: string | null;
+  source: string;
+  createdByName: string;
+  createdAt: string;
+  updatedByName: string | null;
+  updatedAt: string;
+  deletedAt: string | null;
+  deletedByName: string | null;
+  documents: StaffDocument[];
+  canManage: boolean;
+}
+
+export interface StaffList {
+  items: StaffEntry[];
+  truncated: boolean;
+  totals: { accrued: number; paid: number; balance: number; count: number };
+  byCategory: { category: StaffPaymentCategory; accrued: number; paid: number }[];
+  people: { membershipId: string; personName: string; left: boolean }[];
+  canManage: boolean;
+}
+
+export interface StaffFilter {
+  from?: string;
+  to?: string;
+  membershipId?: string;
+  businessId?: string;
+  kind?: string;
+  category?: string;
+  method?: string;
+  q?: string;
+  deleted?: boolean;
+  sort?: string;
+  dir?: string;
+}
+
+export interface StaffBalances {
+  to: string | null;
+  rows: { membershipId: string; personName: string; left: boolean; accrued: number; paid: number; balance: number; lastPaymentDate: string | null }[];
+  totals: { accrued: number; paid: number; balance: number };
+}
+
+export interface StaffPersonSummary {
+  membershipId: string;
+  personName: string;
+  accrued: number;
+  paid: number;
+  balance: number;
+  lastPayment: { date: string; amount: number; category: StaffPaymentCategory } | null;
+  bankName: string | null;
+  salaryDay: number | null;
+  payType: 'HOURLY' | 'MONTHLY' | null;
+  canManage: boolean;
+}
+
+export interface EstimateTotals {
+  workedDays: number;
+  plannedMinutes: number;
+  netMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  pendingOvertimeMinutes: number;
+  restDayWorkMinutes: number;
+  holidayWorkMinutes: number;
+  absentDays: number;
+  unpaidLeaveDays: number;
+  paidLeaveDays: number;
+  paidHolidayDays: number;
+  unpricedDays: number;
+  outsideDays: number;
+  openDays: number;
+  base: number;
+  absenceDeduction: number;
+  unpaidLeaveDeduction: number;
+  overtimePay: number;
+  restDayWorkPay: number;
+  holidayWorkPay: number;
+  paidLeavePay: number;
+  paidHolidayPay: number;
+  total: number;
+}
+
+export interface EstimateDay {
+  day: string;
+  weekday: number;
+  status: 'WORK' | 'LEAVE' | 'ABSENT' | 'HOLIDAY' | 'REST' | 'NONE';
+  leaveType: string | null;
+  leavePaid: boolean | null;
+  holiday: string | null;
+  restDay: boolean;
+  open: boolean;
+  plannedMinutes: number;
+  netMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  pendingOvertimeMinutes: number;
+  restDayWorkMinutes: number;
+  holidayWorkMinutes: number;
+  unpriced: boolean;
+  outside: boolean;
+  payType: 'HOURLY' | 'MONTHLY' | null;
+  base: number;
+  deduction: number;
+  overtimePay: number;
+  extraPay: number;
+  total: number;
+  note: string | null;
+}
+
+export interface EstimateRow {
+  membershipId: string;
+  personName: string;
+  hiredOn: string | null;
+  leftOn: string | null;
+  rate: { payType: 'HOURLY' | 'MONTHLY'; amount: number; monthlyHours: number; hourly: number; effectiveFrom: string } | null;
+  rateChanged: boolean;
+  totals: EstimateTotals;
+  ledger: { accruedInPeriod: number; paidInPeriod: number; advancesInPeriod: number; balance: number; estimateAccrued: boolean };
+  warnings: string[];
+}
+
+interface EstimateMeta {
+  business: { id: string; name: string };
+  businesses: { id: string; name: string }[];
+  branches: { id: string; name: string }[];
+  from: string;
+  to: string;
+  timeZone: string;
+  settings: { dailyLimitMinutes: number | null; weeklyLimitMinutes: number | null; weeklyRestDay: number | null; overtimeRatePct: number; restDayRatePct: number; holidayRatePct: number };
+  overtimeMode: OvertimeMode;
+  overtimeModeLabel: string;
+  conditions: { dailyMinutes: number; paidLeaveTypes: string[]; paidRestDay: boolean; paidHoliday: boolean };
+  canManage: boolean;
+}
+
+export interface EstimateSummary extends EstimateMeta {
+  rows: EstimateRow[];
+  totals: { people: number; priced: number; base: number; deductions: number; overtimePay: number; extraPay: number; total: number; accruedInPeriod: number; paidInPeriod: number; balance: number };
+}
+
+export interface EstimatePerson extends EstimateMeta {
+  person: EstimateRow & { days: EstimateDay[] };
+  entries: { id: string; kind: StaffLedgerKind; category: StaffPaymentCategory; amount: number; entryDate: string; method: StaffPaymentMethod | null; description: string | null; source: string }[];
+}
+
+export interface EstimateQuery {
+  month: string;
+  businessId?: string;
+  branchId?: string;
+  overtimeMode?: OvertimeMode;
+}
+
+export interface AccrueResult {
+  from: string;
+  to: string;
+  days: number;
+  created: number;
+  restored: number;
+  skipped: { membershipId: string; personName: string; reason: string }[];
+}
+
+function useStaffQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery<T>({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
+  });
+}
+
+export const staffListPath = (f: StaffFilter) => `/staff-payments${financeQs(f)}`;
+export const useStaffPayments = (f: StaffFilter, enabled = true) => useStaffQuery<StaffList>('staff-payments', staffListPath(f), enabled);
+export const useStaffBalances = (q: { to?: string; businessId?: string; includeLeft?: boolean }) =>
+  useStaffQuery<StaffBalances>('staff-balances', `/staff-payments/balances${financeQs(q)}`);
+export const useStaffPerson = (membershipId: string, enabled = true) =>
+  useStaffQuery<StaffPersonSummary>('staff-person', `/staff-payments/people/${membershipId}`, !!membershipId && enabled);
+export const estimatePath = (q: EstimateQuery) => `/pay-estimates${financeQs(q)}`;
+export const usePayEstimates = (q: EstimateQuery, enabled = true) => useStaffQuery<EstimateSummary>('pay-estimates', estimatePath(q), enabled);
+export const usePayEstimatePerson = (membershipId: string | null, q: EstimateQuery) =>
+  useStaffQuery<EstimatePerson>('pay-estimates', `/pay-estimates/${membershipId}${financeQs(q)}`, !!membershipId);
+
+/** Yerel bugünden ay: "2026-12". */
+export function monthOf(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Ayı n ay kaydırır: ("2026-01", -1) → "2025-12". */
+export function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+const MONTH_FMT = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const monthLabel = (month: string) => MONTH_FMT.format(new Date(`${month}-01T00:00:00Z`));
