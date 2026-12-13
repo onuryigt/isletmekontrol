@@ -9,6 +9,9 @@ import { Client } from 'pg';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
+// Soğuk ts-jest derlemesinde uygulama kurulumu 30 sn'yi aşabiliyor; yarım kurulum Jest'i açık tutmasın.
+jest.setTimeout(120_000);
+
 const DAY = 86_400_000;
 const istDay = (offset: number) => new Date(Date.now() + 3 * 3600_000 - offset * DAY).toISOString().slice(0, 10);
 
@@ -38,8 +41,8 @@ describe('POS-1 katalog ve ödeme yöntemleri', () => {
     await api(A).put(`/pos/staff/${cashier.membershipId}/pin`).send({ pin: '2580' }).expect(200);
   });
   afterAll(async () => {
-    await db.end();
-    await app.close();
+    await db?.end();
+    await app?.close();
   });
 
   it('kategori ve ürün: sıra, renk, rapor kategorisi; kod ve barkod tekil', async () => {
