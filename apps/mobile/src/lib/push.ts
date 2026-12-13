@@ -138,6 +138,12 @@ export function routeForNotification(kind: string | undefined, entityId?: string
       return id ? `/izin-onay?id=${encodeURIComponent(id)}` : '/izin-onay';
     case 'TASK_COMPLETED':
       return '/ekip-gorevleri?durum=DONE';
+    case 'SALES_SUSPICIOUS':
+      // Şüpheli işlem (37. aşama): fiş ayrıntısı ve inceleme web panelinde
+      // (Fişler). Uygulamada karşılığı yok; `entityId` fiş ya da şube olabilir,
+      // bu yüzden satış ekranına şube diye yazılmaz. Bildirimin kendisi ne
+      // olduğunu söyler: bildirim listesi açılır.
+      return '/bildirimler';
     case 'SALES_TARGET_MISSED':
     case 'SALES_BEHIND_TARGET':
     case 'SALES_NO_ACTIVITY':

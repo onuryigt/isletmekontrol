@@ -123,6 +123,11 @@ describe('bildirimden ekrana geçiş', () => {
     expect(routeForNotification('SALES_NO_ACTIVITY', null)).toBe('/satis');
   });
 
+  it('şüpheli işlem bildirimi bildirim listesini açar (fiş incelemesi web panelinde)', () => {
+    expect(routeForNotification('SALES_SUSPICIOUS', '33333333-3333-4333-8333-333333333333')).toBe('/bildirimler');
+    expect(routeForNotification('SALES_SUSPICIOUS')).toBe('/bildirimler');
+  });
+
   it('düz kimlik olmayan değeri bağlantıya koymaz', () => {
     expect(routeForNotification('LEAVE_REQUESTED', '../x?y=1')).toBe('/izin-onay');
     expect(routeForNotification('SALES_NO_ACTIVITY', 'a'.repeat(65))).toBe('/satis');
