@@ -57,6 +57,7 @@ export type PermissionKey =
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
+  | 'API_MANAGE'
   | 'AI_USE'
   | 'AI_MANAGE';
 
@@ -130,6 +131,7 @@ const MANAGEMENT: PermissionKey[] = [
   'INSPECTION_VIEW',
   'STOCK_COUNT',
   'STOCK_TRANSFER',
+  'API_MANAGE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

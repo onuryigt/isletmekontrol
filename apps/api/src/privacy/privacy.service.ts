@@ -26,6 +26,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { apiAccessExport } from '../api-access/privacy-export';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
@@ -379,6 +380,7 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
+      const apiAccess = await apiAccessExport(tx);
       // 56. aşama: yapay zekâ ayarları, kredi hareketleri, konuşmalar (içeriksiz), bağlantılar, planlama sınırları.
       const ai = await aiExport(tx);
       const inspections = await inspectionExport(tx);
@@ -454,6 +456,7 @@ export class PrivacyService {
         modules,
         finance,
         stock,
+        apiAccess,
         ai,
         inspections,
         businesses,
