@@ -454,6 +454,9 @@ export class PosOpsService {
         include: { ticket: { select: { id: true, number: true, branchId: true, table: { select: { name: true } } } } },
       });
       const approvals = await tx.posApproval.findMany({ where: { branchId: { in: ids }, createdAt: { gte: from, lte: to } }, orderBy: { createdAt: 'desc' }, take: 1000 });
+      // Hatalı PIN satırında masa adı (adisyon masasından).
+      const failedTicketIds = [...new Set(approvals.filter((a) => a.status === 'PIN_FAILED' && a.ticketId).map((a) => a.ticketId!))];
+      const tableOfTicket = new Map((failedTicketIds.length ? await tx.posTicket.findMany({ where: { id: { in: failedTicketIds } }, select: { id: true, table: { select: { name: true } } } }) : []).map((t) => [t.id, t.table?.name ?? null]));
       const approvalOf = new Map(approvals.map((a) => [a.id, a]));
       // POS-4b: geri alınan işlemler (geri alma olayı aynı aralıkta).
       const undoneAt = new Map<string, Date>();
@@ -503,7 +506,7 @@ export class PosOpsService {
         branchName: branchName.get(a.branchId) ?? null,
         ticketId: a.ticketId,
         ticketNumber: a.ticketNumber,
-        tableName: null,
+        tableName: a.ticketId ? tableOfTicket.get(a.ticketId) ?? null : null,
         actorName: a.requestedByName,
         actorId: a.requestedByMembershipId,
         amount: null,

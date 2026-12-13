@@ -319,7 +319,7 @@ export class PosPromoService {
         return { key: `L${i}`, item, unitPrice, quantity: l.quantity, gross, excluded: !!l.excluded, categoryId: l.categoryId ?? item.menuCategoryId, at: l.at ? new Date(l.at) : at };
       });
       // Promosyonlar: kayıtlılar (arşivde olmayan) + taslak.
-      const existing = dto.includeExisting === false ? [] : await tx.posPromotion.findMany({ where: { businessId: b.id, archivedAt: null } });
+      const existing = dto.includeExisting === false ? [] : await tx.posPromotion.findMany({ where: { businessId: b.id, archivedAt: null, ...(dto.excludePromotionIds?.length ? { id: { notIn: dto.excludePromotionIds } } : {}) } });
       const defs: PromotionDef[] = existing.map(promoDefOf);
       const selected = new Set(dto.selectedPromotionIds ?? []);
       if (dto.promotion) {

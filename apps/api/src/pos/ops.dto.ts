@@ -261,6 +261,8 @@ export class SimulatePromotionDto {
   @IsOptional() @ValidateNested() @Type(() => PromotionDto) promotion?: PromotionDto;
   /** Kayıtlı (arşivde olmayan) promosyonlar da değerlendirilsin (varsayılan true). */
   @IsOptional() @IsBoolean() includeExisting?: boolean;
+  /** Değerlendirmeye katılmayacak kayıtlı promosyonlar (ör. düzenlenen promosyonun kayıtlı hâli; taslak onun yerine geçer). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) excludePromotionIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @Length(1, 32, { each: true }) couponCodes?: string[];
   /** Elle seçilmiş sayılacak MANUAL promosyonlar. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) selectedPromotionIds?: string[];
