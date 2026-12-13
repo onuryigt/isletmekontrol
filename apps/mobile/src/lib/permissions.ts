@@ -30,6 +30,8 @@ export type PermissionKey =
   | 'COUNT_MANAGE'
   | 'BONUS_SELF'
   | 'BONUS_MANAGE'
+  | 'DOC_ACK_MANAGE'
+  | 'DOC_ACK_VIEW'
   | 'POS_HUB_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {

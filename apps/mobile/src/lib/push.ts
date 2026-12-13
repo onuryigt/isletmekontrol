@@ -112,6 +112,14 @@ export function routeForNotification(kind: string | undefined, entityId?: string
       return '/izin';
     case 'TASK_ASSIGNED':
       return '/gorevler';
+    // Belge onayı: kişinin kendi belgesi açılır. Yöneticiye giden soru, itiraz
+    // ve gecikme özeti web panelinde yanıtlanır; bildirim listesinde kalır.
+    case 'DOCACK_NEW':
+    case 'DOCACK_INFO':
+    case 'DOCACK_REMINDER':
+    case 'DOCACK_OVERDUE':
+    case 'DOCACK_ANSWERED':
+      return id ? `/belge?id=${encodeURIComponent(id)}` : '/belgelerim';
     case 'SHIFT_ASSIGNED':
     case 'SHIFT_CHANGED':
     case 'SHIFT_CANCELLED':
