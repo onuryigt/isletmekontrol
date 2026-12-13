@@ -1,7 +1,9 @@
+import { CacheProvider } from '@emotion/react';
 import { render } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { App, makeQueryClient } from '../App';
+import { freshEmotionCache } from './emotion';
 import { fakeApi, Route } from './fakeApi';
 
 function LocationProbe() {
@@ -20,10 +22,12 @@ export function renderApp(path: string, opts: { routes: Record<string, Route>; t
   const qc = makeQueryClient();
   qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retry: false } });
   const utils = render(
-    <MemoryRouter initialEntries={[path]}>
-      <App fetchImpl={api.fetchImpl} queryClient={qc} />
-      <LocationProbe />
-    </MemoryRouter>,
+    <CacheProvider value={freshEmotionCache()}>
+      <MemoryRouter initialEntries={[path]}>
+        <App fetchImpl={api.fetchImpl} queryClient={qc} />
+        <LocationProbe />
+      </MemoryRouter>
+    </CacheProvider>,
   );
   return { ...utils, api };
 }
