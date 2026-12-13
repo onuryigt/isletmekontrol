@@ -58,6 +58,7 @@ import { SaleAlertsService } from './sales/sale-alerts.service';
 import { SalesReportsService } from './sales/sales-reports.service';
 import { OverviewController } from './overview/overview.controller';
 import { OverviewService } from './overview/overview.service';
+import { TeamService } from './overview/team.service';
 import { TodayService } from './overview/today.service';
 import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
@@ -134,6 +135,7 @@ function jwtSecret() {
     ShiftRequestExpiryScheduler,
     OverviewService,
     TodayService,
+    TeamService,
     SalesIngestService,
     PrivacyService,
     OnboardingService,
