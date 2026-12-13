@@ -17,7 +17,7 @@ export class PosOpsAdminController {
   @Get()
   @RequirePermission('POS_MANAGE')
   get(@CurrentAccess() access: Access, @Query() q: OpsQueryDto) {
-    return this.ops.get(access, q.businessId);
+    return this.ops.get(access, q.businessId, q.includeArchived !== 'false');
   }
 
   @Put('policy')

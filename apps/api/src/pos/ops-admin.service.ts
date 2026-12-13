@@ -7,12 +7,15 @@
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { Prisma } from '@prisma/client';
+
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { actorName } from '../stock/stock-common';
+import { actorName, ensureWasteReasons } from '../stock/stock-common';
+import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { PosEventsService } from './events.service';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { approversFor, opsPolicy, reasonOptions } from './ticket-ops';
@@ -22,7 +25,7 @@ const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
 /** Günlükte gösterilen işlem türleri. */
-export const OPS_EVENT_TYPES = ['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'TAKEOVER'] as const;
+export const OPS_EVENT_TYPES = ['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'TAKEOVER', 'UNDO_REMOVE', 'UNDO_MOVE'] as const;
 export const OPS_EVENT_LABEL: Record<(typeof OPS_EVENT_TYPES)[number], string> = {
   TREAT: 'İkram',
   UNTREAT: 'İkram kaldırıldı',
@@ -38,7 +41,14 @@ export const OPS_EVENT_LABEL: Record<(typeof OPS_EVENT_TYPES)[number], string> =
   UNDO_MERGE: 'Birleştirme geri alındı',
   MOVE_LINES: 'Ürün taşıma',
   TAKEOVER: 'Adisyon devralındı',
+  // POS-4b
+  UNDO_REMOVE: 'Silme geri alındı',
+  UNDO_MOVE: 'Taşıma geri alındı',
 };
+
+/** POS-4b: zayi nedenleri stoktaki zayi nedenleriyle tek liste (stok ekranından da düzenlenir). */
+const REASON_SOURCES = { WASTE: 'STOCK' } as const;
+const wasteNeedsNote = (r: { systemKey: string | null; name: string }) => r.systemKey === 'OTHER' || r.name.toLocaleLowerCase('tr-TR') === 'diğer';
 
 /** Şüpheli işaretleri (rapor; işlemi engellemez). */
 export const SUSPICIOUS_LABEL = {
@@ -75,18 +85,28 @@ export class PosOpsService {
 
   // ---- Panel ----
 
-  get(access: Access, businessId: string) {
+  get(access: Access, businessId: string, includeArchived = true) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       const b = await this.business(tx, businessId);
-      const [policy, reasons, discounts, rules, limits, roles] = await Promise.all([
+      await ensureWasteReasons(tx, access.accountId, businessId);
+      const since = new Date(Date.now() - 30 * 86_400_000);
+      const [policy, reasons, wasteReasons, discounts, rules, limits, roles, usage] = await Promise.all([
         opsPolicy(tx, businessId),
-        tx.posReason.findMany({ where: { businessId }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
-        tx.posDiscount.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.posReason.findMany({ where: { businessId, kind: { not: 'WASTE' } }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.stockWasteReason.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
+        tx.posDiscount.findMany({ where: { businessId, ...(includeArchived ? {} : { archivedAt: null }) }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posApprovalRule.findMany({ where: { businessId } }),
         tx.posRoleLimit.findMany({ where: { businessId } }),
         tx.role.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, isOwner: true, permissions: { select: { permission: true } } } }),
+        // POS-4b: indirim türlerinin son 30 gündeki kullanımı (uygulama sayısı ve indirim tutarı).
+        tx.$queryRaw<{ id: string; n: number; amount: number }[]>(Prisma.sql`
+          SELECT e.payload->>'discountId' AS id, count(*)::int AS n, COALESCE(sum(e.amount), 0)::int AS amount
+          FROM pos_ticket_events e JOIN pos_tickets t ON t.id = e.ticket_id
+          WHERE t.business_id = ${businessId}::uuid AND e.type = 'DISCOUNT' AND e.created_at >= ${since} AND e.payload ? 'discountId'
+          GROUP BY 1`),
       ]);
+      const usageOf = new Map(usage.map((u) => [u.id, u]));
       const ruleOf = new Map(rules.map((r) => [r.action, r]));
       const limitOf = new Map(limits.map((l) => [l.roleId, l]));
       const policyRow = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { updatedByName: true, updatedAt: true } });
@@ -94,10 +114,30 @@ export class PosOpsService {
         business: { id: b.id, name: b.name },
         policy: { ...policy, updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
         reasonKinds: REASON_KINDS.map((k) => ({ key: k, label: REASON_KIND_LABEL[k] })),
-        reasons: reasons.map((r) => ({ id: r.id, kind: r.kind, name: r.name, needsNote: r.needsNote, sortOrder: r.sortOrder, archived: !!r.archivedAt })),
+        reasons: [
+          ...reasons.map((r) => ({ id: r.id, kind: r.kind, name: r.name, needsNote: r.needsNote, sortOrder: r.sortOrder, archived: !!r.archivedAt, source: 'POS' as const })),
+          // POS-4b: zayi nedenleri stoktan (aynı liste; stok ekranından da düzenlenir).
+          ...wasteReasons.map((r) => ({ id: r.id, kind: 'WASTE', name: r.name, needsNote: wasteNeedsNote(r), sortOrder: r.sortOrder, archived: !!r.archivedAt, source: 'STOCK' as const, builtin: !!r.systemKey })),
+        ],
+        /** POS-4b: sebep türünün listesi nerede tutuluyor (WASTE: stok zayi nedenleri). */
+        reasonSources: REASON_SOURCES,
         /** Kendi listesi olmayan türde terminalde geçen hazır liste. */
-        defaultReasons: Object.fromEntries(REASON_KINDS.map((k) => [k, defaultReasonOptions(k).map((o) => o.name)])),
-        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, sortOrder: d.sortOrder, archived: !!d.archivedAt })),
+        defaultReasons: Object.fromEntries(REASON_KINDS.map((k) => [k, k === 'WASTE' ? DEFAULT_WASTE_REASONS.map((r) => r.name) : defaultReasonOptions(k).map((o) => o.name)])),
+        discounts: discounts.map((d) => ({
+          id: d.id,
+          name: d.name,
+          type: d.type,
+          value: d.value,
+          scope: d.scope,
+          sortOrder: d.sortOrder,
+          archived: !!d.archivedAt,
+          maxAmount: d.maxAmount,
+          noteRequired: d.noteRequired,
+          roleIds: d.roleIds,
+          active: d.active,
+          /** Son 30 gün: kaç kez uygulandı ve toplam indirim. */
+          usage: { count: usageOf.get(d.id)?.n ?? 0, amount: usageOf.get(d.id)?.amount ?? 0 },
+        })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
           return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: a === 'PAYMENT_DELETE' || a === 'REFUND' ? 'POS-5' : null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
@@ -121,6 +161,7 @@ export class PosOpsService {
             };
           }),
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
+        roles: roles.filter((r) => !r.isOwner).map((r) => ({ id: r.id, name: r.name })),
       };
     });
   }
@@ -129,6 +170,16 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
+      if (dto.kind === 'WASTE') {
+        // POS-4b: zayi nedeni stok listesine eklenir.
+        await ensureWasteReasons(tx, access.accountId, dto.businessId);
+        const all = await tx.stockWasteReason.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
+        if (all.some((r) => !r.archivedAt && r.name.toLocaleLowerCase('tr-TR') === dto.name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
+        const w = await tx.stockWasteReason.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, sortOrder: Math.max(-1, ...all.map((r) => r.sortOrder)) + 1 } });
+        await audit(tx, access, { action: 'stock.waste_reason_saved', entityType: 'STOCK_WASTE_REASON', entityId: w.id, meta: { name: w.name, created: true, from: 'POS' } });
+        await this.notify(tx, dto.businessId);
+        return { id: w.id };
+      }
       const clash = await tx.posReason.findFirst({ where: { businessId: dto.businessId, kind: dto.kind, archivedAt: null, name: { equals: dto.name, mode: 'insensitive' } } });
       if (clash) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
       const max = await tx.posReason.aggregate({ where: { businessId: dto.businessId, kind: dto.kind }, _max: { sortOrder: true } });
@@ -142,7 +193,7 @@ export class PosOpsService {
   updateReason(access: Access, id: string, dto: UpdateReasonDto) {
     return this.db.run(access, async (tx) => {
       const r = await tx.posReason.findUnique({ where: { id } });
-      if (!r) throw new NotFoundException('Sebep bulunamadı.');
+      if (!r) return this.updateWasteReason(tx, access, id, dto);
       this.assert(access, r.businessId);
       await tx.posReason.update({
         where: { id },
@@ -159,11 +210,41 @@ export class PosOpsService {
     });
   }
 
+  /** POS-4b: zayi nedeni stok listesindedir; POS panelinden de düzenlenir (ad, sıra, arşiv). */
+  private async updateWasteReason(tx: Tx, access: Access, id: string, dto: UpdateReasonDto) {
+    const w = await tx.stockWasteReason.findUnique({ where: { id } });
+    if (!w) throw new NotFoundException('Sebep bulunamadı.');
+    this.assert(access, w.businessId);
+    const others = await tx.stockWasteReason.findMany({ where: { businessId: w.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
+    const name = dto.name ?? w.name;
+    const unarchiving = dto.archived === false || (dto.archived === undefined && !w.archivedAt);
+    if (unarchiving && others.some((o) => !o.archivedAt && o.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
+    if (dto.archived && !others.some((o) => !o.archivedAt)) throw bad('POS_REASON_LAST', 'En az bir zayi nedeni açık kalmalı.');
+    await tx.stockWasteReason.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}),
+      },
+    });
+    await audit(tx, access, { action: dto.archived ? 'stock.waste_reason_archived' : 'stock.waste_reason_saved', entityType: 'STOCK_WASTE_REASON', entityId: id, meta: { name, previousName: w.name, from: 'POS' } });
+    await this.notify(tx, w.businessId);
+    return { ok: true };
+  }
+
   /** Türün hazır listesini işletmenin düzenlenebilir listesine kopyalar. */
   copyDefaults(access: Access, businessId: string, kind: ReasonKind) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       await this.business(tx, businessId);
+      if (kind === 'WASTE') {
+        // POS-4b: zayide stok listesi geçer; boşsa stok modülünün hazır listesi kurulur.
+        if (await tx.stockWasteReason.count({ where: { businessId } })) throw bad('POS_REASON_EXISTS', 'Zayi nedenleri stok listesinde zaten tanımlı (arşivdekiler geri alınabilir).');
+        await ensureWasteReasons(tx, access.accountId, businessId);
+        await this.notify(tx, businessId);
+        return { created: DEFAULT_WASTE_REASONS.length };
+      }
       const existing = await tx.posReason.count({ where: { businessId, kind } });
       if (existing) throw bad('POS_REASON_EXISTS', 'Bu türün listesi zaten tanımlı (arşivdekiler geri alınabilir).');
       const names = defaultReasonOptions(kind);
@@ -179,8 +260,24 @@ export class PosOpsService {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
       if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
+      await this.checkRoles(tx, dto.roleIds);
       const max = await tx.posDiscount.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
-      const d = await tx.posDiscount.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, type: dto.type, value: dto.value, scope: dto.scope ?? 'ANY', sortOrder: (max._max.sortOrder ?? -1) + 1 } });
+      const d = await tx.posDiscount.create({
+        data: {
+          accountId: access.accountId,
+          businessId: dto.businessId,
+          name: dto.name,
+          type: dto.type,
+          value: dto.value,
+          scope: dto.scope ?? 'ANY',
+          sortOrder: (max._max.sortOrder ?? -1) + 1,
+          // POS-4b
+          maxAmount: dto.type === 'PERCENT' ? (dto.maxAmount ?? null) : null,
+          noteRequired: dto.noteRequired ?? false,
+          roleIds: [...new Set(dto.roleIds ?? [])],
+          active: dto.active ?? true,
+        },
+      });
       await audit(tx, access, { action: 'pos.discount_saved', entityType: 'PosDiscount', entityId: d.id, meta: { name: d.name, type: d.type, value: d.value } });
       await this.notify(tx, dto.businessId);
       return { id: d.id };
@@ -195,12 +292,18 @@ export class PosOpsService {
       const type = dto.type ?? d.type;
       const value = dto.value ?? d.value;
       if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
+      await this.checkRoles(tx, dto.roleIds);
       await tx.posDiscount.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           type,
           value,
+          // POS-4b: en çok tutar yalnız yüzde türünde anlamlıdır.
+          ...(dto.maxAmount !== undefined || type !== 'PERCENT' ? { maxAmount: type === 'PERCENT' ? (dto.maxAmount ?? null) : null } : {}),
+          ...(dto.noteRequired !== undefined ? { noteRequired: dto.noteRequired } : {}),
+          ...(dto.roleIds !== undefined ? { roleIds: [...new Set(dto.roleIds)] } : {}),
+          ...(dto.active !== undefined ? { active: dto.active } : {}),
           ...(dto.scope !== undefined ? { scope: dto.scope } : {}),
           ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}),
@@ -210,6 +313,14 @@ export class PosOpsService {
       await this.notify(tx, d.businessId);
       return { ok: true };
     });
+  }
+
+  /** Rol kısıtındaki roller hesapta olmalı (hesap sahibi rolü kısıtlanmaz; zaten her şeye erişir). */
+  private async checkRoles(tx: Tx, roleIds: string[] | undefined) {
+    if (!roleIds?.length) return;
+    const ids = [...new Set(roleIds)];
+    const n = await tx.role.count({ where: { id: { in: ids } } });
+    if (n !== ids.length) throw bad('POS_ROLE_NOT_FOUND', 'Rol bulunamadı.');
   }
 
   putPolicy(access: Access, dto: PutPolicyDto) {
@@ -302,6 +413,12 @@ export class PosOpsService {
       });
       const approvals = await tx.posApproval.findMany({ where: { branchId: { in: ids }, createdAt: { gte: from, lte: to } }, orderBy: { createdAt: 'desc' }, take: 1000 });
       const approvalOf = new Map(approvals.map((a) => [a.id, a]));
+      // POS-4b: geri alınan işlemler (geri alma olayı aynı aralıkta).
+      const undoneAt = new Map<string, Date>();
+      for (const e of events) if (e.type === 'UNDO_REMOVE' || e.type === 'UNDO_MOVE') {
+        const id = ((e.payload ?? {}) as { eventId?: string }).eventId;
+        if (id) undoneAt.set(id, e.createdAt);
+      }
       // Aynı gün aynı kişinin iptal/zayi sayısı.
       const biz = await tx.business.findUnique({ where: { id: q.businessId }, select: { timezone: true } });
       const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: biz?.timezone ?? 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -314,7 +431,8 @@ export class PosOpsService {
         const flags: Flag[] = [];
         if (e.type === 'CANCEL_TICKET' && e.amount) flags.push('CANCEL_SENT');
         if (e.type === 'DISCOUNT' && typeof p.percent === 'number' && p.percent >= 30) flags.push('LARGE_DISCOUNT');
-        if (e.type === 'PRICE_OVERRIDE' && typeof p.from === 'number' && typeof p.to === 'number' && p.from > 0 && (p.from - p.to) * 100 >= 30 * p.from) flags.push('PRICE_DROP');
+        const drops = Array.isArray(p.lines) ? (p.lines as { from: number; to: number }[]) : typeof p.from === 'number' && typeof p.to === 'number' ? [{ from: p.from, to: p.to }] : [];
+        if (e.type === 'PRICE_OVERRIDE' && drops.some((d) => d.from > 0 && (d.from - d.to) * 100 >= 30 * d.from)) flags.push('PRICE_DROP');
         if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && (voidsPerDay.get(dayKey(e)) ?? 0) >= 5) flags.push('REPEATED_VOID');
         return {
           id: e.id,
@@ -334,6 +452,9 @@ export class PosOpsService {
           approverName: a?.approverName ?? null,
           approvalReasons: a?.reasons ?? [],
           flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
+          // POS-4b: ikramın reçete maliyeti (kuruş; reçetesi yoksa boş ve "Reçete yok").
+          ...(e.type === 'TREAT' ? { cost: typeof p.cost === 'number' ? p.cost : null, costNote: typeof p.cost === 'number' ? null : 'Reçete yok' } : {}),
+          undoneAt: undoneAt.get(e.id) ?? null,
         };
       });
       const failed = approvals.filter((a) => a.status === 'PIN_FAILED').map((a) => ({
@@ -468,16 +589,17 @@ export class PosOpsService {
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const [policy, discounts, rules] = await Promise.all([
         opsPolicy(tx, ctx.businessId),
-        tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        // POS-4b: yalnız etkin, arşivsiz ve kişinin rolüne açık türler.
+        tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true, OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: ctx.access.roleId } }] }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, enabled: true } }),
       ]);
-      const reasons: Record<string, { name: string; needsNote: boolean }[]> = {};
-      for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ name: o.name, needsNote: o.needsNote }));
+      const reasons: Record<string, { id: string | null; name: string; needsNote: boolean }[]> = {};
+      for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ id: o.id, name: o.name, needsNote: o.needsNote }));
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
-        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope })),
+        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired })),
         policy,
         rules: rules.map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
         limit: limit
@@ -497,12 +619,17 @@ export class PosOpsService {
           waste: has('POS_WASTE'),
           discount: has('POS_DISCOUNT'),
           priceOverride: has('POS_PRICE_OVERRIDE'),
+          priceIncrease: has('POS_PRICE_INCREASE'),
           moveTable: has('POS_MOVE_TABLE'),
           mergeTable: has('POS_MERGE_TABLE'),
           moveLines: has('POS_MOVE_LINES'),
           approve: has('POS_APPROVE'),
         },
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
+        // POS-4b: geri alma süreleri.
+        undo: { removeSeconds: UNDO_REMOVE_MS / 1000, removeButtonSeconds: UNDO_REMOVE_BUTTON_SECONDS, moveMinutes: MOVE_UNDO_MS / 60_000 },
+        /** Kişi başı servis ücretinde kişi sayısı sorulur. */
+        serviceChargeNeedsGuestCount: policy.serviceChargeType === 'PER_GUEST',
       };
     });
   }

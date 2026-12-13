@@ -28,8 +28,11 @@ export const APPROVAL_ACTION_LABEL: Record<ApprovalAction, string> = {
   REFUND: 'İade',
 };
 
+/** Onay kapısından geçen işlemler: kural işlemleri + taşıma/birleştirme + fiyat artırma (POS-4b; yalnız yetki). */
+export type GateAction = ApprovalAction | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'PRICE_INCREASE';
+
 /** İşlem → gereken yetki. */
-export const ACTION_PERMISSION: Record<ApprovalAction | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES', string> = {
+export const ACTION_PERMISSION: Record<GateAction, string> = {
   LINE_VOID: 'POS_VOID',
   TICKET_CANCEL: 'POS_VOID',
   TREAT: 'POS_TREAT',
@@ -41,7 +44,12 @@ export const ACTION_PERMISSION: Record<ApprovalAction | 'MOVE_TABLE' | 'MERGE' |
   MOVE_TABLE: 'POS_MOVE_TABLE',
   MERGE: 'POS_MERGE_TABLE',
   MOVE_LINES: 'POS_MOVE_LINES',
+  // POS-4b: fiyat düşürme POS_PRICE_OVERRIDE, artırma POS_PRICE_INCREASE.
+  PRICE_INCREASE: 'POS_PRICE_INCREASE',
 };
+
+/** Kural ve limit dışı (yalnız yetki) işlemlerin adı. */
+export const GATE_ONLY_LABEL: Record<Exclude<GateAction, ApprovalAction>, string> = { MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', PRICE_INCREASE: 'Fiyat artırma' };
 
 export type ApprovalReason = 'PERMISSION' | 'LIMIT' | 'RULE';
 
@@ -62,7 +70,7 @@ export interface Decision {
 }
 
 export interface DecisionInput {
-  action: ApprovalAction | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
+  action: GateAction;
   /** İşlemin parasal etkisi (kuruş). */
   amount: number;
   /** İndirim ya da fiyat düşüşü yüzdesi (tam yüzde). */
@@ -178,3 +186,24 @@ export const DAILY_EVENT_TYPES: Partial<Record<ApprovalAction, string[]>> = {
 
 /** Birleştirmenin geri alınabileceği süre. */
 export const MERGE_UNDO_MS = 30 * 60_000;
+
+// ---- POS-4b: geri alma ----
+
+/** Kalem çıkarma/iptal/zayiyi geri alma süresi (sunucu): terminal düğmeyi 5 sn gösterir, kalanı ağ gecikmesi payı. */
+export const UNDO_REMOVE_MS = 15_000;
+export const UNDO_REMOVE_BUTTON_SECONDS = 5;
+/** Ürün ve masa taşımayı geri alma süresi (birleştirmeyle aynı). */
+export const MOVE_UNDO_MS = MERGE_UNDO_MS;
+/** Geri alınabilen olaylar → geri alma komutu. */
+export const UNDO_OF: Record<string, 'UNDO_REMOVE' | 'UNDO_MOVE'> = {
+  REMOVE_LINE: 'UNDO_REMOVE',
+  VOID_LINE: 'UNDO_REMOVE',
+  WASTE_LINE: 'UNDO_REMOVE',
+  MOVE_LINES: 'UNDO_MOVE',
+  MOVE_TABLE: 'UNDO_MOVE',
+};
+
+/** Geri alma süresi geçti mi. */
+export function undoExpired(eventAt: Date, now: Date, windowMs: number): boolean {
+  return now.getTime() - eventAt.getTime() > windowMs;
+}

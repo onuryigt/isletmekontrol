@@ -1,4 +1,4 @@
-import { decide, defaultReasonOptions } from './ops-policy';
+import { ACTION_PERMISSION, decide, defaultReasonOptions, MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 
 const noLimit = { maxDiscountPercent: null, maxDiscountAmount: null, maxTreatDaily: null, maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null };
 
@@ -45,5 +45,23 @@ describe('POS-4 yetki, rol limiti ve onay kuralı', () => {
     const o = defaultReasonOptions('VOID');
     expect(o.find((x) => x.name === 'Diğer')?.needsNote).toBe(true);
     expect(o.filter((x) => x.needsNote)).toHaveLength(1);
+  });
+});
+
+describe('POS-4b: fiyat artırma yetkisi ve geri alma süresi', () => {
+  it('fiyat artırma ayrı yetki ister; kural ve limit uygulanmaz', () => {
+    expect(ACTION_PERMISSION.PRICE_INCREASE).toBe('POS_PRICE_INCREASE');
+    expect(ACTION_PERMISSION.PRICE_DROP).toBe('POS_PRICE_OVERRIDE');
+    expect(decide({ action: 'PRICE_INCREASE', amount: 0, hasPermission: false, isApprover: false, limit: null, rule: null }).reasons).toEqual(['PERMISSION']);
+    expect(decide({ action: 'PRICE_INCREASE', amount: 0, hasPermission: true, isApprover: false, limit: null, rule: { enabled: true, threshold: 0 } }).required).toBe(false);
+  });
+
+  it('geri alma süresi: kalem çıkarma 15 sn, taşıma 30 dk', () => {
+    const at = new Date('2026-12-01T10:00:00Z');
+    expect(undoExpired(at, new Date(at.getTime() + 14_000), UNDO_REMOVE_MS)).toBe(false);
+    expect(undoExpired(at, new Date(at.getTime() + 15_001), UNDO_REMOVE_MS)).toBe(true);
+    expect(undoExpired(at, new Date(at.getTime() + 29 * 60_000), MOVE_UNDO_MS)).toBe(false);
+    expect(undoExpired(at, new Date(at.getTime() + 31 * 60_000), MOVE_UNDO_MS)).toBe(true);
+    expect(UNDO_OF).toMatchObject({ REMOVE_LINE: 'UNDO_REMOVE', VOID_LINE: 'UNDO_REMOVE', WASTE_LINE: 'UNDO_REMOVE', MOVE_LINES: 'UNDO_MOVE', MOVE_TABLE: 'UNDO_MOVE' });
   });
 });

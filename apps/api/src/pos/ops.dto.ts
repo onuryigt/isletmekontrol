@@ -9,6 +9,8 @@ const nullable = (_: unknown, v: unknown) => v !== null;
 
 export class OpsQueryDto {
   @IsUUID() businessId!: string;
+  /** POS-4b `GET /pos/ops`: arşivli indirim türleri de gelsin mi (varsayılan: evet, eski davranış). */
+  @IsOptional() @IsIn(['true', 'false']) includeArchived?: 'true' | 'false';
 }
 
 export class CreateReasonDto {
@@ -32,6 +34,15 @@ export class CreateDiscountDto {
   /** PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
   @IsInt() @Min(1) @Max(100_000_000) value!: number;
   @IsOptional() @IsIn(['ANY', 'LINE', 'TICKET']) scope?: 'ANY' | 'LINE' | 'TICKET';
+  // ---- POS-4b ----
+  /** Yüzde türünde tek işlemde en çok indirim tutarı (kuruş); boş: sınırsız. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) maxAmount?: number | null;
+  /** Bu tür seçilince açıklama zorunlu. */
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  /** Bu türü kullanabilecek roller; boş: herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
+  /** Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı). */
+  @IsOptional() @IsBoolean() active?: boolean;
 }
 
 export class UpdateDiscountDto {
@@ -41,6 +52,11 @@ export class UpdateDiscountDto {
   @IsOptional() @IsIn(['ANY', 'LINE', 'TICKET']) scope?: 'ANY' | 'LINE' | 'TICKET';
   @IsOptional() @IsInt() @Min(0) @Max(10_000) sortOrder?: number;
   @IsOptional() @IsBoolean() archived?: boolean;
+  // ---- POS-4b ----
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) maxAmount?: number | null;
+  @IsOptional() @IsBoolean() noteRequired?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
+  @IsOptional() @IsBoolean() active?: boolean;
 }
 
 export class PutPolicyDto {
@@ -89,7 +105,7 @@ export class OpsLogQueryDto {
 }
 
 export class ApproversQueryDto {
-  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES']) action!: string;
+  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE']) action!: string;
 }
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
