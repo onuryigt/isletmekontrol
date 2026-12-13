@@ -63,7 +63,7 @@ describe('modül kaydı', () => {
 
 describe('modül hakkı', () => {
   it('aboneliği olmayan hesap hepsini dener; abonelikte yalnızca satın alınanlar', () => {
-    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB', 'FINANCE', 'STOCK'], basis: 'TRIAL' });
+    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB', 'FINANCE', 'STOCK', 'AI'], basis: 'TRIAL' });
     expect(entitledModules('ACTIVE', null).basis).toBe('ACCOUNT');
     expect(entitledModules('ACTIVE', { modules: ['BONUS', 'ESKI'] })).toEqual({ keys: ['BONUS'], basis: 'SUBSCRIPTION' });
   });
@@ -107,7 +107,7 @@ describe('Access ve modüller', () => {
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(false);
     expect(a.visibleBusinessIds('SALES_VIEW')).toBeNull();
     expect(a.permissionMap()).toEqual({ SHIFT_MANAGE: 'BUSINESS' });
-    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false });
+    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, AI: false });
     expect(a.moduleEnabled('SALES')).toBe(false);
     expect(a.blockedByModule('SALES_VIEW')).toBe('SALES');
     // Rolde olmayan izin modül yüzünden değil, yetki yüzünden kapalı.
@@ -119,7 +119,7 @@ describe('Access ve modüller', () => {
     const a = new Access({ ...base, modules: ['SALES'] });
     expect(a.has('SALES_VIEW')).toBe(true);
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(true);
-    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false });
+    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, AI: false });
     expect(a.blockedByModule('SALES_VIEW')).toBeUndefined();
   });
 

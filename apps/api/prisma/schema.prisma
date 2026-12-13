@@ -5929,3 +5929,225 @@ model StockTransferLine {
   @@index([productId])
   @@map("stock_transfer_lines")
 }
+
+// ---------------------------------------------------------------------------
+// 56. aşama: yapay zekâ asistanı (AI modülü), kredi defteri, dış asistan
+// bağlantısı (MCP), kişi ve rol düzeyinde planlama sınırları, kural tabanlı
+// vardiya önerisi. Tablolar ilişki alanı taşımaz (bkz. 41. aşama planlama
+// tabloları); yabancı anahtarlar göçte yazılıdır.
+// ---------------------------------------------------------------------------
+
+/// Hesabın yapay zekâ ayarı. Kayıt yoksa varsayılanlar geçerlidir.
+model AiSettings {
+  id                  String   @id @default(uuid()) @db.Uuid
+  accountId           String   @unique @map("account_id") @db.Uuid
+  /// Model sırası: ilk kullanılabilir model "Otomatik" seçimde kullanılır.
+  modelOrder          String[] @default([]) @map("model_order")
+  /// Özellik bazında aç/kapa.
+  assistantEnabled    Boolean  @default(true) @map("assistant_enabled")
+  freeTextEnabled     Boolean  @default(true) @map("free_text_enabled")
+  documentEnabled     Boolean  @default(true) @map("document_enabled")
+  shiftExplainEnabled Boolean  @default(true) @map("shift_explain_enabled")
+  invoiceReadEnabled  Boolean  @default(true) @map("invoice_read_enabled")
+  connectionsEnabled  Boolean  @default(true) @map("connections_enabled")
+  /// Kişi başı aylık kredi sınırı; boşsa sınır yok.
+  perUserMonthlyLimit Int?     @map("per_user_monthly_limit")
+  /// Bakiye bu yüzdenin altına inince uyarı gider (aylık kotaya göre).
+  warnPercent         Int      @default(20) @map("warn_percent")
+  /// Son uyarının gittiği dönem (YYYY-AA); aynı ay ikinci uyarı gitmez.
+  warnedPeriod        String?  @map("warned_period")
+  updatedById         String?  @map("updated_by_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_settings")
+}
+
+enum AiCreditKind {
+  /// Ayın başında modülle gelen kredi.
+  MONTHLY_GRANT
+  /// Kullanım (eksi).
+  USAGE
+  /// Elle düzeltme (platform).
+  ADJUSTMENT
+  /// Ay sonunda kullanılmayan aylık kredinin düşülmesi (devretmez).
+  EXPIRY
+}
+
+enum AiFeature {
+  ASSISTANT
+  DOCUMENT
+  SHIFT_EXPLAIN
+  INVOICE_READ
+}
+
+/// Kredi defteri: bakiye satırların toplamıdır, satır silinmez.
+model AiCreditEntry {
+  id             String       @id @default(uuid()) @db.Uuid
+  accountId      String       @map("account_id") @db.Uuid
+  kind           AiCreditKind
+  /// Artı ya da eksi kredi.
+  amount         Int
+  /// Dönem (YYYY-AA, İstanbul saatiyle).
+  period         String
+  feature        AiFeature?
+  membershipId   String?      @map("membership_id") @db.Uuid
+  conversationId String?      @map("conversation_id") @db.Uuid
+  model          String?
+  note           String?
+  /// Tekrar yazılmasın diye: "grant:2026-12", "expire:2026-11".
+  uniqueKey      String?      @map("unique_key")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@unique([accountId, uniqueKey])
+  @@index([accountId, createdAt])
+  @@index([accountId, period])
+  @@map("ai_credit_entries")
+}
+
+/// Asistan konuşması: yalnız sahibi görür; 90 gün saklanır.
+model AiConversation {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  title         String
+  model         String?
+  messageCount  Int      @default(0) @map("message_count")
+  creditsUsed   Int      @default(0) @map("credits_used")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([membershipId, lastMessageAt])
+  @@map("ai_conversations")
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+model AiMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  accountId      String        @map("account_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  role           AiMessageRole
+  content        String
+  /// Yanıtın dayandığı araçlar ve sayfalar: [{ tool, label, path }].
+  sources        Json          @default("[]")
+  /// Yanıtla gelen tablo: { columns, rows }.
+  data           Json?
+  /// Kural tabanlı yanıtta kullanılan hazır soru.
+  intent         String?
+  model          String?
+  credits        Int           @default(0)
+  attachmentName String?       @map("attachment_name")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+/// Dış asistan bağlantısı (MCP): kişi kendi adına salt okuma jetonu üretir.
+model AiConnection {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  name         String
+  /// Jetonun ilk karakterleri (listede tanımak için).
+  prefix       String
+  tokenHash    String    @unique @map("token_hash")
+  /// İzin verilen araç kategorileri; boşsa kişinin yetkisinin izin verdiği hepsi.
+  categories   String[]  @default([])
+  expiresAt    DateTime  @map("expires_at")
+  lastUsedAt   DateTime? @map("last_used_at")
+  lastTool     String?   @map("last_tool")
+  callCount    Int       @default(0) @map("call_count")
+  revokedAt    DateTime? @map("revoked_at")
+  revokedById  String?   @map("revoked_by_id") @db.Uuid
+  archivedAt   DateTime? @map("archived_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([membershipId])
+  @@map("ai_connections")
+}
+
+/// Bağlı asistanın her araç çağrısı (son erişim ve okunan kapsam için).
+model AiConnectionCall {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  connectionId String   @map("connection_id") @db.Uuid
+  method       String
+  tool         String?
+  ok           Boolean
+  error        String?
+  durationMs   Int      @map("duration_ms")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([connectionId, createdAt])
+  @@map("ai_connection_calls")
+}
+
+enum WorkMode {
+  FULL_TIME
+  PART_TIME
+  ON_CALL
+}
+
+/// Kişi ya da rol düzeyinde planlama sınırı. Önceliği: kişi > rol > işletme.
+/// Sınır işletme kuralını aşamaz, yalnız daraltır.
+model PlanningLimit {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  membershipId        String?   @unique @map("membership_id") @db.Uuid
+  roleId              String?   @unique @map("role_id") @db.Uuid
+  workMode            WorkMode? @map("work_mode")
+  weeklyTargetMinutes Int?      @map("weekly_target_minutes")
+  weeklyMaxMinutes    Int?      @map("weekly_max_minutes")
+  dailyMaxMinutes     Int?      @map("daily_max_minutes")
+  minRestHours        Int?      @map("min_rest_hours")
+  maxConsecutiveDays  Int?      @map("max_consecutive_days")
+  /// 1 Pazartesi ... 7 Pazar; boşsa her gün.
+  workDays            Int[]     @default([]) @map("work_days")
+  /// Tercih edilen istasyonlar; ilki birincil.
+  stationIds          String[]  @default([]) @map("station_ids") @db.Uuid
+  note                String?
+  updatedById         String?   @map("updated_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("planning_limits")
+}
+
+enum ShiftSuggestionStatus {
+  APPLIED
+  UNDONE
+}
+
+/// Uygulanan vardiya önerisi: hangi vardiyaları yazdığı tutulur, tek adımda geri alınır.
+model ShiftSuggestionRun {
+  id          String                @id @default(uuid()) @db.Uuid
+  accountId   String                @map("account_id") @db.Uuid
+  branchId    String                @map("branch_id") @db.Uuid
+  weekStart   DateTime              @map("week_start") @db.Date
+  status      ShiftSuggestionStatus @default(APPLIED)
+  shiftIds    String[]              @default([]) @map("shift_ids") @db.Uuid
+  /// Önerinin özeti: sayılar, karşılanamayan ihtiyaçlar, ayarlar.
+  summary     Json                  @default("{}")
+  createdById String                @map("created_by_id") @db.Uuid
+  undoneAt    DateTime?             @map("undone_at")
+  undoneById  String?               @map("undone_by_id") @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([branchId, weekStart])
+  @@map("shift_suggestion_runs")
+}

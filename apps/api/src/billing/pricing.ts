@@ -40,6 +40,11 @@ export interface PricingConfig {
   maxBranches: number;
   /** İsteğe bağlı modüllerin şube başına aylık ücreti (KDV hariç). */
   modulePricesKurus: Record<ModuleKey, number>;
+  /**
+   * Yapay zekâ modülü açık hesaba her ay verilen ücretsiz kredi (56. aşama).
+   * Kullanılmayan kredi sonraki aya devretmez.
+   */
+  aiMonthlyCredits: number;
 }
 
 export const DEFAULT_PRICING: PricingConfig = {
@@ -55,7 +60,8 @@ export const DEFAULT_PRICING: PricingConfig = {
   graceDays: 3,
   maxBranches: 500,
   // Öneri: kesin fiyatlar belirlenince BILLING_PRICING_JSON ile değişir.
-  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000 },
+  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, AI: 24_000 },
+  aiMonthlyCredits: 500,
 };
 
 const INT_FIELDS: (keyof PricingConfig)[] = [
@@ -69,6 +75,7 @@ const INT_FIELDS: (keyof PricingConfig)[] = [
   'trialBranchLimit',
   'graceDays',
   'maxBranches',
+  'aiMonthlyCredits',
 ];
 
 export function validatePricing(c: PricingConfig): PricingConfig {

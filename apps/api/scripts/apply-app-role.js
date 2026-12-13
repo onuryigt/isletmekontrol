@@ -43,6 +43,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION inspection_schedule_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION ai_connection_resolve(text) TO ${r}`,
       // Stok hareket defteri (49. aşama) yalnızca eklenir ve okunur; düzeltme ters hareketle yapılır.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_movements" FROM ${r}`,
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.

@@ -1,0 +1,148 @@
+/**
+ * Yapay zekâ sağlayıcısı için takılabilir arayüz (56. aşama).
+ *
+ * Uygulama belirli bir sağlayıcıya bağlı değildir. Asistanın hazır soruları
+ * sağlayıcı olmadan, kurallarla yanıtlanır (kredi harcamaz). Serbest soru,
+ * belge okuma, vardiya önerisinin "neden bu öneri" açıklaması ve fatura
+ * okuma gibi işler bir sağlayıcı ister; sağlayıcı bu arayüzü uygulayan bir
+ * sınıftır ve `aiProviderFromEnv` içine bağlanır
+ * (bkz. docs/yapay-zeka-saglayici.md).
+ *
+ * `AI_DRIVER`:
+ *  - `none` (varsayılan): sağlayıcı yok. Yalnızca kural tabanlı yanıtlar.
+ *  - `fake`: test ve geliştirme. Hiçbir yere gitmeyen, her zaman aynı
+ *    yanıtı veren sahte sağlayıcı. Üretimde açılamaz.
+ *
+ * Gerçek bir sağlayıcı istemcisi bu aşamada yazılmadı; anahtar ya da SDK yok.
+ */
+export const AI_PROVIDER = Symbol('AI_PROVIDER');
+
+export type AiDriver = 'none' | 'fake';
+
+export interface AiModel {
+  /** Sağlayıcı içinde benzersiz anahtar (ör. `fake-hizli`). */
+  key: string;
+  label: string;
+  provider: string;
+  providerLabel: string;
+  /** Hız: 1 (yavaş) – 3 (hızlı). */
+  speed: 1 | 2 | 3;
+  /** Kredi çarpanı: bir yanıtın temel kredisiyle çarpılır. */
+  creditMultiplier: number;
+  recommended: boolean;
+  description: string;
+}
+
+export interface AiCompletionInput {
+  model: string;
+  /** Sistem yönergesi (Türkçe). */
+  system: string;
+  /** Konuşmanın son mesajları, eskiden yeniye. */
+  messages: { role: 'user' | 'assistant'; content: string }[];
+  /** Soruya eklenen belge metni (kırpılmış). */
+  document?: { name: string; text: string } | null;
+  /** Modelin bakabileceği hazır veri (araçların çıktısı), JSON olarak. */
+  context?: unknown;
+}
+
+export interface AiCompletion {
+  text: string;
+  model: string;
+  /** Sağlayıcının saydığı birim (ör. sözcük parçası); krediye çevrilir. */
+  inputUnits: number;
+  outputUnits: number;
+}
+
+export interface AiProvider {
+  readonly driver: AiDriver;
+  /** Serbest metin üretebilir mi? `none` sağlayıcıda false. */
+  readonly available: boolean;
+  models(): AiModel[];
+  complete(input: AiCompletionInput): Promise<AiCompletion>;
+}
+
+export class NoAiProvider implements AiProvider {
+  readonly driver = 'none' as const;
+  readonly available = false;
+  models(): AiModel[] {
+    return [];
+  }
+  async complete(): Promise<AiCompletion> {
+    throw new Error('Yapay zekâ sağlayıcısı tanımlı değil.');
+  }
+}
+
+/** Kelime sayısı: sahte sağlayıcının birimi. */
+export function wordCount(text: string): number {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
+/**
+ * Sahte sağlayıcı: test ve geliştirme içindir. Yanıtı belirlenimci üretir,
+ * dışarıya bağlanmaz.
+ */
+export class FakeAiProvider implements AiProvider {
+  readonly driver = 'fake' as const;
+  readonly available = true;
+  calls: AiCompletionInput[] = [];
+
+  models(): AiModel[] {
+    return [
+      {
+        key: 'fake-dengeli',
+        label: 'Deneme Dengeli',
+        provider: 'fake',
+        providerLabel: 'Deneme sağlayıcısı',
+        speed: 2,
+        creditMultiplier: 1,
+        recommended: true,
+        description: 'Günlük sorular için dengeli hız ve maliyet.',
+      },
+      {
+        key: 'fake-hizli',
+        label: 'Deneme Hızlı',
+        provider: 'fake',
+        providerLabel: 'Deneme sağlayıcısı',
+        speed: 3,
+        creditMultiplier: 0.5,
+        recommended: false,
+        description: 'Kısa sorular için hızlı ve ucuz.',
+      },
+      {
+        key: 'fake-derin',
+        label: 'Deneme Derin',
+        provider: 'fake',
+        providerLabel: 'Deneme sağlayıcısı',
+        speed: 1,
+        creditMultiplier: 3,
+        recommended: false,
+        description: 'Uzun belge ve ayrıntılı açıklama için; daha çok kredi harcar.',
+      },
+    ];
+  }
+
+  async complete(input: AiCompletionInput): Promise<AiCompletion> {
+    this.calls.push(input);
+    const last = [...input.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    const parts = [`Deneme yanıtı: "${last.slice(0, 120)}" sorusunu aldım.`];
+    if (input.document) parts.push(`Eklenen belge "${input.document.name}" ${wordCount(input.document.text)} sözcük içeriyor.`);
+    if (input.context) parts.push('Yetkinizdeki veriye baktım.');
+    const text = parts.join(' ');
+    const inputUnits = wordCount(input.system) + input.messages.reduce((a, m) => a + wordCount(m.content), 0) + (input.document ? wordCount(input.document.text) : 0);
+    return { text, model: input.model, inputUnits, outputUnits: wordCount(text) };
+  }
+}
+
+export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider {
+  const driver = (env.AI_DRIVER ?? 'none').trim().toLowerCase();
+  switch (driver) {
+    case '':
+    case 'none':
+      return new NoAiProvider();
+    case 'fake':
+      if (env.NODE_ENV === 'production') throw new Error('AI_DRIVER=fake üretimde kullanılamaz.');
+      return new FakeAiProvider();
+    default:
+      throw new Error(`Bilinmeyen AI_DRIVER: ${driver}. Geçerli değerler: none, fake.`);
+  }
+}

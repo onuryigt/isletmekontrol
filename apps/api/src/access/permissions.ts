@@ -103,6 +103,9 @@ export const PERMISSIONS = [
   // 50. aşama: envanter sayımı girme ve depo transferi ayrı izinlerdir.
   { key: 'STOCK_COUNT', label: 'Envanter sayımı aç, say ve onaya gönder', group: 'Stok', scopes: ABR },
   { key: 'STOCK_TRANSFER', label: 'Depo transferi gönder, teslim al ve iptal et', group: 'Stok', scopes: ABR },
+  // Yapay zekâ asistanı (56. aşama, AI modülü). Asistan yalnız kişinin kendi yetkisindeki veriyi okur.
+  { key: 'AI_USE', label: 'Yapay zekâ asistanını kullan, kendi adına dış asistan bağla (yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
+  { key: 'AI_MANAGE', label: 'Yapay zekâ ayarlarını, kredi kullanımını ve bütün dış asistan bağlantılarını yönet', group: 'Yapay zekâ', scopes: A },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },

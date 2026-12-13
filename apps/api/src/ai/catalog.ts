@@ -1,0 +1,198 @@
+/**
+ * Asistanın hazır soruları ve araçları (saf mantık, 56. aşama).
+ *
+ * Her araç salt okunurdur ve soranın kendi yetkisiyle çalışır: aynı veriyi
+ * panelde göremeyen kişi asistanda da göremez. Araçlar hem asistanın hazır
+ * sorularında hem de dış asistan bağlantısında (MCP) aynıdır.
+ *
+ * Serbest metin, Türkçe karakterleri sadeleştirilmiş anahtar sözcüklerle
+ * araca eşlenir (`matchTool`). Eşleşmeyen soru, sağlayıcı varsa ona gider;
+ * yoksa asistan hazır soruları önerir.
+ */
+export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
+
+export const CATEGORY_LABEL: Record<ToolCategory, string> = {
+  SALES: 'Satış ve ürünler',
+  FINANCE: 'Gelir ve gider',
+  STAFF: 'Personel',
+  OPERATIONS: 'Operasyon',
+};
+
+export interface ToolMeta {
+  key: string;
+  /** Hazır soru (panelde gösterilir). */
+  question: string;
+  /** MCP aracının açıklaması. */
+  description: string;
+  category: ToolCategory;
+  /** Eşleşme için anahtar sözcük grupları: bir gruptaki bütün sözcükler geçmeli (sadeleştirilmiş). */
+  match: string[][];
+  /** Panelde öne çıkarılan dört sorudan biri mi? */
+  featured?: boolean;
+}
+
+export const TOOL_CATALOG: ToolMeta[] = [
+  {
+    key: 'late_today',
+    question: 'Bugün kim geç kaldı?',
+    description: 'Bugünün vardiyalarında geç kalan, henüz gelmeyen ve gelmeyen kişiler (şube, gecikme dakikası).',
+    category: 'STAFF',
+    match: [['gec', 'kal'], ['gecik'], ['gelmeyen'], ['gelmedi']],
+    featured: true,
+  },
+  {
+    key: 'working_now',
+    question: 'Şu an kim çalışıyor?',
+    description: 'Şu an içeride olan, molada olan ve vardiyası olduğu halde gelmeyen kişiler.',
+    category: 'STAFF',
+    match: [['su an', 'calis'], ['iceride'], ['kim', 'calisiyor'], ['molada']],
+  },
+  {
+    key: 'revenue_yesterday',
+    question: 'Dünkü ciro ne kadar?',
+    description: 'Dünün net cirosu, fiş sayısı ve ortalama sepet; önceki gün ve geçen haftanın aynı günüyle karşılaştırma, şube kırılımı.',
+    category: 'SALES',
+    match: [['dun', 'ciro'], ['dun', 'satis'], ['dunku']],
+    featured: true,
+  },
+  {
+    key: 'revenue_week',
+    question: 'Bu haftanın cirosu geçen haftaya göre nasıl?',
+    description: 'Bu haftanın bugüne kadarki net cirosu ile geçen haftanın aynı dönemi, şube kırılımı ve değişim yüzdesi.',
+    category: 'SALES',
+    match: [['hafta', 'ciro'], ['hafta', 'satis'], ['gecen hafta']],
+  },
+  {
+    key: 'pending_approvals',
+    question: 'Onay bekleyen neler var?',
+    description: 'Karar verebileceğiniz bekleyen onaylar: izin, vardiya talebi, açık vardiya başvurusu, fazla mesai, mesai düzeltmesi, gün içi talepler.',
+    category: 'OPERATIONS',
+    match: [['onay'], ['bekleyen']],
+    featured: true,
+  },
+  {
+    key: 'critical_stock',
+    question: 'Kritik seviyedeki stoklar hangileri?',
+    description: 'Kritik seviyenin altına düşen stok ürünleri (şube, kalan miktar, kritik seviye).',
+    category: 'OPERATIONS',
+    match: [['kritik'], ['stok'], ['azalan'], ['biten']],
+    featured: true,
+  },
+  {
+    key: 'week_hours',
+    question: 'Bu hafta haftalık sınırı aşan kim var?',
+    description: 'Bu haftanın planlı vardiyalarına göre haftalık sınırını (kişi, rol ya da işletme) aşan kişiler ve fazla mesai süresi.',
+    category: 'STAFF',
+    match: [['fazla mesai'], ['sinir', 'as'], ['haftalik', 'saat'], ['mesai', 'hafta']],
+  },
+  {
+    key: 'overtime_pending',
+    question: 'Onay bekleyen fazla mesailer hangileri?',
+    description: 'Son 30 günde girilmiş, onay bekleyen fazla mesai kayıtları (kişi, gün, süre).',
+    category: 'STAFF',
+    match: [['fazla mesai', 'onay'], ['fazla mesai', 'bekle']],
+  },
+  {
+    key: 'leaves_week',
+    question: 'Bu hafta kimler izinli?',
+    description: 'Bu hafta onaylı izni olan kişiler (izin türü, tarihleri) ve bugün izinde olanlar.',
+    category: 'STAFF',
+    match: [['izin'], ['izinli']],
+  },
+  {
+    key: 'tomorrow_shifts',
+    question: 'Yarın kimler çalışıyor?',
+    description: 'Yarının vardiyaları (kişi, saat, şube) ve şube başına kişi sayısı.',
+    category: 'STAFF',
+    match: [['yarin'], ['yarin', 'kim', 'calis'], ['vardiya', 'kim']],
+  },
+  {
+    key: 'open_shifts',
+    question: 'Boşta kalan açık vardiyalar hangileri?',
+    description: 'Önümüzdeki 7 günde henüz kimsenin alınmadığı açık vardiyalar ve başvuru sayıları.',
+    category: 'OPERATIONS',
+    match: [['acik vardiya'], ['bosta'], ['bos vardiya']],
+  },
+  {
+    key: 'staffing_gaps',
+    question: 'Bu hafta kadro açığı olan saatler hangileri?',
+    description: 'Bu haftanın planında kadro kurallarındaki en az kişi sayısının karşılanmadığı gün ve saatler.',
+    category: 'OPERATIONS',
+    match: [['kadro'], ['personel acig'], ['eksik', 'kisi']],
+  },
+  {
+    key: 'overdue_tasks',
+    question: 'Geciken görevler hangileri?',
+    description: 'Son 7 günde son zamanı geçmiş ve hâlâ açık olan görevler (şube, sorumlu).',
+    category: 'OPERATIONS',
+    match: [['gorev'], ['geciken', 'is']],
+  },
+  {
+    key: 'expenses_month',
+    question: 'Bu ayın giderleri ne kadar?',
+    description: 'Bu ayın giderleri: toplam, kategori ve ödeme türü dağılımı, ciroya oranı.',
+    category: 'FINANCE',
+    match: [['gider'], ['masraf'], ['harcama']],
+  },
+  {
+    key: 'overdue_invoices',
+    question: 'Vadesi geçen faturalar ne kadar?',
+    description: 'Vadesi geçen ve yaklaşan tedarikçi borçları ile müşteri alacakları, onay bekleyen belge sayısı.',
+    category: 'FINANCE',
+    match: [['vade'], ['fatura'], ['borc'], ['alacak']],
+  },
+];
+
+export const TOOL_KEYS = TOOL_CATALOG.map((t) => t.key);
+const BY_KEY = new Map(TOOL_CATALOG.map((t) => [t.key, t]));
+
+export function toolMeta(key: string): ToolMeta | undefined {
+  return BY_KEY.get(key);
+}
+
+/** Türkçe metni eşleşme için sadeleştirir: küçük harf, aksansız, tek boşluk. */
+export function normalizeTr(text: string): string {
+  return text
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[âà]/g, 'a')
+    .replace(/[îì]/g, 'i')
+    .replace(/[ûù]/g, 'u')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Serbest metni bir araca eşler. Hazır sorunun kendisi her zaman eşleşir;
+ * değilse en çok sözcüğü tutan anahtar grubu kazanır. Eşleşme yoksa null.
+ */
+export function matchTool(text: string): string | null {
+  const n = normalizeTr(text);
+  if (!n) return null;
+  for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
+  let best: { key: string; score: number } | null = null;
+  for (const t of TOOL_CATALOG) {
+    for (const group of t.match) {
+      if (!group.every((w) => n.includes(w))) continue;
+      const score = group.reduce((a, w) => a + w.length, 0);
+      if (!best || score > best.score) best = { key: t.key, score };
+    }
+  }
+  return best?.key ?? null;
+}
+
+/** Günün saatine göre selamlama (Türkiye saati). */
+export function greetingFor(at: Date, timeZone = 'Europe/Istanbul'): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hour12: false }).format(at)) % 24;
+  if (hour >= 5 && hour < 12) return 'Günaydın';
+  if (hour >= 12 && hour < 18) return 'İyi günler';
+  if (hour >= 18 && hour < 23) return 'İyi akşamlar';
+  return 'İyi geceler';
+}

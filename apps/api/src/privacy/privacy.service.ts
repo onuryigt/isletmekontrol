@@ -35,6 +35,7 @@ import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { financeExport } from '../finance/finance-export';
 import { stockExport } from '../stock/stock-export';
+import { aiExport, ownAiExport } from '../ai/ai-export';
 import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
@@ -264,6 +265,8 @@ export class PrivacyService {
             select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
             orderBy: { createdAt: 'asc' },
           });
+          // Yapay zekâ (56. aşama): kişinin kendi asistan konuşmaları, bağlantıları ve planlama sınırları.
+          const ai = await ownAiExport(tx, mid);
           return {
             account: m.account,
             role: m.role.name,
@@ -292,6 +295,7 @@ export class PrivacyService {
             })),
             documentConfirmations: ackConfirmations.map(({ document, ...c }) => ({ ...c, document: document.title })),
             documentResponses: ackResponses.map(({ document, ...r }) => ({ ...r, document: document.title })),
+            ai,
           };
         }),
       );
@@ -375,6 +379,8 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
+      // 56. aşama: yapay zekâ ayarları, kredi hareketleri, konuşmalar (içeriksiz), bağlantılar, planlama sınırları.
+      const ai = await aiExport(tx);
       const inspections = await inspectionExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
@@ -448,6 +454,7 @@ export class PrivacyService {
         modules,
         finance,
         stock,
+        ai,
         inspections,
         businesses,
         branches,
