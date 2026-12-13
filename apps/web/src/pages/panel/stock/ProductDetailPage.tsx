@@ -13,6 +13,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { costChangePct, fmtQty, fmtUnitCost, type ProductDetail, showQty, STOCK_PATHS, stockQs, useEntries, useMovements, useProduct } from '../../../lib/stock';
 import { ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey, todayKey, useUrlParam } from './common';
 import { MovementTable } from './MovementsPage';
+import { ProductCostTab } from './ProductCostTab';
 import { ProductDialog } from './ProductsPage';
 
 const TABS = [
@@ -20,6 +21,7 @@ const TABS = [
   { key: 'hareketler', label: 'Hareketler' },
   { key: 'girisler', label: 'Girişler' },
   { key: 'depolar', label: 'Depo bakiyeleri' },
+  { key: 'maliyet', label: 'Maliyet' },
 ] as const;
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -384,6 +386,7 @@ export function StockProductDetailPage() {
           {tab === 'hareketler' && <MovementsTab productId={id} />}
           {tab === 'girisler' && <EntriesTab productId={id} />}
           {tab === 'depolar' && <LevelsTab data={data} />}
+          {tab === 'maliyet' && <ProductCostTab product={data.product} />}
           {editing && <ProductDialog product={data.product} businessId={data.product.businessId} onClose={() => setEditing(false)} />}
         </>
       )}

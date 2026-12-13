@@ -7,7 +7,7 @@ import type { LevelStatus, LookupProduct, Movement, ProductList, StockOverview, 
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 
 export const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
-export const STOCK_KEYS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'];
+export const STOCK_KEYS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'];
 
 /** Hesap sahibi: modül açık, bütün stok izinleri var. */
 export function stockAccess(): MyAccess {

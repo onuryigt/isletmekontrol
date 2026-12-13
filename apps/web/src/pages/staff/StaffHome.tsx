@@ -12,6 +12,7 @@ import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
+import InventoryIcon from '@mui/icons-material/Inventory';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
@@ -63,6 +64,8 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'approvals', title: 'Onay kutusu', text: 'İzin, vardiya, fazla mesai ve gün içi talepleri yanıtlayın.', icon: <InboxIcon />, permission: 'ATTENDANCE_MANAGE', anyOf: ['ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'LEAVE_APPROVE'], to: '/panel/onaylar' },
   // Zayi kaydı panelde açılır; dar ekranda tam ekran çalışır (49. aşama).
   { key: 'waste', title: 'Zayi kaydı', text: 'Bozulan ya da dökülen ürünü kaydedin.', icon: <DeleteSweepIcon />, permission: 'STOCK_WASTE', to: '/panel/stok/zayi' },
+  // Envanter sayımı panelde açılır; dar ekranda da çalışır (50. aşama).
+  { key: 'stockCount', title: 'Envanter sayımı', text: 'Depodaki ürünleri sayıp girin.', icon: <InventoryIcon />, permission: 'STOCK_COUNT', to: '/panel/stok/sayim' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
 ];
 

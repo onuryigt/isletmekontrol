@@ -8,6 +8,7 @@ import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
+import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS } from './lib/stock2';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -115,6 +116,14 @@ const StockEntriesPage = lazy(() => import('./pages/panel/stock/EntriesPage').th
 const StockLevelsPage = lazy(() => import('./pages/panel/stock/LevelsPage').then((m) => ({ default: m.StockLevelsPage })));
 const StockMovementsPage = lazy(() => import('./pages/panel/stock/MovementsPage').then((m) => ({ default: m.StockMovementsPage })));
 const StockWastesPage = lazy(() => import('./pages/panel/stock/WastesPage').then((m) => ({ default: m.StockWastesPage })));
+const StockRecipesPage = lazy(() => import('./pages/panel/stock/RecipesPage').then((m) => ({ default: m.StockRecipesPage })));
+const StockCostsPage = lazy(() => import('./pages/panel/stock/CostsPage').then((m) => ({ default: m.StockCostsPage })));
+const StockSaleDeductionPage = lazy(() => import('./pages/panel/stock/SaleDeductionPage').then((m) => ({ default: m.StockSaleDeductionPage })));
+const StockCountsPage = lazy(() => import('./pages/panel/stock/CountsPage').then((m) => ({ default: m.StockCountsPage })));
+const StockCountDetailPage = lazy(() => import('./pages/panel/stock/CountsPage').then((m) => ({ default: m.StockCountDetailPage })));
+const StockCountCheckPage = lazy(() => import('./pages/panel/stock/CountsPage').then((m) => ({ default: m.StockCountCheckPage })));
+const StockTransfersPage = lazy(() => import('./pages/panel/stock/TransfersPage').then((m) => ({ default: m.StockTransfersPage })));
+const StockConsumptionPage = lazy(() => import('./pages/panel/stock/ConsumptionPage').then((m) => ({ default: m.StockConsumptionPage })));
 const StockSettingsPage = lazy(() => import('./pages/panel/stock/SettingsPage').then((m) => ({ default: m.StockSettingsPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
@@ -322,6 +331,14 @@ export function AppRoutes() {
           <Route path="stok/urunler" element={<RequirePermission permission="STOCK_VIEW"><StockProductsPage /></RequirePermission>} />
           <Route path="stok/urunler/:id" element={<RequirePermission permission="STOCK_VIEW"><StockProductDetailPage /></RequirePermission>} />
           <Route path="stok/hareketler" element={<RequirePermission permission="STOCK_VIEW"><StockMovementsPage /></RequirePermission>} />
+          <Route path="stok/receteler" element={<RequireAnyPermission anyOf={RECIPE_READERS}><StockRecipesPage /></RequireAnyPermission>} />
+          <Route path="stok/maliyet" element={<RequireAnyPermission anyOf={RECIPE_READERS}><StockCostsPage /></RequireAnyPermission>} />
+          <Route path="stok/satis-dusumu" element={<RequireAnyPermission anyOf={SALE_DEDUCTION_READERS}><StockSaleDeductionPage /></RequireAnyPermission>} />
+          <Route path="stok/sayim" element={<RequireAnyPermission anyOf={COUNT_READERS}><StockCountsPage /></RequireAnyPermission>} />
+          <Route path="stok/sayim/kontrol" element={<RequireAnyPermission anyOf={COUNT_READERS}><StockCountCheckPage /></RequireAnyPermission>} />
+          <Route path="stok/sayim/:id" element={<RequireAnyPermission anyOf={COUNT_READERS}><StockCountDetailPage /></RequireAnyPermission>} />
+          <Route path="stok/transfer" element={<RequireAnyPermission anyOf={TRANSFER_READERS}><StockTransfersPage /></RequireAnyPermission>} />
+          <Route path="stok/tuketim" element={<RequirePermission permission="STOCK_VIEW"><StockConsumptionPage /></RequirePermission>} />
           <Route path="stok/tanimlar" element={<RequireAnyPermission anyOf={STOCK_ALL}><StockSettingsPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />

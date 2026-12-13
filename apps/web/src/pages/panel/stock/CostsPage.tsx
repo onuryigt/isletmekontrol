@@ -1,0 +1,307 @@
+/**
+ * Birim maliyetler (50. aşama): reçetelerin malzeme maliyeti, opsiyonlarla
+ * maliyet aralığı, satış fiyatı, brüt kâr ve marj. Malzemenin alış fiyatı
+ * değişince reçete maliyeti yeniden hesaplanır ve geçmişe nedeniyle yazılır.
+ */
+import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { useAccountMutation } from '../../../lib/queries';
+import { fmtQty, stockQs } from '../../../lib/stock';
+import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
+import { BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+
+const pct = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString('tr-TR')}`);
+
+function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
+  if (lines.length === 0) return null;
+  return (
+    <Table size="small" aria-label={label}>
+      <TableHead>
+        <TableRow>
+          <TableCell>Malzeme</TableCell>
+          <TableCell align="right">Miktar</TableCell>
+          <TableCell align="right">Birim maliyet</TableCell>
+          <TableCell align="right">Tutar</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {lines.map((l, i) => (
+          <TableRow key={`${l.productId}-${i}`}>
+            <TableCell>
+              {l.productName}
+              {l.semi ? ' (yarı mamul)' : ''}
+            </TableCell>
+            <TableCell align="right" sx={numCell}>
+              {fmtQty(l.quantity)} {l.unit}
+            </TableCell>
+            <TableCell align="right" sx={numCell}>
+              {l.unitCost === null ? 'Alış fiyatı yok' : `${fmtMoney(Math.round(l.unitCost))} / ${l.baseUnit}`}
+            </TableCell>
+            <TableCell align="right" sx={numCell}>
+              <Money v={l.cost} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function CostDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
+  const detail = useCost(id);
+  const d = detail.data;
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{d ? `Maliyet: ${d.name}` : 'Maliyet'}</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={detail.error} />
+        {detail.isPending && <Loading rows={3} />}
+        {d && (
+          <Stack spacing={2}>
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 6, sm: 3 }}>
+                <StatTile label="Maliyet" value={fmtMoney(d.cost)} note={d.costMax !== d.costMin ? `${fmtMoney(d.costMin)} – ${fmtMoney(d.costMax)}` : undefined} />
+              </Grid>
+              <Grid size={{ xs: 6, sm: 3 }}>
+                <StatTile label="Satış fiyatı" value={d.salePrice === null ? '–' : fmtMoney(d.salePrice)} note={d.salePriceSource === 'POS' ? 'Kasadaki son fiyat' : d.salePriceSource === 'RECIPE' ? 'Reçetede girilen' : undefined} />
+              </Grid>
+              <Grid size={{ xs: 6, sm: 3 }}>
+                <StatTile label="Brüt kâr" value={d.grossProfit === null ? '–' : fmtMoney(d.grossProfit)} />
+              </Grid>
+              <Grid size={{ xs: 6, sm: 3 }}>
+                <StatTile label="Marj" value={pct(d.margin)} />
+              </Grid>
+            </Grid>
+            {d.incomplete && <Alert severity="warning">Alış fiyatı olmayan malzeme maliyete 0 olarak girdi: {d.missing.join(', ')}.</Alert>}
+            <SectionCard title="Ana malzemeler" padding={1.5}>
+              <LinesTable lines={d.lines} label="Ana malzemeler" />
+            </SectionCard>
+            {d.groups.map((g) => (
+              <SectionCard key={g.id} title={`${g.name}${g.required ? ' (zorunlu)' : ''}`} padding={1.5}>
+                <Stack spacing={1.5}>
+                  {g.options.map((o) => (
+                    <Box key={o.id}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {o.name}
+                        {o.isDefault ? ' · varsayılan' : ''} · {fmtMoney(o.cost)}
+                        {o.extraPrice ? ` · ek fiyat ${fmtMoney(o.extraPrice)}` : ''}
+                      </Typography>
+                      <LinesTable lines={o.lines} label={`${g.name}: ${o.name}`} />
+                    </Box>
+                  ))}
+                </Stack>
+              </SectionCard>
+            ))}
+            <SectionCard title="Maliyet geçmişi" padding={1.5}>
+              {d.history.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  Henüz kayıt yok.
+                </Typography>
+              ) : (
+                <Table size="small" aria-label="Maliyet geçmişi">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Zaman</TableCell>
+                      <TableCell>Neden</TableCell>
+                      <TableCell align="right">Maliyet</TableCell>
+                      <TableCell align="right">Marj</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {d.history.map((h) => (
+                      <TableRow key={h.id}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(h.createdAt)}</TableCell>
+                        <TableCell>{h.reason}</TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {fmtMoney(h.cost)}
+                        </TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {pct(h.margin)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </SectionCard>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'change'] as const;
+
+export function StockCostsPage() {
+  const scope = useStockScope();
+  const [kind, setKind] = useUrlParam('tur');
+  const [q, setQ] = useUrlParam('ara');
+  const [archivedRaw, setArchived] = useUrlParam('arsiv');
+  const [open, setOpen] = useState<string | null>(null);
+  const [recalc, setRecalc] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
+  const [sort, onSort] = useSort(SORT_KEYS, { key: 'margin', dir: 'asc' });
+  const filter = { businessId: scope.businessId, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1' };
+  const list = useCosts(filter);
+  const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId: scope.businessId }), STOCK2_INVALIDATE);
+  const data = list.data;
+  const rows = sortRows<CostRow, (typeof SORT_KEYS)[number]>(data?.items ?? [], sort, (r, k) =>
+    k === 'name' ? r.name : k === 'cost' ? r.cost : k === 'salePrice' ? r.salePrice : k === 'grossProfit' ? r.grossProfit : k === 'margin' ? r.margin : r.lastChangeAt,
+  );
+  return (
+    <>
+      <PageHeader
+        title="Birim maliyetler"
+        subtitle="Reçetedeki malzemelerin son alış fiyatıyla ürün başına maliyet, opsiyonlarla maliyet aralığı, brüt kâr ve marj."
+        action={
+          data?.canManage && (
+            <Button variant="outlined" onClick={() => setRecalc(true)}>
+              Yeniden hesapla
+            </Button>
+          )
+        }
+      />
+      <Filters>
+        <BusinessSelect scope={scope} />
+        <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          <MenuItem value="MENU">Menü ürünleri</MenuItem>
+          <MenuItem value="SEMI">Yarı mamuller</MenuItem>
+        </TextField>
+        <SearchField value={q} onChange={setQ} placeholder="Ürün ya da kategori" />
+        <FormControlLabel control={<Checkbox checked={archivedRaw === '1'} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label="Arşivdekiler" />
+      </Filters>
+      {done !== null && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
+          Maliyetler yeniden hesaplandı. {done ? `${done} reçetenin maliyeti değişti; geçmişe yazıldı.` : 'Değişen maliyet yok.'}
+        </Alert>
+      )}
+      {list.isPending && scope.businessId && <Loading />}
+      <ErrorAlert error={list.error ?? scope.list.error} />
+      {data && (
+        <>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 6, sm: 3 }}>
+              <StatTile label="Reçete" value={data.total.count} />
+            </Grid>
+            <Grid size={{ xs: 6, sm: 3 }}>
+              <StatTile label="Ortalama marj" value={pct(data.total.averageMargin)} note="Satış fiyatı olanlar" />
+            </Grid>
+            <Grid size={{ xs: 6, sm: 3 }}>
+              <StatTile label="Düşük marjlı" value={data.total.lowMargin} note="%60'ın altında" />
+            </Grid>
+            <Grid size={{ xs: 6, sm: 3 }}>
+              <StatTile label="Eksik fiyatlı" value={data.total.incomplete} note="Alış fiyatı olmayan malzeme" />
+            </Grid>
+          </Grid>
+          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+            <ExportButtons path={`/stock/costs/export${stockQs(filter)}`} name="birim-maliyetler" disabled={rows.length === 0} />
+          </Stack>
+          {rows.length === 0 ? (
+            <EmptyState title="Maliyeti hesaplanacak reçete yok" text="Reçeteler ekranından ürünlere reçete yazınca maliyetleri burada görünür." />
+          ) : (
+            <TableContainer component={Card}>
+              <Table size="small" aria-label="Birim maliyetler">
+                <TableHead>
+                  <TableRow>
+                    <SortCell id="name" sort={sort} onSort={onSort}>
+                      Ürün
+                    </SortCell>
+                    <SortCell id="cost" sort={sort} onSort={onSort} align="right">
+                      Maliyet
+                    </SortCell>
+                    <SortCell id="salePrice" sort={sort} onSort={onSort} align="right">
+                      Satış fiyatı
+                    </SortCell>
+                    <SortCell id="grossProfit" sort={sort} onSort={onSort} align="right">
+                      Brüt kâr
+                    </SortCell>
+                    <SortCell id="margin" sort={sort} onSort={onSort} align="right">
+                      Marj
+                    </SortCell>
+                    <SortCell id="change" sort={sort} onSort={onSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      Son değişiklik
+                    </SortCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.map((r) => (
+                    <TableRow key={r.id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpen(r.id)}>
+                      <TableCell>
+                        {r.name}
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {r.kind === 'SEMI' ? `Yarı mamul · ${fmtQty(r.yieldQuantity)} ${r.yieldUnit ?? ''} verim` : (r.category ?? 'Menü ürünü')}
+                          {r.incomplete ? ' · eksik fiyat' : ''}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right" sx={numCell}>
+                        {fmtMoney(r.kind === 'SEMI' ? r.unitCost : r.cost)}
+                        {r.kind === 'SEMI' && ` / ${r.yieldUnit ?? ''}`}
+                        {r.costMax !== r.costMin && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {fmtMoney(r.costMin)} – {fmtMoney(r.costMax)}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right" sx={numCell}>
+                        <Money v={r.salePrice} />
+                      </TableCell>
+                      <TableCell align="right" sx={numCell}>
+                        <Money v={r.grossProfit} />
+                      </TableCell>
+                      <TableCell align="right" sx={numCell}>
+                        {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={pct(r.margin)} />}
+                      </TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, maxWidth: 280 }}>
+                        {r.lastChangeAt ? (
+                          <>
+                            {fmtDate(r.lastChangeAt)}
+                            {r.previousCost !== null && r.previousCost !== r.cost && ` · ${fmtMoney(r.previousCost)} → ${fmtMoney(r.cost)}`}
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {r.lastChangeReason}
+                            </Typography>
+                          </>
+                        ) : (
+                          '–'
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+      {open && <CostDetailDialog id={open} onClose={() => setOpen(null)} />}
+      <ConfirmDialog
+        open={recalc}
+        title="Maliyetleri yeniden hesapla"
+        text="Bütün reçetelerin maliyeti malzemelerin şimdiki son alış fiyatıyla hesaplanır; değişenler maliyet geçmişine yazılır. Stok miktarlarına dokunulmaz."
+        confirmLabel="Yeniden hesapla"
+        busy={run.isPending}
+        error={run.error}
+        onConfirm={() =>
+          run.mutate(undefined, {
+            onSuccess: (r) => {
+              setDone(r.changed);
+              setRecalc(false);
+            },
+          })
+        }
+        onClose={() => {
+          run.reset();
+          setRecalc(false);
+        }}
+      />
+    </>
+  );
+}

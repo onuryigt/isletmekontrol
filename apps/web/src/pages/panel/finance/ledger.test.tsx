@@ -26,6 +26,15 @@ import { navFor } from '../PanelLayout';
 import { unitPriceInput, unitPriceOf } from './InvoiceFormDialog';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const stockWarehouses = {
+  branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canManage: true }],
+  items: [{ id: 'w-main', name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, branchName: 'Kadıköy', isSales: true, archived: false, stockedProducts: 1, canManage: true }],
+};
+const stockLookup = {
+  items: [{ id: 'p-sut', name: 'Süt', code: 'STK-0002', barcodes: [], brand: null, categoryName: 'Süt ürünleri', unitId: 'u-adet', displayUnitId: null, family: 'PIECE', lastCost: 4500 }],
+  units: [{ id: 'u-adet', name: 'Adet', abbreviation: 'adet', family: 'PIECE', ratio: 1 }],
+};
+
 const LEDGER_KEYS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
 
 /** Hesap sahibi: modül açık, cari ve fatura izinlerinin hepsi var. */
@@ -501,6 +510,46 @@ describe('faturalar', () => {
     expect(body.lines).toEqual([{ productName: 'Süt', quantity: 3, unit: 'adet', unitPrice: 3333, vatRate: 20, vatGroupId: null, vatIncluded: false, discount: 0, otv: 0, tagIds: [] }]);
     // Vade, tedarikçinin vade gününden önerilir.
     expect(body.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('stok modülü açıksa alış faturası kalemleri stok kartına bağlanır (50. aşama)', async () => {
+    const user = userEvent.setup();
+    const a = ledgerAccess();
+    const access = { ...a, permissions: { ...a.permissions, STOCK_VIEW: 'ACCOUNT', STOCK_ENTRY: 'ACCOUNT' }, modules: { ...(a.modules ?? {}), STOCK: true } } as MyAccess;
+    const { api } = renderApp('/panel/finans/faturalar', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(access),
+        'GET /finance/invoices': invoiceList([]),
+        'GET /stock/warehouses': stockWarehouses,
+        'GET /stock/products/lookup': stockLookup,
+        'POST /finance/invoices': (r: FakeRequest) => reply(201, detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak', ...(r.body as object) })),
+        'GET /finance/invoices/i9': detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak' }),
+      },
+    });
+    await user.click((await screen.findAllByRole('button', { name: 'Belge ekle' }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Belge ekle' });
+    await user.click(within(dialog).getByRole('combobox', { name: /Tedarikçi/ }));
+    await user.click(await screen.findByRole('option', { name: 'Toptancı Ahmet' }));
+    await user.click(within(dialog).getByLabelText(/Belge no/));
+    await user.paste('A-201');
+    await user.click(within(dialog).getByLabelText(/Stoğa giriş deposu/));
+    await user.click(await screen.findByRole('option', { name: 'Ana depo' }));
+    const line = within(dialog).getByRole('group', { name: '1. kalem' });
+    await user.click(within(line).getByLabelText(/Ürün ya da hizmet/));
+    await user.paste('Süt');
+    await user.click(within(line).getByLabelText('Birim fiyat'));
+    await user.paste('45');
+    const picker = await within(line).findByLabelText('1. kalemin stok kartı');
+    await user.click(picker);
+    await user.paste('STK-0002');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(picker).toHaveValue('Süt'));
+    await user.click(within(dialog).getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));
+    const body = api.find('POST', '/finance/invoices')[0].body;
+    expect(body.stockWarehouseId).toBe('w-main');
+    expect(body.lines[0]).toMatchObject({ productName: 'Süt', stockProductId: 'p-sut', stockUnitId: 'u-adet' });
   });
 
   it('ödeme belgesi açık faturalarla eşlenir', async () => {
