@@ -184,6 +184,12 @@ Yapılanlar:
   stok durumu ve gerekçeli düzeltme, zayi kayıtları, kritik stok bildirimi,
   barkod okuyucu ve kamera ile ürün seçimi, ürün kartı ve açılış miktarı için
   ön izlemeli içe aktarma, stok genel bakış sayfası (`docs/asama-49.md`).
+- **50. aşama:** stok 2: menü ürünü ve yarı mamul reçeteleri (opsiyon
+  grupları), birim maliyet, maliyet aralığı ve marj, kasadan gelen satışı
+  reçeteyle fiş başına uzlaştırarak düşme ve geriye dönük düşüm, onaylı
+  envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
+  transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
+  giriş (`docs/asama-50.md`).
 
 ## Yapı
 

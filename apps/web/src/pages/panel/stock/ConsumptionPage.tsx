@@ -252,7 +252,7 @@ export function StockConsumptionPage() {
   const [tab, setTab] = useUrlParam('gorunum', 'tur');
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [categoryId, setCategoryId] = useUrlParam('kategori');
-  const [q, setQ] = useUrlParam('q');
+  const [q, setQ] = useUrlParam('ara');
   const [period, setPeriod] = useUrlParam('donem', 'day');
   const categories = useCategories(scope.businessId);
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);

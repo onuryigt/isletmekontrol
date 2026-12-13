@@ -231,7 +231,7 @@ function TransferDialog({ scope, editing, onClose }: { scope: StockScope; editin
         </Grid>
         {target?.crossBusiness && (
           <Alert severity="info" sx={{ mt: 2 }}>
-            Hedef başka işletmede. Ürünler hedef işletmede önce stok koduyla, bulunamazsa adıyla eşleştirilir; eşleşmeyen ürün için hedefte kart açılır.
+            Hedef başka işletmede. Ürünler hedef işletmede önce stok koduyla, bulunamazsa adıyla eşleştirilir; eşleşen kart yoksa önce hedef işletmede kartı açın.
           </Alert>
         )}
         <Typography variant="subtitle2" sx={{ mt: 2.5, mb: 1 }}>
@@ -479,7 +479,7 @@ export function StockTransfersPage() {
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [direction, setDirection] = useUrlParam('yon');
   const [status, setStatus] = useUrlParam('durum');
-  const [q, setQ] = useUrlParam('q');
+  const [q, setQ] = useUrlParam('ara');
   const [group, setGroup] = useUrlParam('grup');
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
