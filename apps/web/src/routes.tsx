@@ -7,6 +7,7 @@ import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
+import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -107,6 +108,14 @@ const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPa
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
+const StockOverviewPage = lazy(() => import('./pages/panel/stock/OverviewPage').then((m) => ({ default: m.StockOverviewPage })));
+const StockProductsPage = lazy(() => import('./pages/panel/stock/ProductsPage').then((m) => ({ default: m.StockProductsPage })));
+const StockProductDetailPage = lazy(() => import('./pages/panel/stock/ProductDetailPage').then((m) => ({ default: m.StockProductDetailPage })));
+const StockEntriesPage = lazy(() => import('./pages/panel/stock/EntriesPage').then((m) => ({ default: m.StockEntriesPage })));
+const StockLevelsPage = lazy(() => import('./pages/panel/stock/LevelsPage').then((m) => ({ default: m.StockLevelsPage })));
+const StockMovementsPage = lazy(() => import('./pages/panel/stock/MovementsPage').then((m) => ({ default: m.StockMovementsPage })));
+const StockWastesPage = lazy(() => import('./pages/panel/stock/WastesPage').then((m) => ({ default: m.StockWastesPage })));
+const StockSettingsPage = lazy(() => import('./pages/panel/stock/SettingsPage').then((m) => ({ default: m.StockSettingsPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -306,6 +315,14 @@ export function AppRoutes() {
           <Route path="finans/fatura-kalemleri" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceLinesPage /></RequireAnyPermission>} />
           <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
           <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
+          <Route path="stok/genel" element={<RequirePermission permission="STOCK_VIEW"><StockOverviewPage /></RequirePermission>} />
+          <Route path="stok/durum" element={<RequirePermission permission="STOCK_VIEW"><StockLevelsPage /></RequirePermission>} />
+          <Route path="stok/giris" element={<RequireAnyPermission anyOf={STOCK_ENTRY_READERS}><StockEntriesPage /></RequireAnyPermission>} />
+          <Route path="stok/zayi" element={<RequireAnyPermission anyOf={STOCK_WASTE_READERS}><StockWastesPage /></RequireAnyPermission>} />
+          <Route path="stok/urunler" element={<RequirePermission permission="STOCK_VIEW"><StockProductsPage /></RequirePermission>} />
+          <Route path="stok/urunler/:id" element={<RequirePermission permission="STOCK_VIEW"><StockProductDetailPage /></RequirePermission>} />
+          <Route path="stok/hareketler" element={<RequirePermission permission="STOCK_VIEW"><StockMovementsPage /></RequirePermission>} />
+          <Route path="stok/tanimlar" element={<RequireAnyPermission anyOf={STOCK_ALL}><StockSettingsPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

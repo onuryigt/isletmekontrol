@@ -1,0 +1,187 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { BRANCH_ID, BUSINESS_ID } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { cameraScanSupported } from './common';
+import { WH_MAIN, baseRoutes, branchManagerAccess, lookup, movement, signedIn, stockAccess, warehouses } from './fixtures';
+
+afterEach(() => {
+  delete (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector;
+});
+
+describe('stok girişi', () => {
+  const entries = {
+    from: '2026-12-01', to: '2026-12-13', page: 1, pageSize: 100, count: 0, items: [], total: { lineCount: 0, entryCount: 0, amount: 0 }, suppliers: ['Güven Toptan'], canCreate: true,
+  };
+
+  const openEntryDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    const utils = renderApp(`/panel/stok/giris?sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(branchManagerAccess()),
+        'GET /stock/entries': entries,
+        'GET /stock/products/lookup': lookup,
+        'POST /stock/entries': { id: 'e-9' },
+      },
+    });
+    expect(await screen.findByText('Bu aralıkta stok girişi yok')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Stok girişi yap' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Stok girişi' });
+    const first = await within(dialog).findByLabelText('1. ürün');
+    return { ...utils, dialog, first };
+  };
+
+  it('barkod okuyucu ürünü seçer ve yeni satır açar; bilinmeyen barkod uyarır', async () => {
+    const user = userEvent.setup();
+    const { api, dialog, first } = await openEntryDialog(user);
+    // Seçili şubenin satış deposu hazır gelir; ürünler o deponun işletmesinden okunur.
+    expect(api.find('GET', '/stock/products/lookup')[0].query.get('businessId')).toBe(BUSINESS_ID);
+
+    // Barkod okuyucu klavye gibi yazar ve Enter gönderir: ürün seçilir, yeni satır açılır.
+    await user.click(first);
+    await user.paste('86900017');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Un'));
+    expect(within(dialog).getByLabelText('1. satır marka')).toHaveValue('Söke');
+
+    // Bilinmeyen barkod ürün seçmez, uyarır.
+    await user.click(within(dialog).getByLabelText('2. ürün'));
+    await user.paste('869999');
+    await user.keyboard('{Enter}');
+    expect(within(dialog).getByText('"869999" barkodlu ürün bulunamadı.')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('3. ürün')).toBeNull();
+  });
+
+  it('birim çevrilir, satır tutarı hesaplanır ve giriş kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api, dialog, first } = await openEntryDialog(user);
+    // Stok koduyla da seçilir (büyük küçük harf ayrımı yok).
+    await user.click(first);
+    await user.paste('stk-0001');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Un'));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+    expect(within(dialog).getByText('Un: miktarı sıfırdan büyük bir sayı olarak girin.')).toBeInTheDocument();
+
+    // Gösterim birimi (kg) hazır seçilidir; 25 kg x 30,00 TL = 750,00 TL.
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '25');
+    await user.type(within(dialog).getByLabelText('1. satır birim fiyat'), '30');
+    expect(within(dialog).getByLabelText('1. satır tutarı')).toHaveTextContent(/750,00/);
+    // Son alış 0,025 TL/g = 25 TL/kg; yeni fiyat yüzde 20 fazla.
+    expect(within(dialog).getByText('Son alışa göre +%20')).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText('Fatura no'));
+    await user.paste('A-779');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/entries')).toHaveLength(1));
+    const body = api.find('POST', '/stock/entries')[0].body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      warehouseId: WH_MAIN,
+      supplierName: null,
+      invoiceNo: 'A-779',
+      note: null,
+      lines: [{ productId: 'p-un', quantity: 25, unitId: 'u-kg', unitPrice: 3000, brand: 'Söke' }],
+    });
+    expect(body.entryDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('giriş satırına tıklayınca ayrıntı açılır; iptal gerekçe ister', async () => {
+    const user = userEvent.setup();
+    const line = {
+      id: 'l-1', entryId: 'e-1', entryDate: '2026-12-10', status: 'ACTIVE', productId: 'p-un', productName: 'Un', productCode: 'STK-0001', brand: 'Söke', quantity: 25, unit: 'kg', baseQuantity: 25000, baseUnit: 'g',
+      unitPrice: 2500, lineTotal: 62500, baseCost: 2.5, previousCost: null, warehouseId: WH_MAIN, warehouseName: 'Ana depo', branchId: BRANCH_ID, branchName: 'Kadıköy', supplierName: 'Güven Toptan', invoiceNo: 'A-778', note: null,
+      createdByName: 'Ali Kaya', createdAt: '2026-12-10T08:00:00Z',
+    };
+    const detail = {
+      id: 'e-1', entryDate: '2026-12-10', status: 'ACTIVE', branchId: BRANCH_ID, branchName: 'Kadıköy', warehouseId: WH_MAIN, warehouseName: 'Ana depo', supplierName: 'Güven Toptan', invoiceNo: 'A-778', note: null, totalAmount: 62500,
+      createdByName: 'Ali Kaya', createdAt: '2026-12-10T08:00:00Z', cancelledAt: null, cancelledByName: null, cancelReason: null, canCancel: true, lines: [line],
+    };
+    const { api } = renderApp('/panel/stok/giris', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/entries': { ...entries, count: 1, items: [line], total: { lineCount: 1, entryCount: 1, amount: 62500 } },
+        'GET /stock/entries/e-1': detail,
+        'POST /stock/entries/e-1/cancel': { ...detail, status: 'CANCELLED' },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Stok girişleri' });
+    expect(within(screen.getByRole('region', { name: 'Giriş tutarı' })).getByText(/625,00/)).toBeInTheDocument();
+    await user.click(within(table).getByText('Un'));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok girişi ayrıntısı' });
+    expect(await within(dialog).findByText('25.000 g')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi iptal et' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Stok girişi iptal edilsin mi?' });
+    expect(within(confirm).getByRole('button', { name: 'Girişi iptal et' })).toBeDisabled();
+    await user.click(within(confirm).getByLabelText(/Gerekçe/));
+    await user.paste('Yanlış depoya girildi');
+    await user.click(within(confirm).getByRole('button', { name: 'Girişi iptal et' }));
+    await waitFor(() => expect(api.find('POST', '/stock/entries/e-1/cancel')).toHaveLength(1));
+    expect(api.find('POST', '/stock/entries/e-1/cancel')[0].body).toEqual({ reason: 'Yanlış depoya girildi' });
+  });
+});
+
+describe('stok hareketleri ve tanımlar', () => {
+  it('hareket defteri tür sayılarıyla listelenir; tür süzgeci sorguya eklenir', async () => {
+    const user = userEvent.setup();
+    const list = {
+      from: '2026-11-14', to: '2026-12-13', page: 1, pageSize: 100, count: 2,
+      items: [movement(), movement({ id: 'm-2', type: 'ADJUSTMENT', typeLabel: 'Elle düzeltme', quantity: -500, balanceAfter: 27500, enteredQuantity: 500, enteredUnit: 'g', reasonCode: 'COUNT_DIFF', reasonLabel: 'Sayım farkı', note: 'Akşam sayımı', value: null })],
+      byType: [
+        { type: 'PURCHASE', label: 'Stok girişi', count: 1, quantity: 25000 },
+        { type: 'ADJUSTMENT', label: 'Elle düzeltme', count: 1, quantity: -500 },
+      ],
+      types: [
+        { type: 'PURCHASE', label: 'Stok girişi', reserved: false },
+        { type: 'ADJUSTMENT', label: 'Elle düzeltme', reserved: false },
+      ],
+    };
+    const { api } = renderApp('/panel/stok/hareketler', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/movements': list } });
+    const table = await screen.findByRole('table', { name: 'Stok hareketleri' });
+    expect(within(table).getByText('-500 g')).toBeInTheDocument();
+    expect(within(table).getByText('Sayım farkı · Akşam sayımı')).toBeInTheDocument();
+    expect(within(table).getByText('27.500 g')).toBeInTheDocument();
+    await user.click(screen.getByText('Elle düzeltme: 1'));
+    await waitFor(() => expect(api.find('GET', '/stock/movements').some((c) => c.query.get('types') === 'ADJUSTMENT')).toBe(true));
+    expect(screen.getByTestId('location').dataset.search).toContain('tur=ADJUSTMENT');
+  });
+
+  it('tanımlar: satış deposu değiştirmek onay ister; şubede tek satış deposu olduğu anlatılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/stok/tanimlar', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'PATCH /stock/warehouses/w-bar': { ...warehouses.items[1], isSales: true } } });
+    const table = await screen.findByRole('table', { name: 'Depolar' });
+    expect(screen.getByText(/Her şubede tam bir satış deposu bulunur/)).toBeInTheDocument();
+    const main = within(table).getByText('Ana depo').closest('tr')!;
+    // Satış deposu arşivlenemez ve yeniden satış deposu yapılamaz.
+    expect(within(main).queryByRole('button', { name: 'Arşivle' })).toBeNull();
+    const bar = within(table).getByText('Bar deposu').closest('tr')!;
+    await user.click(within(bar).getByRole('button', { name: 'Satış deposu yap' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Satış deposu değişsin mi?' });
+    expect(api.find('PATCH', '/stock/warehouses/w-bar')).toHaveLength(0);
+    await user.click(within(confirm).getByRole('button', { name: 'Satış deposu yap' }));
+    await waitFor(() => expect(api.find('PATCH', '/stock/warehouses/w-bar')).toHaveLength(1));
+    expect(api.find('PATCH', '/stock/warehouses/w-bar')[0].body).toEqual({ isSales: true });
+
+    // Birimler sekmesi: hazır birim arşivlenemez, özel birim arşivlenebilir.
+    await user.click(screen.getByRole('tab', { name: 'Birimler' }));
+    const unitsTable = await screen.findByRole('table', { name: 'Stok birimleri' });
+    expect(within(within(unitsTable).getByText('Gram').closest('tr')!).queryByRole('button', { name: 'Arşivle' })).toBeNull();
+    expect(within(within(unitsTable).getByText('Koli').closest('tr')!).getByRole('button', { name: 'Arşivle' })).toBeInTheDocument();
+    expect(screen.getByTestId('location').dataset.search).toBe('?sekme=birimler');
+  });
+
+  it('kamera ile barkod okutma yalnızca tarayıcı desteklediğinde sunulur', () => {
+    expect(cameraScanSupported()).toBe(false);
+    (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector = class {
+      detect() {
+        return Promise.resolve([]);
+      }
+    };
+    // Kamera erişimi (mediaDevices) olmayan ortamda yine sunulmaz.
+    expect(cameraScanSupported()).toBe(!!globalThis.navigator?.mediaDevices?.getUserMedia);
+  });
+});

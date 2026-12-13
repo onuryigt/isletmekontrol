@@ -23,6 +23,8 @@ const OFF_TEXT: Record<string, string> = {
   POS_HUB: 'Kasa bağlantıları satış çekmeyi durdurur. Eşlemeler ve geçmiş kayıtlar silinmez.',
   FINANCE:
     'Gider, sabit maliyet ve kasa kapanışı ekranları menüden kalkar; eksik gün sonu hatırlatması ve gün sonu e-postası gitmez. Kayıtlar silinmez; modülü yeniden açınca kaldığı yerden görünür.',
+  STOCK:
+    'Stok ekranları menüden kalkar, kritik stok bildirimi gitmez. Ürün kartları, depo bakiyeleri ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.',
 };
 
 type Status = { label: string; color: 'success' | 'info' | 'default' | 'warning' };

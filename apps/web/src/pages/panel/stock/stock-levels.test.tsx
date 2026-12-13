@@ -1,0 +1,155 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { BRANCH_ID, reply } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { WH_MAIN, baseRoutes, branchManagerAccess, levels, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess } from './fixtures';
+
+describe('stok durumu', () => {
+  it('bildirimden gelen adres kritik süzgeciyle açılır; depo sütunları ve değer görünür', async () => {
+    const { api } = renderApp(`/panel/stok/durum?sube=${BRANCH_ID}&kritik=1`, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels() } });
+    const table = await screen.findByRole('table', { name: 'Stok durumu' });
+    const call = api.find('GET', '/stock/levels').at(-1)!;
+    expect(call.query.get('critical')).toBe('true');
+    expect(call.query.get('branchId')).toBe(BRANCH_ID);
+    expect(within(table).getByRole('columnheader', { name: 'Ana depo' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Bar deposu' })).toBeInTheDocument();
+    expect(within(table).getByText('2,5 kg')).toBeInTheDocument();
+    expect(within(table).getByText('0,5 kg')).toBeInTheDocument();
+    expect(within(table).getByText('3 kg')).toBeInTheDocument();
+    expect(within(table).getByText('Kritik')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Stok değeri' })).getByText(/75,00/)).toBeInTheDocument();
+  });
+
+  it('satırdan düzeltme gerekçe ister ve hareket olarak kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/stok/durum', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/adjustments': { changed: true, movementId: 'm-9', quantity: 2000, difference: -500 } },
+    });
+    await screen.findByRole('table', { name: 'Stok durumu' });
+    await user.click(screen.getByRole('button', { name: 'Un: miktarı düzelt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok düzeltmesi' });
+    await user.click(within(dialog).getByLabelText(/Depo/));
+    await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    expect(within(dialog).getByText(/şimdiki miktar: 2,5 kg/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Yeni miktar/), '2');
+    // 2 kg = 2.000 g; depoda 2.500 g var: fark −500 g.
+    expect(within(dialog).getByText(/Fark: -500 g/)).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText(/Düzeltme nedeni/));
+    await user.click(await screen.findByRole('option', { name: 'Diğer' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Düzeltmeyi kaydet' }));
+    expect(within(dialog).getByText('Neden "Diğer" ise açıklama yazın.')).toBeInTheDocument();
+    expect(api.find('POST', '/stock/adjustments')).toHaveLength(0);
+    await user.click(within(dialog).getByLabelText(/Açıklama/));
+    await user.paste('Çuval yırtıldı');
+    await user.click(within(dialog).getByRole('button', { name: 'Düzeltmeyi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/adjustments')).toHaveLength(1));
+    expect(api.find('POST', '/stock/adjustments')[0].body).toEqual({ warehouseId: WH_MAIN, productId: 'p-un', newQuantity: 2, unitId: 'u-kg', reasonCode: 'OTHER', note: 'Çuval yırtıldı' });
+  });
+
+  it('depoyu sıfırlama yazılı onay ve gerekçe olmadan gönderilemez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/stok/durum', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/reset': { productCount: 1, valueBefore: 6250, batchId: 'b-1' } },
+    });
+    await screen.findByRole('table', { name: 'Stok durumu' });
+    await user.click(screen.getByRole('button', { name: 'Depoyu sıfırla' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Depo stoğunu sıfırla' });
+    const submit = within(dialog).getByRole('button', { name: 'Depoyu sıfırla' });
+    expect(submit).toBeDisabled();
+    await user.click(within(dialog).getByLabelText(/Depo/));
+    await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    await user.click(within(dialog).getByLabelText(/Gerekçe/));
+    await user.paste('Sezon kapanışı sayımı');
+    await user.click(within(dialog).getByLabelText(/Onaylamak için SIFIRLA yazın/));
+    await user.paste('sıfırla');
+    expect(submit).toBeDisabled();
+    await user.clear(within(dialog).getByLabelText(/Onaylamak için SIFIRLA yazın/));
+    await user.paste('SIFIRLA');
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(await within(dialog).findByText(/1 ürünün bakiyesi sıfırlandı/)).toBeInTheDocument();
+    expect(api.find('POST', '/stock/reset')[0].body).toEqual({ warehouseId: WH_MAIN, confirm: 'SIFIRLA', reason: 'Sezon kapanışı sayımı' });
+  });
+
+  it('düzeltme yetkisi olmayan kişi düzeltme ve sıfırlama düğmelerini görmez', async () => {
+    renderApp('/panel/stok/durum', {
+      ...signedIn,
+      routes: { ...baseRoutes(branchManagerAccess()), 'GET /stock/levels': levels({ branches: [{ id: BRANCH_ID, name: 'Kadıköy', canAdjust: false }] }) },
+    });
+    await screen.findByRole('table', { name: 'Stok durumu' });
+    expect(screen.queryByRole('button', { name: 'Un: miktarı düzelt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Depoyu sıfırla' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Açılış miktarları' })).toBeNull();
+  });
+});
+
+describe('zayi', () => {
+  it('liste, nedene göre grup ve toplam maliyet görünür; gruplama sorguyu değiştirir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/stok/zayi', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/wastes': wasteList() } });
+    const table = await screen.findByRole('table', { name: 'Zayi kayıtları' });
+    expect(within(table).getByText('Süt')).toBeInTheDocument();
+    expect(within(table).getByText('3 adet')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Zayi maliyeti' })).getByText(/135,00/)).toBeInTheDocument();
+    expect(screen.getByText('Nedene göre')).toBeInTheDocument();
+    expect(api.find('GET', '/stock/wastes')[0].query.get('groupBy')).toBe('reason');
+    await user.click(screen.getByRole('button', { name: 'Ürün' }));
+    await waitFor(() => expect(api.find('GET', '/stock/wastes').some((c) => c.query.get('groupBy') === 'product')).toBe(true));
+    expect(screen.getByTestId('location').dataset.search).toContain('grup=product');
+  });
+
+  it('maliyeti göremeyen kişiye maliyet sütunu ve kutusu gösterilmez', async () => {
+    const list = wasteList({ seesCost: false, total: { count: 1, cost: null, unpricedCount: null } });
+    list.items[0].costAmount = null;
+    list.groups[0].cost = null;
+    renderApp('/panel/stok/zayi', { ...signedIn, routes: { ...baseRoutes(wasteOnlyAccess()), 'GET /stock/wastes': list } });
+    const table = await screen.findByRole('table', { name: 'Zayi kayıtları' });
+    expect(within(table).queryByRole('columnheader', { name: 'Maliyet' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Zayi maliyeti' })).toBeNull();
+  });
+
+  it('stok yetmezse uyarır; "yine de kaydet" ile zorlanır', async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    const { api } = renderApp(`/panel/stok/zayi?sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(wasteOnlyAccess()),
+        'GET /stock/wastes': wasteList({ items: [], count: 0, groups: [], seesCost: false, total: { count: 0, cost: null, unpricedCount: null } }),
+        'GET /stock/products/lookup': lookup,
+        'GET /stock/waste-reasons': { canManage: false, items: [{ id: 'r-skt', name: 'Son kullanma tarihi geçti', sortOrder: 0, archived: false, builtin: true, wasteCount: 0 }] },
+        'POST /stock/wastes': () => {
+          posts += 1;
+          return posts === 1 ? reply(409, { statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Süt: Ana depo deposunda 2 adet var, 3 adet çıkılamaz.' }) : { items: wasteList().items };
+        },
+      },
+    });
+    expect(await screen.findByText('Bu aralıkta zayi kaydı yok')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Zayi kaydet' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Zayi kaydı' });
+    const first = await within(dialog).findByLabelText('1. ürün');
+    // Stok koduyla da seçilir.
+    await user.click(first);
+    await user.paste('stk-0002');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Süt'));
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '3');
+    await user.click(within(dialog).getAllByRole('combobox', { name: /Neden/ })[0]);
+    await user.click(await screen.findByRole('option', { name: 'Son kullanma tarihi geçti' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Zayi kaydet' }));
+
+    expect(await within(dialog).findByText(/2 adet var, 3 adet çıkılamaz/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Yine de kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/wastes')).toHaveLength(2));
+    const [a, b] = api.find('POST', '/stock/wastes').map((c) => c.body as Record<string, unknown>);
+    expect(a.force).toBeUndefined();
+    expect(a.lines).toEqual([{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', reasonId: 'r-skt', note: null }]);
+    expect(b).toEqual({ ...a, force: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+

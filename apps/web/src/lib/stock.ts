@@ -1,0 +1,599 @@
+/**
+ * Stok modülü (49. aşama): yanıt tipleri, sorgular ve ekranların ortak
+ * hesapları. Sunucu miktarı ürünün stok birimiyle, tutarı kuruşla verir;
+ * son alış fiyatı stok birimi başına kuruştur (ondalıklı olabilir).
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import { useSession } from './session';
+
+// ---------------------------------------------------------------------------
+// Tipler
+// ---------------------------------------------------------------------------
+
+export type UnitFamily = 'WEIGHT' | 'VOLUME' | 'LENGTH' | 'PIECE';
+export type ProductType = 'RAW' | 'SEMI' | 'FINISHED';
+export type MovementType =
+  | 'OPENING'
+  | 'PURCHASE'
+  | 'PURCHASE_REVERSAL'
+  | 'WASTE'
+  | 'WASTE_REVERSAL'
+  | 'ADJUSTMENT'
+  | 'RESET'
+  | 'SALE'
+  | 'SALE_REVERSAL'
+  | 'COUNT_CORRECTION'
+  | 'TRANSFER_OUT'
+  | 'TRANSFER_IN';
+export type RecordStatus = 'ACTIVE' | 'CANCELLED';
+
+export interface UnitRef {
+  id: string;
+  name: string;
+  abbreviation: string;
+  family: UnitFamily;
+  ratio: number;
+}
+
+export interface StockUnit extends UnitRef {
+  familyLabel: string;
+  example: string;
+  builtin: boolean;
+  productCount: number;
+  archived: boolean;
+}
+
+export interface StockMeta {
+  unitFamilies: { key: UnitFamily; label: string; base: string }[];
+  productTypes: { key: ProductType; label: string }[];
+  movementTypes: { key: MovementType; label: string; direction: 'IN' | 'OUT' | 'BOTH'; reserved: boolean }[];
+  adjustReasons: { key: string; label: string }[];
+  resetConfirmWord: string;
+  productColumns: { key: string; header: string }[];
+  openingColumns: { key: string; header: string }[];
+}
+
+export interface StockBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+  canManage: boolean;
+}
+
+export interface Warehouse {
+  id: string;
+  name: string;
+  branchId: string;
+  businessId: string;
+  branchName: string;
+  isSales: boolean;
+  archived: boolean;
+  stockedProducts: number;
+  canManage: boolean;
+}
+
+export interface WarehouseList {
+  branches: StockBranch[];
+  items: Warehouse[];
+}
+
+export interface NamedItem {
+  id: string;
+  name: string;
+  sortOrder: number;
+  archived: boolean;
+  productCount?: number;
+  wasteCount?: number;
+  builtin?: boolean;
+}
+
+export interface NamedList {
+  canManage: boolean;
+  items: NamedItem[];
+}
+
+export interface Product {
+  id: string;
+  businessId: string;
+  name: string;
+  code: string;
+  type: ProductType;
+  typeLabel: string;
+  category: { id: string; name: string };
+  unit: UnitRef;
+  displayUnit: UnitRef | null;
+  criticalLevel: number | null;
+  maxLevel: number | null;
+  listPrice: number | null;
+  lastCost: number | null;
+  lastCostAt: string | null;
+  barcodes: string[];
+  brand: string | null;
+  notes: string | null;
+  archived: boolean;
+  createdAt: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+export interface ProductRow extends Product {
+  quantity: number;
+  stockValue: number | null;
+  criticalBranchIds: string[];
+  critical: boolean;
+}
+
+export interface ProductList {
+  items: ProductRow[];
+  truncated: boolean;
+  categories: { id: string; name: string }[];
+  branches: { id: string; name: string }[];
+  total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number };
+  canManage: boolean;
+}
+
+export interface LookupProduct {
+  id: string;
+  name: string;
+  code: string;
+  barcodes: string[];
+  brand: string | null;
+  categoryName: string;
+  unitId: string;
+  displayUnitId: string | null;
+  family: UnitFamily;
+  lastCost: number | null;
+}
+
+export interface ProductLookup {
+  items: LookupProduct[];
+  units: UnitRef[];
+}
+
+export interface ProductDetail {
+  product: Product;
+  levels: { warehouseId: string; warehouseName: string; isSales: boolean; branchId: string; branchName: string; quantity: number; stockValue: number | null; updatedAt: string | null }[];
+  byBranch: { branchId: string; branchName: string; quantity: number; critical: boolean; stockValue: number | null }[];
+  summary: {
+    quantity: number;
+    stockValue: number | null;
+    critical: boolean;
+    movementCount: number;
+    lastMovementAt: string | null;
+    entryCount: number;
+    lastEntry: { entryId: string; entryDate: string; supplierName: string | null; invoiceNo: string | null; quantity: number; unit: string; unitPrice: number | null } | null;
+    waste30: { count: number; quantity: number; cost: number };
+  };
+  canManage: boolean;
+}
+
+export interface LevelRow {
+  productId: string;
+  name: string;
+  code: string;
+  category: { id: string; name: string };
+  unit: UnitRef;
+  displayUnit: UnitRef | null;
+  criticalLevel: number | null;
+  maxLevel: number | null;
+  lastCost: number | null;
+  lastCostAt: string | null;
+  archived: boolean;
+  quantity: number;
+  byWarehouse: { warehouseId: string; quantity: number }[];
+  stockValue: number | null;
+  hasLevel: boolean;
+  criticalBranchIds: string[];
+  critical: boolean;
+}
+
+export interface LevelStatus {
+  businessId: string | null;
+  businesses: { id: string; name: string }[];
+  branches: { id: string; name: string; canAdjust: boolean }[];
+  warehouses: { id: string; name: string; branchId: string; branchName: string; isSales: boolean }[];
+  shownWarehouseIds: string[];
+  categories: { id: string; name: string }[];
+  items: LevelRow[];
+  truncated: boolean;
+  total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number };
+}
+
+export interface Movement {
+  id: string;
+  createdAt: string;
+  businessDate: string;
+  type: MovementType;
+  typeLabel: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unit: string;
+  warehouseId: string;
+  warehouseName: string;
+  branchId: string;
+  branchName: string;
+  quantity: number;
+  balanceAfter: number;
+  enteredQuantity: number;
+  enteredUnit: string;
+  unitCost: number | null;
+  value: number | null;
+  sourceType: string;
+  sourceId: string | null;
+  reasonCode: string | null;
+  reasonLabel: string | null;
+  note: string | null;
+  createdByName: string;
+}
+
+export interface MovementList {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  count: number;
+  items: Movement[];
+  byType: { type: MovementType; label: string; count: number; quantity: number | null }[];
+  types: { type: MovementType; label: string; reserved: boolean }[];
+}
+
+export interface EntryLineRow {
+  id: string;
+  entryId: string;
+  entryDate: string;
+  status: RecordStatus;
+  productId: string;
+  productName: string;
+  productCode: string;
+  brand: string | null;
+  quantity: number;
+  unit: string;
+  baseQuantity: number;
+  baseUnit: string;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  baseCost: number | null;
+  previousCost: number | null;
+  warehouseId: string;
+  warehouseName: string;
+  branchId: string;
+  branchName: string;
+  supplierName: string | null;
+  invoiceNo: string | null;
+  note: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface EntryList {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  count: number;
+  items: EntryLineRow[];
+  total: { lineCount: number; entryCount: number; amount: number };
+  suppliers: string[];
+  canCreate: boolean;
+}
+
+export interface EntryDetail {
+  id: string;
+  entryDate: string;
+  status: RecordStatus;
+  branchId: string;
+  branchName: string;
+  warehouseId: string;
+  warehouseName: string;
+  supplierName: string | null;
+  invoiceNo: string | null;
+  note: string | null;
+  totalAmount: number;
+  createdByName: string;
+  createdAt: string;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelReason: string | null;
+  canCancel: boolean;
+  lines: {
+    id: string;
+    productId: string;
+    productName: string;
+    productCode: string;
+    brand: string | null;
+    quantity: number;
+    unit: string;
+    baseQuantity: number;
+    baseUnit: string;
+    unitPrice: number | null;
+    lineTotal: number | null;
+    baseCost: number | null;
+    previousCost: number | null;
+  }[];
+}
+
+export interface Waste {
+  id: string;
+  wasteDate: string;
+  status: RecordStatus;
+  productId: string;
+  productName: string;
+  productCode: string;
+  quantity: number;
+  unit: string;
+  baseQuantity: number;
+  baseUnit: string;
+  costAmount: number | null;
+  reasonId: string;
+  reasonName: string;
+  note: string | null;
+  warehouseId: string;
+  warehouseName: string;
+  branchId: string;
+  branchName: string;
+  hasPhoto: boolean;
+  batchId: string | null;
+  createdByName: string;
+  createdAt: string;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelReason: string | null;
+  canCancel: boolean;
+}
+
+export type WasteGroupBy = 'reason' | 'product' | 'day';
+
+export interface WasteList {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  count: number;
+  items: Waste[];
+  total: { count: number; cost: number | null; unpricedCount: number | null };
+  groupBy: WasteGroupBy;
+  groups: { key: string; label: string; count: number; quantity: number | null; unit: string | null; cost: number | null }[];
+  reasons: { id: string; name: string; businessId: string; archived: boolean }[];
+  canCreate: boolean;
+  seesCost: boolean;
+}
+
+export interface StockOverview {
+  branches: { id: string; name: string; stockValue: number }[];
+  productCount: number;
+  warehouseCount: number;
+  stockValue: number;
+  unpricedCount: number;
+  criticalCount: number;
+  critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string }[];
+  recentMovements: Movement[];
+  wasteWeek: { from: string; to: string; count: number; cost: number; previousCount: number; previousCost: number; byReason: { reasonId: string; name: string; count: number; cost: number }[] };
+  entryMonth: { from: string; to: string; count: number; total: number };
+  can: { entry: boolean; waste: boolean; adjust: boolean; manage: boolean };
+}
+
+export interface ImportRow {
+  row: number;
+  action: 'CREATE' | 'UPDATE' | 'SKIP' | 'ERROR';
+  name: string;
+  code: string;
+  messages: string[];
+  quantity?: number | null;
+  unit?: string;
+}
+
+export interface ImportResult {
+  dryRun: boolean;
+  summary: { total: number; create: number; update?: number; skip?: number; error: number; newCategories?: string[] };
+  rows: ImportRow[];
+}
+
+// ---------------------------------------------------------------------------
+// Hesaplar ve biçimler
+// ---------------------------------------------------------------------------
+
+const qtyFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
+const costFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** Miktar: "1.250,5". */
+export const fmtQty = (n: number) => qtyFmt.format(n);
+
+/** Stok birimi başına fiyat: kuruş ondalıklı olabildiği için dört haneye kadar gösterilir. */
+export const fmtUnitCost = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? '–' : costFmt.format(kurus / 100));
+
+/** Miktarı bir birimden diğerine çevirir (aynı aile). Sunucudaki hesapla aynıdır; yalnızca gösterim içindir. */
+export function convertQty(quantity: number, from: { ratio: number }, to: { ratio: number }): number {
+  return Math.round(((quantity * from.ratio) / to.ratio) * 10_000) / 10_000;
+}
+
+/** Miktarı gösterim birimiyle yazar: stok birimi g, gösterim kg ise "12,5 kg". */
+export function showQty(quantity: number, unit: UnitRef, displayUnit?: UnitRef | null): string {
+  const u = displayUnit && displayUnit.family === unit.family ? displayUnit : unit;
+  return `${fmtQty(u === unit ? quantity : convertQty(quantity, unit, u))} ${u.abbreviation}`;
+}
+
+/** "12,5" ya da "1.250,75" → sayı. Boş, geçersiz ya da eksi ise null. */
+export function parseQty(text: string): number | null {
+  let s = text.trim().replace(/\s/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,4})?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Sayıyı giriş kutusu metnine çevirir: 12.5 → "12,5". */
+export const qtyInput = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+
+/** Sorgu metni; boş değerler atlanır. */
+export function stockQs(params: object): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params) as [string, unknown][]) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** "YYYY-MM-DD" gününe gün ekler. */
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+export type RangePreset = 'today' | 'week' | 'month' | 'last30';
+export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
+  { key: 'today', label: 'Bugün' },
+  { key: 'week', label: 'Bu hafta' },
+  { key: 'month', label: 'Bu ay' },
+  { key: 'last30', label: 'Son 30 gün' },
+];
+
+/** Hazır tarih aralıkları (hafta pazartesi başlar). */
+export function presetRange(preset: RangePreset, today: string): { from: string; to: string } {
+  if (preset === 'today') return { from: today, to: today };
+  if (preset === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (preset === 'last30') return { from: shiftDay(today, -29), to: today };
+  const [y, m, d] = today.split('-').map(Number);
+  const dow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+  return { from: shiftDay(today, -dow), to: today };
+}
+
+/**
+ * Barkod ya da stok kodu ile tam eşleşen ürün. Barkod okuyucu (klavye gibi
+ * yazar ve Enter gönderir) ile ürün seçmenin tek kuralı budur.
+ */
+export function findByCode<T extends { code: string; barcodes: string[] }>(items: readonly T[], text: string): T | undefined {
+  const t = text.trim();
+  if (!t) return undefined;
+  const upper = t.toLocaleUpperCase('tr');
+  return items.find((p) => p.barcodes.includes(t)) ?? items.find((p) => p.code.toLocaleUpperCase('tr') === upper);
+}
+
+/** Ürün seçicide arama: ad, kod, marka ve barkod içinde geçenler. */
+export function matchProduct(p: LookupProduct, text: string): boolean {
+  const t = text.trim().toLocaleLowerCase('tr');
+  if (!t) return true;
+  return [p.name, p.code, p.brand ?? '', ...p.barcodes].some((v) => v.toLocaleLowerCase('tr').includes(t));
+}
+
+/** Giriş satırının maliyete etkisi: önceki son alış fiyatına göre yüzde değişim. */
+export function costChangePct(previous: number | null, current: number | null): number | null {
+  if (previous === null || current === null || previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+/** Kritik seviyeye göre doluluk: 0 = boş, 1 = kritik seviyede, 1'den büyük = üstünde. */
+export function criticalRatio(quantity: number, critical: number | null): number | null {
+  return critical && critical > 0 ? quantity / critical : null;
+}
+
+/** İçe aktarma: dosyadaki başlıkları sütun anahtarlarına eşler (büyük küçük harf ve boşluk duyarsız). */
+export function mapImportRows(table: (string | number | null)[][], columns: { key: string; header: string }[]): { rows: Record<string, string | number | null>[]; missing: string[]; unknown: string[] } {
+  const norm = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  const [head = [], ...body] = table;
+  const index = new Map<string, number>();
+  const unknown: string[] = [];
+  head.forEach((h, i) => {
+    const col = columns.find((c) => norm(c.header) === norm(h) || norm(c.key) === norm(h));
+    if (col) index.set(col.key, i);
+    else if (norm(h)) unknown.push(String(h));
+  });
+  const rows = body
+    .filter((r) => r.some((c) => c !== null && String(c).trim() !== ''))
+    .map((r) => Object.fromEntries([...index.entries()].map(([key, i]) => [key, r[i] ?? null])));
+  return { rows, missing: columns.filter((c) => !index.has(c.key)).map((c) => c.header), unknown };
+}
+
+/** İçe aktarma raporu (CSV): satır, sonuç ve açıklama. */
+export function importReportCsv(rows: ImportRow[]): string {
+  const label: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
+  const esc = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return ['Satır;Stok kodu;Ürün adı;Sonuç;Açıklama', ...rows.map((r) => [String(r.row), r.code, r.name, label[r.action], r.messages.join(' ')].map(esc).join(';'))].join('\r\n');
+}
+
+export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
+
+// ---------------------------------------------------------------------------
+// İzin grupları ve adresler
+// ---------------------------------------------------------------------------
+
+export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'] as const;
+export const STOCK_ENTRY_READERS = ['STOCK_VIEW', 'STOCK_ENTRY'] as const;
+export const STOCK_WASTE_READERS = ['STOCK_VIEW', 'STOCK_WASTE'] as const;
+
+export const STOCK_PATHS = {
+  overview: '/panel/stok/genel',
+  products: '/panel/stok/urunler',
+  entries: '/panel/stok/giris',
+  levels: '/panel/stok/durum',
+  movements: '/panel/stok/hareketler',
+  wastes: '/panel/stok/zayi',
+  settings: '/panel/stok/tanimlar',
+} as const;
+
+export const productPath = (id: string, tab?: string) => `${STOCK_PATHS.products}/${id}${tab ? `?sekme=${tab}` : ''}`;
+
+// ---------------------------------------------------------------------------
+// Sorgular
+// ---------------------------------------------------------------------------
+
+/** Bir kayıt değişince yenilenecek listeler: stok kayıtları birbirini etkiler. */
+export const STOCK_INVALIDATE = [
+  'stock-overview',
+  'stock-products',
+  'stock-product',
+  'stock-lookup',
+  'stock-levels',
+  'stock-movements',
+  'stock-entries',
+  'stock-entry',
+  'stock-wastes',
+  'stock-warehouses',
+  'stock-units',
+  'stock-categories',
+  'stock-waste-reasons',
+  'notifications',
+  'notifications-count',
+];
+
+/**
+ * `keep`: süzgeç değişirken önceki liste ekranda kalır (tablo yanıp sönmez);
+ * tek kayıt sorgularında kullanılmaz, yoksa başka kaydın verisi görünürdü.
+ */
+function useStockQuery<T>(name: string, path: string, enabled = true, keep = false) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
+  });
+}
+
+export const useStockMeta = () => useStockQuery<StockMeta>('stock-meta', '/stock/meta');
+export const useStockOverview = (f: { branchId?: string }) => useStockQuery<StockOverview>('stock-overview', `/stock/overview${stockQs(f)}`, true, true);
+export const useWarehouses = (f: { includeArchived?: boolean } = {}, enabled = true) => useStockQuery<WarehouseList>('stock-warehouses', `/stock/warehouses${stockQs(f)}`, enabled);
+export const useUnits = (includeArchived = false) => useStockQuery<{ canManage: boolean; items: StockUnit[] }>('stock-units', `/stock/units${stockQs({ includeArchived })}`);
+export const useCategories = (businessId: string | undefined, includeArchived = false) =>
+  useStockQuery<NamedList>('stock-categories', `/stock/categories${stockQs({ businessId, includeArchived })}`, !!businessId);
+export const useWasteReasons = (businessId: string | undefined, includeArchived = false) =>
+  useStockQuery<NamedList>('stock-waste-reasons', `/stock/waste-reasons${stockQs({ businessId, includeArchived })}`, !!businessId);
+export const useProducts = (f: { businessId?: string; branchId?: string; categoryId?: string; type?: string; q?: string; archived?: boolean; critical?: boolean }) =>
+  useStockQuery<ProductList>('stock-products', `/stock/products${stockQs(f)}`, !!f.businessId, true);
+export const useProductLookup = (businessId: string | undefined, enabled = true) =>
+  useStockQuery<ProductLookup>('stock-lookup', `/stock/products/lookup${stockQs({ businessId })}`, enabled && !!businessId);
+export const useProduct = (id: string | undefined) => useStockQuery<ProductDetail>('stock-product', `/stock/products/${id}`, !!id);
+export const useLevels = (f: { businessId?: string; branchId?: string; warehouseId?: string; categoryId?: string; q?: string; critical?: boolean; hideZero?: boolean }) =>
+  useStockQuery<LevelStatus>('stock-levels', `/stock/levels${stockQs(f)}`, true, true);
+export const useMovements = (f: { branchId?: string; warehouseId?: string; productId?: string; types?: string; q?: string; from?: string; to?: string; page?: number }, enabled = true) =>
+  useStockQuery<MovementList>('stock-movements', `/stock/movements${stockQs(f)}`, enabled, true);
+export const useEntries = (f: { branchId?: string; warehouseId?: string; productId?: string; supplier?: string; q?: string; status?: string; from?: string; to?: string; page?: number }, enabled = true) =>
+  useStockQuery<EntryList>('stock-entries', `/stock/entries${stockQs(f)}`, enabled, true);
+export const useEntry = (id: string | null) => useStockQuery<EntryDetail>('stock-entry', `/stock/entries/${id}`, !!id);
+export const useWastes = (f: { branchId?: string; warehouseId?: string; productId?: string; reasonId?: string; q?: string; status?: string; groupBy?: string; from?: string; to?: string; page?: number }) =>
+  useStockQuery<WasteList>('stock-wastes', `/stock/wastes${stockQs(f)}`, true, true);
