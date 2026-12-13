@@ -22,6 +22,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { availabilityWarning, staffOpenShiftStatus } from '../../lib/availability';
 import { fmtDateTime, fmtLongDay, fmtShiftRange, timeOf } from '../../lib/format';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useAvailableOpenShifts } from '../../lib/queries';
+import { openShiftSummary, summaryText, whenText } from './openShiftInsights';
 import { StaffShell } from './StaffShell';
 
 const title = (o: { startsAt: string; endsAt: string }) => `${fmtLongDay(o.startsAt)} ${timeOf(o.startsAt)}–${timeOf(o.endsAt)}`;
@@ -60,6 +61,9 @@ function OpenShiftCard({ item, highlighted, onApply }: { item: StaffOpenShift; h
             {item.branchName}
           </Typography>
         </Stack>
+        <Typography variant="body2" color="text.secondary">
+          {whenText(item)}
+        </Typography>
         {item.note && (
           <Typography variant="body2" color="text.secondary">
             {item.note}
@@ -165,6 +169,7 @@ export function OpenShiftsPage() {
   const open = focusFirst(all.filter((o) => o.state === 'OPEN'));
   const done = focusFirst(all.filter((o) => o.state !== 'OPEN').sort((a, b) => b.startsAt.localeCompare(a.startsAt)));
   const focusMissing = !!focusId && list.isSuccess && !all.some((o) => o.id === focusId);
+  const summary = list.isSuccess ? summaryText(openShiftSummary(all)) : null;
 
   return (
     <StaffShell title="Açık vardiyalar">
@@ -172,6 +177,11 @@ export function OpenShiftsPage() {
         Yöneticinin yayınladığı, henüz kimseye verilmemiş vardiyalar. Başvurun; yönetici başvuranlardan birini seçer.
       </Typography>
       <ErrorAlert error={list.error} />
+      {summary && (
+        <Typography aria-label="Açık vardiya özeti" fontWeight={600} sx={{ mb: 2 }}>
+          {summary}
+        </Typography>
+      )}
       {focusMissing && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Bu açık vardiya artık listede yok.
