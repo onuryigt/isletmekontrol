@@ -21,7 +21,13 @@
  */
 
 export type BonusPlanKind = 'TARGET' | 'POINTS';
-export type BonusPeriod = 'WEEKLY' | 'MONTHLY';
+export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
+/** Hedef türü (38. aşama): neyin satışı ölçülür. */
+export type TargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
+export const TARGET_SCOPES: TargetScope[] = ['ALL', 'PRODUCT', 'CATEGORY', 'PAYMENT'];
+export const PAYMENT_METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+/** Serbest aralıklı hedef en çok kaç gün sürer. */
+export const MAX_CUSTOM_DAYS = 366;
 export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
 export type BonusAttribution = 'BRANCH' | 'SHIFT';
 
@@ -41,6 +47,14 @@ export const KIND_LABEL: Record<BonusPlanKind, string> = {
 export const PERIOD_LABEL: Record<BonusPeriod, string> = {
   WEEKLY: 'Haftalık',
   MONTHLY: 'Aylık',
+  CUSTOM: 'Tarih aralığı',
+};
+
+export const SCOPE_LABEL: Record<TargetScope, string> = {
+  ALL: 'Genel satış hedefi',
+  PRODUCT: 'Ürün satış hedefi',
+  CATEGORY: 'Kategori satış hedefi',
+  PAYMENT: 'Ödeme tipi hedefi',
 };
 
 export const METRIC_LABEL: Record<BonusMetric, string> = {
@@ -151,7 +165,7 @@ const fmt = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pa
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /** Günün içinde bulunduğu dönem. Hafta pazartesi başlar. */
-export function periodOf(day: string, period: BonusPeriod): PeriodRange {
+export function periodOf(day: string, period: Exclude<BonusPeriod, 'CUSTOM'>): PeriodRange {
   const d = utc(day);
   if (period === 'MONTHLY') {
     const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
@@ -165,7 +179,7 @@ export function periodOf(day: string, period: BonusPeriod): PeriodRange {
 }
 
 /** `n` dönem önceki dönem (n = 1: bir önceki). */
-export function previousPeriod(p: PeriodRange, period: BonusPeriod, n = 1): PeriodRange {
+export function previousPeriod(p: PeriodRange, period: Exclude<BonusPeriod, 'CUSTOM'>, n = 1): PeriodRange {
   let cur = p;
   for (let i = 0; i < n; i++) {
     const dayBefore = fmt(new Date(utc(cur.start).getTime() - 86_400_000));
@@ -179,6 +193,10 @@ export function periodLabel(p: PeriodRange, period: BonusPeriod): string {
   const s = utc(p.start);
   const e = utc(p.end);
   if (period === 'MONTHLY') return `${months[s.getUTCMonth()]} ${s.getUTCFullYear()}`;
+  if (period === 'CUSTOM') {
+    const full = (d: Date) => `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    return p.start === p.end ? full(s) : `${full(s)} – ${full(e)}`;
+  }
   const left = s.getUTCMonth() === e.getUTCMonth() ? `${s.getUTCDate()}` : `${s.getUTCDate()} ${months[s.getUTCMonth()]}`;
   return `${left}–${e.getUTCDate()} ${months[e.getUTCMonth()]} ${e.getUTCFullYear()}`;
 }
@@ -195,6 +213,8 @@ export interface SaleItemFact {
   total?: number;
   /** Satırı giren garsonun eşlendiği personel (34. aşama). */
   staffId?: string | null;
+  /** Kategori adları (kasadaki ad ve eşlenen kendi kategorimiz). Kategori hedefi için. */
+  categories?: string[];
 }
 
 export interface SaleFact {
@@ -208,6 +228,8 @@ export interface SaleFact {
   staffId?: string | null;
   /** false: fiş sayısına katılmaz (bir fişin ikinci garsona düşen parçası). */
   receipt?: boolean;
+  /** Fişin ödemeleri (kuruş). Ödeme tipi hedefi için. */
+  payments?: { method: string; amount: number }[];
 }
 
 export interface ShiftFact {
@@ -225,16 +247,46 @@ export function matcher(match: string[]): (i: SaleItemFact) => boolean {
   return (i) => keys.has(lower(i.name)) || (i.code !== null && keys.has(lower(i.code)));
 }
 
+export interface TargetFilter {
+  scope?: TargetScope;
+  categoryMatch?: string[];
+  paymentMethods?: string[];
+}
+
 /**
- * Hedef planında bir fişin değere katkısı: ciroda kuruş, adette ürün adedi,
- * fişte 1. İade eksi yazılır (fişte sayılmaz).
+ * Hedef planında bir fişin değere katkısı. İade eksi yazılır (fişte sayılmaz).
+ *
+ * - Genel (ALL): ciroda fiş toplamı (kuruş), fişte 1; adette eşleşen ürünler.
+ * - Ürün / kategori: yalnızca eşleşen kalemler sayılır; ciroda kalem tutarı,
+ *   adette miktar, fişte eşleşen kalemi olan fiş.
+ * - Ödeme tipi: ciroda o tiplerle ödenen tutar, fişte o tiplerden ödemesi
+ *   olan fiş.
  */
-export function targetMeasure(metric: BonusMetric, productMatch: string[]): (s: SaleFact) => number {
+export function targetMeasure(metric: BonusMetric, productMatch: string[], filter: TargetFilter = {}): (s: SaleFact) => number {
   const sign = (s: SaleFact) => (s.type === 'RETURN' ? -1 : 1);
+  const scope = filter.scope ?? 'ALL';
+  const isReceipt = (s: SaleFact) => s.type === 'SALE' && s.receipt !== false;
+  if (scope === 'PAYMENT') {
+    const methods = new Set(filter.paymentMethods ?? []);
+    const paid = (s: SaleFact) => (s.payments ?? []).filter((p) => methods.has(p.method)).reduce((a, p) => a + p.amount, 0);
+    if (metric === 'RECEIPTS') return (s) => (isReceipt(s) && (s.payments ?? []).some((p) => methods.has(p.method)) ? 1 : 0);
+    return (s) => sign(s) * paid(s);
+  }
+  if (metric !== 'QUANTITY' && (scope === 'PRODUCT' || scope === 'CATEGORY')) {
+    const m = itemFilter(scope, productMatch, filter.categoryMatch ?? []);
+    if (metric === 'REVENUE') return (s) => sign(s) * s.items.filter(m).reduce((a, i) => a + (i.total ?? 0), 0);
+    return (s) => (isReceipt(s) && s.items.some(m) ? 1 : 0);
+  }
   if (metric === 'REVENUE') return (s) => sign(s) * s.total;
-  if (metric === 'RECEIPTS') return (s) => (s.type === 'SALE' && s.receipt !== false ? 1 : 0);
-  const m = matcher(productMatch);
+  if (metric === 'RECEIPTS') return (s) => (isReceipt(s) ? 1 : 0);
+  const m = itemFilter(scope === 'CATEGORY' ? 'CATEGORY' : 'PRODUCT', productMatch, filter.categoryMatch ?? []);
   return (s) => sign(s) * s.items.filter(m).reduce((a, i) => a + i.quantity, 0);
+}
+
+function itemFilter(scope: 'PRODUCT' | 'CATEGORY', productMatch: string[], categoryMatch: string[]): (i: SaleItemFact) => boolean {
+  if (scope === 'PRODUCT') return matcher(productMatch);
+  const cats = new Set(categoryMatch.map(lower));
+  return (i) => (i.categories ?? []).some((c) => cats.has(lower(c)));
 }
 
 /** Puan planında bir fişin ürün puanı. */
@@ -272,15 +324,19 @@ export function staffParts(s: SaleFact): { staffId: string | null; sale: SaleFac
   const all = lineTotal(s.items);
   const entries = [...groups.entries()];
   const primary = groups.has(s.staffId ?? null) ? (s.staffId ?? null) : entries.sort((a, b) => lineTotal(b[1]) - lineTotal(a[1]))[0][0];
-  return [...groups.entries()].map(([staffId, items]) => ({
-    staffId,
-    sale: {
-      ...s,
-      items,
-      total: all > 0 ? (s.total * lineTotal(items)) / all : s.total * (items.length / s.items.length),
-      receipt: staffId === primary && s.receipt !== false,
-    },
-  }));
+  return [...groups.entries()].map(([staffId, items]) => {
+    const share = all > 0 ? lineTotal(items) / all : items.length / s.items.length;
+    return {
+      staffId,
+      sale: {
+        ...s,
+        items,
+        total: all > 0 ? (s.total * lineTotal(items)) / all : s.total * (items.length / s.items.length),
+        payments: s.payments?.map((p) => ({ ...p, amount: p.amount * share })),
+        receipt: staffId === primary && s.receipt !== false,
+      },
+    };
+  });
 }
 
 /**

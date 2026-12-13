@@ -2448,6 +2448,8 @@ enum BonusPlanKind {
 enum BonusPeriod {
   WEEKLY
   MONTHLY
+  /// Serbest tarih aralığı (38. aşama); planın startsOn ve endsOn alanları.
+  CUSTOM
 }
 
 enum BonusMetric {
@@ -2480,6 +2482,15 @@ model BonusPlan {
   attribution   BonusAttribution @default(SHIFT)
   /// Hedefte adet metriği için eşleşen ürün adları/kodları.
   productMatch  String[]         @default([]) @map("product_match")
+  /// Hedef türü (38. aşama): ALL genel, PRODUCT ürün, CATEGORY kategori, PAYMENT ödeme tipi.
+  targetScope    String    @default("ALL") @map("target_scope")
+  /// Kategori hedefinde eşleşen kategori adları.
+  categoryMatch  String[]  @default([]) @map("category_match")
+  /// Ödeme tipi hedefinde sayılan ödeme tipleri (CASH, CARD, ...).
+  paymentMethods String[]  @default([]) @map("payment_methods")
+  /// Serbest tarih aralığı (period = CUSTOM).
+  startsOn       DateTime? @map("starts_on") @db.Date
+  endsOn         DateTime? @map("ends_on") @db.Date
   /// Boş değilse yalnızca bu rollerdeki kişiler.
   roleIds       String[]         @default([]) @map("role_ids") @db.Uuid
   /// Boş değilse yalnızca bu kişiler.

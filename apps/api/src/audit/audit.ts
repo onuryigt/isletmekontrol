@@ -155,6 +155,7 @@ export const AUDIT_ACTIONS = {
   'bonus_plan.created': 'Prim planı oluşturuldu',
   'bonus_plan.updated': 'Prim planı değişti',
   'bonus_plan.archived': 'Prim planı kaldırıldı',
+  'bonus_plan.restored': 'Prim planı geri alındı',
   'bonus.paid': 'Prim hakedişi ödendi işaretlendi',
   'bonus.unpaid': 'Prim hakedişinin ödendi işareti geri alındı',
   'bonus.points_adjusted': 'Elle puan verildi',
