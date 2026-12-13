@@ -219,6 +219,15 @@ döner. Tutarlar yanıtlarda kuruştur.
 - **Düz fiş listesinin CSV dışa aktarımı yok.** Sunucuda şüpheli işlemler
   ve indirim tabloları için dışa aktarım var; fiş listesinin tamamı için
   ayrı bir uç bu aşamada eklenmedi.
+- **Satışlar sayfasındaki "Fişler" sekmesi yerinde kaldı.** O sekme satış
+  raporunun içinden hızlı bakış içindir (hepsi, iptaller, iadeler, fiş no
+  araması, yan panelde ayrıntı). Personel ve ödeme süzgeci, şüpheli işlem
+  rozetleri, inceleme, kurallar ve indirim raporu Fişler sayfasındadır.
+  İkisi aynı sunucu ucunu kullanır; bir inceleme kaydedilince ikisi de
+  yenilenir.
+- **Fiş araması boş gönderilirse süzgeç yok sayılır.** `GET /sales` ucunda
+  `q` boş dizeyle gelirse hata dönmez, arama uygulanmaz (ana daldaki
+  Satışlar sekmesiyle aynı davranış).
 - **Menüde sayı rozeti yok.** Bekleyen inceleme sayısı sekme başlığında
   ve bildirimlerde görünür; menüye ayrı bir sayaç eklenmedi.
 - **Telefonda inceleme ekranı yok.** Bildirim telefonda bildirim listesini
