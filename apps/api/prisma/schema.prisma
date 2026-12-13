@@ -7051,6 +7051,12 @@ model PosTerminal {
   settings         Json?
   /// Yazıcı/ÖKC köprüsü olarak kullanılan terminal (aynı şubede).
   bridgeTerminalId String?   @map("bridge_terminal_id") @db.Uuid
+  // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
+  /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
+  staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")
+  /// Doğrudan PIN girişinde (ad seçmeden) art arda hatalı deneme; sınırda doğrudan giriş kilitlenir.
+  directPinFails          Int       @default(0) @map("direct_pin_fails")
+  directPinLockedUntil    DateTime? @map("direct_pin_locked_until")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
@@ -7077,6 +7083,8 @@ model PosStaffPin {
   lockedUntil    DateTime? @map("locked_until")
   setByName      String?   @map("set_by_name")
   lastUsedAt     DateTime? @map("last_used_at")
+  /// D1-11: PIN'in hane sayısı (4-6); terminal o haneye gelince kendiliğinden girer. Eski kayıtlarda boş.
+  pinLength      Int?      @map("pin_length") @db.SmallInt
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -7272,6 +7280,11 @@ model PosPaymentMethod {
   /// Cihaz entegrasyonuna ulaşılamasa da bu yöntemle ödeme kapatılabilir.
   allowCloseWithoutIntegration Boolean @default(true) @map("allow_close_without_integration")
   sortOrder     Int               @default(0) @map("sort_order")
+  // ---- D1-10: hızlı ödeme ----
+  /// Adisyon panelinde tek dokunuşla tutarın tamamını bu yöntemle kapatır (onay penceresi açılmaz).
+  fastPayment   Boolean           @default(false) @map("fast_payment")
+  /// Satış ekranında kısayol tuşu (F1–F12); işletmede açık yöntemler arasında tekil.
+  shortcut      String?
   archivedAt    DateTime?         @map("archived_at")
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")

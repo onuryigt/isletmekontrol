@@ -9,7 +9,7 @@ import { Fragment } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AUTO_LOCK_CHOICES, autoLockText, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, setKey, valueText } from './settingsLayers';
 
@@ -66,6 +66,8 @@ export function SettingsEditor({
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':
         return <EnumField label={label} value={value('afterOrder')} options={AFTER_ORDER_LABEL} disabled={disabled} onChange={(v) => set('afterOrder', v)} />;
+      case 'afterPayment':
+        return <EnumField label={label} value={value('afterPayment')} options={AFTER_PAYMENT_LABEL} disabled={disabled} onChange={(v) => set('afterPayment', v)} />;
       case 'layout':
         return <EnumField label={label} value={value('layout')} options={LAYOUT_LABEL} disabled={disabled} onChange={(v) => set('layout', v)} />;
       case 'autoLockSec': {
@@ -84,7 +86,7 @@ export function SettingsEditor({
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }

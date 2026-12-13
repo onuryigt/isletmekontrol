@@ -57,6 +57,10 @@ export interface PosSettingsValues {
   hideSoftKeyboard: boolean;
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- D1a ----
+  confirmPayment: boolean;
+  afterPayment: 'AUTO' | 'TABLES' | 'PIN';
+  onScreenKeyboard: boolean;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -86,6 +90,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  confirmPayment: true,
+  afterPayment: 'AUTO',
+  onScreenKeyboard: false,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
@@ -110,10 +117,15 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+  // D1a
+  { key: 'confirmPayment', label: 'Ödemede onay penceresi sor', hint: 'Kapalıysa yöntem düğmesi tutarın tamamını tek dokunuşla kapatır (nakitte para üstü hesaplayıcı açıksa pencere yine açılır).', group: 'Akış' },
+  { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
+  { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Dokunmatik kasada arama, müşteri ve tutar alanlarına dokununca ekran klavyesi açılır; sistem klavyesi açılmaz. Barkod okutmak klavyeyi açmaz.', group: 'Cihaz' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
 export const AFTER_ORDER_LABEL = { PIN: 'PIN ekranı', TABLES: 'Masa planı', STAY: 'Adisyonda kal' } as const;
+export const AFTER_PAYMENT_LABEL = { AUTO: 'Masadan geldiyse masa planı, değilse yeni satış', TABLES: 'Masa planı', PIN: 'PIN ekranı' } as const;
 export const LAYOUT_LABEL = { AUTO: 'Ekrana göre', DESKTOP: 'Bilgisayar', TABLET: 'Tablet', PHONE: 'Telefon' } as const;
 /** Kardo'nun 10–180 sn seçenekleri ve POS-1'in 5 dk'sı; 0 = kapalı. */
 export const AUTO_LOCK_CHOICES = [0, 10, 20, 30, 60, 90, 120, 180, 300, 600, 900] as const;

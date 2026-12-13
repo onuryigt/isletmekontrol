@@ -407,6 +407,9 @@ export const AUDIT_ACTIONS = {
   'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
   'pos.payment_method_updated': 'Satış ekranı ödeme yöntemi değişti',
   'pos.payment_method_archived': 'Satış ekranı ödeme yöntemi arşivlendi',
+  // D1a: ödeme yöntemi sırası, PIN'le doğrudan girişte terminal kilidi.
+  'pos.payment_methods_reordered': 'Satış ekranı ödeme yöntemlerinin sırası değişti',
+  'pos.direct_pin_locked': 'Satış terminalinde PIN\'le doğrudan giriş hatalı denemeyle kapandı',
   // POS-2: seçenek, porsiyon, set menü, hazır not.
   'pos.option_group_created': 'Satış ekranına seçim grubu eklendi',
   'pos.option_group_updated': 'Seçim grubu değişti',
