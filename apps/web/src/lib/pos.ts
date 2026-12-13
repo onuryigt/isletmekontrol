@@ -108,6 +108,98 @@ export interface MenuItem {
   /** Net fiyata göre kâr marjı, on binde (2500 = %25). */
   marginBp: number | null;
   branchPrices: MenuItemBranchPrice[];
+  // ---- POS-2 ----
+  /** ITEM: ürün; SET: menü ürünü (fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden). */
+  kind: ItemKind;
+  /** Bağlı seçim grupları, satış ekranındaki sırasıyla (yalnız ITEM). */
+  optionGroupIds: string[];
+  /** Menü bölümleri, sırasıyla (yalnız SET). Aynı alternatif grup adını taşıyan bölümlerden biri doldurulur. */
+  setSlots: { slotId: string; alternativeGroup: string | null }[];
+  /** Menü ürününün maliyet aralığı (bileşen reçetelerinden; kuruş). Reçetesiz bileşen varsa `incomplete`. */
+  setCost: { min: number; max: number; incomplete: boolean } | null;
+}
+
+export type ItemKind = 'ITEM' | 'SET';
+export type OptionGroupKind = 'OPTION' | 'PORTION';
+
+// ---- Panel: POS-2 seçim grupları, menü bölümleri, hazır notlar ----
+
+export interface OptionAdmin {
+  id: string;
+  name: string;
+  /** Kuruş, KDV dahil. Yalnız porsiyonda eksi olabilir. */
+  priceDelta: number;
+  isDefault: boolean;
+  /** false: satış ekranında görünmez (tükendi). */
+  active: boolean;
+  saleKey: string;
+  /** Bağlı stok reçetesi opsiyonu ve maliyeti (kuruş). */
+  stock: { optionId: string; label: string; cost: number | null } | null;
+}
+
+/** GET /pos/option-groups?businessId= → { groups } */
+export interface OptionGroupAdmin {
+  id: string;
+  name: string;
+  prompt: string | null;
+  kind: OptionGroupKind;
+  /** 0: isteğe bağlı; ≥1: zorunlu. */
+  minSelect: number;
+  /** 1: tekli; null: sınırsız. */
+  maxSelect: number | null;
+  allowRepeat: boolean;
+  sortOrder: number;
+  archived: boolean;
+  updatedByName: string | null;
+  updatedAt: string;
+  options: OptionAdmin[];
+  /** Bu grubu kullanan ürünler. */
+  items: { id: string; name: string }[];
+}
+
+/** POST /pos/option-groups ve PATCH /pos/option-groups/:id gövdesindeki seçenek. `id` yoksa yeni; listede olmayan eski seçenek arşivlenir. */
+export interface OptionInput {
+  id?: string;
+  name: string;
+  priceDelta?: number;
+  isDefault?: boolean;
+  active?: boolean;
+  /** Stok reçetesi opsiyonuna bağla; null bağı kaldırır; verilmezse değişmez. */
+  stockOptionId?: string | null;
+}
+
+/** GET /pos/option-groups/stock-options?businessId= → { options } */
+export interface StockOptionChoice {
+  id: string;
+  /** "Latte › Süt › Yulaf" */
+  label: string;
+  saleKey: string | null;
+  cost: number | null;
+}
+
+/** GET /pos/set-slots?businessId= → { slots } */
+export interface SetSlotAdmin {
+  id: string;
+  name: string;
+  prompt: string | null;
+  minSelect: number;
+  maxSelect: number;
+  allowRepeat: boolean;
+  /** Doluysa bileşenler bu satış kategorisinin ürünleridir. */
+  sourceCategoryId: string | null;
+  sortOrder: number;
+  archived: boolean;
+  updatedByName: string | null;
+  items: { menuItemId: string; name: string; listPrice: number; archived: boolean; priceDelta: number; isDefault: boolean; active: boolean }[];
+  usedBy: { id: string; name: string; alternativeGroup: string | null }[];
+}
+
+/** GET /pos/note-presets?businessId= → { notes } */
+export interface NotePresetAdmin {
+  id: string;
+  text: string;
+  sortOrder: number;
+  archived: boolean;
 }
 
 /** GET /pos/menu?businessId= */
@@ -186,6 +278,35 @@ export interface SaleItem {
   taxRateBp: number;
   color: string | null;
   sortOrder: number;
+  /** POS-2: ürün ya da menü ürünü. */
+  kind: ItemKind;
+  /** Seçim grupları (paketteki `optionGroups` kimlikleri), sırasıyla. */
+  groupIds: string[];
+  /** Menü ürününün bölümleri. */
+  slots: SaleSlot[];
+}
+
+/** Satış paketindeki seçim grubu (yalnız açık seçenekler). */
+export interface SaleOptionGroup {
+  id: string;
+  name: string;
+  prompt: string | null;
+  kind: OptionGroupKind;
+  minSelect: number;
+  maxSelect: number | null;
+  allowRepeat: boolean;
+  options: { id: string; name: string; priceDelta: number; isDefault: boolean }[];
+}
+
+export interface SaleSlot {
+  id: string;
+  name: string;
+  prompt: string | null;
+  minSelect: number;
+  maxSelect: number;
+  allowRepeat: boolean;
+  alternativeGroup: string | null;
+  components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[] }[];
 }
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
@@ -195,6 +316,8 @@ export interface SalePackage {
   categories: SaleCategory[];
   items: SaleItem[];
   paymentMethods: { id: string; kind: PaymentKind; name: string }[];
+  optionGroups: SaleOptionGroup[];
+  notePresets: { id: string; text: string }[];
 }
 
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED';
@@ -210,6 +333,49 @@ export interface TicketLine {
   total: number;
   taxRateBp: number;
   addedByName: string;
+  // ---- POS-2 ----
+  /** ITEM ya da SET (menü ürünü; `unitPrice` 0, fiyat bileşenlerde). */
+  kind: string;
+  note: string | null;
+  /** Seçimin özeti: aynı seçimle eklenen kalem adet artırır. */
+  configKey: string | null;
+  /** Seçenekler, porsiyon ya da menü bileşenleri (bileşenin kendi seçenekleri `children`ında). */
+  children: TicketChildLine[];
+  /** Bir adedin seçimlerle birlikte fiyatı ve kalemin toplamı (ekranda gösterilecek). */
+  displayUnitPrice: number;
+  displayTotal: number;
+}
+
+export interface TicketChildLine {
+  id: string;
+  /** OPTION, PORTION, COMPONENT. */
+  kind: string;
+  name: string;
+  groupName: string | null;
+  slotName: string | null;
+  optionId: string | null;
+  /** Bileşenin ürünü (COMPONENT). */
+  menuItemId: string | null;
+  unitPrice: number;
+  /** Seçimin ek fiyatı (porsiyonda üst satırın fiyatına katılmıştır). */
+  priceDelta: number;
+  quantity: number;
+  /** Üst satırın bir adedindeki miktar. */
+  unitQuantity: number;
+  total: number;
+  children: TicketChildLine[];
+}
+
+export interface OptionPick {
+  optionId: string;
+  quantity?: number;
+}
+
+export interface ComponentPick {
+  slotId: string;
+  menuItemId: string;
+  quantity?: number;
+  options?: OptionPick[];
 }
 
 export interface TicketPayment {
@@ -258,7 +424,9 @@ export interface TicketResult {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
-  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number }
+  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
+  | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
+  | { type: 'SET_NOTE'; lineId: string; note: string | null }
   | { type: 'SET_QUANTITY'; lineId: string; quantity: number }
   | { type: 'REMOVE_LINE'; lineId: string }
   | { type: 'SET_CUSTOMER'; customer: string | null }
