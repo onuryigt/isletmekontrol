@@ -789,6 +789,16 @@ export class InspectionsService {
     return task.id;
   }
 
+  /** Düzeltici görev verilebilecek kişiler: denetimin şubesinde çalışan aktif kişiler. */
+  async people(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const insp = await this.load(tx, access, id);
+      if (!canManageBranch(access, refOf(insp))) throw new ForbiddenException('Düzeltici görev açma yetkiniz yok.');
+      const people = await branchPeople(tx, insp.branchId);
+      return people.map((p) => ({ id: p.id, name: p.fullName, roleName: p.roleName })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+    });
+  }
+
   async correctiveTask(access: Access, id: string, answerId: string, dto: CorrectiveTaskDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const insp = await this.load(tx, access, id);

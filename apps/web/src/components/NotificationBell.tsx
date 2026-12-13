@@ -82,6 +82,12 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
   }
+  // Operasyon denetimi (44. aşama): denetim açılır; personel görünümünde telefondaki doldurma ekranı.
+  if (n.kind.startsWith('INSPECTION_')) {
+    const id = n.entityType === 'INSPECTION' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    const base = variant === 'panel' ? '/panel/denetimler' : '/m/denetimler';
+    return id ? `${base}/${id}` : base;
+  }
   // Vardiya talepleri: doğrudan ilgili talep açılır (23. aşama).
   const requestId = n.entityType === 'SHIFT_REQUEST' && n.entityId ? encodeURIComponent(n.entityId) : null;
   if (n.kind === 'SHIFT_REQUEST_PENDING' || n.kind === 'SHIFT_REQUEST_EXPIRED_MANAGER') {

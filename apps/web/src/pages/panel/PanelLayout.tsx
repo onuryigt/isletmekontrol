@@ -1,4 +1,9 @@
 import AvTimerIcon from '@mui/icons-material/AvTimer';
+import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
+import EventNoteIcon from '@mui/icons-material/EventNote';
+import LeaderboardIcon from '@mui/icons-material/LeaderboardOutlined';
+import ListAltIcon from '@mui/icons-material/ListAlt';
+import QuizIcon from '@mui/icons-material/QuizOutlined';
 import InboxIcon from '@mui/icons-material/InboxOutlined';
 import MoreTimeIcon from '@mui/icons-material/MoreTime';
 import RuleIcon from '@mui/icons-material/Rule';
@@ -85,6 +90,7 @@ import { BRAND } from '../../config';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
+import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
@@ -112,6 +118,8 @@ interface NavItem {
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
   badge?: 'shiftRequests' | 'approvals';
+  /** Yalnız tam adreste etkin görünür (alt sayfaları ayrı menü öğesi olanlar). */
+  end?: boolean;
 }
 
 interface NavGroup {
@@ -201,6 +209,16 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK_PATHS.products, label: 'Ürün kartları', icon: <CategoryIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK_PATHS.movements, label: 'Stok hareketleri', icon: <ReceiptLongIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL },
+    ],
+  },
+  {
+    label: 'Operasyon denetimi',
+    items: [
+      { to: INSPECTION_PATHS.list, label: 'Denetimler', icon: <AssignmentTurnedInIcon />, anyOf: INSPECTION_ANY, end: true },
+      { to: INSPECTION_PATHS.report, label: 'Denetim raporu', icon: <LeaderboardIcon />, anyOf: INSPECTION_REPORT },
+      { to: INSPECTION_PATHS.plan, label: 'Denetim planı', icon: <EventNoteIcon />, permission: 'INSPECTION_MANAGE' },
+      { to: INSPECTION_PATHS.forms, label: 'Denetim formları', icon: <ListAltIcon />, permission: 'INSPECTION_MANAGE' },
+      { to: INSPECTION_PATHS.questions, label: 'Soru bankası', icon: <QuizIcon />, permission: 'INSPECTION_MANAGE' },
     ],
   },
   {
@@ -332,7 +350,7 @@ export function PanelLayout() {
                 key={n.to}
                 component={NavLink}
                 to={n.to}
-                end={n.to === '/panel'}
+                end={n.to === '/panel' || n.end}
                 onClick={() => setOpen(false)}
                 sx={{
                   mb: 0.25,

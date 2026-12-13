@@ -365,6 +365,10 @@ describe('operasyon denetimi', () => {
       // Denetimi yapan ama yönetici olmayan kişi görev açamaz; görmediği denetim bulunamaz.
       await api(sl).post(`/inspections/${insp1}/answers/${answerOf(await detail(sl, insp1), q.fridge).id}/task`).send({}).expect(403);
       await api(sl).post(`/inspections/${insp3}/answers/${fridge.id}/task`).send({}).expect(404);
+      const people = (await api(bm).get(`/inspections/${insp3}/people`).expect(200)).body as any[];
+      expect(people.map((p) => p.id)).toEqual(expect.arrayContaining([staff.membershipId, sl.membershipId, bm.membershipId]));
+      expect(people.map((p) => p.id)).not.toContain(kmgr.membershipId);
+      await api(sl).get(`/inspections/${insp1}/people`).expect(403);
       await api(bm).post(`/inspections/${insp3}/answers/${fridge.id}/task`).send({ assigneeId: kmgr.membershipId }).expect(400);
       const t = (await api(bm).post(`/inspections/${insp3}/answers/${fridge.id}/task`).send({ assigneeId: staff.membershipId, title: 'Soğuk dolabı servise bildir' }).expect(201)).body;
       const task = (await db.query(`SELECT target_kind, assignee_id, title FROM tasks WHERE id = $1`, [t.taskId])).rows[0];

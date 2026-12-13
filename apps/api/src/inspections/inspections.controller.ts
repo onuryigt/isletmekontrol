@@ -290,6 +290,11 @@ export class InspectionsController {
     await this.inspections.removePhoto(access, id, photoId);
   }
 
+  @Get(':id/people')
+  people(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.inspections.people(access, id);
+  }
+
   @Post(':id/answers/:answerId/task')
   correctiveTask(@CurrentAccess() access: Access, @Id() id: string, @Id('answerId') answerId: string, @Body() dto: CorrectiveTaskDto) {
     return this.inspections.correctiveTask(access, id, answerId, dto);
