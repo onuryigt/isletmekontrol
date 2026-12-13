@@ -326,8 +326,6 @@ model Membership {
   staffSales           Sale[]
   staffSaleItems       SaleItem[]
   ackAudiences         AckDocumentAudience[]
-  ackConfirmations     AckDocumentConfirmation[]
-  ackResponses         AckDocumentResponse[]
   ackMarks             AckDocumentMark[]
 
   @@unique([accountId, userId])
@@ -2586,6 +2584,7 @@ model AckDocumentConfirmation {
   documentId    String    @map("document_id") @db.Uuid
   versionId     String    @map("version_id") @db.Uuid
   versionNumber Int       @map("version_number")
+  /// Bilerek yabancı anahtar değildir: kişi hesaptan çıkarılsa da onay kaydı durur.
   membershipId  String    @map("membership_id") @db.Uuid
   userId        String    @map("user_id") @db.Uuid
   personName    String    @map("person_name")
@@ -2603,7 +2602,6 @@ model AckDocumentConfirmation {
   account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   document   AckDocument        @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
   version    AckDocumentVersion @relation(fields: [accountId, versionId], references: [accountId, id], onDelete: Cascade)
-  membership Membership         @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
 
   @@unique([versionId, membershipId])
   @@index([accountId])
@@ -2619,6 +2617,7 @@ model AckDocumentResponse {
   documentId     String          @map("document_id") @db.Uuid
   versionId      String          @map("version_id") @db.Uuid
   versionNumber  Int             @map("version_number")
+  /// Bilerek yabancı anahtar değildir: soru ve itiraz, onay kaydıyla birlikte durur.
   membershipId   String          @map("membership_id") @db.Uuid
   personName     String          @map("person_name")
   kind           AckResponseKind
@@ -2632,7 +2631,6 @@ model AckDocumentResponse {
   account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   document   AckDocument        @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
   version    AckDocumentVersion @relation(fields: [accountId, versionId], references: [accountId, id], onDelete: Cascade)
-  membership Membership         @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
 
   @@index([accountId])
   @@index([documentId])

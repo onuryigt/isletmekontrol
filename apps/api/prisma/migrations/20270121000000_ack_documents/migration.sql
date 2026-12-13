@@ -186,12 +186,13 @@ ALTER TABLE "ack_document_versions" ADD CONSTRAINT "ack_document_versions_accoun
 ALTER TABLE "ack_document_confirmations" ADD CONSTRAINT "ack_document_confirmations_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "accounts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ack_document_confirmations" ADD CONSTRAINT "ack_document_confirmations_account_id_document_id_fkey" FOREIGN KEY ("account_id", "document_id") REFERENCES "ack_documents"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ack_document_confirmations" ADD CONSTRAINT "ack_document_confirmations_account_id_version_id_fkey" FOREIGN KEY ("account_id", "version_id") REFERENCES "ack_document_versions"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "ack_document_confirmations" ADD CONSTRAINT "ack_document_confirmations_account_id_membership_id_fkey" FOREIGN KEY ("account_id", "membership_id") REFERENCES "memberships"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- membership_id bilerek yabancı anahtar değildir: kişi hesaptan çıkarılınca (üyelik silinince)
+-- onay kaydı silinmez; ad soyad kayıtta saklıdır. Hesap silinince account_id ile birlikte gider.
 
 ALTER TABLE "ack_document_responses" ADD CONSTRAINT "ack_document_responses_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "accounts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ack_document_responses" ADD CONSTRAINT "ack_document_responses_account_id_document_id_fkey" FOREIGN KEY ("account_id", "document_id") REFERENCES "ack_documents"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ack_document_responses" ADD CONSTRAINT "ack_document_responses_account_id_version_id_fkey" FOREIGN KEY ("account_id", "version_id") REFERENCES "ack_document_versions"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "ack_document_responses" ADD CONSTRAINT "ack_document_responses_account_id_membership_id_fkey" FOREIGN KEY ("account_id", "membership_id") REFERENCES "memberships"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- membership_id burada da yabancı anahtar değildir: soru ve itirazlar onay kaydıyla birlikte durur.
 
 ALTER TABLE "ack_document_marks" ADD CONSTRAINT "ack_document_marks_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "accounts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ack_document_marks" ADD CONSTRAINT "ack_document_marks_account_id_document_id_fkey" FOREIGN KEY ("account_id", "document_id") REFERENCES "ack_documents"("account_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;

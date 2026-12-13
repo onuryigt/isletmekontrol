@@ -739,6 +739,31 @@ describe('belge ve sözleşme onayı', () => {
       expect(branchRows.map((r: any) => r.membershipId)).not.toContain(cem.membershipId);
       expect((await api(A).get(`/ack-documents/${docId}/records/${cem.membershipId}`).expect(200)).body.person).toMatchObject({ name: 'Cem Kadıköy', roleName: 'Hesaptan ayrıldı' });
     });
+
+    it('üyeliği tamamen silinen kişinin onay kaydı ve soruları silinmez', async () => {
+      const before = (await api(A).get(`/ack-documents/${docId}/records/${cem.membershipId}`).expect(200)).body;
+      expect(before.confirmations.length).toBeGreaterThanOrEqual(1);
+      const total = (await detail(A, docId)).progress.total;
+      await api(A).delete(`/members/${cem.membershipId}`).expect(200);
+      // Kayıt kişinin o günkü adıyla durur; kişi artık hedef kitlede sayılmaz.
+      const rec = (await api(A).get(`/ack-documents/${docId}/records`).expect(200)).body;
+      const row = rec.rows.find((r: any) => r.membershipId === cem.membershipId);
+      expect(row).toMatchObject({ name: 'Cem Kadıköy', roleName: 'Hesaptan ayrıldı', inAudience: false, confirmation: { versionNumber: 2 } });
+      expect((await detail(A, docId)).progress.total).toBe(total);
+      const after = (await api(A).get(`/ack-documents/${docId}/records/${cem.membershipId}`).expect(200)).body;
+      expect(after.person).toMatchObject({ name: 'Cem Kadıköy', roleName: 'Hesaptan ayrıldı', branchNames: [] });
+      expect(after.confirmations.map((c: any) => [c.id, c.contentHash, c.hashMatches])).toEqual(
+        before.confirmations.map((c: any) => [c.id, c.contentHash, c.hashMatches]),
+      );
+      const csv = await api(A).get(`/ack-documents/${docId}/records/export`).expect(200);
+      expect(csv.text).toContain('Cem Kadıköy');
+      // Şube müdürü ayrılmış kişiyi yine görmez.
+      const branchRows = (await api(mgr).get(`/ack-documents/${docId}/records`).expect(200)).body.rows;
+      expect(branchRows.map((r: any) => r.membershipId)).not.toContain(cem.membershipId);
+      await api(mgr).get(`/ack-documents/${docId}/records/${cem.membershipId}`).expect(404);
+      // Başka hesap bu kaydı yine göremez.
+      await api(B, B).get(`/ack-documents/${docId}/records/${cem.membershipId}`).expect(404);
+    });
   });
 
   describe('liste, bildirim tercihleri ve veri dökümü', () => {
