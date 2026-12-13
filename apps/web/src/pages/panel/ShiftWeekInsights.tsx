@@ -24,6 +24,11 @@ const hh = (h: number) => String(h).padStart(2, '0');
 /** "7,5 sa" */
 export const minutesText = (m: number) => `${(Math.round((m / 60) * 10) / 10).toLocaleString('tr-TR')} sa`;
 
+/** Kişinin o günkü hafta tatili ya da resmi tatili (40. aşama). */
+export function offDayOn(summary: WeekSummary | undefined, membershipId: string, day: string) {
+  return (summary?.offDays ?? []).find((o) => o.membershipId === membershipId && o.day === day);
+}
+
 /** Kişinin o günkü izni (onaylı önce). */
 export function leaveOn(summary: WeekSummary | undefined, membershipId: string, day: string): Leave | undefined {
   const list = (summary?.leaves ?? []).filter((l) => l.membershipId === membershipId && l.days.includes(day));
@@ -32,12 +37,14 @@ export function leaveOn(summary: WeekSummary | undefined, membershipId: string, 
 
 export function LeaveBadge({ leave }: { leave: Leave }) {
   const approved = leave.status === 'APPROVED';
+  const hours = leave.startTime && leave.endTime ? ` ${leave.startTime}–${leave.endTime}` : '';
+  const paid = leave.paid === undefined ? '' : leave.paid ? ' · ücretli' : ' · ücretsiz';
   return (
     <Chip
       size="small"
       variant={approved ? 'filled' : 'outlined'}
-      label={approved ? 'İzinli' : 'İzin talebi'}
-      title={`${LEAVE_TYPE_LABEL[leave.type]} · ${fmtDate(leave.startDate)}${leave.endDate !== leave.startDate ? ` – ${fmtDate(leave.endDate)}` : ''}${approved ? '' : ' · onay bekliyor'}`}
+      label={`${approved ? 'İzinli' : 'İzin talebi'}${hours}`}
+      title={`${LEAVE_TYPE_LABEL[leave.type]}${paid} · ${fmtDate(leave.startDate)}${leave.endDate !== leave.startDate ? ` – ${fmtDate(leave.endDate)}` : ''}${leave.assigned ? ' · yönetici atadı' : ''}${approved ? '' : ' · onay bekliyor'}`}
       sx={{ height: 20, fontSize: 11, fontWeight: 600 }}
     />
   );

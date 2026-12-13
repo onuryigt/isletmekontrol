@@ -7,6 +7,9 @@ import { formatDayRange, LEAVE_TYPE_LABEL } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { DAY, daysInclusive, parseDay } from './dates';
+import { balancesFor, loadLeaveConfig, workDaysFor } from './leave-data';
+import { parseHours, findLeaveOverlap } from './leave-rules';
+import { clockText, LeaveTypeKey } from './leave-terms';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
 import { activeBranches, coversPerson, expandUnits } from './workplace';
 
@@ -16,7 +19,7 @@ const MAX_BACKDATE_DAYS = 30;
 
 const LEAVE_INCLUDE = { membership: { select: { user: { select: { fullName: true } } } } } as const;
 
-type LeaveRow = {
+export type LeaveRow = {
   id: string;
   membershipId: string;
   type: string;
@@ -27,12 +30,21 @@ type LeaveRow = {
   decidedAt: Date | null;
   decisionNote: string | null;
   createdAt: Date;
+  startMinute?: number | null;
+  endMinute?: number | null;
+  workDays?: number | null;
+  assignedById?: string | null;
+  cancelledById?: string | null;
+  cancelledAt?: Date | null;
+  cancelNote?: string | null;
   membership: { user: { fullName: string } };
 };
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
-function leaveView(l: LeaveRow) {
+/** İzin satırı. `paid` verilirse (hesabın tür ayarı) satıra yazılır. */
+export function leaveView(l: LeaveRow, types?: Record<string, { paid: boolean; deductsBalance: boolean }>) {
+  const hourly = l.startMinute != null && l.endMinute != null;
   return {
     id: l.id,
     membershipId: l.membershipId,
@@ -41,6 +53,18 @@ function leaveView(l: LeaveRow) {
     startDate: day(l.startDate),
     endDate: day(l.endDate),
     days: daysInclusive(l.startDate, l.endDate),
+    /** İş günü (40. aşama). Eski kayıtlarda boş: arayüz takvim gününe düşer. */
+    workDays: l.workDays ?? null,
+    startTime: hourly ? clockText(l.startMinute!) : null,
+    endTime: hourly ? clockText(l.endMinute!) : null,
+    paid: types ? (types[l.type]?.paid ?? null) : null,
+    deductsBalance: types ? (types[l.type]?.deductsBalance ?? null) : null,
+    /** Yönetici doğrudan atadı (talep değil). */
+    assigned: !!l.assignedById,
+    /** Onaylıyken yönetici iptal etti (personel geri çekmesinden ayrı). */
+    revoked: !!l.cancelledById,
+    cancelledAt: l.cancelledAt ?? null,
+    cancelNote: l.cancelNote ?? null,
     note: l.note,
     status: l.status,
     decidedAt: l.decidedAt,
@@ -67,9 +91,10 @@ export class LeavesService {
         where: { membershipId: access.membershipId },
         include: LEAVE_INCLUDE,
         orderBy: { startDate: 'desc' },
-        take: 50,
+        take: 100,
       });
-      return rows.map(leaveView);
+      const config = await loadLeaveConfig(tx);
+      return rows.map((r) => leaveView(r, config.types));
     });
   }
 
@@ -84,16 +109,15 @@ export class LeavesService {
     if (start.getTime() < Date.now() - MAX_BACKDATE_DAYS * DAY) {
       throw new BadRequestException(`En fazla ${MAX_BACKDATE_DAYS} gün geriye dönük izin istenebilir.`);
     }
+    const hours = parseHours(dto.startDate, dto.endDate, dto.startTime, dto.endTime);
     return this.db.run(access, async (tx) => {
-      const overlap = await tx.leaveRequest.findFirst({
-        where: {
-          membershipId: access.membershipId,
-          status: { in: ['PENDING', 'APPROVED'] },
-          startDate: { lte: end },
-          endDate: { gte: start },
-        },
-      });
+      const config = await loadLeaveConfig(tx);
+      if (!config.types[dto.type as LeaveTypeKey]?.requestable) {
+        throw new BadRequestException('Bu izin türünü yöneticiniz atar; talep olarak açılamaz.');
+      }
+      const overlap = await findLeaveOverlap(tx, access.membershipId, start, end, hours);
       if (overlap) throw new ConflictException('Bu tarihlerde zaten bir izin talebiniz var.');
+      const span = await workDaysFor(tx, access.membershipId, dto.startDate, dto.endDate, hours, config);
       const leave = await tx.leaveRequest.create({
         data: {
           accountId: access.accountId,
@@ -101,21 +125,25 @@ export class LeavesService {
           type: dto.type,
           startDate: start,
           endDate: end,
+          startMinute: hours.startMinute,
+          endMinute: hours.endMinute,
+          workDays: span.workDays,
           note: dto.note || null,
         },
         include: LEAVE_INCLUDE,
       });
       const approvers = await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', access.membershipId);
+      const length = hours.startMinute !== null ? `${dto.startTime}–${dto.endTime}` : `${span.workDays} iş günü`;
       await this.notifications.notify(tx, access.accountId, {
         kind: 'LEAVE_REQUESTED',
         title: `${leave.membership.user.fullName} izin istedi`,
-        body: `${LEAVE_TYPE_LABEL[leave.type] ?? 'İzin'} · ${formatDayRange(start, end)} (${daysInclusive(start, end)} gün)`,
+        body: `${LEAVE_TYPE_LABEL[leave.type] ?? 'İzin'} · ${formatDayRange(start, end)} (${length})`,
         entityType: 'LEAVE',
         entityId: leave.id,
         recipients: approvers,
         exclude: access.membershipId,
       });
-      return leaveView(leave);
+      return leaveView(leave, config.types);
     });
   }
 
@@ -129,16 +157,17 @@ export class LeavesService {
         data: { status: 'CANCELLED' },
         include: LEAVE_INCLUDE,
       });
-      return leaveView(updated);
+      return leaveView(updated, (await loadLeaveConfig(tx)).types);
     });
   }
 
   /** Onaylayanın kapsadığı kişilerin talepleri. Bekleyenlerde vardiya çakışması sayısı da gelir. */
   async list(access: Access, q: LeaveQueryDto) {
     return this.db.run(access, async (tx) => {
+      const ranged = !!(q.from || q.to);
       const byStatus = q.status
         ? { status: q.status as 'PENDING' }
-        : q.membershipId
+        : q.membershipId || ranged
           ? {}
           : {
               OR: [
@@ -146,7 +175,14 @@ export class LeavesService {
                 { endDate: { gte: new Date(Date.now() - 60 * DAY) } },
               ],
             };
-      const where = { ...byStatus, ...(q.membershipId ? { membershipId: q.membershipId } : {}) };
+      const where = {
+        ...byStatus,
+        ...(q.membershipId ? { membershipId: q.membershipId } : {}),
+        ...(q.type ? { type: q.type as 'ANNUAL' } : {}),
+        ...(q.from ? { endDate: { gte: parseDay(q.from)! } } : {}),
+        ...(q.to ? { startDate: { lte: parseDay(q.to)! } } : {}),
+      };
+      const config = await loadLeaveConfig(tx);
       const rows = await tx.leaveRequest.findMany({
         where,
         include: LEAVE_INCLUDE,
@@ -165,6 +201,12 @@ export class LeavesService {
         ),
       );
       const visible = rows.filter((r) => covered.has(r.membershipId));
+      // 40. aşama: bekleyen ve bakiyeden düşen taleplerde kişinin kalan hakkı.
+      const balanceIds = [...new Set(visible.filter((r) => r.status === 'PENDING' && config.types[r.type as LeaveTypeKey]?.deductsBalance).map((r) => r.membershipId))];
+      const balancePeople = balanceIds.length
+        ? await tx.membership.findMany({ where: { id: { in: balanceIds } }, select: { id: true, hiredOn: true } })
+        : [];
+      const balances = await balancesFor(tx, balancePeople, new Date().toISOString().slice(0, 10), config);
       // Karar için bağlam: kişinin şubeleri, bu yıl kullandığı onaylı gün,
       // aynı şubeden aynı günlerde izinli/izin isteyen başkaları.
       // Aynı günlere düşen geçerli izinler (liste süzülmüş olsa da hepsine bakılır).
@@ -250,8 +292,16 @@ export class LeavesService {
                 )
                 .map((o) => ({ membershipId: o.membershipId, personName: o.membership.user.fullName, type: o.type, status: o.status, startDate: day(o.startDate), endDate: day(o.endDate) }))
             : [];
+        const bal = r.status === 'PENDING' ? balances.get(r.membershipId) : undefined;
         result.push({
-          ...leaveView(r),
+          ...leaveView(r, config.types),
+          balance: bal
+            ? {
+                status: bal.status,
+                remaining: bal.current?.remaining ?? null,
+                afterThis: bal.current ? Math.round((bal.current.remaining - (r.workDays ?? daysInclusive(r.startDate, r.endDate))) * 100) / 100 : null,
+              }
+            : null,
           shiftConflicts,
           canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
           branchNames: [...mine].map((id) => branchName.get(id) ?? '').filter(Boolean),
@@ -288,6 +338,7 @@ export class LeavesService {
         },
         include: LEAVE_INCLUDE,
       });
+      const config = await loadLeaveConfig(tx);
       const approved = dto.decision === 'APPROVED';
       await this.notifications.notify(tx, access.accountId, {
         kind: approved ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
@@ -304,7 +355,7 @@ export class LeavesService {
         entityId: updated.id,
         meta: { decision: dto.decision, person: updated.membership.user.fullName },
       });
-      return leaveView(updated);
+      return leaveView(updated, config.types);
     });
   }
 }

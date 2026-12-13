@@ -7,6 +7,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import type { Tx } from '../db/prisma.service';
 import { dayIn } from './dates';
+import { leaveWindow } from './leave-rules';
 
 export const MAX_SHIFT_HOURS = 24;
 
@@ -42,10 +43,20 @@ export async function findShiftConflict(
   }
   const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
   const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
-  const leave = await tx.leaveRequest.findFirst({
+  const leaves = await tx.leaveRequest.findMany({
     where: { membershipId, status: 'APPROVED', startDate: { lte: lastDay }, endDate: { gte: firstDay } },
   });
-  if (leave) return person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.';
+  // Saatlik izin (40. aşama) yalnız kendi saatleriyle çakışan vardiyayı engeller.
+  const leave = leaves.find((l) => {
+    if (l.startMinute === null || l.endMinute === null) return true;
+    const day = l.startDate.toISOString().slice(0, 10);
+    const w = leaveWindow(day, day, { startMinute: l.startMinute, endMinute: l.endMinute }, timeZone);
+    return start < w.to && end > w.from;
+  });
+  if (leave) {
+    if (leave.startMinute !== null) return person ? `${person}: bu saatlerde saatlik izinde.` : 'Bu kişi bu saatlerde saatlik izinde.';
+    return person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.';
+  }
   return null;
 }
 

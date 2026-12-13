@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -25,7 +26,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Leave, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -33,13 +34,20 @@ import { StatTile } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { addDays, dayKey, fmtDate, LEAVE_STATUS, LEAVE_TYPE_LABEL, startOfWeek } from '../../lib/format';
 import { can } from '../../lib/permissions';
+import { fmtDays, LEAVE_KEYS, leaveLength, paidLabel, presetRange, RANGE_PRESET_LABEL, RangePreset, useLeavesRange } from '../../lib/leaveTerms';
 import { useAccountMutation, useLeaves } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { LeaveStatusChip, leaveRange } from '../staff/MyLeavePage';
+import { AssignLeaveDialog } from './leave/AssignLeaveDialog';
+import { LeaveBalancesTab } from './leave/LeaveBalancesTab';
+import { LeaveSettingsTab } from './leave/LeaveSettingsTab';
+import { RevokeLeaveDialog } from './leave/RevokeLeaveDialog';
 import { Row, SimpleTable } from './SalesInsights';
 
 type Deciding = { leave: Leave; decision: 'APPROVED' | 'REJECTED' };
-type TabKey = 'PENDING' | 'CALENDAR' | 'ALL';
+type TabKey = 'PENDING' | 'CALENDAR' | 'ALL' | 'BALANCES' | 'SETTINGS';
+/** Açık sekme adreste tutulur: `?sekme=bakiyeler`. */
+const TAB_SLUG: Record<TabKey, string> = { PENDING: 'bekleyen', CALENDAR: 'takvim', ALL: 'tumu', BALANCES: 'bakiyeler', SETTINGS: 'ayarlar' };
 
 const DAY_MS = 86_400_000;
 const utc = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -129,11 +137,22 @@ export function filterLeaves(list: Leave[], f: LeaveFilter): Leave[] {
 }
 
 export function LeavesPanelPage() {
-  const [tab, setTab] = useState<TabKey>('PENDING');
+  const [params, setParams] = useSearchParams();
+  const tab: TabKey = (Object.keys(TAB_SLUG) as TabKey[]).find((k) => TAB_SLUG[k] === params.get('sekme')) ?? 'PENDING';
+  const setTab = (t: TabKey) => {
+    const next = new URLSearchParams(params);
+    if (t === 'PENDING') next.delete('sekme');
+    else next.set('sekme', TAB_SLUG[t]);
+    setParams(next, { replace: true });
+  };
   const leaves = useLeaves(undefined);
   const { data: access } = useAccess();
   const navigate = useNavigate();
   const [deciding, setDeciding] = useState<Deciding | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const canManage = can(access, 'LEAVE_MANAGE');
+  const canBalances = canManage || can(access, 'LEAVE_APPROVE');
   const list = useMemo(() => leaves.data ?? [], [leaves.data]);
   const stats = useMemo(() => leaveStats(list), [list]);
   const pending = list.filter((l) => l.status === 'PENDING').sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -141,8 +160,23 @@ export function LeavesPanelPage() {
 
   return (
     <>
-      <PageHeader title="İzinler" subtitle="Ekibinizin izin talepleri ve izin takvimi. Onaylanan günlere vardiya yazılamaz." />
+      <PageHeader
+        title="İzinler"
+        subtitle="Ekibinizin izin talepleri, izin takvimi ve izin bakiyeleri. Onaylanan günlere vardiya yazılamaz."
+        action={
+          canManage ? (
+            <Button variant="contained" onClick={() => setAssigning(true)}>
+              İzin ata
+            </Button>
+          ) : undefined
+        }
+      />
       <ErrorAlert error={leaves.error} />
+      {done && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
+          {done}
+        </Alert>
+      )}
       {leaves.isPending ? (
         <Loading />
       ) : (
@@ -171,6 +205,8 @@ export function LeavesPanelPage() {
             <Tab value="PENDING" label={`Bekleyen (${stats.pending})`} />
             <Tab value="CALENDAR" label="Takvim" />
             <Tab value="ALL" label="Tümü" />
+            {canBalances && <Tab value="BALANCES" label="Bakiyeler" />}
+            {canBalances && <Tab value="SETTINGS" label="Ayarlar" />}
           </Tabs>
           {tab === 'PENDING' &&
             (pending.length === 0 ? (
@@ -183,10 +219,13 @@ export function LeavesPanelPage() {
               </Stack>
             ))}
           {tab === 'CALENDAR' && <LeaveTimeline list={list} onOpen={openPerson} />}
-          {tab === 'ALL' && <AllLeaves list={list} />}
+          {tab === 'ALL' && <AllLeaves canManage={canManage} onDone={setDone} />}
+          {tab === 'BALANCES' && canBalances && <LeaveBalancesTab onOpen={openPerson ? (id) => navigate(`/panel/kisiler/${id}?sekme=izinler`) : undefined} />}
+          {tab === 'SETTINGS' && canBalances && <LeaveSettingsTab />}
         </>
       )}
       {deciding && <DecideDialog deciding={deciding} onClose={() => setDeciding(null)} />}
+      <AssignLeaveDialog open={assigning} onClose={() => setAssigning(false)} onDone={setDone} />
     </>
   );
 }
@@ -196,6 +235,7 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
     l.branchNames?.length ? l.branchNames.join(', ') : null,
     `${agoText(l.createdAt)} istendi`,
     l.usedDaysThisYear !== undefined ? `bu yıl ${l.usedDaysThisYear} gün izin kullandı` : null,
+    l.balance ? (l.balance.status === 'OK' ? `bakiye ${fmtDays(l.balance.remaining)}, onaylanırsa ${fmtDays(l.balance.afterThis)} kalır` : 'işe giriş tarihi yok, bakiye hesaplanamıyor') : null,
   ].filter(Boolean);
   return (
     <Card component="section" aria-label={`${l.personName} izin talebi`}>
@@ -213,7 +253,8 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
               <LeaveStatusChip leave={l} />
             </Stack>
             <Typography>
-              {LEAVE_TYPE_LABEL[l.type]} · {leaveRange(l)}
+              {LEAVE_TYPE_LABEL[l.type]} · {leaveRange(l)} · {leaveLength(l)}
+              {l.paid !== null && l.paid !== undefined && ` · ${paidLabel(l.paid)}`}
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {facts.join(' · ')}
@@ -371,28 +412,44 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
   );
 }
 
-function AllLeaves({ list }: { list: Leave[] }) {
-  const [f, setF] = useState<LeaveFilter>({ q: '', status: '', type: '' });
+function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: string): void }) {
+  const [params, setParams] = useSearchParams();
+  const f: LeaveFilter = { q: params.get('q') ?? '', status: (params.get('durum') ?? '') as LeaveFilter['status'], type: (params.get('tur') ?? '') as LeaveFilter['type'] };
+  const from = params.get('bas') ?? '';
+  const to = params.get('bit') ?? '';
+  const set = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    setParams(next, { replace: true });
+  };
+  const ranged = !!from && !!to && from <= to;
+  const leaves = useLeavesRange(ranged ? { from, to } : {});
+  const [revoking, setRevoking] = useState<Leave | null>(null);
+  const list = leaves.data ?? [];
   const shown = filterLeaves(list, f);
+  const workTotal = shown.filter((l) => l.status === 'APPROVED').reduce((s, l) => s + (l.workDays ?? l.days), 0);
   return (
     <>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
         <TextField
           size="small"
           label="Kişi ara"
           value={f.q}
-          onChange={(e) => setF({ ...f, q: e.target.value })}
+          onChange={(e) => set({ q: e.target.value })}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
         />
-        <TextField select size="small" label="Durum" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as LeaveFilter['status'] })} sx={{ minWidth: 160 }}>
+        <TextField select size="small" label="Durum" value={f.status} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 160 }}>
           <MenuItem value="">Hepsi</MenuItem>
-          {(Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((s) => (
-            <MenuItem key={s} value={s}>
-              {LEAVE_STATUS[s].label}
+          {(Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((st) => (
+            <MenuItem key={st} value={st}>
+              {LEAVE_STATUS[st].label}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Tür" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as LeaveFilter['type'] })} sx={{ minWidth: 180 }}>
+        <TextField select size="small" label="Tür" value={f.type} onChange={(e) => set({ tur: e.target.value })} sx={{ minWidth: 180 }}>
           <MenuItem value="">Hepsi</MenuItem>
           {(Object.keys(LEAVE_TYPE_LABEL) as LeaveType[]).map((t) => (
             <MenuItem key={t} value={t}>
@@ -400,30 +457,59 @@ function AllLeaves({ list }: { list: Leave[] }) {
             </MenuItem>
           ))}
         </TextField>
+        <TextField type="date" size="small" label="Başlangıç" value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" size="small" label="Bitiş" value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+        {(Object.keys(RANGE_PRESET_LABEL) as RangePreset[]).map((p) => {
+          const r = presetRange(p);
+          const active = r.from === from && r.to === to;
+          return <Chip key={p} size="small" label={RANGE_PRESET_LABEL[p]} color={active ? 'primary' : 'default'} onClick={() => set({ bas: r.from, bit: r.to })} />;
+        })}
+        {(from || to) && <Chip size="small" variant="outlined" label="Tarihi temizle" onClick={() => set({ bas: '', bit: '' })} />}
+      </Stack>
+      <ErrorAlert error={leaves.error} />
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Bekleyen talepler ile son 60 günde biten ya da ileri tarihli izinler.
+        {ranged
+          ? `${fmtDate(from)} – ${fmtDate(to)} arasına düşen izinler. Onaylı toplam ${fmtDays(workTotal)}.`
+          : 'Bekleyen talepler ile son 60 günde biten ya da ileri tarihli izinler. Geçmiş için tarih seçin.'}
       </Typography>
-      <SimpleTable
-        label="İzin talepleri"
-        head={['Kişi', 'Tür', 'Tarih', 'Gün', 'Durum', 'Yanıt']}
-        empty={shown.length === 0}
-        emptyText={list.length ? 'Bu süzgece uyan talep yok.' : 'Henüz izin talebi yok.'}
-      >
-        {shown.map((l) => (
-          <Row
-            key={l.id}
-            cells={[
-              l.personName,
-              LEAVE_TYPE_LABEL[l.type],
-              l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`,
-              l.days,
-              <LeaveStatusChip key="s" leave={l} />,
-              l.decisionNote ?? '',
-            ]}
-          />
-        ))}
-      </SimpleTable>
+      {leaves.isPending ? (
+        <Loading />
+      ) : (
+        <SimpleTable
+          label="İzin talepleri"
+          head={['Kişi', 'Tür', 'Tarih', 'Süre', 'Ücret', 'Durum', 'Not', '']}
+          empty={shown.length === 0}
+          emptyText={list.length ? 'Bu süzgece uyan talep yok.' : 'Henüz izin talebi yok.'}
+        >
+          {shown.map((l) => (
+            <Row
+              key={l.id}
+              cells={[
+                l.personName,
+                LEAVE_TYPE_LABEL[l.type],
+                l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`,
+                leaveLength(l),
+                paidLabel(l.paid),
+                <Stack key="s" direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
+                  <LeaveStatusChip leave={l} />
+                  {l.assigned && <Chip size="small" variant="outlined" label="Yönetici atadı" />}
+                </Stack>,
+                l.cancelNote ?? l.decisionNote ?? '',
+                canManage && l.status === 'APPROVED' ? (
+                  <Button key="r" size="small" color="error" onClick={() => setRevoking(l)}>
+                    İptal et
+                  </Button>
+                ) : (
+                  ''
+                ),
+              ]}
+            />
+          ))}
+        </SimpleTable>
+      )}
+      {revoking && <RevokeLeaveDialog leave={revoking} onClose={() => setRevoking(null)} onDone={onDone} />}
     </>
   );
 }
@@ -432,7 +518,7 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
   const [note, setNote] = useState('');
   const decide = useAccountMutation(
     (api, body: object) => api.post(`/leaves/${deciding.leave.id}/decide`, body),
-    ['leaves', 'leaves-mine', 'members'],
+    LEAVE_KEYS,
   );
   const approve = deciding.decision === 'APPROVED';
   return (

@@ -14,6 +14,7 @@
  * Bu dosyanın üst yarısı saf mantıktır (veritabanına dokunmaz); alt yarısı
  * gereken kayıtları yükler.
  */
+import { zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { formatDayRange, formatShiftRange } from '../notifications/format';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
@@ -84,6 +85,9 @@ export interface ApprovedLeave {
   /** UTC gece yarısı olarak saklanan gün. */
   startDate: Date;
   endDate: Date;
+  /** Saatlik izin (40. aşama): yerel dakika; yalnız bu saatlerle çakışan vardiya engellenir. */
+  startMinute?: number | null;
+  endMinute?: number | null;
 }
 
 export interface ShiftIssueInput {
@@ -154,13 +158,22 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
 
   const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
   const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
-  for (const l of input.leaves.filter((x) => x.startDate <= lastDay && x.endDate >= firstDay).slice(0, MAX_PER_KIND)) {
+  const hitsLeave = (x: ApprovedLeave) => {
+    if (x.startDate > lastDay || x.endDate < firstDay) return false;
+    if (x.startMinute === null || x.startMinute === undefined || x.endMinute === null || x.endMinute === undefined) return true;
+    const d = x.startDate.toISOString().slice(0, 10);
+    return start < zonedInstant(d, x.endMinute, timeZone) && end > zonedInstant(d, x.startMinute, timeZone);
+  };
+  for (const l of input.leaves.filter(hitsLeave).slice(0, MAX_PER_KIND)) {
+    const hourly = l.startMinute !== null && l.startMinute !== undefined;
     blocks.push({
       kind: 'LEAVE',
       severity: 'BLOCK',
-      message: input.person
-        ? `${input.person}: o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`
-        : `Bu kişi o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`,
+      message: hourly
+        ? `${input.person ?? 'Bu kişi'}: bu saatlerde saatlik izinde (${formatDayRange(l.startDate, l.endDate)}).`
+        : input.person
+          ? `${input.person}: o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`
+          : `Bu kişi o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`,
       leave: { id: l.id, startDate: l.startDate.toISOString().slice(0, 10), endDate: l.endDate.toISOString().slice(0, 10) },
     });
   }
@@ -364,7 +377,7 @@ export async function loadShiftIssues(
         startDate: { lte: new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`) },
         endDate: { gte: new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`) },
       },
-      select: { id: true, membershipId: true, startDate: true, endDate: true },
+      select: { id: true, membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
     }),
     loadSlots(tx, ids, new Date(start.getTime() - DAY).toISOString().slice(0, 10), new Date(end.getTime() + DAY).toISOString().slice(0, 10)),
     weeklyLimitOf(tx, branch.businessId),

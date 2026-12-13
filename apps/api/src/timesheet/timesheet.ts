@@ -68,6 +68,10 @@ export interface DayCell {
   holidayWorkMinutes: number;
   /** Onaylı izin türü (çalıştığı gün de izinliyse yine yazılır). */
   leaveType: string | null;
+  /** İzin türü ücretli mi (40. aşama, hesap ayarı); izin yoksa null. */
+  leavePaid: boolean | null;
+  /** Hafta tatili bu haftada değişken işaretle mi belirlendi? */
+  weeklyOffMarked: boolean;
   /** Gün kişinin hafta tatili mi? */
   restDay: boolean;
   /** Gün resmi tatil mi? (adı) */
@@ -85,6 +89,9 @@ export interface PersonTotals {
   holidayWorkMinutes: number;
   leaveDays: number;
   leaveDaysByType: Record<string, number>;
+  /** 40. aşama: ücretli ve ücretsiz izin günleri (türün hesap ayarına göre). */
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
   absentDays: number;
   restDays: number;
   holidayDays: number;
@@ -104,6 +111,12 @@ export interface PersonInput {
   leaveByDay: ReadonlyMap<string, string>;
   /** Planlı vardiyasına gelmediği günler (izinli günler hariç). */
   absentDays: ReadonlySet<string>;
+  /** Ücretli izin türleri (40. aşama). Verilmezse bütün izinler ücretli sayılır. */
+  paidLeaveTypes?: ReadonlySet<string>;
+  /** Değişken hafta tatili işaretleri: işaretli haftada sabit gün yerine bunlar. */
+  weeklyOffMarks?: ReadonlySet<string>;
+  /** Kişiye özel fazla mesai katsayısı (yüzde); null ya da yoksa işletme ayarı. */
+  overtimeRatePct?: number | null;
 }
 
 /** "YYYY-MM-DD" → UTC gece yarısı. */
@@ -147,6 +160,8 @@ function emptyTotals(): PersonTotals {
     holidayWorkMinutes: 0,
     leaveDays: 0,
     leaveDaysByType: {},
+    paidLeaveDays: 0,
+    unpaidLeaveDays: 0,
     absentDays: 0,
     restDays: 0,
     holidayDays: 0,
@@ -181,7 +196,12 @@ export function personTimesheet(
     }
     const net = Math.max(0, Math.round(input.netByDay.get(day) ?? 0));
     const holiday = holidays.get(day) ?? null;
-    const restDay = input.restDay !== null && input.restDay >= 1 && input.restDay <= 7 && isoWeekday(day) === input.restDay;
+    const marks = input.weeklyOffMarks;
+    const markedWeek = !!marks && marks.size > 0 && [0, 1, 2, 3, 4, 5, 6].some((i) => marks.has(isoDay(new Date(dayDate(monday).getTime() + i * DAY_MS))));
+    const restDay = markedWeek
+      ? marks!.has(day)
+      : input.restDay !== null && input.restDay >= 1 && input.restDay <= 7 && isoWeekday(day) === input.restDay;
+    const leaveType = input.leaveByDay.get(day) ?? null;
     const cell: DayCell = {
       day,
       status: 'NONE',
@@ -190,7 +210,9 @@ export function personTimesheet(
       overtimeMinutes: 0,
       restDayWorkMinutes: 0,
       holidayWorkMinutes: 0,
-      leaveType: input.leaveByDay.get(day) ?? null,
+      leaveType,
+      leavePaid: leaveType ? (input.paidLeaveTypes ? input.paidLeaveTypes.has(leaveType) : true) : null,
+      weeklyOffMarked: markedWeek && restDay,
       restDay,
       holiday,
       open: input.openDays.has(day),
@@ -232,6 +254,8 @@ export function personTimesheet(
       case 'LEAVE':
         totals.leaveDays += 1;
         totals.leaveDaysByType[cell.leaveType!] = (totals.leaveDaysByType[cell.leaveType!] ?? 0) + 1;
+        if (cell.leavePaid) totals.paidLeaveDays += 1;
+        else totals.unpaidLeaveDays += 1;
         break;
       case 'ABSENT':
         totals.absentDays += 1;
@@ -246,7 +270,7 @@ export function personTimesheet(
   }
   totals.weightedMinutes = Math.round(
     totals.regularMinutes +
-      (totals.overtimeMinutes * settings.overtimeRatePct) / 100 +
+      (totals.overtimeMinutes * (input.overtimeRatePct ?? settings.overtimeRatePct)) / 100 +
       (totals.restDayWorkMinutes * settings.restDayRatePct) / 100 +
       (totals.holidayWorkMinutes * settings.holidayRatePct) / 100,
   );
