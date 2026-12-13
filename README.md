@@ -217,6 +217,12 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **52. aşama:** yerel kasa ajanı (`apps/kasa-ajani`, `docs/kasa-ajani.md`):
+  kasanın dışa verdiği dosyaları okuyup gönderen, kuyruklu ve kalp atışlı
+  program; kasa bağlantıları için olay günlüğü, günlük kabul/ret sayacı,
+  "koptu" eşiği, duraklatma, kuru deneme ve arıza kılavuzu; hesap düzeyinde
+  veri API'si anahtarları, `/v1` uçları, kullanım ve yazma kayıtları
+  (`docs/asama-52.md`).
 
 ## Yapı
 

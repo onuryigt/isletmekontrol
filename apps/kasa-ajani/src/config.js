@@ -65,7 +65,8 @@ export function normalizeConfig(raw, baseDir = process.cwd()) {
       kodlama: k.kodlama === 'latin1' ? 'latin1' : 'utf8',
     };
   } else {
-    cfg.ornek = { fisPerTur: num(raw.ornek?.fisPerTur, 3, 1, 50) };
+    // Örnek fişler varsayılan olarak yalnızca denenir (dryRun); "gercek": true ile satış olarak yazılır.
+    cfg.ornek = { fisPerTur: num(raw.ornek?.fisPerTur, 3, 1, 50), gercek: raw.ornek?.gercek === true };
   }
   return cfg;
 }

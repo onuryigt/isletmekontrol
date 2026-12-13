@@ -16,7 +16,7 @@ haberi (kalp atışı) verir; haber gelmezse panel yöneticiye bildirim gönderi
 
 1. Panelde **Kasa bağlantı merkezi > Yerel ajan > Ajan kur** ile şubeyi ve okuma
    yöntemini seçin; `kasa-ajani.json` dosyasını indirin.
-2. **Ajan paketini indir** ile `kasa-ajani.zip` dosyasını indirip kasa bilgisayarında
+2. **Programı indir** ile `kasa-ajani.zip` dosyasını indirip kasa bilgisayarında
    bir klasöre açın (ör. `C:\KasaAjani`).
 3. `kasa-ajani.json` dosyasını bu klasöre koyun.
 4. Klasörde `windows\kur.cmd` dosyasını çalıştırın. Program önce bağlantıyı dener,
@@ -43,7 +43,9 @@ node bin/kasa-ajani.js --tek-tur                bir kez okuyup gönderir
     eşlemesiyle okunur; kurulumda eşlemenin alınacağı dosya kaynağı seçilir.
   - `json`: panelin kasa bağlantısı biçimi (`{"sales": [...]}`).
   - Okunan dosya `islenen` alt klasörüne taşınır (`"islenenler": "birak"` ile yerinde kalır).
-- **ornek**: gerçek kasa olmadan kurulumu denemek için örnek fiş gönderir.
+- **ornek**: gerçek kasa olmadan kurulumu denemek için örnek fiş gönderir. Gönderimler
+  kuru denemedir (`?dryRun=1`): panel doğrular ve olay günlüğüne "Deneme" yazar, satış
+  kaydı oluşmaz. `"ornek": {"gercek": true}` ile örnek fişler satış olarak yazılır.
 
 Belirli bir kasa markasının veritabanına doğrudan bağlanan adaptör bu sürümde yoktur.
 
@@ -59,4 +61,4 @@ Ajan, yapılandırma dosyasının yanında `kasa-ajani-veri` klasörünü kullan
 ## Panelden duraklatma
 
 Kaynak panelden duraklatılırsa ajan çalışmayı ve kalp atışını sürdürür, veri
-kuyrukta bekler. Panelde "Devam et" denince sırayla gönderilir.
+kuyrukta bekler. Panelde "Yeniden aç" denince sırayla gönderilir.

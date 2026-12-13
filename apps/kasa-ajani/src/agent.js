@@ -115,7 +115,7 @@ export class Agent {
         rejected++;
         continue;
       }
-      const path = item.endpoint ? `/${item.endpoint}` : '';
+      const path = `${item.endpoint ? `/${item.endpoint}` : ''}${item.dryRun ? '?dryRun=1' : ''}`;
       try {
         await this.request('POST', path, item.body);
         this.queue.remove(name);

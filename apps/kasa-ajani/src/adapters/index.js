@@ -1,7 +1,7 @@
 // Adaptör arayüzü:
 //   name: string
 //   describe(): gizli olmayan ayarlar (kalp atışında panele gider)
-//   read(enqueue): yeni veriyi okur, her gönderimi enqueue({ endpoint, body, kaynak }) ile kuyruğa koyar
+//   read(enqueue): yeni veriyi okur, her gönderimi enqueue({ endpoint, body, kaynak, dryRun? }) ile kuyruğa koyar
 //   history(from, to, enqueue): tarih aralığındaki geçmiş veriyi kuyruğa koyar
 //
 // Yeni bir kasa markası için bu arayüzü uygulayan bir dosya eklenir. Marka

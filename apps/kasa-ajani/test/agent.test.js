@@ -200,6 +200,18 @@ describe('ajan ve panel', () => {
     await assert.rejects(() => a.me(), (e) => e.code === 'KEY_REVOKED' && /iptal/.test(e.message));
   });
 
+  it('örnek adaptör varsayılan olarak kuru deneme gönderir', async () => {
+    const dir = tmp();
+    panel.calls.length = 0;
+    panel.set(() => ({ status: 200, body: { dryRun: true } }));
+    const a = new Agent(normalizeConfig({ sunucu: url, anahtar: 'ikp_x', adaptor: 'ornek', ornek: { fisPerTur: 1 } }, dir), { quiet: true });
+    await a.read();
+    const r = await a.flush();
+    assert.equal(r.sent, 1);
+    assert.ok(panel.calls.some((c) => c.url === '/api/integrations/sales?dryRun=1'));
+    assert.equal(normalizeConfig({ sunucu: url, anahtar: 'ikp_x', adaptor: 'ornek', ornek: { gercek: true } }, dir).ornek.gercek, true);
+  });
+
   it('geçmiş aktarma aralıktaki günleri kuyruğa alır', async () => {
     const dir = tmp();
     const a = new Agent(normalizeConfig({ sunucu: url, anahtar: 'ikp_x', adaptor: 'ornek', ornek: { fisPerTur: 2 } }, dir), { quiet: true });
