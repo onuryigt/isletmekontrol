@@ -1,7 +1,7 @@
 # Kardo canlı inceleme: POS-1…10 aşamalarına eşleme
 
 Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…`pos/10` dosyaları ve `~/Downloads/kardo-apk-analiz.md`.
-**Sınır:** satış ekranı (`kardoapp.com/pos_react`, v1.94.0) üçüncü turda işletme sahibinin girdiği personel PIN'iyle açıldı ve salt okunur gezildi (`pos/11`); masa/ürün/adisyon açılmadı, Kardo API'sine yalnız GET gitti. Önceki turda PIN kabuğu ve JS paketinden çıkarılan akışlar `pos/10`'da. Geri kalanı panel ayarlarından, yetki kataloğundan ve APK raporundan. REA kurulmadı; inceleme yalnız Chrome araçlarıyla yapıldı.
+**Sınır:** satış ekranı (`kardoapp.com/pos_react`, v1.94.0) üçüncü turda işletme sahibinin girdiği personel PIN'iyle açıldı ve salt okunur gezildi (`pos/11`); dördüncü turda işletme sahibinin onayıyla deneme adisyonları açılıp ödeme ve kasa kapanışına kadar denendi, hepsi kapatıldı (`pos/12`). Önceki turda PIN kabuğu ve JS paketinden çıkarılan akışlar `pos/10`'da. Geri kalanı panel ayarlarından, yetki kataloğundan ve APK raporundan. REA (7.1.0) dördüncü turda kuruldu ve satış ekranı paketinde çalıştırıldı; tek parça paket nedeniyle anlamsal sonuç vermedi, akışlar tarayıcı gözleminden.
 
 ## POS satış ekranından (pos/10) aşamalara ekler
 - **POS-1:** 6 terminal türü (Pos = yalnız sipariş, Servis = kasa, Müşteri Ekranı, Mutfak Ekranı, Kiosk, Yazıcı Servisi); terminal başına yazıcı ve POS servisi köprüsü, görünüm (bilgisayar/tablet/telefon), zil, yazılımsal klavye; PIN + süreli QR giriş ekranı; alt menü (Masalar, Görevler, QR Mesailer, Paket Servis, ⋮); tükenen ürünler ekranı; sürüm güncelleme uyarısı.
@@ -21,11 +21,17 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - **POS-5:** Önceki Adisyonlar tablosu ürün toplamı, tutar ve ödeme toplamını ayrı sütunlarda gösteriyor; Cari ekranı (ad, telefon, cari) menüde değil ödeme akışında.
 - **POS-6:** Mutfak Ekranı: KDS seçici, Aktif/Tamamlananlar sayaçlı sekmeler, bildirim paneli, zil, gece kipi; açılışta cihaz kaydı oluşmuyor. Müşteri ekranı tanımsızsa bomboş.
 - **POS-7:** Paket Servis iki panelli: Tümü/Bekleyen/Hazırlanıyor/Yolda/Tamamlanan sayaçlı filtreler + detay paneli + elle yenile.
-- **POS-8:** Kasa Kapanışı POS'ta: açılış, nakit, kart, mobil + ekran tuş takımı, gider listesi, açık masa uyarısı (engellemiyor), Yazdır; kupür sayımı POS'ta yok. Giderler: yalnız açıklama + tutar. Raporlar: 05:00 gün sınırı, 10 özet kartı, kategori ve ödeme tipi kırılımı; X/Z ayrımı ve personel/saat kırılımı yok. QR Mesailer: personel giriş-çıkış-mola tablosu.
+- **POS-8:** Kasa Kapanışı POS'ta: açılış, nakit, kart, mobil + ekran tuş takımı, gider listesi, açık masa uyarısı (engellemiyor), Yazdır; küpür sayımı var (1–200 TL, kuruş yok; `pos/12` düzeltmesi), beklenen–sayılan farkı yok. Giderler: yalnız açıklama + tutar. Raporlar: 05:00 gün sınırı, 10 özet kartı, kategori ve ödeme tipi kırılımı; X/Z ayrımı ve personel/saat kırılımı yok. QR Mesailer: personel giriş-çıkış-mola tablosu.
 - **POS-10:** bağlantı göstergesi her ekranda; çevrimdışı kip izi yine yok.
 
+## Deneme adisyonlarından (pos/12) aşamalara ekler
+- **POS-3:** adisyon müşteri bilgisi girilmezse ilk üründe sessizce açılıyor; taslak sepet → "Adisyona Ekle" (onay) → masalara otomatik dönüş.
+- **POS-4:** kalem menüsü İkram/İptal/Atık/İndirim/Ürün taşı; hiçbiri sebep ya da yetki sormuyor; kalem indirimi kaldırılamıyor; taşıma/birleştirme onaysız; ürün taşıma boş masada yeni adisyon açıyor.
+- **POS-5:** kesirli (1/2…1/n) ve kalem bazlı bölme; Seçilen/Ödenen/Kalan/Toplam satırı; kalan sıfırlanınca masa otomatik kapanıyor; ödeme alınmış adisyon tek onayla silinebiliyor.
+- **POS-8:** kasa kapanışı açık masada engellemiyor, sonrasında oturum PIN'e dönüyor.
+
 ## Görülemedi
-- **Kayıt oluşturmadan açılamadığı için:** adisyon ekranı (ürün ızgarası, kalem satırları, opsiyon seçimi, indirim/ikram/iptal/zayi pencereleri, taşıma/birleştirme), ödeme ve hesap bölme, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası fark/özet, yazdırma çıktıları.
+- **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.
 - **Panelde yetki yok:** TSM ayarları, teslimat ayarları, paket siparişler, kasa açma geçmişi.
 
