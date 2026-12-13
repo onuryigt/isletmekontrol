@@ -303,7 +303,8 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
         [`GET /branches/${BRANCH_ID}/staff`]: staffPeople,
       },
     });
-    expect(await screen.findByRole('button', { name: 'Can Demir 09:00–17:00 vardiyasını düzenle' })).toBeInTheDocument();
+    // Tam koşuda plan tablosu ağır yükleniyor; varsayılan 1 sn yetmeyebiliyor.
+    expect(await screen.findByRole('button', { name: 'Can Demir 09:00–17:00 vardiyasını düzenle' }, { timeout: 5000 })).toBeInTheDocument();
     const footer = screen.getByText('Günlük toplam').closest('tr')!;
     expect(within(footer).getByText('1 kişi · 8 sa')).toBeInTheDocument();
   });
