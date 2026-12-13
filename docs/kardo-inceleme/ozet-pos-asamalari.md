@@ -48,6 +48,15 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - **POS-9:** Pavo varsa fatura müşterisi (VKN/TCKN sağlaması yok); ÖKC KDV %1/%10/%20; Beko TSM gönder + kilit; geri çekme ve fiş kontrolü arayüzde yok; cihaz komutu tarayıcıda çözülmüyor.
 - **POS-10:** onaylarda süre aşımı yok; çevrimdışı kuyruk bilinçli olarak yok; yetki bayrakları tutarsız, bir rota korumasız; çıkış sunucuya gitmiyor.
 
+## Canlı yakalama ve telefon uygulamalarından (pos/15) aşamalara ekler
+- POS-1: kabuk yetenek el sıkışması + `{id,type,payload}`→`{id,ok,error}` köprü; bilinmeyen mesaja `unsupported`; ön plana dönüşte reload yok; sürümde hata ayıklama kapalı. (Kardo Android kabuğu `print_job`'u sessizce düşürüyor.)
+- POS-4: onay iki aşamalı (karar → POS'ta uygulama), snapshot çakışma kodları, karar kanalı kaydı.
+- POS-6: yazdırma onayı yalnız gerçek baskıdan sonra; kalıcı kuyruk; KDS'te soket + yedek yoklama.
+- POS-8: kasa kapanışı ekranı giderleri birlikte getirir; rapor tarihi boşsa varsayılan aralık görünür olsun.
+- POS-9: açık komut şeması ve yanıt kodları; cihaz yeteneği bildirimi.
+- POS-10: Kardo'nun hiçbir istemcisinde çevrimdışı kuyruk yok; açık fark alanı.
+- Genel: kasa ekranında üçüncü taraf analitik yok; soket kanal yetkisi kısa ömürlü.
+
 ## Görülemedi
 - **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.

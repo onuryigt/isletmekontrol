@@ -69,3 +69,64 @@ Kaynak yollar `pos_react` kaynak haritasındaki uygulama yollarıdır (ör. `sto
 | kaynak dosya:satır | ne için |
 |---|---|
 | — | (alıntı yok) |
+
+## Android POS kabuğu → `kod/E-mobil-pos.md`
+
+| kaynak (pos.js işlev/dize) | ne için |
+|---|---|
+| 390870 `window.KardoNative = Object.assign(… { barcodeScanner: true })` | web'e bildirilen tek yerel yetenek |
+| `MessageReceived` 391896, `'ring_bell'` / `'scan_barcode'` | işlenen köprü mesajları |
+| `BarcodeScanned` 392199, `CustomEvent('kardo:barcode', { detail: … })` | uygulamadan web'e barkod olayı |
+| 392114 `'https://kardoapp.com'` + `'/pos_app'` | yüklenen ana adres |
+| 391992 `'/pos_react/customer-display?v='` | müşteri ekranı adresi |
+| 392118 `Çerez: IPOS_IDENTIFIER_DEVELOPMENT=""` | boş kimlik çerezi |
+| 391452 `'Android->com.kardoapp.KardoPOS/(#version_number='` ve `&device_uuid=` vb. | User-Agent'ta cihaz kimliği biçimi |
+| 391574 `'kardo-device-uuid'` | AsyncStorage kimlik anahtarı |
+| `onNavigationStateChange` 392144, `'arka-ekran'`, `'customer-display'`, `endsWith('/pos_app')` | tam ekran ve bildirim kurulum tetiği |
+| `sendFcm<jeton>` 406670, `'/devices/api/notification_<jeton>s'`, `{device_type:'android', fcm_<jeton>}` | push jetonu kaydı |
+| 406382 `{'id': 'KardoPos', 'name': 'KardoPos', 'sound': 'bell'}` | bildirim kanalı |
+| `RingBell` 391829, `'bell.wav'` | zil sesi |
+| 427945 barkod türleri dizisi | desteklenen barkod biçimleri |
+| 427947 dil anahtarları `tr, en, ru, uz, pl, ro, sr, nl` | tarayıcı dilleri |
+| `HandleScanned` 428335, `Vibration.vibrate(80)` | çift okuma kilidi ve titreşim |
+| WebView prop nesnesi: `webviewDebuggingEnabled: true`, `mixedContentMode: 'compatibility'` | güvenlik bulgusu |
+| MainActivity.java `getWindow().addFlags(128)`, `moveTaskToBack(false)` | ekranı açık tutma, geri tuşu |
+| AndroidManifest `usesCleartextTraffic="false"`, `screenOrientation="fullUser"` | ağ ve yön yapılandırması |
+
+## Boss ve HR → `kod/F-boss-hr.md`
+
+| kaynak | ne için |
+|---|---|
+| boss.js:518352 (uç sözlüğü anahtarları) | Boss API uç adlarının listesi |
+| boss.js:518401–518466 (`fn:pos_action_request_approve/reject`) | Onay/red yolu ve gövde alanları `{restaurant_id, note}` |
+| boss.js:517294 locale `posApprovals.types` | Onaya düşen işlem tiplerinin adları |
+| boss.js:517331 locale `posApprovals.status` | Onay durum kodları |
+| boss.js:517294 locale `posApprovals.via` | Karar kanalı kodları |
+| boss.js:517335 locale `posApprovals.errors` | Onay uygulama hata kodları |
+| boss.js:975803 `posApprovals.awaitingPosCancel` | İade sonrası ÖKC iptal ara durumu |
+| boss.js:976270 (`'maxLength': 500`) | Karar notu sınırı |
+| boss.js:217798–217802, 217823 (`'pos_action_request'`, `3000`) | Push türü ve tekrar engeli süresi |
+| boss.js:604544–604707 (`REFRESH_WINDOW_MS`, `REFRESH_LIMIT`) | Yenileme sınırı sabitleri |
+| boss.js:726168 (`refetchOnMountOrArgChange: 120`) | RTK önbellek süresi |
+| boss.js:997361–997378 (`NotificationSetting` dizisi) | Bildirim ayarlarının sabit kodlu olması |
+| boss.js:960398–960414 (`source_key` değerleri) | Satış kanalı kaynak anahtarları |
+| boss.js:515183 (rota haritası) | Boss ekran/rota listesi |
+| boss.js:432760 (`'Access<jeton>'`) | Boss kimlik başlığı adı |
+| hr.js:795462–795578 (`KardoEndpoints`) | HR API uç adları ve yolları |
+| hr.js:912703 (`'shift-qr-break-mode'`, `'shift-qr'`, `'car-plate:'`) | QR içerik önekleri |
+| hr.js:911660, 911783 (`{uuid, access_<jeton>}`) | QR mesai/mola istek gövdesi |
+| hr.js:896662 (`qr_break_only`) | Yalnız-QR mola anahtarı |
+| hr.js:912024–912431 (`shopping_request`, `pay_with_staff_points`) | Personel alımı/puan akışı alanları |
+| hr.js:988833–989050 ("Minimum Satış:", `bonus_steps.start/finish/reward`) | Kademeli prim yapısı |
+| hr.js:980420–980540 (`target_type`: `single`/`team`/`role_based`) | Görev atama tipleri |
+| hr.js:953848–953879 ("Satış Ekranı PIN Kodu") | POS PIN'inin HR'dan atanması |
+| hr.js:974798 ("Günlük Puan, …") | Personel puanının anlamı |
+| hr.js:952740–952870 (personel formu anahtarları) | Personel kaydı alanları |
+| hr.js dize taraması (`./(auth)/…`, `./(tabs)/…`, `./src/screens/…`) | HR ekran/rota listesi |
+
+## Canlı yakalama → `pos/15-canli-ve-mobil.md`
+
+| kaynak | ne için |
+|---|---|
+| REA ev_a4c58be3 (istek adresleri) | ekran başına çağrılan uç adları |
+| REA ev_a4c58be3 (WebSocket çerçeveleri) | kanal adı `ReactPosChannel`, ping aralığı; anahtar değerleri alınmadı |

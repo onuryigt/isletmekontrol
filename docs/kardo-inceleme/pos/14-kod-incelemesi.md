@@ -114,6 +114,8 @@ REA:
 10. **Satır modeli:** gösterilen toplam satırların gerçek toplamından gelsin. Kardo'nun "ilk satır fiyatı × adet" hatası tekrarlanmasın.
 
 ## Yapılmayanlar
+> Güncelleme: madde 1 (salt okunur ekranlar), 4 ve 6 (Android) [pos/15](15-canli-ve-mobil.md) ile kapandı.
+
 1. **Oturumlu panel sayfalarının ve PIN sonrası POS ekranlarının REA ile canlı yakalanması:** yapılmadı. Giriş ve PIN gerekiyor; ajan girmiyor. Ayrı Chrome penceresi (yerel kapı 9334) hazır; işletme sahibi giriş yapıp PIN girerse yakalanır. Kod incelemesi bu boşluğun davranış kısmını büyük ölçüde kapattı.
 2. **Yeni panelin (venue.kardopos.com) kaynak kodu:** okunamadı. Panel kaynak haritası yayınlamıyor (`.map` isteği HTML sayfasına düşüyor). Panel yalnız küçültülmüş paket olarak okunabilir; bu tur 484 API yolu ile sınırlı kaldı (pos/13).
 3. **Paneldeki büyük parçanın REA anlamsal analizi:** yapılmadı. Takma ad durum sınırı en çoğa (8,39 M), bellek en çoğa (16 GB) çıkarıldı; parça yine sınırı aşıyor, bir başka parçada bellek tükendi. REA ayarlarıyla daha fazlası yapılamıyor. Gereken: parçayı elle bölmek ya da yalnız yapısal analiz.
