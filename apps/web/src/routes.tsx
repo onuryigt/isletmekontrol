@@ -7,6 +7,7 @@ import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
+import { REMINDER_SETTINGS_READERS } from './lib/notices';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
 import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
@@ -50,6 +51,11 @@ const WorkingHoursPage = lazy(() => import('./pages/panel/WorkingHoursPage').the
 const PlanningSettingsPage = lazy(() => import('./pages/panel/PlanningSettingsPage').then((m) => ({ default: m.PlanningSettingsPage })));
 const ShiftListPrintPage = lazy(() => import('./pages/panel/ShiftListPrintPage').then((m) => ({ default: m.ShiftListPrintPage })));
 const AckRecordPrintPage = lazy(() => import('./pages/panel/AckRecordPrintPage').then((m) => ({ default: m.AckRecordPrintPage })));
+const AnnouncementsPage = lazy(() => import('./pages/panel/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })));
+const LateTodayPage = lazy(() => import('./pages/panel/LateTodayPage').then((m) => ({ default: m.LateTodayPage })));
+const ReminderSettingsPage = lazy(() => import('./pages/panel/ReminderSettingsPage').then((m) => ({ default: m.ReminderSettingsPage })));
+const MyAnnouncementsPage = lazy(() => import('./pages/staff/MyAnnouncementsPage').then((m) => ({ default: m.MyAnnouncementsPage })));
+const MyAnnouncementPage = lazy(() => import('./pages/staff/MyAnnouncementsPage').then((m) => ({ default: m.MyAnnouncementPage })));
 const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentsPage })));
 const MyDocumentPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentPage })));
 const BonusPage = lazy(() => import('./pages/panel/BonusPage').then((m) => ({ default: m.BonusPage })));
@@ -300,6 +306,9 @@ export function AppRoutes() {
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
           <Route path="belge-onaylari" element={<RequireAnyPermission anyOf={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentsPage /></RequireAnyPermission>} />
           <Route path="belge-onaylari/:id" element={<RequireAnyPermission anyOf={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentDetailPage /></RequireAnyPermission>} />
+          <Route path="duyurular" element={<RequirePermission permission="ANNOUNCEMENT_MANAGE"><AnnouncementsPage /></RequirePermission>} />
+          <Route path="gec-kalanlar" element={<RequirePermission permission="ATTENDANCE_VIEW"><LateTodayPage /></RequirePermission>} />
+          <Route path="hatirlatmalar" element={<RequireAnyPermission anyOf={REMINDER_SETTINGS_READERS}><ReminderSettingsPage /></RequireAnyPermission>} />
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
@@ -386,6 +395,8 @@ export function AppRoutes() {
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
         <Route path="/m/belgelerim" element={<Staff><MyDocumentsPage /></Staff>} />
         <Route path="/m/belgelerim/:id" element={<Staff><MyDocumentPage /></Staff>} />
+        <Route path="/m/duyurular" element={<Staff><MyAnnouncementsPage /></Staff>} />
+        <Route path="/m/duyurular/:id" element={<Staff><MyAnnouncementPage /></Staff>} />
         <Route
           path="/belge-onay-kaydi/:id/:membershipId"
           element={

@@ -87,6 +87,27 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
  * değişiklik/takas/devir talebi, gelen teklifler ve açılan talepler.
  * `focusRequestId` bildirimden gelinen talebi öne alır.
  */
+/**
+ * Vardiyayı onaylama (42. aşama): kişi vardiyasını gördüğünü bildirir.
+ * Saat ya da şube değişirse onay kendiliğinden kalkar.
+ */
+function ConfirmShift({ shift }: { shift: Shift }) {
+  const confirm = useAccountMutation((api, id: string) => api.post(`/shifts/${id}/confirm`), ['shifts', 'attendance-me']);
+  if (shift.confirmedAt) {
+    return (
+      <View style={{ flexDirection: 'row', marginTop: 4 }}>
+        <Chip label="Onayladınız" color={colors.success} />
+      </View>
+    );
+  }
+  return (
+    <View style={{ alignItems: 'flex-start', marginTop: 4 }}>
+      <Button tone="plain" title="Vardiyayı onayla" loading={confirm.isPending} onPress={() => confirm.mutate(shift.id)} />
+      <ErrorBanner error={confirm.error} />
+    </View>
+  );
+}
+
 export function ShiftsScreen({ focusRequestId }: { focusRequestId?: string } = {}) {
   const router = useRouter();
   const params = useMemo(() => upcomingRange(), []);
@@ -163,6 +184,7 @@ export function ShiftsScreen({ focusRequestId }: { focusRequestId?: string } = {
                     </Text>
                   </View>
                   {s.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>{s.note}</Text> : null}
+                  {me && s.membershipId === me && new Date(s.endsAt).getTime() > now ? <ConfirmShift shift={s} /> : null}
                   {open ? (
                     <View style={{ flexDirection: 'row', marginTop: 4 }}>
                       <Chip label={`${SHIFT_REQUEST_TYPE_LABEL[open.type]} talebi açık`} color={colors.warning} />

@@ -99,6 +99,15 @@ describe('telefon bildirimi', () => {
     expect(f.calls).toHaveLength(0);
   });
 
+  it('duyuru ve kendiliğinden giden hatırlatmalar doğru ekranı açar (42. aşama)', () => {
+    expect(routeForNotification('ANNOUNCEMENT', 'aaaaaaaa-0000-4000-8000-000000000001')).toBe('/duyuru?id=aaaaaaaa-0000-4000-8000-000000000001');
+    expect(routeForNotification('ANNOUNCEMENT_REMINDER', '../kötü')).toBe('/duyurular');
+    expect(routeForNotification('REMIND_SHIFT_TOMORROW')).toBe('/vardiya');
+    expect(routeForNotification('REMIND_NOT_STARTED')).toBe('/giris-cikis');
+    expect(routeForNotification('REMIND_TASK_DUE')).toBe('/gorevler');
+    expect(routeForNotification('TASK_DIGEST')).toBe('/ekip-gorevleri');
+  });
+
   it('bildirim türüne göre doğru ekranı açar', () => {
     expect(routeForNotification('LEAVE_APPROVED')).toBe('/izin');
     expect(routeForNotification('TASK_ASSIGNED')).toBe('/gorevler');

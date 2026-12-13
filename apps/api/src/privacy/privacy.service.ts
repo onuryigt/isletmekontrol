@@ -226,6 +226,12 @@ export class PrivacyService {
               orderBy: { createdAt: 'asc' },
             }),
           ]);
+          // Duyurular (42. aşama): kişiye gelen duyurular ve okunma zamanı.
+          const announcements = await tx.announcementRecipient.findMany({
+            where: { membershipId: mid },
+            select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
+            orderBy: { createdAt: 'asc' },
+          });
           return {
             account: m.account,
             role: m.role.name,
@@ -239,6 +245,7 @@ export class PrivacyService {
             leaveRequests: leaves,
             shiftRequests: shiftRequests.map(({ branch, requesterId, ...r }) => ({ ...r, branch: branch.name, mine: requesterId === mid })),
             notifications,
+            announcements,
             payRates,
             notificationPreferences,
             availability,
@@ -377,6 +384,12 @@ export class PrivacyService {
       const ackDocumentConfirmations = await tx.ackDocumentConfirmation.findMany({ orderBy: { confirmedAt: 'asc' } });
       const ackDocumentResponses = await tx.ackDocumentResponse.findMany({ orderBy: { createdAt: 'asc' } });
       const ackDocumentMarks = await tx.ackDocumentMark.findMany({ orderBy: { createdAt: 'asc' } });
+      // Zamanlanmış bildirimler ve duyurular (42. aşama). Görsellerin kendisi dökümde yer almaz.
+      const reminderPolicies = await tx.reminderPolicy.findMany({ orderBy: { createdAt: 'asc' } });
+      const scheduledNoticeLogs = await tx.scheduledNoticeLog.findMany({ orderBy: { createdAt: 'asc' } });
+      const announcements = await tx.announcement.findMany({ omit: { imageKey: true }, orderBy: { createdAt: 'asc' } });
+      const announcementRecipients = await tx.announcementRecipient.findMany({ orderBy: { createdAt: 'asc' } });
+      const announcementTemplates = await tx.announcementTemplate.findMany({ omit: { imageKey: true }, orderBy: { createdAt: 'asc' } });
       // Görev tanımları (43. aşama): tekrar kuralları, kontrol listesi şablonları ve madde havuzu.
       const taskRecurrences = await tx.taskRecurrence.findMany({ orderBy: { createdAt: 'asc' } });
       const taskTemplates = await tx.taskTemplate.findMany({ orderBy: { createdAt: 'asc' } });
@@ -452,6 +465,11 @@ export class PrivacyService {
         ackDocumentConfirmations,
         ackDocumentResponses,
         ackDocumentMarks,
+        reminderPolicies,
+        scheduledNoticeLogs,
+        announcements,
+        announcementRecipients,
+        announcementTemplates,
         tasks,
         taskRecurrences,
         taskTemplates,
