@@ -213,6 +213,7 @@ function SourcesTab({
 function kindText(s: PosSource): string {
   if (s.kind === 'PULL') return `${s.adapterLabel ?? 'Kasa'} bağlantısı, ${s.sync?.everyMinutes ? `${minutesText(s.sync.everyMinutes)}da bir çekiliyor` : 'çekiliyor'}`;
   if (s.kind === 'API') return 'Kasa yazılımı satışları gönderiyor';
+  if (s.kind === 'POS') return 'Satış ekranı (kendi kasamız)';
   return 'CSV/Excel dosyası';
 }
 

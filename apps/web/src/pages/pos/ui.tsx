@@ -3,7 +3,7 @@ import { Box, type SxProps, type Theme } from '@mui/material';
 import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
-import { FONT_DISPLAY } from '../../design/tokens';
+import { FONT_DISPLAY, POS_TILE_COLORS } from '../../design/tokens';
 
 /** Kısayol etiketi. Ekran okuyucudan gizlidir; düğmede `aria-keyshortcuts` bulunur. */
 export function Kbd({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
@@ -37,7 +37,7 @@ export function Kbd({ children, sx }: { children: ReactNode; sx?: SxProps<Theme>
 }
 
 /** Kategori rengi yoksa sıraya göre sakin bir ton (yalnız şerit/nokta için; metin taşımaz). */
-const FALLBACK_COLORS = ['#2F7DD1', '#0F8A6A', '#C2410C', '#7C3AED', '#B45309', '#BE185D', '#0E7490', '#4D7C0F'];
+const FALLBACK_COLORS: readonly string[] = POS_TILE_COLORS;
 
 export function categoryColor(color: string | null | undefined, index: number): string {
   if (color && /^#[0-9a-f]{6}$/i.test(color)) return color;

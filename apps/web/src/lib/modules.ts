@@ -7,7 +7,7 @@
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
 
-export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI';
+export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
@@ -18,6 +18,7 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   LOYALTY: 'Sadakat',
   API_ACCESS: "Veri API'si ve dış bağlantılar",
   AI: 'Yapay zekâ asistanı',
+  POS: 'Satış ekranı',
 };
 
 const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
@@ -47,6 +48,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   API_MANAGE: 'API_ACCESS',
   AI_USE: 'AI',
   AI_MANAGE: 'AI',
+  POS_SELL: 'POS',
+  POS_MANAGE: 'POS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';

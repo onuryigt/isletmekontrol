@@ -1500,7 +1500,7 @@ export interface AuditPage {
 
 // ---- Satış verisi ----
 
-export type SalesSourceKind = 'FILE' | 'API' | 'PULL';
+export type SalesSourceKind = 'FILE' | 'API' | 'PULL' | 'POS';
 export type SaleType = 'SALE' | 'RETURN';
 /** OPEN: kasada henüz kapanmamış adisyon (38. aşama); ciroya girmez. */
 export type SaleStatus = 'COMPLETED' | 'CANCELLED' | 'OPEN';

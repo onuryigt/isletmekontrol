@@ -23,6 +23,7 @@ import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
+import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
 import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
@@ -384,6 +385,7 @@ export function AppRoutes() {
           <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
+          {posPanelRoutes(RequirePermission)}
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -457,6 +459,7 @@ export function AppRoutes() {
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
+        {posAppRoute}
         <Route
           path="/kiosk"
           element={

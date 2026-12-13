@@ -310,6 +310,7 @@ export const SOURCE_KIND_LABEL: Record<SalesSourceKind, string> = {
   FILE: 'Dosyadan içe aktarma',
   API: 'Kasa bağlantısı (kasa gönderiyor)',
   PULL: 'Kasa bağlantısı (kasadan çekiliyor)',
+  POS: 'Satış ekranı',
 };
 
 /** KDV oranı baz puandan: 1000 → "%10". */

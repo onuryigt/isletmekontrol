@@ -53,6 +53,7 @@ export const SOURCE_KIND_LABEL: Record<SalesSource['kind'], string> = {
   FILE: 'Dosya (CSV/Excel)',
   API: 'Kasa gönderiyor',
   PULL: 'Kasadan çekiliyor',
+  POS: 'Satış ekranı',
 };
 
 /** Sunucunun kabul ettiği en fazla veri satırı. */
@@ -233,7 +234,11 @@ export function SalesSourcesPage() {
               )}
             </CardContent>
             <CardActions sx={{ px: 2, pb: 2, flexWrap: 'wrap', gap: 1 }}>
-              {s.kind === 'PULL' ? (
+              {s.kind === 'POS' ? (
+                <Button variant="contained" component={RouterLink} to="/panel/satis-ekrani/katalog">
+                  Satış ekranı ayarları
+                </Button>
+              ) : s.kind === 'PULL' ? (
                 <Button variant="contained" component={RouterLink} to={`/panel/kasa-merkezi?kaynak=${s.id}`}>
                   Kasa bağlantı merkezinde aç
                 </Button>
@@ -249,9 +254,11 @@ export function SalesSourcesPage() {
                   Anahtar oluştur
                 </Button>
               )}
-              <Button color="error" onClick={() => setArchiving(s)}>
-                Kaynağı kapat
-              </Button>
+              {s.kind !== 'POS' && (
+                <Button color="error" onClick={() => setArchiving(s)}>
+                  Kaynağı kapat
+                </Button>
+              )}
             </CardActions>
           </Card>
         ))}

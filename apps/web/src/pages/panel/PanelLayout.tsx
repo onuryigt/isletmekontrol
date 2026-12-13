@@ -138,6 +138,7 @@ import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
 import { HelpMenuButton, SearchButton } from '../../components/shell/TopBarTools';
 import { TourHost } from '../../components/shell/TourHost';
+import { POS_NAV_GROUP } from './pos/posNav';
 
 const DRAWER = 248;
 
@@ -225,6 +226,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
     ],
   },
+  POS_NAV_GROUP,
   {
     label: 'Gider ve kasa',
     items: [
