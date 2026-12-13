@@ -49,7 +49,7 @@ describe('API', () => {
 
       const roles = await as(app, A.token, A.accountId).get('/roles').expect(200);
       expect(roles.body.map((r: any) => r.name)).toEqual([
-        'Hesap Sahibi', 'İşletme Yöneticisi', 'Şube Müdürü', 'Vardiya Sorumlusu', 'Personel',
+        'Hesap Sahibi', 'İşletme Yöneticisi', 'Şube Müdürü', 'Vardiya Sorumlusu', 'Denetçi', 'Personel',
       ]);
       const branches = await as(app, A.token, A.accountId).get('/branches').expect(200);
       expect(branches.body.map((b: any) => b.name)).toEqual(['Merkez']);
