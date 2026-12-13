@@ -18,13 +18,14 @@ import { zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { formatDayRange, formatShiftRange } from '../notifications/format';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
-import { AvailabilityCheck, addDays, checkAvailability, isoWeekday, localParts, SlotLike } from './availability';
+import { AvailabilityCheck, addDays, checkAvailability, isoWeekday, localParts, SlotLike, WEEKDAY_SHORT } from './availability';
 import { loadSlots } from './availability.service';
 import { dayStartIn } from '../reports/period';
 import { DAY, dayIn } from './dates';
+import { LIMIT_SOURCE_LABEL, LimitSource, loadEffectiveLimits } from './planning-limits';
 import { consecutiveRun, DEFAULT_PLANNING_RULES, headcountIn, PlanningMode, PlanningRuleValues, ruleWindow, clockOf, StaffingRuleLike } from './planning-rules';
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'DAILY_HOURS' | 'WORK_DAY';
 export type ShiftIssueSeverity = 'BLOCK' | 'WARN';
 
 export interface ShiftIssueShift {
@@ -56,6 +57,8 @@ export interface ShiftIssue {
   staffingRuleId?: string;
   people?: number;
   maxPeople?: number;
+  /** 56. aşama: sınırın kaynağı (kişi, rol ya da işletme). */
+  limitSource?: LimitSource;
 }
 
 /** Kadro kuralının üst sınırını aşan durum (yükleyici hesaplar). */
@@ -107,6 +110,12 @@ export interface ShiftIssueInput {
   rules?: PlanningRuleValues;
   /** Kadro kuralı aşımları (41. aşama). */
   staffing?: StaffingExcess[];
+  /**
+   * Kişi ya da rol sınırları (56. aşama): günlük en fazla süre, çalışabildiği
+   * günler ve haftalık sınırın kaynağı. `rules` ve `weeklyLimitMinutes` bu
+   * sınırlarla daraltılmış olarak gelir.
+   */
+  limits?: { dailyMaxMinutes: number | null; workDays: number[]; weeklySource: LimitSource };
 }
 
 const minutesBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 60_000);
@@ -229,14 +238,43 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     const week = weekOf(start, timeZone);
     const planned = plannedWeekMinutes(others, week, timeZone) + minutesBetween(start, end);
     if (planned > input.weeklyLimitMinutes) {
+      const source = input.limits?.weeklySource ?? 'BUSINESS';
       warns.push({
         kind: 'WEEKLY_HOURS',
         severity: 'WARN',
-        message: `${who} bu vardiyayla o hafta ${hoursText(planned)} planlanmış oluyor; haftalık normal çalışma ${hoursText(input.weeklyLimitMinutes)}. Aşan süre fazla mesai sayılır.`,
+        message:
+          source === 'BUSINESS'
+            ? `${who} bu vardiyayla o hafta ${hoursText(planned)} planlanmış oluyor; haftalık normal çalışma ${hoursText(input.weeklyLimitMinutes)}. Aşan süre fazla mesai sayılır.`
+            : `${who} bu vardiyayla o hafta ${hoursText(planned)} planlanmış oluyor; ${LIMIT_SOURCE_LABEL[source]} sınırına göre haftada en fazla ${hoursText(input.weeklyLimitMinutes)} çalışabilir.`,
         plannedMinutes: planned,
         limitMinutes: input.weeklyLimitMinutes,
+        limitSource: source,
       });
     }
+  }
+
+  // Kişi / rol sınırları (56. aşama): günlük en fazla süre ve çalışabildiği günler.
+  const lim = input.limits;
+  if (lim?.dailyMaxMinutes) {
+    const sameDay = others.filter((s) => localParts(s.startsAt, timeZone).day === startDay);
+    const dayTotal = sameDay.reduce((a, s) => a + minutesBetween(s.startsAt, s.endsAt), 0) + minutesBetween(start, end);
+    if (dayTotal > lim.dailyMaxMinutes) {
+      warns.push({
+        kind: 'DAILY_HOURS',
+        severity: 'WARN',
+        message: `${who} bu vardiyayla o gün ${hoursText(dayTotal)} çalışmış oluyor; planlama sınırına göre günde en fazla ${hoursText(lim.dailyMaxMinutes)}.`,
+        plannedMinutes: dayTotal,
+        limitMinutes: lim.dailyMaxMinutes,
+      });
+    }
+  }
+  if (lim && lim.workDays.length && !lim.workDays.includes(isoWeekday(startDay))) {
+    const names = lim.workDays
+      .slice()
+      .sort((a, b) => a - b)
+      .map((d) => WEEKDAY_SHORT[d])
+      .join(', ');
+    warns.push({ kind: 'WORK_DAY', severity: 'WARN', message: `${who} planlama sınırına göre yalnızca şu günlerde çalışabiliyor: ${names}.` });
   }
 
   const a = input.availability;
@@ -359,7 +397,7 @@ export async function loadShiftIssues(
         select: { membershipId: true, startsAt: true, endsAt: true },
       })
     : [];
-  const [shifts, leaves, slots, weeklyLimitMinutes] = await Promise.all([
+  const [shifts, leaves, slots, weeklyLimitMinutes, personLimits] = await Promise.all([
     tx.shift.findMany({
       where: {
         membershipId: { in: ids },
@@ -381,6 +419,8 @@ export async function loadShiftIssues(
     }),
     loadSlots(tx, ids, new Date(start.getTime() - DAY).toISOString().slice(0, 10), new Date(end.getTime() + DAY).toISOString().slice(0, 10)),
     weeklyLimitOf(tx, branch.businessId),
+    // Kişi ve rol planlama sınırları (56. aşama).
+    loadEffectiveLimits(tx, ids, { weeklyLimitMinutes: null, rules }),
   ]);
   const week = weekOf(start, timeZone);
   for (const p of people) {
@@ -388,6 +428,10 @@ export async function loadShiftIssues(
       .filter((s) => s.membershipId === p.membershipId)
       .map((s) => ({ id: s.id, branchId: s.branchId, branchName: s.branch.name, startsAt: s.startsAt, endsAt: s.endsAt }));
     const availability = checkAvailability((slots.get(p.membershipId) ?? []) as SlotLike[], start, end, timeZone, p.name);
+    const lim = personLimits.get(p.membershipId);
+    // Kişi/rol haftalık sınırı işletmeninkinden darsa o geçerli.
+    const personWeekly = lim?.weeklyMaxMinutes.source !== 'BUSINESS' ? (lim?.weeklyMaxMinutes.value ?? null) : null;
+    const weekly = personWeekly !== null && (weeklyLimitMinutes === null || personWeekly < weeklyLimitMinutes) ? personWeekly : weeklyLimitMinutes;
     out.set(p.membershipId, {
       membershipId: p.membershipId,
       availability,
@@ -399,9 +443,16 @@ export async function loadShiftIssues(
         person: p.name,
         others,
         leaves: leaves.filter((l) => l.membershipId === p.membershipId),
-        weeklyLimitMinutes,
+        weeklyLimitMinutes: weekly,
         availability,
-        rules,
+        rules: lim?.rules ?? rules,
+        limits: lim
+          ? {
+              dailyMaxMinutes: lim.dailyMaxMinutes.value,
+              workDays: lim.workDays.value,
+              weeklySource: weekly === personWeekly && personWeekly !== null ? lim.weeklyMaxMinutes.source : 'BUSINESS',
+            }
+          : undefined,
         staffing: staffingRules.length
           ? staffingExcess(
               staffingRules,

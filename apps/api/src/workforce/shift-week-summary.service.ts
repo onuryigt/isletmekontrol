@@ -24,6 +24,7 @@ import { addDays, isoWeekday, localParts } from './availability';
 import { DAY, parseDay } from './dates';
 import { ShiftWeekSummaryQueryDto } from './dto';
 import { weeklyLimitOf } from './shift-issues';
+import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
 import { calendarFor, loadConditionVersions, loadHolidays, loadLeaveConfig, loadPeopleBase, loadWeeklyOffMarks } from './leave-data';
 import { clockText, conditionOn, LeaveTypeKey, offReason } from './leave-terms';
 import { activeBranches, branchTimeZone, expandUnits } from './workplace';
@@ -72,6 +73,12 @@ export interface WeekPerson {
   weekMinutes: number;
   shiftCount: number;
   overLimit: boolean;
+  /** Kişinin haftalık sınırı (dakika): kişi/rol sınırı ya da işletmenin normal çalışması (56. aşama). */
+  limitMinutes: number | null;
+  limitSource: 'PERSON' | 'ROLE' | 'BUSINESS';
+  /** Haftalık hedef süre (dakika); tanımlı değilse null ("Hedef yok"). */
+  targetMinutes: number | null;
+  workMode: 'FULL_TIME' | 'PART_TIME' | 'ON_CALL' | null;
 }
 
 export interface WeekDay {
@@ -145,18 +152,26 @@ export class ShiftWeekSummaryService {
           ).filter((s) => indexOf(s.startsAt) >= 0)
         : [];
       const limit = await weeklyLimitOf(tx, branch.businessId);
+      // Kişi ve rol planlama sınırları (56. aşama): haftalık hedef ve kişiye özel üst sınır.
+      const personLimits = await loadEffectiveLimits(tx, ids, await businessLimitsOf(tx, branch.businessId));
       const minutes = (s: { startsAt: Date; endsAt: Date }) => Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000);
       const people: WeekPerson[] = ids
         .map((id) => {
           const mine = shifts.filter((s) => s.membershipId === id);
           const weekMinutes = allShifts.filter((s) => s.membershipId === id).reduce((a, s) => a + minutes(s), 0);
+          const lim = personLimits.get(id);
+          const personLimit = lim?.weeklyMaxMinutes.value ?? limit;
           return {
             membershipId: id,
             personName: names.get(id)!,
             branchMinutes: mine.reduce((a, s) => a + minutes(s), 0),
             weekMinutes,
             shiftCount: mine.length,
-            overLimit: limit !== null && weekMinutes > limit,
+            overLimit: personLimit !== null && weekMinutes > personLimit,
+            limitMinutes: personLimit,
+            limitSource: lim?.weeklyMaxMinutes.source ?? 'BUSINESS',
+            targetMinutes: lim?.weeklyTargetMinutes.value ?? null,
+            workMode: lim?.workMode.value ?? null,
           };
         })
         .sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
