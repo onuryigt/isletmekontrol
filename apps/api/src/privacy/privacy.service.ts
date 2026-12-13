@@ -34,6 +34,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel-export';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { financeExport } from '../finance/finance-export';
+import { stockExport } from '../stock/stock-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 
@@ -318,6 +319,7 @@ export class PrivacyService {
         ]);
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
+      const stock = await stockExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
@@ -356,6 +358,7 @@ export class PrivacyService {
         account,
         modules,
         finance,
+        stock,
         businesses,
         branches,
         roles,

@@ -1,0 +1,766 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn, toCsv } from '../reports/csv';
+import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
+import {
+  cellText,
+  Dec,
+  dec,
+  ImportCell,
+  isCritical,
+  MAX_BARCODES,
+  nameKey,
+  nextProductCode,
+  normalizeBarcode,
+  normalizeCode,
+  num,
+  parsePriceCell,
+  parseQuantityCell,
+  parseTypeCell,
+  PRODUCT_COLUMNS,
+  PRODUCT_TYPES,
+  ProductType,
+  splitBarcodes,
+  UnitFamily,
+  valueOf,
+  ZERO,
+} from './stock';
+import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_PERMISSIONS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
+import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
+
+export interface ExportFile {
+  filename: string;
+  mime: string;
+  body: string | Buffer;
+  meta: Record<string, unknown>;
+}
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** CSV ya da Excel dosyası üretir (bütün stok dökümleri bunu kullanır). */
+export function exportFile<T>(base: string, sheet: string, format: 'csv' | 'xlsx' | undefined, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown> = {}): ExportFile {
+  const info = { ...meta, rows: rows.length, format: format ?? 'csv' };
+  if (format === 'xlsx') {
+    const table: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
+    return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: sheet, rows: table, widths: columns.map((c) => Math.max(12, c.header.length + 4)) }]), meta: info };
+  }
+  return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows), meta: info };
+}
+
+const PRODUCT_INCLUDE = {
+  category: { select: { id: true, name: true, sortOrder: true } },
+  barcodes: { select: { barcode: true }, orderBy: { createdAt: 'asc' } },
+} satisfies Prisma.StockProductInclude;
+
+export type ProductRow = Prisma.StockProductGetPayload<{ include: typeof PRODUCT_INCLUDE }>;
+
+const LIST_LIMIT = 3000;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+export function productView(p: ProductRow, units: Map<string, UnitRow>) {
+  const unit = units.get(p.unitId)!;
+  const display = p.displayUnitId ? units.get(p.displayUnitId) : undefined;
+  return {
+    id: p.id,
+    businessId: p.businessId,
+    name: p.name,
+    code: p.code,
+    type: p.type as ProductType,
+    typeLabel: PRODUCT_TYPES[p.type as ProductType],
+    category: { id: p.category.id, name: p.category.name },
+    unit: unitView(unit),
+    displayUnit: display ? unitView(display) : null,
+    criticalLevel: num(p.criticalLevel),
+    maxLevel: num(p.maxLevel),
+    listPrice: p.listPrice,
+    /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
+    lastCost: num(p.lastCost),
+    lastCostAt: p.lastCostAt ? p.lastCostAt.toISOString().slice(0, 10) : null,
+    barcodes: p.barcodes.map((b) => b.barcode),
+    brand: p.brand,
+    notes: p.notes,
+    archived: !!p.archivedAt,
+    createdAt: p.createdAt,
+    createdByName: p.createdByName,
+    updatedAt: p.updatedAt,
+  };
+}
+
+/** Şube başına toplam: kritik seviye şubenin bütün depolarının toplamına bakar. */
+export async function branchTotals(tx: Tx, where: Prisma.StockLevelWhereInput): Promise<Map<string, Map<string, Dec>>> {
+  const levels = await tx.stockLevel.findMany({ where, select: { productId: true, quantity: true, warehouse: { select: { branchId: true } } } });
+  const byProduct = new Map<string, Map<string, Dec>>();
+  for (const l of levels) {
+    const m = byProduct.get(l.productId) ?? new Map<string, Dec>();
+    m.set(l.warehouse.branchId, (m.get(l.warehouse.branchId) ?? ZERO).add(l.quantity));
+    byProduct.set(l.productId, m);
+  }
+  return byProduct;
+}
+
+interface PlanRow {
+  row: number;
+  action: 'CREATE' | 'UPDATE' | 'ERROR';
+  name: string;
+  code: string;
+  messages: string[];
+  data?: {
+    productId?: string;
+    name?: string;
+    code?: string;
+    categoryName?: string;
+    type?: ProductType;
+    unitId?: string;
+    displayUnitId?: string | null;
+    criticalLevel?: Dec;
+    maxLevel?: Dec;
+    listPrice?: number;
+    barcodes?: string[];
+    brand?: string;
+    notes?: string;
+  };
+}
+
+/** Stok ürün kartları: liste, ayrıntı, ekleme, düzeltme, arşiv, içe ve dışa aktarma. */
+@Injectable()
+export class StockProductsService {
+  constructor(private readonly db: PrismaService) {}
+
+  private where(q: ProductListQueryDto): Prisma.StockProductWhereInput {
+    const text = q.q?.trim();
+    return {
+      businessId: q.businessId,
+      archivedAt: q.archived ? { not: null } : null,
+      ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+      ...(q.type ? { type: q.type } : {}),
+      ...(text
+        ? {
+            OR: [
+              { name: { contains: text, mode: 'insensitive' } },
+              { code: { contains: text, mode: 'insensitive' } },
+              { brand: { contains: text, mode: 'insensitive' } },
+              { barcodes: { some: { barcode: { contains: text } } } },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  private async load(tx: Tx, access: Access, q: ProductListQueryDto) {
+    const branches = (await assertSeesBusiness(tx, access, q.businessId, ['STOCK_VIEW'])).filter((b) => !q.branchId || b.id === q.branchId);
+    if (q.branchId && !branches.length) throw new BadRequestException('Şube bu işletmeye ait değil ya da yetki alanınızda değil.');
+    await ensureUnits(tx, access.accountId);
+    const units = await unitMap(tx);
+    const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
+    const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
+    const items = rows.slice(0, LIST_LIMIT).map((p) => {
+      const perBranch = totals.get(p.id) ?? new Map<string, Dec>();
+      const total = [...perBranch.values()].reduce((a, b) => a.add(b), ZERO);
+      // Şube ürünü hiç taşımadıysa (hareketi yoksa) o şubede kritik sayılmaz.
+      const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, p.criticalLevel)).map((b) => b.id);
+      return { ...productView(p, units), quantity: Number(total), stockValue: valueOf(total, p.lastCost), criticalBranchIds: criticalBranches, critical: criticalBranches.length > 0 };
+    });
+    return { branches, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
+  }
+
+  list(access: Access, q: ProductListQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const { branches, items, truncated } = await this.load(tx, access, q);
+      const [categories, archivedCount] = await Promise.all([
+        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+        tx.stockProduct.count({ where: { businessId: q.businessId, archivedAt: { not: null } } }),
+      ]);
+      return {
+        items,
+        truncated,
+        categories,
+        branches: branches.map((b) => ({ id: b.id, name: b.name })),
+        total: {
+          count: items.length,
+          criticalCount: items.filter((i) => i.critical).length,
+          stockValue: items.reduce((s, i) => s + (i.stockValue ?? 0), 0),
+          unpricedCount: items.filter((i) => i.lastCost === null).length,
+          archivedCount,
+        },
+        canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+      };
+    });
+  }
+
+  /** Ürün seçiciler için hafif liste (ad, kod, barkod, birim). Her stok yetkisi okuyabilir. */
+  lookup(access: Access, businessId: string) {
+    requireAny(access, STOCK_PERMISSIONS);
+    return this.db.run(access, async (tx) => {
+      await assertSeesBusiness(tx, access, businessId, STOCK_PERMISSIONS);
+      await ensureUnits(tx, access.accountId);
+      const units = await unitMap(tx);
+      const seesCost = access.has('STOCK_VIEW');
+      const rows = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null }, include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT });
+      return {
+        items: rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          code: p.code,
+          barcodes: p.barcodes.map((b) => b.barcode),
+          brand: p.brand,
+          categoryName: p.category.name,
+          unitId: p.unitId,
+          displayUnitId: p.displayUnitId,
+          family: units.get(p.unitId)!.family,
+          lastCost: seesCost ? num(p.lastCost) : null,
+        })),
+        units: [...units.values()].filter((u) => !u.archivedAt).map(unitView),
+      };
+    });
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const p = await tx.stockProduct.findUnique({ where: { id }, include: PRODUCT_INCLUDE });
+      if (!p) throw new NotFoundException('Ürün bulunamadı.');
+      const branches = await assertSeesBusiness(tx, access, p.businessId, ['STOCK_VIEW']);
+      await ensureWarehouses(tx, branches);
+      const units = await unitMap(tx);
+      const warehouses = await warehousesOf(tx, branches, { includeArchived: true });
+      const levels = await tx.stockLevel.findMany({ where: { productId: id, warehouseId: { in: warehouses.map((w) => w.id) } }, select: { warehouseId: true, quantity: true, updatedAt: true } });
+      const levelOf = new Map(levels.map((l) => [l.warehouseId, l]));
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const branchIds = branches.map((b) => b.id);
+      const since30 = new Date(Date.now() - 30 * 86_400_000);
+      const [movementCount, lastEntryLine, entryCount, waste30, lastMovement] = await Promise.all([
+        tx.stockMovement.count({ where: { productId: id, branchId: { in: branchIds } } }),
+        tx.stockEntryLine.findFirst({
+          where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } },
+          orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
+          select: { quantity: true, unitId: true, unitPrice: true, baseCost: true, entry: { select: { id: true, entryDate: true, supplierName: true, invoiceNo: true } } },
+        }),
+        tx.stockEntryLine.count({ where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } } }),
+        tx.stockWaste.aggregate({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 } }, _sum: { baseQuantity: true, costAmount: true }, _count: { _all: true } }),
+        tx.stockMovement.findFirst({ where: { productId: id, branchId: { in: branchIds } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+      ]);
+      const rows = warehouses
+        .filter((w) => !w.archivedAt || levelOf.get(w.id)?.quantity.isZero() === false)
+        .map((w) => {
+          const q = levelOf.get(w.id)?.quantity ?? ZERO;
+          return { warehouseId: w.id, warehouseName: w.name, isSales: w.isSales, branchId: w.branchId, branchName: branchOf.get(w.branchId)?.name ?? '', quantity: Number(q), stockValue: valueOf(q, p.lastCost), updatedAt: levelOf.get(w.id)?.updatedAt ?? null };
+        });
+      const byBranch = branches
+        .filter((b) => !b.archived || rows.some((r) => r.branchId === b.id && r.quantity !== 0))
+        .map((b) => {
+          const total = rows.filter((r) => r.branchId === b.id).reduce((s, r) => s.add(r.quantity), ZERO);
+          const carried = warehouses.some((w) => w.branchId === b.id && levelOf.has(w.id));
+          return { branchId: b.id, branchName: b.name, quantity: Number(total), critical: carried && isCritical(total, p.criticalLevel), stockValue: valueOf(total, p.lastCost) };
+        });
+      const total = byBranch.reduce((s, b) => s.add(b.quantity), ZERO);
+      return {
+        product: productView(p, units),
+        levels: rows,
+        byBranch,
+        summary: {
+          quantity: Number(total),
+          stockValue: valueOf(total, p.lastCost),
+          critical: byBranch.some((b) => b.critical),
+          movementCount,
+          lastMovementAt: lastMovement?.createdAt ?? null,
+          entryCount,
+          lastEntry: lastEntryLine
+            ? {
+                entryId: lastEntryLine.entry.id,
+                entryDate: lastEntryLine.entry.entryDate.toISOString().slice(0, 10),
+                supplierName: lastEntryLine.entry.supplierName,
+                invoiceNo: lastEntryLine.entry.invoiceNo,
+                quantity: Number(lastEntryLine.quantity),
+                unit: units.get(lastEntryLine.unitId)?.abbreviation ?? '',
+                unitPrice: lastEntryLine.unitPrice,
+              }
+            : null,
+          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30._sum.costAmount ?? 0 },
+        },
+        canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
+        // Reçeteler ve "kullanan ürünler" 50. aşamada eklenecek.
+      };
+    });
+  }
+
+  // --- Yazma ---
+
+  private async checkCategory(tx: Tx, businessId: string, categoryId: string) {
+    const c = await tx.stockCategory.findUnique({ where: { id: categoryId }, select: { businessId: true, archivedAt: true } });
+    if (!c || c.businessId !== businessId) throw new BadRequestException('Kategori bu işletmeye ait değil.');
+    if (c.archivedAt) throw new BadRequestException('Arşivlenmiş kategoriye ürün eklenemez.');
+  }
+
+  private checkUnits(units: Map<string, UnitRow>, unitId: string, displayUnitId: string | null | undefined) {
+    const unit = units.get(unitId);
+    if (!unit || unit.archivedAt) throw new BadRequestException('Stok birimi bulunamadı ya da arşivlenmiş.');
+    if (displayUnitId) {
+      const display = units.get(displayUnitId);
+      if (!display || display.archivedAt) throw new BadRequestException('Gösterim birimi bulunamadı ya da arşivlenmiş.');
+      if (display.family !== unit.family) throw new BadRequestException('Gösterim birimi stok birimiyle aynı aileden olmalı (ör. g ve kg).');
+    }
+  }
+
+  private cleanBarcodes(list: string[] | undefined): string[] {
+    const out: string[] = [];
+    for (const raw of list ?? []) {
+      const b = normalizeBarcode(raw);
+      if (!b) throw new BadRequestException(`Barkod geçersiz: ${raw}`);
+      if (!out.includes(b)) out.push(b);
+    }
+    if (out.length > MAX_BARCODES) throw new BadRequestException(`Bir ürüne en fazla ${MAX_BARCODES} barkod eklenebilir.`);
+    return out;
+  }
+
+  private async assertBarcodesFree(tx: Tx, businessId: string, barcodes: string[], exceptProductId?: string) {
+    if (!barcodes.length) return;
+    const taken = await tx.stockProductBarcode.findFirst({
+      where: { businessId, barcode: { in: barcodes }, ...(exceptProductId ? { productId: { not: exceptProductId } } : {}) },
+      select: { barcode: true, product: { select: { name: true } } },
+    });
+    if (taken) throw new ConflictException(`${taken.barcode} barkodu "${taken.product.name}" ürününde kayıtlı.`);
+  }
+
+  private async assertNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
+    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    if (same.some((s) => nameKey(s.name) === nameKey(name))) throw new ConflictException('Bu adla bir stok ürünü zaten var.');
+  }
+
+  private async resolveCode(tx: Tx, businessId: string, given: string | undefined, exceptId?: string): Promise<string> {
+    if (given?.trim()) {
+      const code = normalizeCode(given);
+      if (!code) throw new BadRequestException('Stok kodu boşluk içeremez ve en çok 40 karakter olabilir.');
+      const taken = await tx.stockProduct.findFirst({ where: { businessId, code, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+      if (taken) throw new ConflictException(`${code} stok kodu "${taken.name}" ürününde kayıtlı.`);
+      return code;
+    }
+    // Aynı anda iki ekleme aynı kodu üretmesin: işletme satırı kilitlenir.
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${businessId}::uuid FOR UPDATE`);
+    const codes = await tx.stockProduct.findMany({ where: { businessId, code: { startsWith: 'ST' } }, select: { code: true } });
+    return nextProductCode(codes.map((c) => c.code));
+  }
+
+  private levelsOk(critical: number | null | undefined, max: number | null | undefined) {
+    if (critical !== null && critical !== undefined && max !== null && max !== undefined && max > 0 && critical > max) {
+      throw new BadRequestException('Kritik seviye azami seviyeden büyük olamaz.');
+    }
+  }
+
+  create(access: Access, dto: CreateProductDto) {
+    return this.db.run(access, async (tx) => {
+      await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+      await ensureUnits(tx, access.accountId);
+      const units = await unitMap(tx);
+      const name = dto.name.trim().replace(/\s+/g, ' ');
+      await this.checkCategory(tx, dto.businessId, dto.categoryId);
+      this.checkUnits(units, dto.unitId, dto.displayUnitId);
+      this.levelsOk(dto.criticalLevel, dto.maxLevel);
+      await this.assertNameFree(tx, dto.businessId, name);
+      const barcodes = this.cleanBarcodes(dto.barcodes);
+      await this.assertBarcodesFree(tx, dto.businessId, barcodes);
+      const code = await this.resolveCode(tx, dto.businessId, dto.code);
+      const row = await tx.stockProduct.create({
+        data: {
+          accountId: access.accountId,
+          businessId: dto.businessId,
+          categoryId: dto.categoryId,
+          name,
+          code,
+          type: dto.type ?? 'RAW',
+          unitId: dto.unitId,
+          displayUnitId: dto.displayUnitId ?? null,
+          criticalLevel: dto.criticalLevel ?? null,
+          maxLevel: dto.maxLevel ?? null,
+          listPrice: dto.listPrice ?? null,
+          brand: dto.brand?.trim() || null,
+          notes: dto.notes?.trim() || null,
+          createdById: access.userId,
+          createdByName: await actorName(tx, access),
+        },
+        select: { id: true, type: true },
+      });
+      if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId: dto.businessId, productId: row.id, barcode })) });
+      await audit(tx, access, { action: 'stock.product_created', entityType: 'STOCK_PRODUCT', entityId: row.id, meta: { name, code, type: row.type } });
+      return productView(await tx.stockProduct.findUniqueOrThrow({ where: { id: row.id }, include: PRODUCT_INCLUDE }), units);
+    });
+  }
+
+  update(access: Access, id: string, dto: UpdateProductDto) {
+    return this.db.run(access, async (tx) => {
+      const row = await tx.stockProduct.findUnique({ where: { id }, include: PRODUCT_INCLUDE });
+      if (!row) throw new NotFoundException('Ürün bulunamadı.');
+      await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
+      const units = await unitMap(tx);
+      const data: Prisma.StockProductUncheckedUpdateInput = {};
+      const changed: Record<string, unknown> = {};
+      if (dto.name !== undefined) {
+        const name = dto.name.trim().replace(/\s+/g, ' ');
+        if (name !== row.name) {
+          await this.assertNameFree(tx, row.businessId, name, id);
+          data.name = name;
+          changed.name = [row.name, name];
+        }
+      }
+      if (dto.categoryId !== undefined && dto.categoryId !== row.categoryId) {
+        await this.checkCategory(tx, row.businessId, dto.categoryId);
+        data.categoryId = dto.categoryId;
+        changed.categoryId = [row.categoryId, dto.categoryId];
+      }
+      if (dto.code !== undefined && normalizeCode(dto.code) !== row.code) {
+        data.code = await this.resolveCode(tx, row.businessId, dto.code, id);
+        changed.code = [row.code, data.code];
+      }
+      if (dto.type !== undefined && dto.type !== row.type) {
+        data.type = dto.type;
+        changed.type = [row.type, dto.type];
+      }
+      const unitId = dto.unitId ?? row.unitId;
+      const displayUnitId = dto.displayUnitId === undefined ? row.displayUnitId : dto.displayUnitId;
+      if (dto.unitId !== undefined && dto.unitId !== row.unitId) {
+        // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
+        const moved = await tx.stockMovement.count({ where: { productId: id } });
+        if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
+        data.unitId = dto.unitId;
+        changed.unitId = [row.unitId, dto.unitId];
+      }
+      if (dto.unitId !== undefined || dto.displayUnitId !== undefined) this.checkUnits(units, unitId, displayUnitId);
+      if (dto.displayUnitId !== undefined && dto.displayUnitId !== row.displayUnitId) {
+        data.displayUnitId = dto.displayUnitId;
+        changed.displayUnitId = [row.displayUnitId, dto.displayUnitId];
+      }
+      const critical = dto.criticalLevel === undefined ? num(row.criticalLevel) : dto.criticalLevel;
+      const max = dto.maxLevel === undefined ? num(row.maxLevel) : dto.maxLevel;
+      this.levelsOk(critical, max);
+      if (dto.criticalLevel !== undefined && critical !== num(row.criticalLevel)) {
+        data.criticalLevel = dto.criticalLevel;
+        changed.criticalLevel = [num(row.criticalLevel), dto.criticalLevel];
+      }
+      if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
+        data.maxLevel = dto.maxLevel;
+        changed.maxLevel = [num(row.maxLevel), dto.maxLevel];
+      }
+      if (dto.listPrice !== undefined && dto.listPrice !== row.listPrice) {
+        data.listPrice = dto.listPrice;
+        changed.listPrice = [row.listPrice, dto.listPrice];
+      }
+      if (dto.brand !== undefined && (dto.brand?.trim() || null) !== row.brand) {
+        data.brand = dto.brand?.trim() || null;
+        changed.brand = [row.brand, data.brand];
+      }
+      if (dto.notes !== undefined && (dto.notes?.trim() || null) !== row.notes) {
+        data.notes = dto.notes?.trim() || null;
+        changed.notes = true;
+      }
+      if (dto.barcodes !== undefined) {
+        const barcodes = this.cleanBarcodes(dto.barcodes);
+        const current = row.barcodes.map((b) => b.barcode);
+        if (barcodes.join('|') !== current.join('|')) {
+          await this.assertBarcodesFree(tx, row.businessId, barcodes, id);
+          await tx.stockProductBarcode.deleteMany({ where: { productId: id, barcode: { notIn: barcodes } } });
+          const add = barcodes.filter((b) => !current.includes(b));
+          if (add.length) await tx.stockProductBarcode.createMany({ data: add.map((barcode) => ({ accountId: access.accountId, businessId: row.businessId, productId: id, barcode })) });
+          changed.barcodes = [current, barcodes];
+        }
+      }
+      const updated = await tx.stockProduct.update({ where: { id }, data, include: PRODUCT_INCLUDE });
+      if (Object.keys(changed).length) await audit(tx, access, { action: 'stock.product_updated', entityType: 'STOCK_PRODUCT', entityId: id, meta: { name: updated.name, changed } });
+      return productView(updated, units);
+    });
+  }
+
+  setArchived(access: Access, id: string, archived: boolean) {
+    return this.db.run(access, async (tx) => {
+      const row = await tx.stockProduct.findUnique({ where: { id }, include: PRODUCT_INCLUDE });
+      if (!row) throw new NotFoundException('Ürün bulunamadı.');
+      await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
+      if (archived) {
+        const stocked = await tx.stockLevel.count({ where: { productId: id, quantity: { not: 0 } } });
+        if (stocked) throw new ConflictException(`Bu ürünün ${stocked} depoda bakiyesi var. Arşivlemeden önce stoğu düzeltin ya da zayi olarak düşün.`);
+      } else {
+        await this.assertNameFree(tx, row.businessId, row.name, id);
+        const cat = await tx.stockCategory.findUnique({ where: { id: row.categoryId }, select: { archivedAt: true } });
+        if (cat?.archivedAt) throw new ConflictException('Ürünün kategorisi arşivde. Önce kategoriyi geri alın.');
+      }
+      const updated = await tx.stockProduct.update({ where: { id }, data: { archivedAt: archived ? new Date() : null }, include: PRODUCT_INCLUDE });
+      await audit(tx, access, { action: 'stock.product_archived', entityType: 'STOCK_PRODUCT', entityId: id, meta: { name: row.name, code: row.code, archived } });
+      return productView(updated, await unitMap(tx));
+    });
+  }
+
+  // --- Dışa ve içe aktarma ---
+
+  /** Ürün kartları dosyası: sütunlar içe aktarmayla aynıdır; sondaki iki sütun bilgidir. */
+  async export(access: Access, q: ProductListQueryDto): Promise<ExportFile> {
+    requireAny(access, ['STOCK_VIEW']);
+    const items = await this.db.run(access, async (tx) => (await this.load(tx, access, q)).items);
+    type Row = (typeof items)[number];
+    const value: Record<(typeof PRODUCT_COLUMNS)[number]['key'], (p: Row) => string | number | null> = {
+      code: (p) => p.code,
+      name: (p) => p.name,
+      category: (p) => p.category.name,
+      type: (p) => p.typeLabel,
+      unit: (p) => p.unit.abbreviation,
+      displayUnit: (p) => p.displayUnit?.abbreviation ?? '',
+      criticalLevel: (p) => p.criticalLevel ?? '',
+      maxLevel: (p) => p.maxLevel ?? '',
+      listPrice: (p) => tl(p.listPrice),
+      barcodes: (p) => p.barcodes.join(', '),
+      brand: (p) => p.brand ?? '',
+      notes: (p) => p.notes ?? '',
+    };
+    const columns: CsvColumn<Row>[] = [
+      ...PRODUCT_COLUMNS.map((c) => ({ header: c.header, value: value[c.key] })),
+      { header: 'Toplam miktar', value: (p) => p.quantity },
+      { header: 'Son alış fiyatı (TL)', value: (p) => (p.lastCost === null ? '' : Math.round(p.lastCost) / 100) },
+    ];
+    return exportFile(`stok-urunleri${q.archived ? '-arsiv' : ''}`, 'Stok ürünleri', q.format, columns, items, { businessId: q.businessId });
+  }
+
+  /**
+   * Ürün kartlarını dosyadan ekler ya da günceller. `dryRun` ise hiçbir şey
+   * yazılmaz; satır satır ne olacağı döner. Yazarken hatalı satırlar atlanır
+   * ve raporda kalır. Güncellemede boş hücre "değiştirme" demektir.
+   */
+  import(access: Access, dto: ImportProductsDto) {
+    return this.db.run(
+      access,
+      async (tx) => {
+        await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+        await ensureUnits(tx, access.accountId);
+        const { rows, newCategories } = await this.plan(tx, dto.businessId, dto.rows);
+        const summary = {
+          total: rows.length,
+          create: rows.filter((r) => r.action === 'CREATE').length,
+          update: rows.filter((r) => r.action === 'UPDATE').length,
+          error: rows.filter((r) => r.action === 'ERROR').length,
+          newCategories,
+        };
+        if (!dto.dryRun) await this.apply(tx, access, dto.businessId, rows);
+        return { dryRun: dto.dryRun, summary, rows: rows.map(({ data: _data, ...r }) => r) };
+      },
+      { timeoutMs: 120_000 },
+    );
+  }
+
+  private async plan(tx: Tx, businessId: string, input: Record<string, ImportCell>[]): Promise<{ rows: PlanRow[]; newCategories: string[] }> {
+    const [units, categories, products, moved] = await Promise.all([
+      unitMap(tx),
+      tx.stockCategory.findMany({ where: { businessId }, select: { id: true, name: true, archivedAt: true } }),
+      tx.stockProduct.findMany({ where: { businessId }, include: { barcodes: { select: { barcode: true } } } }),
+      tx.stockMovement.groupBy({ by: ['productId'], where: { businessId }, _count: { _all: true } }),
+    ]);
+    const hasMovement = new Set(moved.map((m) => m.productId));
+    const unitByKey = new Map<string, UnitRow>();
+    for (const u of units.values()) {
+      if (u.archivedAt) continue;
+      unitByKey.set(nameKey(u.abbreviation), u);
+      if (!unitByKey.has(nameKey(u.name))) unitByKey.set(nameKey(u.name), u);
+    }
+    const categoryByKey = new Map(categories.map((c) => [nameKey(c.name), c]));
+    const byCode = new Map(products.map((p) => [p.code, p]));
+    const byName = new Map(products.filter((p) => !p.archivedAt).map((p) => [nameKey(p.name), p]));
+    const barcodeOwner = new Map<string, string>();
+    for (const p of products) for (const b of p.barcodes) barcodeOwner.set(b.barcode, p.id);
+    const seenCodes = new Map<string, number>();
+    const seenNames = new Map<string, number>();
+    const seenBarcodes = new Map<string, number>();
+    const newCategories = new Map<string, string>();
+    const rows: PlanRow[] = [];
+
+    input.forEach((cells, i) => {
+      const rowNo = i + 2; // 1. satır başlıktır.
+      const messages: string[] = [];
+      const name = cellText(cells.name).replace(/\s+/g, ' ');
+      const codeText = cellText(cells.code);
+      const code = codeText ? normalizeCode(codeText) : null;
+      if (codeText && !code) messages.push('Stok kodu boşluk içeremez ve en çok 40 karakter olabilir.');
+      const existing = (code && byCode.get(code)) || (!code && name ? byName.get(nameKey(name)) : undefined) || undefined;
+      if (existing?.archivedAt) messages.push('Bu ürün arşivde. Önce arşivden geri alın.');
+      if (!existing && !name) messages.push('Ürün adı zorunlu.');
+      if (name.length > 120) messages.push('Ürün adı en çok 120 karakter olabilir.');
+      if (code) {
+        if (seenCodes.has(code)) messages.push(`Stok kodu dosyada ${seenCodes.get(code)}. satırda da var.`);
+        else seenCodes.set(code, rowNo);
+      }
+      const finalName = name || existing?.name || '';
+      if (finalName) {
+        const k = nameKey(finalName);
+        if (seenNames.has(k)) messages.push(`Ürün adı dosyada ${seenNames.get(k)}. satırda da var.`);
+        else seenNames.set(k, rowNo);
+        const clash = byName.get(k);
+        if (clash && clash.id !== existing?.id) messages.push('Bu adla başka bir stok ürünü var.');
+      }
+      const data: NonNullable<PlanRow['data']> = { productId: existing?.id };
+      if (name && name !== existing?.name) data.name = name;
+      if (!existing && code) data.code = code;
+
+      const categoryName = cellText(cells.category).replace(/\s+/g, ' ');
+      if (categoryName) {
+        if (categoryName.length > 60) messages.push('Kategori adı en çok 60 karakter olabilir.');
+        const c = categoryByKey.get(nameKey(categoryName));
+        if (c?.archivedAt) messages.push(`"${c.name}" kategorisi arşivde.`);
+        else if (!c) newCategories.set(nameKey(categoryName), categoryName);
+        data.categoryName = c?.name ?? categoryName;
+      } else if (!existing) messages.push('Kategori zorunlu.');
+
+      const type = parseTypeCell(cells.type);
+      if (type === 'invalid') messages.push('Tip tanınmadı (Hammadde, Yarı mamul ya da Mamul yazın).');
+      else if (type) data.type = type;
+
+      const unitText = cellText(cells.unit);
+      let unit: UnitRow | undefined = existing ? units.get(existing.unitId) : undefined;
+      if (unitText) {
+        const u = unitByKey.get(nameKey(unitText));
+        if (!u) messages.push(`"${unitText}" adında ya da kısaltmasında bir stok birimi yok.`);
+        else if (existing && u.id !== existing.unitId && hasMovement.has(existing.id)) messages.push('Bu ürünün hareketi var; stok birimi değiştirilemez.');
+        else {
+          unit = u;
+          if (u.id !== existing?.unitId) data.unitId = u.id;
+        }
+      } else if (!existing) messages.push('Stok birimi zorunlu.');
+
+      const displayText = cellText(cells.displayUnit);
+      if (displayText) {
+        const d = unitByKey.get(nameKey(displayText));
+        if (!d) messages.push(`"${displayText}" adında ya da kısaltmasında bir gösterim birimi yok.`);
+        else if (unit && d.family !== (unit.family as UnitFamily)) messages.push('Gösterim birimi stok birimiyle aynı aileden olmalı.');
+        else data.displayUnitId = d.id;
+      } else if (existing?.displayUnitId && unit && data.unitId) {
+        // Stok birimi başka aileye geçtiyse eski gösterim birimi kalamaz.
+        const old = units.get(existing.displayUnitId);
+        if (old && old.family !== unit.family) data.displayUnitId = null;
+      }
+
+      const critical = parseQuantityCell(cells.criticalLevel);
+      if (critical === 'invalid') messages.push('Kritik seviye sayı olmalı.');
+      else if (critical) data.criticalLevel = critical;
+      const max = parseQuantityCell(cells.maxLevel);
+      if (max === 'invalid') messages.push('Azami seviye sayı olmalı.');
+      else if (max) data.maxLevel = max;
+      const effCritical = data.criticalLevel ?? existing?.criticalLevel ?? null;
+      const effMax = data.maxLevel ?? existing?.maxLevel ?? null;
+      if (effCritical && effMax && effMax.gt(0) && effCritical.gt(effMax)) messages.push('Kritik seviye azami seviyeden büyük olamaz.');
+
+      const price = parsePriceCell(cells.listPrice);
+      if (price === 'invalid') messages.push('Liste fiyatı okunamadı.');
+      else if (price !== null) data.listPrice = price;
+
+      const barcodeText = cellText(cells.barcodes);
+      if (barcodeText) {
+        const list: string[] = [];
+        for (const raw of splitBarcodes(barcodeText)) {
+          const b = normalizeBarcode(raw);
+          if (!b) messages.push(`Barkod geçersiz: ${raw}`);
+          else if (!list.includes(b)) list.push(b);
+        }
+        if (list.length > MAX_BARCODES) messages.push(`Bir ürüne en fazla ${MAX_BARCODES} barkod eklenebilir.`);
+        for (const b of list) {
+          const owner = barcodeOwner.get(b);
+          if (owner && owner !== existing?.id) messages.push(`${b} barkodu başka bir üründe kayıtlı.`);
+          if (seenBarcodes.has(b)) messages.push(`${b} barkodu dosyada ${seenBarcodes.get(b)}. satırda da var.`);
+          else seenBarcodes.set(b, rowNo);
+        }
+        data.barcodes = list;
+      }
+      const brand = cellText(cells.brand);
+      if (brand.length > 80) messages.push('Marka en çok 80 karakter olabilir.');
+      else if (brand) data.brand = brand;
+      const notes = cellText(cells.notes);
+      if (notes.length > 1000) messages.push('Not en çok 1000 karakter olabilir.');
+      else if (notes) data.notes = notes;
+
+      rows.push({
+        row: rowNo,
+        action: messages.length ? 'ERROR' : existing ? 'UPDATE' : 'CREATE',
+        name: finalName,
+        code: existing?.code ?? code ?? '',
+        messages,
+        data: messages.length ? undefined : data,
+      });
+    });
+    // Yalnızca geçerli satırların istediği yeni kategoriler sayılır.
+    const wanted = new Set(rows.filter((r) => r.data?.categoryName).map((r) => nameKey(r.data!.categoryName!)));
+    return { rows, newCategories: [...newCategories.entries()].filter(([k]) => wanted.has(k)).map(([, v]) => v) };
+  }
+
+  private async apply(tx: Tx, access: Access, businessId: string, rows: PlanRow[]) {
+    const valid = rows.filter((r) => r.data);
+    if (!valid.length) return;
+    const name = await actorName(tx, access);
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${businessId}::uuid FOR UPDATE`);
+    const categories = await tx.stockCategory.findMany({ where: { businessId }, select: { id: true, name: true, sortOrder: true } });
+    const categoryId = new Map(categories.map((c) => [nameKey(c.name), c.id]));
+    let sort = Math.max(-1, ...categories.map((c) => c.sortOrder));
+    for (const r of valid) {
+      const cn = r.data!.categoryName;
+      if (cn && !categoryId.has(nameKey(cn))) {
+        const c = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId, name: cn, sortOrder: ++sort } });
+        categoryId.set(nameKey(cn), c.id);
+      }
+    }
+    const codes = (await tx.stockProduct.findMany({ where: { businessId }, select: { code: true } })).map((c) => c.code);
+    for (const r of valid) {
+      const d = r.data!;
+      const barcodes = d.barcodes;
+      if (d.productId) {
+        await tx.stockProduct.update({
+          where: { id: d.productId },
+          data: {
+            ...(d.name ? { name: d.name } : {}),
+            ...(d.categoryName ? { categoryId: categoryId.get(nameKey(d.categoryName))! } : {}),
+            ...(d.type ? { type: d.type } : {}),
+            ...(d.unitId ? { unitId: d.unitId } : {}),
+            ...(d.displayUnitId !== undefined ? { displayUnitId: d.displayUnitId } : {}),
+            ...(d.criticalLevel ? { criticalLevel: d.criticalLevel } : {}),
+            ...(d.maxLevel ? { maxLevel: d.maxLevel } : {}),
+            ...(d.listPrice !== undefined ? { listPrice: d.listPrice } : {}),
+            ...(d.brand ? { brand: d.brand } : {}),
+            ...(d.notes ? { notes: d.notes } : {}),
+          },
+        });
+        if (barcodes) {
+          await tx.stockProductBarcode.deleteMany({ where: { productId: d.productId, barcode: { notIn: barcodes } } });
+          await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: d.productId!, barcode })), skipDuplicates: true });
+        }
+      } else {
+        const code = d.code ?? nextProductCode(codes);
+        codes.push(code);
+        const created = await tx.stockProduct.create({
+          data: {
+            accountId: access.accountId,
+            businessId,
+            categoryId: categoryId.get(nameKey(d.categoryName!))!,
+            name: d.name!,
+            code,
+            type: d.type ?? 'RAW',
+            unitId: d.unitId!,
+            displayUnitId: d.displayUnitId ?? null,
+            criticalLevel: d.criticalLevel ?? null,
+            maxLevel: d.maxLevel ?? null,
+            listPrice: d.listPrice ?? null,
+            brand: d.brand ?? null,
+            notes: d.notes ?? null,
+            createdById: access.userId,
+            createdByName: name,
+          },
+          select: { id: true, code: true },
+        });
+        if (barcodes?.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: created.id, barcode })) });
+        r.code = created.code;
+      }
+    }
+    await audit(tx, access, {
+      action: 'stock.products_imported',
+      entityType: 'BUSINESS',
+      entityId: businessId,
+      meta: { created: valid.filter((r) => r.action === 'CREATE').length, updated: valid.filter((r) => r.action === 'UPDATE').length, skipped: rows.length - valid.length },
+    });
+  }
+}
+
+export { dec };

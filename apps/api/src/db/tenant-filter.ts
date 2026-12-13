@@ -99,6 +99,17 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   FinanceBranchSettings: 'accountId',
   CashClosingReminder: 'accountId',
   FinanceDocument: 'accountId',
+  StockUnit: 'accountId',
+  StockWarehouse: 'accountId',
+  StockCategory: 'accountId',
+  StockProduct: 'accountId',
+  StockProductBarcode: 'accountId',
+  StockLevel: 'accountId',
+  StockMovement: 'accountId',
+  StockEntry: 'accountId',
+  StockEntryLine: 'accountId',
+  StockWasteReason: 'accountId',
+  StockWaste: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

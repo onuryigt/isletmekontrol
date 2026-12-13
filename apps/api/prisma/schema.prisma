@@ -166,6 +166,17 @@ model Account {
   financeBranchSettings FinanceBranchSettings[]
   cashClosingReminders  CashClosingReminder[]
   financeDocuments      FinanceDocument[]
+  stockUnits            StockUnit[]
+  stockWarehouses       StockWarehouse[]
+  stockCategories       StockCategory[]
+  stockProducts         StockProduct[]
+  stockProductBarcodes  StockProductBarcode[]
+  stockLevels           StockLevel[]
+  stockMovements        StockMovement[]
+  stockEntries          StockEntry[]
+  stockEntryLines       StockEntryLine[]
+  stockWasteReasons     StockWasteReason[]
+  stockWastes           StockWaste[]
   memberProfiles        MemberProfile[]
   memberRecords         MemberRecord[]
   documentTypes         PersonnelDocumentType[]
@@ -220,6 +231,10 @@ model Business {
   cashClosings         CashClosing[]
   manualRevenues       ManualRevenue[]
   ackAudiences         AckDocumentAudience[]
+  stockWarehouses      StockWarehouse[]
+  stockCategories      StockCategory[]
+  stockProducts        StockProduct[]
+  stockWasteReasons    StockWasteReason[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -275,6 +290,7 @@ model Branch {
   financeSettings      FinanceBranchSettings?
   cashClosingReminders CashClosingReminder[]
   ackAudiences         AckDocumentAudience[]
+  stockWarehouses      StockWarehouse[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -3421,4 +3437,382 @@ model FinanceDocument {
   @@index([accountId])
   @@index([ownerType, ownerId])
   @@map("finance_documents")
+}
+
+// ---------------------------------------------------------------------------
+// Stok (49. aşama, STOCK modülü): depo, birim, ürün kartı, hareket defteri,
+// stok girişi, zayi. Miktarlar ürünün stok birimi cinsinden saklanır.
+// ---------------------------------------------------------------------------
+
+/// Birim ailesi: çevrim yalnızca aynı aile içinde yapılır.
+enum StockUnitFamily {
+  WEIGHT
+  VOLUME
+  LENGTH
+  PIECE
+}
+
+enum StockProductType {
+  /// Hammadde
+  RAW
+  /// Yarı mamul
+  SEMI
+  /// Mamul
+  FINISHED
+}
+
+/// Hareket türü. SALE, SALE_REVERSAL, COUNT_CORRECTION, TRANSFER_OUT ve TRANSFER_IN
+/// 50. aşama için ayrılmıştır (satıştan düşme, onaylı sayım, depo transferi).
+enum StockMovementType {
+  OPENING
+  PURCHASE
+  PURCHASE_REVERSAL
+  WASTE
+  WASTE_REVERSAL
+  ADJUSTMENT
+  RESET
+  SALE
+  SALE_REVERSAL
+  COUNT_CORRECTION
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum StockRecordStatus {
+  ACTIVE
+  CANCELLED
+}
+
+/// Stok birimi. Hazır birimler hesap başına bir kez eklenir (systemKey dolu).
+model StockUnit {
+  id           String          @id @default(uuid()) @db.Uuid
+  accountId    String          @map("account_id") @db.Uuid
+  name         String
+  abbreviation String
+  family       StockUnitFamily
+  /// Ailenin temel birimi cinsinden karşılığı (ör. kg = 1000 g).
+  ratio        Decimal         @db.Decimal(18, 6)
+  systemKey    String?         @map("system_key")
+  sortOrder    Int             @default(0) @map("sort_order")
+  archivedAt   DateTime?       @map("archived_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  products        StockProduct[]   @relation("StockProductUnit")
+  displayProducts StockProduct[]   @relation("StockProductDisplayUnit")
+  movements       StockMovement[]
+  entryLines      StockEntryLine[]
+  wastes          StockWaste[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, systemKey])
+  @@index([accountId])
+  @@map("stock_units")
+}
+
+/// Depo. Şubeye bağlıdır; şubede tek bir satış deposu olur.
+model StockWarehouse {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  branchId   String    @map("branch_id") @db.Uuid
+  name       String
+  /// Satış deposu: kasa satışları (50. aşama) bu depodan düşer.
+  isSales    Boolean   @default(false) @map("is_sales")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account   Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch    Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  levels    StockLevel[]
+  movements StockMovement[]
+  entries   StockEntry[]
+  wastes    StockWaste[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("stock_warehouses")
+}
+
+model StockCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business       @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  products StockProduct[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("stock_categories")
+}
+
+/// Stoklu ürün kartı. Miktar burada tutulmaz: depo bakiyesi `StockLevel`dedir.
+model StockProduct {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  businessId    String           @map("business_id") @db.Uuid
+  categoryId    String           @map("category_id") @db.Uuid
+  name          String
+  /// Stok kodu (işletme içinde tekil; boş bırakılırsa ST000001 biçiminde üretilir).
+  code          String
+  type          StockProductType @default(RAW)
+  /// Stok birimi: bütün miktarlar bu birimle saklanır. İlk hareketten sonra değişmez.
+  unitId        String           @map("unit_id") @db.Uuid
+  /// Gösterim birimi (aynı aileden). Boşsa stok birimi gösterilir.
+  displayUnitId String?          @map("display_unit_id") @db.Uuid
+  /// Kritik seviye (stok birimi, şube toplamı). Boş ya da 0: izlenmez.
+  criticalLevel Decimal?         @map("critical_level") @db.Decimal(18, 4)
+  maxLevel      Decimal?         @map("max_level") @db.Decimal(18, 4)
+  /// Liste fiyatı: stok birimi başına kuruş.
+  listPrice     Int?             @map("list_price")
+  brand         String?
+  notes         String?
+  /// Son alış fiyatı: stok birimi başına kuruş (stok değeri bununla hesaplanır).
+  lastCost      Decimal?         @map("last_cost") @db.Decimal(18, 6)
+  lastCostAt    DateTime?        @map("last_cost_at") @db.Date
+  archivedAt    DateTime?        @map("archived_at")
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String           @map("created_by_name")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  account     Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business    Business              @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  category    StockCategory         @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
+  unit        StockUnit             @relation("StockProductUnit", fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+  displayUnit StockUnit?            @relation("StockProductDisplayUnit", fields: [accountId, displayUnitId], references: [accountId, id], onDelete: Cascade)
+  barcodes    StockProductBarcode[]
+  levels      StockLevel[]
+  movements   StockMovement[]
+  entryLines  StockEntryLine[]
+  wastes      StockWaste[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([accountId])
+  @@index([businessId, categoryId])
+  @@map("stock_products")
+}
+
+model StockProductBarcode {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  barcode    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([businessId, barcode])
+  @@index([accountId])
+  @@index([productId])
+  @@map("stock_product_barcodes")
+}
+
+/// Depodaki bakiye. Yalnızca hareket defteri (src/stock/stock-ledger.ts) yazar;
+/// her zaman o depo ve ürünün hareketlerinin toplamına eşittir.
+model StockLevel {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  quantity    Decimal  @default(0) @db.Decimal(18, 4)
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  account   Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse StockWarehouse @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  product   StockProduct   @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([warehouseId, productId])
+  @@index([accountId])
+  @@index([productId])
+  @@map("stock_levels")
+}
+
+/// Hareket defteri satırı. Yalnızca eklenir; düzeltme ters hareketle yapılır.
+model StockMovement {
+  id              String            @id @default(uuid()) @db.Uuid
+  accountId       String            @map("account_id") @db.Uuid
+  businessId      String            @map("business_id") @db.Uuid
+  branchId        String            @map("branch_id") @db.Uuid
+  warehouseId     String            @map("warehouse_id") @db.Uuid
+  productId       String            @map("product_id") @db.Uuid
+  type            StockMovementType
+  /// İşaretli miktar (stok birimi): giriş artı, çıkış eksi.
+  quantity        Decimal           @db.Decimal(18, 4)
+  /// Hareketten hemen sonraki depo bakiyesi.
+  balanceAfter    Decimal           @map("balance_after") @db.Decimal(18, 4)
+  /// Kullanıcının girdiği miktar ve birim (gösterim için).
+  enteredQuantity Decimal           @map("entered_quantity") @db.Decimal(18, 4)
+  enteredUnitId   String            @map("entered_unit_id") @db.Uuid
+  /// Stok birimi başına kuruş (alışta fiyat, çıkışta o andaki son alış fiyatı).
+  unitCost        Decimal?          @map("unit_cost") @db.Decimal(18, 6)
+  /// Belge tarihi (giriş ya da zayi günü).
+  businessDate    DateTime          @map("business_date") @db.Date
+  /// Kaynak belge: STOCK_ENTRY, WASTE, ADJUSTMENT, RESET, IMPORT (50. aşama: SALE, COUNT, TRANSFER).
+  sourceType      String            @map("source_type")
+  sourceId        String?           @map("source_id") @db.Uuid
+  /// Elle düzeltme ve sıfırlamada zorunlu gerekçe.
+  reasonCode      String?           @map("reason_code")
+  note            String?
+  createdById     String?           @map("created_by_id") @db.Uuid
+  createdByName   String            @map("created_by_name")
+  createdAt       DateTime          @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamp(6)
+
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse   StockWarehouse @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  product     StockProduct   @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  enteredUnit StockUnit      @relation(fields: [accountId, enteredUnitId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([productId, warehouseId, createdAt])
+  @@index([branchId, createdAt])
+  @@index([sourceType, sourceId])
+  @@map("stock_movements")
+}
+
+/// Stok girişi (mal kabul). Değiştirilmez; yanlış giriş iptal edilir ve ters hareket yazılır.
+model StockEntry {
+  id              String            @id @default(uuid()) @db.Uuid
+  accountId       String            @map("account_id") @db.Uuid
+  businessId      String            @map("business_id") @db.Uuid
+  branchId        String            @map("branch_id") @db.Uuid
+  warehouseId     String            @map("warehouse_id") @db.Uuid
+  entryDate       DateTime          @map("entry_date") @db.Date
+  /// Tedarikçi adı ve fatura numarası serbest metindir; 50. aşama karta ve faturaya bağlar.
+  supplierName    String?           @map("supplier_name")
+  invoiceNo       String?           @map("invoice_no")
+  note            String?
+  /// Fiyatı girilen satırların toplamı (kuruş).
+  totalAmount     Int               @default(0) @map("total_amount")
+  status          StockRecordStatus @default(ACTIVE)
+  cancelledAt     DateTime?         @map("cancelled_at")
+  cancelledById   String?           @map("cancelled_by_id") @db.Uuid
+  cancelledByName String?           @map("cancelled_by_name")
+  cancelReason    String?           @map("cancel_reason")
+  createdById     String?           @map("created_by_id") @db.Uuid
+  createdByName   String            @map("created_by_name")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse StockWarehouse   @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  lines     StockEntryLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, entryDate])
+  @@map("stock_entries")
+}
+
+model StockEntryLine {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  entryId      String   @map("entry_id") @db.Uuid
+  productId    String   @map("product_id") @db.Uuid
+  brand        String?
+  /// Girilen miktar ve birim.
+  quantity     Decimal  @db.Decimal(18, 4)
+  unitId       String   @map("unit_id") @db.Uuid
+  /// Stok birimine çevrilmiş miktar.
+  baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 4)
+  /// Girilen birim başına kuruş.
+  unitPrice    Int?     @map("unit_price")
+  lineTotal    Int?     @map("line_total")
+  /// Stok birimi başına kuruş (unitPrice'tan türetilir).
+  baseCost     Decimal? @map("base_cost") @db.Decimal(18, 6)
+  /// Bu girişten önceki son alış fiyatı (maliyete etkiyi göstermek için).
+  previousCost Decimal? @map("previous_cost") @db.Decimal(18, 6)
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  entry   StockEntry   @relation(fields: [accountId, entryId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  unit    StockUnit    @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([entryId])
+  @@index([productId])
+  @@map("stock_entry_lines")
+}
+
+model StockWasteReason {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  systemKey  String?   @map("system_key")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business     @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  wastes   StockWaste[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, systemKey])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("stock_waste_reasons")
+}
+
+/// Atık / zayi kaydı. Stoktan düşer; iptal edilirse ters hareket yazılır.
+model StockWaste {
+  id              String            @id @default(uuid()) @db.Uuid
+  accountId       String            @map("account_id") @db.Uuid
+  businessId      String            @map("business_id") @db.Uuid
+  branchId        String            @map("branch_id") @db.Uuid
+  warehouseId     String            @map("warehouse_id") @db.Uuid
+  productId       String            @map("product_id") @db.Uuid
+  reasonId        String            @map("reason_id") @db.Uuid
+  wasteDate       DateTime          @map("waste_date") @db.Date
+  quantity        Decimal           @db.Decimal(18, 4)
+  unitId          String            @map("unit_id") @db.Uuid
+  baseQuantity    Decimal           @map("base_quantity") @db.Decimal(18, 4)
+  /// Kayıt anındaki son alış fiyatıyla zayi tutarı (kuruş). Fiyat yoksa boş.
+  costAmount      Int?              @map("cost_amount")
+  note            String?
+  /// Toplu girişte aynı anda kaydedilen satırların ortak kimliği.
+  batchId         String?           @map("batch_id") @db.Uuid
+  photoKey        String?           @map("photo_key")
+  photoMime       String?           @map("photo_mime")
+  photoSize       Int?              @map("photo_size")
+  status          StockRecordStatus @default(ACTIVE)
+  cancelledAt     DateTime?         @map("cancelled_at")
+  cancelledById   String?           @map("cancelled_by_id") @db.Uuid
+  cancelledByName String?           @map("cancelled_by_name")
+  cancelReason    String?           @map("cancel_reason")
+  createdById     String?           @map("created_by_id") @db.Uuid
+  createdByName   String            @map("created_by_name")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse StockWarehouse   @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  product   StockProduct     @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  reason    StockWasteReason @relation(fields: [accountId, reasonId], references: [accountId, id], onDelete: Cascade)
+  unit      StockUnit        @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId, wasteDate])
+  @@index([productId])
+  @@map("stock_wastes")
 }
