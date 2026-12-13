@@ -47,6 +47,7 @@ CREATE TABLE "pos_options" (
     "is_default" BOOLEAN NOT NULL DEFAULT false,
     "active" BOOLEAN NOT NULL DEFAULT true,
     "sale_key" TEXT NOT NULL,
+    "barcode" TEXT,
     "sort_order" INTEGER NOT NULL DEFAULT 0,
     "archived_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -246,6 +247,9 @@ ALTER TABLE "pos_note_presets" ADD CONSTRAINT "pos_note_presets_account_id_busin
 
 -- Alt satır kendi adisyonunun üst satırına bağlıdır.
 ALTER TABLE "pos_ticket_lines" ADD CONSTRAINT "pos_ticket_lines_parent_line_id_fkey" FOREIGN KEY ("parent_line_id") REFERENCES "pos_ticket_lines"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Porsiyon barkodu işletmede (arşivlenmemişler arasında) tekildir; ürün barkoduyla çakışması serviste denetlenir.
+CREATE UNIQUE INDEX "pos_options_barcode_active" ON "pos_options"("account_id", "barcode") WHERE "archived_at" IS NULL AND "barcode" IS NOT NULL;
 
 -- Hazır not metni işletmede (arşivlenmemişler arasında) tekildir.
 CREATE UNIQUE INDEX "pos_note_presets_business_text_active" ON "pos_note_presets"("business_id", lower("text")) WHERE "archived_at" IS NULL;

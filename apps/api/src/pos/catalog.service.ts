@@ -220,6 +220,8 @@ export class PosCatalogService {
     if (f.barcode) {
       const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, barcode: f.barcode, ...not }, select: { name: true } });
       if (hit) throw new BadRequestException(`${dupMessage('barkod')} (${hit.name})`);
+      const portion = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: f.barcode, group: { businessId } }, select: { name: true } });
+      if (portion) throw new BadRequestException(`Bu barkod "${portion.name}" porsiyonunda kullanılıyor.`);
     }
   }
 

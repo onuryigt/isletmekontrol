@@ -47,7 +47,8 @@ interface GroupRules {
 }
 
 /** Grup kuralları ve seçenekleri birbiriyle tutarlı mı. */
-export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean }[]) {
+export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean; barcode?: string | null }[]) {
+  if (g.kind !== 'PORTION' && options.some((o) => o.barcode)) throw bad('Barkod yalnız porsiyon (boy) seçeneklerine verilir.');
   if (g.kind === 'PORTION') {
     if (g.minSelect !== 1 || g.maxSelect !== 1 || g.allowRepeat) throw bad('Porsiyon grubunda tam bir seçim yapılır (en az 1, en çok 1, tekrar yok).');
   } else if (options.some((o) => o.priceDelta < 0)) throw bad('Seçeneğin ek fiyatı eksi olamaz (yalnız porsiyonda küçük boy için eksi fark girilebilir).');
@@ -105,7 +106,7 @@ export class PosOptionsService {
           updatedAt: g.updatedAt,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
+            return { id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name })),
         })),
@@ -124,11 +125,12 @@ export class PosOptionsService {
 
   private async syncOptions(tx: Tx, access: Access, groupId: string, groupName: string, input: OptionInputDto[]) {
     const existing = await tx.posOption.findMany({ where: { groupId, archivedAt: null } });
+    await this.checkBarcodes(tx, groupId, input);
     const keep = new Set<string>();
     for (const [i, o] of input.entries()) {
       let saleKey: string | undefined;
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
-      const data = { name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i };
+      const data = { name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}) };
       if (o.id) {
         const cur = existing.find((x) => x.id === o.id);
         if (!cur) throw bad('Seçenek bu gruba ait değil.');
@@ -142,6 +144,19 @@ export class PosOptionsService {
     }
     const gone = existing.filter((x) => !keep.has(x.id)).map((x) => x.id);
     if (gone.length) await tx.posOption.updateMany({ where: { id: { in: gone } }, data: { archivedAt: new Date() } });
+  }
+
+  /** Porsiyon barkodu: grupta, katalogdaki ürünlerde ve başka porsiyonlarda tekil. */
+  private async checkBarcodes(tx: Tx, groupId: string, input: OptionInputDto[]) {
+    const codes = input.map((o) => o.barcode).filter((c): c is string => !!c);
+    if (!codes.length) return;
+    if (new Set(codes).size !== codes.length) throw bad('Aynı barkod iki boyda kullanılmış.');
+    const g = await tx.posOptionGroup.findUnique({ where: { id: groupId }, select: { businessId: true } });
+    const item = await tx.posMenuItem.findFirst({ where: { businessId: g!.businessId, archivedAt: null, barcode: { in: codes } }, select: { name: true, barcode: true } });
+    if (item) throw bad(`${item.barcode} barkodu "${item.name}" ürününde kullanılıyor.`);
+    const keep = input.map((o) => o.id).filter((x): x is string => !!x);
+    const other = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: { in: codes }, group: { businessId: g!.businessId }, ...(keep.length ? { id: { notIn: keep } } : {}) }, select: { name: true, barcode: true } });
+    if (other) throw bad(`${other.barcode} barkodu "${other.name}" seçeneğinde kullanılıyor.`);
   }
 
   /** Stok opsiyonunun satış anahtarı; yoksa seçeneğin anahtarı opsiyona yazılır. */
@@ -221,6 +236,7 @@ export class PosOptionsService {
       const copy = await tx.posOptionGroup.create({
         data: { accountId: access.accountId, businessId: g.businessId, name: `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
+      // Barkod kopyalanmaz (tekil olmalı).
       for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
       await audit(tx, access, { action: 'pos.option_group_copied', entityType: 'PosOptionGroup', entityId: copy.id, meta: { from: g.id, name: copy.name } });
       return { id: copy.id };
@@ -455,7 +471,7 @@ function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: 
   return { kind: 'OPTION', minSelect: minSelect ?? 0, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
 }
 
-const optionRule = (o: OptionInputDto) => ({ name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true });
+const optionRule = (o: OptionInputDto) => ({ name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, barcode: o.barcode ?? null });
 
 type RecipeData = Awaited<ReturnType<typeof loadRecipeData>>;
 

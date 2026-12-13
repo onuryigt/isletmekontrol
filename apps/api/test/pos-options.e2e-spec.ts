@@ -410,4 +410,56 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       expect(csv.text.length).toBeGreaterThan(20);
     });
   });
+  describe('porsiyon: reçete katsayısı ve barkod', () => {
+    it('boy stok reçetesindeki boy opsiyonuna bağlanır (boya göre düşüm); boy barkodu okutulunca ürün o boyla eklenir', async () => {
+      const units = (await api(A).get('/stock/units').expect(200)).body.items;
+      const adet = units.find((u: any) => u.abbreviation === 'adet').id;
+      const cat = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Kahve' }).expect(201)).body.id;
+      const cekirdek = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Çekirdek porsiyonu', unitId: adet, type: 'RAW' }).expect(201)).body.id;
+      await api(A).post('/stock/entries').send({ warehouseId: depo, entryDate: istDay(1), lines: [{ productId: cekirdek, quantity: 100, unitId: adet, unitPrice: 100 }] }).expect(201);
+      const filtre = await item({ name: 'Filtre kahve', price: 8_000, barcode: '8690000000999' });
+      await api(A)
+        .post('/stock/recipes')
+        .send({
+          businessId: A.businessId,
+          kind: 'MENU',
+          productKey: filtre.productKey,
+          name: 'Filtre kahve',
+          lines: [],
+          groups: [{ name: 'Boy', required: true, options: [{ name: 'Normal', isDefault: true, lines: [{ productId: cekirdek, quantity: 1, unitId: adet }] }, { name: 'Büyük', lines: [{ productId: cekirdek, quantity: 2, unitId: adet }] }] }],
+        })
+        .expect(201);
+      const stockOpts = (await api(A).get('/pos/option-groups/stock-options').query({ businessId: A.businessId }).expect(200)).body.options;
+      const so = (label: string) => stockOpts.find((o: any) => o.label === label).id;
+      const post = (options: unknown[]) => api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Filtre boyu', kind: 'PORTION', minSelect: 1, maxSelect: 1, options });
+      // Barkod yalnız porsiyonda; ürün barkoduyla çakışamaz.
+      await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'X', options: [{ name: 'A', barcode: '8690000000111' }] }).expect(400);
+      await post([{ name: 'Normal', isDefault: true }, { name: 'Büyük', barcode: '8690000000999' }]).expect(400);
+      const gid = (
+        await post([
+          { name: 'Normal', isDefault: true, stockOptionId: so('Filtre kahve › Boy › Normal') },
+          { name: 'Büyük', priceDelta: 2_000, barcode: '8690000000555', stockOptionId: so('Filtre kahve › Boy › Büyük') },
+        ]).expect(201)
+      ).body.id;
+      await api(A).put(`/pos/menu/items/${filtre.id}/option-groups`).send({ groupIds: [gid] }).expect(200);
+      // Boy barkodu ürün barkodu olarak verilemez.
+      await api(A).patch(`/pos/menu/items/${ids.ayran}`).send({ barcode: '8690000000555' }).expect(400);
+
+      let t = await open();
+      t = (await cmd(T(), t, { type: 'ADD_ITEM', barcode: '8690000000555' })).ticket;
+      expect(t.lines[0]).toMatchObject({ name: 'Filtre kahve (Büyük)', unitPrice: 10_000 });
+      t = (await cmd(T(), t, { type: 'ADD_ITEM', barcode: '8690000000999' })).ticket;
+      expect(t.lines.map((l: any) => l.name)).toEqual(['Filtre kahve (Büyük)', 'Filtre kahve (Normal)']);
+      await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total });
+      // Büyük 2, normal 1 porsiyon çekirdek: boyun reçetesi düştü (varsayılan ikinci kez düşmez).
+      expect(await level(cekirdek)).toBe(97);
+      const items = (await db.query(`SELECT i.name, i.total FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.external_id = $1 ORDER BY i.name`, [t.id])).rows;
+      expect(items).toEqual([
+        { name: 'Büyük', total: 0 },
+        { name: 'Filtre kahve (Büyük)', total: 10_000 },
+        { name: 'Filtre kahve (Normal)', total: 8_000 },
+        { name: 'Normal', total: 0 },
+      ]);
+    });
+  });
 });

@@ -16,6 +16,9 @@ yapıldı (aşağıda).
 - **Porsiyon (boy).** Grup türü `PORTION`: tam bir seçim; farkı (küçük boyda
   eksi olabilir) ürünün birim fiyatına katılır, adı ürünün yanına yazılır
   ("Latte (Büyük)"). Satış sayıları raporunda boylar ayrı satır olur.
+  Boy stok reçetesindeki boy opsiyonuna bağlanır (porsiyon başına reçete
+  katsayısı: büyük boy iki porsiyon düşer). Boya barkod verilir: okutulunca
+  ürün o boyla eklenir (barkod ürün barkodlarıyla ve diğer boylarla tekil).
 - **Stok ve maliyet.** Seçenek stok reçetesindeki bir opsiyona bağlanır
   (`PosOption.saleKey` = `StockRecipeOption.saleKey`; opsiyonun anahtarı yoksa
   seçeneğinki yazılır). Satışta o opsiyonun reçetesi düşer, zorunlu grubun
@@ -110,6 +113,13 @@ yapıldı (aşağıda).
 
 ## Testler
 
+Not (Jest'in kapanmaması): bir db test dosyasının `beforeAll` kurulumu soğuk
+ts-jest derlemesinde 30 sn'yi aşınca yarım açılmış Nest uygulaması süreci açık
+tutuyor ve Jest kendiliğinden çıkmıyor (`afterAll` `app` tanımsız kaldığı için
+kapatamıyor). Kaynak test altyapısı (`test/helpers.ts` / zaman aşımı), POS kodu
+değil; ısınmış önbellekte ve `--detectOpenHandles` ile tam koşu kendiliğinden
+çıkıyor, açık tutamaç raporlanmıyor.
+
 - API birim: `pos/selection.spec.ts` (seçim kuralları, paylaştırma özellik
   testi), `pos/mirror.spec.ts` (seçimli kalem ve set menünün satış kaydı).
 - API e2e: `test/pos-options.e2e-spec.ts` (yönetim kuralları, paket, seçimli
@@ -172,6 +182,21 @@ seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
 | "Ürün detayında kal", "opsiyon adedini dağıt", "personel ücretsiz ekstra alamaz", not zorunluluğu ayarları | POS-4 (adisyon işlemleri ve ayarlar); adet dağıtımı bizde zaten adet başına (bir adedin seçimi × adet) |
 | Stoklu üründen "Ürünlere opsiyon olarak ekle" toplu akışı | Yok; seçenek stok reçetesine bağlanır (bkz. bilinen eksikler) |
 
+## Plan §10 (POS-2 ek işleri) durumu
+
+| # | Madde | Durum |
+| --- | --- | --- |
+| 1 | Tekli/çoklu, min/maks, gösterim adı (soru) | VAR |
+| 2 | Öğe başına reçete/stok bağı | VAR (`saleKey` → `StockRecipeOption`); "tüm öğelere uygula" YOK (reçete ekranının işi) |
+| 3 | Restoran geneli grup + ürüne özel opsiyon | VAR (ürüne özel = tek ürüne bağlı grup) |
+| 4 | "Opsiyonları adet boyunca dağıt", "eklemeden sonra seçimde kal" | YOK → POS-2b (planın önerisi; terminal profili POS-3 ile). Bizde seçim adet başınadır (bir adedin seçimi × adet) |
+| 5 | Slot kategoriden otomatik, tekrar, alternatif grup, aktif/pasif, kullanıldığı menüler | VAR |
+| 6 | Menü ürününde KDV bileşenlerden (karışık oran) | VAR (kuruş kaybı yok, özellik testi) |
+| 7 | Menüyü fişte tek satır bayrağı, KDS bileşen kartı | YOK → POS-2b (veri) / POS-6 (davranış) |
+| 8 | Porsiyon başına reçete katsayısı ve barkod | VAR (boy ↔ reçete opsiyonu; boy barkodu) |
+| 9 | Kanala göre opsiyon/slot fiyatı | POS-7 |
+| 10 | Koşullu opsiyon | POS-2b adayı |
+
 ## Varsayımlar
 
 - Kardo'daki "ürüne özel opsiyon" ayrı bir kavram olarak açılmadı: tek ürüne
@@ -191,6 +216,7 @@ seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
 
 ## Bilinen eksikler
 
+- Plan §10 madde 4, 7, 10 POS-2b'ye (yukarıdaki tablo).
 - Seçenek ve slot adlarında çok dil yok.
 - Stok kartından "ürünlere opsiyon olarak ekle" toplu akışı yok; seçenek
   yalnız var olan reçete opsiyonuna bağlanır.

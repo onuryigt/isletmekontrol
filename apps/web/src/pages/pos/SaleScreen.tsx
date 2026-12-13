@@ -172,9 +172,16 @@ export function SaleScreen({
         return;
       }
       if (item) return addItem(item);
-      send({ type: 'ADD_ITEM', barcode: code }).then((t) => {
-        setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null);
-      }, fail);
+      // Porsiyon barkodu: sunucu ürünü o boyla ekler; başka zorunlu seçim eksikse ürünün penceresi açılır.
+      send({ type: 'ADD_ITEM', barcode: code }).then(
+        (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
+        (err) => {
+          const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
+          const found = target ? items.find((i) => i.id === target) : undefined;
+          if (found) openChoice(found);
+          else fail(err);
+        },
+      );
     },
     [items, addItem, send, fail, openChoice],
   );

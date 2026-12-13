@@ -62,6 +62,8 @@ interface OptionRow {
   active: boolean;
   stock: StockOptionChoice | null;
   stockChanged: boolean;
+  /** Porsiyon barkodu. */
+  barcode: string;
 }
 
 const intOf = (t: string): number | null => (/^\d{1,2}$/.test(t.trim()) ? Number(t.trim()) : null);
@@ -135,10 +137,12 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     active: o.active,
     stock: o.stock ? { id: o.stock.optionId, label: o.stock.label, cost: o.stock.cost, saleKey: o.saleKey } : null,
     stockChanged: false,
+    barcode: o.barcode ?? '',
   };
 }
 
-const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false });
+const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '' });
+const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
 
 /** En sık KDV oranı (bağlı ürünlerden; yoksa %10): seçeneğin net ek fiyatı için. */
 function commonTax(menu: MenuAdmin, itemIds: string[]): number {
@@ -256,13 +260,15 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    const p = countProblem ?? groupProblem(draft) ?? (rowProblems.some(Boolean) ? 'İşaretli seçenekleri düzeltin.' : null);
+    const badBarcode = portion && rows.some((r) => r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim()));
+    const p = countProblem ?? groupProblem(draft) ?? (rowProblems.some(Boolean) ? 'İşaretli seçenekleri düzeltin.' : null) ?? (badBarcode ? 'Barkod 3-40 karakter, rakam ve harf olmalı.' : null);
     setProblem(p);
     if (p) return;
     const options = rows.map((r, i) => {
       const o: Record<string, unknown> = { ...(r.id ? { id: r.id } : {}), name: r.name.trim(), priceDelta: parsed[i].priceDelta, isDefault: r.isDefault, active: r.active };
       if (!r.id && r.stock) o.stockOptionId = r.stock.id;
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
+      if (portion) o.barcode = r.barcode.trim() || null;
       return o;
     });
     save.mutate({ name: name.trim(), prompt: prompt.trim() || null, kind, ...rules, options }, { onSuccess: onClose });
@@ -445,6 +451,17 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
                               renderInput={(params) => <TextField {...params} label="Stok bağı" placeholder="Reçete opsiyonu ara" helperText={r.stock ? undefined : 'Bağlanınca satışta stoktan düşer, maliyeti görünür.'} />}
                               sx={{ flex: 2, minWidth: 0 }}
                             />
+                            {portion && (
+                              <TextField
+                                label="Barkod"
+                                value={r.barcode}
+                                onChange={(e) => setRow(r.key, { barcode: e.target.value })}
+                                error={tried && !!r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim())}
+                                helperText="Okutulunca ürün bu boyla eklenir"
+                                inputProps={{ inputMode: 'numeric', 'aria-label': `${label} barkodu` }}
+                                sx={{ flex: 1, minWidth: 140 }}
+                              />
+                            )}
                             <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label="Varsayılan" />
                               <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? 'Açık' : 'Tükendi'} />

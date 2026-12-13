@@ -27,7 +27,7 @@ import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
-import { ResolvedChild, resolveSelection, SelectionError } from './selection';
+import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
@@ -222,14 +222,20 @@ export class PosTicketsService {
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer; seçim hatası 400 ve açıklamalı kod. */
-  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto) {
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null) {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
     const def = defs.items.get(menuItemId);
     if (!def) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+    let options = dto.options;
+    if (portionPick && !options) {
+      // Okutulan boy, porsiyon grubunun varsayılanının yerine geçer.
+      const portionGroup = def.groups.find((g) => g.options.some((o) => o.id === portionPick));
+      options = [...defaultOptions(def.groups.filter((g) => g !== portionGroup)), { optionId: portionPick }];
+    }
     try {
-      return resolveSelection(def, { options: dto.options, components: dto.components });
+      return resolveSelection(def, { options, components: dto.components });
     } catch (e) {
-      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: e.code, message: e.message, ...e.details });
+      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: e.code, message: e.message, menuItemId, ...e.details });
       throw e;
     }
   }
@@ -325,14 +331,25 @@ export class PosTicketsService {
         const qty = dto.quantity ?? 1;
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
-        const item = await tx.posMenuItem.findFirst({
+        let item = await tx.posMenuItem.findFirst({
           where: { businessId: ctx.businessId, ...(dto.menuItemId ? { id: dto.menuItemId } : { barcode: dto.barcode!, archivedAt: null }) },
           include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } },
         });
+        // POS-2: porsiyon barkodu → o boyla ürün (diğer gruplar varsayılanla).
+        let portionPick: string | null = null;
+        if (!item && dto.barcode && !dto.menuItemId) {
+          const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
+          const links = opt ? await tx.posMenuItemOptionGroup.findMany({ where: { groupId: opt.groupId, item: { archivedAt: null, active: true } }, select: { itemId: true } }) : [];
+          if (links.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; ürünü ekrandan seçin.');
+          if (opt && links.length === 1) {
+            portionPick = opt.id;
+            item = await tx.posMenuItem.findFirst({ where: { id: links[0].itemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
+          }
+        }
         if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
         const e = effectivePrice(item, item.prices[0]);
         if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
-        const r = await this.resolve(tx, ctx, item.id, dto);
+        const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
         const note = dto.note?.trim() || null;
         const same = top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note);
         if (same) {

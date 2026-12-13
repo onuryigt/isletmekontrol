@@ -83,7 +83,7 @@ function defaultItems() {
   ];
 }
 
-const option = (id: string, name: string, over: Partial<OptionGroupAdmin['options'][number]> = {}) => ({ id, name, priceDelta: 0, isDefault: false, active: true, saleKey: `o:${name}`, stock: null, ...over });
+const option = (id: string, name: string, over: Partial<OptionGroupAdmin['options'][number]> = {}) => ({ id, name, priceDelta: 0, isDefault: false, active: true, saleKey: `o:${name}`, barcode: null, stock: null, ...over });
 
 const group = (over: Partial<OptionGroupAdmin> = {}): OptionGroupAdmin => ({
   id: G_SUT,
@@ -239,6 +239,13 @@ describe('seçenekler: seçim grupları', () => {
     await user.click(await screen.findByRole('option', { name: /Latte › Süt › Yulaf/ }));
     expect(within(row2).getByText('Maliyet ₺9,00')).toBeInTheDocument();
     await user.click(within(row2).getByRole('checkbox', { name: 'Varsayılan' }));
+    // Porsiyonda barkod alanı çıkar; geçersiz barkod gönderilmez.
+    const kucukBarkod = within(dialog).getByLabelText('Küçük barkodu');
+    await user.type(kucukBarkod, '1');
+    await user.click(within(dialog).getByRole('button', { name: 'Grubu ekle' }));
+    expect(await within(dialog).findByText('Barkod 3-40 karakter, rakam ve harf olmalı.')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/option-groups')).toHaveLength(0);
+    await user.type(kucukBarkod, '23456');
     await user.click(within(dialog).getByRole('button', { name: 'Grubu ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/option-groups')).toHaveLength(1));
     expect(api.find('POST', '/pos/option-groups')[0].body).toEqual({
@@ -250,8 +257,8 @@ describe('seçenekler: seçim grupları', () => {
       maxSelect: 1,
       allowRepeat: false,
       options: [
-        { name: 'Küçük', priceDelta: -250, isDefault: false, active: true },
-        { name: 'Yulaf sütlü', priceDelta: 0, isDefault: true, active: true, stockOptionId: STOCK_YULAF },
+        { name: 'Küçük', priceDelta: -250, isDefault: false, active: true, barcode: '123456' },
+        { name: 'Yulaf sütlü', priceDelta: 0, isDefault: true, active: true, stockOptionId: STOCK_YULAF, barcode: null },
       ],
     });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Seçim grubu ekle' })).not.toBeInTheDocument());

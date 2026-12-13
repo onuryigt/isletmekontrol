@@ -133,6 +133,8 @@ export interface OptionAdmin {
   /** false: satış ekranında görünmez (tükendi). */
   active: boolean;
   saleKey: string;
+  /** Porsiyon barkodu: okutulunca ürün bu boyla eklenir. */
+  barcode: string | null;
   /** Bağlı stok reçetesi opsiyonu ve maliyeti (kuruş). */
   stock: { optionId: string; label: string; cost: number | null } | null;
 }
@@ -164,6 +166,8 @@ export interface OptionInput {
   priceDelta?: number;
   isDefault?: boolean;
   active?: boolean;
+  /** Porsiyon barkodu (yalnız porsiyon grubunda); null kaldırır. */
+  barcode?: string | null;
   /** Stok reçetesi opsiyonuna bağla; null bağı kaldırır; verilmezse değişmez. */
   stockOptionId?: string | null;
 }
