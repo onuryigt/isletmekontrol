@@ -48,6 +48,25 @@ describe('bildirimler', () => {
     expect(notificationTarget({ ...target, kind: 'SALES_BEHIND_TARGET' }, 'staff')).toBeNull();
   });
 
+  it('şüpheli işlem bildirimi Fişler sayfasını açar (37. aşama)', () => {
+    const branchId = '33333333-3333-4333-8333-333333333333';
+    const saleId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+    const single = { kind: 'SALES_SUSPICIOUS', entityType: 'SALE', entityId: saleId, link: `/panel/fisler?sekme=supheli&sube=${branchId}&fis=${saleId}` };
+    const batch = { kind: 'SALES_SUSPICIOUS', entityType: 'BRANCH', entityId: branchId, link: `/panel/fisler?sekme=supheli&sube=${branchId}` };
+    expect(notificationTarget(single, 'panel')).toBe(single.link);
+    expect(notificationTarget(batch, 'panel')).toBe(batch.link);
+    // Personel ekranında karşılığı yok.
+    expect(notificationTarget(single, 'staff')).toBeNull();
+    // Bağlantı yoksa ya da başka yeri gösteriyorsa kayıttan kurulur.
+    expect(notificationTarget({ ...single, link: null }, 'panel')).toBe(`/panel/fisler?sekme=supheli&fis=${saleId}`);
+    expect(notificationTarget({ ...batch, link: 'https://kotu.example/panel/fisler' }, 'panel')).toBe(`/panel/fisler?sekme=supheli&sube=${branchId}`);
+    expect(notificationTarget({ ...single, link: '/panel/fisler/../gizlilik' }, 'panel')).toBe(`/panel/fisler?sekme=supheli&fis=${saleId}`);
+    expect(notificationTarget({ ...single, link: null, entityId: '../x?y=1' }, 'panel')).toBe('/panel/fisler?sekme=supheli');
+    expect(notificationTarget({ kind: 'SALES_SUSPICIOUS', entityType: null }, 'panel')).toBe('/panel/fisler?sekme=supheli');
+    // Öbür satış uyarıları eskisi gibi genel bakışa gider.
+    expect(notificationTarget({ ...batch, kind: 'SALES_NO_ACTIVITY' }, 'panel')).toBe('/panel');
+  });
+
   it('panelde okunmamış sayısını gösterir, dokununca okundu sayar ve ilgili ekrana gider', async () => {
     const { api } = renderApp('/panel', {
       ...signedIn,

@@ -66,9 +66,11 @@ function productDetail(): SalesProductDetail {
 }
 
 const saleDetail: SaleDetail = {
-  id: 's1', externalId: 'A-9', receiptNo: '9', branchName: 'Kadıköy', soldAt: '2026-12-11T10:00:00Z', type: 'SALE', status: 'COMPLETED',
-  total: 22_000, discountTotal: 2_000, taxTotal: 2_000, cancelledAt: null, staffName: 'Ali Yılmaz', staffMapped: true,
-  items: [{ name: 'Latte', category: 'Kahve', productCode: null, quantity: 2, unitPrice: 6_000, total: 11_000, taxRateBp: 1000, staffName: 'Ali Yılmaz' }],
+  id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', sourceName: 'Ön kasa', sourceKind: 'API',
+  soldAt: '2026-12-11T10:00:00Z', receivedAt: '2026-12-11T10:00:05Z', type: 'SALE', status: 'COMPLETED',
+  total: 22_000, discountTotal: 2_000, discountPct: 8.3, taxTotal: 2_000, paidTotal: 22_000, cancelledAt: null, cancelledAfterClose: false,
+  staffName: 'Ali Yılmaz', staffMapped: true, flags: [], canReview: false, review: null,
+  items: [{ name: 'Latte', category: 'Kahve', productCode: null, quantity: 2, unitPrice: 6_000, total: 11_000, taxLabel: null, taxRateBp: 1000, staffName: 'Ali Yılmaz' }],
   payments: [{ method: 'CARD', label: 'Kart', amount: 22_000 }],
 };
 

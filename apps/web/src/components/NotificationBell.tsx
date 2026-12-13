@@ -35,6 +35,17 @@ export function notificationTarget(
   n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
   variant: BellVariant,
 ): string | null {
+  // Şüpheli işlem (37. aşama): Fişler sayfasının "Şüpheli işlemler" sekmesi,
+  // şube seçili; tek fişse ayrıntısı açık. Sunucunun bağlantısı yalnızca bu
+  // sayfayı gösteriyorsa kullanılır, değilse kayıttan kurulur.
+  if (n.kind === 'SALES_SUSPICIOUS') {
+    if (variant !== 'panel') return null;
+    if (n.link && /^\/panel\/fisler(\?[\w=&-]*)?$/.test(n.link)) return n.link;
+    const id = n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    if (id && n.entityType === 'SALE') return `/panel/fisler?sekme=supheli&fis=${id}`;
+    if (id && n.entityType === 'BRANCH') return `/panel/fisler?sekme=supheli&sube=${id}`;
+    return '/panel/fisler?sekme=supheli';
+  }
   // Ciro hedefi ve gün içi satış uyarıları: sunucu genel bakışın gününü ve
   // şubesini bağlantıya yazar.
   if (n.kind.startsWith('SALES_')) {

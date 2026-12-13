@@ -140,6 +140,8 @@ model Account {
   posMappings        PosMapping[]
   posDayCloses       PosDayClose[]
   sales              Sale[]
+  saleAlertSettings  SaleAlertSettings[]
+  saleReviews        SaleReview[]
   saleItems          SaleItem[]
   salePayments       SalePayment[]
   payRates           MemberPayRate[]
@@ -222,6 +224,7 @@ model Branch {
   salesSources       SalesSource[]
   salesApiKeys       SalesApiKey[]
   sales              Sale[]
+  saleAlertSettings  SaleAlertSettings[]
   posDayCloses       PosDayClose[]
   salesTarget        BranchSalesTarget?
   salesTargetResults BranchSalesTargetResult[]
@@ -314,6 +317,7 @@ model Membership {
   payRates             MemberPayRate[]
   posMappings          PosMapping[]
   staffSales           Sale[]
+  saleReviews          SaleReview[]
   staffSaleItems       SaleItem[]
 
   @@unique([accountId, userId])
@@ -1402,32 +1406,35 @@ model SalesImport {
 /// Satış fişi (adisyon). İade ayrı bir fiştir (type RETURN); iptal edilen
 /// fiş ciroya girmez ama iptal raporunda görünür.
 model Sale {
-  id                String     @id @default(uuid()) @db.Uuid
-  accountId         String     @map("account_id") @db.Uuid
-  businessId        String     @map("business_id") @db.Uuid
-  branchId          String     @map("branch_id") @db.Uuid
-  sourceId          String     @map("source_id") @db.Uuid
-  importId          String?    @map("import_id") @db.Uuid
+  id                  String     @id @default(uuid()) @db.Uuid
+  accountId           String     @map("account_id") @db.Uuid
+  businessId          String     @map("business_id") @db.Uuid
+  branchId            String     @map("branch_id") @db.Uuid
+  sourceId            String     @map("source_id") @db.Uuid
+  importId            String?    @map("import_id") @db.Uuid
   /// Kaynağın kendi fiş kimliği. Aynı kaynakta tekildir (tekrar gönderim korunur).
-  externalId        String     @map("external_id")
-  receiptNo         String?    @map("receipt_no")
-  soldAt            DateTime   @map("sold_at")
-  type              SaleType   @default(SALE)
-  status            SaleStatus @default(COMPLETED)
+  externalId          String     @map("external_id")
+  receiptNo           String?    @map("receipt_no")
+  soldAt              DateTime   @map("sold_at")
+  type                SaleType   @default(SALE)
+  status              SaleStatus @default(COMPLETED)
   /// KDV dahil, indirim düşülmüş fiş toplamı (kuruş).
-  total             Int
-  discountTotal     Int        @default(0) @map("discount_total")
-  taxTotal          Int?       @map("tax_total")
-  currency          String     @default("TRY")
-  cancelledAt       DateTime?  @map("cancelled_at")
+  total               Int
+  discountTotal       Int        @default(0) @map("discount_total")
+  taxTotal            Int?       @map("tax_total")
+  currency            String     @default("TRY")
+  cancelledAt         DateTime?  @map("cancelled_at")
   /// Kasadaki garson/kasiyer: eşleme anahtarı (kimlik ya da "n:" + ad) ve adı (34. aşama).
-  staffRef          String?    @map("staff_ref")
-  staffName         String?    @map("staff_name")
+  staffRef            String?    @map("staff_ref")
+  staffName           String?    @map("staff_name")
   /// Eşlemeden çözülen personel. Eşleme değişince yeniden yazılır.
-  staffMembershipId String?    @map("staff_membership_id") @db.Uuid
-  createdAt         DateTime   @default(now()) @map("created_at")
-  updatedAt         DateTime   @updatedAt @map("updated_at")
+  staffMembershipId   String?    @map("staff_membership_id") @db.Uuid
+  /// Tamamlanmış olarak alındıktan sonra iptal edildi (37. aşama).
+  cancelledAfterClose Boolean    @default(false) @map("cancelled_after_close")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
 
+  review      SaleReview?
   staffMember Membership?   @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
   account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business    Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -1441,6 +1448,7 @@ model Sale {
   @@unique([accountId, sourceId, externalId])
   @@index([accountId])
   @@index([branchId, soldAt])
+  @@index([branchId, status, soldAt])
   @@index([importId])
   @@index([staffMembershipId])
   @@map("sales")
@@ -2395,4 +2403,62 @@ model PosDayClose {
   @@index([accountId])
   @@index([branchId, businessDate])
   @@map("pos_day_closes")
+}
+
+/// Şubenin şüpheli işlem kuralları (37. aşama). Satır yoksa varsayılanlar geçerlidir
+/// (bkz. src/sales/suspicious.ts).
+model SaleAlertSettings {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  branchId         String   @map("branch_id") @db.Uuid
+  /// Şüpheli işlem olunca bildirim gitsin mi.
+  notifyEnabled    Boolean  @default(true) @map("notify_enabled")
+  /// İptal edilen fişler şüpheli sayılsın mı; en az tutar (kuruş).
+  cancelEnabled    Boolean  @default(true) @map("cancel_enabled")
+  cancelMinTotal   Int      @default(0) @map("cancel_min_total")
+  /// İadeler şüpheli sayılsın mı; en az tutar (kuruş).
+  returnEnabled    Boolean  @default(true) @map("return_enabled")
+  returnMinTotal   Int      @default(0) @map("return_min_total")
+  /// Yüksek indirim: indirimin indirimsiz tutara oranı (yüzde) ve en az indirim tutarı (kuruş).
+  discountEnabled  Boolean  @default(true) @map("discount_enabled")
+  discountMinPct   Int      @default(20) @map("discount_min_pct")
+  discountMinTotal Int      @default(0) @map("discount_min_total")
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId])
+  @@index([accountId])
+  @@map("sale_alert_settings")
+}
+
+enum SaleReviewStatus {
+  /// İncelendi, sorun yok.
+  OK
+  /// İncelendi, sorunlu.
+  ISSUE
+}
+
+/// Şüpheli bir fişin yönetici incelemesi (37. aşama). Fiş başına tek kayıt.
+model SaleReview {
+  id           String           @id @default(uuid()) @db.Uuid
+  accountId    String           @map("account_id") @db.Uuid
+  saleId       String           @unique @map("sale_id") @db.Uuid
+  status       SaleReviewStatus
+  note         String?
+  /// İnceleyen kişi (üyelik) ve o andaki adı.
+  reviewedById String?          @map("reviewed_by_id") @db.Uuid
+  reviewerName String?          @map("reviewer_name")
+  reviewedAt   DateTime         @default(now()) @map("reviewed_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sale     Sale        @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+  reviewer Membership? @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([accountId, saleId])
+  @@index([accountId])
+  @@map("sale_reviews")
 }

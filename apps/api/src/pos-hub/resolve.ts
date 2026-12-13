@@ -30,8 +30,23 @@ interface Scope {
   saleIds?: string[];
 }
 
-function saleFilter(scope: Scope) {
-  return scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty;
+/**
+ * Sorguların fiş tarafı. Belirli fişler verildiyse önce o fişler tek geçişte
+ * `batch` adıyla ayrılır (MATERIALIZED), kalem ve ödemeler bu küçük kümeyle
+ * birleştirilir. Böylece istatistikler hesabı tanımasa da (yeni hesap, ilk
+ * toplu gönderim) sorgunun maliyeti gönderilen fiş sayısıyla sınırlı kalır;
+ * fiş kimlikleri her (kalem, fiş) çifti için yeniden taranmaz.
+ * `cte`: WITH listesine eklenecek tanım (yoksa boş); `from`: `s` takma adlı kaynak.
+ */
+function saleSet(scope: Scope): { cte: Prisma.Sql | null; from: Prisma.Sql } {
+  if (!scope.saleIds) return { cte: null, from: Prisma.sql`sales s` };
+  return {
+    cte: Prisma.sql`batch AS MATERIALIZED (
+      SELECT b.id, b.source_id, b.staff_ref, b.staff_name FROM sales b
+        WHERE b.source_id = ${scope.sourceId}::uuid AND b.id = ANY(${scope.saleIds}::uuid[])
+    )`,
+    from: Prisma.sql`batch s`,
+  };
 }
 
 interface DiscoveredRow {
@@ -48,40 +63,40 @@ interface DiscoveredRow {
  */
 export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = {}): Promise<number> {
   if (scope.saleIds && scope.saleIds.length === 0) return 0;
-  const f = saleFilter(scope);
+  const { cte, from } = saleSet(scope);
   const k = (kind: PosMappingKind) => Prisma.sql`${kind}::"PosMappingKind"`;
   const seen = opts.full
     ? Prisma.sql`seen_count = EXCLUDED.seen_count`
     : Prisma.sql`seen_count = pos_mappings.seen_count + EXCLUDED.seen_count`;
   const rows = await tx.$queryRaw<DiscoveredRow[]>(Prisma.sql`
-    WITH found AS (
+    WITH ${cte ? Prisma.sql`${cte},` : Prisma.empty} found AS (
       SELECT ${k('PRODUCT')} AS kind, si.product_key AS key, max(si.name) AS label, count(*)::int AS n
-        FROM sale_items si JOIN sales s ON s.id = si.sale_id
-        WHERE s.source_id = ${scope.sourceId}::uuid AND si.product_key IS NOT NULL ${f}
+        FROM sale_items si JOIN ${from} ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.product_key IS NOT NULL
         GROUP BY si.product_key
       UNION ALL
       SELECT ${k('CATEGORY')}, si.category_key, max(si.category), count(*)::int
-        FROM sale_items si JOIN sales s ON s.id = si.sale_id
-        WHERE s.source_id = ${scope.sourceId}::uuid AND si.category_key IS NOT NULL ${f}
+        FROM sale_items si JOIN ${from} ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.category_key IS NOT NULL
         GROUP BY si.category_key
       UNION ALL
       SELECT ${k('TAX')}, si.tax_key, max(COALESCE(si.tax_label, si.tax_key)), count(*)::int
-        FROM sale_items si JOIN sales s ON s.id = si.sale_id
-        WHERE s.source_id = ${scope.sourceId}::uuid AND si.tax_key IS NOT NULL ${f}
+        FROM sale_items si JOIN ${from} ON s.id = si.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND si.tax_key IS NOT NULL
         GROUP BY si.tax_key
       UNION ALL
       SELECT ${k('PAYMENT')}, sp.label_key, max(COALESCE(sp.label, sp.method::text)), count(*)::int
-        FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
-        WHERE s.source_id = ${scope.sourceId}::uuid AND sp.label_key IS NOT NULL ${f}
+        FROM sale_payments sp JOIN ${from} ON s.id = sp.sale_id
+        WHERE s.source_id = ${scope.sourceId}::uuid AND sp.label_key IS NOT NULL
         GROUP BY sp.label_key
       UNION ALL
       SELECT ${k('STAFF')}, x.key, max(x.label), count(DISTINCT x.sale_id)::int FROM (
         SELECT s.id AS sale_id, s.staff_ref AS key, COALESCE(s.staff_name, s.staff_ref) AS label
-          FROM sales s WHERE s.source_id = ${scope.sourceId}::uuid AND s.staff_ref IS NOT NULL ${f}
+          FROM ${from} WHERE s.source_id = ${scope.sourceId}::uuid AND s.staff_ref IS NOT NULL
         UNION ALL
         SELECT s.id, si.staff_ref, COALESCE(si.staff_name, si.staff_ref)
-          FROM sale_items si JOIN sales s ON s.id = si.sale_id
-          WHERE s.source_id = ${scope.sourceId}::uuid AND si.staff_ref IS NOT NULL ${f}
+          FROM sale_items si JOIN ${from} ON s.id = si.sale_id
+          WHERE s.source_id = ${scope.sourceId}::uuid AND si.staff_ref IS NOT NULL
       ) x GROUP BY x.key
     )
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, updated_at)
@@ -128,7 +143,8 @@ async function applyAutoRules(tx: Tx, sourceId: string, fresh: DiscoveredRow[]) 
  */
 export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MAPPING_KINDS): Promise<void> {
   if (scope.saleIds && scope.saleIds.length === 0) return;
-  const f = saleFilter(scope);
+  const { cte, from } = saleSet(scope);
+  const withSet = cte ? Prisma.sql`WITH ${cte}` : Prisma.empty;
   const want = new Set(kinds);
   const lookup = (kind: PosMappingKind, col: Prisma.Sql, keyExpr: Prisma.Sql) =>
     Prisma.sql`(SELECT m.${col} FROM pos_mappings m WHERE m.source_id = s.source_id AND m.kind = ${kind}::"PosMappingKind" AND m.external_key = ${keyExpr} AND NOT m.ignored)`;
@@ -142,18 +158,18 @@ export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MA
   if (want.has('STAFF')) itemSets.push(Prisma.sql`staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('si.staff_ref'))}`);
   if (itemSets.length) {
     await tx.$executeRaw(Prisma.sql`
-      UPDATE sale_items si SET ${Prisma.join(itemSets, ', ')}
-      FROM sales s WHERE s.id = si.sale_id AND s.source_id = ${scope.sourceId}::uuid ${f}`);
+      ${withSet} UPDATE sale_items si SET ${Prisma.join(itemSets, ', ')}
+      FROM ${from} WHERE s.id = si.sale_id AND s.source_id = ${scope.sourceId}::uuid`);
   }
   if (want.has('STAFF')) {
     await tx.$executeRaw(Prisma.sql`
       UPDATE sales s SET staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('s.staff_ref'))}
-      WHERE s.source_id = ${scope.sourceId}::uuid ${f}`);
+      WHERE s.source_id = ${scope.sourceId}::uuid ${scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty}`);
   }
   if (want.has('PAYMENT')) {
     await tx.$executeRaw(Prisma.sql`
-      UPDATE sale_payments sp SET method = COALESCE(${lookup('PAYMENT', raw('payment_method'), raw('sp.label_key'))}, sp.method)
-      FROM sales s WHERE s.id = sp.sale_id AND s.source_id = ${scope.sourceId}::uuid ${f}`);
+      ${withSet} UPDATE sale_payments sp SET method = COALESCE(${lookup('PAYMENT', raw('payment_method'), raw('sp.label_key'))}, sp.method)
+      FROM ${from} WHERE s.id = sp.sale_id AND s.source_id = ${scope.sourceId}::uuid`);
   }
 }
 

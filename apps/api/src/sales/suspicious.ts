@@ -1,0 +1,118 @@
+/**
+ * Şüpheli işlem kuralları (37. aşama): hangi fiş yöneticinin bakması
+ * gereken bir işlemdir. Saf işlevler; veritabanı sorgusundaki koşullar
+ * (bkz. sale-alerts.service.ts) bunlarla aynı kuralı uygular.
+ *
+ * Türler:
+ *  - CANCELLED: fiş iptal edilmiş.
+ *  - CANCELLED_AFTER_CLOSE: fiş önce tamamlanmış olarak geldi, sonra iptal edildi.
+ *  - RETURN: iade fişi.
+ *  - HIGH_DISCOUNT: indirim, indirimsiz tutarın belirli bir yüzdesini aşıyor.
+ * Tutarlar kuruştur.
+ */
+import { formatTl } from './targets';
+
+export const SUSPICIOUS_KINDS = ['CANCELLED_AFTER_CLOSE', 'CANCELLED', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export type SuspiciousKind = (typeof SUSPICIOUS_KINDS)[number];
+
+export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
+  CANCELLED_AFTER_CLOSE: 'Kapandıktan sonra iptal',
+  CANCELLED: 'İptal',
+  RETURN: 'İade',
+  HIGH_DISCOUNT: 'Yüksek indirim',
+};
+
+export interface AlertRules {
+  notifyEnabled: boolean;
+  cancelEnabled: boolean;
+  cancelMinTotal: number;
+  returnEnabled: boolean;
+  returnMinTotal: number;
+  discountEnabled: boolean;
+  discountMinPct: number;
+  discountMinTotal: number;
+}
+
+/** Şube ayar girmemişse geçerli kurallar. */
+export const DEFAULT_RULES: Readonly<AlertRules> = Object.freeze({
+  notifyEnabled: true,
+  cancelEnabled: true,
+  cancelMinTotal: 0,
+  returnEnabled: true,
+  returnMinTotal: 0,
+  discountEnabled: true,
+  discountMinPct: 20,
+  discountMinTotal: 0,
+});
+
+export interface FlaggableSale {
+  type: 'SALE' | 'RETURN';
+  status: 'COMPLETED' | 'CANCELLED';
+  total: number;
+  discountTotal: number;
+  cancelledAfterClose?: boolean;
+}
+
+/** İndirimin indirimsiz tutara oranı (yüzde, bir ondalık). İndirim yoksa 0. */
+export function discountPct(total: number, discountTotal: number): number {
+  const list = total + discountTotal;
+  if (discountTotal <= 0 || list <= 0) return 0;
+  return Math.round((discountTotal / list) * 1000) / 10;
+}
+
+/** İndirim kuralı tamsayı karşılaştırmasıyla (sorgudaki koşulla birebir aynı). */
+function isHighDiscount(total: number, discountTotal: number, r: AlertRules): boolean {
+  if (discountTotal <= 0 || discountTotal < r.discountMinTotal) return false;
+  return discountTotal * 100 >= r.discountMinPct * (total + discountTotal);
+}
+
+/** Fişin şüpheli işlem türleri (yoksa boş). İptal edilmiş fişte yalnızca iptal türü döner. */
+export function flagsOf(s: FlaggableSale, rules: AlertRules = DEFAULT_RULES): SuspiciousKind[] {
+  if (s.status === 'CANCELLED') {
+    if (!rules.cancelEnabled || s.total < rules.cancelMinTotal) return [];
+    return [s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'];
+  }
+  const out: SuspiciousKind[] = [];
+  if (s.type === 'RETURN' && rules.returnEnabled && s.total >= rules.returnMinTotal) out.push('RETURN');
+  if (s.type === 'SALE' && rules.discountEnabled && isHighDiscount(s.total, s.discountTotal, rules)) out.push('HIGH_DISCOUNT');
+  return out;
+}
+
+export interface AlertEvent {
+  kind: SuspiciousKind;
+  receipt: string;
+  total: number;
+  discountTotal: number;
+  staffName: string | null;
+}
+
+const SINGLE_TITLE: Record<SuspiciousKind, string> = {
+  CANCELLED_AFTER_CLOSE: 'kapanmış fiş sonradan iptal edildi',
+  CANCELLED: 'fiş iptal edildi',
+  RETURN: 'iade yapıldı',
+  HIGH_DISCOUNT: 'yüksek indirim yapıldı',
+};
+
+const COUNT_WORD: Record<SuspiciousKind, string> = {
+  CANCELLED_AFTER_CLOSE: 'kapandıktan sonra iptal',
+  CANCELLED: 'iptal',
+  RETURN: 'iade',
+  HIGH_DISCOUNT: 'yüksek indirim',
+};
+
+/** Bir şubenin aynı anda gelen şüpheli işlemleri için tek bildirim metni. */
+export function alertMessage(branchName: string, events: AlertEvent[]): { title: string; body: string } {
+  if (events.length === 1) {
+    const e = events[0];
+    const parts = [`Fiş ${e.receipt}`, formatTl(e.total)];
+    if (e.kind === 'HIGH_DISCOUNT') parts.push(`indirim ${formatTl(e.discountTotal)} (%${discountPct(e.total, e.discountTotal).toLocaleString('tr-TR')})`);
+    if (e.staffName) parts.push(e.staffName);
+    return { title: `${branchName}: ${SINGLE_TITLE[e.kind]}`, body: parts.join(' · ') };
+  }
+  const counts = SUSPICIOUS_KINDS.map((k) => ({ k, n: events.filter((e) => e.kind === k).length })).filter((c) => c.n > 0);
+  const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : e.total), 0);
+  return {
+    title: `${branchName}: ${events.length} şüpheli işlem`,
+    body: `${counts.map((c) => `${c.n} ${COUNT_WORD[c.k]}`).join(', ')} · toplam ${formatTl(sum)}`,
+  };
+}
