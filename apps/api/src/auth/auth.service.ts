@@ -173,6 +173,8 @@ export class AuthService {
       role,
       membershipId: access.membershipId,
       permissions: access.permissionMap(),
+      /** Kişiye özel izin istisnalarıyla değişen izinler (54. aşama). */
+      overrides: access.overrideMap(),
       modules: access.moduleMap(),
       units: access.directUnits(),
     };

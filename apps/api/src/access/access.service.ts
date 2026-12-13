@@ -26,6 +26,13 @@ export class AccessService {
       });
       if (!membership) return { ok: false, reason: 'NOT_MEMBER' } as const;
       const moduleState = await loadModuleState(tx, accountId);
+      // Kişiye özel izin istisnaları (54. aşama); süresi dolanlar sayılmaz.
+      const overrides = membership.role.isOwner
+        ? []
+        : await tx.memberPermissionOverride.findMany({
+            where: { membershipId: membership.id, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            select: { permission: true, effect: true, scope: true },
+          });
       const access = new Access({
         userId,
         accountId,
@@ -41,6 +48,7 @@ export class AccessService {
           .filter((u) => u.branch)
           .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
         modules: moduleState.active,
+        overrides: overrides.map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),
       });
       // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.
       const state = effectiveAccountState(membership.account);

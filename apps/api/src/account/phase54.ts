@@ -2,6 +2,8 @@
  * 54. aşamanın denetleyicileri ve servisleri tek yerde: app.module.ts
  * yalnızca bu iki listeyi yayar (paralel fazlarla çakışmayı azaltmak için).
  */
+import { PermissionOverridesController } from '../access/permission-overrides.controller';
+import { PermissionOverridesService } from '../access/permission-overrides';
 import { SettingsController } from '../settings/settings.controller';
 import { SettingsService } from '../settings/settings.service';
 import { AccountController } from './account.controller';
@@ -9,5 +11,5 @@ import { AccountFileStorage } from './account-files';
 import { AccountService } from './account.service';
 import { SessionsService } from './sessions.service';
 
-export const PHASE54_CONTROLLERS = [AccountController, SettingsController];
-export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService];
+export const PHASE54_CONTROLLERS = [AccountController, SettingsController, PermissionOverridesController];
+export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService, PermissionOverridesService];
