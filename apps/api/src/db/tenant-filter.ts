@@ -236,6 +236,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosApprovalRule: 'accountId',
   PosApproval: 'accountId',
   PosPromotion: 'accountId',
+  // POS-5
+  PosRefund: 'accountId',
+  PosAccountEntry: 'accountId',
+  PosStaffPoints: 'accountId',
+  PosStaffPointTx: 'accountId',
+  PosStaffPointLog: 'accountId',
+  PosStaffPurchase: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

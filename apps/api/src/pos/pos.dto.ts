@@ -5,14 +5,18 @@ const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
-const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+// POS-5: MOBILE, ACCOUNT (cari), LOYALTY (sadakat puanı), UNPAID (ödenmez), STAFF_POINTS (personel puanı).
+const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER', 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 const ITEM_KINDS = ['ITEM', 'SET'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 // POS-1b
 const SALE_UNITS = ['PIECE', 'KG'] as const;
 export type SaleUnit = (typeof SALE_UNITS)[number];
-export const TERMINAL_TYPES = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'] as const;
+// POS-5: BANK_QR (banka QR ödemesi; sağlayıcı arayüzünde yer tutucu, sahte sürücüyle).
+/** POS-5: hızlı ödeme kısayolları. */
+export const SHORTCUT_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+export const TERMINAL_TYPES = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP', 'BANK_QR'] as const;
 export type TerminalType = (typeof TERMINAL_TYPES)[number];
 const BARCODE = /^[0-9A-Za-z\-.]{3,40}$/;
 const BARCODE_MSG = { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.', each: true };
@@ -230,6 +234,12 @@ export class CreatePaymentMethodDto {
   @IsOptional() @IsBoolean() openDrawer?: boolean;
   @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
   @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
+  // POS-5: sağlayıcı, hızlı ödeme ve kısayol, sadakat izni, bahşiş
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(1, 40) provider?: string | null;
+  @IsOptional() @IsBoolean() fastPayment?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(SHORTCUT_KEYS) shortcutKey?: string | null;
+  @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
+  @IsOptional() @IsBoolean() allowTip?: boolean;
 }
 
 export class UpdatePaymentMethodDto {
@@ -242,6 +252,12 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @IsBoolean() openDrawer?: boolean;
   @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
   @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
+  // POS-5: sağlayıcı, hızlı ödeme ve kısayol, sadakat izni, bahşiş
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(1, 40) provider?: string | null;
+  @IsOptional() @IsBoolean() fastPayment?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(SHORTCUT_KEYS) shortcutKey?: string | null;
+  @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
+  @IsOptional() @IsBoolean() allowTip?: boolean;
 }
 
 // ---- POS-2: seçim grupları, set menü slotları, hazır notlar ----
@@ -407,7 +423,28 @@ export const COMMAND_TYPES = [
   'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE',
   // POS-4
   'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
+  // POS-5
+  'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND',
 ] as const;
+
+/** POS-5: ödeme biçimi. FULL: kalanın tamamı (kalem gönderilmez); AMOUNT: serbest tutar; ITEMS: kalem bazlı; SPLIT: süren bölmenin sıradaki payı. */
+export const PAY_MODES = ['FULL', 'AMOUNT', 'ITEMS', 'SPLIT'] as const;
+export type PayMode = (typeof PAY_MODES)[number];
+/** POS-5: 1/n bölmede kişi sayısı sınırı (Kardo `MAX_SPLIT_COUNT = 999`, kod/B-odeme.md §1.3). */
+export const MIN_SPLIT = 2;
+export const MAX_SPLIT = 999;
+
+export class SplitPartDto {
+  @Transform(trim) @IsString() @Length(1, 40) label!: string;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines!: MoveLineDto[];
+}
+
+/** POS-5 SET_SPLIT: EQUAL (1/n) ya da ITEMS (kişiye/kaleme göre parçalar); null: bölmeyi bitir. */
+export class SplitDto {
+  @IsIn(['EQUAL', 'ITEMS']) mode!: 'EQUAL' | 'ITEMS';
+  @IsOptional() @IsInt() @Min(MIN_SPLIT) @Max(MAX_SPLIT) parts?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => SplitPartDto) groups?: SplitPartDto[];
+}
 
 /** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
 export class ApprovalPinDto {
@@ -478,4 +515,24 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
   /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  // ---- POS-5: ödeme, bölme, iade ----
+  /** PAY: ödeme biçimi (verilmezse `amount` varsa AMOUNT, yoksa FULL). ITEMS'ta kalemler `lines` ile gelir. */
+  @IsOptional() @IsIn(PAY_MODES) mode?: PayMode;
+  /** PAY: bahşiş (kuruş; adisyon toplamına sayılmaz). */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) tip?: number;
+  /** PAY (ACCOUNT): cari hesap. */
+  @IsOptional() @IsUUID() partyId?: string;
+  /** PAY (STAFF_POINTS, PIN yolu): puanıyla alan personel ve PIN'i. QR yolu ayrı uçtan. */
+  @IsOptional() @IsUUID() staffMembershipId?: string;
+  @IsOptional() @IsString() @Length(4, 6) staffPin?: string;
+  /** PAY (LOYALTY): müşteri telefonla tanındıysa SMS kodu; kart koduyla tanındıysa gerekmez. */
+  @IsOptional() @IsString() @Length(4, 8) loyaltyCode?: string;
+  /** SET_SPLIT: süren bölme (null: bitir). */
+  @IsOptional() @ValidateIf(nullable) @ValidateNested() @Type(() => SplitDto) split?: SplitDto | null;
+  /** PAYMENT_VOID / PAYMENT_EDIT: ödeme. PAYMENT_EDIT'te yeni yöntem `paymentMethodId`. */
+  @IsOptional() @IsUUID() paymentId?: string;
+  /** REFUND: stoğa geri al (ürün iadesi). Verilmezse true. */
+  @IsOptional() @IsBoolean() restock?: boolean;
+  /** İstemciden gelen cihaz doğrulamasını atlama alanı kabul edilmez (400 POS_SKIP_VALIDATION_REJECTED); yöntem ayarı geçerlidir. */
+  @IsOptional() skipDeviceValidation?: unknown;
 }
