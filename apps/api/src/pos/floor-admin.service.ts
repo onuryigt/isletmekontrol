@@ -277,6 +277,9 @@ export class PosFloorAdminService {
         data: { fixtures: dto.fixtures as unknown as Prisma.InputJsonValue, layoutVersion: { increment: 1 }, updatedByName: await actorName(tx, access) },
         include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
       });
+      const movedFrom = [...new Set(known.filter((k) => k.areaId !== a.id).map((k) => k.areaId))];
+      // Masa başka bölümden geldiyse o bölümün yerleşimi de değişti: eski yerleşimle kayıt masayı geri taşımasın.
+      if (movedFrom.length) await tx.posArea.updateMany({ where: { id: { in: movedFrom } }, data: { layoutVersion: { increment: 1 } } });
       const moved = known.filter((k) => k.areaId !== a.id).length;
       await audit(tx, access, { action: 'pos.layout_saved', entityType: 'PosArea', entityId: id, meta: { tables: dto.tables.length, fixtures: dto.fixtures.length, removed: removed.length, moved } });
       return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), branchId: a.branchId };

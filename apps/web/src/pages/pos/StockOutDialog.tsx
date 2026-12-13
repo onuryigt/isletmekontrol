@@ -143,7 +143,7 @@ function Row({ name, group, out, busy, onChange, line, crit }: { name: string; g
         </Typography>
       </Box>
       {out && <Chip size="small" label="Tükendi" sx={{ color: crit, fontWeight: 700 }} variant="outlined" />}
-      <Switch checked={out} disabled={busy} onChange={(e) => onChange(e.target.checked)} inputProps={{ 'aria-labelledby': id, 'aria-label': `${group ? `${group}: ` : ''}${name} tükendi` }} />
+      <Switch checked={out} disabled={busy} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-label': `${group ? `${group}: ` : ''}${name} tükendi` } }} />
     </Box>
   );
 }

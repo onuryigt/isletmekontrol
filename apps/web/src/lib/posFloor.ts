@@ -411,8 +411,9 @@ export function matchTable(t: { name: string }, area: { name: string }, q: strin
   const query = n(q);
   if (!query) return true;
   const name = n(t.name);
-  if (/^\d+$/.test(query)) return name.replace(/\D/g, '') === query || name === query;
-  return name.includes(query) || `${n(area.name)} ${name}`.includes(query);
+  const all = `${n(area.name)} ${name}`;
+  // Her kelime eşleşmeli; sayı masa numarasıyla tam eşleşir ("3" Masa 13'ü bulmaz).
+  return query.split(' ').every((w) => (/^\d+$/.test(w) ? name.replace(/\D/g, '') === w || name === w : all.includes(w)));
 }
 
 /** Masa planı ve adisyon için kısa masa adı: "Bahçe · Masa 3". */

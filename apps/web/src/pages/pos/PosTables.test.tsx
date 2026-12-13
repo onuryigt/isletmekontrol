@@ -1,0 +1,389 @@
+/**
+ * POS-3 satış ekranı: masa planı, masa açma, kira (kilit) ve devralma,
+ * sipariş terminali, canlı akış (olay, yeniden bağlanma, kopma), tükendi.
+ */
+import { CacheProvider } from '@emotion/react';
+import { ThemeProvider } from '@mui/material/styles';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
+import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorView, layoutProblem, lockedByOther, matchTable, minutesSince, openMinutes, serverClock, tableState, type TerminalSettings } from '../../lib/posFloor';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { freshEmotionCache } from '../../test/emotion';
+import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
+import { makeTheme } from '../../theme';
+import { connectLive, parseSse } from './liveStream';
+import { PosScreen } from './PosScreenPage';
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+// ---- Saf mantık ----
+
+describe('masa durumu, renk eşiği, arama (posFloor)', () => {
+  const t = (o: Partial<{ itemCount: number; billRequestedAt: string | null; payingAt: string | null }> = {}) => ({ itemCount: 0, billRequestedAt: null, payingAt: null, ...o });
+  it('altı durum ve çoklu adisyonda en ileri durum', () => {
+    expect(tableState([], null)).toBe('EMPTY');
+    expect(tableState([], '2026-12-13T10:00:00Z')).toBe('DIRTY');
+    expect(tableState([t()], null)).toBe('WAITING');
+    expect(tableState([t({ itemCount: 1 })], null)).toBe('OPEN');
+    expect(tableState([t({ itemCount: 1 }), t({ billRequestedAt: 'x' })], null)).toBe('BILL');
+    expect(tableState([t({ payingAt: 'x' })], null)).toBe('PAYING');
+  });
+  it('30/60 dk eşikli renk (saat sahte)', () => {
+    const rules = [
+      { minutes: 30, color: '#E6A700' },
+      { minutes: 60, color: '#D14343' },
+    ];
+    const opened = '2026-12-13T12:00:00Z';
+    const at = (min: number) => Date.parse(opened) + min * 60_000;
+    expect(colorFor(openMinutes([{ openedAt: opened }], at(29)), rules)).toBeNull();
+    expect(colorFor(openMinutes([{ openedAt: opened }], at(30)), rules)).toBe('#E6A700');
+    expect(colorFor(openMinutes([{ openedAt: opened }], at(61)), rules)).toBe('#D14343');
+    expect(colorFor(null, rules)).toBeNull();
+  });
+  it('sunucu saati farkı ve süre', () => {
+    const clock = serverClock('2026-12-13T12:00:00.000Z', Date.parse('2026-12-13T11:50:00.000Z'));
+    expect(clock(Date.parse('2026-12-13T11:50:00.000Z'))).toBe(Date.parse('2026-12-13T12:00:00.000Z'));
+    expect(minutesSince('2026-12-13T11:00:00Z', Date.parse('2026-12-13T12:15:30Z'))).toBe(75);
+  });
+  it('masa arama: numara tam eşleşir, metin bölümle', () => {
+    const area = { name: 'Bahçe' };
+    expect(matchTable({ name: 'Masa 3' }, area, '3')).toBe(true);
+    expect(matchTable({ name: 'Masa 13' }, area, '3')).toBe(false);
+    expect(matchTable({ name: 'Masa 3' }, area, 'bahçe 3')).toBe(true);
+  });
+  it('kira personel bazlı ve süreli', () => {
+    const lock = { membershipId: 'm-ali', name: 'Ali', terminalId: 'x', terminalName: 'El 1', since: null, expiresAt: '2026-12-13T12:01:00Z' };
+    expect(lockedByOther(lock, 'm-ayse', Date.parse('2026-12-13T12:00:00Z'))).toBe(true);
+    expect(lockedByOther(lock, 'm-ali', Date.parse('2026-12-13T12:00:00Z'))).toBe(false);
+    expect(lockedByOther(lock, 'm-ayse', Date.parse('2026-12-13T12:02:00Z'))).toBe(false);
+  });
+  it('yerleşim denetimi döndürülmüş masayı hesaba katar', () => {
+    expect(layoutProblem({ cols: 4, rows: 2 }, [{ name: 'A', x: 0, y: 0, w: 2, h: 1, rotation: 90 }])).toBeNull();
+    expect(layoutProblem({ cols: 4, rows: 2 }, [{ name: 'A', x: 0, y: 1, w: 2, h: 1, rotation: 90 }])).toMatch(/taşıyor/);
+  });
+});
+
+describe('canlı akış (liveStream)', () => {
+  it('SSE ayrıştırma: yarım blok bekletilir, yorum atlanır', () => {
+    const r = parseSse('retry: 3000\n\n: ping\n\nevent: ticket\ndata: {"ticketId":"t1"}\n\nevent: fl');
+    expect(r.events).toEqual([{ event: 'ticket', data: '{"ticketId":"t1"}' }]);
+    expect(r.rest).toBe('event: fl');
+  });
+
+  it('kopunca yoklamaya düşer, yeniden bağlanınca tazeleme ister; 401 kalıcıdır', async () => {
+    const statuses: string[] = [];
+    const events: string[] = [];
+    let call = 0;
+    let fatal: unknown = null;
+    const fetchImpl = (async () => {
+      call++;
+      if (call === 1) return sse(['event: hello\ndata: {}\n\n', 'event: ticket\ndata: {"ticketId":"t1","version":2}\n\n']); // sonra kapanır
+      if (call === 2) throw new TypeError('ağ yok');
+      if (call === 3) return sse(['event: hello\ndata: {}\n\n'], true);
+      return new Response(JSON.stringify({ statusCode: 401, code: 'POS_SESSION_REQUIRED', message: 'x' }), { status: 401 });
+    }) as typeof fetch;
+    const stop = connectLive({ fetchImpl, headers: () => ({}), onEvent: (e) => events.push(e.type), onStatus: (s) => statuses.push(s), onReconnected: () => events.push('reconnected'), onFatal: (e) => (fatal = e), backoffMs: [1, 1, 1] });
+    await waitFor(() => expect(events).toContain('reconnected'));
+    expect(events.slice(0, 2)).toEqual(['hello', 'ticket']);
+    expect(statuses).toContain('polling');
+    expect(statuses[statuses.length - 1]).toBe('live');
+    stop();
+    expect(fatal).toBeNull();
+
+    // Kalıcı hata: yeniden denenmez.
+    const calls: number[] = [];
+    let f2: unknown = null;
+    const stop2 = connectLive({ fetchImpl: (async () => { calls.push(1); return new Response('{}', { status: 401 }); }) as typeof fetch, headers: () => ({}), onEvent: () => undefined, onStatus: () => undefined, onFatal: (e) => (f2 = e), backoffMs: [1] });
+    await waitFor(() => expect(f2).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(1);
+    stop2();
+  });
+});
+
+/** SSE gövdesi; `hold` true ise akış açık kalır. */
+function sse(chunks: string[], hold = false) {
+  const enc = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const ch of chunks) c.enqueue(enc.encode(ch));
+      if (!hold) c.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+/** Testin denetlediği canlı akış: `push` ile olay gönderilir. */
+function liveChannel() {
+  const enc = new TextEncoder();
+  let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let opened = 0;
+  return {
+    get opened() {
+      return opened;
+    },
+    response() {
+      opened++;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          ctrl = c;
+          c.enqueue(enc.encode('event: hello\ndata: {"serverNow":"2026-12-13T12:00:00.000Z"}\n\n'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    },
+    push(type: string, data: object) {
+      ctrl?.enqueue(enc.encode(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
+    },
+    drop() {
+      ctrl?.error(new Error('koptu'));
+    },
+  };
+}
+
+// ---- Ekran ----
+
+const terminal = { id: 'term-1', name: 'Salon 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
+const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
+const ITEM_CAY = '0a000000-0000-4000-8000-000000000001';
+const ITEM_TOST = '0a000000-0000-4000-8000-000000000002';
+const pkg: SalePackage = {
+  version: 'v1',
+  terminal,
+  categories: [{ id: 'c1', name: 'İçecekler', color: null, sortOrder: 0 }],
+  items: [
+    { id: ITEM_CAY, categoryId: 'c1', name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] },
+    { id: ITEM_TOST, categoryId: 'c1', name: 'Tost', code: null, barcode: null, price: 6000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'ITEM', groupIds: [], slots: [], soldOut: true },
+  ],
+  optionGroups: [],
+  notePresets: [],
+  paymentMethods: [{ id: '0b000000-0000-4000-8000-000000000001', kind: 'CASH', name: 'Nakit' }],
+};
+
+function cfgOf(over: Partial<typeof DEFAULT_SETTINGS> = {}, role: TerminalSettings['role'] = 'CASHIER', can = { takeover: true, stockOut: true, assignWaiter: true }): TerminalSettings {
+  return { role, roleLabel: role, profile: { id: 'p1', name: 'Salon' }, bridge: null, settings: { ...DEFAULT_SETTINGS, ...over }, source: {} as TerminalSettings['source'], version: JSON.stringify([over, role]), can };
+}
+
+const now = new Date().toISOString();
+const table = (o: Partial<FloorTable>): FloorTable => ({ id: 'tb-1', name: 'Masa 1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4, dirtyAt: null, state: 'EMPTY', minutesOpen: null, tickets: [], ...o });
+
+function ticketOf(o: Partial<Ticket> = {}): Ticket {
+  return {
+    id: 'tk-1', number: 41, status: 'OPEN', version: 1, orderType: 'DINE_IN', openedAt: now, openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Salon 1', businessDate: '2026-12-13',
+    total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [],
+    tableId: 'tb-1', tableName: 'Masa 1', areaName: 'Salon', guestCount: 3, customerName: null, waiterMembershipId: 'm-ayse', waiterName: 'Ayşe Yılmaz', billRequestedAt: null, payingAt: null, lastOrderAt: null, lock: null,
+    ...o,
+  };
+}
+
+function floorOf(tables: FloorTable[], quick: FloorView['quickTickets'] = []): FloorView {
+  return {
+    serverNow: new Date().toISOString(),
+    settingsVersion: 'v',
+    areas: [
+      { id: 'a1', name: 'Salon', gridCols: 4, gridRows: 3, showPlan: true, colorRules: [{ minutes: 30, color: '#E6A700' }], fixtures: [{ id: 'f1', kind: 'CASHIER', x: 3, y: 2, w: 1, h: 1, rotation: 0 }], tables },
+      { id: 'a2', name: 'Bahçe', gridCols: 4, gridRows: 3, showPlan: false, colorRules: [], fixtures: [], tables: [table({ id: 'tb-9', name: 'B1', x: 0, y: 0 })] },
+    ],
+    quickTickets: quick,
+  };
+}
+
+function renderPos(routes: Record<string, Route>, live?: ReturnType<typeof liveChannel>) {
+  localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
+  sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
+  const api = fakeApi(routes);
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/pos/stream')) {
+      if (!live) return new Response('{}', { status: 404 });
+      return live.response();
+    }
+    return api.fetchImpl(input, init);
+  }) as typeof fetch;
+  render(
+    <CacheProvider value={freshEmotionCache()}>
+      <ThemeProvider theme={makeTheme('light')}>
+        <PosScreen fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} />
+      </ThemeProvider>
+    </CacheProvider>,
+  );
+  return api;
+}
+
+function baseRoutes(cfg: TerminalSettings, floor: () => FloorView, extra: Record<string, Route> = {}): Record<string, Route> {
+  const home: TerminalHome = { terminal, staff: [{ membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY', locked: false }, { membershipId: 'm-ali', name: 'Ali Demir', initials: 'AD', locked: false }], settings: cfg };
+  return {
+    'GET /pos/terminal': home,
+    'GET /pos/session': { staff: session.staff, terminal },
+    'GET /pos/terminal/settings': cfg,
+    'GET /pos/menu/terminal': pkg,
+    'GET /pos/floor': () => floor(),
+    'GET /pos/tickets': [],
+    'POST /pos/tickets/tk-1/unlock': { ticket: ticketOf(), released: true },
+    ...extra,
+  };
+}
+
+describe('masa planı (POS-3)', () => {
+  it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
+    let opened: Ticket | null = null;
+    const cmds: FakeRequest[] = [];
+    const api = renderPos(
+      baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: true, afterOrder: 'TABLES' }), () => floorOf([table({}), table({ id: 'tb-2', name: 'Masa 2', x: 1, tickets: [{ id: 'tk-2', number: 40, version: 3, tableId: 'tb-2', total: 4500, itemCount: 2, guestCount: 2, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: new Date(Date.now() - 45 * 60_000).toISOString(), openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: { membershipId: 'm-ali', name: 'Ali Demir', terminalId: 'term-2', terminalName: 'El 2', since: null, expiresAt: new Date(Date.now() + 60_000).toISOString() } }] })]), {
+        'POST /pos/tickets': (req: FakeRequest) => {
+          opened = ticketOf({ guestCount: req.body.guestCount });
+          return { ticket: opened, duplicate: false };
+        },
+        'POST /pos/tickets/tk-1/lock': () => ({ ticket: opened ?? ticketOf() }),
+        'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+          cmds.push(req);
+          opened = ticketOf({ version: opened!.version + 1, lines: [{ id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 }], total: 1500, lastOrderAt: now });
+          return { ticket: opened, duplicate: false };
+        },
+      }),
+    );
+
+    // Kroki: bölüm sekmeleri, masa kartları, aksesuar; dolu masada tutar, garson, kilit.
+    expect(await screen.findByRole('tab', { name: /Salon/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Benim masalarım/ })).toBeInTheDocument();
+    expect(screen.getByText('Kasa')).toBeInTheDocument();
+    const busy = screen.getByRole('button', { name: /^Masa 2, Açık, ₺45,00, 2 kişi, 45 dk açık, garson Ali Demir, Ali Demir düzenliyor/ });
+    expect(busy).toHaveAttribute('data-state', 'OPEN');
+    // Açık adisyonlar paneli ve açık toplam.
+    const aside = screen.getByRole('complementary', { name: 'Açık adisyonlar' });
+    expect(within(aside).getByLabelText('Açık toplam')).toHaveTextContent('₺45,00');
+
+    // Boş masa → kişi sayısı → açılış.
+    await userEvent.click(screen.getByRole('button', { name: /^Masa 1, Boş/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+    await userEvent.click(within(dlg).getByRole('radio', { name: '3' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Masayı aç' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets')).toHaveLength(1));
+    expect(api.find('POST', '/pos/tickets')[0].body).toMatchObject({ tableId: 'tb-1', guestCount: 3 });
+
+    // Adisyon: masa başlığı, kişi, garson; kira alınır.
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Kişi sayısı 3, değiştir')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/lock').length).toBeGreaterThan(0));
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(cmds).toHaveLength(1));
+
+    // Tükendi ürün pasif.
+    expect(screen.getByRole('button', { name: /^Tost, ₺60,00, tükendi/ })).toBeDisabled();
+
+    // Kaydet → masa planı (kira bırakılır).
+    await userEvent.click(screen.getByRole('button', { name: /Kaydet ve masa planı/ }));
+    expect(await screen.findByRole('tab', { name: /Salon/ })).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/unlock').length).toBeGreaterThan(0));
+  });
+
+  it('dolu masa (çoklu adisyon kapalı) doğrudan adisyonu açar; başkası düzenliyorsa salt okunur ve Devral', async () => {
+    let takeover = false;
+    const t = () => ticketOf({ waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', total: 1500, lock: takeover ? null : { membershipId: 'm-ali', name: 'Ali Demir', terminalId: 'term-2', terminalName: 'El 2', since: null, expiresAt: new Date(Date.now() + 60_000).toISOString() } });
+    const api = renderPos(
+      baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({ tickets: [{ id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 1500, itemCount: 1, guestCount: 3, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: now, openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })]), {
+        'GET /pos/tickets/tk-1': () => t(),
+        'POST /pos/tickets/tk-1/lock': (req: FakeRequest) => {
+          if (req.body.takeover) {
+            takeover = true;
+            return { ticket: t() };
+          }
+          return reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Bu adisyonu Ali Demir (El 2) düzenliyor; salt okunur açıldı.', lock: t().lock, ticket: t() });
+        },
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    expect(await screen.findByText('Ali Demir (El 2) bu adisyonu düzenliyor. Salt okunur açıldı.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Devral' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/lock').some((c) => c.body.takeover)).toBe(true));
+    await waitFor(() => expect(screen.queryByText(/salt okunur/i)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Müşteri/ })).toBeEnabled();
+  });
+
+  it('sipariş terminali (el terminali) ödeme alamaz; Hesap iste SET_STAGE BILL gönderir', async () => {
+    let tk = ticketOf({ total: 1500, lines: [{ id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 }] });
+    const cmds: FakeRequest[] = [];
+    renderPos(
+      baseRoutes(cfgOf({ startPage: 'TABLES' }, 'ORDER'), () => floorOf([table({ tickets: [{ id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 1500, itemCount: 1, guestCount: 3, customerName: null, customerLabel: null, waiterMembershipId: 'm-ayse', waiterName: 'Ayşe Yılmaz', openedAt: now, openedByName: 'Ayşe Yılmaz', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })]), {
+        'GET /pos/tickets/tk-1': () => tk,
+        'POST /pos/tickets/tk-1/lock': () => ({ ticket: tk }),
+        'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+          cmds.push(req);
+          tk = { ...tk, version: tk.version + 1, billRequestedAt: now };
+          return { ticket: tk, duplicate: false };
+        },
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    expect(await screen.findByText(/Bu terminal ödeme almaz/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nakit ile öde' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hesap iste' }));
+    await waitFor(() => expect(cmds).toHaveLength(1));
+    expect(cmds[0].body).toMatchObject({ type: 'SET_STAGE', stage: 'BILL', version: 1 });
+    expect(await screen.findByRole('button', { name: 'Hesap istendi' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('canlı akış: olay gelince masa planı tazelenir; akış koparsa yeniden bağlanıp tam özet okunur', async () => {
+    const live = liveChannel();
+    let tables = [table({})];
+    const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf(tables)), live);
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    const before = api.find('GET', '/pos/floor').length;
+
+    // Başka terminal masayı açtı: ticket olayı → özet yeniden okunur, masa 2 sn içinde dolu görünür.
+    tables = [table({ tickets: [{ id: 'tk-9', number: 50, version: 1, tableId: 'tb-1', total: 0, itemCount: 0, guestCount: 2, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: now, openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })];
+    live.push('ticket', { type: 'ticket', ticketId: 'tk-9', tableId: 'tb-1', version: 1 });
+    expect(await screen.findByRole('button', { name: /^Masa 1, Sipariş bekliyor/ }, { timeout: 2000 })).toBeInTheDocument();
+    expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(before);
+
+    // Bağlantı koptu → yeniden bağlanır, tam özet tazelenir.
+    tables = [table({})];
+    live.drop();
+    await waitFor(() => expect(live.opened).toBe(2));
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 2000 })).toBeInTheDocument();
+  });
+
+  it('akış yokken (bağlantı kurulamıyor) "yeniden bağlanıyor" görünür ve 5 sn yoklama yapılır', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({})]))); // akış 404
+      expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ })).toBeInTheDocument();
+      expect(await screen.findByText('Yeniden bağlanıyor')).toBeInTheDocument();
+      const n = api.find('GET', '/pos/floor').length;
+      await vi.advanceTimersByTimeAsync(5_100);
+      await waitFor(() => expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(n));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bar profili hızlı satışla açılır; KDS rolündeki terminalde satış yerine rol ekranı', async () => {
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([])));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Masalar' })).toBeInTheDocument();
+  });
+
+  it('mutfak ekranı rolündeki terminal satış yapmaz', async () => {
+    renderPos(baseRoutes(cfgOf({}, 'KDS'), () => floorOf([])));
+    expect(await screen.findByRole('heading', { name: /Salon 1: KDS/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Çay/ })).not.toBeInTheDocument();
+  });
+
+  it('tükendi penceresi ürün ve seçeneği işaretler; paket yeniden okunur', async () => {
+    const api = renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([]), { 'PUT /pos/stock-outs': { ok: true, out: true, name: 'Çay' } }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tükendi' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Tükenen ürünler' });
+    const before = api.find('GET', '/pos/menu/terminal').length;
+    await userEvent.click(within(dlg).getByRole('switch', { name: 'Çay tükendi' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/stock-outs')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/stock-outs')[0].body).toEqual({ menuItemId: ITEM_CAY, out: true });
+    await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(before));
+  });
+});
