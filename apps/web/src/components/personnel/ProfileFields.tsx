@@ -8,6 +8,7 @@
  * değiştirmek için yenisi yazılır.
  */
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { memo, useCallback, useRef } from 'react';
 
 import type { SensitiveValue } from '../../api/types';
 import { COUNTRIES, type ProfileFieldDef, type ProfileForm, PROFILE_SECTIONS } from '../../lib/personnel';
@@ -27,14 +28,25 @@ export interface ProfileFieldsProps {
   dense?: boolean;
 }
 
-function FieldInput({ def, props }: { def: ProfileFieldDef; props: ProfileFieldsProps }) {
-  const value = props.form[def.field] ?? '';
-  const set = (v: string) => props.onChange(def.field, v);
-  const common = { label: def.label, value, fullWidth: true, size: props.dense ? ('small' as const) : undefined };
+interface FieldInputProps {
+  def: ProfileFieldDef;
+  value: string;
+  dense?: boolean;
+  stored?: SensitiveValue;
+  clearing: boolean;
+  onChange(field: string, value: string): void;
+  onClearToggle?(field: string): void;
+}
+
+/**
+ * Tek alan. Yalnızca kendi değeri değişince yeniden çizilir: form yirmiden
+ * fazla alan içerir, her tuşta hepsini çizmek yazmayı ağırlaştırır.
+ */
+const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearing, onChange, onClearToggle }: FieldInputProps) {
+  const set = (v: string) => onChange(def.field, v);
+  const common = { label: def.label, value, fullWidth: true, size: dense ? ('small' as const) : undefined };
 
   if (def.sensitive) {
-    const stored = props.current?.[def.field];
-    const clearing = props.clear?.includes(def.field) ?? false;
     return (
       <Box>
         <TextField
@@ -47,8 +59,8 @@ function FieldInput({ def, props }: { def: ProfileFieldDef; props: ProfileFields
           helperText={clearing ? 'Kaydedince silinecek.' : stored?.set ? `Kayıtlı: ${stored.masked ?? 'var'}. ${def.helper ?? ''}` : def.helper}
           slotProps={stored?.set ? { inputLabel: { shrink: true } } : undefined}
         />
-        {stored?.set && props.onClearToggle && (
-          <Button size="small" color={clearing ? 'primary' : 'error'} onClick={() => props.onClearToggle!(def.field)} sx={{ mt: 0.5 }}>
+        {stored?.set && onClearToggle && (
+          <Button size="small" color={clearing ? 'primary' : 'error'} onClick={() => onClearToggle(def.field)} sx={{ mt: 0.5 }}>
             {clearing ? 'Silmekten vazgeç' : `Kayıtlı ${def.label.toLocaleLowerCase('tr')} bilgisini sil`}
           </Button>
         )}
@@ -94,9 +106,14 @@ function FieldInput({ def, props }: { def: ProfileFieldDef; props: ProfileFields
     return <TextField {...common} multiline minRows={2} onChange={(e) => set(e.target.value)} />;
   }
   return <TextField {...common} onChange={(e) => set(e.target.value)} helperText={def.helper} />;
-}
+});
 
 export function ProfileFields(props: ProfileFieldsProps) {
+  // Üst bileşen her çizimde yeni işlev verir; alanların gereksiz çizilmemesi için sabit sarmalayıcı.
+  const handlers = useRef({ onChange: props.onChange, onClearToggle: props.onClearToggle });
+  handlers.current = { onChange: props.onChange, onClearToggle: props.onClearToggle };
+  const change = useCallback((field: string, value: string) => handlers.current.onChange(field, value), []);
+  const toggleClear = useCallback((field: string) => handlers.current.onClearToggle?.(field), []);
   const sections = PROFILE_SECTIONS.filter((s) => !props.sections || props.sections.includes(s.key));
   return (
     <Stack spacing={3}>
@@ -115,7 +132,15 @@ export function ProfileFields(props: ProfileFieldsProps) {
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
               {fields.map((f) => (
                 <Box key={f.field} sx={f.kind === 'multiline' ? { gridColumn: { sm: '1 / -1' } } : undefined}>
-                  <FieldInput def={f} props={props} />
+                  <FieldInput
+                    def={f}
+                    value={props.form[f.field] ?? ''}
+                    dense={props.dense}
+                    stored={f.sensitive ? props.current?.[f.field] : undefined}
+                    clearing={f.sensitive ? (props.clear?.includes(f.field) ?? false) : false}
+                    onChange={change}
+                    onClearToggle={props.onClearToggle ? toggleClear : undefined}
+                  />
                 </Box>
               ))}
             </Box>

@@ -160,21 +160,23 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
             <Switch
               checked={person.shiftEnabled}
               disabled={!canManage || save.isPending || person.state !== 'ACTIVE'}
-              onChange={(e) =>
+              onChange={(e) => {
+                // Değer burada alınır: yanıt geldiğinde denetimli anahtar eski hâline dönmüş olabilir.
+                const next = e.target.checked;
                 save.mutate(
-                  { shiftEnabled: e.target.checked },
+                  { shiftEnabled: next },
                   {
                     onSuccess: (r) =>
                       setNotice(
-                        e.target.checked
+                        next
                           ? 'Mesai açıldı: kişiye yeniden vardiya yazılabilir.'
                           : r?.futureShifts
                             ? `Mesai kapatıldı. İleri tarihli ${r.futureShifts} vardiyası duruyor; gerekirse Vardiya planından kaldırın.`
                             : 'Mesai kapatıldı: yeni vardiya yazılamaz.',
                       ),
                   },
-                )
-              }
+                );
+              }}
             />
           }
           label={person.shiftEnabled ? 'Mesai aktif' : 'Mesai kapalı'}
