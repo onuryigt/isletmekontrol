@@ -8,6 +8,7 @@ import type { MyBonusPeriod, MyBonusPlan } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../../lib/bonus';
 import { useMyBonus } from '../../lib/queries';
+import { historySummary, paceLines } from './myBonusInsights';
 import { StaffShell } from './StaffShell';
 
 export function MyBonusPage() {
@@ -46,6 +47,21 @@ function Header({ plan }: { plan: MyBonusPlan }) {
 }
 
 const SALES_OFF = 'Satış verisi şu an hesaplanmıyor.';
+
+/** Kalan gün, bu hızla dönem sonu ve günlük gereken. */
+function Pace({ plan }: { plan: MyBonusPlan }) {
+  const lines = paceLines(plan);
+  if (!lines) return null;
+  return (
+    <Box component="section" aria-label={`${plan.name} gidişat`} sx={{ mt: 1.5, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
+      {lines.map((l) => (
+        <Typography key={l} variant="body2">
+          {l}
+        </Typography>
+      ))}
+    </Box>
+  );
+}
 
 function TargetCard({ plan }: { plan: MyBonusPlan }) {
   const c = plan.current;
@@ -92,6 +108,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
                 </Typography>
               </>
             )}
+            <Pace plan={plan} />
           </>
         )}
         <Divider sx={{ my: 2 }} />
@@ -158,6 +175,7 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
             </Typography>
           </>
         )}
+        <Pace plan={plan} />
         <Divider sx={{ my: 2 }} />
         <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
           Nasıl puan kazanılır
@@ -201,6 +219,11 @@ function History({ plan }: { plan: MyBonusPlan }) {
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
         Önceki dönemler
       </Typography>
+      {historySummary(plan) && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+          {historySummary(plan)}
+        </Typography>
+      )}
       {plan.history.map((h) => (
         <Stack key={h.periodStart} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
           <Typography variant="body2">{h.label}</Typography>
