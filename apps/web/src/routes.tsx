@@ -7,6 +7,7 @@ import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
+import { EBELGE_READERS, LINE_MATCH_READERS } from './lib/ebelge';
 import { REMINDER_SETTINGS_READERS } from './lib/notices';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
 import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
@@ -124,6 +125,14 @@ const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceRepor
 const PartiesPage = lazy(() => import('./pages/panel/finance/PartiesPage').then((m) => ({ default: m.PartiesPage })));
 const PartyDetailPage = lazy(() => import('./pages/panel/finance/PartyDetailPage').then((m) => ({ default: m.PartyDetailPage })));
 const InvoicesPage = lazy(() => import('./pages/panel/finance/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const InvoiceFormPage = lazy(() => import('./pages/panel/finance/InvoiceFormPage').then((m) => ({ default: m.InvoiceFormPage })));
+const EInvoicePage = lazy(() => import('./pages/panel/finance/EInvoicePage').then((m) => ({ default: m.EInvoicePage })));
+const LineMatchesPage = lazy(() => import('./pages/panel/finance/LineMatchesPage').then((m) => ({ default: m.LineMatchesPage })));
+const LoyaltyMembersPage = lazy(() => import('./pages/panel/loyalty/LoyaltyMembersPage').then((m) => ({ default: m.LoyaltyMembersPage })));
+const LoyaltyProgramPage = lazy(() => import('./pages/panel/loyalty/LoyaltyProgramPage').then((m) => ({ default: m.LoyaltyProgramPage })));
+const LoyaltyTransactionsPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyTransactionsPage })));
+const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyReportPage })));
+const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
@@ -364,6 +373,14 @@ export function AppRoutes() {
           <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
           <Route path="finans/ayarlar" element={<RequireAnyPermission anyOf={FINANCE_READERS}><FinanceSettingsPage /></RequireAnyPermission>} />
           <Route path="finans/faturalar" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoicesPage /></RequireAnyPermission>} />
+          <Route path="finans/faturalar/yeni" element={<RequirePermission permission="INVOICE_CREATE"><InvoiceFormPage /></RequirePermission>} />
+          <Route path="finans/faturalar/:id/duzenle" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceFormPage /></RequireAnyPermission>} />
+          <Route path="finans/e-belge" element={<RequireAnyPermission anyOf={EBELGE_READERS}><EInvoicePage /></RequireAnyPermission>} />
+          <Route path="finans/fatura-eslesmeleri" element={<RequireAnyPermission anyOf={LINE_MATCH_READERS}><LineMatchesPage /></RequireAnyPermission>} />
+          <Route path="sadakat/uyeler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyMembersPage /></RequirePermission>} />
+          <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
+          <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
+          <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -484,6 +501,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/m/denetimler" element={<Staff><MyInspectionsPage /></Staff>} />
+        <Route path="/m/sadakat" element={<Staff><LoyaltyStaffPage /></Staff>} />
         <Route path="/m/denetimler/:id" element={<Staff><MyInspectionPage /></Staff>} />
         <Route
           path="/denetim-raporu/:id"

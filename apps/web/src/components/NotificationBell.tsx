@@ -79,6 +79,11 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
   }
+  // Gelen e-Fatura (55. aşama): e-Belge ekranı; adres yalnızca işletme kimliğini taşıyabilir.
+  if (n.kind.startsWith('FINANCE_EINVOICE_')) {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/finans\/e-belge(\?businessId=[0-9a-f-]{36})?$/i.test(n.link) ? n.link : '/panel/finans/e-belge';
+  }
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
   }

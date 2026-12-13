@@ -52,6 +52,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         'STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER',
         'INSPECTION_MANAGE', 'INSPECTION_PERFORM', 'INSPECTION_VIEW',
         'SUPPORT_CREATE',
+        'LOYALTY_MANAGE', 'LOYALTY_OPERATE',
       ]),
       ['AUDIT_VIEW', 'ACCOUNT'],
       ['ATTENDANCE_SELF', 'OWN'],
@@ -74,6 +75,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         'STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_COUNT', 'STOCK_TRANSFER',
         'INSPECTION_MANAGE', 'INSPECTION_PERFORM', 'INSPECTION_VIEW',
         'SUPPORT_CREATE',
+        'LOYALTY_MANAGE', 'LOYALTY_OPERATE',
       ]),
       ['ATTENDANCE_SELF', 'OWN'],
       ['COUNT_SUBMIT', 'OWN'],
@@ -89,7 +91,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BRANCH', [
         'BUSINESS_VIEW', 'BRANCH_VIEW', 'MEMBER_VIEW', 'SHIFT_VIEW', 'ATTENDANCE_VIEW',
         'TASK_VIEW', 'TASK_MANAGE', 'CASH_CLOSE_SUBMIT',
-        'STOCK_WASTE', 'STOCK_COUNT',
+        'STOCK_WASTE', 'STOCK_COUNT', 'LOYALTY_OPERATE',
       ]),
       ['ATTENDANCE_SELF', 'OWN'],
       ['COUNT_SUBMIT', 'OWN'],
@@ -122,6 +124,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ['TASK_VIEW', 'OWN'],
       ['COUNT_SUBMIT', 'OWN'],
       ['BONUS_SELF', 'OWN'],
+      ['LOYALTY_OPERATE', 'BRANCH'],
     ],
   },
 ];

@@ -6,10 +6,11 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Alert, Button, Card, Grid, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { DUE_BADGE, type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, KIND_OPTIONS, useInvoices, useInvoiceSummary } from '../../../lib/ledger';
@@ -82,6 +83,9 @@ export function InvoicesPage() {
         action={
           data?.canCreate && (
             <Stack direction="row" spacing={1}>
+              <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.newInvoice('alis')}>
+                Tam sayfa alış faturası
+              </Button>
               <Button variant="outlined" onClick={() => setCreating('PAYMENT')}>
                 Ödeme ekle
               </Button>

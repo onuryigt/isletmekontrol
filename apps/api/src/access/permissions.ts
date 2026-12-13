@@ -94,6 +94,9 @@ export const PERMISSIONS = [
   { key: 'STOCK_MANAGE', label: 'Depo, birim, kategori, ürün kartı ve zayi nedenlerini yönet; içe aktar', group: 'Stok', scopes: ABR },
   { key: 'STOCK_ENTRY', label: 'Stok girişi yap ve girişi iptal et', group: 'Stok', scopes: ABR },
   { key: 'STOCK_WASTE', label: 'Atık / zayi kaydı gir', group: 'Stok', scopes: ABR },
+  // Sadakat (55. aşama, LOYALTY modülü). Programı değiştirmek için LOYALTY_MANAGE işletmeyi kapsamalıdır.
+  { key: 'LOYALTY_MANAGE', label: 'Sadakat programını, üyeleri ve sadakat raporunu yönet', group: 'Sadakat', scopes: ABR },
+  { key: 'LOYALTY_OPERATE', label: 'Sadakat üyesi kaydet, puan ver ve ödül kullandır', group: 'Sadakat', scopes: ABR },
   // Operasyon denetimi (44. aşama). Soru bankası ve formlar hesap geneldir; düzenlemek için
   // INSPECTION_MANAGE işletme ya da hesap kapsamında olmalıdır. Şube kapsamında şubenin denetimlerini planlar.
   { key: 'INSPECTION_MANAGE', label: 'Denetim soru bankasını ve formlarını yönet, şubeye denetim planla, düzeltici görev aç', group: 'Operasyon denetimi', scopes: ABR },

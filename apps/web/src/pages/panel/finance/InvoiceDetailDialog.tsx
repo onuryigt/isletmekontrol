@@ -28,10 +28,13 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
+import { EBELGE_PATHS, EBELGE_READERS, useIncomingOfInvoice } from '../../../lib/ebelge';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { DUE_BADGE, INVOICE_STATUS_BADGE, type InvoiceDetail, isMoneyKind, LEDGER_INVALIDATE, partyPath, qtyInput, useInvoice, useOpenInvoices } from '../../../lib/ledger';
+import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
 import { Documents, MoneyField } from './common';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { type LedgerBranch, NUM, ReasonDialog, TagChips } from './ledgerCommon';
@@ -117,6 +120,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
     return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : {});
   }, LEDGER_INVALIDATE);
   const inv = query.data;
+  const { data: myAccess } = useAccess();
+  // e-Faturadan aktarılan alış faturasında kaynak e-Fatura (55. aşama).
+  const source = useIncomingOfInvoice(inv?.kind === 'PURCHASE' && canAny(myAccess, EBELGE_READERS) ? inv.id : undefined);
   const done = (a: Action) => () => {
     setAction(null);
     if (a === 'delete') onClose();
@@ -164,6 +170,16 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.dueDate && <Row k="Vade" v={`${fmtDate(inv.dueDate)}${inv.daysLeft !== null ? (inv.daysLeft < 0 ? ` (${-inv.daysLeft} gün geçti)` : ` (${inv.daysLeft} gün kaldı)`) : ''}`} />}
                 {inv.paymentMethodLabel && <Row k="Ödeme şekli" v={inv.paymentMethodLabel} />}
                 {inv.description && <Row k="Açıklama" v={inv.description} />}
+                {source.data?.incoming && (
+                  <Row
+                    k="e-Fatura"
+                    v={
+                      <Link component={RouterLink} to={`${EBELGE_PATHS.incoming}?durum=ALL&belge=${source.data.incoming.id}`} underline="hover">
+                        {source.data.incoming.documentNo}
+                      </Link>
+                    }
+                  />
+                )}
               </Box>
 
               {inv.lines.length > 0 && (

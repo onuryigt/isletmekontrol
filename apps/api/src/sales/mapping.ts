@@ -52,6 +52,8 @@ export const MAPPING_FIELDS = [
   'bank',
   'authCode',
   'reference',
+  // 55. aşama: sadakat müşterisi (telefon ya da kart kodu).
+  'customer',
 ] as const;
 export type MappingField = (typeof MAPPING_FIELDS)[number];
 
@@ -95,6 +97,7 @@ export const FIELD_LABEL: Record<MappingField, string> = {
   bank: 'Banka',
   authCode: 'Yetki (provizyon) kodu',
   reference: 'Banka işlem no',
+  customer: 'Müşteri (telefon ya da sadakat kart kodu)',
 };
 
 export interface SalesMapping {
@@ -183,7 +186,7 @@ interface ParsedRow {
   open: boolean;
   extra: Pick<
     NormalizedSale,
-    'staffName' | 'tableName' | 'tableSection' | 'guestCount' | 'channel' | 'orderType' | 'tipTotal' | 'serviceCharge' | 'discountName' | 'discountReason' | 'cancelNote' | 'cancelledByName' | 'deviceName'
+    'staffName' | 'tableName' | 'tableSection' | 'guestCount' | 'channel' | 'orderType' | 'tipTotal' | 'serviceCharge' | 'discountName' | 'discountReason' | 'cancelNote' | 'cancelledByName' | 'deviceName' | 'customer'
   >;
   bank: { bankName: string | null; authCode: string | null; referenceNo: string | null };
 }
@@ -289,6 +292,7 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
       cancelNote: text(r, 'cancelNote'),
       cancelledByName: text(r, 'cancelledBy'),
       deviceName: text(r, 'device'),
+      customer: text(r, 'customer'),
     };
     const bank = { bankName: text(r, 'bank'), authCode: text(r, 'authCode'), referenceNo: text(r, 'reference') };
 
@@ -396,6 +400,7 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
       cancelNote: pick('cancelNote'),
       cancelledByName: pick('cancelledByName'),
       deviceName: pick('deviceName'),
+      customer: pick('customer'),
       removedItems,
     };
   };

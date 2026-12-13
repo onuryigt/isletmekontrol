@@ -50,6 +50,10 @@ import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import MoveToInboxIcon from '@mui/icons-material/MoveToInbox';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailReadOutlined';
+import LinkIcon from '@mui/icons-material/Link';
+import LoyaltyIcon from '@mui/icons-material/Loyalty';
+import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
 import WarehouseIcon from '@mui/icons-material/Warehouse';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
@@ -108,13 +112,15 @@ import { BRAND } from '../../config';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
+import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebelge';
+import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, STOCK2_PATHS, TRANSFER_READERS } from '../../lib/stock2';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
-import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
+import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
@@ -142,6 +148,8 @@ interface NavItem {
   anyOf?: readonly PermissionKey[];
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
+  /** İznin yanında bu modülün de açık olması gerekir (ör. fatura eşleşmeleri için stok). */
+  needsModule?: ModuleKey;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
   badge?: 'shiftRequests' | 'approvals' | 'releaseNotes';
   /** Komut paletinde de tutan sözcükler (51. aşama). */
@@ -233,6 +241,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/tedarikciler', label: 'Tedarikçiler', icon: <LocalShippingIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/musteri-isletmeler', label: 'Müşteri işletmeler', icon: <BusinessCenterIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
+      { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
+      { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
       { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
     ],
@@ -253,6 +263,15 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK_PATHS.movements, label: 'Stok hareketleri', icon: <ReceiptLongIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK2_PATHS.consumption, label: 'Tüketim', icon: <TrendingDownIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL },
+    ],
+  },
+  {
+    label: 'Sadakat',
+    items: [
+      { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: LOYALTY_PATHS.report, label: 'Sadakat raporu', icon: <InsightsIcon />, permission: 'LOYALTY_MANAGE' },
     ],
   },
   {
@@ -297,7 +316,8 @@ export interface NavView {
  */
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
-  const visible = (n: NavItem) => (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
+  const visible = (n: NavItem) =>
+    (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
   const groups = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
   const canEnable = can(access, 'ACCOUNT_MANAGE');
   const seen = new Set<ModuleKey>();
