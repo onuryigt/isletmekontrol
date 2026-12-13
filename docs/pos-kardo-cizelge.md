@@ -9,6 +9,14 @@ oylamanın bugünkü hâlidir. Kardo'da olan her şeyin bizde olması ve üstün
 görünür bir fazlanın bulunması gerekir. Kalıcı kural: hiçbir sayfa ya da madde
 atlanmaz. Yapılamayan her şey §5 "Yapılmayanlar"da nedeniyle yazılıdır.
 
+> **Güncelleme (14 Aralık): Kardo kaynak kodu incelemesi.** `origin/kardo-canli-inceleme`
+> dalına satış ekranının kaynak kodu incelemesi eklendi (`46bbdb4`: `pos/14`, `kod/A…D`). Kod
+> incelemesi canlı gözlemlerle çeliştiğinde **kod incelemesi esastır**. Düzeltmeler, yeni
+> Kardo maddeleri, Kardo'nun kod düzeyindeki zayıflıkları, iş listelerine etkisi ve güncel
+> oylama sayıları §6'da. 1.A…1.E blokları ve §2–§4 ilk hâliyle duruyor; bir blok §6.1 ya da
+> §6.5'te geçiyorsa oradaki hâl geçerlidir. Güncel dağılım: main **8 / 1 / 148**,
+> açık POS PR'ları birleşince **21 / 1 / 135** (biz / berabere / Kardo).
+
 ## 0. Okuma kılavuzu
 
 ### Kaynaklar
@@ -3508,6 +3516,8 @@ alındı. Bu yüzden benzersiz sayfa sayısı yaklaşık 151'dir.
 
 ### 4.2 Bugünkü dağılım
 
+> Bu tablo kod incelemesinden önceki sayımdır; geçerli sayılar §6.5.2'de.
+
 | Kod durumu | biz | berabere | Kardo |
 | --- | --- | --- | --- |
 | Yalnız main (bugün birleşmiş kod) | 11 | 1 | 145 |
@@ -3653,3 +3663,501 @@ listeleri 1.A…1.E içinde, olduğu gibi duruyor.
     listeleri o güncellemenin girdisidir.
 11. **ESL (`kardo-kayitlari`) güncellenmedi.** Kayıt dalına yazılmaz.
     Önerilen durum değişiklikleri ve çelişkiler §4.4 madde 6'da.
+
+## 6. Kardo kaynak kodu incelemesiyle düzeltmeler (pos/14)
+
+### 6.0 Bu bölümün kaynağı ve atıf biçimi
+
+- **Kardo kodu:** `origin/kardo-canli-inceleme` dalı, commit `46bbdb4`. Kardo
+  satış ekranı `pos_react` v1.94.0'ın kaynak haritasından okundu.
+- **Dosya yolları:** konu raporları `docs/kardo-inceleme/kod/` altında,
+  `pos/kod/` altında değil. Özet `docs/kardo-inceleme/pos/14-kod-incelemesi.md`.
+- **Kardo atıfları:**
+  - `K kod/A:48` = `kod/A-adisyon.md` 48. satır. B, C ve D raporları da aynı
+    biçimle anılır.
+  - `K pos/14:50` = `pos/14-kod-incelemesi.md` 50. satır.
+  - `K kaynak:11` = `kaynak-kaydi.md` 11. satır.
+  - `K özet:41` = `ozet-pos-asamalari.md` 41. satır.
+  - Satır numaraları rapor dosyalarınındır. Kardo'nun kendi dosya:satır
+    numaraları raporların içinde yazılı.
+- **Kural:** kod incelemesi canlı gözlemle çelişirse kod incelemesi esas
+  alındı. Kardo'nun sunucu kodu okunmadı. Sunucu kuralları istemcinin
+  gönderdiklerinden çıkarıldı; bunlar raporlarda "çıkarım" diye işaretli.
+- **Bizim kod:**
+  - `(M)` = birleşik çalışma kopyası `41e5e27`: main + #105 (1b) + #107 (2b)
+    + #106 (POS-3). Yollar `apps/...:satır` biçiminde.
+  - Main'e özgü bir durum varsa ayrıca yazıldı.
+  - Testler bu iş için koşulmadı.
+
+### 6.1 Düzeltilen Kardo maddeleri
+
+| Blok | Çizelgedeki eski ifade (kısa) | Kod incelemesine göre doğrusu | Kaynak | Oylamaya etkisi |
+| --- | --- | --- | --- | --- |
+| A·S-09 | "Kardo 25 sınırı"; "25 kalem sınırı" | Ürün penceresi `amount > 2500` denetliyor ama ileti "en fazla 25 ürün" diyor. Hızlı eklemede, yani arama çubuğuna yazılan adet × ürün yolunda, hiç denetim yok. | K kod/A:39, 48; K pos/14:96 | **değişmez (biz).** Bizde tek sabit `MAX_QTY = 9999` var ve her yolda sunucuda denetleniyor ((M) `apps/api/src/pos/money.ts:10`, `tickets.service.ts:467, 502, 578`). "Tutarlı sınır" fazlası güçlenir. |
+| D·E1 | İptal: "Sebep ve yetki yok (Kardo'da da yok)"; İkram: "sebep sorulmaz" | Düğme `can_cancel_item` / `can_treat` yetkisiyle çalışır. Yetki yoksa ama onay türü açıksa düğme "Onay iste" olur; ikisi de yoksa gizlenir. Onay türü açıkken her işlemde açıklama zorunlu ve istek onaya gider. Ayrıca `note_required_on_cancel/treat/wasted_product` ayarları var. Taslak kalemi silmek kapısız ve yetkisiz. Canlıdaki gözlem, kapının kapalı ve personelin yetkili olduğu kipe aitti. | K kod/A:73-76, 81-91; K kod/C:133-142; K pos/14:95 | **değişmez (Kardo).** Bizim "İptal Et" maddemiz VAR'dan KISMİ'ye iner: `REMOVE_LINE` yetki ve sebep sormuyor ((M) `tickets.service.ts:610-617`). |
+| D·E1, §3.1 | "Arayüzde indirimi kaldırma yolu yok" (`K pos/12:32`). Fazla 1: "Kardo'da kaldırma yolu yok" | Kalem indiriminde oran 0 göndermek indirimi kaldırır; bu kapısız, ama "Onay iste" kipinde yapılamaz. Adisyon indirimi `DELETE receipt_discounts/1` ile kaldırılır. İkram `DELETE treats` ile geri alınır (kapısız, yalnız `can_treat`). Zayi geri alınamaz. | K kod/A:81, 91, 94-95 | **değişmez (Kardo).** §3.1 fazla 1 yeniden yazılmalı (6.4). |
+| D·E6, §3.1 fazla 7 | "Ödeme alınmış adisyonu tek onayla, uyarısız siliyor" | İptal kapısı (`receipt_cancel`) açıksa sebep ve onay isteniyor. Ödenmiş kalem (`has_paid`) arayüzde seçilemiyor ve silinemiyor ("ödeme silinmeden kaldırılamaz"). `ids` boş giderse "filtredeki bütün kalemler" silinir ve karar sunucuda kalır. Canlıda görülen tutar bazlı kısmi ödemede kalemler ödenmiş işaretli değildi; bu yüzden tek onayla silindi. | K kod/A:84-88; K kod/B:143-146 | **değişmez (Kardo).** Zayıflık daralır: "kapı kapalıyken tutar bazlı kısmi ödemeli adisyon uyarısız silinir". |
+| D·A2 | 5 "not zorunlu" anahtarı, "İndirimde not zorunlu" dahil | Kodda dört bayrak var: ikram, iptal, zayi ve fiyat değişikliği. Adisyon notu varsa kalem başına not aranmıyor. Onay türü açıkken "açıklama" penceresi not sorusunun yerini alıyor. İndirim için ayrı not bayrağı görülmedi; yalnız `discount_reason` alanı gönderiliyor. | K kod/A:75, 82, 87, 91, 105; K kod/C:131 | **değişmez (Kardo; maddelerin hepsi PLANLI).** "İndirimde not zorunlu" doğrulanamadı (6.6). |
+| D·P2, E·S-08 | "Zamanlanmış onay bekliyor" (madde ve §3.7 plan eksiği); onay modeli | Kodda zamanlanmış ya da süreli onay yok; talep yalnız durum değişimiyle kapanıyor. Karar sunucuda. 202 ve `pending_approval` dönerse işlem uygulanmıyor. `reason_required` dönerse açıklama sorulup istek bir kez yeniden gönderiliyor. Yerinde PIN kararı `pin_decision` ile veriliyor; 401, 429 ve 422 ayrı ele alınıyor. 7 tür: `item_cancel`, `receipt_cancel`, `treat`, `price_change` (yalnız düşürme değil), `payment_removal`, `waste`, `discount`. | K kod/C:125-183; K kod/A:73-78; K pos/14:33-39 | **değişmez (Kardo; öteki maddeler PLANLI).** "Zamanlanmış onay" maddesi silinir. Onay süre aşımı Kardo'da olmadığı için bizim fazlamız olur. |
+| D·P1 | Talep durumları "(+ Süresi doldu)" | Durumlar: `pending`, `approved`, `rejected`, `withdrawn`, `canceled`, `applied`, `failed`. `failure_reason` değerleri `targets_changed`, `receipt_closed`, `apply_error`. Geri çekmeyi yalnız talep eden personel yapabilir, o da talep `pending` iken. Kapsamlar: bu adisyon / taleplerim / tüm açık talepler. "Süresi doldu" yok. | K kod/C:147-181 | **değişmez (Kardo).** "Süresi doldu" bizim fazlamız. |
+| D·S7 | 24 POS yetkisi (`K pos/07`); "yeni rolde taşıma varsayılan açık" | Yetki 15'ten fazla rol bayrağına dayanıyor. Varsayılanlar tutarsız: taşı, birleştir ve kalem taşı `=== false` ile denetleniyor (anahtar yoksa izin var); ötekiler truthy (anahtar yoksa izin yok). `/running_accounts` rotası korumasız, menüsü korumalı. `restaurant_role` istemcide kullanılmıyor. Ek bayraklar: `add_can_edit_receipt` (adisyon geçmişi), `can_see_pos_reports`, `can_manage_sold_out_products`, `can_get_payment`. | K kod/C:187-218; K pos/14:72-73 | **değişmez (Kardo).** "Varsayılan açık" bir özellik değil, tutarsızlık. Bizim fazlamız: varsayılan "izin yok" ve tek denetim (6.3). |
+| D·E9 | "Bahşiş — PLANLI (POS-5)" | Web istemcide bahşiş alanı, akışı ya da API alanı yok. Soketteki `tip` olayı yalnız "Bahşiş alındı" bilgi penceresi açıyor. | K kod/B:64; K kod/C:55; K pos/14:54, 97 | **değişmez (Kardo; ödenmez, mobil, QR ve iade hâlâ PLANLI).** Bahşiş Kardo maddesi olmaktan çıkar, bizim için yalnız fazla olur. |
+| D·E9 | "Kapıda ödeme — PLANLI (POS-7)"; "Online ödendi — VAR" | Web POS'ta ikisi de ayrı ödeme türü değil. Yalnız platform siparişinde ham metin olarak görünüyorlar. "Online Ödendi / Kapıda Ödeme" ayrımı yalnız Delivery Hero gel-al siparişinde hesaplanıyor. | K kod/B:94; K kod/D:72 | **değişmez.** "Kapıda ödeme" maddesi E·S-03'e taşınır. |
+| D·E9, A·P-87 | "Loyalty Ödeme (sadakat ödemesi) — PLANLI"; "varsayılan … Loyalty Ödeme" | `loyalty_account` yöntemleri hiç gösterilmiyor, eski sadakat ödeme ucu kaldırılmış. Sadakat indirim, ödül, cashback ve yüzde kipleriyle kullanılıyor. `loyalty_allowed = false` olan yöntemler sadakat kullanılan adisyonda pasif. | K kod/B:91, 182-191 | **değişmez.** Madde "sadakatle kullanılamayan yöntem bayrağı" olarak yeniden yazılır (6.2). |
+| D·E8 | Kardo maddesi "Eksik nakitte engel — VAR" | Kardo eksik nakitte engellemiyor: "Ödemeyi Tamamla" açık kalıyor. Para üstü yalnız ekranda; alınan nakit sunucuya gitmiyor. | K kod/B:59-61; K pos/14:51-53 | **değişmez (biz).** Madde Kardo listesinden çıkar ve bizim fazlamız olur: `POS_TENDERED_SHORT`, alınan nakit ve para üstü kaydı ((M) `tickets.service.ts:648-657`). |
+| D·E7, §3.2 fazla 1 | "Kalan kuruş son paya (Kardo'da belirsiz, `K pos/12:96`)" | 1/n bölmede n 2 ile 999 arasında. Pay `Math.round(kalan/n*100)/100`. Her ödemeden sonra kişi sayısı 1 azalır ve kalan yeniden bölünür; kuruş farkı son kişide kapanır (1000/3 → 333,33 + 333,33 + 333,34). Kasiyer farklı bir tutar yazarsa bölme sessizce biter. Kalem seçimi bölmeyi iptal eder. | K kod/B:27-31; K kaynak:27-29; K pos/14:50 | **değişmez (Kardo).** §3.2 fazla 1'deki "Kardo'da belirsiz" ifadesi silinir; kuruş kuralı fazla değil, eşitlik olur. |
+| D·E7, A·S-13 | Ödeme ekranı maddeleri | Ödeme isteği üç biçimde gidiyor: tam (`amount = kalan`, kalem kimliği yok), kalem bazlı ve serbest tutar. Tam ödemede kalem kimliği gönderilirse sunucu indirimli adisyonu kısmi sayıyor. İstemcide fazla ödeme denetimi yok. "Masayı Kapat" yalnız `remaining === 0.0` ve taslak yokken görünüyor. Taslak kalem varken ödemeye geçilmiyor. Bekleyen marş varsa önce soruluyor. Yöntem başına F1–F12 kısayolu var. | K kod/B:12-15, 34-48; K kod/A:23-24 | **değişmez (Kardo).** |
+| E·S-09 | "Kardo'da çevrimdışı satış yok; yalnız gösterge" | İki çalışma kipi var. Adres localhost ya da IP ise ve port ≥ 5000 ise yerel "KardoOffline" sunucusu kullanılıyor: API ve SignalR yerelde. Bulut gerektiren uçlar `target:'cloud'` ile ayrılıyor. Yerel sunucu internet durumunu `connectivity_changed` ile bildiriyor. İstemci kuyruğu bilinçli olarak yok (karar tarihi 2026-11-06). Göstergede üç parça var: internet, yazıcı servisi ve POS cihazı (kalp atışı 6 sn). | K kod/C:16-19, 56, 106-108, 276-287; K pos/14:62-65, 92 | **biz → Kardo** (main ve PR'lar). Bizde yerel sunucu ya da çevrimdışı satış yok (PLANLI POS-10). Gösterge KISMİ. |
+| C·P3-14 | "Canlı olaylar (WebSocket `/cable`)"; bağlantı göstergesi | Bulutta ActionCable: iki abonelik var, onay mesajları tekilleştiriliyor. Yerelde SignalR: `JoinDevice` grupları, yeniden bağlanınca gruplar ve bekleyen işler yeniden çekiliyor. Yaklaşık 20 olay tek işleyicide toplanıyor. | K kod/C:13-63 | **değişmez (biz).** Yerel sunucu maddesi E·S-09'da sayıldı; çift sayım yapılmadı. Üç parçalı gösterge A·S-02 ve E·S-09'a yazıldı. |
+| C·P3-11 | Kilit (POST/PUT/DELETE lock) | Kalp atışı 4000 ms. Bırakma 500 ms gecikmeli, adisyondan ödemeye geçerken kilit düşmesin diye. Ağ hatasında sunucunun süre sınırına (TTL) güveniliyor. 423 yanıtının sebebi ayrılıyor: `staff_lock` ekrandan atar; `tsm_lock` ve `receipt_closed` yalnız bilgi verir, ekranda kalınır. `can_override` sunucudan geliyor. Paket ve eve servis masaları kilitlenmiyor. Açık adisyona başka cihazdan kalem itilmiyor. | K kod/A:135-141; K kod/C:260-272; K pos/14:40-43 | **değişmez (biz).** Bizde kira 60 sn, yenileme 20 sn; `takeover` olayı SSE ile anında geliyor ((M) `apps/web/src/pages/pos/useLease.ts:16`; `tickets.service.ts:151`). `tsm_lock` POS-9'un işi, E·S-07'de sayılır. |
+| C·P3-16 | "Masa açık kaldıkça eşiklerde renk değişir" | Eşik süresi **son siparişten** (`last_order_time`) sayılıyor, açılıştan değil; son eşleşen renk uygulanıyor. `color_change_on_checkout_print` açıksa hesap fişi basılınca masa 5 dk gri oluyor. | K kod/A:145; K kaynak:19 | **biz → Kardo** (PR). Bizde süre en eski adisyonun açılışından sayılıyor ((M) `apps/web/src/lib/posFloor.ts:370, 388`; `FloorScreen.tsx:418`); madde KISMİ. Gri kuralı PLANLI (POS-6). |
+| C·P3-05 | Masa Renkleri: "süre → renk" | Taban son sipariş (yukarıdaki satır). | K kod/A:145 | **değişmez (Kardo).** |
+| D·E3 | "Birleştirme: hedef yalnız açık masalar" | Masa taşıma yalnız **boş** masaya, birleştirme yalnız **dolu** masaya yapılıyor. Kalem taşıma ikisine de olur; kısmi adet taşınamıyor çünkü satırlar zaten birim. Yetki anahtarı yoksa izin var sayılıyor. 422 ya da 423'te sunucunun metni gösteriliyor. | K kod/A:107-113; K pos/14:88 | **değişmez (Kardo; PLANLI POS-4).** |
+| C·P3-10 | "Bilgi girilmezse adisyon ilk üründe açılır" | Doğrulandı: adisyon ilk kalem eklenince sunucuda yaratılıyor. Ayar açıksa açılış penceresi zorunlu ve kapatılamıyor; kişi sayısı tam sayı ≥ 1. | K kod/A:19-21, 29 | **değişmez (Kardo).** |
+| E·S-01 | KDS maddeleri | Sinyal 3 sn'de bir denetleniyor; 8 sn'den eskiyse bağlantı kopuk sayılıyor. Kopukken her 6 sn'de tam yoklama yapılıyor; kopukluk 5 sn'yi aşınca uyarı çıkıyor. Bağlantı gelince siparişler silinmeden birleştiriliyor. Aciliyet 5 dk uyarı, 10 dk geç; sayaç en eski `fired_at`'tan başlıyor. Mod A tek "Hazır" düğmesi, mod B kalem kalem onay. İptal edilen sipariş "İPTAL" rozetiyle kalıyor. Görünüm sırası korunuyor. Etkinlik akışında en çok 50 kayıt tutuluyor. Rota personel oturumu istemiyor. | K kod/C:302-351; K kaynak:59-61; K pos/14:75 | **değişmez (Kardo).** |
+| E·S-03, E·P-09 | Paket servis maddeleri | Durum makinesi sunucuda; istemci yalnız sonraki fiili gönderiyor: `approved`, `prepared`, `handover`, `delivered`, `cancel`, `reject`. 5 grup ve `other`. Adım seti platforma ve kurye türüne göre değişiyor. Hazırlama süresi yalnız dış kuryede soruluyor (MaxiJett 5–60 dk). Ödeme türü normalize edilmiyor. Gelen çağrı (`incoming_call`) müşteri aramasını dolduruyor. Red yalnız Migros'ta ayrı fiil. | K kod/D:13-30, 56-64, 72, 78; K pos/14:76-81 | **değişmez (Kardo).** Arayan numara E·S-03'e madde olarak girer (PLANLI POS-7, `docs/pos-plan.md:719`). |
+| A·S-03, A·S-11, D·E10 | "Ödenmemiş faturalar" (görevde anılan anlam) | Bu ekran Kardo'nun **kendi abonelik faturalarını** gösteriyor (iDEAL ya da Stripe ile ödeme), restoranın müşteri alacağını değil. Çizelgede bu adla madde yok; eklenmemeli. ⋮ menüsünde ayrıca yetkiyle "Cari hesaplar" ve "Yazıcıya mesaj" var. | K kod/B:177-179; K kod/C:101-103, 204; K pos/14:99 | **değişmez.** D·E10'daki "menüde değil, ödeme akışında" (`K pos/11:62`) yanlış: cari hesaplar ⋮ menüsünde yetkiyle var. |
+| A·S-15, A·S-01 | "7 dil" (dil seçici ve tercihler) | Arayüzde 8 dil dosyası var: tr (varsayılan ve yedek), en, nl, ru, uz, pl, ro, sr. Yeni anahtarlar yalnız tr ve en'de; ötekiler Türkçeye düşüyor. Canlıda 7 bayrak görülmüştü; menü içeriği dilleri 7 olabilir. | K kod/D:113; K pos/14:85 | **değişmez (Kardo).** Bizim içerik dillerimizde nl yok ((M) `apps/web/src/lib/posCatalog.ts:228`). |
+| A·S-01, E·S-11 | "Süreli dönen QR ile giriş"; "Son kullanıcılar" | QR 15 sn'de bir yenileniyor ve personelin mobil uygulamayla **mesai** başlatması için. QR ile POS'a oturum açma kodda yok. PIN alanı parola yöneticilerinin önerilerini engelliyor. İstemcide PIN deneme sınırı yok. "Son kullanıcılar" `K pos/10:95`'te öneri olarak geçiyor; Kardo özelliği değil. | K kod/C:160-161, 232-244 | **değişmez (Kardo).** E·S-11'den "Son kullanıcılar" maddesi silinir. QR maddesi "mesai QR'ı" olarak yazılır. |
+| A·S-14 | Otomatik kilit, yönlendirme | Süre `auto_logout_time` (sn). Dokunuş sayacı sıfırlıyor. Açık pencere ya da tam ekran (`data-active-screen`) varken sayaç işlemiyor. Süre dolunca yalnız yerel durum temizleniyor; sunucuya çıkış isteği gitmiyor. Elle çıkış da yerel. Oturum `persist:root` ile localStorage'da tutuluyor, yenilemede sürüyor. `receipt_redirect` seçenekleri: masa ekranı, aynı adisyon, çıkış. | K kod/C:247-257; K kod/A:22; K pos/14:74 | **değişmez (Kardo).** Birleşik hâlde de Kardo kalır: "açık pencerede saymaz" bizde yok ((M) `apps/web/src/pages/pos/hooks.ts:36-50`). |
+| D·E13 | "Varsayılan 05:00 → ertesi 05:00" | 05:00 kuralı istemcide yok; varsayılan aralık sunucudan geliyor. Süzgeç yalnız tarih ve saat. Ülke NL ise yalnız 4 kart gösteriliyor. | K kod/D:87-92; K pos/14:83-84 | **değişmez.** "05:00 varsayılanı" "sunucunun iş günü aralığı" olarak yazılır. |
+| E·S-07, §3.6 fazla 1 | ÖKC maddeleri; fazla "kilit rozeti; Kardo yalnız pencereyle anlatıyor" | Fatura müşteri bilgisi yalnız Pavo cihazı varken soruluyor. VKN/TCKN için sağlama yok: yalnız rakam ve en çok 11 karakter. Platform siparişinin ÖKC fişinde KDV seçenekleri %1, %10, %20 (varsayılan %10). Beko TSM: gönderme ve masa kilidi; masa kartında kilit simgesi var (`Table.js:140`). `remove_from_tsm` ve `check_beko_receipt` tanımlı ama B raporuna göre arayüzde çağrılmıyor (A raporu aksini söylüyor, 6.6). Ingenico v2'de "Fiş İptal" var. X, Z, eşleme ve son fiş komutları gövdesiz gidiyor. | K kod/B:113-134; K kod/A:139; K pos/14:58-61 | **değişmez (Kardo).** §3.6 fazla 1'in gerekçesi yanlış; masa kartı rozeti fazla sayılmaz (6.4). |
+| E·P-16 | TSM ayarları (içerik görülmedi) | Bayraklar `beko_cloud_enabled` ve `beko_tsm_enabled`. Paket siparişi önce `send_to_tsm: true` ile onaylanıyor; TSM'ye gönderme başarısız olursa sipariş onaylı ve açık kalıyor. Yeniden gönderme koşulları istemcide denetleniyor. | K kod/B:130-133 | **değişmez.** |
+| E·S-06 | "Başarısızlıkta yeniden deneme", yazdırma onayı | İş ana uygulamaya verilir verilmez `PUT print_jobs/{id}` ile onaylanıyor. Yalnız onay isteği başarısız olursa 3 sn sonra **bir kez** yeniden deneniyor. Fiziksel yazdırma hatası geri bildirilmiyor; iş kayboluyor. Ana uygulama yoksa onay gönderilmiyor ve iş kuyrukta bekliyor. `print_job` yalnız yerel kipte var; bulutta yazdırmayı sunucu yapıyor. | K kod/C:85-98; K pos/14:98 | **değişmez (Kardo; PLANLI POS-6).** |
+| C·P3-18, A·S-10 | Tartı ve köprü terminal | Üç kabuk: WebView2, CefSharp, React Native. Giden mesajlar: zil, ekranı en üstte tutma, kamera barkodu. Tartı WebView2'den `event.data.scale` ile geliyor; terazi açıksa miktar alanı doluyor. `pos_device_command` tarayıcıda çözülmeden ana uygulamaya aktarılıyor. | K kod/C:68-83, 112; K kod/A:46 | **değişmez (Kardo).** POS-6'daki tartı tarayıcı dışında bir köprü gerektirir (6.4). |
+| D·A3, §3.x | "Kişi başı servis ücreti (Kardo'da yok)" | `fee_type` üç değer alıyor: `percentage`, `fixed`, `each_customer`; sonuncusunda kişi sayısı soruluyor. Servis ücretini kaldırmak kapısız. | K kod/B:65-66; K kod/A:100 | **değişmez (Kardo).** "Kişi başı" fazla olmaktan çıkar; yerine "kaldırma yetki ve sebeple" fazlası gelir. |
+| D·A1 | "POS ekranı ödeme doğrulamasını kapat — PLANLI (POS-5, bilinçli ret: tutar eşitliği)" | `disable_payment_confirmation` ödemeden önceki "Emin misiniz?" onayını atlıyor. `skip_pos_validation` yöntem başına POS cihazı adımını atlıyor. İkisinin de tutar eşitliğiyle ilgisi yok. | K kod/B:51-56 | **değişmez (Kardo).** "Bilinçli ret" kaldırılır. Madde KISMİ olur: 1b'de onaysız tek dokunuş yalnız nakitte var. |
+| D·E14 | "POS'ta kasa başlatma, açılış tutarı girişi" | Kod raporlarında ayrı bir kasa başlatma ekranı yok. Açılış tutarı kasa kapanışı formunda `register_start` alanına giriliyor (adet alanına tutar). | K kod/B:153-155 | **değişmez.** Ayrı ekran olup olmadığı doğrulanamadı (6.6). |
+| D·E15 | "X raporu (anlık)", "Z raporu" | Kardo'nun X ve Z'si ÖKC'ye giden gövdesiz `receipts/x_report` ve `receipts/z_report` komutları; sonuç ekranda gösterilmiyor. POS'un kendi X ya da Z kaydı yok. | K kod/B:125 | **değişmez (Kardo).** Madde "ÖKC'ye X/Z komutu" olarak yazılır. |
+| D·E11 | Kasa kapanışı | Doğrulandı. Küpürler `[1,5,10,20,50,100,200]`; 500 TL ve bozuk para yok. Beklenen ile sayılan farkı istemcide yok. Açık masa kapanışı engellemiyor. Başarılı kapanıştan sonra personel oturumu kapanıyor. Özel kurulumda kart toplamı nakde eşit görünüyor (hata). | K kod/B:152-160 | **değişmez.** |
+| D·E10 | Cari ekranı | Cari ekranı ⋮ menüsünde yetkiyle ve ödeme akışında açılıyor. İstemcide müşteri seçimi, limit ya da bakiye denetimi yok. Tahsilat beş yöntemle yapılıyor. Rota korumasız. | K kod/B:168-171; K kod/C:204 | **değişmez.** |
+| D·E5 | "POS'ta adisyona elle kampanya seçme" | Kampanyalı ürün eklenirken kampanya listesi varsa seçim zorunlu ("Kampanya seçiniz"). Happy hour satış indiriminin üzerine yazıyor. `not_applicable` gelince kampanya kipinden çıkılıyor. | K kod/A:50-51, 66 | **değişmez.** |
+| D·E2 | "Başka personele ata"; müşteri sayısı | Atama, `can_assign_tables` yetkisi **ya da** adisyonun sahibi olmakla yapılabiliyor. Kişi sayısı `PUT` ile istemci doğrulaması olmadan gidiyor. "Tek fiş" ve "müşteri nüshası yazdır" anahtarları var. | K kod/A:114-116 | **değişmez.** |
+| B·S2 | Menü penceresi maddeleri | Slot `min` boşsa 1 sayılıyor. Menünün tükenmesi grup farkında: bağımsız bir slotun **ya da** bir alternatif grubun bütün dallarının seçenekleri biterse menü satılamıyor. Aynı bileşen iki kez seçilirse iki kez fiyatlanıyor. | K kod/A:60-64 | **biz → Kardo.** Bizde alternatif grubun bütün dalları boşken menü pakette kalıyor ((M) `apps/api/src/pos/catalog.service.ts:633` `\|\| !!s.alternativeGroup`); eklemede `POS_SET_REQUIRED` dönüyor. Madde KISMİ. |
+| B·S5 | Barkod | `barcode_search`: barkod birden çok ürüne eşleşirse seçim listesi açılıyor. Menünün bir slotu tükenmişse "menü kullanılamaz" deniyor. Market kipinde çok satırlı karekodun satırları 150 ms içinde birleştiriliyor. | K kod/A:66; K kod/D:102, 117 | **biz → Kardo.** Bizde ürün barkodu tekil; ama porsiyon barkodu birden çok üründe varsa liste yerine hata dönüyor ((M) `tickets.service.ts:485`). Madde KISMİ. Market maddesi kapsam dışı önerildi (6.2). |
+| B·S1 | Seçenek penceresi | Varyant grubunun `min`'i istemcide yalnız yazılı, zorlanmıyor; `max` zorlanıyor. Tükenme durumu eklemeden hemen önce yeniden denetleniyor. | K kod/A:52-53 | **değişmez (biz).** Fazla güçlenir: bizde `min` hem istemcide hem sunucuda zorlanıyor (`POS_OPTION_REQUIRED`). |
+| B·S8 | Marş: ata, ateşle, atla | Marş numarası her zaman açıkça gönderiliyor. "Atla" geri alınamıyor ve kalemin fiyatı adisyonda kalıyor. Ödemeden ve kapatmadan önce bekleyen marş için dört seçenekli soru çıkıyor. Menü bileşenleri ayrı marşlara bölünebiliyor. Hazır olan marş için `course-ready` rozeti var. Özellik yetenek başlığıyla açılıyor. | K kod/A:122-130 | **değişmez (Kardo; PLANLI POS-6).** |
+| A·S-12 | "payAllWithPm" | Restoranda `fast_payment_enabled` açıksa adisyon özetinde, yöntemde `is_fast_payment_method` işaretli olan yöntemlerin düğmeleri çıkıyor. Yöntem başına kısayol tuşu (`shortcut`, F1–F12) var. | K kod/B:46-48, 90 | **değişmez (Kardo).** D1-10 yeniden yazılır (6.4). |
+| A·S-02 | Bağlantı göstergesi, sürüm | Üç gösterge: internet (`navigator.onLine` ve `connectivity_changed`), servis, POS cihazı. Uyarı 60 sn kalıyor; aynı anda tek uyarı, öncelik sırasıyla. Sürüm girişte semver ile denetleniyor. | K kod/C:106-108, 227-229 | **değişmez (Kardo).** |
+| A·S-06 | Taslak sepet, Geçmiş ve Sepet sekmeleri | Kalem durumu `draft` ya da `approved`; ekran bir anda tek filtreyi gösteriyor (Sepet / Geçmiş). Masadan çıkarken taslak varsa "Onayla ve çık / Sil ve çık / Vazgeç" soruluyor. Ekran klavyesi KioskBoard. Ürünün haftanın gününe göre günlük satış limiti var. | K kod/A:15-27, 41; K kod/D:116 | **değişmez (Kardo).** |
+| A·S-08 | "Seçimsiz üründe eklemeden önce detay penceresi (turuncu simge)" | Ürün kartına dokununca menü, alt ürünlü, tartılı, kampanyalı ya da varyantlı ürün pencere açıyor; ötekiler doğrudan ekleniyor. Raporlarda ayrı bir "detay" simgesi yok. | K kod/A:38 | **değişmez (Kardo).** Madde doğrulanamadı (6.6). |
+| A·S-11 | Önceki Adisyonlar | Liste sayfalı ve süzgeçsiz. Detayda açan ve kapatan personel, fiyat değişikliği geçmişi, ödemeler ve kalan var. Tekrar yazdırılabiliyor. "Adisyonu düzenle" adisyonu yeniden açıyor (`activate`); istemcide yetki ya da onay denetimi yok. | K kod/B:197-201 | **değişmez (Kardo).** |
+| E·S-02 | Müşteri ekranı | Slaytlar resim ya da video, her birinin süresi var. Ödeme QR'ı 60 sn sonra kalkıyor. `clear` ekranı boşaltıyor. Rota korumasız. | K kod/C:364-368 | **değişmez.** |
+| E·S-10 | Garson çağrısı, "Wi-Fi zili" | `waiter_call` yalnız `can_receive_waiter_call_notification` açık ve `device_ids` içinde olan cihaza gidiyor. `wifi_bell_enabled` ödeme sonrası kendiliğinden kapanmadan önce bir "zil" penceresi açtırıyor; masadaki çağrı cihazı olabilir. | K kod/C:62; K kod/B:141 | **değişmez.** Anlamı 6.6'da. |
+| E·S-12 | Sürüm uyarısı | Girişte `GET version` ile semver karşılaştırması yapılıyor. Uyarı kalıcı; tıklanınca `?v=` ile sayfa yenileniyor. | K kod/C:227-229 | **değişmez.** |
+| E·S-04 | Görevler | `answer_required` ise cevap zorunlu. `image_required` ise görev POS'tan tamamlanamıyor ("mobil uygulamadan onaylayın"). | K kod/D:108-109 | **değişmez.** |
+| E·S-05 | QR Mesailer | Ekran salt okunur liste; giriş ve çıkış mobil tarafta QR ile yapılıyor. | K kod/D:105 | **değişmez.** |
+| C·P3-15 | Tükendi ekranı | Ürün ve varyant öğesi ayrı işaretleniyor. Soket listenin tamamını gönderiyor, fark değil. Aynı anda tek işlem yapılabiliyor. Arama ebeveyn ürünün adında da eşleşiyor. | K kod/D:97-102 | **değişmez (biz).** |
+| D·S4 | Tutar hatalı adisyonların kaynağı | Kardo'nun kendi yorumu: tam ödemede kalem kimliği gönderilirse indirimli ya da servisli adisyon yanlışlıkla "kısmi" işaretleniyor. | K kod/B:35 | **değişmez.** Bizim "hata oluşmaz" fazlası daha anlamlı olur. |
+
+### 6.2 Kod incelemesinden çıkan yeni Kardo maddeleri
+
+Durumlar `(M)` birleşik koda göredir. "Main'de" notu ayrıca yazıldı.
+
+| Blok | Kardo maddesi | Kaynak | Bizdeki durum (kanıt) |
+| --- | --- | --- | --- |
+| A·S-06 | Haftanın gününe göre ürün başına günlük satış limiti; dolunca ürün kilitlenir; sayaç her ekleme ve silmede güncellenir | K kod/A:41 | **KISMİ.** POS-3'te elle "kalan adet" sayacı var, sıfıra inince ürün tükendi olur ((M) `apps/api/src/pos/floor-terminal.service.ts:144-152`). Her gün kendiliğinden yenilenen limit yok. Main'de hiç yok. |
+| A·S-06 | Masadan çıkarken taslak kalem varsa "Onayla ve çık / Sil ve çık / Vazgeç" | K kod/A:26 | **PLANLI (POS-6)**: gönder modeliyle (`docs/pos-plan.md:651`). |
+| A·S-06 | Çift dokunuş koruması: ekle tuşu 3 sn kilitli; adisyon yaratılırken ikinci istek yutuluyor | K kod/A:49 | **VAR** (başka yoldan). `clientOpId` tekrarı tek uygulanır ((M) `tickets.service.ts:533`; `apps/web/src/pages/pos/commandQueue.ts:6`). |
+| A·S-02 | Üç parçalı durum göstergesi: internet, yazıcı servisi, POS cihazı; 6 sn kalp atışı; 60 sn öncelikli uyarı | K kod/C:106-108 | **KISMİ.** Yalnız "Çevrimdışı" ve "Yeniden bağlanıyor" var ((M) `apps/web/src/pages/pos/TopBar.tsx:82, 90`). Servis göstergesi POS-6'ya, cihaz göstergesi POS-9'a bağlı. |
+| A·S-02 | Kiosk davranışı: Ctrl kombinasyonları engelli; gizli "her zaman üstte" kısayolu | K kod/C:80, 412 | **EKSİK.** Yerel kabuk yok, PWA var; planda yok. |
+| A·S-03 | Yazıcıya serbest mesaj: en çok 200 karakter, etiket yazıcısı listelenmez, masa isteğe bağlı | K kod/C:101-103; K kaynak:62 | **EKSİK.** Planda yok. |
+| A·S-03 | ⋮ menüsünde yetkiyle "Cari hesaplar" | K kod/C:204 | **PLANLI (POS-5)** (`POS_ACCOUNT_MANAGE`). |
+| A·S-11 | Adisyon detayı: açan ve kapatan, fiyat değişikliği geçmişi, ödemeler, kalan | K kod/B:198 | **KISMİ.** "Son satışlar" yalnız kapatan kişiyi ve ödeme adlarını gösteriyor. |
+| A·S-11 | Kapanmış adisyonu tekrar yazdırma | K kod/B:199 | **PLANLI (POS-6).** |
+| A·S-11 | Kapanmış adisyonu yeniden açma (`activate`) | K kod/B:200 | **EKSİK.** Planda POS adisyonu için yeniden açma yok; `pos-plan.md:800` kasa oturumu için. |
+| A·P-87, A·S-12 | Yöntem başına kısayol tuşu (F1–F12); "hızlı ödeme yöntemi" bayrağı | K kod/B:46-48, 90 | **KISMİ.** Kısayollar sabit: F8 nakit, F9 kart. Hızlı ödeme bayrağı yok. |
+| A·P-87 | "Sadakatle kullanılamaz" yöntem bayrağı (`loyalty_allowed`) | K kod/B:187 | **EKSİK.** POS-5'te sadakat ödülüyle birlikte gelmeli. |
+| A·S-13, D·A1 | Ödeme onay penceresini atlama ayarı (`disable_payment_confirmation`) | K kod/B:56 | **KISMİ.** 1b'de onaysız tek dokunuş yalnız nakitte ve hesaplayıcı kapalıyken; kartta onay hep soruluyor. |
+| A·S-13 | Dörtten çok yöntemde ilk üç düğme + "Diğer ödemeler" | K kod/B:92 | **VAR** (başka yoldan). Bütün yöntemler 2 sütunlu ızgarada. |
+| A·S-14 | Açık pencere ya da tam ekran varken otomatik kilit sayacı durur | K kod/C:248 | **EKSİK.** Sayaç her durumda işliyor ((M) `apps/web/src/pages/pos/hooks.ts:36-50`). |
+| A·S-14 | Kasa kapanışından sonra personel oturumu kapanır | K kod/B:156 | **PLANLI (POS-8).** |
+| A·S-15 | Sekiz arayüz dili, Hollandaca dahil; eksik anahtar Türkçeye düşer | K kod/D:113 | **PLANLI (POS-10)**, yalnız tr ve en. İçerik dillerinde nl yok ((M) `apps/web/src/lib/posCatalog.ts:228`). |
+| A·S-01 | PIN alanı parola yöneticisi önerisini engeller | K kod/C:160-161, 237 | **VAR.** PIN ekranında metin alanı yok; tuş takımı ve klavye olayı kullanılıyor (`PinScreen.tsx`, `<input` yok). |
+| B·S2 | Alternatif grubu da hesaba katan menü tükenmesi | K kod/A:63 | **KISMİ.** (M) `catalog.service.ts:633`. |
+| B·S5 | Barkod birden çok ürüne eşleşirse seçim listesi | K kod/A:66 | **KISMİ.** (M) `tickets.service.ts:485`. |
+| B·S5 | Market kipinde çok satırlı karekodun birleştirilmesi (150 ms) | K kod/D:117 | Kapsam dışı öneriliyor: Kardo'da yalnız `business_type === 'market'`. Bilinçli dışarıda bırakıldığı belgeye yazılmalı. |
+| B·S8 | Marş kuralları: numara her zaman açık; "atla" geri alınamaz ve fiyat kalır; ödemeden ve kapatmadan önce 4 seçenekli soru; menü bileşeni ayrı marşta; `course-ready` rozeti yalnız garson cihazında | K kod/A:122-130 | **PLANLI (POS-6).** Plan yalnız üç komutu yazıyor (`pos-plan.md:208-210`); ayrıntı yok. |
+| C·P3-16 | Masa rengi son siparişten sayılır; hesap fişi basılınca 5 dk gri | K kod/A:145 | Taban **KISMİ** ((M) `posFloor.ts:388`). Gri kural **PLANLI (POS-6)**. |
+| C·P3-11 | Paket ve eve servis masası kilitlenmez | K kod/C:261 | Doğrulanamadı: bizde paket akışı yok (POS-7). |
+| D·E1 | İkramı geri alma (rolle, kapısız) | K kod/A:81 | **EKSİK.** Plan `TREAT` yazıyor, geri almayı yazmıyor. |
+| D·E1 | Ödenmiş kalem seçilemez, silinemez; önce ödeme silinmeli | K kod/A:88; K kod/B:146 | **PLANLI (POS-5)**. Bugün ödeme adisyonu kapattığı için durum doğmuyor. |
+| D·E1, D·E4 | Fiyat değişikliğinde kısmi başarı: değişen ve atlanan sayısı tek bildirimde | K kod/A:104 | **PLANLI (POS-4).** |
+| D·E2 | "Tek fiş" ve "müşteri nüshası yazdır" anahtarları | K kod/A:116; K kod/B:120 | **PLANLI (POS-6, POS-9).** |
+| D·E2 | Adisyonun sahibi personel, yetkisi olmadan başkasına atayabilir | K kod/A:114 | **Farklı.** Bizde yetkisiz kişi masayı yalnız kendine alabilir ((M) `tickets.service.ts:687`). Bilinçli olarak daha sıkı tutulması önerilir; belgeye "bilinçli fark" diye yazılırsa madde sayılmaz (6.6). |
+| D·E2, D·A3 | Adisyonda servis ücreti ekleme ve kaldırma; kişi başında kişi sayısı sorulur | K kod/B:65-66 | **PLANLI (POS-4).** |
+| D·E7 | Taslak ya da bekleyen marş varken ödemeye geçilmez | K kod/B:12 | **PLANLI (POS-6)**: gönder modeli ve marşla. |
+| D·E9 | Kart cihazında bekleyen ödeme: 10. sn "Kontrol Et", 90. sn "Kapat"; "Kapat" iptal etmez | K kod/B:70 | **PLANLI (POS-5, POS-9).** |
+| D·E9 | Halkbank QR: 500 ms'de bir sorgu; ağ hatası "bekliyor" sayılır; sunucu 60 sn'de başarısız yapar; iptal | K kod/B:72 | **PLANLI (POS-5)**, plandaki sağlayıcı yer tutucusu. |
+| D·E9 | Ödenmez yöntemi yalnız `can_give_free_items` yetkisiyle görünür | K kod/B:91 | **PLANLI (POS-5)** (`POS_UNPAID`). |
+| D·E9 | İade = başarılı ödeme kaydını silme + cihazda iade (`pending_cancel`); onay kapısından (`payment_removal`) geçer | K kod/B:78-83 | **PLANLI (POS-5).** |
+| E·S-07 | Pavo iade ön izni: onaylanan talep cihaz iptali bekler | K kod/C:171-175 | **EKSİK.** Planda yok. |
+| D·E10 | Cari tahsilat (`add_balance`): nakit, kart, EFT, hesaba ödeme, diğer | K kod/B:170 | **EKSİK.** Planda yok; D·E10 "kazanmak için iş" (2)'de yazılı. |
+| D·E11 | Kart tahsilatında banka satırları | K kod/B:155 | **PLANLI (POS-8).** |
+| D·E12 | Gider düzenleme ve silme (Kardo'da onaysız) | K kod/B:160 | **PLANLI (POS-8).** |
+| D·S7 | `can_get_payment`, `add_can_edit_receipt`, `can_see_pos_reports`, `can_manage_sold_out_products`, `can_open_cash_drawer` | K kod/C:193-205 | **KISMİ.** Bizde `POS_SELL`, `POS_MANAGE`, `POS_TABLE_TAKEOVER`, `POS_STOCK_OUT`, `POS_ASSIGN_WAITER` var. "Ödeme alabilir" yalnız terminal rolünde var (`canTakePayment`). Ötekiler PLANLI. |
+| D·P1, E·S-08 | Talebi geri çekme; PIN kararında 401, 429 ve 422 ayrımı; iki akıştan gelen olayın `id:status` ile tekilleştirilmesi; kararın yalnız talep eden cihaza bildirilmesi | K kod/C:156-169 | **PLANLI (POS-10).** Tekilleştirmeye bizde gerek yok: SSE tek akış. |
+| D·P1, E·S-08 | Kapıya takılan sepet eklemesinde ürün indirimsiz eklenir ve talep açılır | K kod/C:145 | **PLANLI (POS-4).** |
+| E·S-01 | KDS mod A/B, iptal rozeti, sabit görünüm sırası, iyimser işaretleme ve geri alma onayı, etkinlik akışı (50) | K kod/C:313-351 | **PLANLI (POS-6)**, ama ayrıntıları planda yok. |
+| E·S-02 | Ödeme QR'ı müşteri ekranında 60 sn | K kod/C:367 | **PLANLI (POS-5, POS-6).** |
+| E·S-03 | Platform açık/kapalı anahtarı: yeşil, sarı ya da kırmızı nokta, "açık/toplam", şube başına | K kod/D:52 | **EKSİK.** Planda yok. |
+| E·S-03 | Arayan numara (`incoming_call`) → kalıcı bildirim → müşteri araması | K kod/D:78 | **PLANLI (POS-7)** (`pos-plan.md:719, 726-727`). |
+| E·S-03 | Kurye çekmecesi: aktif ve günlük paket sayısı; MaxiJett hazırlama süresi 5–60 dk; Hesap Kurye | K kod/D:62-63 | **KISMİ (plan).** MaxiJett yer tutucu (`pos-plan.md:744-745`); Hesap Kurye planda yok. |
+| E·S-03 | Bekleyen, ileri tarihli olmayan ve ≥ 10 dk süren sipariş kırmızı; süre 60 sn'de, sayaç 10 sn'de yenilenir | K kod/D:49-51 | **PLANLI (POS-7)** (`pos-plan.md:733`). |
+| E·S-03 | Mobil uygulama siparişi iptal edilemez; POS siparişinde iptal serbest metinle; Migros'ta red ayrı fiil | K kod/D:39, 42-43, 59 | **PLANLI (POS-7)**, kısmen: red ve iptal ayrımı planda yok. |
+| E·S-03 | Platform siparişi için ÖKC fişi: ürün başına KDV seçimi | K kod/D:70-71 | **PLANLI (POS-9).** |
+| E·S-06 | Yeniden bağlanınca bekleyen işleri çekme; ana uygulama yoksa işi bekletme | K kod/C:87-89 | **PLANLI (POS-6)**; yeniden çekme planda yazılı değil. |
+| E·S-07 | Pavo varken fatura müşterisi: bireysel ya da kurumsal; VKN ile arama (≥ 10 rakam); vergi dairesi şehre göre (~859 kayıt) | K kod/B:113-121 | **PLANLI (POS-9)**, e-Arşiv ile. VKN ve TCKN sağlama işlevi bizde var ((M) `apps/api/src/finance/ledger.ts:116-122`; `apps/api/src/personnel/validators.ts:6`) ama POS'a bağlı değil. |
+| E·S-07 | Ingenico v2 "Fiş İptal" (`void_ticket`); X, Z, eşleme ve son fiş komutları | K kod/B:124-125 | **PLANLI (POS-9).** |
+| E·S-07 | Masa kartında ÖKC/TSM kilit simgesi | K kod/B:133 | **PLANLI (POS-9).** |
+| E·S-09 | Yerel ağ sunucusu kipi: internet yokken yerel ağda satış ve mutfak sürer; internet gerektiren ekranlar uyarı verir | K kod/C:16-19, 277-283 | **PLANLI (POS-10)**, başka mimariyle: 30 dk çevrimdışı satış (`pos-plan.md:865-869`). Yerel sunucu planda yok. |
+| E·S-10 | Garson çağrısı yalnız seçili cihazlara | K kod/C:62 | **PLANLI.** POS-3'te ayar var (`waiterCalls`); davranış POS-6/7'de. |
+| E·S-11 | PIN ekranında 15 sn'de dönen mesai QR'ı | K kod/C:242-243 | **KISMİ.** Giriş-çıkış kioskunda 20 sn'lik QR var (`kiosk/KioskPage.tsx`); PIN ekranında yok. |
+| E·S-12 | Girişte semver sürüm denetimi | K kod/C:228 | **PLANLI (POS-10).** |
+| E·S-13 | React Native kabuğu ve kamera barkodu | K kod/C:74, 81 | **PLANLI (POS-10)**, PWA ile. |
+| D·E13 | Ülke NL ise 4 kartlık sade rapor | K kod/D:90 | Kapsam dışı (Türkiye). |
+| D·E13 | Paket servis platformları tablosu (oran, platform, adet, tutar) | K kod/D:91 | **PLANLI (POS-8, POS-7).** |
+
+Bu tabloda 62 yeni madde var. 6.1'de dört madde Kardo listesinden çıktı:
+D·E9 bahşiş, D·E8 eksik nakit engeli, E·S-08 zamanlanmış onay ve E·S-11 son
+kullanıcılar. Madde toplamı yaklaşık 773 − 4 + 62 = **831** olur. Kesin sayım
+blok metinleri güncellenince yapılmalı.
+
+### 6.3 Kardo'nun kod düzeyinde zayıflıkları → bizim fazlamız
+
+Onur'un kuralı şöyle: "Kardo kodundan esinlenilebilir, gerekirse kurallar
+aynen alınabilir, ama her sayfada üstüne fazlası eklenmeli." Bu yüzden önce
+Kardo'dan **aynen alınacak** kurallar ve her birinin üstüne konacak fazla
+yazıldı. Ardından Kardo'nun zayıflıkları geliyor.
+
+#### 6.3.1 Aynen alınacak Kardo kuralları ve üstüne konacak fazla
+
+| Kural (Kardo) | Kaynak | Aşama | Üstüne fazla (ölçülebilir) |
+| --- | --- | --- | --- |
+| Onay kapısı: karar sunucuda; 202 `pending_approval`; `reason_required` gelince bir kez yeniden deneme; düğme kipleri doğrudan / onay iste / gizli; taslak kalem kapı dışında | K kod/C:125-145 | POS-4 | Talebin süresi dolar (`expiresAt`, `EXPIRED`). Geri alma işlemleri de kapıdan geçer. Karar garsona SSE ile ≤ 2 sn'de düşer (e2e). |
+| Masa kilidi: sebep ayrımı (personel / ÖKC / kapanmış); devralma sunucu izniyle | K kod/C:260-272 | POS-3 (var) | Kilit sahibi ve süresi rozette görünür; devralma kaydı tutulur. İkisi de bugün var. |
+| 1/n bölme: 2–999, kalanı kalan kişiye böl, kuruş son kişide | K kod/B:27-31 | POS-5 | Kişi ve kalem bazlı kısmi adet. Kasiyer elle tutar yazarsa bölme sessizce bitmez, "bölme bitti" bildirimi çıkar. Özellik testi: Σ pay = kalan. |
+| Ödeme isteğinin üç biçimi | K kod/B:34-38 | POS-5 | Kısmi ödeme sunucuda `paid ≥ total` ile belirlenir. Kalem kimliği gönderilse de indirimli adisyon yanlışlıkla kısmi sayılmaz (e2e). |
+| KDS bağlantı sağlığı: 8 sn tazelik, 6 sn yoklama, silmeden birleştirme, aciliyet 5/10 dk | K kod/C:324-345 | POS-6 | Eşikler istasyon başına ayarlanır. Kopukken gelen sipariş kaybolmaz (e2e). Ortalama hazırlama süresi raporlanır. |
+| Marş: numara her zaman açık; ödemeden önce bekleyen marş sorusu | K kod/A:125-128 | POS-6 | "Atla" 10 sn içinde geri alınabilir. Sıra uyarısı: önceki marş gönderilmeden sonraki ateşlenirse uyarı. |
+| Paket: durum makinesi sunucuda, istemci yalnız sonraki fiili gönderir | K kod/D:22-30 | POS-7 | `next_actions[]` sunucudan gelir. Ödeme kanalı normalize edilir. Onayda hazırlama süresi sorulur. Red ve iptal her platformda ayrı fiildir. |
+| Yazdırma: bağlanınca ve yeniden bağlanınca bekleyen işleri çek | K kod/C:89 | POS-6 | Onay köprüden gelir (6.3.2 madde 6). |
+| Masa kartında son siparişten geçen süre | K kod/A:144-145 | POS-3 | Renk tabanı seçilebilir: açılış ya da son sipariş (D3-13). |
+
+#### 6.3.2 Kardo'nun zayıflıkları
+
+| # | Kardo zayıflığı | Kaynak | Bizde bugün (kanıt) | Gidecek iş ve kabul ölçütü |
+| --- | --- | --- | --- | --- |
+| 1 | Grup toplamı **ilk satırın fiyatı × adet** ile gösteriliyor; karışık indirimde yanlış | K kod/A:68; K pos/14:114 | **VAR.** Kalemin kendi adedi ve toplamı var; aynı kalemler birleşiyor; adisyon toplamı sunucuda kalemlerden hesaplanıyor ((M) `tickets.service.ts:499-503, 707-709`). | POS-4'te korunur: kalem bölme ve tek adede ikram/indirim gelince de toplam satırlardan gelir. Kabul: özellik testi, 1000 rastgele adisyonda Σ satır = adisyon toplamı ve görünen grup toplamı = Σ grup satırları. |
+| 2 | İstemci satır fiyatını ondalıklı sayı olarak gönderiyor; hızlı eklemede varsayılan opsiyon fiyatı eklenmiyor | K kod/A:40, 151; K pos/14:28 | **VAR.** Komutta fiyat alanı yok; tutarlar kuruş tam sayı ((M) `apps/api/src/pos/pos.dto.ts:406-439`; `money.ts`). | POS-4 dinamik fiyat: `unitPriceKurus` yalnız `POS_PRICE_OVERRIDE` yetkisiyle kabul edilir. Kabul: yetkisiz fiyat gönderimi 403 (e2e). |
+| 3 | İstemcide fazla ödeme denetimi yok | K kod/B:40; K pos/14:53 | **VAR** (bugün katı). Tutar adisyon toplamına eşit olmalı (`POS_PAYMENT_AMOUNT`, (M) `tickets.service.ts:647`). | POS-5: `amount ≤ remaining`; nakitte alınan tutar ayrı. Ödenmez ve cari kendi kuralıyla. Kabul: kalan 100 TL iken 150 TL kart ödemesi 422 `PAYMENT_EXCEEDS_REMAINING`; aynı kural istemcide (bileşen testi). |
+| 4 | Alınan nakit ve para üstü kaydedilmiyor; eksik nakitle ödeme tamamlanabiliyor | K kod/B:59-61 | **VAR.** `tendered` ve `change` ödeme satırına, `changeGiven` adisyona yazılıyor; eksik nakit `POS_TENDERED_SHORT` ((M) `tickets.service.ts:648-657`). | POS-8: kasa kapanışındaki beklenen nakit bu alanlardan hesaplanır. Kabul: e2e, 3 nakit satış sonrası beklenen = Σ tutar (para üstü düşülmüş). |
+| 5 | Kart cihazında "Kapat" işlemi iptal etmiyor; ödeme asılı kalıyor | K kod/B:70; K pos/14:56 | **Yok** (cihaz entegrasyonu yok). | POS-5 ve POS-9: ödeme `PENDING` olarak kaydedilir. "Bekleyen ödemeler" listesi, gerçek iptal komutu, gün sonu denetimi. Kabul: asılı `PENDING` ödeme varken Z alınamaz (409 `PENDING_PAYMENTS`); 90 sn'de "Kapat" yerine "İptal et / Beklet" sorulur. |
+| 6 | Yazdırma işi ana uygulamaya verilince onaylanıyor; fiziksel hata kayboluyor | K kod/C:88-91; K pos/14:98 | **Yok** (yazdırma yok). | POS-6: onay köprüden gelir (`printed` ya da `failed` + hata kodu). Sunucu yeniden dener; 2 hatadan sonra yedek yazıcıya aktarır; adisyonda "mutfağa gitmedi" rozeti çıkar. Kabul: sahte köprü `failed` dönünce iş `FAILED` olur ve rozet ≤ 2 sn'de çıkar (e2e). Yeniden bağlanmada çift fiş basılmaz (e2e). |
+| 7 | Varsayılan izinli yetki (`=== false`) ve tutarsız varsayılanlar | K kod/C:206, 216-218 | **VAR.** İzin yoksa yetki yok. İstemcideki `can` bayrakları sunucuda aynı denetimle hesaplanıyor ((M) `apps/api/src/pos/pos.controller.ts:508-513`); sunucu ayrıca 403 dönüyor (`tickets.service.ts:687`). | POS-4/5/8 yetkileri aynı desenle eklenir. Kabul: birim test, anahtarı olmayan rol taşıyamaz ve birleştiremez. Rol şablonlarında taşıma için açık izin. |
+| 8 | Korumasız rotalar: `/running_accounts`; KDS ve müşteri ekranı personel oturumsuz açılıyor | K kod/C:204, 302, 364 | **VAR.** Her POS ucu cihaz belirteci ve personel oturumu istiyor ((M) `apps/api/src/pos/pos-auth.service.ts:116-133`). | POS-5 cari ekranı yetkiyle. POS-6 KDS ve müşteri ekranı: personel oturumu yok, ama eşlenmiş ve rolü uygun terminal şart. Kabul: eşlenmemiş cihaz KDS akışında 401; rolü `KDS` olmayan terminal 403 (e2e). |
+| 9 | Çıkış ve otomatik kilit sunucuya gitmiyor; personel oturumu localStorage'da | K kod/C:249, 253, 256-257; K pos/14:74 | **KISMİ.** Oturum sessionStorage'da, sekmeyle bitiyor ((M) `apps/web/src/lib/posTerminal.ts:3, 12, 48`). Süresi 12 saat; her istekte PIN sürümü, aktiflik ve yetki denetleniyor (`pin.ts:16`; `pos-auth.service.ts:119-133`). 401 PIN ekranına döndürüyor. Ama "Kilitle" ve hareketsizlik kilidi belirteci sunucuda geçersiz kılmıyor (`PosScreenPage.tsx:53-58`). | Yeni iş **D1-13** (6.4). Kabul: kilitten sonra eski belirteçle komut 401 (e2e); hareketsizlik kilidi de aynı uca gider. |
+| 10 | İstemcide PIN deneme sınırı yok (yalnız onay PIN'inde 429) | K kod/C:233 | **VAR.** 5 hatalı denemede 15 dk kilit ((M) `pin.ts:15`; `staff.service.ts:27`). | POS-4 yerinde onay PIN'i aynı sayaca bağlanır. Kabul: 5 hatalı onay PIN'inden sonra 423. |
+| 11 | VKN/TCKN sağlaması yok | K kod/B:115; K pos/14:59 | **KISMİ.** İşlev var ((M) `apps/api/src/finance/ledger.ts:116-122`, `personnel/validators.ts:6`, `billing/billing.service.ts:1147`); POS'ta fatura müşterisi yok. | POS-9: fatura müşterisi formu bu işlevleri kullanır. Kabul: hatalı VKN 422 `TAX_ID_INVALID`; istemcide anında uyarı (bileşen testi). Bütün ÖKC markaları için, yalnız Pavo değil. |
+| 12 | Onay talepleri süre aşımına uğramıyor | K kod/C:183; K pos/14:39 | **Yok** (onay yok). | POS-4 kaydı + POS-10: `expiresAt`, ayarla otomatik ret ya da beklet. Kabul: süre dolunca `EXPIRED`, garson ekranında ≤ 2 sn (e2e). |
+| 13 | İkram geri alma, indirim kaldırma ve servis kaldırma kapının ve denetim izinin dışında | K kod/A:81, 94-95; K kod/B:65 | **Yok.** | POS-4: geri alma komutları (`REVERT_TREAT`, `REMOVE_DISCOUNT`, `REMOVE_SERVICE_FEE`) onay kuralına bağlanabilir ve `PosTicketEvent`'e yazılır. Kabul: kural açıkken indirim kaldırma 202 (e2e). |
+| 14 | İndirimde istemci doğrulaması yok: yüzde > 100, tutar > toplam, eksi değer | K kod/A:98 | **Yok.** | POS-4: istemcide ve sunucuda aynı doğrulama. Kabul: 422 `DISCOUNT_INVALID`; bileşen testi aynı iletiyi gösterir. |
+| 15 | Kapanmış adisyon kapısız yeniden açılıyor (`activate`) | K kod/B:200 | **Yok.** | POS-5: `REOPEN` yetki, sebep ve onay türüyle. Kabul: yetkisiz 403; açılış olay günlüğünde. |
+| 16 | Kalem kimliği gönderilirse indirimli adisyon "kısmi" işaretleniyor | K kod/B:35 | **VAR** (bugün tek tam ödeme var). | POS-5 kabulüne özellik testi: indirimli ve servisli adisyonda üç ödeme biçiminin her biri doğru kapanır. |
+| 17 | Kapatma `remaining === 0.0` ile denetleniyor (ondalıklı sayı) | K kod/A:155 | **VAR.** Kuruş tam sayı. | Korunur. |
+| 18 | 2500 / 25 tutarsızlığı; hızlı eklemede sınır yok | K kod/A:48 | **VAR.** Tek sabit, her yolda (madde 6.1). | İstemci de aynı değeri paketten okusun. Kabul: birim test. |
+| 19 | Varyant `min` zorlanmıyor; çoklu grupta ilk seçim `max`'tan bağımsız kabul ediliyor | K kod/A:53 | **VAR** (`POS_OPTION_REQUIRED`; `OptionDialog.tsx:520-523`). | Korunur. |
+| 20 | Hata dalında yükleme perdesi kapanmıyor; başarısız yanıt başarı sayılıyor | K kod/A:30-31 | **VAR** (kısmen doğrulandı). Komut kuyruğu hata sınıflıyor ve yeniden deniyor (`commandQueue.ts:27`; test "ağ hatasında komut aynı clientOpId ile yeniden denenir"). | POS-4 ve sonrası: her yeni pencere için bileşen testi "sunucu 500 → pencere açık, hata görünür, düğme yeniden etkin". |
+| 21 | Çevrimdışı kuyruk yok ve idempotency yok; Kardo'nun kendi notu çift ödül riskini anıyor | K kod/C:281; K kod/C:426 | **VAR.** `clientOpId` tekrarı tek uygulanıyor ((M) `tickets.service.ts:533`). | POS-10: kalıcı kuyruk + aynı anahtar. Kabul: 30 dk çevrimdışı satış; yeniden bağlanınca çift satış yok (e2e). |
+| 22 | Bağlantı anahtarı istemci paketine gömülü (`connection_key`) | K kod/C:8; K pos/14:19 | Doğrulanmadı (paket taraması yapılmadı). Terminal anahtarı yalnız SHA-256 özetiyle saklanıyor (`docs/pos-1.md:14-19`). | CI'ye derleme çıktısında gizli anahtar taraması. Kabul: tarama yeşil, sabit belirteç yok. |
+| 23 | Paket: saat dilimi elle +3 saat kaydırılıyor; Getir'de kurye bilgisi ters yorumlanıyor; sayaçlar yalnız o sayfanın siparişlerinden | K kod/D:37-38, 41, 48 | **Yok.** | POS-7: normalize sunucuda, saat dilimi şubeden. Sağlayıcı başına sözleşme testi. Sayaçlar sunucudan. Kabul: sahte Getir yükünde kurye tipi doğru; sayaç sayfadan bağımsız (e2e). |
+| 24 | Ödeme türü normalize değil; hazırlama süresi yalnız dış kuryede soruluyor | K kod/D:56, 72 | **Yok.** | POS-7: `payment_channel` (online ödendi / kapıda nakit / kapıda kart); onayda süre seçimi (10/15/20/30 dk). Kabul: raporda kanal kırılımı. |
+| 25 | KDS'te DOM'a bağlı süzme; kodda "TEMP DIAGNOSTIC" logları duruyor (sipariş kaybı izi) | K kod/C:9, 348 | **Yok** (KDS yok). | POS-6: seçili istasyon durumda tutulur. Kabul: kopma sırasında gelen sipariş kaybolmaz (e2e). |
+| 26 | Kasa: 500 TL ve bozuk para yok; açılış tutarı adet alanında; özel kurulumda kart toplamı nakde eşit; gider silme onaysız | K kod/B:154-160 | **KISMİ.** Panel küpürleri 200 TL – 0,05 TL; **500 TL bizde de yok** ((M) `apps/api/src/finance/finance.ts:98`). | POS-8: 500 TL küpürü (panelde de); açılış tutarı tutar alanı; gider silme yetki ve iz. Kabul: birim test küpür listesi; e2e gider silme 403/ok. |
+| 27 | Adisyon geçmişinde süzgeç yok | K kod/B:197 | **KISMİ** (son 24 saat ve 30 kayıt). | D1-2 (genişletildi, 6.4). |
+| 28 | Taşıma ve birleştirmede geri alma yok | K kod/A:110-113 | **Yok.** | POS-4 (değişmez). |
+| 29 | Masa renk kuralları dizisinin sıralı olduğu varsayılıyor | K kod/A:145 | **VAR.** Sunucu doğruluyor (1–10 kural, tekil dakika; POS-3 `settings.ts:119-133`). | Korunur. |
+
+### 6.4 §2 ve §3 iş listelerine etkisi
+
+#### 6.4.1 Değişmesi gereken iş kalemleri (§2)
+
+| Kimlik | Değişiklik |
+| --- | --- |
+| D1-2 | Kapsama eklenir: satır detayında açan ve kapatan, fiyat değişikliği geçmişi, ödemeler (K kod/B:198). "Tekrar yazdır" (POS-6) ve "Yeniden aç" (POS-5) düğmeleri yer tutucu olarak, yetkiye bağlı. Kardo'da olmayan fazla: tarih, masa, personel ve yöntem süzgeçleri adreste. Kabule eklenir: süzgeçler adreste kalır (bileşen testi). |
+| D1-3 | ⋮ öğeleri yetkiyle süzülür. "Cari hesaplar" (POS-5) ve "Yazıcıya mesaj" (POS-6) sonradan eklenir. "Ödenmemiş faturalar" **eklenmez**: Kardo'nun abonelik ekranı. Sürüm etiketi kalır. |
+| D1-10 | Yeniden yazılır. "Uzun basma" yerine Kardo'nun modeli alınır: yöntemde "hızlı ödeme" bayrağı; bayraklı yöntemler adisyon panelinde tek dokunuşla tam tutarı kapatır; yöntem başına kısayol tuşu alanı (F1–F12, tekil); işletme ayarı "ödeme onayını sor / sorma". Kabul: hızlı yöntemde 1 dokunuşla `PAY` tam tutarla gider; aynı kısayol iki yönteme verilemez (409); onay kapalıyken kartta pencere açılmaz (bileşen testleri). Büyüklük S → M. |
+| D1-11 | Kapsam düzeltmesi: PIN ekranındaki Kardo QR'ı **mesai** QR'ıdır; POS-10'daki "QR ile giriş" maddesi "mesai QR'ı (PIN ekranında, 15 sn)" olur. Dil seçicinin hedefi 8 dil (nl dahil) ya da bilinçli sınır. |
+| D1-12 | Ek: barkod alanı klavye açmadan odaklanabilsin; dokunulunca klavye açılsın (K kod/D:116). |
+| D2-1 | Kabule eklenir: adisyon notu varsa POS-4'te kalem başına not zorunluluğu karşılanmış sayılır (Kardo kuralı, K kod/A:82, 87). |
+| D3-4 | Kardo'nun "ilk üründe aç" davranışı kodla doğrulandı (K kod/A:19). Açılış penceresinin kapatılamaması yalnız "kişi sayısı zorunlu" ayarı açıkken olmalı. |
+| D3-6 | "Hesap yazdırılınca masa rengi" maddesinin anlamı netleşti: hesap fişi basılınca masa 5 dk gri (K kod/A:145). Davranış POS-6'da. |
+
+#### 6.4.2 Eklenmesi gereken yeni iş kalemleri (§2)
+
+| Kimlik | Başlık | Kapsam (blok) | Kabul ölçütü | Büyüklük |
+| --- | --- | --- | --- | --- |
+| D3-13 | Masa rengi tabanı seçilebilir | C·P3-16, C·P3-05. `colorBase: OPENED \| LAST_ORDER` işletme ve bölüm ayarı; varsayılan `LAST_ORDER` (Kardo ile aynı). "Hesap istendi" (`BILL`) durumunda renk zamanlayıcısı nötr olur; POS-6'da hesap fişi basımına bağlanır. | Birim: `colorFor` iki tabanla (saat sahte). Bileşen: ayar değişince kart rengi değişir. Bu iş C·P3-16'yı yeniden "biz"e çevirir: fazla, tabanın seçilebilmesi. | S |
+| D2-10 | Alternatif grubun bütün dalları boşsa menü satıştan düşer | B·S2. `catalog.service.ts:633` süzgeci alternatif grubu bütün olarak değerlendirir. Tükendi işaretli bileşen de sayılır. | e2e: alternatif gruptaki iki bölümün bütün bileşenleri tükenince menü pakette yok; biri açılınca geri gelir. B·S2'yi "biz"e döndürür. | XS |
+| D2-11 | Çoklu barkod eşleşmesinde seçim penceresi | B·S5. Porsiyon barkodu birden çok üründe varsa hata yerine "hangi ürün?" listesi (ad, boy, fiyat); seçilince o boyla eklenir. | Web: iki eşleşmede liste açılır, Enter ilk ürünü ekler. e2e: `POS_BARCODE_AMBIGUOUS` gövdesinde aday listesi. B·S5'i "biz"e döndürür. | S |
+| D1-13 | Personel oturumunu sunucuda bitirmek | A·S-14, 6.3.2 madde 9. `DELETE /pos/session`: oturum kimliği iptal listesine ya da personel başına oturum sürümüne yazılır. "Kilitle" ve hareketsizlik kilidi bu ucu çağırır. | e2e: kilitten sonra eski belirteçle komut 401 `POS_SESSION_REQUIRED`. Ağ yokken kilit yerelde olur, ilk bağlantıda iptal gönderilir (birim). | S |
+| D1-14 | Hareketsizlik kilidi açık işlemde beklesin | A·S-14 (K kod/C:248). Ödeme penceresi açıkken ya da kuyrukta komut varken sayaç durur; pencere kapanınca yeniden başlar. | Bileşen testi: sahte saatle ödeme penceresi açıkken süre dolsa da kilitlenmez. | XS |
+| D1-15 | Üç parçalı durum göstergesi | A·S-02, E·S-09. İnternet (tarayıcı + SSE), yazıcı köprüsü (POS-6'da dolar), ödeme/ÖKC cihazı (POS-9'da dolar). Çevrimiçiyken küçük simge, sorun varken tek ve öncelikli uyarı. | Bileşen testi: üç durumun birleşimleri; uyarı önceliği internet > köprü > cihaz. | S |
+| D1b-5 | İçerik dillerine Hollandaca | A·S-15. `LANGS`'e `nl`. Ya da belgeye bilinçli sınır yazılır. | Birim: `nameI18n` nl kabul eder. | XS |
+
+#### 6.4.3 §3 iş listelerine etkiler (aşama başına)
+
+**3.1 POS-4**
+
+- **Fazla 1 düzeltmesi:** "Kardo'da kaldırma yolu yok" silinir. Yerine: "İndirim kaldırma, ikram geri alma ve servis ücreti kaldırma da onay kuralına ve olay günlüğüne bağlanır. Kardo'da üçü de kapısız ve izsiz (K kod/A:81, 94-95)."
+- **Fazla 7 düzeltmesi:** "Kardo ödeme alınmış adisyonu tek onayla siliyor" yerine: "Kardo'da kapı kapalıyken tutar bazlı kısmi ödemeli adisyon uyarısız siliniyor; ödenmiş kalem korunuyor (K kod/A:88)."
+- **Plan eksiğine eklenecekler:**
+  - Onay modelinin ayrıntısı: sunucu kararı, 202, `reason_required` ile tek yeniden deneme, düğme kipleri, taslak kalemin kapı dışında olması, hedef anahtarıyla "onay bekliyor" rozeti, kapıya takılan sepet eklemesinin indirimsiz eklenip talep açması (K kod/C:125-152).
+  - Tür adı `price_change` olur; yalnız fiyat düşürme değil.
+  - Not zorunluluğu kuralı: adisyon notu yeterli.
+  - İkram geri alma komutu.
+  - Masa taşıma yalnız boş masaya, birleştirme yalnız dolu masaya, kalem taşıma ikisine.
+  - İndirim doğrulaması istemcide ve sunucuda.
+  - Kampanya seçimi ürün eklenirken: kampanya listesi varsa seçim zorunlu. Happy hour'ın satış indiriminin üzerine yazdığı öncelik kuralı açıkça yazılır.
+  - Kişi başı servis ücreti Kardo'da var; fazla değil.
+  - Fiyat değişikliğinde kısmi başarı bildirimi (değişen ve atlanan sayısı).
+
+**3.2 POS-5**
+
+- **Fazla 1 düzeltmesi:** "Kalan kuruş son paya; Kardo'da belirsiz" silinir. Kardo'da da son kişide. Fazla şuna dönüşür: kişi ve kalem bazlı kısmi adet; elle tutar yazıldığında bölmenin bittiğinin bildirilmesi.
+- **Fazla 4 düzeltmesi:** Bahşiş Kardo'da yok; bahşiş ve personele dağıtımı saf fazladır. D·E9 maddesinden çıkar.
+- **Plan eksiğine eklenecekler:**
+  - Ödeme isteğinin üç biçimi ve kısmiliğin sunucuda belirlenmesi.
+  - Fazla ödeme kuralı (6.3.2 madde 3).
+  - Bekleyen kart ödemesi (10/90 sn) + bizim gerçek iptal ve "bekleyen ödemeler" listemiz.
+  - Hızlı ödeme yöntemleri ve kısayol tuşları (D1-10).
+  - Ödeme onayı ayarı: D·A1'deki "bilinçli ret" kaldırılır; tutar eşitliği zaten ayrı kural.
+  - İade = ödeme silme + cihazda iade, onay kapısından.
+  - Ödenmiş kalem koruması.
+  - `REOPEN` yetki ve sebeple.
+  - Cari tahsilatı (5 yöntem) ve ⋮ menüsünde cari.
+  - Sadakat: ödeme yöntemi değil. İndirim, ödül, cashback ve yüzde kipleri. Açık adisyondaki ödülün bakiyeden ayrılması. Kademe. "Sadakatle kullanılamaz" yöntem bayrağı (K kod/B:182-191).
+  - Ödenmez yöntem yalnız yetkiyle görünür.
+  - Halkbank QR durumları (60 sn başarısızlık).
+
+**3.3 POS-6**
+
+- **Fazla 2'ye eklenir:** yazdırma onayı köprüden gelir; Kardo işi teslimde onaylıyor (6.3.2 madde 6).
+- **Plan eksiğine eklenecekler:**
+  - KDS: 8 sn tazelik, 6 sn yoklama, silmeden birleştirme; kalem kalem onay kipi; iptal rozeti; sabit görünüm sırası; iyimser işaretleme ve geri alma onayı; etkinlik akışı.
+  - Marş kuralları (B·S8 satırı, 6.2): numara her zaman açık; ödemeden önce dört seçenekli soru; menü bileşeninin ayrı marşı; "hazır" rozeti yalnız garson cihazında. Bizim fazlamız: "atla"yı 10 sn içinde geri alma.
+  - Tartı: tarayıcı tartıyı doğrudan okuyamaz. Kasa ajanı ya da yerel kabuk köprüsünden gelir (`SCALE_DRIVER` köprü sözleşmesi).
+  - Yazıcıya serbest mesaj (200 karakter).
+  - Müşteri ekranı: süreli resim/video slaytları; ödeme QR'ı 60 sn.
+  - Hesap fişi basılınca masa rengi 5 dk nötr (D3-13 ile).
+  - "Tek fiş" ve "müşteri nüshası" anahtarları.
+  - Garson çağrısının yalnız seçili cihazlara gitmesi.
+  - Yeniden bağlanınca bekleyen işlerin çekilmesi.
+
+**3.4 POS-7**
+
+- **Fazla listesine eklenecekler:**
+  - `next_actions[]` sunucudan gelir.
+  - Ödeme kanalı normalize edilir.
+  - Onayda hazırlama süresi sorulur; Kardo yalnız dış kuryede soruyor.
+  - Red ve iptal her platformda ayrı fiil.
+  - Sayaçlar sunucudan gelir; Kardo yalnız o sayfanın siparişlerini sayıyor.
+  - Saat dilimi sunucuda; Kardo elle +3 saat kaydırıyor.
+- **Plan eksiğine eklenecekler:**
+  - Platform açık/kapalı anahtarı (şube başına, üç renk).
+  - Kurye çekmecesinde aktif ve günlük paket sayısı.
+  - Hesap Kurye.
+  - Mobil uygulama siparişinin iptal edilememesi.
+  - POS siparişinde serbest metin iptal sebebi.
+  - Platform siparişi için ÖKC fişi (KDV ürün kartından gelir; modal yalnız istisnada açılır).
+  - Müşteri penceresinde adres ekleme, düzenleme ve silme; arama >5 karakterde kendiliğinden.
+  - "Kapıda ödeme / online ödendi" E·S-03'te madde olur, D·E9'dan çıkar.
+
+**3.5 POS-8**
+
+- **Plan eksiği düzeltmesi:** "05:00 gün sınırı varsayılanı" yerine "iş günü aralığı sunucudan gelir ve rapor başlığında açıkça yazılır".
+- **Plan eksiğine eklenecekler:**
+  - Başarılı kasa kapanışından sonra personel oturumunun kapanması (kodla doğrulandı).
+  - X/Z'nin ÖKC komutu olarak da gönderilmesi (POS-9 ile).
+  - 500 TL küpürü: bizde panelde de yok, eklenirse fazla olur.
+  - Açılış tutarının tutar alanı olması.
+  - Gider silmede yetki ve iz.
+  - NL 4 kart kuralı bilinçli kapsam dışı.
+
+**3.6 POS-9**
+
+- **Fazla 1 düzeltmesi:** "Kardo yalnız pencereyle anlatıyor" silinir; Kardo masa kartında kilit simgesi gösteriyor. Fazla şuna dönüşür: rozette mali fiş numarası ve kilit sahibi cihaz, ayrıca "TSM'den geri çek" ve "fiş durumunu sorgula" düğmeleri. Kardo'da iki uç da tanımlı ama arayüzde yok.
+- **Plan eksiğine eklenecekler:**
+  - Fatura müşterisi bütün ÖKC'lerde, yalnız Pavo'da değil.
+  - VKN/TCKN sağlaması bizim işlevlerle (6.3.2 madde 11).
+  - VKN ile müşteri arama; vergi dairesi listesi şehre göre ve sürümlü tabloda.
+  - ÖKC KDV oranı ürün kartından gelir (%1/%10/%20 elle seçimi yalnız istisna).
+  - Beko TSM: gönderme, kilit, 423.
+  - Ingenico `void_ticket`.
+  - Pavo iade ön izni.
+  - Cihaz komut türleri bilinmiyor (6.6).
+
+**3.7 POS-10**
+
+- **Plan eksiği düzeltmesi:** "'Zamanlanmış onay bekliyor' durumu" maddesi silinir; kodda yok. Yerine fazla gelir: süre aşımı (`expiresAt`).
+- **Çevrimdışı:** E·S-09 artık Kardo'nun. Kardo'nun yerel ağ sunucusu kipi var (K kod/C:16-19). POS-10'daki "30 dk çevrimdışı satış" artık fazla değil, eşitlemedir. Kazanmak için fazla gerekir:
+  - kalıcı kuyruk ve "kuyrukta N işlem" sayacı (Kardo'da istemci kuyruğu yok);
+  - internet gerektiren ekranlarda açık uyarı;
+  - ödeme ve iade kuyruğa girmez, yalnız sipariş ve mutfak fişi girer (pos/14 önerisi 8).
+  - Kabul ölçütü aynı: 30 dk çevrimdışı satış ve çift kayıt yok (e2e).
+- **Plan eksiğine eklenecekler:**
+  - QR'ın mesai QR'ı olarak tanımı (15 sn).
+  - Semver sürüm denetimi.
+  - 8 dil (nl) ya da bilinçli sınır.
+  - Oturumun sunucuda bitirilmesi (D1-13).
+  - PIN kararında 429.
+  - Talebi yalnız talep edenin, `pending` iken geri çekebilmesi.
+- **Kiosk riski değişmez.** Ek bilgi: Kardo'da kiosk ayrı bir ekran değil, `custom_instance` ve kiosk klavyesi davranışıyla geliyor (K kod/C:412; K kod/D:116).
+
+**Aşama başına plan eksiği sayısı (yeni):** POS-4 9, POS-5 12, POS-6 9, POS-7
+8, POS-8 5, POS-9 8, POS-10 6. Bu sayılar 6.4.3'teki maddelerdir; düzeltmeler
+dahil değil.
+
+### 6.5 Oylama sayılarına etkisi
+
+#### 6.5.1 Kazananı değişen bloklar
+
+| Blok | Önce | Sonra | Kod durumu | Neden | Geri kazanma işi |
+| --- | --- | --- | --- | --- | --- |
+| E·S-09 Çevrimdışı | biz | **Kardo** | main ve PR'lar | Kardo'nun yerel sunucu kipi var; bizde PLANLI (POS-10). Gösterge KISMİ. | POS-10 + D1-15 |
+| B·S2 Menü penceresi | biz | **Kardo** | main ve PR'lar | Alternatif grubu hesaba katan menü tükenmesi KISMİ. | D2-10 (XS) |
+| B·S5 Barkod | biz | **Kardo** | main ve PR'lar | Çoklu eşleşmede seçim listesi yok (KISMİ). | D2-11 (S) |
+| C·P3-16 Masa renk zamanlayıcısı | biz | **Kardo** | yalnız PR'lar (main'de zaten Kardo) | Taban son sipariş değil (KISMİ); gri kuralı PLANLI (POS-6). | D3-13 (S) + POS-6 |
+
+Kardo'dan bize geçen blok yok. Düzeltilen maddelerin hiçbiri bir Kardo
+bloğundaki son açık maddeyi kapatmıyor. En yakın aday D·E6: Kardo'nun
+"uyarısız silme" maddesi daraldı ama `VOID_TICKET` hâlâ PLANLI.
+
+Kararı yoruma bağlı iki blok:
+
+- **C·P3-07:** "Adisyonun sahibi yetkisiz atayabilir" kuralı madde sayılırsa
+  blok "biz"den Kardo'ya geçer. Önerilen: bizdeki daha sıkı kural "bilinçli
+  fark" diye belgeye yazılsın. Sayıma katılmadı.
+- **A·S-14:** Birleşik hâlde POS-3 ayarları maddelerin çoğunu VAR yapıyor.
+  Yine de "açık pencerede saymaz" eksik olduğu için Kardo'da kalıyor.
+
+#### 6.5.2 Yeni toplamlar (§4.2'nin yerine)
+
+| Kod durumu | biz | berabere | Kardo |
+| --- | --- | --- | --- |
+| Yalnız main | 11 → **8** | 1 | 145 → **148** |
+| Açık PR'lar (#105, #106, #107) birleşince | 25 → **21** | 1 | 131 → **135** |
+
+- **Main'de kalan "biz" blokları:** A·P-45, A·P-88, A·P-97, A·S-05, B·R270,
+  B·S1, B·S6, D·E8.
+- **PR'larla eklenenler (13):** A·P-60, A·P-61, A·S-09, B·P59b, C·P3-02, 07,
+  08, 11, 12, 13, 14, 15, 17.
+- **§2.0 düzeltmesi:** "Açık üç PR birleşince 25 olur" cümlesi **21** olur.
+  #106 satırı "C bölümünün 9 'biz' bloğu" olur.
+
+**Kardo'nun önde olduğu 135 bloğun nedeni.** Yalnız bu bölümde değişen bloklar
+yeniden sınıflandı:
+
+| Neden | Önce | Sonra | Değişen bloklar |
+| --- | --- | --- | --- |
+| En az bir madde EKSİK | 48 | 50 | + E·S-03 (platform anahtarı), + E·S-07 (Pavo iade ön izni) |
+| EKSİK yok, en az bir madde KISMİ | 24 | 30 | + E·S-09, B·S2, B·S5, C·P3-16 (yeni Kardo blokları); + D·A1 (onay ayarı KISMİ); + E·S-11 (kiosk QR'ı KISMİ) |
+| Eksiği yalnız PLANLI maddeler | 58 | 54 | − E·S-03, E·S-07, D·A1, E·S-11 |
+| Madde etiketi yok (A·S-12) | 1 | 1 | — |
+
+**§4.3 için:** "Plan bugünkü hâliyle uygulanır" satırı yaklaşık 84'ten
+yaklaşık **82**'ye iner: E·S-03 ve E·S-07 artık yalnız PLANLI değil. E·S-09
+POS-10 ile yeniden kapanır. Hedef satırı (155) değişmez; 6.4'teki yeni işlerle
+ulaşılır.
+
+**§1.0 özet tablosu:**
+
+- E·S-09 satırı "Kardo" olur.
+- B·S2 ve B·S5 satırları "Kardo" olur, "D2-10 / D2-11 ile biz" notuyla.
+- C·P3-16 satırı "Kardo" olur, "D3-13 ile biz" notuyla.
+- İnceleme özetleri: 1.B'de main+2b için biz 4, Kardo 19. 1.C'de biz 9,
+  Kardo 10. 1.E'de biz 0, Kardo 35.
+
+### 6.6 Kod incelemesiyle hâlâ doğrulanamayanlar
+
+#### 6.6.1 Kardo tarafı: `pos/14` "Yapılmayanlar"
+
+Kaynak: `K pos/14:117-122`.
+
+1. **Oturum gerektiren panel sayfaları ve PIN sonrası ekranlar REA ile canlı
+   yakalanmadı.** Giriş ve PIN gerekiyor. Ayrı bir Chrome penceresi (yerel kapı
+   9334) hazır. Davranış kısmının büyük bölümünü kod incelemesi kapattı.
+2. **Yeni panelin (`venue.kardopos.com`) kaynak kodu okunamadı.** Kaynak
+   haritası yayınlanmıyor; okunan kısım 484 API yoluyla sınırlı kaldı.
+   - Bu yüzden şu panel sayfalarının alanları hâlâ yol adlarından çıkarılıyor:
+     teslimat ayarları, TSM ayarları, kasa açma geçmişi, istasyonlar, mobil
+     menü (E·P-13, P-16, D·S6, E·P-03, E·P-19).
+   - Onay kuralları sayfasının eşik ve SMS ayrıntısı da kodla görülmedi (D·P2).
+3. **Paneldeki büyük parçanın REA anlamsal analizi yapılmadı.** Bellek ve takma
+   ad sınırları aşıldı.
+4. **Telefon uygulamaları (POS, Boss, HR) okunamadı.** Paketler Hermes bayt
+   kodunda; çözücü kurulmadı. Bu yüzden şunlar görülmedi:
+   - el terminali / mobil POS davranışı (E·S-13, C·P3-19);
+   - Boss onay bildirimi (D·P2);
+   - QR'ı okutan mesai akışı (E·S-11).
+5. **Yerel kütüphaneler Ghidra ile incelenmedi.** Sürüm uyumsuz.
+6. **`pos_device_command` türlerinin listesi çıkarılamadı.** Liste
+   Windows/Android ana uygulamasında. Bu yüzden şunlar bilinmiyor:
+   - ÖKC komutlarının tam kümesi (E·S-07);
+   - tartı ve çekmece komut ayrıntısı (A·S-10).
+
+#### 6.6.2 Kardo tarafı: bu okumada görülemeyenler
+
+7. **Sunucu kodu yok.** Şunlar yalnız istemciden çıkarıldı:
+   - kısmi ödemenin işaretlenmesi, `auto_close`;
+   - onay eşiğinin değerlendirilmesi;
+   - kilit süre sınırı (TTL);
+   - 05:00 iş günü kuralı;
+   - PIN girişinde sunucu tarafı deneme sınırı. İstemcide yok; onay PIN'inde
+     429 var.
+8. **Raporlar arası çelişki: TSM'den geri çekme ve fiş sorgulama.**
+   - A raporu: masaya girerken bir cihaz tipinde "iptal edip düzenlemeye devam"
+     (`remove_from_tsm`) ve "adisyonu sorgula" (`check_<cihaz>_receipt`) var
+     (K kod/A:139).
+   - B raporu ve pos/14: iki uç arayüzde çağrılmıyor (K kod/B:134;
+     K pos/14:61).
+   - Kaynak Mac'te; bu oturumdan açılamadı.
+9. **Raporlar arası çelişki: `tip` olayı.**
+   - B raporu: yalnız bilgi mesajı (K kod/B:64).
+   - C raporu: "Bahşiş alındı" penceresi (K kod/C:55).
+   - İkisi de bahşiş girişi olmadığını söylüyor. Bahşişin platformdan gelip
+     gelmediği bilinmiyor.
+10. **"Wi-Fi zili"nin anlamı.** `wifi_bell_enabled` ödeme sonrası bir zil
+    penceresi açtırıyor (K kod/B:141). Masadaki çağrı düğmesi mi, sipariş çağrı
+    cihazı (pager) mı, belli değil. Bu yüzden E·S-10'daki "donanım Wi-Fi zili —
+    EKSİK" maddesi yoruma açık.
+11. **A·S-08'deki "turuncu detay simgesi" kodda görülmedi.** Rapor yalnız
+    dokunma dallarını anlatıyor (K kod/A:38). Madde canlı gözleme dayanıyor.
+12. **Dil sayısı: 7 mi 8 mi.** Arayüz dili 8 (kod). Menü içeriği dillerinin
+    7 mi 8 mi olduğu panel kodu okunmadığı için bilinmiyor.
+13. **Ayrı bir "kasa başlatma" ekranı var mı** (D·E14)? Kod raporlarında yok.
+    `pos/10:71`'deki ileti adı başka bir ekrana ait olabilir.
+14. **İndirimde not zorunluluğu bayrağı** (D·A2) kod raporlarında görülmedi.
+15. **"Ödenmemiş faturalar"** çizelgede hiçbir blokta geçmiyor (grep boş).
+    Görevde anılan "yanlış anlam" yalnız ileride eklenmemesi için 6.1'e yazıldı.
+16. **Kardo satır numaraları denetlenemedi.** Kod raporlarındaki satır
+    numaraları (ör. `ProductSummary.js:427-430`) Kardo kaynağının kendi
+    satırları. Kaynak depoda değil; bu çalışmada denetlenemedi.
+17. **Yerel sunucunun (KardoOffline) çevrimdışı kapsamı bilinmiyor.** Kendi
+    veritabanı mı tutuyor, bulutla nasıl eşitleniyor, internetsiz ödeme ve ÖKC
+    yapılabiliyor mu? E·S-09 oylaması yalnız kipin varlığına dayanıyor.
+18. **Paket ve eve servis masalarının kilitlenmemesi** bizde karşılaştırılamadı:
+    paket akışı yok (POS-7).
+
+#### 6.6.3 Bizim tarafımız
+
+19. **Testler koşulmadı.** `(M)` kopyasında testler başka bir işte koşuyordu;
+    bu çalışma yalnız okudu. "VAR" kanıtları dosya:satır ve test adlarıdır.
+20. **Tarayıcıda bakılmadı.** Gösterge, kilit ve hareketsizlik davranışları
+    koddan çıkarıldı.
+21. **Kalanlar:**
+    - İstemci paketinde gizli anahtar taraması yapılmadı (6.3.2 madde 22).
+    - Bütün pencerelerde hata dalının doğru kapandığı (madde 20) yalnız komut
+      kuyruğu için doğrulandı.
+    - `useIdleLock`'un rol ekranlarında (KDS, müşteri ekranı) da kilitlediği
+      okunarak çıkarıldı (`TerminalApp.tsx:59`); test edilmedi.
