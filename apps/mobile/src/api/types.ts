@@ -396,6 +396,20 @@ export interface AttendanceMe {
 export interface ChecklistItem {
   text: string;
   done: boolean;
+  // ---- 43. aşama (eski sunucu yanıtlarında bulunmayabilir) ----
+  /** Maddenin kalıcı kimliği; maddeye fotoğraf bununla bağlanır. */
+  id?: string;
+  /** İşaretlemek için maddeye fotoğraf eklenmiş olmalı. */
+  photoRequired?: boolean;
+  note?: string | null;
+}
+
+/** Yöneticinin tamamlanan göreve verdiği puan ve yorum (43. aşama). */
+export interface TaskReview {
+  rating: number;
+  comment: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
 }
 
 export interface Task {
@@ -421,6 +435,16 @@ export interface Task {
   recurrenceId: string | null;
   occurrenceDate: string | null;
   recurrenceLabel: string | null;
+  // ---- 43. aşama (eski sunucu yanıtlarında bulunmayabilir) ----
+  targetKind?: 'TEAM' | 'PERSON' | 'ROLE';
+  roleNames?: string[];
+  /** Tamamlarken açıklama yazmak zorunlu. */
+  noteRequired?: boolean;
+  urgent?: boolean;
+  completionNote?: string | null;
+  completedByMe?: boolean;
+  review?: TaskReview | null;
+  reviewPending?: boolean;
 }
 
 export interface TaskPhoto {
@@ -429,6 +453,8 @@ export interface TaskPhoto {
   uploadedByName: string | null;
   /** Fotoğrafı bu kişi yükledi (açık görevde kaldırabilir). */
   mine: boolean;
+  /** Bir kontrol listesi maddesine bağlıysa maddenin kimliği (43. aşama). */
+  itemId?: string | null;
 }
 
 export type LeaveType = 'ANNUAL' | 'SICK' | 'EXCUSE' | 'UNPAID' | 'OTHER';
