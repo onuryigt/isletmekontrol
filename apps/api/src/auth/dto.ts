@@ -1,5 +1,7 @@
-import { Transform } from 'class-transformer';
-import { Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+
+import { ProfileInputDto } from '../personnel/profile-fields';
 
 const MUST_ACCEPT = 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.';
 
@@ -50,6 +52,11 @@ export class AcceptInvitationDto {
   /** Yeni kullanıcı oluşturuluyorsa zorunlu. */
   @IsOptional() @IsBoolean() acceptTerms?: boolean;
   @IsOptional() @IsBoolean() acceptPrivacyNotice?: boolean;
+  /**
+   * Kişinin kendi doldurduğu özlük bilgileri (39. aşama, isteğe bağlı).
+   * Karta doğrudan yazılmaz; yönetici onayına düşer.
+   */
+  @IsOptional() @ValidateNested() @Type(() => ProfileInputDto) profile?: ProfileInputDto;
 }
 
 export class ForgotPasswordDto {

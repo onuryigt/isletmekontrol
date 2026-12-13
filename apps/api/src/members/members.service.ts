@@ -14,6 +14,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
+import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 
@@ -32,6 +33,7 @@ export class MembersService {
   constructor(
     private readonly db: PrismaService,
     @Inject(MAIL_SENDER) private readonly mail: MailSender,
+    private readonly personnelFiles: PersonnelFileStorage,
   ) {}
 
   /** Birimleri doğrular ve şubelerin işletmesini bulur. */
@@ -92,6 +94,11 @@ export class MembersService {
           user: m.user,
           role: m.role,
           units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
+          // Personel kartı (39. aşama): işe giriş, mesai ve ayrılış.
+          hiredOn: m.hiredOn ? m.hiredOn.toISOString().slice(0, 10) : null,
+          shiftEnabled: m.shiftEnabled,
+          leftOn: m.leftOn ? m.leftOn.toISOString().slice(0, 10) : null,
+          leaveReason: m.leaveReason,
         }));
     });
   }
@@ -137,9 +144,16 @@ export class MembersService {
         ((dto.roleId && dto.roleId !== target.roleId) || dto.status === 'DISABLED');
       if (losesOwner) await this.assertAnotherOwner(tx, target.id);
 
+      // Ayrılmış kişi yeniden etkinleştirilirse ayrılış bilgileri de kalkar
+      // (39. aşama): "ayrıldı" yalnızca pasif üyelikte durabilir.
+      const rehired = dto.status === 'ACTIVE' && !!target.leftOn;
       await tx.membership.update({
         where: { id: target.id },
-        data: { roleId: dto.roleId, status: dto.status },
+        data: {
+          roleId: dto.roleId,
+          status: dto.status,
+          ...(rehired ? { leftOn: null, leaveReason: null, leaveNote: null, departedAt: null, departedById: null } : {}),
+        },
       });
       if (newUnits) {
         await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
@@ -162,6 +176,7 @@ export class MembersService {
           ...(dto.roleId && dto.roleId !== target.roleId ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
           ...(dto.status && dto.status !== target.status ? { statusFrom: target.status, statusTo: dto.status } : {}),
           ...(newUnits ? { unitsChanged: true } : {}),
+          ...(rehired ? { rehired: true } : {}),
         },
       });
       if (!after) return after;
@@ -171,6 +186,13 @@ export class MembersService {
   }
 
   async remove(access: Access, membershipId: string) {
+    const result = await this.removeRow(access, membershipId);
+    // Kişinin fotoğrafı ve belge dosyaları da silinir (satırları üyelikle birlikte gitti).
+    await this.personnelFiles.removeMember(access.accountId, membershipId);
+    return result;
+  }
+
+  private async removeRow(access: Access, membershipId: string) {
     return this.db.run(access, async (tx) => {
       const target = await tx.membership.findUnique({
         where: { id: membershipId },

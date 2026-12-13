@@ -31,6 +31,8 @@ import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel-export';
+import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 
@@ -53,6 +55,7 @@ export class PrivacyService {
     private readonly notifications: NotificationsService,
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     private readonly photos: TaskPhotoStorage,
+    private readonly personnelFiles: PersonnelFileStorage,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -93,6 +96,7 @@ export class PrivacyService {
           });
           if (!m) return null;
           const mid = m.id;
+          const personnelFile = await ownPersonnelFile(tx, accountId, m);
           const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, openShiftApplications] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
@@ -189,6 +193,7 @@ export class PrivacyService {
             status: m.status,
             joinedAt: m.createdAt,
             workplaces: m.units.map((u) => u.branch?.name ?? u.business?.name ?? ''),
+            personnelFile,
             shifts: shifts.map(({ branch, ...s }) => ({ ...s, branch: branch.name })),
             attendance: attendance.map(({ branch, ...a }) => ({ ...a, branch: branch.name })),
             tasks: tasks.map(({ branch, ...t }) => ({ ...t, branch: branch.name })),
@@ -304,6 +309,8 @@ export class PrivacyService {
       const productCategories = await tx.productCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] });
       const posMappings = await tx.posMapping.findMany({ orderBy: [{ sourceId: 'asc' }, { kind: 'asc' }, { externalKey: 'asc' }] });
       const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
+      // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
+      const personnel = await accountPersonnelExport(tx, access.accountId);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -325,7 +332,13 @@ export class PrivacyService {
           status: m.status,
           units: m.units,
           createdAt: m.createdAt,
+          hiredOn: m.hiredOn,
+          shiftEnabled: m.shiftEnabled,
+          leftOn: m.leftOn,
+          leaveReason: m.leaveReason,
+          leaveNote: m.leaveNote,
         })),
+        ...personnel,
         invitations,
         shifts,
         attendance,
@@ -508,6 +521,7 @@ export class PrivacyService {
         throw new ForbiddenException('Sahibi olduğunuz bir hesap var. Önce hesabı kapatın ya da sahipliği başka birine verin.');
       }
     }
+    const ownMemberships: { accountId: string; membershipId: string }[] = [];
     for (const m of memberships) {
       await this.db.run({ userId, accountId: m.accountId }, async (tx) => {
         const own = await tx.membership.findFirst({ where: { userId }, select: { id: true, status: true } });
@@ -517,9 +531,17 @@ export class PrivacyService {
         await tx.pushDevice.deleteMany({ where: { membershipId: own.id } });
         await tx.notificationPreference.deleteMany({ where: { membershipId: own.id } });
         await tx.notificationOutbox.deleteMany({ where: { membershipId: own.id } });
+        // Özlük bilgileri, fotoğraf, belgeler ve düzeltme istekleri silinir.
+        // Uyarı ve teşekkür kayıtları işyerinin kaydı olarak kalır (kişinin adı anonimleşir).
+        await tx.memberProfileChange.deleteMany({ where: { membershipId: own.id } });
+        await tx.memberDocument.deleteMany({ where: { membershipId: own.id } });
+        await tx.memberProfile.deleteMany({ where: { membershipId: own.id } });
+        ownMemberships.push({ accountId: m.accountId, membershipId: own.id });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });
     }
+    // Veritabanı satırları silindi: diskteki fotoğraf ve belge dosyaları da gider.
+    for (const o of ownMemberships) await this.personnelFiles.removeMember(o.accountId, o.membershipId);
     await this.db.run({ userId }, async (tx) => {
       await tx.passwordResetToken.deleteMany({ where: { userId } });
       await tx.phoneVerification.deleteMany({ where: { userId } });

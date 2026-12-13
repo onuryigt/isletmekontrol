@@ -19,6 +19,8 @@ export async function createTestApp(
   const { appUrl } = testEnv();
   process.env.APP_DATABASE_URL = appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
+  // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
+  process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
   // Modüller ortam değişkenleri ayarlandıktan sonra yüklenmeli.
   const { AppModule } = await import('../src/app.module');
   const { configureApp } = await import('../src/bootstrap');

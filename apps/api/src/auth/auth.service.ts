@@ -24,6 +24,7 @@ import { type CheckedPhone, PhoneVerificationService } from '../phone/phone-veri
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
+import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 
@@ -41,6 +42,7 @@ export class AuthService {
     private readonly phones: PhoneVerificationService,
     private readonly notifications: NotificationsService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly profileChanges: ProfileChangesService,
   ) {}
 
   /**
@@ -369,6 +371,10 @@ export class AuthService {
         }
         await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } });
         const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+        // Davette doldurulan özlük bilgileri yönetici onayına düşer (39. aşama).
+        if (dto.profile) {
+          await this.profileChanges.createFromInvitation(tx, accountId, membership.id, joined?.fullName ?? inv.email, dto.profile);
+        }
         const inviter = await tx.membership.findFirst({ where: { userId: inv.invitedById, status: 'ACTIVE' }, select: { id: true } });
         await this.notifications.notify(tx, accountId, {
           kind: 'INVITATION_ACCEPTED',

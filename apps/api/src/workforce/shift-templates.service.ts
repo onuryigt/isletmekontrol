@@ -212,18 +212,19 @@ export class ShiftTemplatesService {
     const ids = [...new Set(slots.map((s) => s.membershipId).filter((x): x is string => !!x))];
     if (!ids.length) return;
     const staff = await this.branchStaff(tx, branchId);
-    const members = await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, user: { select: { fullName: true } } } });
+    const members = await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, shiftEnabled: true, user: { select: { fullName: true } } } });
     for (const id of ids) {
       const m = members.find((x) => x.id === id);
       if (!m || m.status !== 'ACTIVE') throw new BadRequestException('Şablondaki kişilerden biri bulunamadı.');
+      if (!m.shiftEnabled) throw new BadRequestException(`${m.user.fullName} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.`);
       if (!staff.has(id)) throw new BadRequestException(`${m.user.fullName} bu şubede çalışmıyor.`);
     }
   }
 
-  /** Şubede çalışan aktif kişiler (üyelik kimlikleri). */
+  /** Şubede çalışan, mesaisi açık aktif kişiler (üyelik kimlikleri). */
   private async branchStaff(tx: Tx, branchId: string): Promise<Set<string>> {
     const branches = await activeBranches(tx);
-    const members = await tx.membership.findMany({ where: { status: 'ACTIVE' }, select: { id: true, units: { select: { businessId: true, branchId: true } } } });
+    const members = await tx.membership.findMany({ where: { status: 'ACTIVE', shiftEnabled: true }, select: { id: true, units: { select: { businessId: true, branchId: true } } } });
     return new Set(members.filter((m) => expandUnits(m.units, branches).branches.some((b) => b.id === branchId)).map((m) => m.id));
   }
 
@@ -586,7 +587,7 @@ export class ShiftTemplatesService {
       if (p.membershipId) {
         const who = person!;
         if (!staff.has(p.membershipId)) {
-          reason = `${who} artık bu şubede çalışmıyor; açık vardiya olarak yayınlanır.`;
+          reason = `${who} artık bu şubede vardiyaya yazılamıyor (şubesi değişti ya da mesaisi kapalı); açık vardiya olarak yayınlanır.`;
         } else {
           const same = busy.find((s) => s.membershipId === p.membershipId && sameTimes(s, p));
           if (same) {

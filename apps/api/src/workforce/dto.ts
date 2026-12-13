@@ -134,6 +134,8 @@ export class ChecklistItemDto {
 export class TaskQueryDto {
   @IsOptional() @IsIn(['OPEN', 'DONE']) status?: 'OPEN' | 'DONE';
   @IsOptional() @IsUUID() branchId?: string;
+  /** Yalnızca bu kişiye atanmış görevler (personel kartı): son 90 günün tamamlananları da gelir. */
+  @IsOptional() @IsUUID() assigneeId?: string;
 }
 
 export class CreateTaskDto {
@@ -223,6 +225,8 @@ export class CreateLeaveDto {
 
 export class LeaveQueryDto {
   @IsOptional() @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']) status?: string;
+  /** Yalnızca bu kişinin talepleri (personel kartı): geçmişin tamamı gelir. */
+  @IsOptional() @IsUUID() membershipId?: string;
 }
 
 export class MyBranchesQueryDto {

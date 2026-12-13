@@ -43,6 +43,10 @@ export const PERMISSIONS = [
   // Kişiler
   { key: 'MEMBER_VIEW', label: 'Kişileri gör', group: 'Kişiler', scopes: ABR },
   { key: 'MEMBER_MANAGE', label: 'Kişi davet et, rolünü ve şubesini değiştir', group: 'Kişiler', scopes: ABR },
+  // Özlük dosyası (39. aşama). Kimlik numarası ve banka bilgileri ayrı izne bağlıdır.
+  { key: 'PERSONNEL_VIEW', label: 'Özlük dosyasını gör (kişisel bilgiler, adres, acil durum, belgeler, uyarı ve teşekkür kayıtları)', group: 'Kişiler', scopes: ABR },
+  { key: 'PERSONNEL_MANAGE', label: 'Özlük dosyasını düzenle, belge ve kayıt ekle, çalışanın gönderdiği bilgileri onayla', group: 'Kişiler', scopes: ABR },
+  { key: 'PERSONNEL_SENSITIVE', label: 'Kimlik numarasını, IBAN ve hesap numarasını açık gör ve değiştir', group: 'Kişiler', scopes: ABR },
   // Aşama 2 modülleri (izinler şimdiden kayıtlı ki şablon roller anlamlı olsun)
   { key: 'SHIFT_VIEW', label: 'Vardiya planını gör', group: 'Vardiya', scopes: ALL },
   { key: 'SHIFT_MANAGE', label: 'Vardiya planla', group: 'Vardiya', scopes: ABR },

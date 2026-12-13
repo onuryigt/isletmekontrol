@@ -5,7 +5,7 @@
  * şubeleri) çalıştığı yerlerdir. Hiç birimi olmayan üye hesabın tamamında
  * çalışıyor sayılır (örneğin hesap sahibi).
  */
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
@@ -84,6 +84,23 @@ export async function loadActiveMember(tx: Tx, membershipId: string) {
     include: { user: { select: { fullName: true } } },
   });
   if (!m || m.status !== 'ACTIVE') throw new NotFoundException('Kişi bulunamadı.');
+  return m;
+}
+
+/**
+ * Vardiyaya yazılacak kişi: aktif olmalı ve kartında mesaisi açık olmalı
+ * (39. aşama). Mesaisi kapalı kişiye yeni vardiya yazılamaz; var olan
+ * vardiyaları ve giriş-çıkışı etkilenmez.
+ */
+export async function loadShiftMember(tx: Tx, membershipId: string) {
+  const m = await loadActiveMember(tx, membershipId);
+  if (!m.shiftEnabled) {
+    throw new BadRequestException({
+      statusCode: 400,
+      code: 'SHIFT_DISABLED',
+      message: `${m.user.fullName} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.`,
+    });
+  }
   return m;
 }
 
