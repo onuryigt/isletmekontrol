@@ -1623,6 +1623,17 @@ export interface SaleListRow {
   /** Fiş önce tamamlanmış geldi, sonra iptal edildi. */
   cancelledAfterClose: boolean;
   staffName: string | null;
+  /** Masa, bölüm, kişi sayısı, kanal ve satış türü (kasa gönderdiyse; 57. aşama). */
+  tableName?: string | null;
+  tableSection?: string | null;
+  guestCount?: number | null;
+  channel?: string | null;
+  orderType?: string | null;
+  /** Adisyonun açıldığı ve kapandığı an; kapanış gelmemişse satış anı. */
+  openedAt?: string | null;
+  closedAt?: string | null;
+  /** Açık kalma süresi (dakika); açılış saati yoksa null. */
+  openMinutes?: number | null;
   itemCount: number;
   /** Şubenin kurallarına göre şüpheli işlem türleri (yoksa boş). */
   flags: SuspiciousKind[];
@@ -1651,7 +1662,9 @@ export interface SalesList {
   period: ReportPeriodInfo;
   total: number;
   /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
-  sums: { total: number; discountTotal: number };
+  sums: { total: number; discountTotal: number; guests?: number };
+  /** Sunucunun uyguladığı sıralama (57. aşama). */
+  sort?: { by: string; dir: 'asc' | 'desc' };
   rows: SaleListRow[];
 }
 

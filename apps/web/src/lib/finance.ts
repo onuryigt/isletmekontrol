@@ -413,6 +413,9 @@ export interface DailyReport {
     net: number;
     diff: number | null;
     closingsEntered: number;
+    /** Onaylı zayi kayıtlarının maliyeti; stok modülü kapalıysa null (57. aşama). */
+    wasteCost: number | null;
+    wasteCount: number;
     branches: {
       branchId: string;
       /** Ciro verisi olmayan günde null. */
@@ -427,6 +430,9 @@ export interface DailyReport {
       closingId: string | null;
       diff: number | null;
       verdict: ClosingVerdict | null;
+      wasteCost: number | null;
+      wasteCount: number;
+      wasteUnpriced: number;
     }[];
   }[];
   byBranch: {
@@ -441,9 +447,24 @@ export interface DailyReport {
     daysWithRevenue: number;
     manualDays: number;
     closingsEntered: number;
+    wasteCost: number | null;
+    wasteRatioPct: number | null;
+    wasteCount: number;
   }[];
-  total: { revenue: number; expenses: number; net: number; expenseRatioPct: number | null; diff: number | null };
+  total: {
+    revenue: number;
+    expenses: number;
+    net: number;
+    expenseRatioPct: number | null;
+    diff: number | null;
+    wasteCost: number | null;
+    wasteRatioPct: number | null;
+    wasteCount: number;
+    /** Maliyeti bilinmeyen (alış fiyatı girilmemiş) zayi kaydı. */
+    wasteUnpriced: number;
+  };
   sourceLabels: Record<string, string>;
+  /** Stok modülü açıksa fire maliyeti özete girer. */
   wasteIncluded: boolean;
 }
 
@@ -487,6 +508,23 @@ export interface DailyDayReport {
     sourceLabel: string;
     createdByName: string | null;
   }[];
+  /** Günün zayi kayıtları; stok modülü kapalıysa null (57. aşama). */
+  waste?: {
+    total: number;
+    unpriced: number;
+    items: {
+      id: string;
+      productName: string;
+      productCode: string | null;
+      quantity: number;
+      unit: string;
+      reasonName: string;
+      warehouseName: string;
+      costAmount: number | null;
+      note: string | null;
+      createdByName: string | null;
+    }[];
+  } | null;
 }
 
 export type FinanceBucket = 'day' | 'week' | 'month' | 'year';
