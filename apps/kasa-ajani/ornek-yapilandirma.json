@@ -1,0 +1,13 @@
+{
+  "surum": 1,
+  "sunucu": "https://panel.ornek.com/api",
+  "anahtar": "PANELDEN_INDIRILEN_DOSYADA_YAZAR",
+  "isletme": "Örnek İşletme",
+  "sube": { "id": "00000000-0000-0000-0000-000000000000", "ad": "Merkez" },
+  "kaynak": { "id": "00000000-0000-0000-0000-000000000000", "ad": "Yerel kasa ajanı" },
+  "ad": "Yerel ajan: Merkez",
+  "adaptor": "klasor",
+  "klasor": { "yol": "C:\\Kasa\\DisaAktarim", "bicim": "csv", "desen": "*.csv", "islenenler": "tasi" },
+  "zamanlama": { "okumaSaniye": 60, "kalpAtisiSaniye": 60 },
+  "kuyruk": { "enFazlaDosya": 5000 }
+}

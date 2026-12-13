@@ -27,6 +27,7 @@ import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { accountSettingsExport, ownAccountSettingsExport } from '../account/account-export';
+import { apiAccessExport } from '../api-access/privacy-export';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
@@ -378,6 +379,7 @@ export class PrivacyService {
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
+      const apiAccess = await apiAccessExport(tx);
       const inspections = await inspectionExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
@@ -440,6 +442,9 @@ export class PrivacyService {
       const taskRecurrences = await tx.taskRecurrence.findMany({ orderBy: { createdAt: 'asc' } });
       const taskTemplates = await tx.taskTemplate.findMany({ orderBy: { createdAt: 'asc' } });
       const taskPoolItems = await tx.taskPoolItem.findMany({ orderBy: { createdAt: 'asc' } });
+      // Rehber ilerlemesi ve okunan yenilikler (51. aşama).
+      const guideProgress = await tx.guideProgress.findMany({ orderBy: { createdAt: 'asc' } });
+      const releaseNoteReads = await tx.releaseNoteRead.findMany({ orderBy: { readAt: 'asc' } });
       // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
       const personnel = await accountPersonnelExport(tx, access.accountId);
       // Hesap ve ayarlar (54. aşama).
@@ -454,6 +459,7 @@ export class PrivacyService {
         modules,
         finance,
         stock,
+        apiAccess,
         inspections,
         businesses,
         branches,
@@ -530,6 +536,8 @@ export class PrivacyService {
         taskRecurrences,
         taskTemplates,
         taskPoolItems,
+        guideProgress,
+        releaseNoteReads,
         leaveRequests: leaves,
         shiftRequests,
         availability,

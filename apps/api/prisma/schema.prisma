@@ -139,6 +139,11 @@ model Account {
   auditLogs             AuditLog[]
   salesSources          SalesSource[]
   salesApiKeys          SalesApiKey[]
+  salesSourceEvents     SalesSourceEvent[]
+  posAgents             PosAgent[]
+  apiKeys               ApiKey[]
+  apiUsageDaily         ApiUsageDaily[]
+  apiRequestLogs        ApiRequestLog[]
   salesImports          SalesImport[]
   productCategories     ProductCategory[]
   posMappings           PosMapping[]
@@ -1622,6 +1627,12 @@ model SalesSource {
   staleNotifiedAt    DateTime?       @map("stale_notified_at")
   /// Z raporu ve fiş mutabakatında kabul edilen fark (kuruş).
   reconcileTolerance Int             @default(100) @map("reconcile_tolerance")
+  /// 52. aşama: duraklatılmış kaynağa gelen gönderim 423 ile reddedilir, çekme yapılmaz.
+  pausedAt           DateTime?       @map("paused_at")
+  pauseReason        String?         @map("pause_reason")
+  /// İkinci eşik: bu kadar dakika veri gelmezse kaynak "koptu" sayılır ve ayrıca haber verilir.
+  downAfterMinutes   Int?            @map("down_after_minutes")
+  downNotifiedAt     DateTime?       @map("down_notified_at")
   archivedAt         DateTime?       @map("archived_at")
   createdAt          DateTime        @default(now()) @map("created_at")
   updatedAt          DateTime        @updatedAt @map("updated_at")
@@ -1635,6 +1646,8 @@ model SalesSource {
   mappings  PosMapping[]
   dayCloses PosDayClose[]
   priceChanges SalePriceChange[]
+  events       SalesSourceEvent[]
+  agents       PosAgent[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -1660,6 +1673,7 @@ model SalesApiKey {
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
   branch  Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  agents  PosAgent[]
 
   @@index([accountId])
   @@index([sourceId])
@@ -6108,4 +6122,280 @@ model HrScoreSettings {
 
   @@index([accountId])
   @@map("hr_score_settings")
+}
+
+// ---------------------------------------------------------------------------
+// 51. aşama: rehber turları ve yenilikler (sürüm notları).
+// Hesap ve kullanıcı yabancı anahtarları göçtedir; `Account` ve `User`
+// modellerine ilişki eklenmedi (paralel paketlerle çakışmasın diye).
+// ---------------------------------------------------------------------------
+
+enum GuideStatus {
+  /// Tur başladı, yarıda kaldı.
+  STARTED
+  /// Tur bitirildi.
+  DONE
+  /// "Atla" ile geçildi.
+  SKIPPED
+  /// "Sonra hatırlat": `remindAt` gelince öneri yeniden çıkar.
+  SNOOZED
+  /// "Bir daha gösterme": öneri kendiliğinden çıkmaz; düğmeyle yine başlatılır.
+  DISMISSED
+}
+
+/// Kişinin bir rehber turundaki durumu (kişi + hesap başına).
+model GuideProgress {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountId   String      @map("account_id") @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  /// Arayüzdeki rehber anahtarı (ör. `pano`, `kisiler`); `*` bütün önerileri kapatır.
+  guideKey    String      @map("guide_key")
+  status      GuideStatus
+  /// Kaldığı adım (0'dan).
+  step        Int         @default(0)
+  remindAt    DateTime?   @map("remind_at")
+  completedAt DateTime?   @map("completed_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([accountId, userId, guideKey])
+  @@index([accountId])
+  @@map("guide_progress")
+}
+
+enum ReleaseNoteKind {
+  NEW
+  IMPROVEMENT
+  FIX
+}
+
+enum ReleaseNoteScope {
+  /// Yönetim paneli ve personel ekranı.
+  PANEL
+  /// Veri API'si ve dış bağlantılar.
+  API
+}
+
+/// Sürüm notu: platform ekibi girer, bütün hesaplar okur (hesaba ait değil;
+/// satır düzeyi güvenlik yayımlanmamış notu yalnız platform yöneticisine gösterir).
+model ReleaseNote {
+  id            String           @id @default(uuid()) @db.Uuid
+  slug          String           @unique
+  title         String
+  summary       String
+  /// Düz metin; "- " ile başlayan satırlar madde, boş satır paragraf ayırır.
+  body          String
+  kind          ReleaseNoteKind
+  scope         ReleaseNoteScope @default(PANEL)
+  /// "Dene" bağlantısının gideceği panel sayfası (ör. `/panel/akis`).
+  relatedPath   String?          @map("related_path")
+  /// İlgili modül (ör. `STOCK`); hesapta açıksa not öne çıkar.
+  moduleKey     String?          @map("module_key")
+  /// İlgili izin (ör. `STOCK_VIEW`); kişide yoksa "dene" bağlantısı gösterilmez.
+  permission    String?
+  /// Kırıcı değişiklik: hesap sahiplerine önceden bildirim ve e-posta gider.
+  breaking      Boolean          @default(false)
+  /// Kırıcı değişikliğin yürürlüğe gireceği gün.
+  effectiveAt   DateTime?        @map("effective_at")
+  /// Yayın anı; boşsa taslak. Gelecekteki an: o ana kadar hesaplara görünmez.
+  publishedAt   DateTime?        @map("published_at")
+  /// Bildirimlerin gönderildiği an (bir kez gider).
+  notifiedAt    DateTime?        @map("notified_at")
+  /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
+  notify        Boolean          @default(false)
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String?          @map("created_by_name")
+  archivedAt    DateTime?        @map("archived_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  reads ReleaseNoteRead[]
+
+  @@index([publishedAt])
+  @@map("release_notes")
+}
+
+/// Kişinin bir sürüm notunu okuduğu an (kişi + hesap başına; menü rozeti buradan).
+model ReleaseNoteRead {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  noteId    String   @map("note_id") @db.Uuid
+  readAt    DateTime @default(now()) @map("read_at")
+
+  note ReleaseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, userId, noteId])
+  @@index([accountId])
+  @@index([noteId])
+  @@map("release_note_reads")
+}
+
+// ---------------------------------------------------------------------------
+// 52. aşama: yerel kasa ajanı, bağlantı olay günlüğü, veri API'si
+// ---------------------------------------------------------------------------
+
+enum SalesSourceEventKind {
+  /// Kasanın satış gönderimi (POST /integrations/sales).
+  PUSH
+  /// Ürün fiyatı değişiklikleri gönderimi.
+  PRICE_CHANGES
+  /// Gün sonu (Z) raporu gönderimi.
+  Z_REPORTS
+  /// Yerel ajanın klasörden okuyup sütun eşlemesiyle gönderdiği tablo satırları.
+  ROWS
+  /// Bizim kasa firmasından çekmemiz.
+  PULL
+  /// Yerel ajanın "çalışıyorum" bildirimi.
+  HEARTBEAT
+  /// Veri API'si (/v1) ile satış yazma.
+  API_WRITE
+}
+
+enum SalesSourceEventOutcome {
+  ACCEPTED
+  REJECTED
+  /// Kuru deneme: doğrulandı, yazılmadı.
+  DRY_RUN
+}
+
+/// Bir satış kaynağına gelen ya da kaynaktan yapılan her işlem (kabul, ret, kuru deneme).
+/// Ham gövde saklanmaz. 90 günden eski satırlar silinir.
+model SalesSourceEvent {
+  id           String                  @id @default(uuid()) @db.Uuid
+  accountId    String                  @map("account_id") @db.Uuid
+  sourceId     String                  @map("source_id") @db.Uuid
+  branchId     String?                 @map("branch_id") @db.Uuid
+  /// Kasa anahtarı (sales_api_keys) ya da veri API'si anahtarı (api_keys); hangisi olduğu `kind`'dan anlaşılır.
+  keyId        String?                 @map("key_id") @db.Uuid
+  keyPrefix    String?                 @map("key_prefix")
+  agentId      String?                 @map("agent_id") @db.Uuid
+  kind         SalesSourceEventKind
+  outcome      SalesSourceEventOutcome
+  /// Gelen kayıt sayısı (fiş, satır, rapor).
+  rowCount     Int                     @default(0) @map("row_count")
+  createdCount Int                     @default(0) @map("created_count")
+  updatedCount Int                     @default(0) @map("updated_count")
+  errorCode    String?                 @map("error_code")
+  message      String?
+  httpStatus   Int?                    @map("http_status")
+  durationMs   Int?                    @map("duration_ms")
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([sourceId, createdAt])
+  @@map("sales_source_events")
+}
+
+/// Kasa bilgisayarında çalışan yerel ajan. Kendini kasa anahtarıyla tanıtır; kalp atışıyla güncellenir.
+model PosAgent {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  sourceId        String    @map("source_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  keyId           String    @map("key_id") @db.Uuid
+  /// Ajanın ilk açılışta ürettiği kimlik (aynı anahtarla iki bilgisayar ayrı görünür).
+  instanceId      String    @map("instance_id")
+  name            String
+  version         String?
+  hostname        String?
+  platform        String?
+  adapter         String?
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  lastReadAt      DateTime? @map("last_read_at")
+  lastSentAt      DateTime? @map("last_sent_at")
+  queueLength     Int       @default(0) @map("queue_length")
+  lastError       String?   @map("last_error")
+  /// Ajanın son bildirdiği ayrıntılar (izlenen klasör, okunan dosya sayısı, geçmiş aktarma ilerlemesi).
+  details         Json?
+  downNotifiedAt  DateTime? @map("down_notified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  key     SalesApiKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+
+  @@unique([keyId, instanceId])
+  @@index([accountId])
+  @@index([sourceId])
+  @@map("pos_agents")
+}
+
+enum ApiKeyScope {
+  READ
+  READ_WRITE
+}
+
+/// Veri API'si anahtarı (hesap düzeyinde). Anahtarın kendisi saklanmaz; yalnızca SHA-256 özeti tutulur.
+model ApiKey {
+  id            String      @id @default(uuid()) @db.Uuid
+  accountId     String      @map("account_id") @db.Uuid
+  name          String
+  note          String?
+  prefix        String
+  keyHash       String      @unique @map("key_hash")
+  scope         ApiKeyScope @default(READ)
+  /// Boşsa hesabın bütün şubeleri.
+  branchIds     String[]    @map("branch_ids") @db.Uuid
+  expiresAt     DateTime?   @map("expires_at")
+  lastUsedAt    DateTime?   @map("last_used_at")
+  revokedAt     DateTime?   @map("revoked_at")
+  revokedById   String?     @map("revoked_by_id") @db.Uuid
+  archivedAt    DateTime?   @map("archived_at")
+  createdById   String?     @map("created_by_id") @db.Uuid
+  createdByName String?     @map("created_by_name")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  usage    ApiUsageDaily[]
+  requests ApiRequestLog[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("api_keys")
+}
+
+/// Anahtar başına günlük istek sayacı (süresiz tutulur).
+model ApiUsageDaily {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  keyId     String   @map("key_id") @db.Uuid
+  day       DateTime @db.Date
+  requests  Int      @default(0)
+  rejected  Int      @default(0)
+  writes    Int      @default(0)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([keyId, day])
+  @@index([accountId])
+  @@map("api_usage_daily")
+}
+
+/// Veri API'si istek kaydı: yol, sonuç, süre ve ret nedeni. Gövde saklanmaz; 90 gün tutulur.
+model ApiRequestLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  keyId      String   @map("key_id") @db.Uuid
+  method     String
+  path       String
+  status     Int
+  durationMs Int      @map("duration_ms")
+  /// Reddedilen istekte neden kodu (bkz. src/api-access/reasons.ts).
+  reason     String?
+  isWrite    Boolean  @default(false) @map("is_write")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([keyId, createdAt])
+  @@map("api_request_logs")
 }

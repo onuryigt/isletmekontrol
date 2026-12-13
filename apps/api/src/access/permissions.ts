@@ -106,6 +106,8 @@ export const PERMISSIONS = [
   // 54. aşama: işlem geçmişi ekranı ve destek talepleri.
   { key: 'AUDIT_VIEW', label: 'İşlem geçmişini gör ve dışa aktar (kim, ne zaman, neyi değiştirdi)', group: 'Hesap', scopes: A },
   { key: 'SUPPORT_CREATE', label: 'Destek talebi aç ve yazışmayı sürdür', group: 'Hesap', scopes: ABR },
+  // Veri API'si ve dış bağlantılar (52. aşama, API_ACCESS modülü): anahtarlar, kullanım, yazma kayıtları.
+  { key: 'API_MANAGE', label: 'Veri API\'si anahtarlarını oluştur ve iptal et, kullanım ve yazma kayıtlarını gör', group: 'Bağlantılar', scopes: A },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },

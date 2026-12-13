@@ -29,6 +29,7 @@ import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import ViewWeekIcon from '@mui/icons-material/ViewWeek';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
+import ApiIcon from '@mui/icons-material/Api';
 import ExtensionIcon from '@mui/icons-material/Extension';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -72,6 +73,10 @@ import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import SyncAltIcon from '@mui/icons-material/SyncAlt';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
+import TimelineIcon from '@mui/icons-material/Timeline';
+import TourIcon from '@mui/icons-material/TourOutlined';
+import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import {
   Alert,
   AppBar,
@@ -118,6 +123,12 @@ import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { Logo } from '../auth/AuthShell';
 import { supportLink } from '../../lib/phase54';
+import { CommandPalette } from '../../components/shell/CommandPalette';
+import { PulseStrip } from '../../components/shell/PulseStrip';
+import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
+import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
+import { HelpMenuButton, SearchButton } from '../../components/shell/TopBarTools';
+import { TourHost } from '../../components/shell/TourHost';
 
 const DRAWER = 248;
 
@@ -132,7 +143,9 @@ interface NavItem {
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
-  badge?: 'shiftRequests' | 'approvals';
+  badge?: 'shiftRequests' | 'approvals' | 'releaseNotes';
+  /** Komut paletinde de tutan sözcükler (51. aşama). */
+  keywords?: string;
   /** Yalnız tam adreste etkin görünür (alt sayfaları ayrı menü öğesi olanlar). */
   end?: boolean;
 }
@@ -155,6 +168,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
       { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
+      { to: '/panel/akis', label: 'Durum akışı', icon: <TimelineIcon />, keywords: 'işlem kaydı geçmiş kim ne yaptı log' },
+      { to: '/panel/rehberler', label: 'Rehberler', icon: <TourIcon />, keywords: 'tur eğitim nasıl kurulum' },
+      { to: '/panel/yenilikler', label: 'Yenilikler', icon: <NewReleasesIcon />, badge: 'releaseNotes', keywords: 'sürüm notu değişiklik yeni özellik' },
+      { to: '/panel/yardim', label: 'Yardım', icon: <HelpOutlineIcon />, keywords: 'destek soru sss' },
     ],
   },
   {
@@ -255,6 +272,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
+      { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
       { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
       { to: '/panel/ayarlar', label: 'Ayarlar', icon: <SettingsIcon />, end: true },
@@ -394,6 +412,8 @@ export function PanelLayout() {
                 <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
                 {n.badge === 'approvals' ? (
                   <ApprovalsBadge />
+                ) : n.badge === 'releaseNotes' ? (
+                  <ReleaseNotesBadge />
                 ) : (
                   n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />
                 )}
@@ -462,11 +482,16 @@ export function PanelLayout() {
                 <MenuIcon />
               </IconButton>
             )}
+            {desktop && <ShellCrumbs groups={nav.groups} access={access} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
+            <SearchButton compact={!desktop} />
+            <HelpMenuButton access={access} />
             <ColorModeButton />
-            <NotificationBell variant="panel" />
+            <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
+              <NotificationBell variant="panel" />
+            </Box>
             <Tooltip title={user?.fullName ?? ''}>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">
                 <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 13 }}>{initials(user?.fullName ?? '?')}</Avatar>
@@ -474,6 +499,7 @@ export function PanelLayout() {
             </Tooltip>
           </Toolbar>
         </AppBar>
+        <PulseStrip />
         {status === 'READ_ONLY' && (
           <Alert
             severity="warning"
@@ -516,6 +542,8 @@ export function PanelLayout() {
         </Box>
       </Box>
 
+      <CommandPalette groups={nav.groups} access={access} />
+      <TourHost access={access} />
       <Menu anchorEl={accountMenu} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
         {accounts.map((a) => (
           <MenuItem

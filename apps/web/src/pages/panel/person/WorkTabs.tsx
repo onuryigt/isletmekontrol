@@ -3,11 +3,16 @@
  * giriş-çıkış, izinler, görevler, prim ve hedef. Hepsi var olan uçları
  * kişiye göre süzerek kullanır; yeni veri üretmez.
  */
+import AddIcon from '@mui/icons-material/Add';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Card,
+  IconButton,
   Link,
   MenuItem,
   Stack,
@@ -18,26 +23,30 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import type { BonusMemberResult, BonusPlan, BonusResults, Leave, Task } from '../../../api/types';
+import type { BonusMemberResult, BonusPlan, BonusResults, Leave, Shift, Task } from '../../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge, type Status } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtMetric, fmtNum, fmtTl } from '../../../lib/bonus';
-import { fmtDate, fmtDateTime, fmtDay, fmtDuration, LEAVE_STATUS, LEAVE_TYPE_LABEL, minutesBetween, timeOf } from '../../../lib/format';
+import { addDays, dayKey, fmtDate, fmtDateTime, fmtDay, fmtDuration, LEAVE_STATUS, LEAVE_TYPE_LABEL, minutesBetween, startOfWeek, timeOf } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, usePersonOverview } from '../../../lib/personnel';
-import { useAttendance, useBonusPlans, useShifts } from '../../../lib/queries';
+import { useAttendance, useBonusPlans, useBranches, useShifts } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { leaveLength, paidLabel } from '../../../lib/leaveTerms';
 import { AssignLeaveDialog } from '../leave/AssignLeaveDialog';
 import { RevokeLeaveDialog } from '../leave/RevokeLeaveDialog';
 import { PersonMonthPanel } from '../PersonProfilePage';
+import { type Editing, ShiftDialog } from '../ShiftPlanPage';
 import { LeaveBalanceSection } from './LeaveTermsTab';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
 
@@ -164,24 +173,187 @@ export function OverviewTab({ id, card, goTo }: PersonTabProps) {
 // Vardiyalar
 // ---------------------------------------------------------------------------
 
-export function ShiftsTab({ id }: PersonTabProps) {
+const MONTH_TITLE = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const WEEKDAY_HEAD = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+/** "YYYY-AA" → ayın ilk günü (yerel); geçersizse bu ay. */
+function monthStart(key: string | null, now = new Date()): Date {
+  const m = key && /^(\d{4})-(\d{2})$/.exec(key);
+  if (m) {
+    const month = Number(m[2]);
+    if (month >= 1 && month <= 12) return new Date(Number(m[1]), month - 1, 1);
+  }
+  return new Date(now.getFullYear(), now.getMonth(), 1);
+}
+const monthKeyOf = (d: Date) => dayKey(d).slice(0, 7);
+
+/** Takvimin görünen haftaları: ayın ilk gününün pazartesisinden son gününü içeren pazara. */
+export function monthGrid(first: Date): Date[] {
+  const gridStart = startOfWeek(first);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+  const gridEnd = addDays(startOfWeek(last), 7);
+  const days: Date[] = [];
+  for (let d = gridStart; d < gridEnd; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+
+/**
+ * Kişinin vardiyaları (39. aşama), 57. aşamada takvim görünümü ve "Yeni mesai"
+ * eklendi. Görünüm ve ay adreste durur: `?sekme=vardiyalar&gorunum=takvim&ay=2026-12`.
+ * Yazma, Vardiya planı sayfasının penceresiyle aynıdır: çakışma, müsaitlik ve
+ * uyarı denetimleri orada nasılsa burada da öyle çalışır.
+ */
+export function ShiftsTab({ id, card }: PersonTabProps) {
+  const p = card.person;
+  const { data: access } = useAccess();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('gorunum') === 'takvim' ? 'calendar' : 'list';
+  const month = useMemo(() => monthStart(params.get('ay')), [params]);
   const [range, setRange] = useState<RangeKey>('next4');
-  const span = useMemo(() => rangeOf(range), [range]);
-  const params = useMemo(() => ({ membershipId: id, from: span.from, to: span.to }), [id, span]);
-  const shifts = useShifts(params);
+  const grid = useMemo(() => monthGrid(month), [month]);
+  const span = useMemo(
+    () => (view === 'calendar' ? { from: grid[0].toISOString(), to: addDays(grid[grid.length - 1], 1).toISOString() } : rangeOf(range)),
+    [view, grid, range],
+  );
+  const query = useMemo(() => ({ membershipId: id, from: span.from, to: span.to }), [id, span]);
+  const shifts = useShifts(query);
   const list = shifts.data ?? [];
-  const total = list.reduce((sum, s) => sum + minutesBetween(s.startsAt, s.endsAt), 0);
+
+  // Yazma hakkı: vardiya yönetimi izni, kişinin mesaisi açık ve hesabı etkin.
+  const canManage = can(access, 'SHIFT_MANAGE');
+  const canWrite = canManage && p.shiftEnabled && p.state === 'ACTIVE';
+  const allBranches = useBranches(canManage);
+  const branchOptions = useMemo(() => {
+    const live = (allBranches.data ?? []).filter((b) => !b.archivedAt);
+    if (p.allBranches) return live.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId }));
+    return p.branches.map((b) => ({ id: b.id, name: b.name, businessId: live.find((x) => x.id === b.id)?.businessId }));
+  }, [allBranches.data, p.allBranches, p.branches]);
+  const [branchId, setBranchId] = useState('');
+  const pickedBranch = branchOptions.find((b) => b.id === branchId) ?? branchOptions[0];
+  const [editing, setEditing] = useState<(Editing & { branchId: string }) | null>(null);
+  const people = useMemo(() => [{ membershipId: id, fullName: p.user.fullName, roleName: p.role.name, shiftEnabled: p.shiftEnabled }], [id, p]);
+
+  const setParam = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) {
+      if (v === null) next.delete(k);
+      else next.set(k, v);
+    }
+    setParams(next, { replace: true });
+  };
+  const openNew = (day: string) => {
+    if (!canWrite || !pickedBranch) return;
+    setEditing({ day, membershipId: id, branchId: pickedBranch.id });
+  };
+  const openEdit = (s: Shift) => {
+    if (!canWrite) return;
+    setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: id, branchId: s.branchId });
+  };
+
+  const inMonth = view === 'calendar' ? list.filter((s) => monthKeyOf(new Date(s.startsAt)) === monthKeyOf(month)) : list;
+  const total = inMonth.reduce((sum, s) => sum + minutesBetween(s.startsAt, s.endsAt), 0);
+  const branchHours = new Map<string, { name: string; minutes: number; count: number }>();
+  for (const s of inMonth) {
+    const row = branchHours.get(s.branchId) ?? { name: s.branchName, minutes: 0, count: 0 };
+    row.minutes += minutesBetween(s.startsAt, s.endsAt);
+    row.count += 1;
+    branchHours.set(s.branchId, row);
+  }
+  const byBranch = [...branchHours.values()].sort((a, b) => b.minutes - a.minutes);
+
+  const today = dayKey(new Date());
+  const newDay = view === 'calendar' && monthKeyOf(month) !== monthKeyOf(new Date()) ? dayKey(month) : today;
+  const editingWeek = editing ? startOfWeek(dayOf(editing.day)) : null;
+  const weekDays = editingWeek ? Array.from({ length: 7 }, (_, i) => addDays(editingWeek, i)) : [];
+  const weekShifts = editingWeek ? list.filter((s) => new Date(s.startsAt) >= editingWeek && new Date(s.startsAt) < addDays(editingWeek, 7)) : [];
+  const editingBusiness = editing ? branchOptions.find((b) => b.id === editing.branchId)?.businessId : undefined;
+
   return (
     <>
-      <TabToolbar summary={shifts.data ? `${list.length} vardiya · toplam ${fmtDuration(total)}` : undefined}>
-        <RangeSelect value={range} onChange={setRange} options={['week', 'next4', 'last4', 'last12']} />
+      <TabToolbar
+        summary={
+          shifts.data
+            ? `${view === 'calendar' ? `${MONTH_TITLE.format(month)}: ` : ''}${inMonth.length} vardiya · toplam ${fmtDuration(total)}`
+            : undefined
+        }
+      >
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={view}
+          aria-label="Vardiya görünümü"
+          onChange={(_, v: 'list' | 'calendar' | null) => v && setParam({ gorunum: v === 'calendar' ? 'takvim' : null, ay: null })}
+        >
+          <ToggleButton value="list">Liste</ToggleButton>
+          <ToggleButton value="calendar">Takvim</ToggleButton>
+        </ToggleButtonGroup>
+        {view === 'list' ? (
+          <RangeSelect value={range} onChange={setRange} options={['week', 'next4', 'last4', 'last12']} />
+        ) : (
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <IconButton aria-label="Önceki ay" onClick={() => setParam({ ay: monthKeyOf(new Date(month.getFullYear(), month.getMonth() - 1, 1)) })}>
+              <ChevronLeftIcon />
+            </IconButton>
+            <Typography sx={{ minWidth: 130, textAlign: 'center', fontWeight: 600 }}>{MONTH_TITLE.format(month)}</Typography>
+            <IconButton aria-label="Sonraki ay" onClick={() => setParam({ ay: monthKeyOf(new Date(month.getFullYear(), month.getMonth() + 1, 1)) })}>
+              <ChevronRightIcon />
+            </IconButton>
+            {monthKeyOf(month) !== monthKeyOf(new Date()) && (
+              <Button size="small" onClick={() => setParam({ ay: null })}>
+                Bu ay
+              </Button>
+            )}
+          </Stack>
+        )}
+        {canWrite && branchOptions.length > 1 && (
+          <TextField select size="small" label="Yeni mesainin şubesi" value={pickedBranch?.id ?? ''} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+            {branchOptions.map((b) => (
+              <MenuItem key={b.id} value={b.id}>
+                {b.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        {canWrite && (
+          <Button variant="contained" startIcon={<AddIcon />} disabled={!pickedBranch} onClick={() => openNew(newDay)}>
+            Yeni mesai
+          </Button>
+        )}
       </TabToolbar>
+      {canManage && !canWrite && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {p.state !== 'ACTIVE' ? 'Kişi etkin olmadığı için yeni vardiya yazılamaz.' : 'Mesaisi kapalı: yeni vardiya yazılamaz. Hesap sekmesinden açabilirsiniz.'}
+        </Alert>
+      )}
       <ErrorAlert error={shifts.error} onRetry={() => void shifts.refetch()} />
       {shifts.isPending ? (
         <Loading />
+      ) : view === 'calendar' ? (
+        <Stack spacing={2}>
+          <ShiftMonthCalendar month={month} grid={grid} shifts={list} today={today} canWrite={canWrite && !!pickedBranch} onAdd={openNew} onOpen={openEdit} />
+          {byBranch.length > 0 && (
+            <Card sx={{ p: 2 }} component="section" aria-label="Şubelere göre saatler">
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                Şubelere göre
+              </Typography>
+              <Stack spacing={0.5}>
+                {byBranch.map((b) => (
+                  <Stack key={b.name} direction="row" justifyContent="space-between">
+                    <Typography variant="body2">{b.name}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {b.count} vardiya · {fmtDuration(b.minutes)}
+                    </Typography>
+                  </Stack>
+                ))}
+              </Stack>
+            </Card>
+          )}
+        </Stack>
       ) : list.length === 0 ? (
         <Card>
-          <EmptyState title="Bu dönemde vardiya yok" text="Vardiyalar Vardiya planı sayfasından yazılır." />
+          <EmptyState
+            title="Bu dönemde vardiya yok"
+            text={canWrite ? '"Yeni mesai" ile buradan ya da Vardiya planı sayfasından yazabilirsiniz.' : 'Vardiyalar Vardiya planı sayfasından yazılır.'}
+          />
         </Card>
       ) : (
         <Card>
@@ -194,6 +366,7 @@ export function ShiftsTab({ id }: PersonTabProps) {
                   <TableCell>Şube</TableCell>
                   <TableCell align="right">Süre</TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Not</TableCell>
+                  {canWrite && <TableCell />}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -208,6 +381,13 @@ export function ShiftsTab({ id }: PersonTabProps) {
                       {fmtDuration(minutesBetween(s.startsAt, s.endsAt))}
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{s.note}</TableCell>
+                    {canWrite && (
+                      <TableCell align="right">
+                        <Button size="small" onClick={() => openEdit(s)} aria-label={`${fmtDay(s.startsAt)} vardiyasını düzenle`}>
+                          Düzenle
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
                 <TableRow>
@@ -218,13 +398,129 @@ export function ShiftsTab({ id }: PersonTabProps) {
                     {fmtDuration(total)}
                   </TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }} />
+                  {canWrite && <TableCell />}
                 </TableRow>
               </TableBody>
             </Table>
           </TableContainer>
         </Card>
       )}
+      {editing && (
+        <ShiftDialog
+          key={editing.shift?.id ?? `new-${editing.day}`}
+          editing={editing}
+          branchId={editing.branchId}
+          businessId={editingBusiness}
+          people={people}
+          weekDays={weekDays}
+          weekShifts={weekShifts}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
+  );
+}
+
+/** Ay takvimi: her gün hücresinde o günün vardiyaları; yazma hakkı varsa güne mesai eklenir, vardiyaya tıklanınca düzenlenir. */
+function ShiftMonthCalendar({
+  month,
+  grid,
+  shifts,
+  today,
+  canWrite,
+  onAdd,
+  onOpen,
+}: {
+  month: Date;
+  grid: Date[];
+  shifts: Shift[];
+  today: string;
+  canWrite: boolean;
+  onAdd(day: string): void;
+  onOpen(s: Shift): void;
+}) {
+  const byDay = useMemo(() => {
+    const map = new Map<string, Shift[]>();
+    for (const s of shifts) {
+      const k = dayKey(new Date(s.startsAt));
+      map.set(k, [...(map.get(k) ?? []), s]);
+    }
+    return map;
+  }, [shifts]);
+  return (
+    <Card sx={{ p: { xs: 1, sm: 2 } }}>
+      <Box role="grid" aria-label={`${MONTH_TITLE.format(month)} vardiya takvimi`}>
+        <Box role="row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.5, mb: 0.5 }}>
+          {WEEKDAY_HEAD.map((d) => (
+            <Typography key={d} role="columnheader" variant="caption" color="text.secondary" sx={{ textAlign: 'center', fontWeight: 600 }}>
+              {d}
+            </Typography>
+          ))}
+        </Box>
+        {Array.from({ length: grid.length / 7 }, (_, w) => (
+          <Box key={w} role="row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.5, mb: 0.5 }}>
+            {grid.slice(w * 7, w * 7 + 7).map((d) => {
+              const key = dayKey(d);
+              const own = d.getMonth() === month.getMonth();
+              const items = byDay.get(key) ?? [];
+              const minutes = items.reduce((sum, s) => sum + minutesBetween(s.startsAt, s.endsAt), 0);
+              return (
+                <Box
+                  key={key}
+                  role="gridcell"
+                  aria-label={`${DAY_MONTH.format(d)}${items.length ? `, ${items.length} vardiya` : ''}`}
+                  sx={{
+                    minHeight: 92,
+                    p: 0.5,
+                    border: 1,
+                    borderColor: key === today ? 'primary.main' : 'divider',
+                    borderRadius: 1,
+                    opacity: own ? 1 : 0.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.5,
+                  }}
+                >
+                  <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography variant="caption" sx={{ fontWeight: key === today ? 700 : 500 }}>
+                      {d.getDate()}
+                    </Typography>
+                    {canWrite && (
+                      <Tooltip title="Bu güne mesai ekle">
+                        <IconButton size="small" aria-label={`${DAY_MONTH.format(d)} için mesai ekle`} onClick={() => onAdd(key)} sx={{ p: 0.25 }}>
+                          <AddIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Stack>
+                  {items.map((s) => (
+                    <ButtonBase
+                      key={s.id}
+                      disabled={!canWrite}
+                      onClick={() => onOpen(s)}
+                      aria-label={`${timeOf(s.startsAt)}–${timeOf(s.endsAt)} ${s.branchName}${canWrite ? ', düzenle' : ''}`}
+                      sx={{ display: 'block', textAlign: 'left', borderRadius: 0.5, px: 0.5, py: 0.25, bgcolor: 'action.hover', width: '100%' }}
+                    >
+                      <Typography variant="caption" component="span" sx={{ display: 'block', fontWeight: 600 }}>
+                        {timeOf(s.startsAt)}–{timeOf(s.endsAt)}
+                      </Typography>
+                      <Typography variant="caption" component="span" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                        {s.branchName}
+                      </Typography>
+                    </ButtonBase>
+                  ))}
+                  {items.length > 1 && (
+                    <Typography variant="caption" color="text.secondary">
+                      {fmtDuration(minutes)}
+                    </Typography>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+        ))}
+      </Box>
+    </Card>
   );
 }
 

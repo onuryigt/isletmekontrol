@@ -1,0 +1,153 @@
+/**
+ * "Dikkat isteyenler" akışına 51. aşamada eklenen türler: kritik stok,
+ * vadesi geçen ve onay bekleyen faturalar, veri göndermeyen kasa
+ * bağlantıları. Her tür kendi izniyle ve modülüyle gelir (modül kapalıysa
+ * izin de yoktur); izni olmayana boş döner, hata vermez.
+ */
+import { Injectable, Logger } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { PrismaService } from '../db/prisma.service';
+import { InvoicesService } from '../finance/invoices.service';
+import { StockLevelsService } from '../stock/stock-levels.service';
+import { AttentionItem } from './attention';
+import { freshnessOf } from './period-range';
+
+const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
+
+@Injectable()
+export class AttentionExtrasService {
+  private readonly logger = new Logger(AttentionExtrasService.name);
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly stock: StockLevelsService,
+    private readonly invoices: InvoicesService,
+  ) {}
+
+  async items(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now)]);
+    return parts.flat();
+  }
+
+  private manager(access: Access, permission: string) {
+    const s = access.scopeOf(permission);
+    return !!s && s !== 'OWN';
+  }
+
+  private async safe<T>(label: string, fn: () => Promise<T>, fallback: T): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      // Bir kart hata verirse akışın geri kalanı gelsin.
+      this.logger.warn(`${label} dikkat satırı hesaplanamadı: ${(e as Error).message}`);
+      return fallback;
+    }
+  }
+
+  private async stockCritical(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    if (!this.manager(access, 'STOCK_VIEW')) return [];
+    return this.safe('Stok', async () => {
+      const o = await this.stock.overview(access, { branchId: q.branchId });
+      if (!o.criticalCount) return [];
+      const first = o.critical[0];
+      const branchIds = [...new Set(o.critical.map((c) => c.branchId))];
+      const single = branchIds.length === 1 ? o.critical[0] : null;
+      return [
+        {
+          id: `stock-critical:${q.branchId ?? 'all'}`,
+          kind: 'STOCK_CRITICAL',
+          severity: 'warning',
+          branchId: single?.branchId ?? null,
+          branchName: single?.branchName ?? null,
+          at: now.toISOString(),
+          link: '/panel/stok/durum',
+          data: { count: o.criticalCount, productName: first?.name ?? null, unit: first?.unit ?? null, quantity: first?.quantity ?? null },
+        },
+      ];
+    }, []);
+  }
+
+  private async invoiceItems(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    if (!LEDGER_READERS.some((p) => this.manager(access, p))) return [];
+    return this.safe('Fatura', async () => {
+      const s = await this.invoices.summary(access, { branchId: q.branchId });
+      const out: AttentionItem[] = [];
+      if (s.overduePayable.count || s.overdueReceivable.count) {
+        out.push({
+          id: `invoice-overdue:${q.branchId ?? 'all'}`,
+          kind: 'INVOICE_OVERDUE',
+          severity: s.overduePayable.count ? 'warning' : 'info',
+          branchId: q.branchId ?? null,
+          branchName: null,
+          at: now.toISOString(),
+          link: '/panel/finans/faturalar?vade=OVERDUE',
+          data: {
+            payableCount: s.overduePayable.count,
+            payableAmount: s.overduePayable.amount,
+            receivableCount: s.overdueReceivable.count,
+            receivableAmount: s.overdueReceivable.amount,
+          },
+        });
+      }
+      if (s.awaitingApproval > 0) {
+        out.push({
+          id: `invoice-awaiting:${q.branchId ?? 'all'}`,
+          kind: 'INVOICE_AWAITING',
+          severity: 'info',
+          branchId: q.branchId ?? null,
+          branchName: null,
+          at: now.toISOString(),
+          link: '/panel/finans/faturalar?durum=PENDING',
+          data: { count: s.awaitingApproval },
+        });
+      }
+      return out;
+    }, []);
+  }
+
+  /** Gecikme süresi tanımlı kaynaklardan sınırın iki katı süredir veri gelmeyen ya da çekmesi hata veren. */
+  private async posStale(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    if (!this.manager(access, 'SALES_VIEW')) return [];
+    return this.safe('Kasa', () =>
+      this.db.run(access, async (tx) => {
+        const where = access.branchWhere('SALES_VIEW');
+        if (!where) return [];
+        const branches = await tx.branch.findMany({
+          where: { AND: [where, { archivedAt: null }, ...(q.branchId ? [{ id: q.branchId }] : [])] },
+          select: { id: true, name: true, businessId: true },
+        });
+        if (!branches.length) return [];
+        const nameOf = new Map(branches.map((b) => [b.id, b.name]));
+        // Şubesiz (işletme düzeyindeki) kaynak: işletmenin tamamını gören yöneticiye; şube süzgeci seçiliyse gösterilmez.
+        const businessIds = q.branchId ? [] : [...new Set(branches.map((b) => b.businessId))].filter((id) => access.coversBusiness('SALES_VIEW', id));
+        const rows = await tx.salesSource.findMany({
+          where: {
+            archivedAt: null,
+            AND: [
+              { OR: [{ branchId: { in: branches.map((b) => b.id) } }, ...(businessIds.length ? [{ branchId: null, businessId: { in: businessIds } }] : [])] },
+              { OR: [{ staleAfterMinutes: { not: null } }, { syncFailures: { gt: 0 } }] },
+            ],
+          },
+          select: { id: true, name: true, branchId: true, lastDataAt: true, staleAfterMinutes: true, lastSyncError: true, syncFailures: true },
+        });
+        const out: AttentionItem[] = [];
+        for (const s of rows) {
+          const state = freshnessOf(s, now);
+          if (state !== 'STALE' && state !== 'ERROR') continue;
+          out.push({
+            id: `pos-stale:${s.id}`,
+            kind: 'POS_STALE',
+            severity: 'warning',
+            branchId: s.branchId,
+            branchName: s.branchId ? (nameOf.get(s.branchId) ?? null) : null,
+            at: (s.lastDataAt ?? now).toISOString(),
+            link: access.has('SALES_MANAGE') ? '/panel/satis-kaynaklari' : '/panel/satislar',
+            data: { sourceName: s.name, state, minutesSince: s.lastDataAt ? Math.floor((now.getTime() - s.lastDataAt.getTime()) / 60_000) : null },
+          });
+        }
+        return out;
+      }),
+    [] as AttentionItem[]);
+  }
+}

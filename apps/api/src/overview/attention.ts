@@ -29,7 +29,15 @@ export type AttentionKind =
   /** Kararınızı bekleyen vardiya değişikliği/takas talepleri. */
   | 'SHIFT_REQUESTS'
   /** Onay bekleyen izin talepleri. */
-  | 'LEAVE_REQUESTS';
+  | 'LEAVE_REQUESTS'
+  /** Kritik seviyenin altına inen stok kartları (51. aşama). */
+  | 'STOCK_CRITICAL'
+  /** Vadesi geçmiş, ödenmemiş ya da tahsil edilmemiş faturalar (51. aşama). */
+  | 'INVOICE_OVERDUE'
+  /** Onayınızı bekleyen faturalar (51. aşama). */
+  | 'INVOICE_AWAITING'
+  /** Kasa bağlantısından veri gelmiyor ya da çekme hata veriyor (51. aşama). */
+  | 'POS_STALE';
 
 export interface AttentionItem {
   /** Aynı satırın tekrar çizilmesinde anahtar. */

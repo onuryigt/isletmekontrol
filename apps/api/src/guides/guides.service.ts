@@ -1,0 +1,81 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { PrismaService } from '../db/prisma.service';
+import { ALL_GUIDES_KEY, GuideStatusCode, progressFields, shouldSuggest, validGuideKey } from './guides';
+
+export interface GuideProgressView {
+  guideKey: string;
+  status: GuideStatusCode;
+  step: number;
+  remindAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  /** Kendiliğinden önerilsin mi (ertelemenin süresi dolduysa). */
+  suggest: boolean;
+}
+
+/**
+ * Kişinin rehber ilerlemesi. Her kayıt yalnızca kişinin kendisine aittir:
+ * sorgular hem hesapla (satır düzeyi güvenlik) hem kullanıcı kimliğiyle
+ * süzülür. Personel de kendi turlarını tutar; izin gerekmez.
+ */
+@Injectable()
+export class GuidesService {
+  constructor(private readonly db: PrismaService) {}
+
+  private key(key: string) {
+    if (!validGuideKey(key)) throw new BadRequestException('Rehber anahtarı geçersiz.');
+    return key;
+  }
+
+  async list(access: Access, now = new Date()) {
+    const rows = await this.db.run(access, (tx) =>
+      tx.guideProgress.findMany({ where: { userId: access.userId }, orderBy: { updatedAt: 'desc' } }),
+    );
+    const allDismissed = rows.some((r) => r.guideKey === ALL_GUIDES_KEY && r.status === 'DISMISSED');
+    const items: GuideProgressView[] = rows
+      .filter((r) => r.guideKey !== ALL_GUIDES_KEY)
+      .map((r) => ({
+        guideKey: r.guideKey,
+        status: r.status,
+        step: r.step,
+        remindAt: r.remindAt?.toISOString() ?? null,
+        completedAt: r.completedAt?.toISOString() ?? null,
+        updatedAt: r.updatedAt.toISOString(),
+        suggest: shouldSuggest(r, allDismissed, now),
+      }));
+    return {
+      suggestionsOff: allDismissed,
+      items,
+      done: items.filter((i) => i.status === 'DONE').length,
+    };
+  }
+
+  async set(access: Access, rawKey: string, dto: { status: GuideStatusCode; step?: number; remindDays?: number }, now = new Date()) {
+    const guideKey = this.key(rawKey);
+    if (guideKey === ALL_GUIDES_KEY && dto.status !== 'DISMISSED') {
+      throw new BadRequestException('Bütün öneriler yalnızca kapatılabilir; açmak için kaydı silin.');
+    }
+    const fields = progressFields(dto.status, dto, now);
+    await this.db.run(access, (tx) =>
+      tx.guideProgress.upsert({
+        where: { accountId_userId_guideKey: { accountId: access.accountId, userId: access.userId, guideKey } },
+        create: { accountId: access.accountId, userId: access.userId, guideKey, ...fields },
+        update: fields,
+      }),
+    );
+    return this.list(access, now);
+  }
+
+  /** Tek turu ya da (anahtar verilmezse) bütün turları sıfırlar; öneriler yeniden açılır. */
+  async reset(access: Access, rawKey?: string) {
+    const guideKey = rawKey === undefined ? undefined : this.key(rawKey);
+    const res = await this.db.run(access, (tx) =>
+      tx.guideProgress.deleteMany({ where: { userId: access.userId, ...(guideKey ? { guideKey } : {}) } }),
+    );
+    // Tek tur için silinecek kayıt yoksa 404: başka birinin anahtarıyla deneme "başarılı" görünmesin.
+    if (guideKey && res.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Bu rehber için kayıtlı ilerleme yok.' });
+    return { removed: res.count };
+  }
+}

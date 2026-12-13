@@ -170,7 +170,7 @@ export function sortRows(rows: ReportRow[], key: string, dir: 'asc' | 'desc'): R
 
 /** Sunucuya giden süzgeç adları; adres çubuğunda da aynı adlarla durur. */
 export const FILTER_PARAMS = [
-  'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'branchId', 'staff', 'category', 'product', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
+  'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
 ] as const;
 
@@ -245,7 +245,49 @@ export const GROUP_BY: Record<string, Opt[]> = {
     { value: 'category', label: 'Kategoriler' },
     { value: 'product', label: 'Ürünler' },
   ],
+  'days-side': [
+    { value: 'total', label: 'Yalnızca toplamlar' },
+    { value: 'category', label: 'Kategori satırları' },
+    { value: 'product', label: 'Ürün satırları' },
+  ],
 };
+
+/** Satış türü süzgeci (kasa gönderdiyse). */
+export const ORDER_TYPES: Opt[] = [
+  { value: 'DINE_IN', label: 'Masada' },
+  { value: 'TAKEAWAY', label: 'Gel-al' },
+  { value: 'DELIVERY', label: 'Paket servis' },
+];
+
+/** Ürün süzgeci (57. aşama): her ürün anahtarı ayrı kodlanır, virgülle birleşir. */
+export function productKeys(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(',')
+    .filter(Boolean)
+    .map((k) => {
+      try {
+        return decodeURIComponent(k);
+      } catch {
+        return k;
+      }
+    });
+}
+export const productsParam = (keys: string[]) => keys.map(encodeURIComponent).join(',');
+
+/** Masa raporunun sekmeleri: masalı ve masasız satışlar. */
+export const TABLE_TABS = [
+  { slug: 'tables', label: 'Masalar' },
+  { slug: 'tables-none', label: 'Masasız' },
+] as const;
+
+/** "Günler yan yana" için hazır gün kümeleri: son 4 haftanın bugünkü günü, son 7 gün. */
+export function dayPresets(now = new Date()): { key: string; label: string; days: string }[] {
+  return [
+    { key: 'sameDay4', label: 'Son 4 aynı gün', days: [21, 14, 7, 0].map((n) => iso(shift(now, -n))).join(',') },
+    { key: 'last7', label: 'Son 7 gün', days: '' },
+  ];
+}
 
 export const BUCKETS: Record<string, Opt[]> = {
   matrix: [

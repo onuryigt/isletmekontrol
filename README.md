@@ -223,6 +223,25 @@ Yapılanlar:
   izin istisnaları, işlem geçmişi (süzgeç, Excel, CSV), destek talepleri ve
   yönetici destek kutusu, İK karnesi (0-5 puan, ağırlıklar, Excel, PDF)
   (`docs/asama-54.md`).
+- **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
+  fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
+  aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız
+  satışlar sekmesi, çoklu ürün süzgeci, personel kartında vardiya takvimi ve
+  "Yeni mesai", sabit gider ayrıntı sayfası, ek paketlerde kategori süzgeci,
+  gider ayarlarında adreste duran arşiv görünümü (`docs/asama-57.md`).
+- **52. aşama:** yerel kasa ajanı (`apps/kasa-ajani`, `docs/kasa-ajani.md`):
+  kasanın dışa verdiği dosyaları okuyup gönderen, kuyruklu ve kalp atışlı
+  program; kasa bağlantıları için olay günlüğü, günlük kabul/ret sayacı,
+  "koptu" eşiği, duraklatma, kuru deneme ve arıza kılavuzu; hesap düzeyinde
+  veri API'si anahtarları, `/v1` uçları, kullanım ve yazma kayıtları
+  (`docs/asama-52.md`).
+- **51. aşama:** pano dönem görünümü (hazır dönemler, en fazla 92 günlük
+  özel aralık, önceki dönem farkı, haftalık eğilim, kasa verisi tazeliği,
+  stok ve fatura kartları, durum akışı, kısayollar), komut paleti ve kayıt
+  araması, konum satırı, canlı durum şeridi, yardım sayfası, kabuk içinde 404,
+  sayfa turları ve rehberler, yönetim panelinden yazılan yenilikler (uyumsuz
+  API değişikliği duyurusu dahil), ortak dışa aktarma, tarih aralığı, adreste
+  süzgeç ve arşiv desenleri (`docs/asama-51.md`, `docs/ortak-desenler.md`).
 
 ## Yapı
 
