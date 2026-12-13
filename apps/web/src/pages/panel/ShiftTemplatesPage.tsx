@@ -304,15 +304,19 @@ export function ApplyTemplateDialog({
   branchId,
   weekStart,
   initialTemplateId,
+  copyFrom,
   onClose,
 }: {
   branchId: string;
   /** Haftanın Pazartesi'si, "YYYY-AA-GG". */
   weekStart: string;
   initialTemplateId?: string;
+  /** Verilirse şablon yerine bu haftanın (Pazartesi) vardiyaları kopyalanır. */
+  copyFrom?: string;
   onClose(): void;
 }) {
-  const templates = useShiftTemplates(branchId);
+  const copying = !!copyFrom;
+  const templates = useShiftTemplates(branchId, !copying);
   const [templateId, setTemplateId] = useState(initialTemplateId ?? '');
   const [mode, setMode] = useState<ShiftTemplateMode>('ADD');
   const [keep, setKeep] = useState<Set<string>>(new Set());
@@ -320,10 +324,12 @@ export function ApplyTemplateDialog({
   const [done, setDone] = useState<ShiftTemplatePlan | null>(null);
   const preview = useAccountMutation((api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[] }) => {
     const { id, ...rest } = body;
+    if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/preview', { ...rest, branchId, fromWeek: copyFrom });
     return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/preview`, rest);
   }, []);
   const apply = useAccountMutation((api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[]; allowUnavailable: boolean }) => {
     const { id, ...rest } = body;
+    if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/apply', { ...rest, branchId, fromWeek: copyFrom });
     return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/apply`, rest);
   }, SHIFT_TEMPLATE_INVALIDATE);
 
@@ -333,11 +339,12 @@ export function ApplyTemplateDialog({
 
   const keepKey = [...keep].sort().join(',');
   const { mutate: runPreview } = preview;
+  const sourceId = copying ? 'hafta' : templateId;
   useEffect(() => {
-    if (!templateId) return;
+    if (!sourceId) return;
     setPlan(null);
-    runPreview({ id: templateId, weekStart, mode, keepShiftIds: [...keep] }, { onSuccess: setPlan });
-  }, [templateId, weekStart, mode, keepKey, runPreview]);
+    runPreview({ id: sourceId, weekStart, mode, keepShiftIds: [...keep] }, { onSuccess: setPlan });
+  }, [sourceId, weekStart, mode, keepKey, runPreview]);
 
   const toggleKeep = (id: string) =>
     setKeep((k) => {
@@ -350,7 +357,7 @@ export function ApplyTemplateDialog({
   if (done) {
     return (
       <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-        <DialogTitle>Şablon uygulandı</DialogTitle>
+        <DialogTitle>{copying ? 'Hafta kopyalandı' : 'Şablon uygulandı'}</DialogTitle>
         <DialogContent>
           <Typography>{appliedText(done)}</Typography>
         </DialogContent>
@@ -369,24 +376,28 @@ export function ApplyTemplateDialog({
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Şablondan oluştur · {fmtDate(weekStart)} haftası</DialogTitle>
+      <DialogTitle>
+        {copying ? `${fmtDate(copyFrom!)} haftasını kopyala · ${fmtDate(weekStart)} haftasına` : `Şablondan oluştur · ${fmtDate(weekStart)} haftası`}
+      </DialogTitle>
       <DialogContent>
-        <ErrorAlert error={templates.error ?? preview.error ?? apply.error} />
-        {templates.isPending ? (
+        <ErrorAlert error={(copying ? null : templates.error) ?? preview.error ?? apply.error} />
+        {!copying && templates.isPending ? (
           <Loading />
-        ) : (templates.data ?? []).length === 0 ? (
+        ) : !copying && (templates.data ?? []).length === 0 ? (
           <Typography sx={{ mt: 1 }}>Bu şubede henüz şablon yok. Vardiya şablonları sayfasından ekleyebilir ya da bu haftayı şablon olarak kaydedebilirsiniz.</Typography>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Şablon" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              {templates.data!.map((t) => (
-                <MenuItem key={t.id} value={t.id}>
-                  {t.name} ({t.shiftCount} vardiya)
-                </MenuItem>
-              ))}
-            </TextField>
+            {!copying && (
+              <TextField select label="Şablon" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                {templates.data!.map((t) => (
+                  <MenuItem key={t.id} value={t.id}>
+                    {t.name} ({t.shiftCount} vardiya)
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <RadioGroup aria-label="Haftadaki mevcut vardiyalar" value={mode} onChange={(e) => setMode(e.target.value as ShiftTemplateMode)}>
-              <FormControlLabel value="ADD" control={<Radio />} label="Üzerine ekle: mevcut vardiyalar kalır, şablondakiler eklenir" />
+              <FormControlLabel value="ADD" control={<Radio />} label={`Üzerine ekle: mevcut vardiyalar kalır, ${copying ? 'kopyalananlar' : 'şablondakiler'} eklenir`} />
               <FormControlLabel value="REPLACE" control={<Radio />} label="Temizleyip yeniden kur: korunmayan vardiyalar silinir" />
             </RadioGroup>
             {!plan ? (
@@ -394,16 +405,19 @@ export function ApplyTemplateDialog({
             ) : (
               <>
                 <Alert severity={nothing ? 'info' : 'success'} icon={false}>
-                  {nothing ? 'Bu haftada değişecek bir şey yok; şablondaki her şey zaten planda.' : planSummary(plan)}
+                  {nothing
+                    ? `Bu haftada değişecek bir şey yok; ${copying ? 'kaynak haftadaki' : 'şablondaki'} her şey zaten planda.`
+                    : planSummary(plan)}
                 </Alert>
                 {plan.needsConfirmation && (
                   <Alert severity="warning">
-                    {plan.counts.warnings} vardiya, uygun olmadığını bildiren birine yazılacak. Uygularsanız yine de yazılır; isterseniz önce şablonu değiştirin.
+                    {plan.counts.warnings} vardiya, uygun olmadığını bildiren birine yazılacak. Uygularsanız yine de yazılır
+                    {copying ? '.' : '; isterseniz önce şablonu değiştirin.'}
                   </Alert>
                 )}
                 <Box>
-                  <Typography variant="subtitle2">Şablondan gelecekler</Typography>
-                  <List dense aria-label="Şablondan gelecekler">
+                  <Typography variant="subtitle2">{copying ? 'Kopyalanacaklar' : 'Şablondan gelecekler'}</Typography>
+                  <List dense aria-label={copying ? 'Kopyalanacaklar' : 'Şablondan gelecekler'}>
                     {plan.items.map((it, i) => (
                       <ListItem key={i} disableGutters>
                         <ListItemText
@@ -419,7 +433,7 @@ export function ApplyTemplateDialog({
                   <Box>
                     <Typography variant="subtitle2">Haftadaki mevcut vardiyalar</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      İşaretli olanlar kalır. Başlamış, açık vardiyadan verilmiş, talebi olan ya da şablondakiyle aynı vardiyalar hep korunur.
+                      İşaretli olanlar kalır. Başlamış, açık vardiyadan verilmiş, talebi olan ya da {copying ? 'kaynak haftadakiyle' : 'şablondakiyle'} aynı vardiyalar hep korunur.
                     </Typography>
                     <List dense aria-label="Haftadaki mevcut vardiyalar">
                       {plan.existing.map((e) => {
@@ -464,7 +478,7 @@ export function ApplyTemplateDialog({
           onClick={() =>
             plan &&
             apply.mutate(
-              { id: templateId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
+              { id: sourceId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
               { onSuccess: setDone },
             )
           }

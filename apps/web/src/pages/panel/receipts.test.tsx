@@ -68,7 +68,7 @@ const alerts = (rows: SaleAlertRow[] = [
 
 const detail = (over: Partial<SaleDetail> = {}): SaleDetail => ({
   id: SALE_2, externalId: 'K-1043', receiptNo: '1043', branchId: BRANCH_ID, branchName: 'Kadıköy', sourceName: 'Ön kasa', sourceKind: 'API', soldAt: '2026-12-12T10:15:00Z', receivedAt: '2026-12-12T10:16:00Z',
-  type: 'SALE', status: 'CANCELLED', total: 12_000, discountTotal: 0, discountPct: 0, taxTotal: 1_091, paidTotal: null, cancelledAt: '2026-12-12T11:00:00Z', cancelledAfterClose: true, staffName: 'Can Demir',
+  type: 'SALE', status: 'CANCELLED', total: 12_000, discountTotal: 0, discountPct: 0, taxTotal: 1_091, paidTotal: null, cancelledAt: '2026-12-12T11:00:00Z', cancelledAfterClose: true, staffName: 'Can Demir', staffMapped: true,
   flags: ['CANCELLED_AFTER_CLOSE'], canReview: true, review: null,
   items: [
     { name: 'Latte', category: 'Kahve', productCode: 'LT', quantity: 2, unitPrice: 4_500, total: 9_000, taxLabel: 'KDV10', taxRateBp: 1000, staffName: 'Can Demir' },

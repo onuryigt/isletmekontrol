@@ -59,7 +59,7 @@ import { BranchSelect } from './BranchFilter';
 import { ReceiptAlerts, ReceiptPager } from './ReceiptAlerts';
 import { ReceiptDetailDialog } from './ReceiptDetail';
 import { ReceiptDiscounts } from './ReceiptDiscounts';
-import { salesRangeError } from './SalesPage';
+import { salesRangeError } from './salesFilters';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const count = (n: number) => n.toLocaleString('tr-TR');

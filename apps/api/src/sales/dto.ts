@@ -62,7 +62,7 @@ export class SalesSummaryQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) top?: number;
 }
 
-export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories'] as const;
+export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number];
 
 export class SalesExportQueryDto extends SalesQueryDto {
@@ -76,13 +76,18 @@ const PAYMENT_FILTERS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as cons
 export class SalesListQueryDto extends SalesQueryDto {
   /** ALL: hepsi; SALE: tamamlanmış satışlar; CANCELLED: iptaller; RETURN: iadeler; DISCOUNTED: indirimli fişler. */
   @IsOptional() @IsIn(SALES_LIST_KINDS) kind?: SalesListKind;
-  /** Fiş numarasında ya da kasadaki fiş kimliğinde arama. */
-  @IsOptional() @IsString() @MinLength(1) @MaxLength(60) q?: string;
   @IsOptional() @IsIn(PAYMENT_FILTERS) method?: (typeof PAYMENT_FILTERS)[number];
   /** Fişin eşlenmiş personeli (üyelik). */
   @IsOptional() @IsUUID() staffId?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+  /** Fiş numarasında ya da kasadaki fiş kimliğinde arar. */
+  @IsOptional() @IsString() @MaxLength(60) q?: string;
+}
+
+/** Tek ürünün satış ayrıntısı: ad, satış satırındaki adla birebir. */
+export class SalesProductQueryDto extends SalesQueryDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
 }
 
 // ---- Şüpheli işlemler (37. aşama) ----

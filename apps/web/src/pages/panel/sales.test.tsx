@@ -2,11 +2,12 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { SalesSource, SalesSummary } from '../../api/types';
+import type { SaleDetail, SalesBreakdown, SalesProductDetail, SalesSource, SalesSummary } from '../../api/types';
 import { fmtChange, fmtMoney } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { defaultSalesFilters, salesQuery, salesRangeError } from './SalesPage';
+import { heatHours, peakCells } from './SalesInsights';
+import { defaultSalesFilters, discountRate, filterProducts, salesQuery, salesRangeError } from './SalesPage';
 import { initialMapping, missingFields, pushEndpoint } from './SalesSourcesPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -28,6 +29,51 @@ function summary(): SalesSummary {
   };
 }
 
+function breakdown(): SalesBreakdown {
+  const labels = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+  return {
+    period: { from: '2026-11-12', to: '2026-12-11', timeZone: 'Europe/Istanbul' },
+    heatmap: [
+      { weekday: 5, hour: 9, net: 120_000, receipts: 12, avgNet: 30_000, avgReceipts: 3 },
+      { weekday: 6, hour: 13, net: 200_000, receipts: 20, avgNet: 50_000, avgReceipts: 5 },
+    ],
+    weekdays: labels.map((label, i) => ({ weekday: i + 1, label, days: 4, net: i === 5 ? 200_000 : i === 4 ? 120_000 : 0, receipts: 0, avgNet: i === 5 ? 50_000 : i === 4 ? 30_000 : 0, avgReceipts: 0 })),
+    staff: [
+      { membershipId: 'm1', name: 'Ali Yılmaz', mapped: true, net: 200_000, receipts: 40, avgBasket: 5_000, itemsPerReceipt: 2.4, discount: 1_000, share: 62.5 },
+      { membershipId: null, name: 'GARSON 7', mapped: false, net: 80_000, receipts: 16, avgBasket: 5_000, itemsPerReceipt: 1.8, discount: 0, share: 25 },
+      { membershipId: null, name: 'Garson bilgisi yok', mapped: false, net: 40_000, receipts: 8, avgBasket: 5_000, itemsPerReceipt: 1, discount: 0, share: 12.5 },
+    ],
+    tax: [
+      { rateBp: 1000, label: '%10', gross: 220_000, base: 200_000, tax: 20_000 },
+      { rateBp: null, label: 'Oranı bilinmiyor', gross: 10_000, base: null, tax: null },
+    ],
+    taxTotals: { gross: 230_000, base: 200_000, tax: 20_000, unknownGross: 10_000 },
+    discount: { total: 1_000, receipts: 2, rate: 0.3 },
+  };
+}
+
+function productDetail(): SalesProductDetail {
+  return {
+    period: { from: '2026-11-12', to: '2026-12-11', timeZone: 'Europe/Istanbul' },
+    previousPeriod: { from: '2026-10-13', to: '2026-11-11' },
+    name: 'Latte', code: 'L1', category: 'Kahve', quantity: 120, revenue: 900_000, receipts: 90, avgPrice: 7_500,
+    previous: { quantity: 100, revenue: 700_000 }, change: { quantity: 20, revenue: 28.6 }, revenueShare: 72, receiptShare: 90,
+    days: [{ day: '2026-12-10', quantity: 50, revenue: 375_000 }, { day: '2026-12-11', quantity: 70, revenue: 525_000 }],
+    hours: Array.from({ length: 24 }, (_, hour) => ({ hour, quantity: hour === 9 ? 80 : hour === 15 ? 40 : 0 })),
+    branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', quantity: 80, revenue: 600_000 }, { branchId: 'b2', branchName: 'Moda', quantity: 40, revenue: 300_000 }],
+    staff: [{ membershipId: 'm1', name: 'Ali Yılmaz', mapped: true, quantity: 60, revenue: 450_000 }],
+  };
+}
+
+const saleDetail: SaleDetail = {
+  id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', sourceName: 'Ön kasa', sourceKind: 'API',
+  soldAt: '2026-12-11T10:00:00Z', receivedAt: '2026-12-11T10:00:05Z', type: 'SALE', status: 'COMPLETED',
+  total: 22_000, discountTotal: 2_000, discountPct: 8.3, taxTotal: 2_000, paidTotal: 22_000, cancelledAt: null, cancelledAfterClose: false,
+  staffName: 'Ali Yılmaz', staffMapped: true, flags: [], canReview: false, review: null,
+  items: [{ name: 'Latte', category: 'Kahve', productCode: null, quantity: 2, unitPrice: 6_000, total: 11_000, taxLabel: null, taxRateBp: 1000, staffName: 'Ali Yılmaz' }],
+  payments: [{ method: 'CARD', label: 'Kart', amount: 22_000 }],
+};
+
 const source = (over: Partial<SalesSource> = {}): SalesSource => ({
   id: 'src-1', name: 'Kasa raporu', kind: 'FILE', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', branchId: BRANCH_ID, branchName: 'Kadıköy',
   mapping: null, salesCount: 0, lastImport: null, apiKeys: [], createdAt: '2026-12-01T00:00:00Z', ...over,
@@ -44,6 +90,27 @@ describe('satış yardımcıları', () => {
     expect(fmtChange(12.5)).toBe('+%12,5');
     expect(fmtChange(-3)).toBe('-%3');
     expect(fmtChange(null)).toBe('–');
+    expect(discountRate({ gross: 9_000, discount: 1_000 })).toBe(10);
+    expect(discountRate({ gross: 0, discount: 0 })).toBe(0);
+  });
+
+  it('ürün süzgeci, yoğunluk saatleri ve en yoğun hücreler', () => {
+    const products = [
+      { name: 'Latte', code: 'L1', category: 'Kahve', quantity: 10, revenue: 500, receipts: 9 },
+      { name: 'Su', code: null, category: null, quantity: 40, revenue: 200, receipts: 30 },
+      { name: 'İrmik', code: 'T2', category: 'Tatlı', quantity: 5, revenue: 900, receipts: 5 },
+    ];
+    expect(filterProducts(products, '', '', 'revenue').map((p) => p.name)).toEqual(['İrmik', 'Latte', 'Su']);
+    expect(filterProducts(products, '', '', 'quantity').map((p) => p.name)).toEqual(['Su', 'Latte', 'İrmik']);
+    expect(filterProducts(products, 'irm', '', 'revenue').map((p) => p.name)).toEqual(['İrmik']);
+    expect(filterProducts(products, 'l1', '', 'revenue').map((p) => p.name)).toEqual(['Latte']);
+    expect(filterProducts(products, '', 'Kategorisiz', 'revenue').map((p) => p.name)).toEqual(['Su']);
+    const cell = (weekday: number, hour: number, avgNet: number) => ({ weekday, hour, net: avgNet * 4, receipts: 4, avgNet, avgReceipts: 1 });
+    expect(heatHours([])).toEqual([]);
+    expect(heatHours([cell(1, 9, 10), cell(2, 11, 5)])).toEqual([9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(heatHours([cell(1, 22, 10)])).toEqual([16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(heatHours([cell(1, 7, 10), cell(1, 23, 5)])).toHaveLength(17);
+    expect(peakCells([cell(1, 9, 10), cell(2, 11, 50), cell(3, 12, 0), cell(4, 8, 30)], 2).map((c) => c.hour)).toEqual([11, 8]);
   });
 
   it('eşleme: kayıtlı eşleme dosyaya uyuyorsa o, uymuyorsa tahmin', () => {
@@ -77,7 +144,8 @@ describe('satışlar sayfası', () => {
       routes: {
         ...signedInRoutes(ownerAccess()),
         'GET /sales/summary': summary(),
-        'GET /sales': { total: 1, rows: [{ id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-11T10:00:00Z', type: 'SALE', status: 'CANCELLED', total: 4500, discountTotal: 0, cancelledAt: null, itemCount: 0, payments: [] }] },
+        'GET /sales': { total: 1, rows: [{ id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-11T10:00:00Z', type: 'SALE', status: 'CANCELLED', total: 4500, discountTotal: 0, cancelledAt: null, itemCount: 0, staffName: null, payments: [] }] },
+        'GET /sales/breakdown': breakdown(),
         'GET /sales/export': 'x',
       },
     });
@@ -93,16 +161,103 @@ describe('satışlar sayfası', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Ürünler' }));
     expect(screen.getByRole('cell', { name: 'Latte' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'Saatler' }));
-    expect(screen.getByRole('cell', { name: '09:00–10:00' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Saatler ve yoğunluk' }));
+    expect(await screen.findByRole('cell', { name: '09:00–10:00' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'CSV indir' }));
     await waitFor(() => expect(api.find('GET', '/sales/export')[0].query.get('table')).toBe('hours'));
 
-    await userEvent.click(screen.getByRole('tab', { name: 'İptal ve iade' }));
-    expect(await screen.findByRole('cell', { name: '9' })).toBeInTheDocument();
-    expect(api.find('GET', '/sales')[0].query.get('kind')).toBe('CANCELLED');
+    await userEvent.click(screen.getByRole('tab', { name: 'Fişler' }));
+    expect(await screen.findByRole('button', { name: '9' })).toBeInTheDocument();
+    expect(api.find('GET', '/sales')[0].query.get('kind')).toBe('ALL');
+    await userEvent.click(screen.getByText('İptaller'));
+    await waitFor(() => expect(api.find('GET', '/sales').at(-1)!.query.get('kind')).toBe('CANCELLED'));
     expect(screen.getByRole('button', { name: 'CSV indir' })).toBeDisabled();
+  });
+
+  it('yoğunluk haritası, personel ve KDV sekmeleri', async () => {
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': summary(), 'GET /sales/breakdown': breakdown(), 'GET /sales/export': 'x' },
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Saatler ve yoğunluk' }));
+    const heat = await screen.findByRole('region', { name: 'Yoğunluk haritası' });
+    expect(within(heat).getByRole('gridcell', { name: /Cumartesi 13:00 ₺500,00/ })).toBeInTheDocument();
+    expect(screen.getByText(/En yoğun saatler/)).toHaveTextContent('Cumartesi 13:00 (₺500,00), Cuma 09:00 (₺300,00)');
+    expect(screen.getByText(/en iyi gün/)).toHaveTextContent('Cumartesi');
+    expect(screen.getByRole('table', { name: 'Haftanın günleri' })).toHaveTextContent('Cumartesi (4 gün)');
+    expect(api.find('GET', '/sales/breakdown')[0].query.get('from')).toBe(defaultSalesFilters().from);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Personel' }));
+    const staff = screen.getByRole('table', { name: 'Personele göre satış' });
+    expect(within(staff).getByRole('row', { name: /Ali Yılmaz/ })).toHaveTextContent('%62,5');
+    expect(within(staff).getByRole('row', { name: /GARSON 7/ })).toHaveTextContent('Eşlenmedi');
+    expect(screen.getByText(/1 ad bir kişiye eşlenmemiş/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Kasa bağlantı merkezinden eşleyin' })).toHaveAttribute('href', '/panel/kasa-merkezi');
+    await userEvent.click(screen.getByRole('button', { name: 'CSV indir' }));
+    await waitFor(() => expect(api.find('GET', '/sales/export')[0].query.get('table')).toBe('staff'));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'KDV' }));
+    const tax = screen.getByRole('table', { name: 'KDV dökümü' });
+    expect(within(tax).getByRole('row', { name: /%10/ })).toHaveTextContent('₺2.000,00');
+    expect(within(tax).getByRole('row', { name: /Toplam/ })).toHaveTextContent('₺200,00');
+    expect(screen.getByText(/KDV oranı gelmedi/)).toBeInTheDocument();
+  });
+
+  it('ürün arama, kategoriden ürüne geçiş ve ürün ayrıntısı', async () => {
+    const data = summary();
+    data.products.push({ name: 'Cheesecake', code: 'C9', category: 'Tatlı', quantity: 30, revenue: 300_000, receipts: 28 });
+    data.categories.push({ category: 'Tatlı', quantity: 30, revenue: 300_000 });
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': data, 'GET /sales/product': productDetail() },
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Kategoriler' }));
+    expect(screen.getByRole('row', { name: /Tatlı/ })).toHaveTextContent('%25');
+    await userEvent.click(screen.getByRole('cell', { name: 'Tatlı' }));
+    expect(screen.getByRole('tab', { name: 'Ürünler' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('cell', { name: 'Cheesecake' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Latte' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Kategori' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Bütün kategoriler' }));
+    await userEvent.type(screen.getByLabelText('Ürün ara'), 'lat');
+    expect(screen.getByRole('cell', { name: 'Latte' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Cheesecake' })).not.toBeInTheDocument();
+    expect(api.find('GET', '/sales/summary')[0].query.get('top')).toBe('200');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Latte' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ürün ayrıntısı' });
+    expect(await within(drawer).findByRole('region', { name: 'Satılan adet' })).toHaveTextContent('+%20');
+    expect(within(drawer).getByRole('region', { name: 'Ciro' })).toHaveTextContent('net cironun %72');
+    expect(within(drawer).getByRole('region', { name: 'Fişlerde geçme' })).toHaveTextContent('%90');
+    expect(within(drawer).getByText(/En çok satıldığı saatler: 09:00 \(80\), 15:00 \(40\)/)).toBeInTheDocument();
+    expect(within(drawer).getByText('Moda')).toBeInTheDocument();
+    expect(api.find('GET', '/sales/product')[0].query.get('name')).toBe('Latte');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Kapat' }));
+  });
+
+  it('fişler: arama, sayfalama ve fiş ayrıntısı', async () => {
+    const row = { id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-11T10:00:00Z', type: 'SALE', status: 'COMPLETED', total: 22_000, discountTotal: 2_000, cancelledAt: null, itemCount: 1, staffName: 'Ali Yılmaz', payments: [{ method: 'CARD', label: 'Kart', amount: 22_000 }] };
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': summary(), 'GET /sales': { total: 120, rows: [row] }, 'GET /sales/s1': saleDetail },
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Fişler' }));
+    expect(await screen.findByText('120 fişten 1–50')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Ali Yılmaz/ })).toHaveTextContent('İndirimli');
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki' }));
+    await waitFor(() => expect(api.find('GET', '/sales').at(-1)!.query.get('offset')).toBe('50'));
+    await userEvent.type(screen.getByLabelText('Fiş no ara'), '9');
+    await waitFor(() => expect(api.find('GET', '/sales').at(-1)!.query.get('q')).toBe('9'));
+    expect(api.find('GET', '/sales').at(-1)!.query.get('offset')).toBe('0');
+
+    await userEvent.click(await screen.findByRole('button', { name: '9' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Fiş ayrıntısı' });
+    expect(await within(drawer).findByText('Ali Yılmaz')).toBeInTheDocument();
+    expect(within(drawer).getByRole('table', { name: 'Fişteki ürünler' })).toHaveTextContent('%10');
+    expect(within(drawer).getByText('İndirim')).toBeInTheDocument();
+    expect(within(drawer).getByText('Kart')).toBeInTheDocument();
   });
 
   it('satış yoksa kaynak sayfasına yönlendirir', async () => {

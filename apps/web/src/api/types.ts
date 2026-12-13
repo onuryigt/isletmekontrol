@@ -1117,6 +1117,8 @@ export interface SaleDetail {
   cancelledAt: string | null;
   cancelledAfterClose: boolean;
   staffName: string | null;
+  /** Kasadaki garson bir personelle eşlenmiş. */
+  staffMapped: boolean;
   flags: SuspiciousKind[];
   /** Şüpheli işlem ve fiş kişinin kendisinin değil. */
   canReview: boolean;
@@ -1233,6 +1235,51 @@ export interface SaleAlertBranchSettings {
 export interface SaleAlertSettings {
   defaults: SaleAlertRules;
   branches: SaleAlertBranchSettings[];
+}
+
+export interface StaffSalesRow {
+  membershipId: string | null;
+  name: string;
+  mapped: boolean;
+  net: number;
+  receipts: number;
+  avgBasket: number;
+  itemsPerReceipt: number;
+  discount: number;
+  share: number;
+}
+
+/** Satış kırılımları (yoğunluk, garson, KDV, indirim). Tutarlar kuruş. */
+export interface SalesBreakdown {
+  period: { from: string; to: string; timeZone: string };
+  /** weekday: 1 = Pazartesi … 7 = Pazar; avgNet: o günlerin ortalaması. */
+  heatmap: { weekday: number; hour: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
+  weekdays: { weekday: number; label: string; days: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
+  staff: StaffSalesRow[];
+  tax: { rateBp: number | null; label: string; gross: number; base: number | null; tax: number | null }[];
+  taxTotals: { gross: number; base: number; tax: number; unknownGross: number };
+  discount: { total: number; receipts: number; rate: number };
+}
+
+/** Tek ürünün satış ayrıntısı. */
+export interface SalesProductDetail {
+  period: { from: string; to: string; timeZone: string };
+  previousPeriod: { from: string; to: string };
+  name: string;
+  code: string | null;
+  category: string | null;
+  quantity: number;
+  revenue: number;
+  receipts: number;
+  avgPrice: number;
+  previous: { quantity: number; revenue: number };
+  change: { quantity: number | null; revenue: number | null };
+  revenueShare: number;
+  receiptShare: number;
+  days: { day: string; quantity: number; revenue: number }[];
+  hours: { hour: number; quantity: number }[];
+  branches: { branchId: string; branchName: string; quantity: number; revenue: number }[];
+  staff: { membershipId: string | null; name: string; mapped: boolean; quantity: number; revenue: number }[];
 }
 
 // ---- Genel bakış: günlük satış ve personel maliyeti ----
@@ -1615,8 +1662,11 @@ export interface ShiftTemplateSlotInput {
 export type ShiftTemplateMode = 'ADD' | 'REPLACE';
 
 export interface ShiftTemplatePlan {
-  templateId: string;
+  /** Hafta kopyalarken null. */
+  templateId: string | null;
   templateName: string;
+  /** Kopyalamada kaynak haftanın Pazartesisi. */
+  fromWeek?: string;
   branchId: string;
   branchName: string;
   weekStart: string;
@@ -2111,4 +2161,40 @@ export interface TeamDay {
     unplanned: number;
   } | null;
   tasks: TeamTasks | null;
+}
+
+/** GET /shifts/week-summary: vardiya planının haftalık özeti. */
+export interface ShiftWeekSummary {
+  branchId: string;
+  weekStart: string;
+  timeZone: string;
+  weeklyLimitMinutes: number | null;
+  costVisible: boolean;
+  salesVisible: boolean;
+  lookbackWeeks: number;
+  people: { membershipId: string; personName: string; branchMinutes: number; weekMinutes: number; shiftCount: number; overLimit: boolean }[];
+  leaves: {
+    id: string;
+    membershipId: string;
+    personName: string;
+    type: LeaveType;
+    status: 'APPROVED' | 'PENDING';
+    startDate: string;
+    endDate: string;
+    days: string[];
+  }[];
+  days: {
+    date: string;
+    weekday: number;
+    plannedMinutes: number;
+    people: number;
+    coverage: number[];
+    plannedCost: number | null;
+    expectedNet: number | null;
+    expectedHours: number[] | null;
+    basisDays: number;
+    ratio: number | null;
+  }[];
+  missingRates: { membershipId: string; personName: string }[];
+  totals: { plannedMinutes: number; plannedCost: number | null; expectedNet: number | null; ratio: number | null; overLimit: number };
 }
