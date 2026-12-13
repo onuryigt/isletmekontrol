@@ -125,6 +125,12 @@ Yapılanlar:
   çakışan vardiya ve onaylı izin ayrıntısıyla gösterilir, o saatte uygun
   kişiler önerilir; kısa dinlenme (11 saat), haftalık süre aşımı ve
   müsaitlik uyarıları kaydetmeden önce görünür (`docs/asama-36.md`).
+- **47. aşama:** gider ve kasa modülü (varsayılan kapalı, ücretli): gider
+  kayıtları ve kategorileri, takvimli sabit maliyetler ve ödeme takvimi,
+  onaylı diğer ödeme ve tahsilatlar, gün sonu kasa kapanışı (banknot dökümü,
+  ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
+  takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
+  tahmini kâr raporları (`docs/asama-47.md`).
 
 ## Yapı
 
