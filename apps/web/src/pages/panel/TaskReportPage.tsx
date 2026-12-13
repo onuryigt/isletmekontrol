@@ -11,7 +11,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { TaskGeneralReport } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile } from '../../components/ui';
+import { Meter, StatTile } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtSignedPct } from '../../lib/format';
 import { useBranches, useBusinesses, useTaskGeneralReport } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -149,7 +149,12 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
             t.total,
             t.done,
             t.open,
-            rateText(t.completionRate),
+            <Stack key="c" direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
+              <Box sx={{ width: 72 }}>
+                <Meter value={t.done} max={t.total} label={`${t.title} tamamlanma oranı`} height={6} />
+              </Box>
+              <span>{rateText(t.completionRate)}</span>
+            </Stack>,
             rateText(t.onTimeRate),
             t.reviewed ? ratingText(t.averageRating) : '–',
             t.lastCompletedAt ? fmtDateTime(t.lastCompletedAt) : '–',

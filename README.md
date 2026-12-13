@@ -148,6 +148,13 @@ Yapılanlar:
   ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
   takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
   tahmini kâr raporları (`docs/asama-47.md`).
+- **43. aşama:** görev planlama, şablonlar ve değerlendirme: ayın günlerinde
+  ve günde birkaç kez tekrarlanan görevler; ekip, kişi ve rol tabanlı atama,
+  kişi başına bildirim seçimi; "açıklama zorunlu" ve acil görev, "yeni acil
+  görev" kısayolu; kontrol listesi şablon kitaplığı ve madde havuzu, maddeye
+  fotoğraf ve not; yönetici değerlendirmesi (1–5 puan ve yorum),
+  değerlendirme bekleyenler sırası, gecikme hatırlatması; genel ve tek görev
+  raporları (Excel, CSV), günün görevleri sayfası (`docs/asama-43.md`).
 
 ## Yapı
 
