@@ -148,8 +148,8 @@ Gelen e-Fatura silinmez, "yok say" ile kenara alınır ve geri alınır.
 - **İndirim sıklığı** yalnızca indirim kullanımlarını sayar.
 - Kasa personeli (yalnız `LOYALTY_OPERATE`) üyeleri **en az üç harfle arar**,
   en çok on sonuç görür ve telefonu gizli (son iki hane) görür.
-- **Modül kategorisi** verilmedi: kategori alanı 57. aşamayla gelecek;
-  geldiğinde `LOYALTY` "Satış ve müşteri" kategorisine konmalıdır.
+- **Modül kategorisi:** `LOYALTY`, 57. aşamanın kategorilerinden
+  "Satış ve müşteri" (`sales`) altındadır.
 - Seçiciler için `GET /loyalty/scope` eklendi (kullanıcının sadakat
   işlemi yapabildiği şubeler, işletmelerin program durumu, SMS açık mı).
 - Personel sadakat ekranı (`/m/sadakat`) izin denetimini sayfanın içinde

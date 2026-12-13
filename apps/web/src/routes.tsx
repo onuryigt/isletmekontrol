@@ -109,6 +109,7 @@ const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').th
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const RecurringCostsPage = lazy(() => import('./pages/panel/finance/RecurringCostsPage').then((m) => ({ default: m.RecurringCostsPage })));
+const RecurringCostDetailPage = lazy(() => import('./pages/panel/finance/RecurringCostDetailPage').then((m) => ({ default: m.RecurringCostDetailPage })));
 const OtherPaymentsPage = lazy(() => import('./pages/panel/finance/OtherPaymentsPage').then((m) => ({ default: m.OtherPaymentsPage })));
 const ManualRevenuePage = lazy(() => import('./pages/panel/finance/ManualRevenuePage').then((m) => ({ default: m.ManualRevenuePage })));
 const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
@@ -345,6 +346,7 @@ export function AppRoutes() {
           <Route path="finans/kasa-kapanisi" element={<RequireAnyPermission anyOf={CLOSING_READERS}><CashClosingPage /></RequireAnyPermission>} />
           <Route path="finans/giderler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ExpensesPage /></RequireAnyPermission>} />
           <Route path="finans/sabit-maliyetler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostsPage /></RequireAnyPermission>} />
+          <Route path="finans/sabit-maliyetler/:id" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostDetailPage /></RequireAnyPermission>} />
           <Route path="finans/diger-odemeler" element={<RequireAnyPermission anyOf={OTHER_PAYMENT_READERS}><OtherPaymentsPage /></RequireAnyPermission>} />
           <Route path="finans/elle-ciro" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ManualRevenuePage /></RequireAnyPermission>} />
           <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
