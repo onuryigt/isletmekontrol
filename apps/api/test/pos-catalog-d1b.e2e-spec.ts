@@ -212,6 +212,17 @@ describe('D1b katalog ekleri', () => {
     expect((await api(A).get('/pos/menu/price-batches/last').query({ businessId: A.businessId }).expect(200)).body.batch).toBeNull();
   });
 
+  it('kişi kartı PIN durumu: PIN hiç dönmez; yetkisiz ve başka hesap göremez', async () => {
+    const st = (await api(A).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(200)).body;
+    expect(st).toMatchObject({ eligible: true, canManage: true, hasPin: true, locked: false, lastUsedAt: expect.any(String) });
+    expect(JSON.stringify(st)).not.toContain('2580');
+    expect(Object.keys(st).sort()).toEqual(['canManage', 'eligible', 'hasPin', 'lastUsedAt', 'locked', 'lockedUntil', 'pinSetAt', 'setByName']);
+    const ownerId = (await db.query(`SELECT id FROM memberships WHERE account_id = $1 AND user_id = $2`, [A.accountId, A.userId])).rows[0].id;
+    expect((await api(A).get(`/pos/staff/${ownerId}/pin-status`).expect(200)).body).toMatchObject({ hasPin: false, canManage: true });
+    await api(cashier).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(403);
+    await api(B, B).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(404);
+  });
+
   it('Hollandaca ad kaydedilir; desteklenmeyen dil 400', async () => {
     const cat = await category({ name: 'Diller', nameI18n: { nl: 'Talen' } });
     expect((await menu()).categories.find((c: any) => c.id === cat.id).nameI18n).toEqual({ nl: 'Talen' });

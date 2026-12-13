@@ -52,6 +52,12 @@ export class PosCatalogD1bController {
     return this.d1b.removeCategoryImage(access, id);
   }
 
+  @Get('staff/:membershipId/pin-status')
+  @RequirePermission('POS_MANAGE')
+  pinStatus(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string) {
+    return this.d1b.pinStatus(access, membershipId);
+  }
+
   @Get('menu/price-batches/last')
   @RequirePermission('POS_MANAGE')
   lastBatch(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {

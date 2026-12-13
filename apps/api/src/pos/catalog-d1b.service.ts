@@ -26,6 +26,7 @@ import { detectImage } from '../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, MAX_ITEM_IMAGE_BYTES, removeImage, saveImage } from './catalog-extras';
 import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
+import { membersWithAccess } from './members';
 import { applyDefaultPrice, applyDuePrices } from './price-schedule';
 
 const PERM = 'POS_MANAGE';
@@ -273,6 +274,41 @@ export class PosCatalogD1bService {
     });
     await removeImage(old);
     return { imageUrl: null };
+  }
+
+  // ---- Kişi kartı: satış ekranı PIN'inin durumu ----
+
+  /**
+   * Kişi kartındaki "Satış ekranı PIN'i" satırı (A·P-129). PIN'in kendisi
+   * yalnız özetiyle saklanır, hiçbir yanıtta dönmez; burada yalnız durumu.
+   * `canManage`: bakan kişi bu kişinin satış yaptığı şubelerden birini
+   * POS_MANAGE ile kapsıyor (PIN belirle/yenile/kaldır yapabilir).
+   */
+  pinStatus(access: Access, membershipId: string) {
+    return this.db.run(access, async (tx) => {
+      const [m] = await membersWithAccess(tx, access.accountId, { ids: [membershipId] });
+      if (!m) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
+      const branches = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
+      const sells = branches.filter((b) => m.access.coversBranch('POS_SELL', b));
+      const canManage = sells.some((b) => access.coversBranch(PERM, b));
+      // Yönetemediği kişinin PIN durumu gösterilmez (yalnız satış yetkisi olduğu).
+      if (!canManage && sells.length) {
+        return { eligible: true, canManage: false, hasPin: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };
+      }
+      const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
+      const now = Date.now();
+      const locked = !!p?.lockedUntil && p.lockedUntil.getTime() > now;
+      return {
+        eligible: sells.length > 0,
+        canManage,
+        hasPin: !!p,
+        locked,
+        lockedUntil: locked ? p!.lockedUntil : null,
+        pinSetAt: p?.updatedAt ?? null,
+        setByName: p?.setByName ?? null,
+        lastUsedAt: p?.lastUsedAt ?? null,
+      };
+    });
   }
 
   // ---- Toplu fiyatın geri alınması ----
