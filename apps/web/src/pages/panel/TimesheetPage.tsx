@@ -56,7 +56,7 @@ import { BranchSelect } from './BranchFilter';
 export const WEEKDAY_SHORT: Record<number, string> = { 1: 'Pzt', 2: 'Sal', 3: 'Çar', 4: 'Per', 5: 'Cum', 6: 'Cmt', 7: 'Paz' };
 export const WEEKDAY_LONG: Record<number, string> = { 1: 'Pazartesi', 2: 'Salı', 3: 'Çarşamba', 4: 'Perşembe', 5: 'Cuma', 6: 'Cumartesi', 7: 'Pazar' };
 
-export type TimesheetFormat = 'csv' | 'csv-grid' | 'xlsx';
+export type TimesheetFormat = 'csv' | 'csv-grid' | 'xlsx' | 'pdf';
 
 export interface TimesheetFilters {
   month: string;
@@ -294,7 +294,7 @@ export function TimesheetPage() {
     setDownloadError(null);
     setDownloading(format);
     try {
-      const ext = format === 'xlsx' ? 'xlsx' : 'csv';
+      const ext = format === 'xlsx' || format === 'pdf' ? format : 'csv';
       const out = await api.download(timesheetQuery({ ...filters, businessId }, format), `puantaj_${filters.month}.${ext}`);
       saveBlob(out.blob, out.filename);
     } catch (e) {
@@ -338,6 +338,9 @@ export function TimesheetPage() {
           <BranchSelect branches={branchList} businesses={[]} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
           <Box sx={{ flex: 1 }} />
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Button startIcon={<DownloadIcon />} onClick={() => void download('pdf')} disabled={!data || !!downloading}>
+              Puantaj cetveli PDF
+            </Button>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('xlsx')} disabled={!data || !!downloading}>
               Excel
             </Button>

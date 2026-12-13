@@ -106,6 +106,17 @@ export function rangeError(f: ReportFilters): string | null {
   return null;
 }
 
+/** İK raporu (PDF) en fazla puantaj aralığı kadar gün kapsar. */
+export const HR_REPORT_MAX_DAYS = 62;
+
+/** İK raporunun (PDF) adresi: puantaj, devam, işe giriş ve ayrılış; ücret izni varsa maliyet ve ödemeler. */
+export function hrReportQuery(f: ReportFilters): string {
+  const p = new URLSearchParams({ from: f.from, to: f.to, format: 'pdf' });
+  if (f.branchId) p.set('branchId', f.branchId);
+  else if (f.businessId) p.set('businessId', f.businessId);
+  return `/reports/hr?${p.toString()}`;
+}
+
 /** Artı/eksi işaretli süre: "+1 sa 30 dk", "-45 dk". */
 export function signedDuration(minutes: number): string {
   if (minutes === 0) return '0 dk';
@@ -145,6 +156,22 @@ export function ReportsPage() {
   const preset = activePreset(filters);
   const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
+  const hrDays = invalid ? 0 : (new Date(`${filters.to}T00:00:00Z`).getTime() - new Date(`${filters.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
+  const hrTooLong = hrDays > HR_REPORT_MAX_DAYS;
+
+  async function downloadHr() {
+    setDownloadError(null);
+    setDownloading(true);
+    try {
+      const out = await api.download(hrReportQuery(filters), `ik-raporu_${filters.from}_${filters.to}.pdf`);
+      saveBlob(out.blob, out.filename);
+    } catch (e) {
+      setDownloadError(e);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   async function downloadCsv() {
     setDownloadError(null);
     setDownloading(true);
@@ -164,9 +191,20 @@ export function ReportsPage() {
         title="Raporlar"
         subtitle="Yetkinizin kapsadığı şubeler için mesai, devam, izin ve görev özetleri."
         action={
-          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!!invalid || downloading}>
-            CSV indir
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              startIcon={<DownloadIcon />}
+              onClick={() => void downloadHr()}
+              disabled={!!invalid || downloading || hrTooLong}
+              title={hrTooLong ? `İK raporu en fazla ${HR_REPORT_MAX_DAYS} günü kapsar.` : 'Puantaj özeti, devam, işe giriş ve ayrılış; ücret izniniz varsa maliyet ve ödemeler.'}
+            >
+              İK raporu (PDF)
+            </Button>
+            <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!!invalid || downloading}>
+              CSV indir
+            </Button>
+          </Stack>
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>

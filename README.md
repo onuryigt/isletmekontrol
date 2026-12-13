@@ -164,6 +164,12 @@ Yapılanlar:
   ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
   takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
   tahmini kâr raporları (`docs/asama-47.md`).
+- **46. aşama:** personel ödemeleri, tahmini maaş ve PDF çıktıları: kişi
+  kişi hak ediş (maaş, prim, BES, fazla mesai, avans, yol, diğer) ve ödeme
+  defteri, kalan bakiye, belge, silinenler ve geri alma; prim hak edişinin
+  kendiliğinden yazılması; kişi kartında "Ödemeler" sekmesi; puantajdan gün
+  gün tahmini maaş (resmi bordro değil) ve hak ediş olarak ekleme; puantaj
+  cetveli, maaş özeti ve İK raporu PDF (`docs/asama-46.md`).
 - **48. aşama:** cari hesaplar ve faturalar (gider ve kasa modülünde):
   tedarikçi ve müşteri işletme kartları, cari bakiye ve ekstre; gelir ve
   gider faturası, ödeme, tahsilat ve irsaliye; ayrı girme, onaylama ve silme

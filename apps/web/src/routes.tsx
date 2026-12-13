@@ -58,6 +58,8 @@ const TimesheetPage = lazy(() => import('./pages/panel/TimesheetPage').then((m) 
 const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ default: m.RolesPage })));
 const SalesPage = lazy(() => import('./pages/panel/SalesPage').then((m) => ({ default: m.SalesPage })));
 const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage })));
+const StaffPaymentsPage = lazy(() => import('./pages/panel/staffPayments/StaffPaymentsPage').then((m) => ({ default: m.StaffPaymentsPage })));
+const PayEstimatePage = lazy(() => import('./pages/panel/staffPayments/PayEstimatePage').then((m) => ({ default: m.PayEstimatePage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
@@ -299,6 +301,8 @@ export function AppRoutes() {
           <Route path="satis-raporlari/is-gunu" element={<RequirePermission permission="SALES_VIEW"><DayRulePage /></RequirePermission>} />
           <Route path="satis-raporlari/:slug" element={<RequirePermission permission="SALES_VIEW"><SalesReportPage /></RequirePermission>} />
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
+          <Route path="personel-odemeleri" element={<RequirePermission permission="PAYROLL_VIEW"><StaffPaymentsPage /></RequirePermission>} />
+          <Route path="tahmini-maas" element={<RequirePermission permission="PAYROLL_VIEW"><PayEstimatePage /></RequirePermission>} />
           <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
           <Route path="kasa-merkezi" element={<RequirePermission permission="POS_HUB_MANAGE"><PosHubPage /></RequirePermission>} />
           <Route path="finans/kasa-kapanisi" element={<RequireAnyPermission anyOf={CLOSING_READERS}><CashClosingPage /></RequireAnyPermission>} />

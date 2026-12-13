@@ -49,6 +49,8 @@ import LabelIcon from '@mui/icons-material/Label';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import PercentIcon from '@mui/icons-material/Percent';
 import RequestQuoteIcon from '@mui/icons-material/RequestQuote';
+import CalculateIcon from '@mui/icons-material/Calculate';
+import RequestPageIcon from '@mui/icons-material/RequestPage';
 import TableIcon from '@mui/icons-material/TableChart';
 import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
@@ -153,6 +155,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
+      { to: '/panel/personel-odemeleri', label: 'Personel ödemeleri', icon: <RequestPageIcon />, permission: 'PAYROLL_VIEW' },
+      { to: '/panel/tahmini-maas', label: 'Tahmini maaş', icon: <CalculateIcon />, permission: 'PAYROLL_VIEW' },
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'] },
     ],
