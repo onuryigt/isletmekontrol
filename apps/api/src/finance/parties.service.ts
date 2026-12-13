@@ -1,0 +1,576 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import { actorName, dbDate, requireAny } from './finance-common';
+import {
+  balanceEffect,
+  buildStatement,
+  INVOICE_KIND_LABEL,
+  INVOICE_STATUS_LABEL,
+  InvoiceKind,
+  InvoiceStatus,
+  LedgerSide,
+  normalizeTaxId,
+  sideOf,
+  taxIdError,
+} from './ledger';
+import {
+  clean,
+  coversAnyBranch,
+  dateWhere,
+  dayOf,
+  LEDGER_READERS,
+  LedgerFile,
+  ledgerScope,
+  nameKey,
+  openRange,
+  ownersWithTag,
+  PARTY_WRITERS,
+  PartyBalance,
+  partyBalances,
+  setTags,
+  tableFile,
+  tagsOf,
+  TagView,
+  tl,
+} from './ledger-common';
+import { CreatePartyDto, PartyListQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
+
+type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
+const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
+
+const LIST_LIMIT = 2000;
+const STATEMENT_LIMIT = 5000;
+const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
+const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+
+type PartyInput = Partial<Omit<CreatePartyDto, 'businessId' | 'tagIds'>>;
+
+/** Cari kartlar: tedarikçiler ve müşteri işletmeler (aynı kart yapısı). */
+@Injectable()
+export class PartiesService {
+  now: () => Date = () => new Date();
+
+  constructor(private readonly db: PrismaService) {}
+
+  private view(p: PartyRow, balance: PartyBalance | undefined, tags: TagView[], canManage: boolean) {
+    return {
+      id: p.id,
+      businessId: p.businessId,
+      businessName: p.business.name,
+      name: p.name,
+      isSupplier: p.isSupplier,
+      isCustomer: p.isCustomer,
+      contactName: p.contactName,
+      phone: p.phone,
+      fax: p.fax,
+      email: p.email,
+      address: p.address,
+      city: p.city,
+      taxOffice: p.taxOffice,
+      taxId: p.taxId,
+      iban: p.iban,
+      paymentTermDays: p.paymentTermDays,
+      note: p.note,
+      archived: !!p.archivedAt,
+      createdByName: p.createdByName,
+      createdAt: p.createdAt,
+      tags,
+      payable: balance?.payable ?? 0,
+      receivable: balance?.receivable ?? 0,
+      overduePayable: balance?.overduePayable ?? 0,
+      overdueReceivable: balance?.overdueReceivable ?? 0,
+      overdueCount: balance?.overdueCount ?? 0,
+      lastDocumentDate: balance?.lastDocumentDate ?? null,
+      canManage,
+    };
+  }
+
+  private async rows(tx: Tx, access: Access, q: PartyListQueryDto) {
+    const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
+    const term = q.q?.trim();
+    const digits = term?.replace(/[\s.\-/]/g, '');
+    const tagged = q.tagId ? await ownersWithTag(tx, 'PARTY', q.tagId) : null;
+    const where: Prisma.LedgerPartyWhereInput = {
+      businessId: { in: scope.businessIds },
+      archivedAt: q.archived ? { not: null } : null,
+      ...(q.role === 'SUPPLIER' ? { isSupplier: true } : q.role === 'CUSTOMER' ? { isCustomer: true } : {}),
+      ...(q.city ? { city: { equals: q.city.trim(), mode: 'insensitive' } } : {}),
+      ...(tagged ? { id: { in: tagged } } : {}),
+      ...(term
+        ? {
+            OR: [
+              { name: { contains: term, mode: 'insensitive' } },
+              { contactName: { contains: term, mode: 'insensitive' } },
+              { phone: { contains: term } },
+              ...(digits ? [{ taxId: { contains: digits } }] : []),
+            ],
+          }
+        : {}),
+    };
+    const found = await tx.ledgerParty.findMany({ where, include: PARTY_INCLUDE, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }], take: LIST_LIMIT + 1 });
+    const parties = found.slice(0, LIST_LIMIT);
+    const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
+    const ids = parties.map((p) => p.id);
+    const [balances, tags, allBranchCount] = await Promise.all([
+      partyBalances(tx, ids, scope.branchIds, today),
+      tagsOf(tx, 'PARTY', ids),
+      tx.branch.count({ where: { businessId: { in: scope.businessIds } } }),
+    ]);
+    const side = q.role === 'CUSTOMER' ? 'receivable' : 'payable';
+    const overdueKey = q.role === 'CUSTOMER' ? 'overdueReceivable' : 'overduePayable';
+    const items = parties
+      .map((p) => this.view(p, balances.get(p.id), tags.get(p.id) ?? [], this.canManage(access, p.businessId, scope.branches)))
+      .filter((v) => {
+        if (!q.balance) return true;
+        const amount = q.role ? v[side] : v.payable || v.receivable;
+        if (q.balance === 'OPEN') return amount !== 0;
+        if (q.balance === 'CLEAR') return q.role ? amount === 0 : v.payable === 0 && v.receivable === 0;
+        return q.role ? v[overdueKey] > 0 : v.overduePayable > 0 || v.overdueReceivable > 0;
+      });
+    return {
+      scope,
+      items,
+      truncated: found.length > LIST_LIMIT,
+      /** Kullanıcı işletmenin bütün şubelerini görmüyorsa bakiye yalnızca gördüğü şubelerin belgelerinden hesaplanır. */
+      partialScope: scope.branchIds.length < allBranchCount,
+    };
+  }
+
+  private canManage(access: Access, businessId: string, branches: { id: string; businessId: string }[]) {
+    return branches.some((b) => b.businessId === businessId && PARTY_WRITERS.some((p) => access.coversBranch(p, b)));
+  }
+
+  /** Cari kart listesi: arama, süzgeçler, bakiye ve vadesi geçen tutar. */
+  list(access: Access, q: PartyListQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const { scope, items, truncated, partialScope } = await this.rows(tx, access, q);
+      const cities = await tx.ledgerParty.findMany({
+        where: { businessId: { in: scope.businessIds }, city: { not: null } },
+        select: { city: true },
+        distinct: ['city'],
+        orderBy: { city: 'asc' },
+        take: 200,
+      });
+      return {
+        items,
+        truncated,
+        partialScope,
+        cities: cities.map((c) => c.city as string),
+        totals: {
+          count: items.length,
+          payable: items.reduce((a, i) => a + i.payable, 0),
+          receivable: items.reduce((a, i) => a + i.receivable, 0),
+          overduePayable: items.reduce((a, i) => a + i.overduePayable, 0),
+          overdueReceivable: items.reduce((a, i) => a + i.overdueReceivable, 0),
+        },
+        canCreate: scope.branches.some((b) => PARTY_WRITERS.some((p) => access.coversBranch(p, b))),
+      };
+    });
+  }
+
+  async export(access: Access, q: PartyListQueryDto): Promise<LedgerFile> {
+    requireAny(access, LEDGER_READERS);
+    const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q));
+    type Row = (typeof items)[number];
+    const customer = q.role === 'CUSTOMER';
+    const base = customer ? 'musteri-isletmeler' : q.role === 'SUPPLIER' ? 'tedarikciler' : 'cari-kartlar';
+    return tableFile<Row>(
+      q.format,
+      base,
+      customer ? 'Müşteri işletmeler' : q.role === 'SUPPLIER' ? 'Tedarikçiler' : 'Cari kartlar',
+      [
+        { header: 'Ad', value: (r) => r.name, width: 32 },
+        { header: 'İşletme', value: (r) => r.businessName, width: 20 },
+        { header: 'Tür', value: (r) => [r.isSupplier ? 'Tedarikçi' : null, r.isCustomer ? 'Müşteri' : null].filter(Boolean).join(', '), width: 18 },
+        { header: 'İlgili kişi', value: (r) => r.contactName, width: 22 },
+        { header: 'Telefon', value: (r) => r.phone, width: 16 },
+        { header: 'E-posta', value: (r) => r.email, width: 26 },
+        { header: 'Şehir', value: (r) => r.city, width: 14 },
+        { header: 'Vergi dairesi', value: (r) => r.taxOffice, width: 18 },
+        { header: 'Vergi no', value: (r) => r.taxId, width: 14 },
+        { header: 'Etiketler', value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
+        { header: 'Borcumuz (TL)', value: (r) => tl(r.payable), width: 16 },
+        { header: 'Alacağımız (TL)', value: (r) => tl(r.receivable), width: 16 },
+        { header: 'Vadesi geçen (TL)', value: (r) => tl(customer ? r.overdueReceivable : r.overduePayable + (q.role ? 0 : r.overdueReceivable)), width: 18 },
+        { header: 'Son belge', value: (r) => r.lastDocumentDate, width: 12 },
+      ],
+      items,
+      { role: q.role ?? null, businessId: q.businessId ?? null, archived: !!q.archived, rows: items.length },
+    );
+  }
+
+  /** Alanları sadeleştirir ve doğrular; yalnızca verilen alanları döndürür. */
+  private normalize(dto: PartyInput): Prisma.LedgerPartyUncheckedUpdateInput {
+    const data: Prisma.LedgerPartyUncheckedUpdateInput = {};
+    if (dto.name !== undefined) {
+      const name = clean(dto.name);
+      if (!name) throw new BadRequestException('Ad boş olamaz.');
+      data.name = name;
+    }
+    if (dto.isSupplier !== undefined) data.isSupplier = dto.isSupplier;
+    if (dto.isCustomer !== undefined) data.isCustomer = dto.isCustomer;
+    for (const key of ['contactName', 'phone', 'fax', 'address', 'city', 'taxOffice', 'note'] as const) {
+      if (dto[key] !== undefined) data[key] = clean(dto[key]);
+    }
+    if (dto.email !== undefined) data.email = clean(dto.email)?.toLowerCase() ?? null;
+    if (dto.taxId !== undefined) {
+      const taxId = normalizeTaxId(dto.taxId);
+      const error = taxIdError(taxId);
+      if (error) throw new BadRequestException({ statusCode: 400, code: 'TAX_ID_INVALID', message: error });
+      data.taxId = taxId;
+    }
+    if (dto.iban !== undefined) {
+      const iban = (dto.iban ?? '').replace(/\s/g, '').toUpperCase() || null;
+      if (iban && (!IBAN_RE.test(iban) || (iban.startsWith('TR') && iban.length !== 26))) throw new BadRequestException('IBAN geçersiz. Türkiye IBAN numarası TR ile başlar ve 26 hanedir.');
+      data.iban = iban;
+    }
+    if (dto.paymentTermDays !== undefined) data.paymentTermDays = dto.paymentTermDays;
+    return data;
+  }
+
+  /** Aynı vergi numarası ya da aynı ad ile ikinci kart açılmasın. */
+  private async assertNoDuplicate(tx: Tx, businessId: string, name: string, taxId: string | null, exceptId?: string) {
+    const others = await tx.ledgerParty.findMany({
+      where: { businessId, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true, name: true, taxId: true, archivedAt: true },
+    });
+    const where = (o: { archivedAt: Date | null }) => (o.archivedAt ? ' (arşivde)' : '');
+    if (taxId) {
+      const same = others.find((o) => o.taxId === taxId);
+      if (same) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'TAX_ID_IN_USE',
+          message: `Bu vergi numarasıyla kayıtlı bir kart var: ${same.name}${where(same)}. Aynı firmaya ikinci kart açılamaz.`,
+          partyId: same.id,
+        });
+      }
+    }
+    const key = nameKey(name);
+    // Adı aynı, vergi numarası farklı iki ayrı firma olabilir; ikisinin de numarası varsa izin verilir.
+    const sameName = others.find((o) => nameKey(o.name) === key && !(taxId && o.taxId));
+    if (sameName) {
+      throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: `Bu adla bir kart zaten var${where(sameName)}.`, partyId: sameName.id });
+    }
+  }
+
+  /**
+   * 47. aşamada serbest metin yazılan tedarikçi adlarını karta bağlar: aynı
+   * adla (büyük-küçük harf ayırmadan) yazılmış, kartı olmayan gider ve sabit
+   * maliyetler bu karta işaret eder.
+   */
+  private async linkByName(tx: Tx, businessId: string, partyId: string, name: string): Promise<{ expenses: number; recurringCosts: number }> {
+    const match = { businessId, supplierId: null, supplierName: { equals: name, mode: 'insensitive' as const } };
+    const [expenses, recurringCosts] = await Promise.all([
+      tx.expense.updateMany({ where: match, data: { supplierId: partyId } }),
+      tx.recurringCost.updateMany({ where: match, data: { supplierId: partyId } }),
+    ]);
+    return { expenses: expenses.count, recurringCosts: recurringCosts.count };
+  }
+
+  create(access: Access, dto: CreatePartyDto) {
+    requireAny(access, PARTY_WRITERS);
+    return this.db.run(access, async (tx) => {
+      const business = await tx.business.findUnique({ where: { id: dto.businessId }, select: { id: true, name: true, archivedAt: true } });
+      if (!business) throw new NotFoundException('İşletme bulunamadı.');
+      if (!(await coversAnyBranch(tx, access, dto.businessId, PARTY_WRITERS))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
+      if (business.archivedAt) throw new BadRequestException('Arşivlenmiş işletmeye kart açılamaz.');
+      const isSupplier = dto.isSupplier ?? !dto.isCustomer;
+      const isCustomer = dto.isCustomer ?? false;
+      if (!isSupplier && !isCustomer) throw new BadRequestException('Kart tedarikçi, müşteri ya da ikisi birden olmalı.');
+      const data = this.normalize(dto);
+      const name = data.name as string;
+      const taxId = (data.taxId as string | null | undefined) ?? null;
+      await this.assertNoDuplicate(tx, dto.businessId, name, taxId);
+      const actor = await actorName(tx, access);
+      let row: PartyRow;
+      try {
+        row = await tx.ledgerParty.create({
+          data: {
+            ...(data as Prisma.LedgerPartyUncheckedCreateInput),
+            accountId: access.accountId,
+            businessId: dto.businessId,
+            name,
+            isSupplier,
+            isCustomer,
+            createdById: access.membershipId,
+            createdByName: actor,
+          },
+          include: PARTY_INCLUDE,
+        });
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new ConflictException({ statusCode: 409, code: 'TAX_ID_IN_USE', message: 'Bu vergi numarasıyla kayıtlı bir kart var.' });
+        throw e;
+      }
+      await setTags(tx, access.accountId, dto.businessId, 'PARTY', row.id, dto.tagIds);
+      const linked = isSupplier ? await this.linkByName(tx, dto.businessId, row.id, name) : { expenses: 0, recurringCosts: 0 };
+      await audit(tx, access, {
+        action: 'ledger.party_created',
+        entityType: 'LEDGER_PARTY',
+        entityId: row.id,
+        meta: { name, businessName: business.name, isSupplier, isCustomer, taxId, linkedExpenses: linked.expenses, linkedRecurringCosts: linked.recurringCosts },
+      });
+      const tags = await tagsOf(tx, 'PARTY', [row.id]);
+      return { ...this.view(row, undefined, tags.get(row.id) ?? [], true), linked };
+    });
+  }
+
+  private async load(tx: Tx, access: Access, id: string, perms: readonly (typeof LEDGER_READERS)[number][] | typeof PARTY_WRITERS) {
+    const row = await tx.ledgerParty.findUnique({ where: { id }, include: PARTY_INCLUDE });
+    if (!row) throw new NotFoundException('Cari kart bulunamadı.');
+    if (!(await coversAnyBranch(tx, access, row.businessId, perms))) throw new ForbiddenException('Bu kart yetki alanınızda değil.');
+    return row;
+  }
+
+  update(access: Access, id: string, dto: UpdatePartyDto) {
+    requireAny(access, PARTY_WRITERS);
+    return this.db.run(access, async (tx) => {
+      const row = await this.load(tx, access, id, PARTY_WRITERS);
+      const data = this.normalize(dto);
+      const name = (data.name as string | undefined) ?? row.name;
+      const taxId = data.taxId !== undefined ? (data.taxId as string | null) : row.taxId;
+      const isSupplier = dto.isSupplier ?? row.isSupplier;
+      const isCustomer = dto.isCustomer ?? row.isCustomer;
+      if (!isSupplier && !isCustomer) throw new BadRequestException('Kart tedarikçi, müşteri ya da ikisi birden olmalı.');
+      // Belgesi olan rol kaldırılamaz: belgeler kartın o rolüne bağlıdır.
+      if (row.isSupplier && !isSupplier) {
+        const used = await tx.ledgerInvoice.count({ where: { partyId: id, partyType: 'SUPPLIER', deletedAt: null } });
+        if (used) throw new ConflictException(`Bu kartın tedarikçi olarak ${used} belgesi var; tedarikçi işareti kaldırılamaz.`);
+      }
+      if (row.isCustomer && !isCustomer) {
+        const used = await tx.ledgerInvoice.count({ where: { partyId: id, partyType: 'CUSTOMER', deletedAt: null } });
+        if (used) throw new ConflictException(`Bu kartın müşteri olarak ${used} belgesi var; müşteri işareti kaldırılamaz.`);
+      }
+      if (name !== row.name || taxId !== row.taxId) await this.assertNoDuplicate(tx, row.businessId, name, taxId, id);
+      let updated: PartyRow;
+      try {
+        updated = await tx.ledgerParty.update({ where: { id }, data, include: PARTY_INCLUDE });
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new ConflictException({ statusCode: 409, code: 'TAX_ID_IN_USE', message: 'Bu vergi numarasıyla kayıtlı bir kart var.' });
+        throw e;
+      }
+      await setTags(tx, access.accountId, row.businessId, 'PARTY', id, dto.tagIds);
+      const linked = isSupplier && (name !== row.name || !row.isSupplier) ? await this.linkByName(tx, row.businessId, id, name) : { expenses: 0, recurringCosts: 0 };
+      if (name !== row.name) {
+        // Bağlı gider ve sabit maliyetlerdeki yedek ad da güncel kalsın.
+        await tx.expense.updateMany({ where: { supplierId: id }, data: { supplierName: name } });
+        await tx.recurringCost.updateMany({ where: { supplierId: id }, data: { supplierName: name } });
+      }
+      const changed = Object.keys(data).filter((k) => (row as Record<string, unknown>)[k] !== (updated as Record<string, unknown>)[k]);
+      await audit(tx, access, {
+        action: 'ledger.party_updated',
+        entityType: 'LEDGER_PARTY',
+        entityId: id,
+        meta: { name: updated.name, previousName: row.name, changed, linkedExpenses: linked.expenses, linkedRecurringCosts: linked.recurringCosts },
+      });
+      const tags = await tagsOf(tx, 'PARTY', [id]);
+      return { ...this.view(updated, undefined, tags.get(id) ?? [], true), linked };
+    });
+  }
+
+  /**
+   * Arşivler ya da geri alır. Kart silinmez: belgeleri ve ekstresi durur,
+   * yalnızca yeni belgede seçilemez. Bakiyesi olan kart da arşivlenebilir;
+   * bakiye yanıtta döner ki arayüz onayda uyarabilsin.
+   */
+  setArchived(access: Access, id: string, archived: boolean) {
+    requireAny(access, PARTY_WRITERS);
+    return this.db.run(access, async (tx) => {
+      const row = await this.load(tx, access, id, PARTY_WRITERS);
+      const branches = await tx.branch.findMany({ where: { businessId: row.businessId }, select: { id: true } });
+      const today = dayIn(this.now(), 'Europe/Istanbul');
+      const balance = (await partyBalances(tx, [id], branches.map((b) => b.id), today)).get(id);
+      const open = await tx.ledgerInvoice.count({ where: { partyId: id, deletedAt: null, status: { in: ['DRAFT', 'PENDING'] } } });
+      const updated = await tx.ledgerParty.update({ where: { id }, data: { archivedAt: archived ? this.now() : null }, include: PARTY_INCLUDE });
+      await audit(tx, access, {
+        action: 'ledger.party_archived',
+        entityType: 'LEDGER_PARTY',
+        entityId: id,
+        meta: { name: row.name, archived, payable: balance?.payable ?? 0, receivable: balance?.receivable ?? 0, unapprovedDocuments: open },
+      });
+      const tags = await tagsOf(tx, 'PARTY', [id]);
+      return { ...this.view(updated, balance, tags.get(id) ?? [], true), unapprovedDocuments: open };
+    });
+  }
+
+  /** Kart ayrıntısı: bilgiler, bakiye özeti, belge sayıları, bağlı sabit maliyetler. */
+  detail(access: Access, id: string) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const row = await this.load(tx, access, id, LEDGER_READERS);
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: row.businessId });
+      const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
+      const inScope = { partyId: id, branchId: { in: scope.branchIds }, deletedAt: null };
+      const [balances, tags, byKind, lastPayment, recurring, expenses, branchCount] = await Promise.all([
+        partyBalances(tx, [id], scope.branchIds, today),
+        tagsOf(tx, 'PARTY', [id]),
+        tx.ledgerInvoice.groupBy({ by: ['kind', 'status'], where: inScope, _count: { _all: true }, _sum: { grandTotal: true } }),
+        tx.ledgerInvoice.findFirst({
+          where: { ...inScope, status: 'APPROVED', kind: { in: ['PAYMENT', 'COLLECTION'] } },
+          orderBy: [{ documentDate: 'desc' }, { createdAt: 'desc' }],
+          select: { id: true, kind: true, documentDate: true, grandTotal: true },
+        }),
+        tx.recurringCost.findMany({
+          where: { supplierId: id, archivedAt: null, branchId: { in: scope.branchIds } },
+          select: { id: true, name: true, amount: true, schedule: true, branch: { select: { name: true } } },
+          orderBy: { name: 'asc' },
+          take: 50,
+        }),
+        tx.expense.aggregate({ where: { supplierId: id, deletedAt: null, branchId: { in: scope.branchIds }, source: { not: 'INVOICE' } }, _sum: { amount: true }, _count: { _all: true } }),
+        tx.branch.count({ where: { businessId: row.businessId } }),
+      ]);
+      const counts = byKind.map((g) => ({
+        kind: g.kind,
+        kindLabel: INVOICE_KIND_LABEL[g.kind as InvoiceKind],
+        status: g.status,
+        statusLabel: INVOICE_STATUS_LABEL[g.status as InvoiceStatus],
+        count: g._count._all,
+        amount: g._sum.grandTotal ?? 0,
+      }));
+      const unapproved = counts.filter((c) => c.status === 'DRAFT' || c.status === 'PENDING');
+      return {
+        ...this.view(row, balances.get(id), tags.get(id) ?? [], this.canManage(access, row.businessId, scope.branches)),
+        partialScope: scope.branchIds.length < branchCount,
+        today,
+        counts,
+        /** Onaylanmadığı için bakiyeye girmeyen belgeler. */
+        unapproved: { count: unapproved.reduce((a, c) => a + c.count, 0), amount: unapproved.reduce((a, c) => a + c.amount, 0) },
+        lastPayment: lastPayment
+          ? { id: lastPayment.id, kind: lastPayment.kind, kindLabel: INVOICE_KIND_LABEL[lastPayment.kind as InvoiceKind], date: dayOf(lastPayment.documentDate), amount: lastPayment.grandTotal }
+          : null,
+        recurringCosts: recurring.map((c) => ({ id: c.id, name: c.name, amount: c.amount, schedule: c.schedule, branchName: c.branch.name })),
+        /** Faturasız girilen giderler (47. aşama gider kayıtları): cari bakiyeye girmez, bilgi içindir. */
+        directExpenses: { count: expenses._count._all, amount: expenses._sum.amount ?? 0 },
+      };
+    });
+  }
+
+  private async statementData(tx: Tx, access: Access, id: string, q: StatementQueryDto) {
+    const row = await this.load(tx, access, id, LEDGER_READERS);
+    const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: row.businessId });
+    const side: LedgerSide = q.side ?? (row.isSupplier ? 'PAYABLE' : 'RECEIVABLE');
+    const kinds: InvoiceKind[] = side === 'PAYABLE' ? ['PURCHASE', 'PAYMENT'] : ['SALES', 'COLLECTION'];
+    const range = openRange(q.from, q.to);
+    const base = { partyId: id, branchId: { in: scope.branchIds }, deletedAt: null, kind: { in: kinds } };
+    let opening = 0;
+    if (range.from) {
+      const before = await tx.ledgerInvoice.groupBy({
+        by: ['kind', 'isReturn'],
+        where: { ...base, status: 'APPROVED', documentDate: { lt: dbDate(range.from) } },
+        _sum: { grandTotal: true },
+      });
+      opening = before.reduce((a, g) => a + balanceEffect({ kind: g.kind as InvoiceKind, isReturn: g.isReturn, grandTotal: g._sum.grandTotal ?? 0 }), 0);
+    }
+    const found = await tx.ledgerInvoice.findMany({
+      where: { ...base, status: { in: ['APPROVED', 'DRAFT', 'PENDING'] }, ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}) },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        isReturn: true,
+        documentNo: true,
+        documentDate: true,
+        dueDate: true,
+        description: true,
+        grandTotal: true,
+        createdAt: true,
+        branch: { select: { name: true } },
+      },
+      orderBy: [{ documentDate: 'asc' }, { createdAt: 'asc' }],
+      take: STATEMENT_LIMIT + 1,
+    });
+    const docs = found.slice(0, STATEMENT_LIMIT).map((d) => ({
+      id: d.id,
+      date: dayOf(d.documentDate),
+      createdAt: d.createdAt,
+      kind: d.kind as InvoiceKind,
+      isReturn: d.isReturn,
+      status: d.status as InvoiceStatus,
+      grandTotal: d.grandTotal,
+      documentNo: d.documentNo,
+      dueDate: d.dueDate ? dayOf(d.dueDate) : null,
+      description: d.description,
+      branchName: d.branch.name,
+    }));
+    const st = buildStatement(docs, side, opening);
+    const rows = st.rows.map((r) => ({
+      id: r.doc.id,
+      date: r.doc.date,
+      kind: r.doc.kind,
+      kindLabel: `${INVOICE_KIND_LABEL[r.doc.kind]}${r.doc.isReturn ? ' (iade)' : ''}`,
+      isReturn: r.doc.isReturn,
+      status: r.doc.status,
+      statusLabel: INVOICE_STATUS_LABEL[r.doc.status],
+      documentNo: r.doc.documentNo,
+      dueDate: r.doc.dueDate,
+      description: r.doc.description,
+      branchName: r.doc.branchName,
+      debit: r.debit,
+      credit: r.credit,
+      balance: r.balance,
+      counted: r.counted,
+    }));
+    const waiting = rows.filter((r) => !r.counted);
+    return {
+      party: { id: row.id, name: row.name, taxId: row.taxId, taxOffice: row.taxOffice, isSupplier: row.isSupplier, isCustomer: row.isCustomer, businessName: row.business.name },
+      side,
+      sideLabel: side === 'PAYABLE' ? 'Tedarikçi hesabı (borcumuz)' : 'Müşteri hesabı (alacağımız)',
+      from: range.from,
+      to: range.to,
+      opening,
+      debit: st.debit,
+      credit: st.credit,
+      closing: st.closing,
+      rows,
+      truncated: found.length > STATEMENT_LIMIT,
+      /** Onay bekleyen ya da taslak belgeler: listede görünür, bakiyeyi değiştirmez. */
+      unapproved: { count: waiting.length, amount: waiting.reduce((a, r) => a + r.debit - r.credit, 0) },
+    };
+  }
+
+  /** Cari ekstre: açılış bakiyesi, belgeler, yürüyen bakiye. Yalnızca onaylı belge bakiyeyi değiştirir. */
+  statement(access: Access, id: string, q: StatementQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, (tx) => this.statementData(tx, access, id, q));
+  }
+
+  async statementExport(access: Access, id: string, q: StatementQueryDto): Promise<LedgerFile> {
+    requireAny(access, LEDGER_READERS);
+    const s = await this.db.run(access, (tx) => this.statementData(tx, access, id, q));
+    type Row = (typeof s.rows)[number] | { opening: true };
+    const isOpening = (r: Row): r is { opening: true } => 'opening' in r;
+    // Dosya adı HTTP başlığına girer: Türkçe harfler ASCII karşılığına çevrilir.
+    const ascii: Record<string, string> = { ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' };
+    const slug = nameKey(s.party.name)
+      .replace(/[ğüşıöç]/g, (c) => ascii[c])
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40);
+    return tableFile<Row>(
+      q.format,
+      `cari-ekstre-${slug || 'kart'}${s.from ? `-${s.from}` : ''}${s.to ? `_${s.to}` : ''}`,
+      'Cari ekstre',
+      [
+        { header: 'Tarih', value: (r) => (isOpening(r) ? s.from : r.date), width: 12 },
+        { header: 'Belge', value: (r) => (isOpening(r) ? 'Devreden bakiye' : r.kindLabel), width: 20 },
+        { header: 'Belge no', value: (r) => (isOpening(r) ? null : r.documentNo), width: 18 },
+        { header: 'Şube', value: (r) => (isOpening(r) ? null : r.branchName), width: 18 },
+        { header: 'Açıklama', value: (r) => (isOpening(r) ? null : r.description), width: 30 },
+        { header: 'Durum', value: (r) => (isOpening(r) ? null : r.statusLabel), width: 16 },
+        { header: 'Vade', value: (r) => (isOpening(r) ? null : r.dueDate), width: 12 },
+        { header: 'Borç (TL)', value: (r) => (isOpening(r) ? null : r.debit ? tl(r.debit) : null), width: 14 },
+        { header: 'Alacak (TL)', value: (r) => (isOpening(r) ? null : r.credit ? tl(r.credit) : null), width: 14 },
+        { header: 'Bakiye (TL)', value: (r) => (isOpening(r) ? tl(s.opening) : tl(r.balance)), width: 14 },
+      ],
+      [...(s.from ? [{ opening: true as const }] : []), ...s.rows],
+      { partyId: id, partyName: s.party.name, side: s.side, from: s.from, to: s.to, rows: s.rows.length },
+      ['', 'Toplam', '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.closing)],
+    );
+  }
+}

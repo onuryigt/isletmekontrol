@@ -5,6 +5,7 @@
  */
 import {
   Alert,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -47,6 +48,9 @@ import {
   useFinanceReport,
 } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtMoneyWhole, fmtPct } from '../../../lib/format';
+import { LEDGER_READERS, useInvoiceSummary } from '../../../lib/ledger';
+import { canAny } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 
 type TabKey = 'daily' | 'expenses' | 'closing' | 'profit';
@@ -146,6 +150,45 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/**
+ * Cari durum: onaylı faturalardan doğan toplam borç ve alacak. Tarih
+ * aralığından bağımsızdır; bugünkü açık tutarı gösterir.
+ */
+function LedgerBand({ branchId }: { branchId: string }) {
+  const access = useAccess().data;
+  const allowed = canAny(access, LEDGER_READERS);
+  const q = useInvoiceSummary({ branchId }, allowed);
+  const d = q.data;
+  if (!allowed || !d) return null;
+  return (
+    <Box sx={{ mb: 2 }}>
+    <SectionCard
+      title="Cari durum"
+      action={
+        <Button component={RouterLink} to="/panel/finans/faturalar" size="small">
+          Faturalara git
+        </Button>
+      }
+    >
+      <Grid container spacing={2} role="group" aria-label="Cari durum">
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Tedarikçilere borç" value={fmtMoney(d.payable)} note={d.overduePayable.count ? `${fmtMoney(d.overduePayable.amount)} gecikmiş` : 'Geciken yok'} trend={d.overduePayable.count ? 'bad' : 'neutral'} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Müşterilerden alacak" value={fmtMoney(d.receivable)} note={d.overdueReceivable.count ? `${fmtMoney(d.overdueReceivable.amount)} gecikmiş` : 'Geciken yok'} trend={d.overdueReceivable.count ? 'bad' : 'neutral'} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label={`${d.dueSoonDays} gün içinde ödenecek`} value={fmtMoney(d.soonPayable.amount)} note={`${d.soonPayable.count} belge`} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Onay bekleyen belge" value={String(d.awaitingApproval)} />
+        </Grid>
+      </Grid>
+    </SectionCard>
+    </Box>
   );
 }
 
@@ -372,6 +415,11 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={d.sourceLabels.closing ?? 'Kasa kapanışı'} value={fmtMoney(d.total.closing)} />
             </Grid>
+            {!!d.total.invoice && (
+              <Grid size={{ xs: 6, md: 3 }}>
+                <StatTile label={d.sourceLabels.invoice ?? 'Onaylı faturadan'} value={fmtMoney(d.total.invoice)} />
+              </Grid>
+            )}
           </Grid>
           {d.total.amount === 0 ? (
             <EmptyState title="Bu aralıkta gider yok" text="Tarih aralığını ya da şubeyi değiştirin." />
@@ -657,6 +705,7 @@ export function FinanceReportsPage() {
         <Tab value="closing" label="Kasa kapanış giderleri" />
         <Tab value="profit" label="Tahmini kâr" />
       </Tabs>
+      {tab === 'daily' && <LedgerBand branchId={scope.branchId} />}
       {tab === 'daily' && <Daily params={params} />}
       {tab === 'expenses' && <ExpenseChart params={params} />}
       {tab === 'closing' && <ClosingExpenses params={params} />}

@@ -1,0 +1,691 @@
+/**
+ * Cari ve fatura (48. aşama): yanıt tipleri, sorgular ve formun anlık
+ * hesapları. Tutarlar kuruştur. Formdaki önizleme sunucudaki hesapla aynı
+ * kuralları izler; kaydedilen tutar her zaman sunucunun hesabıdır.
+ */
+import { amber as muiAmber, blue as muiBlue, green as muiGreen, grey as muiGrey, pink as muiPink, purple as muiPurple, red as muiRed, teal as muiTeal } from '@mui/material/colors';
+import { useQuery } from '@tanstack/react-query';
+
+import type { Status } from '../components/ui';
+import { FINANCE_INVALIDATE, type FinanceDocument, financeQs, type PaymentMethodKey } from './finance';
+import { useSession } from './session';
+
+// ---------------------------------------------------------------------------
+// Tipler
+// ---------------------------------------------------------------------------
+
+export type InvoiceKind = 'SALES' | 'PURCHASE' | 'PAYMENT' | 'DISPATCH' | 'COLLECTION';
+export type InvoiceStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type PartyType = 'SUPPLIER' | 'CUSTOMER' | 'BRANCH';
+export type TagDirection = 'BOTH' | 'INCOME' | 'EXPENSE';
+export type DueState = 'NONE' | 'PAID' | 'OPEN' | 'DUE_SOON' | 'OVERDUE';
+export type PartyRole = 'SUPPLIER' | 'CUSTOMER';
+
+export interface LedgerTag {
+  id: string;
+  name: string;
+  color: string;
+  direction: TagDirection;
+  archived: boolean;
+}
+
+export interface LedgerTagRow extends LedgerTag {
+  businessId: string;
+  directionLabel: string;
+  usage: number;
+  canManage: boolean;
+}
+
+export interface VatGroup {
+  id: string;
+  businessId: string;
+  name: string;
+  rate: number;
+  sortOrder: number;
+  system: boolean;
+  archived: boolean;
+  usage: number;
+  canManage: boolean;
+}
+
+export interface LedgerMeta {
+  kinds: { key: InvoiceKind; label: string; partyTypes: PartyType[] }[];
+  statuses: { key: InvoiceStatus; label: string }[];
+  partyTypes: { key: PartyType; label: string }[];
+  tagDirections: { key: TagDirection; label: string }[];
+  tagColors: string[];
+  units: string[];
+  paymentMethods: { key: PaymentMethodKey; label: string }[];
+  dueSoonDays: number;
+}
+
+export interface LedgerScopeBranch {
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  canView: boolean;
+  canCreate: boolean;
+  canApprove: boolean;
+  canDelete: boolean;
+  canManage: boolean;
+}
+
+export interface LedgerScope {
+  items: LedgerScopeBranch[];
+  businesses: { id: string; name: string; canManageDefinitions: boolean }[];
+}
+
+export interface Party {
+  id: string;
+  businessId: string;
+  businessName: string;
+  name: string;
+  isSupplier: boolean;
+  isCustomer: boolean;
+  contactName: string | null;
+  phone: string | null;
+  fax: string | null;
+  email: string | null;
+  address: string | null;
+  city: string | null;
+  taxOffice: string | null;
+  taxId: string | null;
+  iban: string | null;
+  paymentTermDays: number | null;
+  note: string | null;
+  archived: boolean;
+  createdByName: string | null;
+  createdAt: string;
+  tags: LedgerTag[];
+  payable: number;
+  receivable: number;
+  overduePayable: number;
+  overdueReceivable: number;
+  overdueCount: number;
+  lastDocumentDate: string | null;
+  canManage: boolean;
+}
+
+export interface PartyList {
+  items: Party[];
+  truncated: boolean;
+  partialScope: boolean;
+  cities: string[];
+  totals: { count: number; payable: number; receivable: number; overduePayable: number; overdueReceivable: number };
+  canCreate: boolean;
+}
+
+export interface PartyDetail extends Party {
+  partialScope: boolean;
+  today: string;
+  counts: { kind: InvoiceKind; kindLabel: string; status: InvoiceStatus; statusLabel: string; count: number; amount: number }[];
+  unapproved: { count: number; amount: number };
+  lastPayment: { id: string; kind: InvoiceKind; kindLabel: string; date: string; amount: number } | null;
+  recurringCosts: { id: string; name: string; amount: number; schedule: string; branchName: string }[];
+  directExpenses: { count: number; amount: number };
+}
+
+export interface StatementRow {
+  id: string;
+  date: string;
+  kind: InvoiceKind;
+  kindLabel: string;
+  isReturn: boolean;
+  status: InvoiceStatus;
+  statusLabel: string;
+  documentNo: string;
+  dueDate: string | null;
+  description: string | null;
+  branchName: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  counted: boolean;
+}
+
+export interface Statement {
+  party: { id: string; name: string; taxId: string | null; taxOffice: string | null; isSupplier: boolean; isCustomer: boolean; businessName: string };
+  side: 'PAYABLE' | 'RECEIVABLE';
+  sideLabel: string;
+  from: string | null;
+  to: string | null;
+  opening: number;
+  debit: number;
+  credit: number;
+  closing: number;
+  rows: StatementRow[];
+  truncated: boolean;
+  unapproved: { count: number; amount: number };
+}
+
+export interface InvoiceCan {
+  edit: boolean;
+  submit: boolean;
+  approve: boolean;
+  reject: boolean;
+  unapprove: boolean;
+  cancel: boolean;
+  delete: boolean;
+  allocate: boolean;
+}
+
+export interface Invoice {
+  id: string;
+  businessId: string;
+  branchId: string;
+  branchName: string;
+  kind: InvoiceKind;
+  kindLabel: string;
+  status: InvoiceStatus;
+  statusLabel: string;
+  isReturn: boolean;
+  partyType: PartyType;
+  partyTypeLabel: string;
+  partyId: string | null;
+  counterBranchId: string | null;
+  partyName: string;
+  documentNo: string;
+  documentDate: string;
+  dueDate: string | null;
+  description: string | null;
+  paymentMethod: PaymentMethodKey | null;
+  paymentMethodLabel: string | null;
+  subtotal: number;
+  vatTotal: number;
+  grandTotal: number;
+  paid: number | null;
+  open: number | null;
+  pendingPayments: number;
+  allocated: number | null;
+  unallocated: number | null;
+  dueState: DueState;
+  dueStateLabel: string;
+  daysLeft: number | null;
+  lineCount: number;
+  documentCount: number;
+  tags: LedgerTag[];
+  createdByName: string | null;
+  createdAt: string;
+  submittedByName: string | null;
+  submittedAt: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  can: InvoiceCan;
+}
+
+export interface InvoiceLine {
+  id: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  vatIncluded: boolean;
+  vatRate: number;
+  vatGroupId: string | null;
+  vatGroupName: string | null;
+  gross: number;
+  discount: number;
+  net: number;
+  discountShare: number;
+  otv: number;
+  base: number;
+  vat: number;
+  total: number;
+  tags: LedgerTag[];
+}
+
+export interface VatBucket {
+  rate: number;
+  base: number;
+  vat: number;
+}
+
+export interface InvoiceDetail extends Invoice {
+  lineDiscountTotal: number;
+  discount: number;
+  otvTotal: number;
+  shipping: number;
+  shippingVatRate: number;
+  shippingVat: number;
+  rounding: number;
+  vatBreakdown: VatBucket[];
+  expenseCategoryId: string | null;
+  expenseCategoryName: string | null;
+  partyArchived: boolean;
+  partyPaymentTermDays: number | null;
+  updatedByName: string | null;
+  updatedAt: string;
+  lines: InvoiceLine[];
+  documents: FinanceDocument[];
+  allocations: { invoiceId: string; documentNo: string; documentDate: string; dueDate: string | null; grandTotal: number; amount: number }[];
+  payments: { paymentId: string; kindLabel: string; documentNo: string; documentDate: string; status: InvoiceStatus; statusLabel: string; counted: boolean; amount: number }[];
+  expense: { id: string; amount: number; categoryName: string } | null;
+  effects: string[];
+  effectsApplied: boolean;
+  allocationsRemoved?: number;
+}
+
+export interface InvoiceList {
+  today: string;
+  items: Invoice[];
+  truncated: boolean;
+  totals: { count: number; open: number; byKind: { kind: InvoiceKind; label: string; count: number; amount: number; vat: number }[] };
+  canCreate: boolean;
+  canApprove: boolean;
+}
+
+export interface DueBucket {
+  count: number;
+  amount: number;
+}
+
+export interface InvoiceSummary {
+  today: string;
+  dueSoonDays: number;
+  awaitingApproval: number;
+  counts: { draft: number; pending: number; approved: number; rejected: number; cancelled: number };
+  payable: number;
+  receivable: number;
+  overduePayable: DueBucket;
+  overdueReceivable: DueBucket;
+  soonPayable: DueBucket;
+  soonReceivable: DueBucket;
+}
+
+export interface OpenInvoice {
+  id: string;
+  documentNo: string;
+  documentDate: string;
+  dueDate: string | null;
+  branchName: string;
+  grandTotal: number;
+  paid: number;
+  open: number;
+  overdue: boolean;
+}
+
+export interface LineRow {
+  id: string;
+  invoiceId: string;
+  documentNo: string;
+  documentDate: string;
+  kind: InvoiceKind;
+  kindLabel: string;
+  isReturn: boolean;
+  partyId: string | null;
+  partyName: string | null;
+  branchName: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  unitNet: number;
+  vatRate: number;
+  base: number;
+  vat: number;
+  total: number;
+  previousUnitNet: number | null;
+  previousDate: string | null;
+  changePct: number | null;
+  tags: LedgerTag[];
+}
+
+export interface LineList {
+  items: LineRow[];
+  truncated: boolean;
+  totals: { count: number; base: number; vat: number; total: number };
+}
+
+export interface PriceHistory {
+  productName: string;
+  cheapest: string | null;
+  suppliers: {
+    partyId: string | null;
+    partyName: string;
+    count: number;
+    lastPrice: number;
+    lastDate: string;
+    unit: string;
+    previousPrice: number | null;
+    changePct: number | null;
+    minPrice: number;
+    maxPrice: number;
+    points: { date: string; unitNet: number; quantity: number; unit: string; invoiceId: string; documentNo: string }[];
+  }[];
+}
+
+export interface PriceHint {
+  productName: string;
+  unit: string;
+  unitPrice: number;
+  vatIncluded: boolean;
+  vatRate: number;
+  vatGroupId: string | null;
+  unitNet: number;
+  date: string;
+  previousUnitNet: number | null;
+}
+
+export interface VatTotals {
+  byRate: VatBucket[];
+  base: number;
+  vat: number;
+  total: number;
+}
+
+export interface VatReport {
+  side: 'SUPPLIER' | 'CUSTOMER';
+  sideLabel: string;
+  from: string | null;
+  to: string | null;
+  rates: number[];
+  rows: (VatTotals & { partyId: string; partyName: string; taxId: string | null; taxOffice: string | null; invoiceCount: number; returnCount: number })[];
+  byMonth: (VatTotals & { month: string })[];
+  totals: VatTotals & { invoiceCount: number; returnCount: number };
+  truncated: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Sabitler ve küçük yardımcılar
+// ---------------------------------------------------------------------------
+
+/** İzin grupları: menü ve sayfa girişleri aynı listeyi kullanır. */
+export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const;
+export const DEFINITION_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const;
+
+export const LEDGER_INVALIDATE = [
+  'ledger-parties',
+  'ledger-party',
+  'ledger-statement',
+  'ledger-invoices',
+  'ledger-invoice',
+  'ledger-summary',
+  'ledger-open',
+  'ledger-lines',
+  'ledger-price-history',
+  'ledger-price-hints',
+  'ledger-vat',
+  'ledger-tags',
+  'ledger-vat-groups',
+  ...FINANCE_INVALIDATE,
+];
+
+export const INVOICE_STATUS_BADGE: Record<InvoiceStatus, Status> = {
+  DRAFT: 'ontrack',
+  PENDING: 'behind',
+  APPROVED: 'ahead',
+  REJECTED: 'critical',
+  CANCELLED: 'locked',
+};
+
+export const DUE_BADGE: Record<DueState, Status> = {
+  NONE: 'locked',
+  PAID: 'ahead',
+  OPEN: 'ontrack',
+  DUE_SOON: 'behind',
+  OVERDUE: 'critical',
+};
+
+export const KIND_OPTIONS: { key: InvoiceKind; label: string }[] = [
+  { key: 'PURCHASE', label: 'Gider faturası' },
+  { key: 'SALES', label: 'Gelir faturası' },
+  { key: 'PAYMENT', label: 'Ödeme' },
+  { key: 'COLLECTION', label: 'Tahsilat' },
+  { key: 'DISPATCH', label: 'İrsaliye' },
+];
+
+/** Türün kabul ettiği karşı taraflar (sunucudaki kuralla aynı). */
+export const PARTY_TYPES_OF: Record<InvoiceKind, PartyType[]> = {
+  PURCHASE: ['SUPPLIER', 'BRANCH'],
+  SALES: ['CUSTOMER', 'BRANCH'],
+  PAYMENT: ['SUPPLIER'],
+  COLLECTION: ['CUSTOMER'],
+  DISPATCH: ['SUPPLIER', 'CUSTOMER', 'BRANCH'],
+};
+
+export const PARTY_TYPE_LABEL: Record<PartyType, string> = { SUPPLIER: 'Tedarikçi', CUSTOMER: 'Müşteri işletme', BRANCH: 'Kendi şubemiz' };
+
+export const isMoneyKind = (k: InvoiceKind) => k === 'PAYMENT' || k === 'COLLECTION';
+/** Etiket bu belge türüne takılabilir mi? */
+export function tagFitsKind(tag: { direction: TagDirection }, kind: InvoiceKind): boolean {
+  if (tag.direction === 'BOTH' || kind === 'DISPATCH') return true;
+  const income = kind === 'SALES' || kind === 'COLLECTION';
+  return tag.direction === (income ? 'INCOME' : 'EXPENSE');
+}
+
+/**
+ * Etiket renkleri. Tasarım tokenlarında sekiz ayrı ton olmadığı için MUI'nin
+ * renk paletinden alınır (kaynakta sabit renk yazılmaz). Açık temada açık
+ * zemin ve koyu yazı, koyu temada tersi kullanılır; renge ek olarak etiketin
+ * adı her zaman yazılır.
+ */
+const tone = (c: { 100: string; 900: string }, label: string) => ({ bg: c[100], fg: c[900], label });
+export const TAG_COLOR: Record<string, { bg: string; fg: string; label: string }> = {
+  green: tone(muiGreen, 'Yeşil'),
+  blue: tone(muiBlue, 'Mavi'),
+  purple: tone(muiPurple, 'Mor'),
+  pink: tone(muiPink, 'Pembe'),
+  red: tone(muiRed, 'Kırmızı'),
+  amber: tone(muiAmber, 'Sarı'),
+  teal: tone(muiTeal, 'Camgöbeği'),
+  gray: tone(muiGrey, 'Gri'),
+};
+
+/** Cari sayfası ve fatura ekranı adresleri: bildirimler ve bağlantılar aynı adresi kullanır. */
+export const partyPath = (id: string, tab?: string) => `/panel/finans/cariler/${id}${tab ? `?sekme=${tab}` : ''}`;
+export const invoicePath = (id?: string) => `/panel/finans/faturalar${id ? `?belge=${id}` : ''}`;
+
+/** Vergi numarası biçimi: 10 hane VKN ya da 11 hane TCKN (asıl denetim sunucudadır). */
+export function taxIdHint(text: string): string | null {
+  const digits = text.replace(/[\s.\-/]/g, '');
+  if (!digits) return null;
+  if (!/^\d+$/.test(digits)) return 'Vergi numarası yalnızca rakamlardan oluşur.';
+  if (digits.length !== 10 && digits.length !== 11) return 'VKN 10, TCKN 11 hanedir.';
+  return null;
+}
+
+/** "1,5" ya da "1.5" → 1.5; geçersizse null. */
+export function parseQty(text: string): number | null {
+  const t = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
+  const n = Number(t);
+  return n > 0 ? n : null;
+}
+
+export const qtyInput = (n: number) => String(n).replace('.', ',');
+
+/** Fiyat değişimi metni: "%20 arttı", "%5 düştü". */
+export function changeLabel(pct: number | null | undefined): string | null {
+  if (pct === null || pct === undefined) return null;
+  if (pct === 0) return 'Aynı fiyat';
+  const abs = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  return `%${abs} ${pct > 0 ? 'arttı' : 'düştü'}`;
+}
+
+/** Yüzde değişim, bir ondalık haneye yuvarlanmış. */
+export function changePct(now: number, before: number | null | undefined): number | null {
+  if (!before || before <= 0) return null;
+  return Math.round(((now - before) / before) * 1000) / 10;
+}
+
+// ---------------------------------------------------------------------------
+// Fatura hesabı (sunucudaki `computeInvoice` ile aynı kurallar)
+// ---------------------------------------------------------------------------
+
+function roundDiv(num: bigint, den: bigint): number {
+  const neg = num < 0n;
+  const n = neg ? -num : num;
+  const q = (n * 2n + den) / (den * 2n);
+  return Number(neg ? -q : q);
+}
+
+export function lineGross(quantity: number, unitPrice: number): number {
+  return roundDiv(BigInt(Math.round(quantity * 1000)) * BigInt(Math.round(unitPrice * 100)), 100_000n);
+}
+
+function allocateProRata(amount: number, weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (amount === 0 || total <= 0) return weights.map(() => 0);
+  const A = BigInt(amount);
+  const T = BigInt(total);
+  const shares = weights.map((w) => Number((A * BigInt(w)) / T));
+  const rems = weights.map((w, i) => ({ i, r: (A * BigInt(w)) % T }));
+  let left = amount - shares.reduce((a, b) => a + b, 0);
+  rems.sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1));
+  for (const x of rems) {
+    if (left <= 0) break;
+    shares[x.i] += 1;
+    left -= 1;
+  }
+  return shares;
+}
+
+export interface CalcLine {
+  quantity: number;
+  unitPrice: number;
+  vatRate: number;
+  vatIncluded?: boolean;
+  discount?: number;
+  otv?: number;
+}
+
+export interface InvoiceCalc {
+  lines: { gross: number; discount: number; net: number; discountShare: number; otv: number; base: number; vat: number; total: number }[];
+  subtotal: number;
+  lineDiscountTotal: number;
+  discount: number;
+  otvTotal: number;
+  shipping: number;
+  shippingVat: number;
+  vatTotal: number;
+  rounding: number;
+  grandTotal: number;
+  vatBreakdown: VatBucket[];
+}
+
+export function computeInvoice(lines: CalcLine[], header: { discount?: number; shipping?: number; shippingVatRate?: number; rounding?: number } = {}): InvoiceCalc {
+  const pre = lines.map((l) => {
+    const gross = lineGross(l.quantity, l.unitPrice);
+    const discount = Math.min(Math.max(l.discount ?? 0, 0), Math.max(gross, 0));
+    const amount = gross - discount;
+    const net = l.vatIncluded ? roundDiv(BigInt(amount) * 100n, BigInt(100 + l.vatRate)) : amount;
+    return { gross, discount, amount, net, otv: Math.max(l.otv ?? 0, 0), rate: l.vatRate, included: !!l.vatIncluded };
+  });
+  const subtotal = pre.reduce((a, l) => a + l.net, 0);
+  const discount = Math.min(Math.max(header.discount ?? 0, 0), Math.max(subtotal, 0));
+  const shares = allocateProRata(
+    discount,
+    pre.map((l) => Math.max(l.net, 0)),
+  );
+  const buckets = new Map<number, VatBucket>();
+  const bucket = (rate: number) => {
+    let b = buckets.get(rate);
+    if (!b) buckets.set(rate, (b = { rate, base: 0, vat: 0 }));
+    return b;
+  };
+  const out = pre.map((l, i) => {
+    const discountShare = shares[i];
+    const base = l.net - discountShare + l.otv;
+    const vat = l.included && discountShare === 0 && l.otv === 0 ? l.amount - l.net : roundDiv(BigInt(base) * BigInt(l.rate), 100n);
+    const b = bucket(l.rate);
+    b.base += base;
+    b.vat += vat;
+    return { gross: l.gross, discount: l.discount, net: l.net, discountShare, otv: l.otv, base, vat, total: base + vat };
+  });
+  const shipping = Math.max(header.shipping ?? 0, 0);
+  const shippingVatRate = header.shippingVatRate ?? 20;
+  const shippingVat = roundDiv(BigInt(shipping) * BigInt(shippingVatRate), 100n);
+  if (shipping > 0) {
+    const b = bucket(shippingVatRate);
+    b.base += shipping;
+    b.vat += shippingVat;
+  }
+  const rounding = header.rounding ?? 0;
+  const vatTotal = out.reduce((a, l) => a + l.vat, 0) + shippingVat;
+  const baseTotal = out.reduce((a, l) => a + l.base, 0);
+  return {
+    lines: out,
+    subtotal,
+    lineDiscountTotal: out.reduce((a, l) => a + l.discount, 0),
+    discount,
+    otvTotal: out.reduce((a, l) => a + l.otv, 0),
+    shipping,
+    shippingVat,
+    vatTotal,
+    rounding,
+    grandTotal: baseTotal + shipping + vatTotal + rounding,
+    vatBreakdown: [...buckets.values()].sort((a, b) => b.rate - a.rate),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sorgular
+// ---------------------------------------------------------------------------
+
+function useLedgerQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+  });
+}
+
+export const useLedgerMeta = () => useLedgerQuery<LedgerMeta>('ledger-meta', '/finance/ledger/meta');
+export const useLedgerScope = (enabled = true) => useLedgerQuery<LedgerScope>('ledger-scope', '/finance/ledger/scope', enabled);
+export const useLedgerTags = (businessId: string | undefined, includeArchived = false, enabled = true) =>
+  useLedgerQuery<{ items: LedgerTagRow[]; canManage: boolean }>('ledger-tags', `/finance/tags${financeQs({ businessId, includeArchived })}`, enabled && !!businessId);
+export const useVatGroups = (businessId: string | undefined, includeArchived = false, enabled = true) =>
+  useLedgerQuery<{ items: VatGroup[]; canManage: boolean }>('ledger-vat-groups', `/finance/vat-groups${financeQs({ businessId, includeArchived })}`, enabled && !!businessId);
+
+export interface PartyFilter {
+  businessId?: string;
+  role?: PartyRole;
+  q?: string;
+  city?: string;
+  tagId?: string;
+  balance?: string;
+  archived?: boolean;
+}
+export const useParties = (f: PartyFilter, enabled = true) => useLedgerQuery<PartyList>('ledger-parties', `/finance/parties${financeQs(f)}`, enabled);
+export const useParty = (id: string | undefined) => useLedgerQuery<PartyDetail>('ledger-party', `/finance/parties/${id}`, !!id);
+export const useStatement = (id: string | undefined, f: { from?: string; to?: string; side?: string }, enabled = true) =>
+  useLedgerQuery<Statement>('ledger-statement', `/finance/parties/${id}/statement${financeQs(f)}`, enabled && !!id);
+
+export interface InvoiceFilter {
+  from?: string;
+  to?: string;
+  businessId?: string;
+  branchId?: string;
+  kind?: string;
+  status?: string;
+  partyId?: string;
+  tagId?: string;
+  q?: string;
+  due?: string;
+}
+export const useInvoices = (f: InvoiceFilter, enabled = true) => useLedgerQuery<InvoiceList>('ledger-invoices', `/finance/invoices${financeQs(f)}`, enabled);
+export const useInvoice = (id: string | null | undefined) => useLedgerQuery<InvoiceDetail>('ledger-invoice', `/finance/invoices/${id}`, !!id);
+export const useInvoiceSummary = (f: { branchId?: string; businessId?: string } = {}, enabled = true) =>
+  useLedgerQuery<InvoiceSummary>('ledger-summary', `/finance/invoices/summary${financeQs(f)}`, enabled);
+export const useOpenInvoices = (partyId: string | null | undefined, kind: 'PAYMENT' | 'COLLECTION', paymentId?: string, enabled = true) =>
+  useLedgerQuery<{ items: OpenInvoice[]; total: number }>('ledger-open', `/finance/invoices/open${financeQs({ partyId, kind, paymentId })}`, enabled && !!partyId);
+
+export interface LineFilter {
+  from?: string;
+  to?: string;
+  branchId?: string;
+  kind?: string;
+  partyId?: string;
+  tagId?: string;
+  vatRate?: string;
+  q?: string;
+}
+export const useInvoiceLines = (f: LineFilter) => useLedgerQuery<LineList>('ledger-lines', `/finance/invoice-lines${financeQs(f)}`);
+export const usePriceHistory = (productName: string | null, f: { branchId?: string } = {}) =>
+  useLedgerQuery<PriceHistory>('ledger-price-history', `/finance/invoice-lines/price-history${financeQs({ productName, ...f })}`, !!productName);
+export const usePriceHints = (partyId: string | null | undefined, enabled = true) =>
+  useLedgerQuery<{ items: PriceHint[] }>('ledger-price-hints', `/finance/invoice-lines/price-hints${financeQs({ partyId })}`, enabled && !!partyId);
+export const useVatReport = (f: { side: 'SUPPLIER' | 'CUSTOMER'; from?: string; to?: string; branchId?: string }, enabled = true) =>
+  useLedgerQuery<VatReport>('ledger-vat', `/finance/vat-report${financeQs(f)}`, enabled);

@@ -78,6 +78,9 @@ export class CreateExpenseDto {
   @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
   @IsIn(METHODS) paymentMethod!: MethodKey;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  /** Tedarikçi kartı (48. aşama). Verilirse ad karttan alınır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
   /** Kasa kapanışı formundan eklendi. */
   @IsOptional() @IsBoolean() fromClosing?: boolean;
 }
@@ -89,6 +92,9 @@ export class UpdateExpenseDto {
   @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
   @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  /** Tedarikçi kartı (48. aşama). Verilirse ad karttan alınır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
 }
 
 export class RangeQueryDto {
@@ -102,7 +108,9 @@ export class RangeQueryDto {
 export class ExpenseListQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
-  @IsOptional() @IsIn(['MANUAL', 'RECURRING', 'CLOSING']) source?: 'MANUAL' | 'RECURRING' | 'CLOSING';
+  @IsOptional() @IsIn(['MANUAL', 'RECURRING', 'CLOSING', 'INVOICE']) source?: 'MANUAL' | 'RECURRING' | 'CLOSING' | 'INVOICE';
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsUUID() tagId?: string;
   /** Açıklamada ya da tedarikçi adında arama. */
   @IsOptional() @IsString() @Length(1, 80) q?: string;
 }
@@ -119,6 +127,9 @@ export class CreateRecurringCostDto {
   @IsUUID() categoryId!: string;
   @IsString() @Length(1, 80) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  /** Tedarikçi kartı (48. aşama). Verilirse ad karttan alınır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
   @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
   @IsOptional() @IsIn(['FIXED', 'VARIABLE']) amountType?: 'FIXED' | 'VARIABLE';
   @IsIn(['NONE', 'DAILY', 'MONTHLY', 'YEARLY']) schedule!: 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
@@ -135,6 +146,9 @@ export class UpdateRecurringCostDto {
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsString() @Length(1, 80) name?: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
+  /** Tedarikçi kartı (48. aşama). Verilirse ad karttan alınır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
   @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
   @IsOptional() @IsIn(['FIXED', 'VARIABLE']) amountType?: 'FIXED' | 'VARIABLE';
   @IsOptional() @IsIn(['NONE', 'DAILY', 'MONTHLY', 'YEARLY']) schedule?: 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
@@ -149,6 +163,8 @@ export class UpdateRecurringCostDto {
 export class RecurringListQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsUUID() tagId?: string;
   @IsOptional() @Transform(bool) @IsBoolean() includeArchived?: boolean;
 }
 

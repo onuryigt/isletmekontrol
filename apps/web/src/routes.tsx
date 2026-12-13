@@ -6,6 +6,7 @@ import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
+import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -89,6 +90,12 @@ const RecurringCostsPage = lazy(() => import('./pages/panel/finance/RecurringCos
 const OtherPaymentsPage = lazy(() => import('./pages/panel/finance/OtherPaymentsPage').then((m) => ({ default: m.OtherPaymentsPage })));
 const ManualRevenuePage = lazy(() => import('./pages/panel/finance/ManualRevenuePage').then((m) => ({ default: m.ManualRevenuePage })));
 const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
+const PartiesPage = lazy(() => import('./pages/panel/finance/PartiesPage').then((m) => ({ default: m.PartiesPage })));
+const PartyDetailPage = lazy(() => import('./pages/panel/finance/PartyDetailPage').then((m) => ({ default: m.PartyDetailPage })));
+const InvoicesPage = lazy(() => import('./pages/panel/finance/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
+const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
+const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
@@ -273,6 +280,13 @@ export function AppRoutes() {
           <Route path="finans/elle-ciro" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ManualRevenuePage /></RequireAnyPermission>} />
           <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
           <Route path="finans/ayarlar" element={<RequireAnyPermission anyOf={FINANCE_READERS}><FinanceSettingsPage /></RequireAnyPermission>} />
+          <Route path="finans/faturalar" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoicesPage /></RequireAnyPermission>} />
+          <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
+          <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
+          <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
+          <Route path="finans/fatura-kalemleri" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceLinesPage /></RequireAnyPermission>} />
+          <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
+          <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

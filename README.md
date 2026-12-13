@@ -157,6 +157,12 @@ Yapılanlar:
   ödeme kalemleri, kasa verisiyle fazla/eksik, gönder-onayla akışı, eksik gün
   takibi), kasası bağlı olmayan şube için elle günlük ciro, günlük özet ve
   tahmini kâr raporları (`docs/asama-47.md`).
+- **48. aşama:** cari hesaplar ve faturalar (gider ve kasa modülünde):
+  tedarikçi ve müşteri işletme kartları, cari bakiye ve ekstre; gelir ve
+  gider faturası, ödeme, tahsilat ve irsaliye; ayrı girme, onaylama ve silme
+  izinleriyle onay akışı; ödemelerin faturalarla eşlenmesi, vadesi geçen ve
+  yaklaşan faturalar; fatura kalemleri ve fiyat geçmişi; ortak etiketler;
+  KDV raporları ve ürün KDV grupları (`docs/asama-48.md`).
 
 ## Yapı
 

@@ -41,7 +41,10 @@ export type PermissionKey =
   | 'FINANCE_APPROVE'
   | 'CASH_CLOSE_SUBMIT'
   | 'CASH_CLOSE_EDIT'
-  | 'CASH_CLOSE_DELETE';
+  | 'CASH_CLOSE_DELETE'
+  | 'INVOICE_CREATE'
+  | 'INVOICE_APPROVE'
+  | 'INVOICE_DELETE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -99,6 +102,9 @@ const MANAGEMENT: PermissionKey[] = [
   'CASH_CLOSE_SUBMIT',
   'CASH_CLOSE_EDIT',
   'CASH_CLOSE_DELETE',
+  'INVOICE_CREATE',
+  'INVOICE_APPROVE',
+  'INVOICE_DELETE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

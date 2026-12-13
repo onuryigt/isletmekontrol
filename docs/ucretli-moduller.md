@@ -50,3 +50,6 @@ modülü yoksa yalnızca elle girilen ciroyla çalışır.
 Fiyatı **yer tutucudur**: şube başına aylık ₺340 (KDV hariç). Gerçek fiyat
 belirlenince `BILLING_PRICING_JSON` içinde
 `{"modulePricesKurus":{"FINANCE":…}}` ile verilir.
+
+48. aşamada aynı modüle cari kartlar, faturalar, etiketler ve KDV raporları
+eklendi (`docs/asama-48.md`); ayrı bir modül ya da ayrı bir fiyat yoktur.

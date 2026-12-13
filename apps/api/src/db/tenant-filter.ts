@@ -104,6 +104,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   FinanceBranchSettings: 'accountId',
   CashClosingReminder: 'accountId',
   FinanceDocument: 'accountId',
+  LedgerParty: 'accountId',
+  LedgerTag: 'accountId',
+  LedgerTagLink: 'accountId',
+  VatGroup: 'accountId',
+  LedgerInvoice: 'accountId',
+  LedgerInvoiceLine: 'accountId',
+  LedgerAllocation: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

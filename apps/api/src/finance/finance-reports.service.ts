@@ -320,7 +320,7 @@ export class FinanceReportsService {
         revenueOf.set(bk, (revenueOf.get(bk) ?? 0) + (revenue.of(branchId, day).net ?? 0));
       }
       const keys = bucketKeys(range.from, range.to, size);
-      const acc = new Map(keys.map((k) => [k, { MANUAL: 0, RECURRING: 0, CLOSING: 0 }]));
+      const acc = new Map(keys.map((k) => [k, { MANUAL: 0, RECURRING: 0, CLOSING: 0, INVOICE: 0 }]));
       const catAcc = new Map<string, Map<string, number>>();
       for (const r of rows) {
         const bk = bucketOf(dayOf(r.businessDate), size);
@@ -334,9 +334,9 @@ export class FinanceReportsService {
       const nameOf = new Map(names.map((n) => [n.id, n.name]));
       const buckets = keys.map((k) => {
         const a = acc.get(k)!;
-        const total = a.MANUAL + a.RECURRING + a.CLOSING;
+        const total = a.MANUAL + a.RECURRING + a.CLOSING + a.INVOICE;
         const rev = revenueOf.get(k) ?? null;
-        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, revenue: rev, ratioPct: ratioPct(total, rev) };
+        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, invoice: a.INVOICE, revenue: rev, ratioPct: ratioPct(total, rev) };
       });
       const total = buckets.reduce((a, b) => a + b.total, 0);
       const totalRevenue = buckets.reduce((a, b) => a + (b.revenue ?? 0), 0);
@@ -352,8 +352,8 @@ export class FinanceReportsService {
         groupBy: size,
         buckets,
         categories,
-        total: { amount: total, manual: buckets.reduce((a, b) => a + b.manual, 0), recurring: buckets.reduce((a, b) => a + b.recurring, 0), closing: buckets.reduce((a, b) => a + b.closing, 0), revenue: totalRevenue, ratioPct: ratioPct(total, totalRevenue) },
-        sourceLabels: { manual: 'Elle girilen', recurring: 'Sabit maliyet ödemesi', closing: 'Kasa kapanışından' },
+        total: { amount: total, manual: buckets.reduce((a, b) => a + b.manual, 0), recurring: buckets.reduce((a, b) => a + b.recurring, 0), closing: buckets.reduce((a, b) => a + b.closing, 0), invoice: buckets.reduce((a, b) => a + b.invoice, 0), revenue: totalRevenue, ratioPct: ratioPct(total, totalRevenue) },
+        sourceLabels: { manual: 'Elle girilen', recurring: 'Sabit maliyet ödemesi', closing: 'Kasa kapanışından', invoice: 'Onaylı faturadan' },
       };
     });
   }

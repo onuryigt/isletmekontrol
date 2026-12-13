@@ -50,6 +50,8 @@ import {
 import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
+import type { LedgerTag } from '../../../lib/ledger';
+import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 
 const SCHEDULES: { value: ScheduleKind; label: string }[] = [
   { value: 'MONTHLY', label: 'Her ay, belirli günlerde' },
@@ -83,6 +85,8 @@ interface CostDraft {
   categoryId: string;
   name: string;
   supplierName: string;
+  supplierId: string | null;
+  tags: LedgerTag[];
   amount: string;
   amountType: 'FIXED' | 'VARIABLE';
   schedule: ScheduleKind;
@@ -104,6 +108,8 @@ function CostDialog({ cost, branches, initialBranch, onClose }: { cost: Recurrin
           categoryId: cost.categoryId,
           name: cost.name,
           supplierName: cost.supplierName ?? '',
+          supplierId: cost.supplierId ?? null,
+          tags: cost.tags ?? [],
           amount: tlInput(cost.amount),
           amountType: cost.amountType,
           schedule: cost.schedule,
@@ -119,6 +125,8 @@ function CostDialog({ cost, branches, initialBranch, onClose }: { cost: Recurrin
           categoryId: '',
           name: '',
           supplierName: '',
+          supplierId: null,
+          tags: [],
           amount: '',
           amountType: 'FIXED',
           schedule: 'MONTHLY',
@@ -165,7 +173,9 @@ function CostDialog({ cost, branches, initialBranch, onClose }: { cost: Recurrin
         ...(cost ? {} : { branchId: d.branchId }),
         ...(cost && d.categoryId === cost.categoryId ? {} : { categoryId: d.categoryId }),
         name: d.name.trim(),
+        supplierId: d.supplierId,
         supplierName: d.supplierName.trim() || null,
+        tagIds: d.tags.map((t) => t.id),
         amount,
         amountType: d.amountType,
         schedule: d.schedule,
@@ -253,7 +263,8 @@ function CostDialog({ cost, branches, initialBranch, onClose }: { cost: Recurrin
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Tedarikçi ya da ödeme yapılan yer" value={d.supplierName} onChange={(e) => set({ supplierName: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label="Tedarikçi ya da ödeme yapılan yer" />
+          <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
           <TextField size="small" label="Not" value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {cost && <Documents ownerType="RECURRING_COST" ownerId={cost.id} documents={cost.documents} canManage={cost.canManage} />}
           {error && <Alert severity="error">{error}</Alert>}
@@ -424,7 +435,9 @@ function Upcoming({ branchId }: { branchId: string }) {
 
 function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId: string }) {
   const [includeArchived, setIncludeArchived] = useState(false);
-  const list = useRecurringCosts({ branchId, includeArchived });
+  const [tagId, setTagId] = useState('');
+  const businessId = branches.find((b) => b.id === branchId)?.businessId ?? branches[0]?.businessId;
+  const list = useRecurringCosts({ branchId, includeArchived, tagId });
   const [editing, setEditing] = useState<RecurringCost | 'new' | null>(null);
   const toggle = useAccountMutation((api, c: RecurringCost) => api.post(`/finance/recurring-costs/${c.id}/${c.archivedAt ? 'restore' : 'archive'}`), FINANCE_INVALIDATE);
   const data = list.data;
@@ -433,7 +446,8 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
     <>
       <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <Typography color="text.secondary">{data ? `Aylık tahmini sabit maliyet: ${fmtMoney(data.monthlyEstimate)}` : ''}</Typography>
-        <Stack direction="row" spacing={1}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
           <Button size="small" onClick={() => setIncludeArchived((v) => !v)}>
             {includeArchived ? 'Arşivlileri gizle' : 'Arşivlileri göster'}
           </Button>
@@ -471,6 +485,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                       <Typography variant="caption" color="text.secondary" component="div">
                         {[c.categoryName, c.supplierName].filter(Boolean).join(' · ')}
                       </Typography>
+                      <TagChips tags={c.tags ?? []} />
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{c.branchName}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{c.scheduleText}</TableCell>

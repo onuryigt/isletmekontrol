@@ -68,6 +68,11 @@ export function notificationTarget(
   }
   // Gider ve kasa (47. aşama): sunucu kapanışın şubesini ve gününü bağlantıya yazar.
   // Bu bildirimleri alan herkes kasa kapanışı ekranına girebilir.
+  // Fatura bildirimleri (48. aşama) belgeyi açar; adres yalnızca belge kimliğiyle kurulur.
+  if (n.kind.startsWith('FINANCE_INVOICE_')) {
+    if (variant !== 'panel') return null;
+    return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
+  }
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
   }
