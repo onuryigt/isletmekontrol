@@ -196,6 +196,24 @@ describe('yenilikler', () => {
   });
 });
 
+describe('API sayfasında yenilikler sekmesi', () => {
+  it('yalnızca API kapsamındaki notları ve yaklaşan uyumsuz değişikliği gösterir', async () => {
+    const a = ownerAccess();
+    const access = { ...a, permissions: { ...a.permissions, API_MANAGE: 'ACCOUNT' as const } };
+    const { api } = renderApp('/panel/ayarlar/api?sekme=yenilikler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(access),
+        'GET /release-notes': noteList([note({ id: 'n3', slug: 'tutar-kurus', title: 'Tutar alanı kuruş oluyor', scope: 'API', scopeLabel: 'API', breaking: true, effectiveAt: '2099-01-15T09:00:00Z' })]),
+      },
+    });
+    expect(await screen.findByText('Tutar alanı kuruş oluyor')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/Yaklaşan uyumsuz değişiklik: Tutar alanı kuruş oluyor \(15 Ocak 2099\)/);
+    expect(api.calls.find((c) => c.path === '/release-notes')!.query.get('scope')).toBe('API');
+    expect(screen.getByRole('link', { name: 'Bütün yenilikler' })).toHaveAttribute('href', '/panel/yenilikler?kapsam=API');
+  });
+});
+
 describe('durum akışı', () => {
   const list = (over: Partial<ActivityList> = {}): ActivityList => ({
     items: [

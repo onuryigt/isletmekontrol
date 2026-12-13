@@ -361,6 +361,12 @@ export class ReleaseNotesService {
             const state = await loadModuleState(tx, accountId);
             if (!state.active.includes(note.moduleKey)) return 0;
           }
+          // Uyumsuz API değişikliği yalnızca API'yi kullanan hesaplara gider: geçerli
+          // (iptal edilmemiş, arşivde olmayan, süresi dolmamış) en az bir anahtarı olanlar.
+          if (note.breaking && note.scope === 'API') {
+            const keys = await tx.apiKey.count({ where: { revokedAt: null, archivedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: this.now() } }] } });
+            if (keys === 0) return 0;
+          }
           const members = await memberAccesses(tx, accountId);
           const recipients = members
             .filter((a) => (audience === 'OWNERS' ? a.isOwner : a.isOwner || (note.permission ? a.has(note.permission) : true)))

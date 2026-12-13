@@ -17,7 +17,7 @@ Yeni modül yoktur; hepsi çekirdektir. Göç: `20270127000000_guides_release_no
 | 38 Rehberler | `/panel/rehberler`: önce kurulum adımları (hesap sahibine), sonra bölümlere göre sayfa turları ve durumları; Başlat, Devam et (kalınan adımdan), Yeniden izle; "Sayfalarda tur öner" anahtarı; ilerlemeyi sıfırlama. |
 | 41 Yenilikler | `/panel/yenilikler`: arama, tür, kapsam (panel ya da API), modül ve "yalnız okunmamış" süzgeçleri adreste; okunmamış işareti; hesabın açık modüllerine ve izinlerine uyan notlar öne çıkar; "Dene" bağlantısı; tümünü okundu say. Menüde "N yeni" rozeti. |
 | 42 Yenilik detayı | `/panel/yenilikler/:slug`: açılınca okundu sayılır; uyumsuz API değişikliğinde yürürlük tarihi açık cümleyle yazılır; önceki ve sonraki not bağlantıları. |
-| 297 API yenilikleri | Aynı kayıt, kapsamı API: `GET /release-notes?scope=API`. API anahtarları sayfasındaki sekme 52. aşamayla bağlanır (aşağıda "İkinci inen bağlar"). |
+| 297 API yenilikleri | Aynı kayıt, kapsamı API: `GET /release-notes?scope=API`; "API ve dış bağlantılar" sayfasında (52. aşama) "Yenilikler" sekmesi. |
 
 ## Pano (G1-G3)
 
@@ -119,6 +119,21 @@ Uçlar: `GET /overview/period?preset=&from=&to=&branchId=`,
   `POST /release-notes/read-all`. Platform uçları
   `/platform/release-notes` altında.
 - Göçle 8 örnek not yüklenir (bu aşamanın özellikleri).
+
+## İkinci inen bağlar
+
+- **52 ile (bağlandı):** `/panel/ayarlar/api?sekme=yenilikler` sekmesi API
+  kapsamındaki notları ve yaklaşan uyumsuz değişikliği gösterir. Uyumsuz API
+  değişikliği bildirimi (e-posta dahil) yalnızca geçerli (iptal edilmemiş,
+  arşivde olmayan, süresi dolmamış) en az bir API anahtarı olan hesapların
+  sahiplerine gider. Panel kapsamlı uyumsuz değişiklik bütün hesap
+  sahiplerine gider.
+- **54 ile (bekliyor):** komut paleti `settingsIndex.ts` gelince ayar
+  sonuçlarını oradan okur; yardım sayfasındaki destek kartı `SUPPORT_PATH`
+  ile destek talebi sayfasına bağlanır. 54 bu aşamadan sonra inerse bu iki
+  bağ onun işidir.
+- **56 ile (bekliyor):** asistan düğmesi üst çubukta arama ve yardım
+  düğmelerinin yanına oturur (`PanelLayout.tsx` araç çubuğu).
 
 ## Kararlar ve varsayılanlar
 

@@ -379,13 +379,24 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       );
     });
 
-    it('kırıcı API değişikliği: yürürlük tarihi zorunlu; bildirim yalnızca hesap sahiplerine, bir kez', async () => {
+    it('kırıcı API değişikliği: yürürlük tarihi zorunlu; bildirim yalnızca API anahtarı olan hesabın sahiplerine, bir kez', async () => {
       const base = { title: 'Satış uçunda alan değişiyor', summary: 'Tutar alanı kuruş olacak', body: 'Ayrıntılar', kind: 'IMPROVEMENT', scope: 'API', breaking: true };
       await pf(admin, adminSession).post('/platform/release-notes').send(base).expect(400);
+      // A'nın geçerli bir anahtarı var; B'nin yalnızca iptal edilmiş anahtarı var.
+      await owner.query(
+        `INSERT INTO api_keys (id, account_id, name, prefix, key_hash, updated_at) VALUES (gen_random_uuid(), $1, 'Muhasebe', 'ik_a', 'hash-a-51', now())`,
+        [A.accountId],
+      );
+      await owner.query(
+        `INSERT INTO api_keys (id, account_id, name, prefix, key_hash, revoked_at, updated_at) VALUES (gen_random_uuid(), $1, 'Eski', 'ik_b', 'hash-b-51', now(), now())`,
+        [B.accountId],
+      );
       const effective = istDay(-30);
       const note = await pf(admin, adminSession).post('/platform/release-notes').send({ ...base, effectiveAt: effective }).expect(201);
       const pub = await pf(admin, adminSession).post(`/platform/release-notes/${note.body.id}/publish`).send({}).expect(200);
-      expect(pub.body.notifiedAccounts).toBeGreaterThanOrEqual(2);
+      expect(pub.body.notifiedAccounts).toBeGreaterThanOrEqual(1);
+      const toB = await owner.query(`SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND entity_id = $2`, [B.accountId, note.body.id]);
+      expect(toB.rows[0].n).toBe(0);
       const ownerNotes = await owner.query(`SELECT membership_id, kind FROM notifications WHERE account_id = $1 AND entity_id = $2`, [A.accountId, note.body.id]);
       expect(ownerNotes.rows).toHaveLength(1);
       expect(ownerNotes.rows[0].kind).toBe('ACCOUNT_API_CHANGE');

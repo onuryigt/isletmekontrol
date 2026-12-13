@@ -37,7 +37,7 @@ function NoteMeta({ n }: { n: ReleaseNoteItem }) {
   );
 }
 
-function NoteRow({ n }: { n: ReleaseNoteItem }) {
+export function NoteRow({ n }: { n: ReleaseNoteItem }) {
   const ds = useDs();
   return (
     <Box
@@ -156,6 +156,37 @@ export function ReleaseNotesPage() {
         )}
       </SectionCard>
     </>
+  );
+}
+
+/** API sayfasındaki "Yenilikler" sekmesi: kapsamı API olan notlar (52. aşamanın sayfasına bağlanır). */
+export function ApiReleaseNotesTab() {
+  const list = useReleaseNotes({ scope: 'API' });
+  const items = list.data?.items ?? [];
+  const breaking = items.filter((n) => n.breaking && n.effectiveAt && new Date(n.effectiveAt).getTime() > Date.now());
+  return (
+    <SectionCard title="API yenilikleri" subtitle="Veri API'sindeki yeni uçlar, alan değişiklikleri ve yürürlük tarihleri. Uyumsuz değişiklikler hesap sahibine önceden bildirilir.">
+      {list.error && <ErrorAlert error={list.error} onRetry={() => list.refetch()} />}
+      {breaking.length > 0 && (
+        <Typography role="note" sx={{ mb: 1 }}>
+          Yaklaşan uyumsuz değişiklik: {breaking.map((n) => `${n.title} (${effectiveText(n.effectiveAt!)})`).join(', ')}.
+        </Typography>
+      )}
+      {list.isPending ? (
+        <Loading />
+      ) : !items.length ? (
+        <EmptyState title="Henüz API yeniliği yok" text="API'de bir değişiklik olduğunda burada duyurulur." />
+      ) : (
+        <Box>
+          {items.map((n) => (
+            <NoteRow key={n.id} n={n} />
+          ))}
+        </Box>
+      )}
+      <Link component={RouterLink} to="/panel/yenilikler?kapsam=API" underline="hover" sx={{ display: 'inline-block', mt: 1 }}>
+        Bütün yenilikler
+      </Link>
+    </SectionCard>
   );
 }
 
