@@ -100,7 +100,7 @@ export class PosOpsService {
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, sortOrder: d.sortOrder, archived: !!d.archivedAt })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
-          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: a === 'PAYMENT_DELETE' || a === 'REFUND' ? 'POS-5' : null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
+          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
         }),
         limits: roles
           .filter((r) => !r.isOwner && r.permissions.some((p) => p.permission === 'POS_SELL'))

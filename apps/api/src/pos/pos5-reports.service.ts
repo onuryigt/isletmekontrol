@@ -14,6 +14,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
+import { tableFile, tl } from '../finance/ledger-common';
 import { dayIn } from '../workforce/dates';
 import { accountSummaries, DEFAULT_TERM_DAYS } from './accounts';
 import { lineTotal } from './money';
@@ -269,3 +270,52 @@ export class PosStaffAccountReportsService {
 }
 
 export type { Prisma };
+
+export type StaffAccountReport = 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+
+/** Raporun CSV / Excel dosyası (finans tablolarının ortak yardımcısıyla). */
+export function reportFile(report: StaffAccountReport, data: any, format: 'csv' | 'xlsx', meta: Record<string, unknown>) {
+  const qty = (n: number) => String(n).replace('.', ',');
+  if (report === 'point-sales') {
+    return tableFile<any>(format, `puan-ile-satislar-${data.from}_${data.to}`, 'Puan ile satışlar', [
+      { header: 'Tarih', value: (r) => r.date, width: 12 },
+      { header: 'Personel', value: (r) => r.staffName, width: 22 },
+      { header: 'Şube', value: (r) => r.branchName, width: 18 },
+      { header: 'Adisyon', value: (r) => r.ticketNumber, width: 10 },
+      { header: 'Ürün', value: (r) => r.name, width: 26 },
+      { header: 'Kategori', value: (r) => r.categoryName, width: 18 },
+      { header: 'Adet', value: (r) => qty(r.quantity), width: 8 },
+      { header: 'Puan', value: (r) => r.points, width: 8 },
+      { header: 'Liste değeri (TL)', value: (r) => tl(r.listValue), width: 16 },
+    ], data.rows, meta, ['', 'Toplam', '', '', '', '', qty(data.totals.quantity), data.totals.points, tl(data.totals.listValue)]);
+  }
+  if (report === 'staff-consumption') {
+    return tableFile<any>(format, `personel-tuketimi-${data.from}_${data.to}`, 'Personel tüketimi', [
+      { header: data.groupBy === 'STAFF' ? 'Personel' : data.groupBy === 'ITEM' ? 'Ürün' : 'Gün', value: (r) => r.label, width: 26 },
+      { header: 'Adet', value: (r) => qty(r.quantity), width: 8 },
+      { header: 'Puan', value: (r) => r.points, width: 8 },
+      { header: 'Liste değeri (TL)', value: (r) => tl(r.listValue), width: 16 },
+      { header: 'Maliyet (TL)', value: (r) => (r.cost === null ? null : tl(r.cost)), width: 14 },
+      { header: 'Adisyon', value: (r) => r.ticketCount, width: 8 },
+    ], data.rows, meta, ['Toplam', qty(data.totals.quantity), data.totals.points, tl(data.totals.listValue), data.totals.cost === null ? null : tl(data.totals.cost), '']);
+  }
+  if (report === 'loyalty-products') {
+    return tableFile<any>(format, `sadakat-urunleri-${data.from}_${data.to}`, 'Loyalty ürünleri', [
+      { header: 'Ürün', value: (r) => r.name, width: 26 },
+      { header: 'Kategori', value: (r) => r.categoryName, width: 18 },
+      { header: 'Adet', value: (r) => qty(r.quantity), width: 8 },
+      { header: 'Sadakat indirimi (TL)', value: (r) => tl(r.discount), width: 18 },
+      { header: 'Ürün cirosu (TL)', value: (r) => tl(r.productRevenue), width: 16 },
+      { header: 'Oran (%)', value: (r) => (r.ratio === null ? null : String(r.ratio).replace('.', ',')), width: 10 },
+    ], data.rows, meta, ['Toplam', '', qty(data.totals.quantity), tl(data.totals.discount), tl(data.totals.productRevenue), data.totals.ratio === null ? null : String(data.totals.ratio).replace('.', ',')]);
+  }
+  return tableFile<any>(format, 'cari-bakiyeleri', 'Cari bakiyeleri', [
+    { header: 'Cari', value: (r) => r.name, width: 26 },
+    { header: 'Telefon', value: (r) => r.phone, width: 16 },
+    { header: 'Bakiye (TL)', value: (r) => tl(r.balance), width: 14 },
+    { header: 'Borç limiti (TL)', value: (r) => (r.allowNegative ? (r.creditLimit === null ? 'Limitsiz' : tl(r.creditLimit)) : 'Eksiye izin yok'), width: 16 },
+    { header: 'Kalan limit (TL)', value: (r) => (r.remainingLimit === null ? 'Limitsiz' : tl(r.remainingLimit)), width: 16 },
+    { header: 'Vadesi geçmiş (TL)', value: (r) => tl(r.overdueAmount), width: 16 },
+    { header: 'Son hareket', value: (r) => (r.lastEntryAt ? new Date(r.lastEntryAt).toISOString().slice(0, 10) : null), width: 12 },
+  ], data.rows, meta, ['Toplam', '', tl(data.totals.debt + data.totals.credit), '', '', tl(data.totals.overdueAmount), '']);
+}

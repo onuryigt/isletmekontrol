@@ -6,6 +6,7 @@
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
 import type { SalePaymentMethod } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -15,6 +16,12 @@ import { PAYMENT_LABEL } from '../sales/normalized';
 import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
 
 const PERM = 'POS_MANAGE';
+
+/** POS-5: `PUT /pos/payment-methods/order` gövdesi. */
+export class PaymentMethodOrderDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
+}
 
 export const DEFAULT_METHODS: ({ kind: SalePaymentMethod; name: string } & Partial<MethodFlags>)[] = [
   { kind: 'CASH', name: 'Nakit', terminalType: 'CASH', openDrawer: true, showChangeCalculator: true, allowTip: true, fastPayment: true, shortcutKey: 'F1' },
@@ -180,6 +187,21 @@ export class PosPaymentMethodsService {
       await audit(tx, access, { action: 'pos.payment_method_created', entityType: 'PosPaymentMethod', entityId: m.id, meta: { kind: m.kind, name: m.name } });
       return m;
     });
+  }
+
+  /** POS-5: sıralama. Kimlikler işletmenin yöntemleri olmalı (başka işletmenin kimliği 400); listede olmayanlar sona kalır. */
+  reorder(access: Access, dto: PaymentMethodOrderDto) {
+    this.assertBusiness(access, dto.businessId);
+    const done = this.db.run(access, async (tx) => {
+      const rows = await tx.posPaymentMethod.findMany({ where: { businessId: dto.businessId }, select: { id: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const own = new Set(rows.map((r) => r.id));
+      const foreign = dto.ids.filter((id) => !own.has(id));
+      if (foreign.length) throw new BadRequestException({ statusCode: 400, code: 'POS_PAYMENT_METHOD_INVALID', message: 'Listede bu işletmeye ait olmayan ödeme yöntemi var.', ids: foreign });
+      const order = [...dto.ids, ...rows.map((r) => r.id).filter((id) => !dto.ids.includes(id))];
+      for (const [i, id] of order.entries()) await tx.posPaymentMethod.update({ where: { id }, data: { sortOrder: i } });
+      await audit(tx, access, { action: 'pos.payment_method_updated', entityType: 'Business', entityId: dto.businessId, meta: { reordered: order } });
+    });
+    return done.then(() => this.list(access, dto.businessId));
   }
 
   update(access: Access, id: string, dto: UpdatePaymentMethodDto) {

@@ -3,13 +3,15 @@
  * personel telefonu (`/me/staff-points`), panelde personel puanı ve cari /
  * personel / sadakat raporları (`/pos-admin/...`).
  */
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { PosAccountsService } from './accounts.service';
 import { PosAuthService } from './pos-auth.service';
-import { PosStaffAccountReportsService } from './pos5-reports.service';
+import { PosStaffAccountReportsService, reportFile, StaffAccountReport } from './pos5-reports.service';
+import { AuditService } from '../audit/audit.service';
 import {
   ApplyCategoryDto,
   CollectDto,
@@ -176,32 +178,45 @@ export class PosStaffPointsAdminController {
   }
 }
 
-/** Panel raporları (SALES_VIEW). `pos-admin/reports/:report` genel ucundan önce kaydedilir. */
+/** Panel raporları (SALES_VIEW); `format=csv|xlsx` ile dosya. `pos-admin/reports/:report` genel ucundan önce kaydedilir. */
 @Controller('pos-admin/reports')
 export class PosStaffAccountReportsController {
-  constructor(private readonly reports: PosStaffAccountReportsService) {}
+  constructor(
+    private readonly reports: PosStaffAccountReportsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async out(access: Access, report: StaffAccountReport, q: PaymentReportQueryDto, res: Response, data: unknown) {
+    if (!q.format) return data;
+    const file = reportFile(report, data, q.format, { businessId: q.businessId, from: q.from ?? null, to: q.to ?? null });
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return file.body;
+  }
 
   @Get('point-sales')
   @RequirePermission('SALES_VIEW')
-  pointSales(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
-    return this.reports.pointSales(access, q);
+  async pointSales(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'point-sales', q, res, await this.reports.pointSales(access, q));
   }
 
   @Get('staff-consumption')
   @RequirePermission('SALES_VIEW')
-  staffConsumption(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
-    return this.reports.staffConsumption(access, q);
+  async staffConsumption(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'staff-consumption', q, res, await this.reports.staffConsumption(access, q));
   }
 
   @Get('loyalty-products')
   @RequirePermission('SALES_VIEW')
-  loyaltyProducts(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
-    return this.reports.loyaltyProducts(access, q);
+  async loyaltyProducts(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'loyalty-products', q, res, await this.reports.loyaltyProducts(access, q));
   }
 
   @Get('accounts')
   @RequirePermission('SALES_VIEW')
-  accounts(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
-    return this.reports.accounts(access, q);
+  async accounts(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'accounts', q, res, await this.reports.accounts(access, q));
   }
 }

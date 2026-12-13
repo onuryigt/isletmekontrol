@@ -83,8 +83,7 @@ describe('POS-5 ödeme raporları', () => {
     t4 = (await cmd(M(), t4, { type: 'PAY', mode: 'FULL', paymentMethodId: unpaid.id, reason: 'İşletme hesabı' })).ticket;
     expect(t4.status).toBe('PAID');
     // 5) Tam iade (müdür).
-    const rf = (await M().post(`/pos/tickets/${paidTicket.id}/lock`).send({}).expect(200)).body.ticket;
-    await cmd(M(), rf, { type: 'REFUND', reason: 'Müşteri iade etti' });
+    await cmd(M(), paidTicket, { type: 'REFUND', reason: 'Müşteri iade etti' });
   });
   afterAll(async () => {
     await db?.end();

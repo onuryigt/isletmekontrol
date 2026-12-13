@@ -105,4 +105,6 @@ export class PaymentReportQueryDto {
   @IsOptional() @IsIn(['STAFF', 'ITEM', 'DAY']) groupBy?: 'STAFF' | 'ITEM' | 'DAY';
   /** Cari bakiyeleri: yalnız vadesi geçmiş. */
   @IsOptional() @Transform(bool) @IsBoolean() overdue?: boolean;
+  /** Dışa aktarma: csv ya da xlsx (verilmezse JSON). */
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }

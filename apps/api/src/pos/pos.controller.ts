@@ -6,7 +6,7 @@ import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { PosCatalogService } from './catalog.service';
 import { PosOptionsService } from './options.service';
-import { PosPaymentMethodsService } from './payment-methods.service';
+import { PaymentMethodOrderDto, PosPaymentMethodsService } from './payment-methods.service';
 import {
   BranchPriceDto,
   CreateNotePresetDto,
@@ -392,6 +392,13 @@ export class PosAdminController {
   @RequirePermission('POS_MANAGE')
   updatePaymentMethod(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdatePaymentMethodDto) {
     return this.methods.update(access, id, dto);
+  }
+
+  /** POS-5: ödeme yöntemlerinin sırası (sürükle-bırak); sortOrder verilen sırayla yazılır. */
+  @Put('payment-methods/order')
+  @RequirePermission('POS_MANAGE')
+  orderPaymentMethods(@CurrentAccess() access: Access, @Body() dto: PaymentMethodOrderDto) {
+    return this.methods.reorder(access, dto);
   }
 }
 
