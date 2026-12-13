@@ -11,24 +11,29 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  Grid,
+  Link,
   Stack,
   Tab,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
-import { FormEvent, useEffect, useRef, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Branch, Business, OpenShift, OpenShiftApplication, OpenShiftState } from '../../api/types';
 import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { APPLICATION_STATUS, availabilityConflict, availabilityWarning } from '../../lib/availability';
 import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtShiftRange, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useOpenShifts } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { arrangeOpen, hoursToStart, openShiftStats, startRisk, startsInText, takers } from './openShiftInsights';
+import { Row, SimpleTable } from './SalesInsights';
 
 type TabKey = 'OPEN' | 'DONE';
 
@@ -42,7 +47,19 @@ const STATE: Record<OpenShiftState, { label: string; color: 'info' | 'success' |
 const cardName = (o: { startsAt: string; endsAt: string }) => `${fmtLongDay(o.startsAt)} ${timeOf(o.startsAt)}–${timeOf(o.endsAt)} açık vardiya`;
 
 /** Bir başvuru: not, çakışma, müsaitlik uyarısı ve Seç. */
-function ApplicantRow({ app, live, busy, onSelect }: { app: OpenShiftApplication; live: boolean; busy: boolean; onSelect(): void }) {
+function ApplicantRow({
+  app,
+  live,
+  busy,
+  onSelect,
+  openPerson,
+}: {
+  app: OpenShiftApplication;
+  live: boolean;
+  busy: boolean;
+  onSelect(): void;
+  openPerson?: (id: string) => void;
+}) {
   const waiting = live && app.status === 'APPLIED';
   const warning = waiting ? availabilityWarning(app.availability) : null;
   const s = APPLICATION_STATUS[app.status];
@@ -50,7 +67,13 @@ function ApplicantRow({ app, live, busy, onSelect }: { app: OpenShiftApplication
     <Box component="li" aria-label={`${app.fullName} başvurusu`} sx={{ listStyle: 'none', py: 1 }}>
       <Stack direction="row" spacing={1} alignItems="center">
         <Typography fontWeight={600} sx={{ flex: 1 }}>
-          {app.fullName}
+          {openPerson ? (
+            <Link component="button" type="button" onClick={() => openPerson(app.membershipId)} sx={{ fontWeight: 600 }}>
+              {app.fullName}
+            </Link>
+          ) : (
+            app.fullName
+          )}
         </Typography>
         {!waiting && <Chip size="small" color={s.color} variant="outlined" label={s.label} />}
         {waiting && (
@@ -81,7 +104,7 @@ function ApplicantRow({ app, live, busy, onSelect }: { app: OpenShiftApplication
   );
 }
 
-function OpenShiftCard({ item, highlighted }: { item: OpenShift; highlighted: boolean }) {
+function OpenShiftCard({ item, highlighted, openPerson }: { item: OpenShift; highlighted: boolean; openPerson?: (id: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (highlighted) ref.current?.scrollIntoView?.({ block: 'center' });
@@ -109,6 +132,8 @@ function OpenShiftCard({ item, highlighted }: { item: OpenShift; highlighted: bo
   }
 
   const waiting = item.applications.filter((a) => a.status === 'APPLIED');
+  const now = new Date();
+  const risk = startRisk(item, now);
   return (
     <Card
       ref={ref}
@@ -121,6 +146,8 @@ function OpenShiftCard({ item, highlighted }: { item: OpenShift; highlighted: bo
           <Typography fontWeight={700} sx={{ flex: 1 }}>
             {fmtShiftRange(item)} · {item.branchName}
           </Typography>
+          {risk === 'empty' && <StatusBadge status="critical" label={`${startsInText(hoursToStart(item, now))} sonra başlıyor, başvuran yok`} />}
+          {risk === 'soon' && <StatusBadge status="behind" label={`${startsInText(hoursToStart(item, now))} sonra başlıyor`} />}
           <Chip size="small" color={state.color} label={item.state === 'FILLED' && item.filledName ? `Verildi: ${item.filledName}` : state.label} />
         </Stack>
         {item.note && (
@@ -145,7 +172,7 @@ function OpenShiftCard({ item, highlighted }: { item: OpenShift; highlighted: bo
             </Typography>
             <Box component="ul" aria-label="Başvuranlar" sx={{ m: 0, p: 0 }}>
               {item.applications.map((a) => (
-                <ApplicantRow key={a.id} app={a} live={live} busy={select.isPending} onSelect={() => choose(a.id)} />
+                <ApplicantRow key={a.id} app={a} live={live} busy={select.isPending} onSelect={() => choose(a.id)} openPerson={openPerson} />
               ))}
             </Box>
           </>
@@ -179,6 +206,40 @@ function OpenShiftCard({ item, highlighted }: { item: OpenShift; highlighted: bo
         onConfirm={() => cancel.mutate(undefined, { onSuccess: () => setCancelling(false) })}
       />
     </Card>
+  );
+}
+
+/** Üstteki dört kart: açık, seçim bekleyen, doldurma oranı, doldurma süresi. */
+function OpenShiftTiles({ stats }: { stats: ReturnType<typeof openShiftStats> }) {
+  return (
+    <Grid container spacing={1.5} sx={{ mb: 2 }}>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Açık vardiya"
+          value={stats.open}
+          trend={stats.emptySoon ? 'bad' : 'neutral'}
+          note={stats.emptySoon ? `${stats.emptySoon} tanesi 48 saat içinde başlıyor, başvuran yok` : stats.open ? 'yakında başlayan boş vardiya yok' : 'şu an yayında olan yok'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile label="Seçim bekleyen" value={stats.awaitingChoice} note="başvurusu olan, henüz kimse seçilmemiş" />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Doldurma oranı"
+          value={stats.fillPct === null ? '—' : `%${stats.fillPct}`}
+          trend={stats.unfilled ? 'bad' : 'neutral'}
+          note={stats.filled + stats.unfilled ? `son 30 günde ${stats.filled} verildi, ${stats.unfilled} boş kaldı` : 'son 30 günde sonuçlanan yok'}
+        />
+      </Grid>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Doldurma süresi"
+          value={stats.medianFillHours === null ? '—' : startsInText(stats.medianFillHours)}
+          note={stats.avgApplicants === null ? 'yayından seçime, ortanca' : `vardiya başına ortalama ${stats.avgApplicants.toLocaleString('tr-TR')} başvuru`}
+        />
+      </Grid>
+    </Grid>
   );
 }
 
@@ -263,12 +324,19 @@ export function OpenShiftsPanelPage() {
   const open = useOpenShifts('OPEN', true, branchId || undefined);
   const openList = open.data ?? [];
   const focusDone = !!focusId && open.isSuccess && !openList.some((o) => o.id === focusId);
-  const done = useOpenShifts('DONE', tab === 'DONE' || focusDone, branchId || undefined);
-  const focusedDone = focusDone ? (done.data ?? []).find((o) => o.id === focusId) : undefined;
-  const sorted = focusId ? [...openList.filter((o) => o.id === focusId), ...openList.filter((o) => o.id !== focusId)] : openList;
+  // Sonuçlananlar özet kartları için de gerekir (son 30 gün).
+  const done = useOpenShifts('DONE', true, branchId || undefined);
+  const doneList = done.data ?? [];
+  const focusedDone = focusDone ? doneList.find((o) => o.id === focusId) : undefined;
+  const sorted = arrangeOpen(openList, focusId);
   const current = tab === 'OPEN' ? open : done;
-  const list = tab === 'OPEN' ? sorted : (done.data ?? []);
+  const list = tab === 'OPEN' ? sorted : doneList;
   const withApplicants = openList.filter((o) => o.applicantCount > 0).length;
+  const now = useMemo(() => new Date(), [open.dataUpdatedAt]);
+  const stats = openShiftStats(openList, doneList, now);
+  const people = takers(openList, doneList);
+  const navigate = useNavigate();
+  const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
   return (
     <>
@@ -296,6 +364,7 @@ export function OpenShiftsPanelPage() {
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Tüm şubeler" />
         )}
       </Stack>
+      {open.isSuccess && <OpenShiftTiles stats={stats} />}
       {tab === 'OPEN' && withApplicants > 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {withApplicants} açık vardiyada seçim bekleyen başvuru var.
@@ -319,9 +388,33 @@ export function OpenShiftsPanelPage() {
       ) : (
         <Stack spacing={1.5}>
           {list.map((o) => (
-            <OpenShiftCard key={o.id} item={o} highlighted={o.id === focusId} />
+            <OpenShiftCard key={o.id} item={o} highlighted={o.id === focusId} openPerson={openPerson} />
           ))}
         </Stack>
+      )}
+      {people.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <SectionCard title="Kim açık vardiya alıyor" subtitle="Açık vardiyalar ve son 30 günde sonuçlananlar">
+            <SimpleTable head={['Kişi', 'Başvuru', 'Aldığı']} label="Başvuranlar ve alanlar">
+              {people.slice(0, 8).map((p) => (
+                <Row
+                  key={p.id}
+                  cells={[
+                    openPerson ? (
+                      <Link component="button" type="button" onClick={() => openPerson(p.id)}>
+                        {p.name}
+                      </Link>
+                    ) : (
+                      p.name
+                    ),
+                    p.applied,
+                    p.selected,
+                  ]}
+                />
+              ))}
+            </SimpleTable>
+          </SectionCard>
+        </Box>
       )}
       {publishing && branches.data && (
         <PublishDialog branches={branches.data} businesses={businesses.data ?? []} initialBranch={branchId} onClose={() => setPublishing(false)} />
