@@ -653,6 +653,21 @@ export interface Leave {
   /** Yalnızca onaylayan listesinde. */
   shiftConflicts?: number;
   canDecide?: boolean;
+  /** Onaylayan listesinde karar bağlamı. */
+  branchNames?: string[];
+  /** Aynı yıl içinde kullandığı onaylı gün (bu talep hariç). */
+  usedDaysThisYear?: number;
+  /** Aynı şubeden aynı günlere düşen onaylı ya da bekleyen izinler. */
+  overlaps?: LeaveOverlap[];
+}
+
+export interface LeaveOverlap {
+  membershipId: string;
+  personName: string;
+  type: LeaveType;
+  status: LeaveStatus;
+  startDate: string;
+  endDate: string;
 }
 
 export interface StaffPerson {
