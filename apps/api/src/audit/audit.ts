@@ -449,6 +449,17 @@ export const AUDIT_ACTIONS = {
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',
+  // POS-4: adisyon işlemleri ve onay
+  'pos.approval_granted': 'Satış ekranında işlem yerinde onaylandı',
+  'pos.reason_saved': 'İşlem sebebi kaydedildi',
+  'pos.reason_archived': 'İşlem sebebi arşivlendi',
+  'pos.discount_saved': 'İndirim türü kaydedildi',
+  'pos.discount_archived': 'İndirim türü arşivlendi',
+  'pos.ops_policy_updated': 'Servis ücreti ve indirim kuralları değişti',
+  'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
+  'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
+  'pos.promotion_saved': 'Promosyon kaydedildi',
+  'pos.promotion_archived': 'Promosyon arşivlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

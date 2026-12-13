@@ -102,6 +102,26 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(await within(section).findByText(/Ayarlar kaydedildi/)).toBeInTheDocument();
   });
 
+  it('"İşlemler" grubunda altı açıklama zorunluluğu anahtarı görünür ve kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }) }) });
+    const section = await screen.findByRole('region', { name: 'İşletme geneli' });
+    const group = within(section).getByRole('group', { name: 'İşlemler' });
+    expect(within(group).getAllByRole('switch').map((el) => el.closest('label')?.textContent)).toEqual([
+      'İkramda açıklama zorunlu',
+      'İptalde açıklama zorunlu',
+      'Zayide açıklama zorunlu',
+      'Adisyon iptalinde açıklama zorunlu',
+      'İndirimde açıklama zorunlu',
+      'Fiyat değiştirmede açıklama zorunlu',
+    ]);
+    expect(within(group).getByText(/Sebep seçimi her zaman sorulur/)).toBeInTheDocument();
+    await user.click(within(group).getByRole('switch', { name: 'İkramda açıklama zorunlu' }));
+    await user.click(within(section).getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { noteOnTreat: true } });
+  });
+
   it('profilde yalnız değişen anahtar gönderilir ve kalıtım gösterilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ [`PATCH /pos/terminal-profiles/${P1}`]: profile() }) });

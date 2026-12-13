@@ -283,6 +283,14 @@ Yapılanlar:
   profilleri ve altı rol (sipariş terminali ödeme alamaz), ayar kalıtımı
   (işletme → profil → terminal); ürün ve seçenekte "tükendi"; masa raporu
   gerçek masa listesiyle (`docs/pos-3.md`).
+- **POS-4:** adisyon işlemleri ve yerinde onay: ikram, iptal ve zayi (kısmi
+  adet, stokta zayi hareketi), kalem ve adisyon indirimi (tanımlı türler,
+  izinli oranlar, kaldırılabilir), servis ücreti (sabit/yüzde/kişi başı,
+  otomatik), fiyat değiştirme ve açık fiyat, adisyon iptali, masa taşıma,
+  birleştirme (geri alınabilir) ve ürün taşıma; sebep listeleri ve açıklama
+  zorunluluğu, ayrıntılı yetkiler, rol limitleri, onay kuralları ve
+  yöneticinin yerinde PIN'i; değiştirilemez olay günlüğü ve şüpheli işlem
+  günlüğü (`docs/pos-4.md`).
 
 ## Yapı
 

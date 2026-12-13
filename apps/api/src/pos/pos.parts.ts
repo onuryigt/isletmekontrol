@@ -1,4 +1,4 @@
-/** POS-1/POS-1b/POS-2/POS-2b/POS-3: satış ekranı (POS modülü). Bkz. docs/pos-plan.md, docs/pos-1.md, docs/pos-2.md. */
+/** POS-1/POS-1b/POS-2/POS-2b/POS-3/POS-4: satış ekranı (POS modülü). Bkz. docs/pos-plan.md, docs/pos-1.md, docs/pos-2.md. */
 import { PosCatalogService } from './catalog.service';
 import { PosCatalogToolsController, PosImagesController } from './catalog-tools.controller';
 import { PosCatalogToolsService } from './catalog-tools.service';
@@ -13,8 +13,10 @@ import { PosEventsService } from './events.service';
 import { PosFloorAdminService } from './floor-admin.service';
 import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
+import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
+import { PosOpsService } from './ops-admin.service';
 import { PosCatalogD1bController } from './catalog-d1b.controller';
 import { PosCatalogD1bService } from './catalog-d1b.service';
 
-export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosCatalogD1bController];
-export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosCatalogD1bService];
+export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, PosCatalogD1bController];
+export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosCatalogD1bService];

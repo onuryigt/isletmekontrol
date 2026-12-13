@@ -145,6 +145,7 @@ export class PosCatalogService {
             optionGroupConditions: Object.fromEntries(i.optionGroups.filter((g) => g.showWhenOptionIds.length).map((g) => [g.groupId, g.showWhenOptionIds])),
             splitOptionsPerUnit: i.splitOptionsPerUnit,
             printAsSingleLine: i.printAsSingleLine,
+            openPrice: i.openPrice,
             setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
             marginBp: marginBp(i.price, i.taxRateBp, recipe?.cost ?? null),
@@ -401,6 +402,7 @@ export class PosCatalogService {
           nameI18n: jsonOrNull(names),
           splitOptionsPerUnit: dto.splitOptionsPerUnit ?? false,
           printAsSingleLine: dto.printAsSingleLine ?? false,
+          openPrice: dto.openPrice ?? false,
           sortOrder: (max._max.sortOrder ?? -1) + 1,
           updatedByName: name,
         },
@@ -449,6 +451,7 @@ export class PosCatalogService {
           ...(dto.saleUnit !== undefined ? { saleUnit: dto.saleUnit } : {}),
           ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
           ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
+          ...(dto.openPrice !== undefined ? { openPrice: dto.openPrice } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
@@ -632,6 +635,8 @@ export class PosCatalogService {
           barcodes: i.barcodes.map((b) => b.barcode),
           splitOptionsPerUnit: i.splitOptionsPerUnit,
           printAsSingleLine: i.printAsSingleLine,
+          // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
+          ...(i.openPrice ? { openPrice: true } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.

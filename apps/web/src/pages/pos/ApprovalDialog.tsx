@@ -1,0 +1,271 @@
+/**
+ * POS-4: yerinde yönetici onayı. Sunucu işlemi 403 POS_APPROVAL_REQUIRED ile
+ * reddedince açılır: neyin onaylandığı (işlem, tutar, sebepler), onaylayabilecek
+ * kişiler ve PIN tuş takımı. PIN yalnız bu pencerenin durumunda yaşar; pencere
+ * kapanınca (bileşen kalkınca) hiçbir yerde tutulmaz.
+ */
+import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
+import GppMaybeOutlinedIcon from '@mui/icons-material/GppMaybeOutlined';
+import LockIcon from '@mui/icons-material/Lock';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
+import { APPROVAL_REASON_LABEL, type ApprovalRequest, type Approver, errorCode, opsErrorText } from '../../lib/posTicketOps';
+import { PIN_MAX, PIN_MIN } from './PinScreen';
+import { Initials, Kbd, useFocusRing } from './ui';
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toLocaleUpperCase('tr-TR'))
+    .join('');
+
+export function ApprovalDialog({
+  request,
+  summary,
+  onSubmit,
+  onClose,
+  loadApprovers,
+}: {
+  request: ApprovalRequest;
+  /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
+  summary?: string | null;
+  /** Komutu onayla yeniden gönderir; hata fırlatırsa pencere gösterir. */
+  onSubmit(approval: { membershipId: string; pin: string }): Promise<void>;
+  onClose(): void;
+  /** Liste gelmediyse onaylayabilecekleri yeniden okur. */
+  loadApprovers?(): Promise<Approver[]>;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
+  const [loadingList, setLoadingList] = useState(false);
+  const [who, setWho] = useState<string | null>(request.approvers?.length === 1 ? request.approvers[0].membershipId : null);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState<Set<string>>(() => new Set());
+  const pinRef = useRef(pin);
+  pinRef.current = pin;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  const reload = useCallback(async () => {
+    if (!loadApprovers) return;
+    setLoadingList(true);
+    try {
+      const list = await loadApprovers();
+      setApprovers(list);
+      if (list.length === 1) setWho(list[0].membershipId);
+    } catch (err) {
+      setError(opsErrorText(err));
+    } finally {
+      setLoadingList(false);
+    }
+  }, [loadApprovers]);
+
+  // Liste yanıtta yoksa (eski gövde) bir kez okunur.
+  useEffect(() => {
+    if (request.approvers === null) void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = useCallback(
+    async (value: string) => {
+      if (busyRef.current || !who || value.length < PIN_MIN) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await onSubmit({ membershipId: who, pin: value });
+      } catch (err) {
+        setPin('');
+        const code = errorCode(err);
+        if (code === 'POS_PIN_LOCKED') setLocked((s) => new Set(s).add(who));
+        if (code === 'POS_APPROVER_INVALID' || code === 'POS_APPROVER_SELF' || code === 'POS_PIN_LOCKED') setWho(null);
+        setError(opsErrorText(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [who, onSubmit],
+  );
+
+  const press = useCallback(
+    (k: string) => {
+      if (busyRef.current) return;
+      if (k === 'back') return setPin((p) => p.slice(0, -1));
+      if (k === 'ok') return void submit(pinRef.current);
+      if (!who) return setError('Önce onaylayacak kişiyi seçin.');
+      const next = (pinRef.current + k).slice(0, PIN_MAX);
+      setPin(next);
+      setError(null);
+      if (next.length === PIN_MAX) void submit(next);
+    },
+    [submit, who],
+  );
+
+  const list = approvers ?? [];
+  const canSubmit = !!who && pin.length >= PIN_MIN && !busy;
+
+  return (
+    <Dialog
+      open
+      onClose={busy ? undefined : onClose}
+      aria-labelledby={titleId}
+      fullWidth
+      maxWidth="sm"
+      onKeyDown={(e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+          press(e.key);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          press('back');
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          press('ok');
+        }
+      }}
+    >
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+        <GppMaybeOutlinedIcon sx={{ color: ds.warn }} aria-hidden />
+        Yönetici onayı
+      </DialogTitle>
+      <DialogContent>
+        <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}` }} aria-label="Onaylanacak işlem">
+          <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+            <Typography fontWeight={700}>{request.actionLabel}</Typography>
+            {request.amount > 0 && (
+              <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {fmtMoney(request.amount)}
+              </Typography>
+            )}
+          </Stack>
+          {summary && (
+            <Typography variant="body2" color="text.secondary">
+              {summary}
+            </Typography>
+          )}
+          {request.reasons.length > 0 && (
+            <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.5 }}>
+              {request.reasons.map((r) => (
+                <Chip key={r} size="small" label={APPROVAL_REASON_LABEL[r] ?? r} variant="outlined" />
+              ))}
+            </Stack>
+          )}
+          {request.details.length > 0 && (
+            <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, color: ds.ink2, fontSize: 14 }}>
+              {request.details.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </Box>
+          )}
+        </Box>
+
+        <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
+          Onaylayacak kişi
+        </Typography>
+        {loadingList ? (
+          <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
+            <CircularProgress size={24} aria-label="Yükleniyor" />
+          </Box>
+        ) : list.length ? (
+          <Box role="radiogroup" aria-labelledby={`${titleId}-who`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1, mb: 2 }}>
+            {list.map((a) => {
+              const on = a.membershipId === who;
+              const isLocked = locked.has(a.membershipId);
+              return (
+                <ButtonBase
+                  key={a.membershipId}
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={isLocked ? `${a.name} (PIN kilitli)` : a.name}
+                  disabled={busy || isLocked}
+                  onClick={() => {
+                    setWho(a.membershipId);
+                    setPin('');
+                    setError(null);
+                  }}
+                  sx={{ justifyContent: 'flex-start', gap: 1, p: 1, minHeight: 52, borderRadius: '10px', border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, opacity: isLocked ? 0.55 : 1, ...ring }}
+                >
+                  <Initials text={initialsOf(a.name)} size={32} muted={isLocked} />
+                  <Typography fontWeight={600} sx={{ textAlign: 'left', lineHeight: 1.2 }}>
+                    {a.name}
+                  </Typography>
+                  {isLocked && <LockIcon sx={{ fontSize: 16, ml: 'auto', color: ds.warn }} aria-hidden />}
+                </ButtonBase>
+              );
+            })}
+          </Box>
+        ) : (
+          <Alert
+            severity="warning"
+            sx={{ mb: 2 }}
+            action={
+              loadApprovers ? (
+                <Button color="inherit" size="small" onClick={() => void reload()}>
+                  Yenile
+                </Button>
+              ) : undefined
+            }
+          >
+            Bu işlemi onaylayabilecek, PIN'i tanımlı bir yönetici yok. Panel › Satış ekranı › Personel PIN'leri'nden tanımlanır.
+          </Alert>
+        )}
+
+        <Box
+          role="status"
+          aria-live="polite"
+          aria-label={who ? `Onay PIN'i: ${pin.length} hane girildi` : "Onay PIN'i: önce kişiyi seçin"}
+          sx={{ display: 'flex', justifyContent: 'center', gap: 1.25, my: 1.5, minHeight: 20 }}
+        >
+          {Array.from({ length: Math.max(PIN_MIN, pin.length + (pin.length < PIN_MAX ? 1 : 0)) }, (_, i) => (
+            <Box key={i} sx={{ width: 16, height: 16, borderRadius: '50%', border: `2px solid ${i < pin.length ? ds.accent : ds.line2}`, bgcolor: i < pin.length ? ds.accent : 'transparent', transition: 'background-color .1s' }} />
+          ))}
+        </Box>
+
+        {error && (
+          <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
+            {error}
+          </Alert>
+        )}
+
+        <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
+          {KEYS.map((k) =>
+            k === 'ok' ? (
+              <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
+                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : 'Onayla'}
+              </Button>
+            ) : (
+              <Button
+                key={k}
+                variant="outlined"
+                color="inherit"
+                disabled={busy}
+                onClick={() => press(k)}
+                aria-label={k === 'back' ? 'Son haneyi sil' : k}
+                sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', ...ring }}
+              >
+                {k === 'back' ? <BackspaceOutlinedIcon /> : k}
+              </Button>
+            ),
+          )}
+        </Box>
+        <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
+          <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
+            Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+          </Button>
+        </Stack>
+      </DialogContent>
+    </Dialog>
+  );
+}

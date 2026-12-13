@@ -6,6 +6,7 @@
 import { ApiError, createApi } from '../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
+import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -44,6 +45,11 @@ export function createPosApi(deps: PosApiDeps) {
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
     setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
       api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    // ---- POS-4 ----
+    /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
+    ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
+    /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
+    approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};

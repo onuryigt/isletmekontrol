@@ -1,6 +1,7 @@
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -16,6 +17,7 @@ import { fmtMoney } from '../../lib/format';
 import type { PaymentKind, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
+import { LineAmount, LineBadges, lineOpsText, RemovedList, SentMark, TotalsBreakdown } from './TicketOpsView';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 type Method = SalePackage['paymentMethods'][number];
@@ -49,6 +51,9 @@ export function TicketPanel({
   context,
   footer,
   title,
+  onLineActions,
+  isDraft,
+  headerAction,
 }: {
   ticket: TicketView | null;
   methods: Method[];
@@ -82,6 +87,13 @@ export function TicketPanel({
   footer?: ReactNode;
   /** Başlık ("Masa 3 · #12"); verilmezse adisyon no. */
   title?: string;
+  // ---- POS-4 ----
+  /** Kalemin işlemleri (ikram, iptal, zayi, indirim, fiyat, taşıma). */
+  onLineActions?(line: ViewLine): void;
+  /** Gönderilmemiş (taslak) kalem mi; kayda geçmiş kalemi silmek iptal/zayi ister. */
+  isDraft?(line: ViewLine): boolean;
+  /** Başlıktaki ek düğme (adisyon işlemleri). */
+  headerAction?: ReactNode;
 }) {
   const locked = readOnly;
   const ds = useDs();
@@ -131,6 +143,7 @@ export function TicketPanel({
             {ticket?.customerLabel ?? 'Müşteri ekle'}
           </Box>
         </Button>
+        {headerAction}
       </Stack>
       {context}
 
@@ -145,6 +158,8 @@ export function TicketPanel({
               const unit = unitOf?.(l) ?? 'PIECE';
               const isKg = unit === 'KG';
               const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} adet`;
+              const opsText = lineOpsText(l);
+              const sentLine = !!isDraft && !l.pending && !isDraft(l);
               return (
                 <Box
                   component="li"
@@ -173,12 +188,14 @@ export function TicketPanel({
                       } else onSelectLine(selected ? null : l.id);
                     }}
                     disabled={l.pending || locked}
-                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
+                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
                     <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>
                       {l.name}
+                      {l.sent && <SentMark />}
                     </Typography>
+                    <LineBadges line={l} />
                     {rows.length > 0 && (
                       <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
                         {rows.map((r, i) => (
@@ -204,7 +221,9 @@ export function TicketPanel({
                       {l.pending ? ' · gönderiliyor' : ''}
                     </Typography>
                   </ButtonBase>
-                  <Typography sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>{fmtMoney(shownTotal(l))}</Typography>
+                  <Typography component="div" sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>
+                    <LineAmount line={l} />
+                  </Typography>
                   <Stack direction="row" alignItems="center" spacing={0.5} sx={{ gridColumn: '1 / -1' }}>
                     {isKg ? (
                       <Button
@@ -237,6 +256,7 @@ export function TicketPanel({
                         <Kbd>+</Kbd>
                         <Kbd>−</Kbd>
                         <Kbd>Del</Kbd>
+                        {onLineActions && <Kbd>F4</Kbd>}
                       </Typography>
                     )}
                     {onNote && (
@@ -249,7 +269,12 @@ export function TicketPanel({
                         <TuneIcon />
                       </IconButton>
                     )}
-                    <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
+                    {onLineActions && (
+                      <IconButton aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts={selected ? 'F4' : undefined} disabled={l.pending || locked} onClick={() => onLineActions(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
+                        <MoreHorizIcon />
+                      </IconButton>
+                    )}
+                    <IconButton aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
                       <DeleteOutlineIcon />
                     </IconButton>
                   </Stack>
@@ -258,7 +283,7 @@ export function TicketPanel({
             })}
           </Box>
         ) : (
-          <Box sx={{ height: '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
+          <Box sx={{ height: ticket?.removed?.length ? 'auto' : '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
             <Box>
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
                 Adisyon boş
@@ -267,9 +292,21 @@ export function TicketPanel({
             </Box>
           </Box>
         )}
+        {!!ticket?.removed?.length && <RemovedList removed={ticket.removed} />}
+        {ticket?.ticketNote && (
+          <Box role="note" aria-label="Adisyon notu" sx={{ mx: 1, mt: 1, px: 1.5, py: 1, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2, fontSize: 14, whiteSpace: 'pre-wrap' }}>
+            <Box component="span" sx={{ fontWeight: 700, mr: 0.75 }}>
+              Not:
+            </Box>
+            {ticket.ticketNote}
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, pb: 2, bgcolor: ds.surface2 }}>
+        {ticket && hasAdjustments(ticket) ? (
+          <TotalsBreakdown ticket={ticket} />
+        ) : (
         <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
           <Typography component="dt" variant="body2">
             Ara toplam (KDV hariç)
@@ -284,6 +321,7 @@ export function TicketPanel({
             {fmtMoney(tax)}
           </Typography>
         </Box>
+        )}
         <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mt: 1, mb: 1.5 }}>
           <Typography sx={{ fontWeight: 700, letterSpacing: '0.06em', fontSize: 13, color: ds.ink2 }}>TOPLAM</Typography>
           <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 32, md: 38 }, lineHeight: 1.1 }}>
@@ -378,5 +416,8 @@ export function childRows(children: readonly TicketChildLine[], depth = 0): Chil
   }
   return out;
 }
+
+/** POS-4: ikram, indirim ya da servis ücreti var (toplam dökümü gösterilir). */
+const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);
 
 const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '10px', width: 44, height: 44 });
