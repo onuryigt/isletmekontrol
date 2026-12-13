@@ -407,6 +407,8 @@ export const COMMAND_TYPES = [
   'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE',
   // POS-4
   'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
+  // POS-4b
+  'APPLY_PROMOTION', 'REMOVE_PROMOTION',
 ] as const;
 
 /** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
@@ -480,4 +482,9 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
   /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  // ---- POS-4b ----
+  /** APPLY_PROMOTION / REMOVE_PROMOTION: elle seçilen promosyon. */
+  @IsOptional() @IsUUID() promotionId?: string;
+  /** APPLY_PROMOTION: kupon kodu (büyük/küçük harf duyarsız). */
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 32) couponCode?: string;
 }

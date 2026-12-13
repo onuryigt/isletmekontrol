@@ -4,7 +4,7 @@ import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, P
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { REASON_KINDS, ReasonKind } from './ops-policy';
-import { ApprovalsQueryDto, ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PreviewRulesDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { ApprovalsQueryDto, ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PreviewRulesDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto, PromotionListQueryDto } from './ops.dto';
 import { PosOpsService } from './ops-admin.service';
 import { PosApprovalsService } from './ops-approvals.service';
 import { PosAuthService } from './pos-auth.service';
@@ -90,8 +90,8 @@ export class PosOpsAdminController {
 
   @Get('promotions')
   @RequirePermission('POS_MANAGE')
-  promotions(@CurrentAccess() access: Access, @Query() q: OpsQueryDto) {
-    return this.ops.promotions(access, q.businessId);
+  promotions(@CurrentAccess() access: Access, @Query() q: PromotionListQueryDto) {
+    return this.ops.promotions(access, q.businessId, q.includeArchived === 'true');
   }
 
   @Post('promotions')

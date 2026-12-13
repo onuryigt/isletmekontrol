@@ -7393,6 +7393,8 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  /// POS-4b: adisyonda elle ya da kupon koduyla seçilen promosyonlar (koşulu tutmasa da seçili kalır).
+  selectedPromoIds     String[]        @default([]) @map("selected_promo_ids") @db.Uuid
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
@@ -8091,6 +8093,17 @@ model PosPromotion {
   payQty             Int?      @map("pay_qty")
   /// LINE (kalemlere) ya da TICKET (kapsamdaki kalemlerin toplamına tek indirim).
   scope              String    @default("LINE")
+  // ---- POS-4b ----
+  /// AUTO (otomatik), MANUAL (personel adisyonda seçer), COUPON (kupon koduyla).
+  applyMode          String    @default("AUTO") @map("apply_mode")
+  /// Kupon kodu: işletmede büyük/küçük harf duyarsız tekil (arşivde olmayanlar arasında; göçte ifade indeksi).
+  couponCode         String?   @map("coupon_code")
+  /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
+  usageLimit         Int?      @map("usage_limit")
+  /// effectType CONDITIONS iken kampanya koşulları: [{title, primary:{qty,itemIds,categoryIds}, secondary:{…}, effectType, effectValue}].
+  conditions         Json?
+  /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
+  schedule           Json?
   archivedAt         DateTime? @map("archived_at")
   updatedByName      String?   @map("updated_by_name")
   createdAt          DateTime  @default(now()) @map("created_at")

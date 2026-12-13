@@ -13,11 +13,12 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
-import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { activeAt } from './promotions';
+import { assertCouponFree, couponClash, promoData, promotionRows } from './promo-admin';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -420,56 +421,13 @@ export class PosOpsService {
 
   // ---- Promosyonlar ----
 
-  private promoData(dto: PromotionDto) {
-    if (dto.dailyStart && !HHMM.test(dto.dailyStart)) throw bad('POS_PROMO_INVALID', 'Başlangıç saati SS:DD olmalı.');
-    if (dto.dailyEnd && !HHMM.test(dto.dailyEnd)) throw bad('POS_PROMO_INVALID', 'Bitiş saati SS:DD olmalı.');
-    if (!!dto.dailyStart !== !!dto.dailyEnd) throw bad('POS_PROMO_INVALID', 'Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
-    if (dto.dailyStart && dto.dailyStart === dto.dailyEnd) throw bad('POS_PROMO_INVALID', 'Günlük saat aralığının başı ve sonu aynı olamaz.');
-    if (dto.startsAt && dto.endsAt && new Date(dto.startsAt) >= new Date(dto.endsAt)) throw bad('POS_PROMO_INVALID', 'Bitiş tarihi başlangıçtan sonra olmalı.');
-    const value = dto.effectValue ?? 0;
-    if (dto.effectType === 'PERCENT' && (value < 1 || value > 10_000)) throw bad('POS_PROMO_INVALID', 'Yüzde 0 ile 100 arasında olmalı.');
-    if ((dto.effectType === 'AMOUNT' || dto.effectType === 'FIXED_PRICE') && value < (dto.effectType === 'AMOUNT' ? 1 : 0)) throw bad('POS_PROMO_INVALID', 'Tutarı girin.');
-    if (dto.effectType === 'BUY_X_PAY_Y' && (!dto.buyQty || !dto.payQty || dto.payQty >= dto.buyQty)) throw bad('POS_PROMO_INVALID', '"X al Y öde"de Y, X\'ten küçük olmalı.');
-    if (dto.effectType !== 'PERCENT' && dto.effectType !== 'AMOUNT' && dto.scope === 'TICKET') throw bad('POS_PROMO_INVALID', 'Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
-    return {
-      name: dto.name,
-      description: dto.description ?? null,
-      active: dto.active ?? true,
-      priority: dto.priority ?? 0,
-      stackable: dto.stackable ?? false,
-      itemIds: dto.itemIds ?? [],
-      categoryIds: dto.categoryIds ?? [],
-      triggerItemIds: dto.triggerItemIds ?? [],
-      triggerCategoryIds: dto.triggerCategoryIds ?? [],
-      triggerQty: dto.triggerQty ?? 1,
-      minSubtotal: dto.minSubtotal ?? null,
-      orderTypes: dto.orderTypes ?? [],
-      branchIds: dto.branchIds ?? [],
-      requireCustomer: dto.requireCustomer ?? false,
-      startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
-      endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
-      weekdays: [...new Set(dto.weekdays ?? [])].sort(),
-      dailyStart: dto.dailyStart ?? null,
-      dailyEnd: dto.dailyEnd ?? null,
-      effectType: dto.effectType,
-      effectValue: dto.effectType === 'BUY_X_PAY_Y' ? 0 : value,
-      buyQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.buyQty! : null,
-      payQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.payQty! : null,
-      scope: dto.scope ?? 'LINE',
-    };
-  }
-
-  promotions(access: Access, businessId: string) {
+  /** POS-4b: arşivdekiler yalnız `includeArchived` ile; her satırda durum, biçimli dönem, kullanım ve ciro etkisi. */
+  promotions(access: Access, businessId: string, includeArchived = false) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true, archivedAt: true } });
       if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
-      const rows = await tx.posPromotion.findMany({ where: { businessId }, orderBy: [{ archivedAt: 'asc' }, { priority: 'desc' }, { name: 'asc' }] });
-      const now = new Date();
-      return {
-        business: { id: b.id, name: b.name, timezone: b.timezone },
-        promotions: rows.map(({ accountId: _a, businessId: _b, archivedAt, ...p }) => ({ ...p, archived: !!archivedAt, activeNow: p.active && !archivedAt && activeAt(p, now, b.timezone) })),
-      };
+      return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotions: await promotionRows(tx, businessId, b.timezone, { includeArchived }) };
     });
   }
 
@@ -477,8 +435,10 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
-      const data = this.promoData(dto);
-      const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } });
+      const tz = (await tx.business.findUnique({ where: { id: dto.businessId }, select: { timezone: true } }))!.timezone;
+      const data = promoData(dto, tz);
+      await assertCouponFree(tx, dto.businessId, data.couponCode, null);
+      const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } }).catch(couponClash);
       await audit(tx, access, { action: 'pos.promotion_saved', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, effectType: p.effectType } });
       await this.notify(tx, dto.businessId);
       return { id: p.id };
@@ -490,8 +450,11 @@ export class PosOpsService {
       const p = await tx.posPromotion.findUnique({ where: { id } });
       if (!p) throw new NotFoundException('Promosyon bulunamadı.');
       this.assert(access, p.businessId);
-      const data = this.promoData(dto);
-      await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}), updatedByName: await actorName(tx, access) } });
+      const tz = (await tx.business.findUnique({ where: { id: p.businessId }, select: { timezone: true } }))!.timezone;
+      const data = promoData(dto, tz);
+      const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
+      if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);
+      await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (p.archivedAt ?? new Date()) : null } : {}), updatedByName: await actorName(tx, access) } }).catch(couponClash);
       await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name } });
       await this.notify(tx, p.businessId);
       return { ok: true };
