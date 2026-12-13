@@ -2,7 +2,8 @@
  * Gider ve kasa ayarları: şubelerin kapanış ayarları (zorunluluk,
  * hatırlatma saati, kabul edilen fark, gün sonu e-postası), kasa
  * kapanışındaki ödeme kalemleri ve gider kategorileri. Kalem ve kategoriler
- * silinmez, arşivlenir: geçmiş kayıtlar bozulmaz.
+ * silinmez, arşivlenir: geçmiş kayıtlar bozulmaz. Sekme, işletme ve arşiv
+ * görünümü adres çubuğunda durur (57. aşama): ?sekme=kalemler&arsiv=1
  */
 import {
   Alert,
@@ -22,6 +23,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
@@ -168,8 +170,36 @@ function ItemRow({ name, detail, archived, canManage, onEdit, onToggle, busy }: 
   );
 }
 
-function Categories({ businessId }: { businessId: string }) {
+/** Arşivlenen kaydı hemen geri almak için kısa uyarı. */
+function UndoArchive({ name, busy, onUndo, onClose }: { name: string; busy: boolean; onUndo(): void; onClose(): void }) {
+  return (
+    <Alert
+      severity="success"
+      onClose={onClose}
+      action={
+        <Button color="inherit" size="small" onClick={onUndo} disabled={busy}>
+          Geri al
+        </Button>
+      }
+      sx={{ mb: 1 }}
+    >
+      {name} arşivlendi.
+    </Alert>
+  );
+}
+
+/** Kullanımdaki kayıt yokken ya da arşiv boşken tek satırlık bilgi. */
+function EmptyLine({ archive, count }: { archive: boolean; count: number }) {
+  return (
+    <Typography color="text.secondary" sx={{ py: 1 }}>
+      {archive ? 'Arşivde kayıt yok.' : count ? 'Kullanımda kayıt yok; hepsi arşivde.' : 'Henüz kayıt yok.'}
+    </Typography>
+  );
+}
+
+function Categories({ businessId, archive }: { businessId: string; archive: boolean }) {
   const list = useFinanceCategories(businessId, true);
+  const [undo, setUndo] = useState<FinanceCategory | null>(null);
   const [editing, setEditing] = useState<FinanceCategory | 'new' | null>(null);
   const save = useAccountMutation(
     (api, v: { id?: string; name: string }) => (v.id ? api.patch(`/finance/categories/${v.id}`, { name: v.name }) : api.post('/finance/categories', { businessId, name: v.name })),
@@ -177,12 +207,15 @@ function Categories({ businessId }: { businessId: string }) {
   );
   const toggle = useAccountMutation((api, c: FinanceCategory) => api.post(`/finance/categories/${c.id}/${c.archivedAt ? 'restore' : 'archive'}`), SETTINGS_INVALIDATE);
   const data = list.data;
+  const rows = (data?.items ?? []).filter((c) => !!c.archivedAt === archive);
+  const flip = (c: FinanceCategory) => toggle.mutate(c, { onSuccess: () => setUndo(c.archivedAt ? null : c) });
   return (
     <SectionCard
       title="Gider kategorileri"
       subtitle="Arşivlenen kategori yeni giderde seçilemez; eski giderlerde görünmeye devam eder."
       action={
-        data?.canManage && (
+        data?.canManage &&
+        !archive && (
           <Button size="small" variant="outlined" onClick={() => setEditing('new')}>
             Kategori ekle
           </Button>
@@ -191,9 +224,10 @@ function Categories({ businessId }: { businessId: string }) {
     >
       {list.isPending && <Loading rows={2} />}
       <ErrorAlert error={list.error ?? toggle.error} />
-      {data?.items.map((c) => (
-        <ItemRow key={c.id} name={c.name} archived={!!c.archivedAt} canManage={data.canManage} busy={toggle.isPending} onEdit={() => setEditing(c)} onToggle={() => toggle.mutate(c)} />
-      ))}
+      {undo && !archive && <UndoArchive name={undo.name} busy={toggle.isPending} onClose={() => setUndo(null)} onUndo={() => toggle.mutate({ ...undo, archivedAt: new Date().toISOString() }, { onSuccess: () => setUndo(null) })} />}
+      {data && rows.length === 0 && <EmptyLine archive={archive} count={data.items.length} />}
+      {data &&
+        rows.map((c) => <ItemRow key={c.id} name={c.name} archived={!!c.archivedAt} canManage={data.canManage} busy={toggle.isPending} onEdit={() => setEditing(c)} onToggle={() => flip(c)} />)}
       {data && !data.canManage && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Kategorileri, işletmenin tamamında gider yönetme yetkisi olanlar değiştirebilir.
@@ -217,9 +251,10 @@ function Categories({ businessId }: { businessId: string }) {
   );
 }
 
-function PaymentLines({ businessId }: { businessId: string }) {
+function PaymentLines({ businessId, archive }: { businessId: string; archive: boolean }) {
   const meta = useFinanceMeta();
   const list = useFinancePaymentLines(businessId, true);
+  const [undo, setUndo] = useState<FinancePaymentLine | null>(null);
   const [editing, setEditing] = useState<FinancePaymentLine | 'new' | null>(null);
   const [kind, setKind] = useState<LineKind>('CARD');
   const save = useAccountMutation(
@@ -229,12 +264,15 @@ function PaymentLines({ businessId }: { businessId: string }) {
   );
   const toggle = useAccountMutation((api, l: FinancePaymentLine) => api.post(`/finance/payment-lines/${l.id}/${l.archivedAt ? 'restore' : 'archive'}`), SETTINGS_INVALIDATE);
   const data = list.data;
+  const rows = (data?.items ?? []).filter((l) => !!l.archivedAt === archive);
+  const flip = (l: FinancePaymentLine) => toggle.mutate(l, { onSuccess: () => setUndo(l.archivedAt ? null : l) });
   return (
     <SectionCard
       title="Kasa kapanışındaki ödeme kalemleri"
       subtitle="Kapanış formunda beyan edilen satırlar. Kasadan gelen ödeme adları kalemle eşleşirse sistem tutarı o kaleme yazılır."
       action={
-        data?.canManage && (
+        data?.canManage &&
+        !archive && (
           <Stack direction="row" spacing={1}>
             <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value as LineKind)} sx={{ minWidth: 150 }}>
               {(meta.data?.lineKinds ?? []).filter((k) => k.key !== 'CASH').map((k) => (
@@ -252,16 +290,18 @@ function PaymentLines({ businessId }: { businessId: string }) {
     >
       {list.isPending && <Loading rows={2} />}
       <ErrorAlert error={list.error ?? toggle.error} />
-      {data?.items.map((l) => (
+      {undo && !archive && <UndoArchive name={undo.name} busy={toggle.isPending} onClose={() => setUndo(null)} onUndo={() => toggle.mutate({ ...undo, archivedAt: new Date().toISOString() }, { onSuccess: () => setUndo(null) })} />}
+      {data && rows.length === 0 && <EmptyLine archive={archive} count={data.items.length} />}
+      {rows.map((l) => (
         <ItemRow
           key={l.id}
           name={l.name}
           detail={[l.kindLabel, l.labelMatch.length ? `Kasadaki adlar: ${l.labelMatch.join(', ')}` : null].filter(Boolean).join(' · ')}
           archived={!!l.archivedAt}
-          canManage={data.canManage}
+          canManage={!!data?.canManage}
           busy={toggle.isPending}
           onEdit={() => setEditing(l)}
-          onToggle={l.kind === 'CASH' ? undefined : () => toggle.mutate(l)}
+          onToggle={l.kind === 'CASH' ? undefined : () => flip(l)}
         />
       ))}
       {data && !data.canManage && (
@@ -292,17 +332,37 @@ function PaymentLines({ businessId }: { businessId: string }) {
   );
 }
 
+type SettingsTab = 'branches' | 'lists';
+
 export function FinanceSettingsPage() {
   const settings = useFinanceBranches();
-  const [tab, setTab] = useState<'branches' | 'lists'>('branches');
+  const [search, setSearch] = useSearchParams();
+  const tab: SettingsTab = search.get('sekme') === 'kalemler' ? 'lists' : 'branches';
+  const archive = tab === 'lists' && search.get('arsiv') === '1';
   const items = settings.data?.items ?? [];
   const businesses = [...new Map(items.map((b) => [b.businessId, b.businessName])).entries()];
-  const [businessId, setBusinessId] = useState('');
+  const businessId = search.get('isletme') ?? '';
   const business = businesses.some(([id]) => id === businessId) ? businessId : (businesses[0]?.[0] ?? '');
+  const categories = useFinanceCategories(business, true, tab === 'lists');
+  const lines = useFinancePaymentLines(business, true, tab === 'lists');
+  const archivedCount = (categories.data?.items ?? []).filter((c) => c.archivedAt).length + (lines.data?.items ?? []).filter((l) => l.archivedAt).length;
+  const activeCount = (categories.data?.items.length ?? 0) + (lines.data?.items.length ?? 0) - archivedCount;
+  const put = (patch: Record<string, string | null>) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
+        return next;
+      },
+      { replace: true },
+    );
   return (
     <>
       <PageHeader title="Gider ve kasa ayarları" subtitle="Şubelerin kapanış ayarları, ödeme kalemleri ve gider kategorileri." />
-      <Tabs value={tab} onChange={(_, v: 'branches' | 'lists') => setTab(v)} sx={{ mb: 2 }} aria-label="Ayar grubu">
+      <Tabs value={tab} onChange={(_, v: SettingsTab) => put({ sekme: v === 'lists' ? 'kalemler' : null, arsiv: null })} sx={{ mb: 2 }} aria-label="Ayar grubu">
         <Tab value="branches" label="Şube ayarları" />
         <Tab value="lists" label="Kalemler ve kategoriler" />
       </Tabs>
@@ -317,17 +377,28 @@ export function FinanceSettingsPage() {
       )}
       {tab === 'lists' && business && (
         <Stack spacing={2}>
-          {businesses.length > 1 && (
-            <TextField select size="small" label="İşletme" value={business} onChange={(e) => setBusinessId(e.target.value)} sx={{ maxWidth: 320 }}>
-              {businesses.map(([id, name]) => (
-                <MenuItem key={id} value={id}>
-                  {name}
-                </MenuItem>
-              ))}
-            </TextField>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+            {businesses.length > 1 && (
+              <TextField select size="small" label="İşletme" value={business} onChange={(e) => put({ isletme: e.target.value })} sx={{ minWidth: 240, maxWidth: 320 }}>
+                {businesses.map(([id, name]) => (
+                  <MenuItem key={id} value={id}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            <Tabs value={archive ? 'archive' : 'active'} onChange={(_, v: string) => put({ arsiv: v === 'archive' ? '1' : null })} aria-label="Kayıt görünümü">
+              <Tab value="active" label={categories.data && lines.data ? `Kullanımda (${activeCount})` : 'Kullanımda'} />
+              <Tab value="archive" label={categories.data && lines.data ? `Arşiv (${archivedCount})` : 'Arşiv'} />
+            </Tabs>
+          </Stack>
+          {archive && (
+            <Typography variant="body2" color="text.secondary">
+              Arşivdeki kalem ve kategoriler yeni kayıtlarda seçilemez; eski kayıtlarda görünmeye devam eder. Geri alınca yeniden seçilebilir.
+            </Typography>
           )}
-          <PaymentLines key={`kalem-${business}`} businessId={business} />
-          <Categories key={`kategori-${business}`} businessId={business} />
+          <PaymentLines key={`kalem-${business}`} businessId={business} archive={archive} />
+          <Categories key={`kategori-${business}`} businessId={business} archive={archive} />
         </Stack>
       )}
     </>
