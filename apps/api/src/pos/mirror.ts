@@ -212,6 +212,7 @@ export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
       name: l.name,
       category: l.categoryName,
       productCode: l.code,
+      productKey: l.productKey,
       quantity: l.quantity,
       unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
       total,

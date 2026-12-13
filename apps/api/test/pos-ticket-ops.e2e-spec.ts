@@ -347,6 +347,28 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     await api(waiter).get('/pos/ops').query({ businessId: A.businessId }).expect(403);
   });
 
+  it('zayi edilen kalem reçeteyle stoktan "zayi" hareketi olarak düşer; satılan kısım "satış" olarak', async () => {
+    await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+    const units = (await api(A).get('/stock/units').expect(200)).body.items;
+    const adet = units.find((u: any) => u.abbreviation === 'adet').id;
+    const cat = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Hammadde' }).expect(201)).body.id;
+    const et = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Kebaplık et', unitId: adet, type: 'RAW' }).expect(201)).body.id;
+    const menu = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;
+    const key = menu.items.find((i: any) => i.id === kebapId).productKey;
+    await api(A).post('/stock/recipes').send({ businessId: A.businessId, kind: 'MENU', productKey: key, name: 'Kebap', lines: [{ productId: et, quantity: 2, unitId: adet }] }).expect(201);
+    await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: false }).expect(200);
+    const t = await ticketWith(M(), [[kebapId, 3]]);
+    const r = await cmd(M(), t, { type: 'WASTE_LINE', lineId: t.lines[0].id, quantity: 1, reason: 'Yanlış hazırlandı' });
+    await cmd(M(), r.ticket, { type: 'PAY', paymentMethodId: cash.id, amount: 60_000 });
+    const sale = await saleOf(t.id);
+    // Net: satış 2 × 2 = 4 (eklenince 6 düşüldü, zayiden sonra 2 geri yazıldı), zayi 1 × 2 = 2.
+    const moves = (await db.query(`SELECT source_type, sum(quantity)::float8 AS q, array_agg(DISTINCT type::text ORDER BY type::text) AS types FROM stock_movements WHERE source_id = $1 GROUP BY source_type ORDER BY source_type`, [sale.id])).rows;
+    expect(moves).toEqual([
+      { source_type: 'SALE', q: -4, types: ['SALE', 'SALE_REVERSAL'] },
+      { source_type: 'SALE_WASTE', q: -2, types: ['WASTE'] },
+    ]);
+  });
+
   it('olay günlüğü değiştirilemez', async () => {
     await expect(db.query(`UPDATE pos_ticket_events SET amount = 1 WHERE type = 'VOID_LINE'`)).rejects.toThrow(/değiştirilemez/);
     await expect(db.query(`UPDATE pos_approvals SET approver_name = 'x'`)).rejects.toThrow(/değiştirilemez/);

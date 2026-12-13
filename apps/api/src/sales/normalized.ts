@@ -56,6 +56,8 @@ export interface NormalizedRemovedItem {
   removedByName?: string | null;
   staffId?: string | null;
   staffName?: string | null;
+  /** POS-4: satış ekranının sabit ürün anahtarı (zayinin reçeteyle stoktan düşümü için). */
+  productKey?: string | null;
 }
 
 export type PaymentState = 'SUCCESS' | 'PENDING' | 'FAILED';

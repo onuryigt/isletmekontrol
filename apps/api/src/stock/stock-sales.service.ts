@@ -61,6 +61,19 @@ interface SaleRow {
   status: string;
   type: string;
   items: { name: string; productKey: string | null; quantity: Dec; treat: boolean }[];
+  /** POS-4: zayi olarak çıkarılan kalemler (satış ekranı); reçeteyle zayi hareketi olur. */
+  removedItems?: { name: string; productKey: string | null; quantity: Dec }[];
+}
+
+/** POS-4: satış ekranındaki zayinin stok hareketlerinin kaynak türü. */
+const WASTE_SOURCE = 'SALE_WASTE';
+
+/** İçerik özeti: zayisiz fişte eski özetle aynı (var olan uzlaştırmalar yeniden yapılmaz). */
+function contentHash(s: SaleRow): string {
+  const base = saleContentHash(s);
+  if (!s.removedItems?.length) return base;
+  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}`).sort();
+  return saleContentHash({ ...s, items: [...s.items, ...waste.map((w) => ({ name: 'zayi', productKey: `zayi:${w}`, quantity: ZERO, treat: false }))] });
 }
 
 export interface SyncResult {
@@ -127,15 +140,26 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
   private async loadSales(tx: Tx, where: Prisma.SaleWhereInput): Promise<SaleRow[]> {
     return tx.sale.findMany({
       where,
-      select: { id: true, businessId: true, branchId: true, businessDate: true, soldAt: true, receiptNo: true, status: true, type: true, items: { select: { name: true, productKey: true, quantity: true, treat: true } } },
+      select: {
+        id: true,
+        businessId: true,
+        branchId: true,
+        businessDate: true,
+        soldAt: true,
+        receiptNo: true,
+        status: true,
+        type: true,
+        items: { select: { name: true, productKey: true, quantity: true, treat: true } },
+        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true } },
+      },
       orderBy: { soldAt: 'asc' },
     });
   }
 
-  /** Fişin şimdiye kadar yazılmış satış hareketleri: depo|kart → işaretli toplam. */
-  private async postedOf(tx: Tx, saleIds: string[]) {
+  /** Fişin şimdiye kadar yazılmış satış (ya da zayi) hareketleri: depo|kart → işaretli toplam. */
+  private async postedOf(tx: Tx, saleIds: string[], sourceType = 'SALE') {
     const rows = saleIds.length
-      ? await tx.stockMovement.groupBy({ by: ['sourceId', 'warehouseId', 'productId'], where: { sourceType: 'SALE', sourceId: { in: saleIds } }, _sum: { quantity: true } })
+      ? await tx.stockMovement.groupBy({ by: ['sourceId', 'warehouseId', 'productId'], where: { sourceType, sourceId: { in: saleIds } }, _sum: { quantity: true } })
       : [];
     const out = new Map<string, Map<string, Dec>>();
     for (const r of rows) {
@@ -157,6 +181,12 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       for (const [k, q] of m) {
         const [warehouseId, productId] = k.split('|');
         inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE_REVERSAL' : 'SALE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: 'SALE', sourceId: saleId, note });
+      }
+    // POS-4: satış ekranı zayisi de geri alınır.
+    for (const [saleId, m] of await this.postedOf(tx, saleIds, WASTE_SOURCE))
+      for (const [k, q] of m) {
+        const [warehouseId, productId] = k.split('|');
+        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: WASTE_SOURCE, sourceId: saleId, note });
       }
     if (inputs.length) await this.ledger.post(tx, { accountId, userId: null, name: SALE_ACTOR_NAME }, inputs, { allowNegative: true });
     return inputs.length;
@@ -243,7 +273,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const existingOf = new Map(existing.map((e) => [e.saleId, e]));
     const work = sales.filter((s) => {
       const e = existingOf.get(s.id);
-      return opts.force || !e || e.insufficientCount > 0 || e.contentHash !== saleContentHash(s);
+      return opts.force || !e || e.insufficientCount > 0 || e.contentHash !== contentHash(s);
     });
     result.processed = sales.length;
     if (!work.length) return result;
@@ -251,6 +281,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     for (const b of new Set(work.map((s) => s.businessId))) dataOf.set(b, await loadRecipeData(tx, b));
     const warehouseOf = await this.salesWarehouses(tx, [...new Set(work.map((s) => s.branchId))]);
     const posted = await this.postedOf(tx, work.map((s) => s.id));
+    const postedWaste = await this.postedOf(tx, work.map((s) => s.id), WASTE_SOURCE);
     const actor: LedgerActor = { accountId, userId: null, name: SALE_ACTOR_NAME };
 
     for (const sale of work) {
@@ -291,6 +322,23 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
           t.lines.push({ name: `Stok yetersiz: ${names.join(', ')}`.slice(0, 200), key: null, quantity: 0, status: 'INSUFFICIENT' });
         }
       }
+      // POS-4: satış ekranında zayi edilen kalemler reçeteyle "zayi" hareketi olur (adisyon iptal edilse de zayi kalır).
+      const wasteHave = postedWaste.get(sale.id) ?? new Map<string, Dec>();
+      const wasteHere = new Map<string, Dec>();
+      for (const [k, q] of wasteHave) {
+        const [wh, productId] = k.split('|');
+        if (wh === warehouseId) wasteHere.set(productId, q);
+        else inputs.push({ warehouseId: wh, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: day, sourceType: WASTE_SOURCE, sourceId: sale.id, note: null });
+      }
+      if (warehouseId) {
+        const waste = sale.removedItems?.length
+          ? this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: sale.removedItems.map((i) => ({ ...i, treat: false })) }, setting, data)
+          : { consumption: new Map<string, Dec>(), lines: [] as SyncLine[] };
+        for (const [productId, q] of deductionDelta(waste.consumption, wasteHere)) {
+          inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE' : 'WASTE_REVERSAL', quantity: q, businessDate: day, sourceType: WASTE_SOURCE, sourceId: sale.id, note: sale.receiptNo ? `Satış ekranı zayisi, fiş ${sale.receiptNo}` : 'Satış ekranı zayisi' });
+        }
+        for (const l of waste.lines) t.lines.push({ ...l, name: `Zayi: ${l.name}`.slice(0, 200) });
+      }
       if (inputs.length) await this.ledger.post(tx, actor, inputs, { allowNegative: true });
       const status: SaleSyncStatus = !warehouseId ? 'SKIPPED' : (t.status ?? 'SKIPPED');
       const row = {
@@ -300,7 +348,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         businessDate: day,
         receiptNo: sale.receiptNo,
         status,
-        contentHash: saleContentHash(sale),
+        contentHash: contentHash(sale),
         lines: t.lines as unknown as Prisma.InputJsonValue,
         missingCount: t.lines.filter((l) => l.status === 'NO_RECIPE').length,
         insufficientCount: insufficient,

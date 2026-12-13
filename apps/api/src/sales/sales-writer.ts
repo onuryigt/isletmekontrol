@@ -107,7 +107,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         name: r.name,
         category: r.category,
         productCode: r.productCode,
-        productKey: productKeyOf(r.name, r.productCode),
+        productKey: r.productKey || productKeyOf(r.name, r.productCode),
         categoryKey: categoryKeyOf(r.category),
         quantity: new Prisma.Decimal(r.quantity),
         unitPrice: r.unitPrice,

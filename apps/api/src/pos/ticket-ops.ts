@@ -272,6 +272,8 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
         total: lineTotal(r.unitPrice, q),
         discountValue: splitAmount,
         sortOrder: r.sortOrder,
+        // Ayrılan kalem kalanın hemen arkasında görünsün (sıra eşitse zamana bakılır).
+        createdAt: new Date(r.createdAt.getTime() + 1),
       },
     });
     idMap.set(r.id, row.id);
