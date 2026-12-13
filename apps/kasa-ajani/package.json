@@ -1,0 +1,17 @@
+{
+  "name": "kasa-ajani",
+  "version": "1.0.0",
+  "private": true,
+  "description": "İşletme paneli için yerel kasa ajanı: kasa bilgisayarındaki satış dosyalarını okuyup panele gönderir.",
+  "type": "module",
+  "bin": {
+    "kasa-ajani": "bin/kasa-ajani.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bin/kasa-ajani.js",
+    "test": "node --test"
+  }
+}

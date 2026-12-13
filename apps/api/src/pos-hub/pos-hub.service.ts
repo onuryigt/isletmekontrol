@@ -20,6 +20,7 @@ import { moduleDisabled } from '../modules/errors';
 import { normKey } from '../sales/parse';
 import { categoryKeyOf, paymentKeyOf, PAYMENT_LABEL, productKeyOf, rateText, taxKeyOf } from '../sales/normalized';
 import { adapterList, getAdapter } from './adapters';
+import { agentStatus, sourceCounters } from './agent-status';
 import { AdapterError } from './adapters/types';
 import {
   CreateCategoryDto,
@@ -220,6 +221,21 @@ export class PosHubService {
       const unmapped = new Map<string, Partial<Record<PosMappingKind, number>>>();
       for (const r of unmappedRows) unmapped.set(r.source_id, { ...(unmapped.get(r.source_id) ?? {}), [r.kind]: r.n });
       const uncat = new Map(uncategorized.map((r) => [r.source_id, r.n]));
+      // 52. aşama: son 24 saatin kabul / ret sayaçları ve yerel ajan özeti.
+      const counters = await sourceCounters(tx, ids, new Date(now.getTime() - 86_400_000));
+      const agentRows = ids.length
+        ? await tx.posAgent.findMany({ where: { sourceId: { in: ids } }, select: { sourceId: true, lastHeartbeatAt: true, key: { select: { revokedAt: true } } } })
+        : [];
+      const agentSummary = new Map<string, { total: number; ok: number; late: number; down: number }>();
+      for (const a of agentRows) {
+        const c = agentSummary.get(a.sourceId) ?? { total: 0, ok: 0, late: 0, down: 0 };
+        const st = a.key.revokedAt ? 'DOWN' : agentStatus(a.lastHeartbeatAt, now);
+        c.total += 1;
+        if (st === 'OK') c.ok += 1;
+        else if (st === 'LATE') c.late += 1;
+        else c.down += 1;
+        agentSummary.set(a.sourceId, c);
+      }
       return {
         adapters: adapterList(),
         sources: sources.map((s) => {
@@ -255,6 +271,13 @@ export class PosHubService {
             lastDataAt: s.lastDataAt,
             staleAfterMinutes: staleAfter,
             stale,
+            downAfterMinutes: s.downAfterMinutes,
+            down: s.downAfterMinutes !== null && !s.pausedAt && (!s.lastDataAt || now.getTime() - s.lastDataAt.getTime() > s.downAfterMinutes * 60_000),
+            paused: !!s.pausedAt,
+            pausedAt: s.pausedAt,
+            pauseReason: s.pauseReason,
+            today: counters.get(s.id) ?? null,
+            agents: agentSummary.get(s.id) ?? { total: 0, ok: 0, late: 0, down: 0 },
             reconcileToleranceTl: toTl(s.reconcileTolerance),
             sync:
               s.kind === 'PULL'
@@ -362,6 +385,18 @@ export class PosHubService {
         data.staleNotifiedAt = null;
         fields.push('staleAfterMinutes');
       }
+      if (dto.downAfterMinutes !== undefined) {
+        data.downAfterMinutes = dto.downAfterMinutes;
+        data.downNotifiedAt = null;
+        fields.push('downAfterMinutes');
+      }
+      {
+        const stale = dto.staleAfterMinutes !== undefined ? dto.staleAfterMinutes : s.staleAfterMinutes;
+        const down = dto.downAfterMinutes !== undefined ? dto.downAfterMinutes : s.downAfterMinutes;
+        if (stale !== null && down !== null && down <= stale) {
+          throw new BadRequestException('"Koptu" eşiği, "gecikti" eşiğinden uzun olmalı.');
+        }
+      }
       if (dto.reconcileToleranceTl !== undefined) {
         data.reconcileTolerance = kurus(dto.reconcileToleranceTl);
         fields.push('reconcileTolerance');
@@ -403,6 +438,9 @@ export class PosHubService {
       if (dto.paused !== undefined) {
         const st = syncStateOf(s.syncState);
         data.syncState = { ...st, paused: dto.paused } as unknown as Prisma.InputJsonValue;
+        // 52. aşama: duraklatma bütün kaynaklarda tek alanda tutulur.
+        data.pausedAt = dto.paused ? (s.pausedAt ?? new Date()) : null;
+        if (!dto.paused) data.pauseReason = null;
         if (!dto.paused) data.nextSyncAt = new Date();
         fields.push('paused');
       }
