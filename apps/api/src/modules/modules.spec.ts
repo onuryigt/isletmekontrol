@@ -33,13 +33,16 @@ describe('modül kaydı', () => {
     expect(moduleOfPermission('COUNT_SUBMIT')).toBeUndefined();
   });
 
-  it('stok modülü varsayılan kapalı, tek başına çalışır ve beş iznini kapsar', () => {
+  it('stok modülü varsayılan kapalı, tek başına çalışır ve yedi iznini kapsar', () => {
     expect(getModule('STOCK')).toMatchObject({
       defaultEnabled: false,
       requires: [],
-      permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'],
+      permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'],
     });
     expect(moduleOfPermission('STOCK_ADJUST')).toBe('STOCK');
+    // 50. aşama: envanter sayımı ve depo transferi de stok modülündedir.
+    expect(moduleOfPermission('STOCK_COUNT')).toBe('STOCK');
+    expect(moduleOfPermission('STOCK_TRANSFER')).toBe('STOCK');
     // Kör sayım stok modülüne bağlı değil.
     expect(moduleOfPermission('COUNT_MANAGE')).toBeUndefined();
   });

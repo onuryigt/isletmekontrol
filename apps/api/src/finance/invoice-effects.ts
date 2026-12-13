@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { StockInvoiceEffect } from '../stock/stock-invoices';
 import { balanceEffect, InvoiceKind, PartyType, sideOf } from './ledger';
 
 /** Onay etkilerinin gördüğü belge (kalemleriyle). */
@@ -20,12 +21,15 @@ export interface EffectInvoice {
   description: string | null;
   grandTotal: number;
   expenseCategoryId: string | null;
-  lines: { id: string; productName: string; quantity: number; unit: string; unitPrice: number; base: number; vat: number; total: number }[];
+  /** 50. aşama: stok kalemlerinin gireceği depo (boşsa şubenin satış deposu) ve transfer bağlantısı. */
+  stockWarehouseId?: string | null;
+  stockTransferId?: string | null;
+  lines: { id: string; productName: string; quantity: number; unit: string; unitPrice: number; base: number; vat: number; total: number; stockProductId?: string | null; stockUnitId?: string | null }[];
 }
 
 /** Uygulanan (ya da geri alınan) bir etki: denetim kaydına ve yanıta yazılır. */
 export interface AppliedEffect {
-  key: 'BALANCE' | 'EXPENSE';
+  key: 'BALANCE' | 'EXPENSE' | 'STOCK';
   text: string;
   meta?: Record<string, unknown>;
 }
@@ -47,13 +51,15 @@ const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { mini
  *    aşamanın gider listesine tek bir gider olarak düşer (tutar iki kez
  *    girilmez). Onay kalkınca o gider silinir.
  *
- * 50. aşama stok girişini ve maliyet güncellemesini buraya ekler: kalemler
- * `inv.lines` içinde hazırdır; yeni etki `onApproved` içinde uygulanıp
- * `onReverted` içinde ters çevrilmelidir.
+ * 50. aşama: tedarikçi alış faturasında stok kartına bağlı kalemler stoğa
+ * girer (son alış fiyatı ve reçete maliyetleri güncellenir); iade faturası
+ * stoktan düşer. Ayrıntı: `stock/stock-invoices.ts`.
  */
 @Injectable()
 export class InvoiceEffects {
   now: () => Date = () => new Date();
+
+  constructor(@Optional() private readonly stock?: StockInvoiceEffect) {}
 
   /** Onay anında çalışır. */
   async onApproved(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect[]> {
@@ -93,7 +99,9 @@ export class InvoiceEffects {
       applied.push({ key: 'EXPENSE', text: `Gider kaydı açıldı: ${money(inv.grandTotal)}.`, meta: { expenseId: expense.id, amount: inv.grandTotal } });
     }
 
-    // 50. aşama: stok girişi ve maliyet etkisi buraya eklenecek.
+    // 50. aşama: tedarikçi alış faturasının stok kartına bağlı kalemleri stoğa girer.
+    const stock = await this.stock?.onApproved(tx, access, inv, actor);
+    if (stock) applied.push(stock);
     return applied;
   }
 
@@ -109,7 +117,9 @@ export class InvoiceEffects {
       reverted.push({ key: 'EXPENSE', text: `Açılan gider kaydı silindi: ${money(expense.amount)}.`, meta: { expenseId: expense.id, amount: expense.amount } });
     }
 
-    // 50. aşama: stok ve maliyet etkisinin tersi buraya eklenecek.
+    // 50. aşama: faturadan gelen stok girişi (ya da iade çıkışı) geri alınır.
+    const stock = await this.stock?.onReverted(tx, access, inv, actor);
+    if (stock) reverted.push(stock);
     return reverted;
   }
 

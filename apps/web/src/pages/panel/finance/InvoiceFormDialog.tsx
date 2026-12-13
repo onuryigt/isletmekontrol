@@ -50,7 +50,11 @@ import {
   usePriceHints,
   useVatGroups,
 } from '../../../lib/ledger';
+import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
+import { useProductLookup, useWarehouses } from '../../../lib/stock';
+import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from './common';
 import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
 
@@ -68,6 +72,9 @@ interface LineDraft {
   otv: string;
   tags: LedgerTag[];
   open: boolean;
+  /** Stok kartı (50. aşama); boşsa kalem stoğa işlenmez. */
+  stockProductId: string;
+  stockUnitId: string;
 }
 
 interface Draft {
@@ -91,6 +98,8 @@ interface Draft {
   rounding: string;
   tags: LedgerTag[];
   lines: LineDraft[];
+  /** Onaylanınca stok girişinin yazılacağı depo (50. aşama). */
+  stockWarehouseId: string;
   /** Eşleme: fatura kimliği → TL metni. */
   allocations: Record<string, string>;
 }
@@ -111,7 +120,7 @@ export function unitPriceInput(kurus: number): string {
 }
 
 let lineKey = 0;
-const emptyLine = (vat: string): LineDraft => ({ key: ++lineKey, productName: '', quantity: '1', unit: 'adet', unitPrice: '', vat, vatIncluded: false, discount: '', otv: '', tags: [], open: false });
+const emptyLine = (vat: string): LineDraft => ({ key: ++lineKey, productName: '', quantity: '1', unit: 'adet', unitPrice: '', vat, vatIncluded: false, discount: '', otv: '', tags: [], open: false, stockProductId: '', stockUnitId: '' });
 const rateOf = (vat: string, groups: { id: string; rate: number }[]): number | null => {
   if (vat.startsWith('r:')) return Number(vat.slice(2));
   return groups.find((g) => g.id === vat.slice(2))?.rate ?? null;
@@ -168,7 +177,10 @@ export function InvoiceFormDialog(props: {
           otv: l.otv ? tlInput(l.otv) : '',
           tags: l.tags,
           open: !!(l.discount || l.otv || l.vatIncluded || l.tags.length),
+          stockProductId: l.stockProductId ?? '',
+          stockUnitId: l.stockUnitId ?? '',
         })),
+        stockWarehouseId: invoice.stockWarehouseId ?? '',
         allocations: Object.fromEntries(invoice.allocations.map((a) => [a.invoiceId, tlInput(a.amount)])),
       };
     }
@@ -194,6 +206,7 @@ export function InvoiceFormDialog(props: {
       rounding: '',
       tags: [],
       lines: isMoneyKind(kind) ? [] : [emptyLine('r:20')],
+      stockWarehouseId: '',
       allocations: {},
     };
   });
@@ -217,6 +230,14 @@ export function InvoiceFormDialog(props: {
   const hintOf = (name: string) => hints.data?.items.find((h) => h.productName.toLocaleLowerCase('tr-TR') === name.trim().toLocaleLowerCase('tr-TR'));
   const expenseOk = d.kind === 'PURCHASE' && d.partyType === 'SUPPLIER' && !d.isReturn;
   const categories = useFinanceCategories(businessId, false, expenseOk);
+  // Stok bağlantısı (50. aşama): tedarikçiden alış faturası, stok modülü açık ve stok yetkisi varsa.
+  const { data: access } = useAccess();
+  const stockOk = expenseOk && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']) && !invoice?.stockTransferId;
+  const stockWarehouses = useWarehouses({}, stockOk);
+  const stockLookup = useProductLookup(businessId, stockOk && !!d.stockWarehouseId);
+  const branchWarehouses = (stockWarehouses.data?.items ?? []).filter((w) => !w.archived && w.branchId === d.branchId);
+  const stockProducts = stockLookup.data?.items ?? [];
+  const stockUnits = stockLookup.data?.units ?? [];
   const open = useOpenInvoices(money ? d.partyId : null, d.kind === 'COLLECTION' ? 'COLLECTION' : 'PAYMENT', invoice?.id, money);
 
   const parsed = d.lines.map((l) => ({
@@ -348,6 +369,7 @@ export function InvoiceFormDialog(props: {
           discount: p.discount,
           otv: p.otv,
           tagIds: l.tags.map((t) => t.id),
+          ...(stockOk ? { stockProductId: d.stockWarehouseId && l.stockProductId ? l.stockProductId : null, stockUnitId: d.stockWarehouseId && l.stockProductId && l.stockUnitId ? l.stockUnitId : null } : {}),
         });
       }
       const rounding = signedKurus(d.rounding);
@@ -360,6 +382,7 @@ export function InvoiceFormDialog(props: {
       body.rounding = rounding;
       if (d.kind === 'SALES' || d.kind === 'PURCHASE') body.isReturn = d.isReturn;
       body.expenseCategoryId = expenseOk && d.expenseCategoryId ? d.expenseCategoryId : null;
+      if (stockOk) body.stockWarehouseId = d.stockWarehouseId || null;
     }
     setError(null);
     save.mutate(body, {
@@ -499,6 +522,23 @@ export function InvoiceFormDialog(props: {
             ) : (
               <>
                 <Divider />
+                {stockOk && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Stoğa giriş deposu"
+                    value={branchWarehouses.some((w) => w.id === d.stockWarehouseId) ? d.stockWarehouseId : ''}
+                    onChange={(e) => set({ stockWarehouseId: e.target.value })}
+                    helperText="Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz."
+                  >
+                    <MenuItem value="">Stoğa işleme</MenuItem>
+                    {branchWarehouses.map((w) => (
+                      <MenuItem key={w.id} value={w.id}>
+                        {w.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
                 <Box role="group" aria-label="Kalemler">
                   {d.lines.map((l, i) => {
                     const hint = hintOf(l.productName);
@@ -560,6 +600,35 @@ export function InvoiceFormDialog(props: {
                             </Typography>
                           )}
                         </Stack>
+                        {stockOk && d.stockWarehouseId && (
+                          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
+                            <Box sx={{ flex: 3, minWidth: 200 }}>
+                              <ProductPicker
+                                products={stockProducts}
+                                value={l.stockProductId}
+                                onChange={(p) => setLine(l.key, { stockProductId: p?.id ?? '', stockUnitId: p ? (p.displayUnitId ?? p.unitId) : '' })}
+                                label={`${i + 1}. kalemin stok kartı`}
+                                fullWidth
+                              />
+                            </Box>
+                            {(() => {
+                              const card = stockProducts.find((p) => p.id === l.stockProductId);
+                              const opts = card ? unitsOfFamily(stockUnits, card.family, card.displayUnitId ?? card.unitId) : [];
+                              return (
+                                <TextField select size="small" label="Stok birimi" value={opts.some((u) => u.id === l.stockUnitId) ? l.stockUnitId : ''} onChange={(e) => setLine(l.key, { stockUnitId: e.target.value })} disabled={!card} sx={{ flex: 1, minWidth: 110 }}>
+                                  {opts.map((u) => (
+                                    <MenuItem key={u.id} value={u.id}>
+                                      {u.abbreviation}
+                                    </MenuItem>
+                                  ))}
+                                </TextField>
+                              );
+                            })()}
+                            <Typography variant="caption" color="text.secondary" sx={{ flex: 2 }}>
+                              Boş bırakılırsa bu kalem stoğa işlenmez.
+                            </Typography>
+                          </Stack>
+                        )}
                         {l.open && (
                           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
                             <MoneyField label="Satır iskontosu" value={l.discount} onChange={(v) => setLine(l.key, { discount: v })} sx={{ flex: 1 }} />

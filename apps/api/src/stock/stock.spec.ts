@@ -87,11 +87,12 @@ describe('hareket türleri', () => {
     expect(signFits('ADJUSTMENT', dec(0))).toBe(false);
   });
 
-  it('50. aşamanın türleri ayrılmıştır', () => {
+  it('50. aşamadan sonra ayrılmış tür kalmaz', () => {
     const reserved = Object.entries(MOVEMENT_TYPES)
       .filter(([, t]) => t.reserved)
       .map(([k]) => k);
-    expect(reserved).toEqual(['SALE', 'SALE_REVERSAL', 'COUNT_CORRECTION', 'TRANSFER_OUT', 'TRANSFER_IN']);
+    expect(reserved).toEqual([]);
+    expect(MOVEMENT_TYPES.TRANSFER_REVERSAL.direction).toBe('BOTH');
   });
 });
 

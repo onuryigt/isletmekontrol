@@ -144,6 +144,9 @@ export class InvoiceLineDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) discount?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) otv?: number;
   @TagIds() tagIds?: string[];
+  /** 50. aşama: kalemin bağlı olduğu stok kartı ve birimi (alış faturası onayında stoğa girer). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() stockProductId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() stockUnitId?: string | null;
 }
 
 export class AllocationDto {
@@ -161,6 +164,8 @@ class InvoiceBodyDto {
   @IsOptional() @IsBoolean() isReturn?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsIn(METHODS) paymentMethod?: (typeof METHODS)[number] | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() expenseCategoryId?: string | null;
+  /** 50. aşama: stok kalemleri hangi depoya girer (boşsa şubenin satış deposu). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() stockWarehouseId?: string | null;
   /** Ödeme ve tahsilat tutarı (kuruş). */
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DOC_AMOUNT) amount?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) discount?: number;

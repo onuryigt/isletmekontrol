@@ -24,5 +24,16 @@ export async function stockExport(tx: Tx) {
     entries: entries.map((e) => ({ ...e, lines: linesByEntry.get(e.id) ?? [] })),
     wasteReasons: await tx.stockWasteReason.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] }),
     wastes: wastes.map(({ photoKey, ...w }) => ({ ...w, hasPhoto: !!photoKey })),
+    // 50. aşama
+    settings: await tx.stockSettings.findMany({ orderBy: { createdAt: 'asc' } }),
+    recipes: await tx.stockRecipe.findMany({
+      orderBy: [{ businessId: 'asc' }, { createdAt: 'asc' }],
+      include: { groups: { orderBy: { sortOrder: 'asc' } }, options: { orderBy: { sortOrder: 'asc' } }, lines: { orderBy: { sortOrder: 'asc' } } },
+    }),
+    recipeCosts: await tx.stockRecipeCost.findMany({ orderBy: { createdAt: 'asc' } }),
+    costRecords: await tx.stockCostRecord.findMany({ orderBy: { createdAt: 'asc' } }),
+    saleDeductions: await tx.stockSaleSync.findMany({ orderBy: { syncedAt: 'asc' } }),
+    counts: await tx.stockCount.findMany({ orderBy: [{ countDate: 'asc' }, { createdAt: 'asc' }], include: { lines: true } }),
+    transfers: await tx.stockTransfer.findMany({ orderBy: [{ transferDate: 'asc' }, { createdAt: 'asc' }], include: { lines: { orderBy: { sortOrder: 'asc' } } } }),
   };
 }

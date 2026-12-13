@@ -64,3 +64,8 @@ alınmadıysa kilitlidir. Başka bir modül gerektirmez.
 Fiyatı **yer tutucudur**: şube başına aylık ₺360 (KDV hariç). Gerçek fiyatı
 hesap sahibi belirler; belirlenince `BILLING_PRICING_JSON` içinde
 `{"modulePricesKurus":{"STOCK":…}}` ile verilir.
+
+50. aşamada reçete, birim maliyet, satıştan düşüm, envanter sayımı, depo
+transferi ve tüketim raporu aynı modülün içine eklendi (`docs/asama-50.md`);
+ayrı bir modül ya da ayrı bir fiyat yoktur. Transferin irsaliye ve faturaları
+yalnızca Gider ve kasa modülü de açıksa oluşur.

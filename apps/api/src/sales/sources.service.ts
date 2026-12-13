@@ -14,6 +14,7 @@ import { CreateKeyDto, CreateSourceDto, FileRowsDto, UpdateSourceDto } from './d
 import { mappingProblems, mapRows, MapResult, parseMapping, SalesMapping, tableProblem } from './mapping';
 import type { Cell } from './parse';
 import { insertNew, existingIds } from './sales-writer';
+import { hasSalesHooks, runSalesBeforeDelete } from './sales-hooks';
 
 const PERM = 'SALES_MANAGE';
 const PREVIEW_SALES = 20;
@@ -300,6 +301,10 @@ export class SalesSourcesService {
         if (!imp) throw new NotFoundException('İçe aktarma bulunamadı.');
         await this.loadSource(tx, access, imp.sourceId);
         if (imp.undoneAt) return { removed: 0 };
+        if (hasSalesHooks()) {
+          const doomed = await tx.sale.findMany({ where: { importId }, select: { id: true } });
+          await runSalesBeforeDelete(tx, access.accountId, doomed.map((d) => d.id));
+        }
         const removed = await tx.sale.deleteMany({ where: { importId } });
         await tx.salesImport.update({ where: { id: importId }, data: { undoneAt: new Date() } });
         await audit(tx, this.actor(access), { action: 'sales.import_undone', entityType: 'SALES_IMPORT', entityId: importId, meta: { fileName: imp.fileName, removed: removed.count } });

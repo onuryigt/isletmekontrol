@@ -1,0 +1,659 @@
+/**
+ * Stok 2 (50. aşama): onaylı envanter sayımı.
+ *
+ * Depo başına gün başına bir sayım kartı açılır (aktif ürünler, isteğe bağlı
+ * kategoriler). Sayan kişi miktarları girer ("stokta yok" = 0), kaydeder ve
+ * onaya gönderir. Gönderim anı sayımın anıdır: beklenen miktar o anki
+ * bakiyedir; onaya kadar geçen satış ve girişler farka karışmaz. Sayım
+ * onaylanana kadar stok değişmez. Onayda ("stokları eşitle") onaylanan
+ * satırlar için fark kadar sayım düzeltmesi hareketi yazılır; onay
+ * kaldırılırsa (gerekçeyle) düzeltmeler ters hareketle geri alınır.
+ *
+ * Kör sayım: stok görme yetkisi olmayan sayan kişi beklenen miktarı ve
+ * farkı görmez. 37. aşamanın kör sayımı (kasa/ürün sayım oturumları) ayrı
+ * bir türdür ve değişmedi.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
+import { countDiff } from './stock-calc';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { StockLedger } from './stock-ledger';
+import { ExportFile, exportFile } from './stock-products.service';
+import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CreateCountsDto, ReasonDto } from './stock2.dto';
+
+const COUNT_READERS = ['STOCK_VIEW', 'STOCK_COUNT', 'STOCK_ADJUST'] as const;
+const STATUS_LABEL = { OPEN: 'Sayılıyor', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı' } as const;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+const COUNT_INCLUDE = {
+  warehouse: { select: { name: true } },
+  lines: {
+    include: { product: { select: { name: true, code: true, unitId: true, categoryId: true, archivedAt: true, category: { select: { name: true, sortOrder: true } }, barcodes: { select: { barcode: true } } } } },
+  },
+} satisfies Prisma.StockCountInclude;
+type CountRow = Prisma.StockCountGetPayload<{ include: typeof COUNT_INCLUDE }>;
+
+@Injectable()
+export class StockCountsService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly ledger: StockLedger,
+  ) {}
+
+  /** Depodaki beklenen miktar: bugünkü bakiye − `at` anından sonraki hareketler. */
+  private async expectedAt(tx: Tx, warehouseId: string, productIds: string[], at: Date): Promise<Map<string, Dec>> {
+    if (!productIds.length) return new Map();
+    const [levels, after] = await Promise.all([
+      tx.stockLevel.findMany({ where: { warehouseId, productId: { in: productIds } }, select: { productId: true, quantity: true } }),
+      tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId, productId: { in: productIds }, createdAt: { gt: at } }, _sum: { quantity: true } }),
+    ]);
+    const afterOf = new Map(after.map((a) => [a.productId, a._sum.quantity ?? ZERO]));
+    const out = new Map<string, Dec>();
+    for (const id of productIds) out.set(id, ZERO);
+    for (const l of levels) out.set(l.productId, l.quantity.sub(afterOf.get(l.productId) ?? ZERO));
+    for (const [id, q] of afterOf) if (!levels.some((l) => l.productId === id)) out.set(id, q.neg());
+    return out;
+  }
+
+  private async load(tx: Tx, id: string) {
+    const c = await tx.stockCount.findUnique({ where: { id }, include: COUNT_INCLUDE });
+    if (!c) throw new NotFoundException('Sayım bulunamadı.');
+    return c;
+  }
+
+  private async branchFor(tx: Tx, access: Access, c: { branchId: string }, perms: readonly (typeof COUNT_READERS)[number][]) {
+    return coveredBranch(tx, access, c.branchId, perms);
+  }
+
+  // -------------------------------------------------------------------------
+  // Açma
+  // -------------------------------------------------------------------------
+
+  create(access: Access, dto: CreateCountsDto) {
+    requireAny(access, ['STOCK_COUNT']);
+    return this.db.run(access, async (tx) => {
+      const name = await actorName(tx, access);
+      const created: string[] = [];
+      const skipped: { warehouseId: string; warehouseName: string; countId: string }[] = [];
+      const preview: { warehouseId: string; warehouseName: string; branchName: string; lineCount: number }[] = [];
+      for (const warehouseId of [...new Set(dto.warehouseIds)]) {
+        const { warehouse, branch } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_COUNT'], { active: true });
+        const countDate = documentDay(dto.countDate, branch.tz);
+        const categoryIds = dto.categoryIds ?? [];
+        if (categoryIds.length) {
+          const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
+          if (cats !== new Set(categoryIds).size) throw new BadRequestException('Kategori bu işletmeye ait değil.');
+        }
+        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}) }, select: { id: true } });
+        const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true } });
+        if (existing) {
+          skipped.push({ warehouseId, warehouseName: warehouse.name, countId: existing.id });
+          continue;
+        }
+        preview.push({ warehouseId, warehouseName: warehouse.name, branchName: branch.name, lineCount: products.length });
+        if (dto.dryRun) continue;
+        if (!products.length) throw new BadRequestException(`${warehouse.name}: sayılacak ürün yok.`);
+        const count = await tx.stockCount.create({
+          data: { accountId: access.accountId, businessId: warehouse.businessId, branchId: branch.id, warehouseId, countDate, categoryIds, note: dto.note?.trim() || null, createdById: access.userId, createdByName: name },
+        });
+        await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id })) });
+        created.push(count.id);
+        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length } });
+      }
+      return { dryRun: !!dto.dryRun, created, skipped, preview };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Liste ve ayrıntı
+  // -------------------------------------------------------------------------
+
+  private async listRows(tx: Tx, access: Access, q: CountQueryDto) {
+    const branches = await visibleBranches(tx, access, COUNT_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const rows = await tx.stockCount.findMany({
+      where: {
+        branchId: { in: branches.map((b) => b.id) },
+        countDate: { gte: range.from, lte: range.to },
+        archivedAt: q.archived ? { not: null } : null,
+        ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
+        ...(q.status ? { status: q.status } : {}),
+      },
+      include: { warehouse: { select: { name: true } }, _count: { select: { lines: true } } },
+      orderBy: [{ countDate: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    const counted = rows.length
+      ? await tx.stockCountLine.groupBy({ by: ['countId'], where: { countId: { in: rows.map((r) => r.id) }, countedQuantity: { not: null } }, _count: { _all: true } })
+      : [];
+    const countedOf = new Map(counted.map((c) => [c.countId, c._count._all]));
+    const branchOf = new Map(branches.map((b) => [b.id, b]));
+    const items = rows.map((r) => {
+      const b = branchOf.get(r.branchId)!;
+      const sees = access.coversBranch('STOCK_VIEW', b);
+      return {
+        id: r.id,
+        countDate: iso(r.countDate),
+        status: r.status,
+        statusLabel: STATUS_LABEL[r.status],
+        branchId: r.branchId,
+        branchName: b.name,
+        warehouseId: r.warehouseId,
+        warehouseName: r.warehouse.name,
+        lineCount: r._count.lines,
+        countedCount: countedOf.get(r.id) ?? 0,
+        diffAmount: sees ? r.diffAmount : null,
+        createdByName: r.createdByName,
+        submittedByName: r.submittedByName,
+        approvedByName: r.approvedByName,
+        approvedAt: r.approvedAt,
+        archived: !!r.archivedAt,
+      };
+    });
+    return { items, range };
+  }
+
+  list(access: Access, q: CountQueryDto) {
+    requireAny(access, COUNT_READERS);
+    return this.db.run(access, async (tx) => {
+      const { items, range } = await this.listRows(tx, access, q);
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        items,
+        total: {
+          count: items.length,
+          open: items.filter((i) => i.status === 'OPEN').length,
+          submitted: items.filter((i) => i.status === 'SUBMITTED').length,
+          approved: items.filter((i) => i.status === 'APPROVED').length,
+          diffAmount: items.reduce((s, i) => s + (i.diffAmount ?? 0), 0),
+        },
+        canCreate: access.has('STOCK_COUNT'),
+      };
+    });
+  }
+
+  async export(access: Access, q: CountQueryDto): Promise<ExportFile> {
+    requireAny(access, COUNT_READERS);
+    const { items, range } = await this.db.run(access, (tx) => this.listRows(tx, access, q));
+    type Row = (typeof items)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Sayım tarihi', value: (r) => r.countDate },
+      { header: 'Şube', value: (r) => r.branchName },
+      { header: 'Depo', value: (r) => r.warehouseName },
+      { header: 'Durum', value: (r) => r.statusLabel },
+      { header: 'Ürün sayısı', value: (r) => r.lineCount },
+      { header: 'Sayılan', value: (r) => r.countedCount },
+      { header: 'Fark tutarı (TL)', value: (r) => tl(r.diffAmount) },
+      { header: 'Açan', value: (r) => r.createdByName },
+      { header: 'Onaylayan', value: (r) => r.approvedByName ?? '' },
+    ];
+    return exportFile(`envanter-sayimlari-${range.fromDay}_${range.toDay}`, 'Envanter sayımları', q.format, columns, items, { from: range.fromDay, to: range.toDay });
+  }
+
+  private async detailIn(tx: Tx, access: Access, id: string) {
+    const c = await this.load(tx, id);
+    const branch = await this.branchFor(tx, access, c, COUNT_READERS);
+    const sees = access.coversBranch('STOCK_VIEW', branch);
+    const units = await unitMap(tx);
+    // Açık sayımda beklenen miktar canlıdır (bugünkü bakiye); gönderilmiş sayımda gönderim anınınki.
+    const live = sees && c.status === 'OPEN' ? await this.expectedAt(tx, c.warehouseId, c.lines.map((l) => l.productId), new Date()) : null;
+    const costs = live ? await tx.stockProduct.findMany({ where: { id: { in: c.lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } }) : [];
+    const costOf = new Map(costs.map((p) => [p.id, p.lastCost]));
+    const lines = c.lines
+      .map((l) => {
+        const expected = live ? (live.get(l.productId) ?? ZERO) : l.expectedQuantity;
+        const unitCost = live ? (costOf.get(l.productId) ?? null) : l.unitCost;
+        const d = l.countedQuantity !== null && expected !== null ? countDiff(l.countedQuantity, expected, unitCost) : null;
+        return {
+          id: l.id,
+          productId: l.productId,
+          productName: l.product.name,
+          productCode: l.product.code,
+          barcodes: l.product.barcodes.map((b) => b.barcode),
+          categoryId: l.product.categoryId,
+          categoryName: l.product.category.name,
+          categoryOrder: l.product.category.sortOrder,
+          unitId: l.product.unitId,
+          unit: units.get(l.product.unitId)?.abbreviation ?? '',
+          countedQuantity: num(l.countedQuantity),
+          enteredQuantity: num(l.enteredQuantity),
+          enteredUnit: l.enteredUnitId ? (units.get(l.enteredUnitId)?.abbreviation ?? null) : null,
+          outOfStock: l.outOfStock,
+          countedAt: l.countedAt,
+          countedByName: l.countedByName,
+          approved: l.approved,
+          expectedQuantity: sees ? num(expected) : null,
+          diff: sees && d ? Number(d.diff) : null,
+          diffAmount: sees && d ? d.amount : null,
+          errorRate: sees && d ? d.errorRate : null,
+          unitCost: sees ? num(unitCost) : null,
+          correction: sees ? num(l.correction) : null,
+        };
+      })
+      .sort((a, b) => a.categoryOrder - b.categoryOrder || a.categoryName.localeCompare(b.categoryName, 'tr') || a.productName.localeCompare(b.productName, 'tr'));
+    const counted = lines.filter((l) => l.countedQuantity !== null);
+    return {
+      id: c.id,
+      countDate: iso(c.countDate),
+      status: c.status,
+      statusLabel: STATUS_LABEL[c.status],
+      businessId: c.businessId,
+      branchId: c.branchId,
+      branchName: branch.name,
+      warehouseId: c.warehouseId,
+      warehouseName: c.warehouse.name,
+      note: c.note,
+      blind: !sees,
+      createdByName: c.createdByName,
+      createdAt: c.createdAt,
+      submittedAt: c.submittedAt,
+      submittedByName: c.submittedByName,
+      approvedAt: c.approvedAt,
+      approvedByName: c.approvedByName,
+      reopenedAt: c.reopenedAt,
+      reopenedByName: c.reopenedByName,
+      reopenReason: c.reopenReason,
+      archived: !!c.archivedAt,
+      lines,
+      total: {
+        lineCount: lines.length,
+        countedCount: counted.length,
+        approvedCount: lines.filter((l) => l.approved).length,
+        diffAmount: sees ? (c.status === 'APPROVED' ? c.diffAmount : counted.reduce((s, l) => s + (l.diffAmount ?? 0), 0)) : null,
+        plus: sees ? counted.filter((l) => (l.diff ?? 0) > 0).length : null,
+        minus: sees ? counted.filter((l) => (l.diff ?? 0) < 0).length : null,
+      },
+      can: {
+        count: c.status === 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_COUNT', branch),
+        submit: c.status === 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_COUNT', branch),
+        approve: c.status === 'SUBMITTED' && !c.archivedAt && access.coversBranch('STOCK_ADJUST', branch),
+        reopen: c.status !== 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_ADJUST', branch),
+        archive: c.status !== 'APPROVED' && (access.coversBranch('STOCK_ADJUST', branch) || (c.status === 'OPEN' && access.coversBranch('STOCK_COUNT', branch))),
+      },
+    };
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, COUNT_READERS);
+    return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+
+  async exportOne(access: Access, id: string, format: 'csv' | 'xlsx' | undefined): Promise<ExportFile> {
+    requireAny(access, COUNT_READERS);
+    const d = await this.db.run(access, (tx) => this.detailIn(tx, access, id));
+    type Row = (typeof d.lines)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Kategori', value: (r) => r.categoryName },
+      { header: 'Stok kodu', value: (r) => r.productCode },
+      { header: 'Ürün', value: (r) => r.productName },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Sayılan', value: (r) => r.countedQuantity ?? '' },
+      ...(d.blind
+        ? []
+        : ([
+            { header: 'Beklenen', value: (r) => r.expectedQuantity ?? '' },
+            { header: 'Fark', value: (r) => r.diff ?? '' },
+            { header: 'Fark tutarı (TL)', value: (r) => tl(r.diffAmount) },
+          ] as CsvColumn<Row>[])),
+      { header: 'Sayan', value: (r) => r.countedByName ?? '' },
+    ];
+    return exportFile(`sayim-${d.warehouseName}-${d.countDate}`.replace(/[^\w.-]+/g, '-'), 'Sayım', format, columns, d.lines, { countId: id });
+  }
+
+  // -------------------------------------------------------------------------
+  // Sayma
+  // -------------------------------------------------------------------------
+
+  private async editable(tx: Tx, access: Access, id: string) {
+    const c = await tx.stockCount.findUnique({ where: { id }, select: { id: true, branchId: true, businessId: true, warehouseId: true, status: true, archivedAt: true } });
+    if (!c) throw new NotFoundException('Sayım bulunamadı.');
+    const branch = await coveredBranch(tx, access, c.branchId, ['STOCK_COUNT']);
+    if (c.archivedAt) throw new BadRequestException('Arşivdeki sayım değiştirilemez.');
+    if (c.status !== 'OPEN') throw new ConflictException('Sayım onaya gönderilmiş; değiştirmek için onayı kaldırın.');
+    return { c, branch };
+  }
+
+  /** Sayılan miktarları kaydeder (art arda okutmada "ekle"). Listede olmayan ürün eklenir. */
+  enter(access: Access, id: string, dto: CountEntriesDto) {
+    requireAny(access, ['STOCK_COUNT']);
+    return this.db.run(access, async (tx) => {
+      const { c } = await this.editable(tx, access, id);
+      const units = await unitMap(tx);
+      const name = await actorName(tx, access);
+      const ids = [...new Set(dto.entries.map((e) => e.productId))];
+      const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+      const cardOf = new Map(cards.map((p) => [p.id, p]));
+      const existing = await tx.stockCountLine.findMany({ where: { countId: id, productId: { in: ids } } });
+      const lineOf = new Map(existing.map((l) => [l.productId, l]));
+      for (const e of dto.entries) {
+        const p = cardOf.get(e.productId);
+        if (!p || p.businessId !== c.businessId) throw new BadRequestException('Ürün bulunamadı.');
+        let line = lineOf.get(p.id);
+        if (!line) {
+          if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+          line = await tx.stockCountLine.create({ data: { accountId: access.accountId, countId: id, productId: p.id } });
+          lineOf.set(p.id, line);
+        }
+        let counted: Dec | null = null;
+        let entered: Dec | null = null;
+        let enteredUnitId: string | null = null;
+        if (e.outOfStock) {
+          counted = ZERO;
+        } else if (e.quantity !== null && e.quantity !== undefined) {
+          const unitId = e.unitId ?? p.unitId;
+          const { from, to } = unitsFor(units, unitId, p.unitId, p.name);
+          let base: Dec;
+          try {
+            base = convertQuantity(e.quantity, from, to);
+          } catch (err) {
+            if (err instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+            throw err;
+          }
+          counted = e.add && line.countedQuantity !== null ? roundQty(line.countedQuantity.add(base)) : base;
+          entered = dec(e.quantity);
+          enteredUnitId = unitId;
+        }
+        const updated = await tx.stockCountLine.update({
+          where: { id: line.id },
+          data: {
+            countedQuantity: counted,
+            enteredQuantity: entered,
+            enteredUnitId,
+            outOfStock: !!e.outOfStock,
+            countedAt: counted === null ? null : new Date(),
+            countedByName: counted === null ? null : name,
+          },
+        });
+        lineOf.set(p.id, updated);
+      }
+      return { saved: dto.entries.length, lines: [...lineOf.values()].map((l) => ({ productId: l.productId, countedQuantity: num(l.countedQuantity), outOfStock: l.outOfStock })) };
+    });
+  }
+
+  /** Hızlı sayım: barkod ya da stok koduyla ürünü bulur. */
+  scan(access: Access, id: string, code: string) {
+    requireAny(access, ['STOCK_COUNT']);
+    return this.db.run(access, async (tx) => {
+      const c = await tx.stockCount.findUnique({ where: { id }, select: { branchId: true, businessId: true } });
+      if (!c) throw new NotFoundException('Sayım bulunamadı.');
+      await coveredBranch(tx, access, c.branchId, ['STOCK_COUNT']);
+      const text = code.trim();
+      if (!text) throw new BadRequestException('Barkod ya da stok kodu yazın.');
+      const p = await tx.stockProduct.findFirst({
+        where: { businessId: c.businessId, archivedAt: null, OR: [{ barcodes: { some: { barcode: text } } }, { code: { equals: text, mode: 'insensitive' } }] },
+        select: { id: true, name: true, code: true, unitId: true },
+      });
+      if (!p) throw new NotFoundException('Bu barkodla ürün bulunamadı.');
+      const units = await unitMap(tx);
+      const line = await tx.stockCountLine.findFirst({ where: { countId: id, productId: p.id }, select: { countedQuantity: true } });
+      return { productId: p.id, name: p.name, code: p.code, unitId: p.unitId, unit: units.get(p.unitId)?.abbreviation ?? '', countedQuantity: line ? num(line.countedQuantity) : null, onList: !!line };
+    });
+  }
+
+  /** Onaya gönder: beklenen miktar ve maliyet bu ana göre dondurulur. */
+  submit(access: Access, id: string) {
+    requireAny(access, ['STOCK_COUNT']);
+    return this.db.run(access, async (tx) => {
+      const { c, branch } = await this.editable(tx, access, id);
+      const lines = await tx.stockCountLine.findMany({ where: { countId: id }, select: { id: true, productId: true, countedQuantity: true } });
+      if (!lines.some((l) => l.countedQuantity !== null)) throw new BadRequestException('Henüz hiçbir ürün sayılmadı.');
+      const now = new Date();
+      const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), now);
+      const costs = await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } });
+      const costOf = new Map(costs.map((p) => [p.id, p.lastCost]));
+      for (const l of lines) await tx.stockCountLine.update({ where: { id: l.id }, data: { expectedQuantity: expected.get(l.productId) ?? ZERO, unitCost: costOf.get(l.productId) ?? null } });
+      const name = await actorName(tx, access);
+      await tx.stockCount.update({ where: { id }, data: { status: 'SUBMITTED', snapshotAt: now, submittedAt: now, submittedByName: name } });
+      await audit(tx, access, { action: 'stock.count_submitted', entityType: 'STOCK_COUNT', entityId: id, meta: { branchId: branch.id, counted: lines.filter((l) => l.countedQuantity !== null).length, lineCount: lines.length } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  private async approvable(tx: Tx, access: Access, id: string) {
+    const c = await tx.stockCount.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Sayım bulunamadı.');
+    const branch = await coveredBranch(tx, access, c.branchId, ['STOCK_ADJUST']);
+    if (c.archivedAt) throw new BadRequestException('Arşivdeki sayım değiştirilemez.');
+    return { c, branch };
+  }
+
+  /** Satır onayı (yalnızca onay bekleyen sayımda). */
+  approveLines(access: Access, id: string, dto: CountApproveLinesDto) {
+    requireAny(access, ['STOCK_ADJUST']);
+    return this.db.run(access, async (tx) => {
+      const { c } = await this.approvable(tx, access, id);
+      if (c.status !== 'SUBMITTED') throw new ConflictException('Satırlar yalnızca onay bekleyen sayımda onaylanır.');
+      await tx.stockCountLine.updateMany({ where: { countId: id, ...(dto.productIds.length ? { productId: { in: dto.productIds } } : {}), countedQuantity: { not: null } }, data: { approved: dto.approved } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /**
+   * Stokları eşitle: onaylanan sayılmış satırlar için fark kadar sayım
+   * düzeltmesi yazılır. Beklenen miktar gönderim anına göredir.
+   */
+  approve(access: Access, id: string, dto: CountApproveDto) {
+    requireAny(access, ['STOCK_ADJUST']);
+    return this.db.run(access, async (tx) => {
+      const { c, branch } = await this.approvable(tx, access, id);
+      if (c.status !== 'SUBMITTED') throw new ConflictException(c.status === 'APPROVED' ? 'Sayım zaten onaylanmış.' : 'Önce sayımı onaya gönderin.');
+      if (dto.approveAll) await tx.stockCountLine.updateMany({ where: { countId: id, countedQuantity: { not: null } }, data: { approved: true } });
+      const lines = await tx.stockCountLine.findMany({ where: { countId: id, approved: true, countedQuantity: { not: null } } });
+      if (!lines.length) throw new BadRequestException('Onaylanmış satır yok; satırları onaylayın ya da tümünü onaylayarak eşitleyin.');
+      const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), c.snapshotAt ?? new Date());
+      const name = await actorName(tx, access);
+      const inputs = [];
+      let amount = 0;
+      for (const l of lines) {
+        const exp = expected.get(l.productId) ?? ZERO;
+        const d = countDiff(l.countedQuantity!, exp, l.unitCost);
+        amount += d.amount ?? 0;
+        await tx.stockCountLine.update({ where: { id: l.id }, data: { expectedQuantity: exp, correction: d.diff } });
+        if (!d.diff.isZero())
+          inputs.push({
+            warehouseId: c.warehouseId,
+            productId: l.productId,
+            type: 'COUNT_CORRECTION' as const,
+            quantity: d.diff,
+            unitCost: l.unitCost ?? undefined,
+            businessDate: c.countDate,
+            sourceType: 'STOCK_COUNT',
+            sourceId: c.id,
+            note: `Sayım ${iso(c.countDate)}`,
+          });
+      }
+      await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, inputs, { allowNegative: true });
+      await tx.stockCount.update({ where: { id }, data: { status: 'APPROVED', approvedAt: new Date(), approvedById: access.userId, approvedByName: name, diffAmount: amount } });
+      await audit(tx, access, { action: 'stock.count_approved', entityType: 'STOCK_COUNT', entityId: id, meta: { branchId: branch.id, countDate: iso(c.countDate), lines: lines.length, corrections: inputs.length, diffAmount: amount } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** Onayı kaldır: düzeltmeler ters hareketle geri alınır, sayım yeniden açılır. */
+  reopen(access: Access, id: string, dto: ReasonDto) {
+    requireAny(access, ['STOCK_ADJUST']);
+    return this.db.run(access, async (tx) => {
+      const { c, branch } = await this.approvable(tx, access, id);
+      if (c.status === 'OPEN') throw new ConflictException('Sayım zaten açık.');
+      const name = await actorName(tx, access);
+      let reversed = 0;
+      if (c.status === 'APPROVED') {
+        const posted = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_COUNT', sourceId: id }, _sum: { quantity: true } });
+        const inputs = posted
+          .filter((p) => !(p._sum.quantity ?? ZERO).isZero())
+          .map((p) => ({ warehouseId: c.warehouseId, productId: p.productId, type: 'COUNT_CORRECTION' as const, quantity: (p._sum.quantity ?? ZERO).neg(), businessDate: c.countDate, sourceType: 'STOCK_COUNT', sourceId: id, note: `Sayım onayı kaldırıldı: ${dto.reason.trim()}` }));
+        await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, inputs, { allowNegative: true });
+        reversed = inputs.length;
+        await tx.stockCountLine.updateMany({ where: { countId: id }, data: { correction: null } });
+      }
+      await tx.stockCount.update({
+        where: { id },
+        data: { status: 'OPEN', snapshotAt: null, diffAmount: null, approvedAt: null, approvedById: null, approvedByName: null, reopenedAt: new Date(), reopenedByName: name, reopenReason: dto.reason.trim() },
+      });
+      await audit(tx, access, { action: 'stock.count_reopened', entityType: 'STOCK_COUNT', entityId: id, meta: { branchId: branch.id, from: c.status, reversed, reason: dto.reason.trim() } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  setArchived(access: Access, id: string, archived: boolean) {
+    requireAny(access, ['STOCK_COUNT', 'STOCK_ADJUST']);
+    return this.db.run(access, async (tx) => {
+      const c = await tx.stockCount.findUnique({ where: { id } });
+      if (!c) throw new NotFoundException('Sayım bulunamadı.');
+      const branch = await coveredBranch(tx, access, c.branchId, ['STOCK_COUNT', 'STOCK_ADJUST']);
+      if (!access.coversBranch('STOCK_ADJUST', branch) && !(c.status === 'OPEN' && access.coversBranch('STOCK_COUNT', branch))) throw new ForbiddenException('Onaya gönderilmiş sayımı yalnızca stok düzeltme yetkisi olanlar arşivler.');
+      if (c.status === 'APPROVED') throw new ConflictException('Onaylanmış sayım arşivlenemez; önce onayı kaldırın.');
+      if (!!c.archivedAt === archived) return this.detailIn(tx, access, id);
+      if (!archived) {
+        const clash = await tx.stockCount.findFirst({ where: { warehouseId: c.warehouseId, countDate: c.countDate, archivedAt: null }, select: { id: true } });
+        if (clash) throw new ConflictException('Bu depoda aynı gün için açık bir sayım var.');
+      }
+      await tx.stockCount.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
+      await audit(tx, access, { action: 'stock.count_archived', entityType: 'STOCK_COUNT', entityId: id, meta: { branchId: branch.id, countDate: iso(c.countDate), archived } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Sayım kontrolü
+  // -------------------------------------------------------------------------
+
+  private async checkRows(tx: Tx, access: Access, q: CountCheckQueryDto, branch: StockBranch) {
+    const date = dbDay(q.date);
+    const counts = await tx.stockCount.findMany({ where: { branchId: branch.id, countDate: date, archivedAt: null }, include: COUNT_INCLUDE, orderBy: { createdAt: 'asc' } });
+    const units = await unitMap(tx);
+    const warehouses = counts.map((c) => ({ id: c.warehouseId, name: c.warehouse.name, countId: c.id, status: c.status }));
+    const productIds = [...new Set(counts.flatMap((c) => c.lines.map((l) => l.productId)))];
+    // Önceki onaylı sayım (depo başına) ve aradaki tüketim (satış + zayi).
+    const previous = new Map<string, CountRow>();
+    for (const c of counts) {
+      const prev = await tx.stockCount.findFirst({ where: { warehouseId: c.warehouseId, status: 'APPROVED', archivedAt: null, countDate: { lt: date } }, orderBy: { countDate: 'desc' }, include: COUNT_INCLUDE });
+      if (prev) previous.set(c.warehouseId, prev);
+    }
+    const consumed = new Map<string, Dec>();
+    for (const c of counts) {
+      const prev = previous.get(c.warehouseId);
+      if (!prev) continue;
+      const rows = await tx.stockMovement.groupBy({
+        by: ['productId'],
+        where: { warehouseId: c.warehouseId, type: { in: ['SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL'] }, businessDate: { gt: prev.countDate, lte: date } },
+        _sum: { quantity: true },
+      });
+      for (const r of rows) consumed.set(`${c.warehouseId}|${r.productId}`, (r._sum.quantity ?? ZERO).neg());
+    }
+    const products = await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, code: true, unitId: true, lastCost: true, category: { select: { name: true, sortOrder: true } } } });
+    const sees = access.coversBranch('STOCK_VIEW', branch);
+    const live = new Map<string, Map<string, Dec>>();
+    if (sees) for (const c of counts.filter((x) => x.status === 'OPEN')) live.set(c.id, await this.expectedAt(tx, c.warehouseId, c.lines.map((l) => l.productId), new Date()));
+    return {
+      date: q.date,
+      warehouses,
+      blind: !sees,
+      items: products
+        .map((p) => {
+          let counted = ZERO;
+          let expected = ZERO;
+          let any = false;
+          const cells = counts.map((c) => {
+            const l = c.lines.find((x) => x.productId === p.id);
+            const exp = l ? (live.get(c.id)?.get(p.id) ?? l.expectedQuantity) : null;
+            if (l?.countedQuantity !== null && l?.countedQuantity !== undefined) {
+              any = true;
+              counted = counted.add(l.countedQuantity);
+              expected = expected.add(exp ?? ZERO);
+            }
+            const prev = previous.get(c.warehouseId)?.lines.find((x) => x.productId === p.id);
+            return {
+              warehouseId: c.warehouseId,
+              counted: l ? num(l.countedQuantity) : null,
+              expected: sees && l ? num(exp) : null,
+              diff: sees && l && l.countedQuantity !== null && exp !== null ? Number(roundQty(l.countedQuantity.sub(exp))) : null,
+              previousCounted: prev ? num(prev.countedQuantity) : null,
+              consumed: num(consumed.get(`${c.warehouseId}|${p.id}`) ?? null),
+            };
+          });
+          const d = any ? countDiff(counted, expected, p.lastCost) : null;
+          return {
+            productId: p.id,
+            productName: p.name,
+            productCode: p.code,
+            categoryName: p.category.name,
+            categoryOrder: p.category.sortOrder,
+            unit: units.get(p.unitId)?.abbreviation ?? '',
+            cells,
+            counted: any ? Number(counted) : null,
+            expected: sees && any ? Number(expected) : null,
+            diff: sees && d ? Number(d.diff) : null,
+            diffAmount: sees && d ? d.amount : null,
+            errorRate: sees && d ? d.errorRate : null,
+          };
+        })
+        .sort((a, b) => a.categoryOrder - b.categoryOrder || a.productName.localeCompare(b.productName, 'tr')),
+    };
+  }
+
+  /** Şube ve gün için bütün depoların sayımı yan yana, önceki sayım ve aradaki tüketimle. */
+  check(access: Access, q: CountCheckQueryDto) {
+    requireAny(access, COUNT_READERS);
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, q.branchId, COUNT_READERS);
+      const r = await this.checkRows(tx, access, q, branch);
+      const sees = !r.blind;
+      // Tekrarlayan farklar: son 5 onaylı sayımın en az 3'ünde eksik çıkan ürünler.
+      let recurring: { productId: string; productName: string; times: number; total: number; amount: number }[] = [];
+      if (sees) {
+        const recent = await tx.stockCount.findMany({ where: { branchId: branch.id, status: 'APPROVED', archivedAt: null, countDate: { lte: dbDay(q.date) } }, orderBy: { countDate: 'desc' }, take: 5, select: { id: true } });
+        if (recent.length >= 3) {
+          const lines = await tx.stockCountLine.findMany({ where: { countId: { in: recent.map((c) => c.id) }, correction: { lt: 0 } }, select: { productId: true, correction: true, unitCost: true, product: { select: { name: true } } } });
+          const agg = new Map<string, { productId: string; productName: string; times: number; total: number; amount: number }>();
+          for (const l of lines) {
+            const a = agg.get(l.productId) ?? { productId: l.productId, productName: l.product.name, times: 0, total: 0, amount: 0 };
+            a.times++;
+            a.total += Number(l.correction);
+            a.amount += l.unitCost ? Math.round(Number(l.correction!.mul(l.unitCost))) : 0;
+            agg.set(l.productId, a);
+          }
+          recurring = [...agg.values()].filter((a) => a.times >= 3).sort((a, b) => a.amount - b.amount);
+        }
+      }
+      return {
+        ...r,
+        branchId: branch.id,
+        branchName: branch.name,
+        today: todayIn(branch.tz),
+        recurring,
+        total: { diffAmount: sees ? r.items.reduce((s, i) => s + (i.diffAmount ?? 0), 0) : null, products: r.items.length, counted: r.items.filter((i) => i.counted !== null).length },
+      };
+    });
+  }
+
+  async exportCheck(access: Access, q: CountCheckQueryDto): Promise<ExportFile> {
+    requireAny(access, COUNT_READERS);
+    const r = await this.db.run(access, async (tx) => this.checkRows(tx, access, q, await coveredBranch(tx, access, q.branchId, COUNT_READERS)));
+    type Row = (typeof r.items)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Kategori', value: (x) => x.categoryName },
+      { header: 'Stok kodu', value: (x) => x.productCode },
+      { header: 'Ürün', value: (x) => x.productName },
+      { header: 'Birim', value: (x) => x.unit },
+      ...r.warehouses.map((w, i) => ({ header: `${w.name} sayılan`, value: (x: Row) => x.cells[i].counted ?? '' })),
+      { header: 'Toplam sayılan', value: (x) => x.counted ?? '' },
+      ...(r.blind
+        ? []
+        : ([
+            { header: 'Beklenen', value: (x) => x.expected ?? '' },
+            { header: 'Fark', value: (x) => x.diff ?? '' },
+            { header: 'Fark tutarı (TL)', value: (x) => tl(x.diffAmount) },
+            { header: 'Hata oranı (%)', value: (x) => x.errorRate ?? '' },
+          ] as CsvColumn<Row>[])),
+    ];
+    return exportFile(`sayim-kontrol-${q.date}`, 'Sayım kontrol', q.format, columns, r.items, { branchId: q.branchId, date: q.date });
+  }
+}

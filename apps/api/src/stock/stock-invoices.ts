@@ -1,0 +1,121 @@
+/**
+ * Stok 2 (50. aşama): alış faturasının stok etkisi.
+ *
+ * Tedarikçiden alış faturası onaylanınca stok kartına bağlı kalemleri stoğa
+ * girer: bir stok girişi (fatura ve tedarikçi bağlantılı) yazılır, kartların
+ * son alış fiyatı ve maliyet geçmişi güncellenir. İade faturası stoktan
+ * düşer. Onay kalkınca ya da fatura iptal edilince bu etkiler ters çevrilir.
+ * Taslak, onay bekleyen ve reddedilen fatura stoğa dokunmaz; irsaliye stok
+ * hareketi yazmaz; karşı tarafı şube olan belge (depo transferinin
+ * belgeleri) stoğu transferin kendisi yönettiği için hiçbir şey yazmaz.
+ * Stok modülü kapalıysa etki yoktur (sonradan açılınca geriye dönük
+ * yazılmaz).
+ */
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import type { Access } from '../access/access';
+import type { Tx } from '../db/prisma.service';
+import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
+import { isModuleEnabled } from '../modules/module-state';
+import { convertQuantity, ZERO } from './stock';
+import { unitsFor, unitMap } from './stock-common';
+import { StockEntriesService } from './stock-entries.service';
+import { LedgerActor, StockLedger } from './stock-ledger';
+
+@Injectable()
+export class StockInvoiceEffect {
+  constructor(
+    private readonly entries: StockEntriesService,
+    private readonly ledger: StockLedger,
+  ) {}
+
+  private applies(inv: EffectInvoice) {
+    return inv.kind === 'PURCHASE' && inv.partyType === 'SUPPLIER' && !inv.stockTransferId && inv.lines.some((l) => l.stockProductId);
+  }
+
+  private async warehouseOf(tx: Tx, inv: EffectInvoice) {
+    if (inv.stockWarehouseId) {
+      const w = await tx.stockWarehouse.findUnique({ where: { id: inv.stockWarehouseId }, select: { id: true, name: true, businessId: true, branchId: true } });
+      if (w) return w;
+    }
+    await tx.$executeRaw(Prisma.sql`
+      INSERT INTO "stock_warehouses" ("id", "account_id", "business_id", "branch_id", "name", "is_sales", "sort_order", "updated_at")
+      SELECT gen_random_uuid(), b."account_id", b."business_id", b."id", 'Ana Depo', true, 0, now()
+      FROM "branches" b WHERE b."id" = ${inv.branchId}::uuid
+        AND NOT EXISTS (SELECT 1 FROM "stock_warehouses" w WHERE w."branch_id" = b."id")
+      ON CONFLICT ("branch_id") WHERE "is_sales" AND "archived_at" IS NULL DO NOTHING`);
+    return tx.stockWarehouse.findFirst({ where: { branchId: inv.branchId, isSales: true, archivedAt: null }, select: { id: true, name: true, businessId: true, branchId: true } });
+  }
+
+  async onApproved(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
+    if (!this.applies(inv) || !(await isModuleEnabled(tx, 'STOCK'))) return null;
+    const warehouse = await this.warehouseOf(tx, inv);
+    if (!warehouse) return null;
+    const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: inv.lines.map((l) => l.stockProductId).filter((x): x is string => !!x) } }, select: { id: true, unitId: true } });
+    const unitOf = new Map(cards.map((c) => [c.id, c.unitId]));
+    const lines = inv.lines
+      .filter((l) => l.stockProductId && unitOf.has(l.stockProductId))
+      .map((l) => ({
+        productId: l.stockProductId!,
+        quantity: l.quantity,
+        unitId: l.stockUnitId ?? unitOf.get(l.stockProductId!)!,
+        // Birim fiyat: iskontolar düşülmüş KDV hariç matrah / miktar (kuruş).
+        unitPrice: l.quantity > 0 ? Math.round(l.base / l.quantity) : 0,
+      }));
+    if (!lines.length) return null;
+    if (!inv.isReturn) {
+      const entry = await this.entries.createIn(tx, who, {
+        warehouse,
+        branchId: warehouse.branchId,
+        entryDate: inv.documentDate,
+        supplierName: inv.partyName,
+        supplierId: inv.partyId,
+        invoiceId: inv.id,
+        invoiceNo: inv.documentNo,
+        note: `Alış faturası ${inv.documentNo}`,
+        lines,
+      });
+      return { key: 'STOCK', text: `${lines.length} kalem ${warehouse.name} deposuna girdi; son alış fiyatları güncellendi.`, meta: { entryId: entry.id, warehouseId: warehouse.id, lines: lines.length } };
+    }
+    // İade faturası: kalemler stoktan düşülür.
+    const units = await unitMap(tx);
+    const inputs = lines.map((l) => {
+      const { from, to } = unitsFor(units, l.unitId, unitOf.get(l.productId)!, l.productId);
+      return {
+        warehouseId: warehouse.id,
+        productId: l.productId,
+        type: 'PURCHASE_REVERSAL' as const,
+        quantity: convertQuantity(l.quantity, from, to).neg(),
+        enteredUnitId: l.unitId,
+        businessDate: inv.documentDate,
+        sourceType: 'INVOICE',
+        sourceId: inv.id,
+        note: `İade faturası ${inv.documentNo}`,
+      };
+    });
+    await this.ledger.post(tx, who, inputs, { allowNegative: true });
+    return { key: 'STOCK', text: `${lines.length} kalem ${warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: warehouse.id, lines: lines.length } };
+  }
+
+  async onReverted(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
+    if (inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER') return null;
+    const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
+    const entry = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
+    if (entry) {
+      await this.entries.cancelIn(tx, who, entry.id, `Fatura ${inv.documentNo} onayı kaldırıldı`);
+      return { key: 'STOCK', text: 'Faturadan gelen stok girişi iptal edildi; kalemler stoktan düşüldü.', meta: { entryId: entry.id } };
+    }
+    const net = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: 'INVOICE', sourceId: inv.id }, _sum: { quantity: true } });
+    const inputs = net
+      .filter((n) => !(n._sum.quantity ?? ZERO).isZero())
+      .map((n) => {
+        const q = (n._sum.quantity ?? ZERO).neg();
+        return { warehouseId: n.warehouseId, productId: n.productId, type: q.isNegative() ? ('PURCHASE_REVERSAL' as const) : ('PURCHASE' as const), quantity: q, businessDate: inv.documentDate, sourceType: 'INVOICE', sourceId: inv.id, note: `Fatura ${inv.documentNo} onayı kaldırıldı` };
+      });
+    if (!inputs.length) return null;
+    await this.ledger.post(tx, who, inputs, { allowNegative: true });
+    return { key: 'STOCK', text: 'İade faturasının stok etkisi geri alındı.', meta: { lines: inputs.length } };
+  }
+}

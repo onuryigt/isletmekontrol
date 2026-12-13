@@ -131,6 +131,22 @@ describe('stok yardımcıları', () => {
   });
 });
 
+const FULL_STOCK_MENU = [
+  'Stok genel bakış',
+  'Stok durumu',
+  'Stok girişi',
+  'Zayi',
+  'Ürün kartları',
+  'Envanter sayımı',
+  'Depo transferi',
+  'Reçeteler',
+  'Birim maliyetler',
+  'Satıştan düşüm',
+  'Stok hareketleri',
+  'Tüketim',
+  'Stok tanımları',
+];
+
 describe('stok menüsü', () => {
   const labels = (a: MyAccess) =>
     navFor(a)
@@ -138,8 +154,8 @@ describe('stok menüsü', () => {
       .flatMap((g) => g.items.map((i) => i.label));
 
   it('herkes yalnızca izni olan ekranları görür', () => {
-    expect(labels(stockAccess())).toEqual(['Stok genel bakış', 'Stok durumu', 'Stok girişi', 'Zayi', 'Ürün kartları', 'Stok hareketleri', 'Stok tanımları']);
-    expect(labels(branchManagerAccess())).toEqual(['Stok genel bakış', 'Stok durumu', 'Stok girişi', 'Zayi', 'Ürün kartları', 'Stok hareketleri', 'Stok tanımları']);
+    expect(labels(stockAccess())).toEqual(FULL_STOCK_MENU);
+    expect(labels(branchManagerAccess())).toEqual(FULL_STOCK_MENU);
     expect(labels(wasteOnlyAccess())).toEqual(['Zayi', 'Stok tanımları']);
     expect(isManager(branchManagerAccess())).toBe(true);
     // Zayi ekranı panelde açılır; personel ana ekranındaki kart da oraya götürür.

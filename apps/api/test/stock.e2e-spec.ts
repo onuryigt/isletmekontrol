@@ -136,8 +136,8 @@ describe('stok', () => {
       const plans = await request(app.getHttpServer()).get('/billing/plans').expect(200);
       expect(plans.body.modules.find((m: any) => m.key === 'STOCK')).toMatchObject({ monthlyPerBranchKurus: 36_000, requires: [] });
       const meta = await api(A).get('/stock/meta').expect(200);
-      // Satış, sayım düzeltmesi ve transfer hareketleri 50. aşama için ayrılmıştır.
-      expect(meta.body.movementTypes.filter((t: any) => t.reserved).map((t: any) => t.key)).toEqual(['SALE', 'SALE_REVERSAL', 'COUNT_CORRECTION', 'TRANSFER_OUT', 'TRANSFER_IN']);
+      // 50. aşamadan sonra ayrılmış hareket türü kalmadı (satış, sayım düzeltmesi ve transfer çalışıyor).
+      expect(meta.body.movementTypes.filter((t: any) => t.reserved).map((t: any) => t.key)).toEqual([]);
       expect(meta.body.resetConfirmWord).toBe('SIFIRLA');
       const prefs = await api(A).get('/notifications/preferences').expect(200);
       expect(prefs.body.categories.find((c: any) => c.code === 'STOCK')).toMatchObject({ label: 'Stok' });
