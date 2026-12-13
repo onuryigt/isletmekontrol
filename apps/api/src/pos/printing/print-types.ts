@@ -27,6 +27,8 @@ export interface PrintLine {
   invert?: boolean;
   /** Ayraç karakteri (divider): '-', '=', '*'. */
   char?: string;
+  /** ESC/POS yazı tipi: A (normal), B (sık/küçük). Metin çıktıda görünmez. */
+  font?: 'A' | 'B';
 }
 
 export interface PrintDocument {
@@ -73,7 +75,7 @@ export interface KitchenReceiptData {
   courseName?: string | null;
   ticketNote?: string | null;
   reason?: string | null;
-  items: { name: string; quantity: number; detail: ReceiptDetail[]; note?: string | null; delta?: number | null }[];
+  items: { name: string; quantity: number; detail: ReceiptDetail[]; note?: string | null; delta?: number | null; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean }[];
 }
 
 /** Adisyon (hesap) fişinin verisi. */
@@ -97,7 +99,7 @@ export interface BillReceiptData {
   customerLabel?: string | null;
   guestCount?: number | null;
   ticketNote?: string | null;
-  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number }[];
+  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean }[];
   subtotal: number;
   discountTotal: number;
   serviceCharge: number;
@@ -126,6 +128,47 @@ export interface ReportReceiptData {
   summary: { label: string; value: string }[];
   footer?: string | null;
   currency: string;
+}
+
+/** Ürün/raf etiketi verisi (etiket yazıcısı şablonu; A4/60×40 PDF ayrıca `labels.ts`). */
+export interface LabelReceiptData {
+  name: string;
+  /** Satış fiyatı (kuruş, KDV dahil); KG ürününde 1 kg fiyatı. */
+  price: number;
+  /** PIECE ya da KG. */
+  saleUnit: string;
+  /** Birim fiyat (kuruş / kg); Fiyat Etiketi Yönetmeliği. Boşsa basılmaz. */
+  unitPrice?: number | null;
+  barcode?: string | null;
+  code?: string | null;
+  printedAt: string;
+  timezone: string;
+  currency: string;
+}
+
+/** Şablon bloğunun ortak ayarları (tasarımcı; Kardo `KK yeni-panel/10:61-69`). */
+export type BlockAlign = 'left' | 'center' | 'right';
+/** Tasarımcıdaki 4 yazı tipi (Kardo: Roboto, Roboto Mono, Open Sans, Merriweather) → A–D. Yazıcıda B sık yazıdır. */
+export type BlockFont = 'A' | 'B' | 'C' | 'D';
+/** Alt boşluk: Yok / Az / Orta / Çok. */
+export type BlockSpace = 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
+
+export interface ReceiptBlock {
+  /** Blok türü (türün kataloğunda: `receipt-blocks.ts`). */
+  type: string;
+  enabled: boolean;
+  align: BlockAlign;
+  bold: boolean;
+  /** Ters renkli başlık/bant. */
+  invert: boolean;
+  font: BlockFont;
+  /** Tasarımcı punto (12–60 px); yazıcıda 1–3 kat (`escposSize`). */
+  size: number;
+  /** Altına ayraç. */
+  divider: boolean;
+  spaceAfter: BlockSpace;
+  /** Bloğa özgü seçenekler (alanlar, satırlar, QR bağlantısı …). */
+  options: Record<string, unknown>;
 }
 
 /** Yazdırma olayları (kural tablosunun satırları). */
