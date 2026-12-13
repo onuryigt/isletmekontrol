@@ -1,3 +1,7 @@
+import AvTimerIcon from '@mui/icons-material/AvTimer';
+import InboxIcon from '@mui/icons-material/InboxOutlined';
+import MoreTimeIcon from '@mui/icons-material/MoreTime';
+import RuleIcon from '@mui/icons-material/Rule';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HistoryEduIcon from '@mui/icons-material/HistoryEduOutlined';
@@ -75,6 +79,7 @@ import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } 
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { useShiftRequestsToDecide } from '../../lib/queries';
+import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
@@ -98,13 +103,16 @@ interface NavItem {
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
-  badge?: 'shiftRequests';
+  badge?: 'shiftRequests' | 'approvals';
 }
 
 interface NavGroup {
   label: string;
   items: NavItem[];
 }
+
+/** Onay kutusunu gören izinler: izin onayı, vardiya yönetimi, mesai yönetimi. */
+const APPROVERS: PermissionKey[] = ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE'];
 
 /**
  * Menü, Kardo'ya alışkın işletmecinin aradığını bulacağı gruplarla
@@ -121,13 +129,18 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Personel',
     items: [
+      { to: '/panel/onaylar', label: 'Onay kutusu', icon: <InboxIcon />, anyOf: APPROVERS, badge: 'approvals' },
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
       { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
       { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE' },
+      { to: '/panel/planlama-ayarlari', label: 'Planlama ayarları', icon: <TuneIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
@@ -229,6 +242,12 @@ function initials(name: string) {
     .join('');
 }
 
+/** Onay kutusu rozeti: sayıyı kendi okur, böylece yanıt gelince yalnız rozet yeniden çizilir. */
+function ApprovalsBadge() {
+  const total = useApprovalSummary(true).data?.total ?? 0;
+  return total > 0 ? <Badge badgeContent={total} color="error" aria-label={`${total} onay bekliyor`} sx={{ mr: 1.5 }} /> : null;
+}
+
 export function PanelLayout() {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
@@ -305,7 +324,11 @@ export function PanelLayout() {
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
                 <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
-                {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
+                {n.badge === 'approvals' ? (
+                  <ApprovalsBadge />
+                ) : (
+                  n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />
+                )}
               </ListItemButton>
             ))}
           </List>

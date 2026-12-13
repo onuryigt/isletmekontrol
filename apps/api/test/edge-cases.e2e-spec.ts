@@ -136,7 +136,7 @@ describe('kenar durumları', () => {
 
       // Yönetici çıkış saatini girince işaret kalkar, süre sayılır.
       const inAt = new Date(old.clockInAt);
-      const fixed = await api(A).patch(`/attendance/${oldId}`).send({ clockOutAt: new Date(inAt.getTime() + 8 * HOUR).toISOString() }).expect(200);
+      const fixed = await api(A).patch(`/attendance/${oldId}`).send({ clockOutAt: new Date(inAt.getTime() + 8 * HOUR).toISOString(), reason: 'Çıkışı unutmuş' }).expect(200);
       expect(fixed.body).toMatchObject({ missingClockOut: false, netMinutes: 480 });
       const after = await api(A).get('/overview/today').expect(200);
       expect(after.body.attention.items.map((i: any) => i.id)).not.toContain(`clock-out:${oldId}`);

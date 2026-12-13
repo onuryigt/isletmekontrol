@@ -75,6 +75,7 @@ import {
   UpdateShiftDto,
   UpdateTaskDto,
 } from './dto';
+import { CodeEntryDto, ReasonDto } from './phase41.dto';
 import { LeavesService } from './leaves.service';
 import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
@@ -384,6 +385,15 @@ export class AttendanceController {
     return this.service.qr(access, dto);
   }
 
+  /** Sayısal kodla giriş-çıkış (41. aşama): kamerası olmayan telefon için. */
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('code')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.qrScan)
+  code(@CurrentAccess() access: Access, @Body() dto: CodeEntryDto) {
+    return this.service.code(access, dto);
+  }
+
   // ---- Mola (29. aşama) ----
 
   @RequirePermission('ATTENDANCE_SELF')
@@ -449,8 +459,8 @@ export class AttendanceController {
 
   @RequirePermission('ATTENDANCE_MANAGE')
   @Delete(':id')
-  remove(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.service.remove(access, id);
+  remove(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
+    return this.service.remove(access, id, dto?.reason);
   }
 }
 
@@ -899,10 +909,11 @@ export class KioskDeviceController {
     return this.service.pair(dto.code);
   }
 
+  /** `mode=break`: kioskun mola başlat/bitir kodu (41. aşama). */
   @Get('qr')
   @RateLimit(...LIMITS.kioskQr)
-  qr(@Headers('authorization') authorization: string | undefined) {
-    return this.service.currentQr(authorization);
+  qr(@Headers('authorization') authorization: string | undefined, @Query('mode') mode?: string) {
+    return this.service.currentQr(authorization, Date.now(), mode === 'break' ? 'break' : 'shift');
   }
 }
 

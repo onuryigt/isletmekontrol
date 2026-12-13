@@ -1,5 +1,5 @@
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
-import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError, createApi } from '../../api/client';
@@ -11,6 +11,24 @@ import { useSession } from '../../lib/session';
 
 /** Kiosk cihaz anahtarı bu tarayıcıda saklanır; kişinin oturumundan ayrıdır. */
 export const KIOSK_TOKEN_KEY = 'ik.kiosk';
+/** Kioskun modu (41. aşama): giriş-çıkış ya da mola kodu. Cihazda kalır. */
+export const KIOSK_MODE_KEY = 'ik.kiosk.mode';
+export type KioskMode = 'shift' | 'break';
+
+function readMode(): KioskMode {
+  try {
+    return localStorage.getItem(KIOSK_MODE_KEY) === 'break' ? 'break' : 'shift';
+  } catch {
+    return 'shift';
+  }
+}
+function writeMode(m: KioskMode) {
+  try {
+    localStorage.setItem(KIOSK_MODE_KEY, m);
+  } catch {
+    /* gizli sekme: yalnızca bellekte */
+  }
+}
 
 function readToken() {
   try {
@@ -60,7 +78,7 @@ export function KioskPage() {
       />
     );
   }
-  return <QrScreen get={() => api.get<KioskQr>('/kiosk/qr', { account: false })} onUnpaired={unpair} />;
+  return <QrScreen get={(mode) => api.get<KioskQr>(mode === 'break' ? '/kiosk/qr?mode=break' : '/kiosk/qr', { account: false })} onUnpaired={unpair} />;
 }
 
 function PairForm({ onPair }: { onPair(code: string): Promise<void> }) {
@@ -120,7 +138,8 @@ function useClock() {
   return now;
 }
 
-function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): void }) {
+function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>; onUnpaired(): void }) {
+  const [mode, setMode] = useState<KioskMode>(() => readMode());
   const [qr, setQr] = useState<KioskQr | null>(null);
   const [error, setError] = useState<unknown>(null);
   const now = useClock();
@@ -132,7 +151,7 @@ function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): 
     let stopped = false;
     async function load() {
       try {
-        const next = await getRef.current();
+        const next = await getRef.current(mode);
         if (stopped) return;
         setQr(next);
         setError(null);
@@ -155,7 +174,7 @@ function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): 
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [onUnpaired]);
+  }, [onUnpaired, mode]);
 
   const fullscreen = () => {
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
@@ -178,12 +197,40 @@ function QrScreen({ get, onUnpaired }: { get(): Promise<KioskQr>; onUnpaired(): 
       <Typography color="text.secondary" sx={{ mb: 2 }}>
         {fmtLongDay(now)}
       </Typography>
+      <ToggleButtonGroup
+        exclusive
+        color="primary"
+        value={mode}
+        onChange={(_, v: KioskMode | null) => {
+          if (!v || v === mode) return;
+          writeMode(v);
+          setQr(null);
+          setMode(v);
+        }}
+        aria-label="Kiosk modu"
+        sx={{ mb: 2 }}
+      >
+        <ToggleButton value="shift" sx={{ px: 3 }}>
+          Giriş / Çıkış
+        </ToggleButton>
+        <ToggleButton value="break" sx={{ px: 3 }}>
+          Mola başlat / bitir
+        </ToggleButton>
+      </ToggleButtonGroup>
       {src ? (
         <>
-          <Box component="img" src={src} alt="Giriş-çıkış QR kodu" sx={{ width: 'min(70vmin, 520px)', height: 'min(70vmin, 520px)', imageRendering: 'pixelated' }} />
+          <Box component="img" src={src} alt={mode === 'break' ? 'Mola QR kodu' : 'Giriş-çıkış QR kodu'} sx={{ width: 'min(62vmin, 520px)', height: 'min(62vmin, 520px)', imageRendering: 'pixelated' }} />
           <Typography variant="h6" sx={{ mt: 2 }} textAlign="center">
-            Giriş ya da çıkış için telefonunuzla okutun
+            {mode === 'break' ? 'Molayı başlatmak ya da bitirmek için telefonunuzla okutun' : 'Giriş ya da çıkış için telefonunuzla okutun'}
           </Typography>
+          {qr?.code && (
+            <Box sx={{ mt: 1.5, textAlign: 'center' }} role="group" aria-label="Sayısal kod">
+              <Typography variant="body2" color="text.secondary">
+                Kamera yoksa uygulamada bu kodu yazın
+              </Typography>
+              <Typography sx={{ fontFamily: 'monospace', fontSize: 44, fontWeight: 700, letterSpacing: 10, lineHeight: 1.2 }}>{qr.code}</Typography>
+            </Box>
+          )}
           <Typography variant="body2" color="text.secondary">
             Kod her 20 saniyede yenilenir.
           </Typography>

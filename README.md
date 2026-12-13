@@ -151,6 +151,13 @@ Yapılanlar:
   uyarı ve teşekkür kayıtları; belge ve sertifika bitiş takibi; işten ayrılış
   ve yeniden işe alma; çalışanın kendi dosyası ve onaylı düzeltme; hesap
   sahipliğinin devri (`docs/asama-39.md`).
+- **41. aşama:** mola kuralları, fazla mesai ve onay kutusu: kioskta mola
+  kipi ve dört haneli kod, vardiya uzunluğuna göre mola hakkı, kişi > rol >
+  işletme önceliğiyle günlük mola hakkı ve aşım bildirimi; erken giriş, geç ve
+  erken çıkışta ikinci onay, fazla mesai kaydı ve onayı, nedenli düzeltme
+  geçmişi; izin, vardiya, fazla mesai, düzeltme ve gün içi talepler için tek
+  onay kutusu; çalışma saatleri raporu, vardiya listesi indirme, planlama
+  kuralları (uyar / engelle) (`docs/asama-41.md`).
 - **47. aşama:** gider ve kasa modülü (varsayılan kapalı, ücretli): gider
   kayıtları ve kategorileri, takvimli sabit maliyetler ve ödeme takvimi,
   onaylı diğer ödeme ve tahsilatlar, gün sonu kasa kapanışı (banknot dökümü,

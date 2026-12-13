@@ -1,4 +1,4 @@
-import { extractQrToken, QR_STEP_SEC, signQr, stepOf, verifyQr } from './kiosk-qr';
+import { extractQrToken, matchesNumericCode, numericCode, QR_STEP_SEC, signQr, stepOf, verifyQr } from './kiosk-qr';
 import { formatPairingCode, kioskStatus, newDeviceToken, newPairingCode, normalizePairingCode } from './kiosk.service';
 
 const KEY = Buffer.alloc(32, 7);
@@ -9,7 +9,18 @@ const T0 = Date.UTC(2026, 11, 12, 18, 0, 0);
 describe('dönen QR kodu', () => {
   it('ürettiği kodu aynı pencerede ve bir sonrakinde kabul eder', () => {
     const qr = signQr(KEY, DEVICE, T0);
-    expect(verifyQr(KEY, qr.token, T0)).toEqual({ ok: true, deviceId: DEVICE, step: stepOf(T0) });
+    expect(verifyQr(KEY, qr.token, T0)).toEqual({ ok: true, deviceId: DEVICE, step: stepOf(T0), mode: 'shift' });
+    // 41. aşama: mola kipinin kodu ayrı imzalanır; giriş-çıkış kodu mola kodu yerine geçmez.
+    const brk = signQr(KEY, DEVICE, T0, 'break');
+    expect(brk.token.startsWith('M1.')).toBe(true);
+    expect(verifyQr(KEY, brk.token, T0)).toEqual({ ok: true, deviceId: DEVICE, step: stepOf(T0), mode: 'break' });
+    expect(verifyQr(KEY, `M1.${qr.token.slice(3)}`, T0)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+    // Dört haneli sayısal kod: aynı pencere ve bir önceki kabul edilir, kipler birbirinin kodunu kabul etmez.
+    const code = numericCode(KEY, DEVICE, stepOf(T0));
+    expect(code).toMatch(/^\d{4}$/);
+    expect(matchesNumericCode(KEY, DEVICE, code, T0)).toBe(true);
+    expect(matchesNumericCode(KEY, DEVICE, code, T0 + QR_STEP_SEC * 1000)).toBe(true);
+    expect(matchesNumericCode(KEY, DEVICE, numericCode(KEY, DEVICE, stepOf(T0), 'break'), T0, 'break')).toBe(true);
     expect(verifyQr(KEY, qr.token, T0 + QR_STEP_SEC * 1000).ok).toBe(true);
     expect(qr.refreshAt.getTime()).toBeGreaterThan(T0);
     expect(qr.expiresAt.getTime() - qr.refreshAt.getTime()).toBe(QR_STEP_SEC * 1000);
@@ -67,5 +78,46 @@ describe('kiosk eşleştirme', () => {
     expect(kioskStatus({ revokedAt: null, tokenHash: 'x', pairingExpiresAt: null }, now)).toBe('PAIRED');
     expect(kioskStatus({ revokedAt: null, tokenHash: null, pairingExpiresAt: new Date(now + 1000) }, now)).toBe('PAIRING');
     expect(kioskStatus({ revokedAt: null, tokenHash: null, pairingExpiresAt: new Date(now - 1000) }, now)).toBe('NOT_PAIRED');
+  });
+});
+
+describe('41. aşama: mola modu, sayısal kod, onay bileti', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const qr = require('./kiosk-qr') as typeof import('./kiosk-qr');
+  const key = qr.qrKeyFromEnv({ JWT_SECRET: 'test-secret-test-secret-test-secret-1234' } as NodeJS.ProcessEnv);
+  const device = '11111111-2222-4333-8444-555555555555';
+  const now = Date.UTC(2027, 0, 18, 9, 0, 5);
+
+  it('mola kodu ayrı önekle imzalanır ve modu taşır', () => {
+    const shift = qr.signQr(key, device, now);
+    const brk = qr.signQr(key, device, now, 'break');
+    expect(shift.token.startsWith('K1.')).toBe(true);
+    expect(brk.token.startsWith('M1.')).toBe(true);
+    expect(qr.verifyQr(key, shift.token, now)).toMatchObject({ ok: true, mode: 'shift' });
+    expect(qr.verifyQr(key, brk.token, now)).toMatchObject({ ok: true, mode: 'break' });
+    // Öneki değiştirmek imzayı bozar: giriş-çıkış kodu mola kodu yapılamaz.
+    expect(qr.verifyQr(key, shift.token.replace(/^K1/, 'M1'), now)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+    expect(qr.extractQrToken(`https://ornek.test/m/qr#${brk.token}`)).toBe(brk.token);
+  });
+
+  it('sayısal kod dört hanelidir, pencereyle döner, bir önceki pencere de kabul edilir', () => {
+    const step = qr.stepOf(now);
+    const code = qr.numericCode(key, device, step);
+    expect(code).toMatch(/^\d{4}$/);
+    expect(qr.numericCode(key, device, step, 'break')).toMatch(/^\d{4}$/);
+    expect(qr.matchesNumericCode(key, device, code, now)).toBe(true);
+    expect(qr.matchesNumericCode(key, device, code, now + qr.QR_STEP_SEC * 1000)).toBe(true);
+    expect(qr.matchesNumericCode(key, device, code, now + 3 * qr.QR_STEP_SEC * 1000)).toBe(false);
+    // Çok sayıda pencerede kodlar tekrar etmeyecek kadar dağılır.
+    const seen = new Set(Array.from({ length: 200 }, (_, i) => qr.numericCode(key, device, step + i)));
+    expect(seen.size).toBeGreaterThan(150);
+  });
+
+  it('onay bileti kişiye ve kioska bağlıdır, üç dakika geçerlidir', () => {
+    const ticket = qr.signConfirmTicket(key, 'uye-1', device, now);
+    expect(qr.verifyConfirmTicket(key, ticket, 'uye-1', now + 60_000)).toEqual({ ok: true, deviceId: device });
+    expect(qr.verifyConfirmTicket(key, ticket, 'uye-2', now)).toEqual({ ok: false });
+    expect(qr.verifyConfirmTicket(key, ticket, 'uye-1', now + qr.CONFIRM_TICKET_TTL_MS + 1)).toEqual({ ok: false });
+    expect(qr.verifyConfirmTicket(key, 'T1.x.y.z', 'uye-1', now)).toEqual({ ok: false });
   });
 });

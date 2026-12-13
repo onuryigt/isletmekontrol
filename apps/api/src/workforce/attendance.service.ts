@@ -1,16 +1,20 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fitBreaksToRecord, recordDurations } from './breaks';
-import { BREAK_VIEW_INCLUDE, breakTypeView, breakView, endAfter } from './breaks.service';
+import { BreakPolicyService, policyOf } from './break-policy.service';
+import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
 import { EARLY_WINDOW_MS } from '../reports/punctuality';
 import { missedShifts, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
-import { extractQrToken, qrKeyFromEnv, verifyQr } from './kiosk-qr';
+import { extractQrToken, matchesNumericCode, QrMode, qrKeyFromEnv, signConfirmTicket, verifyConfirmTicket, verifyQr } from './kiosk-qr';
+import { OvertimeService } from './overtime.service';
+import { CodeEntryDto } from './phase41.dto';
+import { confirmForClockIn, confirmForClockOut, confirmMessage, ConfirmNeed, LOOKAHEAD_MS, minutesAfterShift } from './second-confirm';
 import { isForgottenOpen, isMissingClockOutRecord, MISSING_CLOCK_OUT_HOURS } from './open-record';
 import { shiftView } from './shifts.service';
 import {
@@ -34,6 +38,8 @@ const FUTURE_SLACK_MS = 5 * 60_000;
  * yapılan ikinci okutma, az önceki girişi çıkışa (ya da tersine) çevirmez.
  */
 export const QR_DOUBLE_SCAN_MS = 60_000;
+/** Sayısal kodda yanlış denemeler bu pencere içinde sayılır. */
+const CODE_WINDOW_MS = 10 * 60_000;
 
 function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message: string) {
   const body = { statusCode: status === 'bad' ? 400 : status === 'forbidden' ? 403 : 409, code, message };
@@ -43,7 +49,7 @@ function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message
 }
 
 const RECORD_INCLUDE = {
-  membership: { select: { user: { select: { fullName: true } } } },
+  membership: { select: { roleId: true, role: { select: { name: true } }, user: { select: { fullName: true } } } },
   branch: { select: { name: true } },
   breaks: { include: BREAK_VIEW_INCLUDE, orderBy: { startedAt: 'asc' } },
 } as const;
@@ -57,12 +63,14 @@ type RecordRow = {
   clockInDistanceM: number | null;
   clockOutDistanceM: number | null;
   source: 'SELF' | 'MANAGER';
-  clockInMethod: 'APP' | 'QR';
-  clockOutMethod: 'APP' | 'QR' | null;
+  clockInMethod: 'APP' | 'QR' | 'CODE';
+  clockOutMethod: 'APP' | 'QR' | 'CODE' | null;
   clockOutMissing: boolean;
+  clockInConfirm?: string | null;
+  clockOutConfirm?: string | null;
   note: string | null;
   editedById: string | null;
-  membership: { user: { fullName: string } };
+  membership: { roleId?: string; role?: { name: string } | null; user: { fullName: string } };
   branch: { name: string };
   breaks: Parameters<typeof breakView>[0][];
 };
@@ -76,6 +84,9 @@ function recordView(r: RecordRow) {
     branchName: r.branch.name,
     membershipId: r.membershipId,
     personName: r.membership.user.fullName,
+    // 41. aşama: listede role göre süzmek için.
+    roleId: r.membership.roleId ?? null,
+    roleName: r.membership.role?.name ?? null,
     clockInAt: r.clockInAt,
     clockOutAt: r.clockOutAt,
     clockInDistanceM: r.clockInDistanceM,
@@ -83,6 +94,9 @@ function recordView(r: RecordRow) {
     source: r.source,
     clockInMethod: r.clockInMethod,
     clockOutMethod: r.clockOutMethod,
+    // 41. aşama: çalışanın ikinci onayla kabul ettiği durum (erken giriş, geç ya da erken çıkış).
+    clockInConfirm: r.clockInConfirm ?? null,
+    clockOutConfirm: r.clockOutConfirm ?? null,
     note: r.note,
     edited: r.editedById !== null,
     // 29. aşama: molalar ve net süre (ücretsiz molalar düşülmüş).
@@ -102,7 +116,12 @@ function recordView(r: RecordRow) {
 export class AttendanceService {
   private qrKey: Buffer | null = null;
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly breaks: BreaksService,
+    private readonly breakPolicy: BreakPolicyService,
+    private readonly overtime: OvertimeService,
+  ) {}
 
   /** Personelin giriş-çıkış ekranı için her şey tek istekte. */
   async me(access: Access) {
@@ -133,8 +152,22 @@ export class AttendanceService {
       const breakTypes = businessIds.length
         ? await tx.breakType.findMany({ where: { businessId: { in: businessIds }, archivedAt: null }, orderBy: { createdAt: 'asc' } })
         : [];
+      // 41. aşama: bugünkü mola hakkı ve kullanımı (açık kayıt varsa onun günü).
+      const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { roleId: true } });
+      const home = open ? wp.branches.find((b) => b.id === open.branchId) : wp.branches[0];
+      const breakAllowance =
+        me && home
+          ? await this.breakPolicy.usage(
+              tx,
+              { membershipId: access.membershipId, roleId: me.roleId, businessId: home.businessId, timeZone: home.timezone, clockInAt: open?.clockInAt ?? new Date(now) },
+              new Date(now),
+            )
+          : null;
+      const policy = home ? await policyOf(tx, home.businessId) : null;
       return {
         open: open ? recordView(open) : null,
+        breakAllowance,
+        policy: policy ? { breakBlockOnExhausted: policy.breakBlockOnExhausted, secondConfirmEnabled: policy.secondConfirmEnabled, codeEntryEnabled: policy.codeEntryEnabled } : null,
         breakTypes: breakTypes.map(breakTypeView),
         branches: wp.branches.map((b) => ({
           id: b.id,
@@ -178,6 +211,7 @@ export class AttendanceService {
           `Şubeye yaklaşık ${geo.distanceM} m uzaktasınız. Giriş için ${geo.radiusM} m içinde olmalısınız.`,
         );
       }
+      const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now: new Date(), confirm: dto.confirm });
       if (open) await closeAsMissing(tx, access, open);
       const record = await createOnce(() =>
         tx.attendanceRecord.create({
@@ -186,6 +220,7 @@ export class AttendanceService {
             branchId: branch.id,
             membershipId: access.membershipId,
             clockInAt: new Date(),
+            clockInConfirm: need?.kind ?? null,
             clockInLat: dto.latitude ?? null,
             clockInLng: dto.longitude ?? null,
             clockInDistanceM: geo.ok ? geo.distanceM : null,
@@ -209,11 +244,13 @@ export class AttendanceService {
       if (!open) throw new ConflictException('Açık bir girişiniz yok.');
       // 14 saati geçmiş açık kayıt: çıkış saati bilinmiyor, süre sayılmaz.
       if (isForgottenOpen(open, new Date())) return recordView(await closeAsMissing(tx, access, open));
-      const clockOutAt = await endRunningBreak(tx, open.id, new Date());
+      const need = await this.confirmGate(tx, access, { direction: 'out', branchId: open.branchId, now: new Date(), clockInAt: open.clockInAt, confirm: dto.confirm });
+      const clockOutAt = await this.endRunningBreak(tx, access.accountId, open.id, new Date());
       const record = await tx.attendanceRecord.update({
         where: { id: open.id },
         data: {
           clockOutAt,
+          clockOutConfirm: need?.kind ?? null,
           clockOutLat: dto.latitude ?? null,
           clockOutLng: dto.longitude ?? null,
           clockOutDistanceM: distanceToBranch(open.branch, dto),
@@ -221,7 +258,7 @@ export class AttendanceService {
         },
         include: RECORD_INCLUDE,
       });
-      return recordView(record);
+      return { ...recordView(record), ...(await this.declareOnLateOut(tx, access, record, need, dto)) };
     });
   }
 
@@ -233,17 +270,100 @@ export class AttendanceService {
    * kioskuna aitse reddedilir.
    */
   async qr(access: Access, dto: QrScanDto) {
+    this.qrKey ??= qrKeyFromEnv();
+    // İkinci onay yanıtı: kod yenilenmiş olabilir; sunucunun verdiği kısa ömürlü bilet kodun yerine geçer.
+    if (dto.token.startsWith('T1.')) {
+      const t = verifyConfirmTicket(this.qrKey, dto.token, access.membershipId, Date.now());
+      if (!t.ok) throw qrError('bad', 'QR_EXPIRED', 'Onay süresi doldu. Kodu yeniden okutun.');
+      return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: t.deviceId, mode: 'shift', method: 'QR' }, dto));
+    }
     const token = extractQrToken(dto.token);
     if (!token) throw qrError('bad', 'QR_INVALID', 'Bu bir giriş-çıkış QR kodu değil.');
-    this.qrKey ??= qrKeyFromEnv();
     const v = verifyQr(this.qrKey, token, Date.now());
     if (!v.ok && v.reason === 'EXPIRED') throw qrError('bad', 'QR_EXPIRED', 'QR kodun süresi doldu. Ekrandaki güncel kodu okutun.');
     if (!v.ok) throw qrError('bad', 'QR_INVALID', 'QR kod geçersiz.');
-    const action = dto.action ?? 'auto';
+    return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: v.deviceId, mode: v.mode, method: 'QR' }, dto));
+  }
 
-    return this.db.run(access, async (tx) => {
+  /**
+   * Sayısal kodla giriş-çıkış (41. aşama): kamerası olmayan telefon kioskta
+   * dönen dört haneli kodu yazar. Kod QR ile aynı pencerede yenilenir ve
+   * hiçbir yerde saklanmaz. Art arda yanlış denemede giriş kısa süre kilitlenir.
+   */
+  async code(access: Access, dto: CodeEntryDto) {
+    this.qrKey ??= qrKeyFromEnv();
+    const key = this.qrKey;
+    const nowMs = Date.now();
+    if (dto.ticket) {
+      const t = verifyConfirmTicket(key, dto.ticket, access.membershipId, nowMs);
+      if (!t.ok) throw qrError('bad', 'CODE_INVALID', 'Onay süresi doldu. Kodu yeniden girin.');
+      return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: t.deviceId, mode: 'shift', method: 'CODE' }, dto));
+    }
+    if (!dto.code) throw new BadRequestException('Kioskta görünen dört haneli kodu girin.');
+    const code = dto.code;
+    // Sayaç ayrı işlemde yazılır: yanlış deneme hata dönse de kaydı kalır.
+    const res = await this.db.run(access, async (tx) => {
+      const wp = await workplacesOf(tx, access.membershipId);
+      const branches = dto.branchId ? wp.branches.filter((b) => b.id === dto.branchId) : wp.branches;
+      if (!branches.length) return { kind: 'no-branch' as const };
+      const lock = await tx.attendanceCodeLock.findUnique({ where: { membershipId: access.membershipId } });
+      if (lock?.lockedUntil && lock.lockedUntil.getTime() > nowMs) return { kind: 'locked' as const, until: lock.lockedUntil };
+      const policies = new Map<string, Awaited<ReturnType<typeof policyOf>>>();
+      for (const b of branches) if (!policies.has(b.businessId)) policies.set(b.businessId, await policyOf(tx, b.businessId));
+      const enabled = branches.filter((b) => policies.get(b.businessId)!.codeEntryEnabled);
+      if (!enabled.length) return { kind: 'disabled' as const };
+      const devices = await tx.kioskDevice.findMany({
+        where: { branchId: { in: enabled.map((b) => b.id) }, revokedAt: null, tokenHash: { not: null } },
+        select: { id: true },
+      });
+      const matches: { deviceId: string; mode: QrMode }[] = [];
+      for (const d of devices) {
+        for (const mode of ['shift', 'break'] as const) if (matchesNumericCode(key, d.id, code, nowMs, mode)) matches.push({ deviceId: d.id, mode });
+      }
+      if (matches.length === 1) {
+        if (lock) await tx.attendanceCodeLock.update({ where: { id: lock.id }, data: { failedCount: 0, lockedUntil: null, windowStartedAt: new Date(nowMs) } });
+        return { kind: 'match' as const, ...matches[0] };
+      }
+      // İki kiosk aynı anda aynı kodu gösteriyorsa (çok seyrek) hangisi olduğu bilinemez.
+      if (matches.length > 1) return { kind: 'ambiguous' as const };
+      const policy = policies.get(enabled[0].businessId)!;
+      const fresh = !lock || nowMs - lock.windowStartedAt.getTime() > CODE_WINDOW_MS;
+      const failed = (fresh ? 0 : lock.failedCount) + 1;
+      const until = failed >= policy.codeMaxAttempts ? new Date(nowMs + policy.codeLockSeconds * 1000) : null;
+      const data = { failedCount: until ? 0 : failed, lockedUntil: until, windowStartedAt: fresh || until ? new Date(nowMs) : lock.windowStartedAt };
+      if (lock) await tx.attendanceCodeLock.update({ where: { id: lock.id }, data });
+      else await tx.attendanceCodeLock.create({ data: { accountId: access.accountId, membershipId: access.membershipId, ...data } });
+      if (until) {
+        await audit(tx, access, { action: 'attendance.code_locked', entityType: 'Membership', entityId: access.membershipId, meta: { attempts: failed, lockSeconds: policy.codeLockSeconds } });
+      }
+      return { kind: 'wrong' as const, remaining: Math.max(0, policy.codeMaxAttempts - failed), until };
+    });
+    const locked = (until: Date) => {
+      const seconds = Math.max(1, Math.ceil((until.getTime() - nowMs) / 1000));
+      return new HttpException({ statusCode: 429, code: 'CODE_LOCKED', message: `Çok fazla yanlış deneme. ${seconds} sn sonra tekrar deneyin.`, lockedUntil: until, retryAfterSeconds: seconds }, 429);
+    };
+    if (res.kind === 'no-branch') throw new BadRequestException(dto.branchId ? 'Bu şubede çalışmıyorsunuz.' : 'Çalıştığınız bir şube yok.');
+    if (res.kind === 'disabled') throw qrError('forbidden', 'CODE_DISABLED', 'İşletmenizde sayısal kodla giriş kapalı. QR kodu okutun.');
+    if (res.kind === 'locked') throw locked(res.until);
+    if (res.kind === 'ambiguous') throw qrError('conflict', 'CODE_RETRY', 'Kod yenilenmek üzere. Ekrandaki yeni kodu girin.');
+    if (res.kind === 'wrong') {
+      if (res.until) throw locked(res.until);
+      throw new BadRequestException({ statusCode: 400, code: 'CODE_INVALID', message: `Kod yanlış ya da süresi dolmuş. Ekrandaki güncel kodu girin. Kalan deneme: ${res.remaining}.`, remaining: res.remaining });
+    }
+    return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: res.deviceId, mode: res.mode, method: 'CODE' }, dto));
+  }
+
+  /** Kiosk kodu (QR ya da sayısal) doğrulandıktan sonraki ortak akış. */
+  private async scan(
+    tx: Tx,
+    access: Access,
+    src: { deviceId: string; mode: QrMode; method: 'QR' | 'CODE' },
+    dto: { action?: 'auto' | 'in' | 'out'; breakTypeId?: string; latitude?: number; longitude?: number; confirm?: string; overtime?: boolean; overtimeNote?: string },
+  ) {
+    const action = dto.action ?? 'auto';
+    {
       // Başka hesabın kioskü RLS yüzünden hiç görünmez.
-      const device = await tx.kioskDevice.findUnique({ where: { id: v.deviceId } });
+      const device = await tx.kioskDevice.findUnique({ where: { id: src.deviceId } });
       if (!device) throw qrError('forbidden', 'QR_OTHER_ACCOUNT', 'Bu QR kod sizin işletmenize ait değil.');
       if (device.revokedAt || !device.tokenHash) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kiosk artık kullanılmıyor. Yöneticinize haber verin.');
       const wp = await workplacesOf(tx, access.membershipId);
@@ -255,6 +375,7 @@ export class AttendanceService {
       }
 
       const now = new Date();
+      if (src.mode === 'break') return this.breakScan(tx, access, branch, dto, src.method, now);
       let open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
       // Çıkışı unutulmuş eski kayıt: kapatılır (süre sayılmaz), okutma yeni giriş olur.
       let closedMissing = false;
@@ -277,20 +398,22 @@ export class AttendanceService {
         if (action === 'auto' && now.getTime() - open.clockInAt.getTime() < QR_DOUBLE_SCAN_MS) {
           throw qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.');
         }
-        const clockOutAt = await endRunningBreak(tx, open.id, now);
+        const need = await this.confirmGate(tx, access, { direction: 'out', branchId: open.branchId, now, clockInAt: open.clockInAt, confirm: dto.confirm, deviceId: device.id });
+        const clockOutAt = await this.endRunningBreak(tx, access.accountId, open.id, now);
         const record = await tx.attendanceRecord.update({
           where: { id: open.id },
           data: {
             clockOutAt,
+            clockOutConfirm: need?.kind ?? null,
             clockOutLat: position.lat,
             clockOutLng: position.lng,
             clockOutDistanceM: distanceToBranch(open.branch, dto),
-            clockOutMethod: 'QR',
+            clockOutMethod: src.method,
             clockOutKioskId: device.id,
           },
           include: RECORD_INCLUDE,
         });
-        return { action: 'out' as const, record: recordView(record) };
+        return { action: 'out' as const, record: recordView(record), ...(await this.declareOnLateOut(tx, access, record, need, dto)) };
       }
 
       if (action === 'out') throw qrError('conflict', 'NOT_IN', 'Açık bir girişiniz yok.');
@@ -301,6 +424,7 @@ export class AttendanceService {
         });
         if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.');
       }
+      const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now, confirm: dto.confirm, deviceId: device.id });
       const record = await createOnce(
         () =>
           tx.attendanceRecord.create({
@@ -309,11 +433,12 @@ export class AttendanceService {
               branchId: branch.id,
               membershipId: access.membershipId,
               clockInAt: now,
+              clockInConfirm: need?.kind ?? null,
               clockInLat: position.lat,
               clockInLng: position.lng,
               clockInDistanceM: distanceToBranch(branch, dto),
               source: 'SELF',
-              clockInMethod: 'QR',
+              clockInMethod: src.method,
               clockInKioskId: device.id,
             },
             include: RECORD_INCLUDE,
@@ -321,7 +446,127 @@ export class AttendanceService {
         () => qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.'),
       );
       return { action: 'in' as const, record: recordView(record), ...(closedMissing ? { closedMissingClockOut: true } : {}) };
+    }
+  }
+
+  /**
+   * İkinci onay (41. aşama): işletme açtıysa, vardiyasına göre erken giriş,
+   * geç çıkış ya da erken çıkış yapan kişiden onay istenir. Onay gelmediyse
+   * 409 `CONFIRM_REQUIRED` döner; istemci soruyu gösterip aynı isteği
+   * `confirm` ile yineler. Yöneticinin onayladığı erken çıkış izni varsa
+   * erken çıkış sorulmaz.
+   */
+  private async confirmGate(
+    tx: Tx,
+    access: Access,
+    p: { direction: 'in' | 'out'; branchId: string; now: Date; clockInAt?: Date; confirm?: string; deviceId?: string },
+  ): Promise<ConfirmNeed | null> {
+    const branch = await tx.branch.findUnique({ where: { id: p.branchId }, select: { businessId: true, timezone: true, business: { select: { timezone: true } } } });
+    if (!branch) return null;
+    const policy = await policyOf(tx, branch.businessId);
+    if (!policy.secondConfirmEnabled) return null;
+    const from = p.clockInAt ?? p.now;
+    const shifts = await tx.shift.findMany({
+      where: { membershipId: access.membershipId, branchId: p.branchId, startsAt: { lt: new Date(p.now.getTime() + LOOKAHEAD_MS) }, endsAt: { gt: new Date(from.getTime() - LOOKAHEAD_MS) } },
+      select: { id: true, startsAt: true, endsAt: true },
     });
+    const need = p.direction === 'in' ? confirmForClockIn(shifts, p.now, policy) : confirmForClockOut(shifts, p.clockInAt!, p.now, policy);
+    if (!need) return null;
+    const timeZone = branch.timezone ?? branch.business.timezone;
+    if (need.kind === 'EARLY_OUT') {
+      const allowed = await tx.operationalRequest.findFirst({
+        where: { membershipId: access.membershipId, kind: 'EARLY_LEAVE', status: 'APPROVED', workDate: new Date(dayIn(from, timeZone)) },
+      });
+      if (allowed) return need;
+    }
+    if (p.confirm === need.kind) return need;
+    this.qrKey ??= qrKeyFromEnv();
+    throw new ConflictException({
+      statusCode: 409,
+      code: 'CONFIRM_REQUIRED',
+      kind: need.kind,
+      minutes: need.minutes,
+      message: confirmMessage(need, timeZone),
+      shift: { startsAt: need.shift.startsAt, endsAt: need.shift.endsAt },
+      ticket: p.deviceId ? signConfirmTicket(this.qrKey, access.membershipId, p.deviceId, p.now.getTime()) : null,
+    });
+  }
+
+  /** Geç çıkışı onaylarken "fazla mesai olarak bildir" denmişse bildirimi açar. */
+  private async declareOnLateOut(
+    tx: Tx,
+    access: Access,
+    record: { id: string; branchId: string; membershipId: string; clockInAt: Date; clockOutAt: Date | null },
+    need: ConfirmNeed | null,
+    dto: { overtime?: boolean; overtimeNote?: string },
+  ) {
+    if (!need || need.kind !== 'LATE_OUT' || !dto.overtime || !record.clockOutAt) return {};
+    const minutes = minutesAfterShift(need.shift, record.clockInAt, record.clockOutAt);
+    if (minutes < 1) return {};
+    const branch = await tx.branch.findUnique({ where: { id: record.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+    const row = await this.overtime.declareIn(tx, access, {
+      record,
+      timeZone: branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul',
+      minutes,
+      plannedEndAt: need.shift.endsAt,
+      note: dto.overtimeNote,
+      source: 'CLOCK_OUT',
+    });
+    return { overtime: { id: row.id, declaredMinutes: row.declaredMinutes, status: row.status } };
+  }
+
+  /**
+   * Kioskun mola kodu (QR ya da sayısal): süren mola varsa bitirir, yoksa
+   * başlatır. Mola türü tanımlıysa mola hemen (türsüz) başlar ve türler
+   * yanıtla döner; kişi türü birkaç dakika içinde seçer.
+   */
+  private async breakScan(
+    tx: Tx,
+    access: Access,
+    branch: { id: string; name: string; businessId: string },
+    dto: { action?: string; breakTypeId?: string },
+    method: 'QR' | 'CODE',
+    now: Date,
+  ) {
+    const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
+    if (!open || isForgottenOpen(open, now)) throw qrError('conflict', 'NOT_IN', 'Mola için önce giriş yapın. Kioskun giriş-çıkış kodunu okutun.');
+    if (open.branchId !== branch.id) {
+      throw qrError('conflict', 'OPEN_ELSEWHERE', `Açık girişiniz ${open.branch.name} şubesinde; mola kodunu o şubenin kioskundan okutun.`);
+    }
+    const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
+    if (running) {
+      if (dto.action === 'in') throw qrError('conflict', 'ALREADY_ON_BREAK', 'Zaten moladasınız.');
+      if (now.getTime() - running.startedAt.getTime() < QR_DOUBLE_SCAN_MS) {
+        throw qrError('conflict', 'QR_DUPLICATE', 'Molanız az önce başladı. Bitirmek için biraz sonra tekrar okutun.');
+      }
+      const ended = await this.breaks.endIn(tx, access, now);
+      return { action: 'break-end' as const, break: ended, allowance: ended.allowance };
+    }
+    if (dto.action === 'out') throw qrError('conflict', 'NOT_ON_BREAK', 'Açık bir molanız yok.');
+    const last = await tx.attendanceBreak.findFirst({
+      where: { membershipId: access.membershipId, endedAt: { gt: new Date(now.getTime() - QR_DOUBLE_SCAN_MS) } },
+    });
+    if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Molanız az önce bitti. Yeni mola için biraz sonra tekrar okutun.');
+    const started = await this.breaks.startIn(tx, access, { breakTypeId: dto.breakTypeId }, { method, now });
+    const types = await tx.breakType.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: { createdAt: 'asc' } });
+    return { action: 'break-start' as const, break: started, allowance: started.allowance, breakTypes: types.map(breakTypeView) };
+  }
+
+  /**
+   * Moladayken çıkış (uygulama ya da QR): açık mola çıkış anında biter
+   * (29. aşama) ve günlük mola hakkı aşıldıysa bildirim gider (41. aşama).
+   * Dönen saat çıkış saatidir; molanın bitişinden önce olamaz.
+   */
+  private async endRunningBreak(tx: Tx, accountId: string, recordId: string, now: Date): Promise<Date> {
+    const running = await tx.attendanceBreak.findFirst({
+      where: { attendanceRecordId: recordId, endedAt: null },
+      include: { record: { select: { branchId: true, clockInAt: true } } },
+    });
+    if (!running) return now;
+    const endedAt = endAfter(running.startedAt, now);
+    await tx.attendanceBreak.update({ where: { id: running.id }, data: { endedAt } });
+    await this.breakPolicy.notifyIfExceeded(tx, accountId, { ...running, endedAt }, now);
+    return new Date(Math.max(now.getTime(), endedAt.getTime()));
   }
 
   async list(access: Access, q: AttendanceQueryDto) {
@@ -393,7 +638,7 @@ export class AttendanceService {
             q.membershipId ? { membershipId: q.membershipId } : {},
           ],
         },
-        include: { membership: { select: { user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
+        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
         orderBy: { startsAt: 'desc' },
         take: 1000,
       });
@@ -423,6 +668,7 @@ export class AttendanceService {
           shiftId: s.id,
           membershipId: s.membershipId,
           personName: s.membership.user.fullName,
+          roleId: s.membership.roleId,
           branchId: s.branchId,
           branchName: s.branch.name,
           startsAt: s.startsAt,
@@ -504,8 +750,95 @@ export class AttendanceService {
         entityId: record.id,
         meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt },
       });
+      await this.writeHistory(tx, access, {
+        record,
+        kind: 'CREATE',
+        oldValues: null,
+        newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note },
+        reason: dto.reason || dto.note || 'Yönetici kaydı elle ekledi',
+      });
       return recordView(record);
     });
+  }
+
+  /** Düzeltme geçmişi satırı: eski ve yeni değerler, neden, kim yaptı. */
+  private async writeHistory(
+    tx: Tx,
+    access: Access,
+    p: { record: { id: string; branchId: string; membershipId: string }; kind: 'CREATE' | 'UPDATE' | 'DELETE'; oldValues: object | null; newValues: object | null; reason: string },
+  ) {
+    await tx.attendanceCorrection.create({
+      data: {
+        accountId: access.accountId,
+        branchId: p.record.branchId,
+        membershipId: p.record.membershipId,
+        attendanceRecordId: p.kind === 'DELETE' ? null : p.record.id,
+        kind: p.kind,
+        status: 'APPLIED',
+        oldValues: (p.oldValues ?? undefined) as never,
+        newValues: (p.newValues ?? undefined) as never,
+        reason: p.reason,
+        requestedById: access.userId,
+        decidedById: access.userId,
+        decidedAt: new Date(),
+      },
+    });
+  }
+
+  /** Kaydın saatlerini yazar; molaları yeni saatlere sığdırır (29. aşama). */
+  private async writeTimes(tx: Tx, access: Access, id: string, inAt: Date, outAt: Date | null, note: string | null | undefined, timesTouched: boolean) {
+    const fit = fitBreaksToRecord(
+      await tx.attendanceBreak.findMany({ where: { attendanceRecordId: id }, select: { id: true, startedAt: true, endedAt: true } }),
+      inAt,
+      outAt,
+    );
+    if (fit.remove.length) await tx.attendanceBreak.deleteMany({ where: { id: { in: fit.remove } } });
+    for (const b of fit.update) {
+      await tx.attendanceBreak.update({ where: { id: b.id }, data: { startedAt: b.startedAt, endedAt: b.endedAt } });
+    }
+    return tx.attendanceRecord.update({
+      where: { id },
+      data: {
+        clockInAt: inAt,
+        clockOutAt: outAt,
+        // Yönetici çıkış saatini girdiyse "çıkış eksik" işareti kalkar.
+        clockOutMissing: timesTouched ? false : undefined,
+        note: note === undefined ? undefined : note || null,
+        editedById: access.userId,
+      },
+      include: RECORD_INCLUDE,
+    });
+  }
+
+  /**
+   * Onaylanan düzeltme talebini kayda uygular (41. aşama). Yetki ve durum
+   * denetimini çağıran yapar; burada saat kuralları ve çakışma denetlenir.
+   */
+  async applyCorrection(
+    tx: Tx,
+    access: Access,
+    c: { kind: string; attendanceRecordId: string | null; membershipId: string; branchId: string; newValues: { clockInAt: string; clockOutAt: string | null }; reason: string },
+  ): Promise<string> {
+    const { inAt, outAt } = this.parseTimes(c.newValues.clockInAt, c.newValues.clockOutAt);
+    if (c.kind === 'CREATE') {
+      await this.assertNoOverlap(tx, c.membershipId, inAt, outAt);
+      const record = await tx.attendanceRecord.create({
+        data: { accountId: access.accountId, branchId: c.branchId, membershipId: c.membershipId, clockInAt: inAt, clockOutAt: outAt, source: 'MANAGER', note: `Düzeltme talebi: ${c.reason}`.slice(0, 200), editedById: access.userId },
+      });
+      await audit(tx, access, { action: 'attendance.created', entityType: 'AttendanceRecord', entityId: record.id, meta: { membershipId: c.membershipId, clockInAt: inAt, clockOutAt: outAt, viaCorrection: true } });
+      return record.id;
+    }
+    const current = c.attendanceRecordId ? await tx.attendanceRecord.findUnique({ where: { id: c.attendanceRecordId } }) : null;
+    if (!current) throw new ConflictException('Düzeltilmek istenen kayıt silinmiş. Talebi reddedin.');
+    await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, current.id);
+    await this.writeTimes(tx, access, current.id, inAt, outAt, undefined, true);
+    await audit(tx, access, {
+      action: 'attendance.updated',
+      entityType: 'AttendanceRecord',
+      entityId: current.id,
+      meta: { membershipId: current.membershipId, before: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt }, after: { clockInAt: inAt, clockOutAt: outAt }, viaCorrection: true },
+    });
+    return current.id;
   }
 
   async update(access: Access, id: string, dto: UpdateAttendanceDto) {
@@ -518,29 +851,21 @@ export class AttendanceService {
         dto.clockInAt ?? current.clockInAt,
         dto.clockOutAt === undefined ? current.clockOutAt : dto.clockOutAt,
       );
+      const timesTouched = dto.clockInAt !== undefined || dto.clockOutAt !== undefined;
+      const timesChanged = inAt.getTime() !== current.clockInAt.getTime() || (outAt?.getTime() ?? null) !== (current.clockOutAt?.getTime() ?? null);
+      const reason = dto.reason?.trim() ?? '';
+      if (timesChanged && reason.length < 3) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
       await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, id);
-      // Molalar yeni saatlere sığdırılır (29. aşama).
-      const fit = fitBreaksToRecord(
-        await tx.attendanceBreak.findMany({ where: { attendanceRecordId: id }, select: { id: true, startedAt: true, endedAt: true } }),
-        inAt,
-        outAt,
-      );
-      if (fit.remove.length) await tx.attendanceBreak.deleteMany({ where: { id: { in: fit.remove } } });
-      for (const b of fit.update) {
-        await tx.attendanceBreak.update({ where: { id: b.id }, data: { startedAt: b.startedAt, endedAt: b.endedAt } });
+      const record = await this.writeTimes(tx, access, id, inAt, outAt, dto.note, timesTouched);
+      if (timesChanged || (dto.note !== undefined && (dto.note || null) !== current.note)) {
+        await this.writeHistory(tx, access, {
+          record: current,
+          kind: 'UPDATE',
+          oldValues: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, note: current.note, clockOutMissing: current.clockOutMissing },
+          newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note },
+          reason: reason || 'Not güncellendi',
+        });
       }
-      const record = await tx.attendanceRecord.update({
-        where: { id },
-        data: {
-          clockInAt: inAt,
-          clockOutAt: outAt,
-          // Yönetici çıkış saatini girdiyse "çıkış eksik" işareti kalkar.
-          clockOutMissing: dto.clockOutAt !== undefined || dto.clockInAt !== undefined ? false : undefined,
-          note: dto.note === undefined ? undefined : dto.note || null,
-          editedById: access.userId,
-        },
-        include: RECORD_INCLUDE,
-      });
       await audit(tx, access, {
         action: 'attendance.updated',
         entityType: 'AttendanceRecord',
@@ -555,12 +880,21 @@ export class AttendanceService {
     });
   }
 
-  async remove(access: Access, id: string) {
+  async remove(access: Access, id: string, reasonText?: string) {
     return this.db.run(access, async (tx) => {
       const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true } });
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
       this.assertNotOwn(access, current.membershipId);
+      const reason = reasonText?.trim() ?? '';
+      if (reason.length < 3) throw new BadRequestException('Kaydı silerken nedenini yazın.');
+      await this.writeHistory(tx, access, {
+        record: current,
+        kind: 'DELETE',
+        oldValues: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, note: current.note },
+        newValues: null,
+        reason,
+      });
       await tx.attendanceRecord.delete({ where: { id } });
       await audit(tx, access, {
         action: 'attendance.deleted',
@@ -571,18 +905,6 @@ export class AttendanceService {
       return { deleted: true };
     });
   }
-}
-
-/**
- * Moladayken çıkış (uygulama ya da QR): açık mola çıkış anında biter
- * (29. aşama). Dönen saat çıkış saatidir; molanın bitişinden önce olamaz.
- */
-async function endRunningBreak(tx: Tx, recordId: string, now: Date): Promise<Date> {
-  const running = await tx.attendanceBreak.findFirst({ where: { attendanceRecordId: recordId, endedAt: null } });
-  if (!running) return now;
-  const endedAt = endAfter(running.startedAt, now);
-  await tx.attendanceBreak.update({ where: { id: running.id }, data: { endedAt } });
-  return new Date(Math.max(now.getTime(), endedAt.getTime()));
 }
 
 /**

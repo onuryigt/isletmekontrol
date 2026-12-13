@@ -442,6 +442,11 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
               ))}
               <TableCell align="right">Net</TableCell>
               <TableCell align="right">Fazla mesai</TableCell>
+              <TableCell align="right">
+                <Tooltip title="Çalışanın bildirdiği ve yöneticinin onayladığı fazla mesai. Onay bekleyen süre altında gösterilir.">
+                  <span>Onaylı fazla mesai</span>
+                </Tooltip>
+              </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -476,6 +481,14 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
                 <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   {r.totals.overtimeMinutes ? hm(r.totals.overtimeMinutes) : '–'}
                 </TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {r.approvedOvertimeMinutes ? hm(r.approvedOvertimeMinutes) : '–'}
+                  {r.pendingOvertimeMinutes ? (
+                    <Typography variant="caption" color="warning.main" display="block">
+                      {hm(r.pendingOvertimeMinutes)} onay bekliyor
+                    </Typography>
+                  ) : null}
+                </TableCell>
               </TableRow>
             ))}
             <TableRow aria-label="Gün toplamı" sx={{ '& td': { borderTop: `2px solid ${ds.line}`, color: 'text.secondary' } }}>
@@ -500,6 +513,14 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
               </TableCell>
               <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                 {data.totals.overtimeMinutes ? hm(data.totals.overtimeMinutes) : '–'}
+              </TableCell>
+              <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                {data.totals.approvedOvertimeMinutes ? hm(data.totals.approvedOvertimeMinutes) : '–'}
+                {data.totals.pendingOvertimeMinutes ? (
+                  <Typography variant="caption" color="warning.main" display="block">
+                    {hm(data.totals.pendingOvertimeMinutes)} onay bekliyor
+                  </Typography>
+                ) : null}
               </TableCell>
             </TableRow>
           </TableBody>

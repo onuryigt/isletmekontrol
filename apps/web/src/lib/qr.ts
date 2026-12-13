@@ -17,7 +17,8 @@ export function extractQrToken(text: string): string | null {
     }
   }
   for (const c of candidates) {
-    if (c.startsWith('K1.') && c.split('.').length === 4) return c;
+    // K1: giriş-çıkış kodu, M1: mola kodu (41. aşama).
+    if ((c.startsWith('K1.') || c.startsWith('M1.')) && c.split('.').length === 4) return c;
   }
   return null;
 }

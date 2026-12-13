@@ -8,6 +8,8 @@ export const ISSUE_LABEL: Record<ShiftIssueKind, string> = {
   REST: 'Kısa dinlenme',
   WEEKLY_HOURS: 'Haftalık süre',
   AVAILABILITY: 'Müsaitlik',
+  CONSECUTIVE_DAYS: 'Ardışık gün',
+  STAFFING: 'Kadro kuralı',
 };
 
 /** Ekranda gösterilen sorun: sunucu ayrıntı vermediyse yalnız önemi ve metni bilinir. */

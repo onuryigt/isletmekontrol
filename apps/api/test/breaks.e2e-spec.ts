@@ -190,7 +190,7 @@ describe('mola takibi', () => {
       expect(up.body).toMatchObject({ minutes: 40, long: false, edited: true });
       await api(mgr).patch(`/attendance/breaks/${lunchId}`).send({ endedAt: null }).expect(400);
       // Çıkış 15:10'a çekilince çay molası (15:00–15:15) kırpılır.
-      const rec = await api(mgr).patch(`/attendance/${recordId}`).send({ clockOutAt: ist(D, '15:10') }).expect(200);
+      const rec = await api(mgr).patch(`/attendance/${recordId}`).send({ clockOutAt: ist(D, '15:10'), reason: 'Erken çıkmış' }).expect(200);
       expect(rec.body.breaks.map((b: any) => b.minutes)).toEqual([40, 10]);
       expect(rec.body.netMinutes).toBe(370 - 40);
       await api(mgr).delete(`/attendance/breaks/${lunchId}`).expect(200);

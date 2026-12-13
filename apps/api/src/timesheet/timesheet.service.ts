@@ -19,6 +19,7 @@ import { dayStartIn, isValidTimeZone } from '../reports/period';
 import { evaluateShift } from '../reports/punctuality';
 import { BREAK_SELECT, recordDurations } from '../workforce/breaks';
 import { dayIn } from '../workforce/dates';
+import { overtimeByDay } from '../workforce/overtime.service';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import {
   cellText,
@@ -223,9 +224,20 @@ export class TimesheetService {
         s.add(d);
       }
 
+      // 41. aşama: yöneticinin onayladığı ve onay bekleyen fazla mesai (bildirimden gelen).
+      const declared = await overtimeByDay(tx, { membershipIds: people.map((m) => m.id), from, to });
       const rows = people
         .map((m) => {
           const override = restOverride.get(m.id);
+          const ot = declared.get(m.id);
+          let approvedOvertimeMinutes = 0;
+          let pendingOvertimeMinutes = 0;
+          const overtimeDays: Record<string, { approved: number; pending: number }> = {};
+          for (const [day, v] of ot ?? []) {
+            approvedOvertimeMinutes += v.approved;
+            pendingOvertimeMinutes += v.pending;
+            overtimeDays[day] = v;
+          }
           const restDay = override === undefined ? settings.weeklyRestDay : override === 0 ? null : override;
           const { cells, totals } = personTimesheet(
             {
@@ -247,6 +259,9 @@ export class TimesheetService {
             restDaySource: override === undefined ? ('business' as const) : ('person' as const),
             cells,
             totals,
+            approvedOvertimeMinutes,
+            pendingOvertimeMinutes,
+            overtimeDays,
           };
         })
         .sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
@@ -274,6 +289,8 @@ export class TimesheetService {
           leaveDays: sum('leaveDays'),
           absentDays: sum('absentDays'),
           weightedMinutes: sum('weightedMinutes'),
+          approvedOvertimeMinutes: rows.reduce((t, r) => t + r.approvedOvertimeMinutes, 0),
+          pendingOvertimeMinutes: rows.reduce((t, r) => t + r.pendingOvertimeMinutes, 0),
         },
       };
     });
@@ -321,6 +338,8 @@ export class TimesheetService {
       { header: 'Net çalışma (saat)', value: (x) => hours(x.totals.netMinutes) },
       { header: 'Normal (saat)', value: (x) => hours(x.totals.regularMinutes) },
       { header: 'Fazla mesai (saat)', value: (x) => hours(x.totals.overtimeMinutes) },
+      { header: 'Onaylı fazla mesai (saat)', value: (x) => hours(x.approvedOvertimeMinutes) },
+      { header: 'Onay bekleyen fazla mesai (saat)', value: (x) => hours(x.pendingOvertimeMinutes) },
       { header: 'Hafta tatili çalışması (saat)', value: (x) => hours(x.totals.restDayWorkMinutes) },
       { header: 'Resmi tatil çalışması (saat)', value: (x) => hours(x.totals.holidayWorkMinutes) },
       { header: 'Katsayılı toplam (saat)', value: (x) => hours(x.totals.weightedMinutes) },
