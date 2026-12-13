@@ -163,6 +163,11 @@ describe('cari ve fatura', () => {
       deleter = await invite({ id: deleterRole }, [{ branchId: A.branchId }], 'Silen Merkez');
       await api(staff).get('/finance/parties').expect(403);
       await api(staff).get('/finance/invoices/summary').expect(403);
+      const scope = await api(bm).get('/finance/ledger/scope').expect(200);
+      expect(scope.body.items).toEqual([expect.objectContaining({ branchId: A.branchId, canCreate: true, canApprove: false, canDelete: false, canView: true })]);
+      expect(scope.body.businesses).toEqual([expect.objectContaining({ id: A.businessId, canManageDefinitions: false })]);
+      expect((await api(approver).get('/finance/ledger/scope').expect(200)).body.items[0]).toMatchObject({ canCreate: false, canApprove: true });
+      await api(staff).get('/finance/ledger/scope').expect(403);
       const meta = await api(bm).get('/finance/ledger/meta').expect(200);
       expect(meta.body.kinds.map((k: any) => k.key).sort()).toEqual(['COLLECTION', 'DISPATCH', 'PAYMENT', 'PURCHASE', 'SALES']);
       const cats = await api(A).get('/finance/categories').query({ businessId: A.businessId }).expect(200);

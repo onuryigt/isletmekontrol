@@ -63,6 +63,11 @@ export class LedgerController {
     return this.setup.meta();
   }
 
+  @Get('ledger/scope')
+  scope(@CurrentAccess() access: Access) {
+    return this.setup.scope(access);
+  }
+
   // --- Cari kartlar ---
 
   @Get('parties')

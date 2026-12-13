@@ -178,7 +178,7 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
 const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 /** Kayda ekli fiş ve faturalar: indir, kaldır, yenisini ekle (en çok 3 belge). */
-export function Documents(props: { ownerType: 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT'; ownerId: string; documents: FinanceDocument[]; canManage: boolean }) {
+export function Documents(props: { ownerType: 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE'; ownerId: string; documents: FinanceDocument[]; canManage: boolean }) {
   const { api } = useSession();
   const input = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<unknown>(null);

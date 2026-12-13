@@ -31,6 +31,12 @@ import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import ReportIcon from '@mui/icons-material/Assessment';
+import BusinessCenterIcon from '@mui/icons-material/BusinessCenter';
+import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
+import LabelIcon from '@mui/icons-material/Label';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import PercentIcon from '@mui/icons-material/Percent';
+import RequestQuoteIcon from '@mui/icons-material/RequestQuote';
 import TableIcon from '@mui/icons-material/TableChart';
 import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
@@ -66,6 +72,7 @@ import type { MyAccess } from '../../api/types';
 import { BRAND } from '../../config';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
+import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
@@ -148,6 +155,17 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/elle-ciro', label: 'Elle günlük ciro', icon: <EditNoteIcon />, anyOf: FINANCE_READERS },
       { to: '/panel/finans/raporlar', label: 'Gider ve kasa raporları', icon: <InsightsIcon />, permission: 'FINANCE_VIEW' },
       { to: '/panel/finans/ayarlar', label: 'Gider ve kasa ayarları', icon: <TuneIcon />, anyOf: FINANCE_READERS },
+    ],
+  },
+  {
+    label: 'Cari ve fatura',
+    items: [
+      { to: '/panel/finans/faturalar', label: 'Faturalar', icon: <RequestQuoteIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/tedarikciler', label: 'Tedarikçiler', icon: <LocalShippingIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/musteri-isletmeler', label: 'Müşteri işletmeler', icon: <BusinessCenterIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
+      { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
     ],
   },
   {

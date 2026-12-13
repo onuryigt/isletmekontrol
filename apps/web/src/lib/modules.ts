@@ -28,6 +28,9 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   CASH_CLOSE_SUBMIT: 'FINANCE',
   CASH_CLOSE_EDIT: 'FINANCE',
   CASH_CLOSE_DELETE: 'FINANCE',
+  INVOICE_CREATE: 'FINANCE',
+  INVOICE_APPROVE: 'FINANCE',
+  INVOICE_DELETE: 'FINANCE',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';

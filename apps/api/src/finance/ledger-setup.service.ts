@@ -47,6 +47,34 @@ export class LedgerSetupService {
     };
   }
 
+  /**
+   * Kişinin cari ve fatura ekranlarında kullanabildiği şubeler ve her birinde
+   * ne yapabildiği. Menü ve formlar bunu kullanır; asıl denetim her uçtadır.
+   */
+  scope(access: Access) {
+    requireAny(access, DEFINITION_READERS);
+    return this.db.run(access, async (tx) => {
+      const { branches } = await ledgerScope(tx, access, DEFINITION_READERS);
+      const can = (perm: 'FINANCE_VIEW' | 'FINANCE_MANAGE' | 'INVOICE_CREATE' | 'INVOICE_APPROVE' | 'INVOICE_DELETE', b: { id: string; businessId: string }) =>
+        access.coversBranch(perm, b);
+      const items = branches
+        .filter((b) => !b.archived)
+        .map((b) => ({
+          branchId: b.id,
+          branchName: b.name,
+          businessId: b.businessId,
+          businessName: b.businessName,
+          canView: can('FINANCE_VIEW', b),
+          canCreate: can('INVOICE_CREATE', b),
+          canApprove: can('INVOICE_APPROVE', b),
+          canDelete: can('INVOICE_DELETE', b),
+          canManage: can('FINANCE_MANAGE', b),
+        }));
+      const businesses = [...new Map(items.map((b) => [b.businessId, { id: b.businessId, name: b.businessName, canManageDefinitions: access.coversBusiness('FINANCE_MANAGE', b.businessId) }])).values()];
+      return { items, businesses };
+    });
+  }
+
   // --- Etiketler ---
 
   private tagView(t: TagRow, usage: number, access: Access) {
