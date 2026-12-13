@@ -23,6 +23,7 @@ import type {
   ShiftRequest,
   ShiftRequestOptions,
   ShiftTemplate,
+  ShiftWeekSummary,
   StaffOpenShift,
   StaffPerson,
   Task,
@@ -106,6 +107,10 @@ export const useBranchAvailability = (branchId: string | undefined, from: string
 export const useOpenShifts = (state: 'OPEN' | 'DONE', enabled = true, branchId?: string) =>
   useAccountQuery<OpenShift[]>('open-shifts', `/open-shifts${qs({ state, branchId })}`, enabled, [state, branchId]);
 export const useAvailableOpenShifts = (enabled = true) => useAccountQuery<StaffOpenShift[]>('open-shifts-available', '/open-shifts/available', enabled);
+
+/** Vardiya planının haftalık özeti; anahtar "shifts" ile başlar, vardiya değişince yenilenir. */
+export const useShiftWeekSummary = (branchId: string | undefined, weekStart: string, enabled = true) =>
+  useAccountQuery<ShiftWeekSummary>('shifts', `/shifts/week-summary${qs({ branchId, weekStart })}`, !!branchId && enabled, ['week-summary', branchId, weekStart]);
 
 // ---- Vardiya şablonları (32. aşama) ----
 export const useShiftTemplates = (branchId: string | undefined, enabled = true) =>
