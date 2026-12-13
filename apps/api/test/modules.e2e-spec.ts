@@ -48,9 +48,10 @@ describe('modüller', () => {
       expect.objectContaining({ key: 'API_ACCESS', label: "Veri API'si ve dış bağlantılar", enabled: false, defaultEnabled: false, updatedAt: null }),
       expect.objectContaining({ key: 'LOYALTY', label: 'Sadakat', enabled: false, defaultEnabled: false, updatedAt: null }),
       expect.objectContaining({ key: 'AI', label: 'Yapay zekâ asistanı', enabled: false, defaultEnabled: false, updatedAt: null }),
+      expect.objectContaining({ key: 'POS', label: 'Satış ekranı', enabled: false, defaultEnabled: false, updatedAt: null }),
     ]);
     const me = await api(A).get('/me/access').expect(200);
-    expect(me.body.modules).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false });
+    expect(me.body.modules).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false });
     expect(me.body.permissions).not.toHaveProperty('SALES_VIEW');
     expect(me.body.permissions).not.toHaveProperty('SALES_MANAGE');
     // Diğer izinler yerinde.
@@ -87,7 +88,7 @@ describe('modüller', () => {
     expect(res.body[0]).toMatchObject({ key: 'SALES', enabled: true });
     expect(res.body[0].updatedAt).toBeTruthy();
     const me = await api(A).get('/me/access').expect(200);
-    expect(me.body.modules).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false });
+    expect(me.body.modules).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false });
     expect(me.body.permissions).toMatchObject({ SALES_VIEW: 'ACCOUNT', SALES_MANAGE: 'ACCOUNT' });
     const mgrMe = await api(mgr).get('/me/access').expect(200);
     expect(mgrMe.body.permissions).toMatchObject({ SALES_VIEW: 'BUSINESS' });
