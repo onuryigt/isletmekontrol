@@ -1,15 +1,18 @@
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
-import { Alert, Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
+import type { ConfirmRequired } from '../../api/phase41';
 import type { QrScanResult } from '../../api/types';
 import { errorText } from '../../components/common';
-import { timeOf } from '../../lib/format';
+import { fmtDuration, timeOf } from '../../lib/format';
+import { confirmRequired, minutesLabel } from '../../lib/phase41';
 import { extractQrToken, makeQrReader, QR_ERROR_TEXT } from '../../lib/qr';
 import { useAccountMutation } from '../../lib/queries';
+import { AllowanceLine, CodeEntry, scanResultText, SecondConfirmDialog } from './AttendanceExtras';
 import { StaffShell } from './StaffShell';
 
 function scanErrorText(err: unknown): string {
@@ -31,6 +34,9 @@ export function QrScanPage() {
   const [scanning, setScanning] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const sent = useRef<string | null>(null);
+  const [need, setNeed] = useState<ConfirmRequired | null>(null);
+  const [typeId, setTypeId] = useState('');
+  const setType = useAccountMutation((api, breakTypeId: string) => api.post('/attendance/break/type', { breakTypeId: breakTypeId || null }), ['attendance-me', 'attendance', 'breaks']);
   const scan = useAccountMutation((api, body: object) => api.post<QrScanResult>('/attendance/qr', body), ['attendance-me', 'attendance']);
 
   const submit = useCallback(
@@ -46,7 +52,7 @@ export function QrScanPage() {
       setResult(null);
       scan.reset();
       // Şube doğrulaması jetonla yapılır (QR yalnızca o şubenin kioskunda görünür); konum istenmez.
-      scan.mutate({ token }, { onSuccess: (r) => setResult(r) });
+      scan.mutate({ token }, { onSuccess: (r) => setResult(r), onError: (e) => setNeed(confirmRequired(e)) });
     },
     [scan],
   );
@@ -69,11 +75,40 @@ export function QrScanPage() {
             <Stack spacing={1.5} alignItems="center">
               <CheckCircleIcon color="success" sx={{ fontSize: 64 }} />
               <Typography variant="h5" component="p" fontWeight={700}>
-                {result.action === 'in' ? 'Giriş yapıldı' : 'Çıkış yapıldı'}
+                {scanResultText(result)}
               </Typography>
-              <Typography color="text.secondary">
-                {result.record.branchName} · {timeOf(result.action === 'in' ? result.record.clockInAt : result.record.clockOutAt ?? result.record.clockInAt)}
-              </Typography>
+              {result.record && (
+                <Typography color="text.secondary">
+                  {result.record.branchName} · {timeOf(result.action === 'in' ? result.record.clockInAt : result.record.clockOutAt ?? result.record.clockInAt)}
+                </Typography>
+              )}
+              {result.break && (
+                <Typography color="text.secondary">
+                  {result.action === 'break-start' ? `${timeOf(result.break.startedAt)} itibarıyla moladasınız` : `Mola ${fmtDuration(result.break.minutes ?? 0)} sürdü`}
+                </Typography>
+              )}
+              <AllowanceLine allowance={result.allowance} />
+              {result.action === 'break-start' && (result.breakTypes?.length ?? 0) > 0 && (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <TextField select size="small" label="Mola türü" value={typeId} onChange={(e) => setTypeId(e.target.value)} sx={{ minWidth: 180, textAlign: 'left' }}>
+                    <MenuItem value="">Genel mola</MenuItem>
+                    {result.breakTypes!.map((t) => (
+                      <MenuItem key={t.id} value={t.id}>
+                        {t.name} {t.paid ? '(ücretli)' : '(ücretsiz)'}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <Button variant="outlined" onClick={() => setType.mutate(typeId)} disabled={setType.isPending}>
+                    {setType.isSuccess ? 'Kaydedildi' : 'Türü kaydet'}
+                  </Button>
+                </Stack>
+              )}
+              {setType.error && <Alert severity="error">{setType.error instanceof Error ? setType.error.message : 'Mola türü kaydedilemedi.'}</Alert>}
+              {result.overtime && (
+                <Alert severity="info" sx={{ textAlign: 'left' }}>
+                  {minutesLabel(result.overtime.declaredMinutes)} fazla mesai bildirildi. Yöneticiniz onaylayınca puantaja işlenir.
+                </Alert>
+              )}
               {result.closedMissingClockOut && (
                 <Alert severity="warning" sx={{ textAlign: 'left' }}>
                   Önceki girişinizin çıkışı yapılmamıştı. O kaydın süresi sayılmıyor; çıkış saatini yöneticiniz girecek.
@@ -87,7 +122,7 @@ export function QrScanPage() {
             <Typography>Kaydediliyor…</Typography>
           ) : (
             <>
-              {(localError || scan.error) && (
+              {(localError || (scan.error && !confirmRequired(scan.error))) && (
                 <Alert severity="error" sx={{ mb: 2, textAlign: 'left' }}>
                   {localError ?? scanErrorText(scan.error)}
                 </Alert>
@@ -117,12 +152,36 @@ export function QrScanPage() {
                   <Typography variant="body2" color="text.secondary">
                     Telefonunuzun kendi kamerasıyla da okutabilirsiniz; açılan bağlantı sizi buraya getirir.
                   </Typography>
+                  <CodeEntry onResult={(r) => setResult(r)} />
                 </Stack>
               )}
             </>
           )}
         </CardContent>
       </Card>
+      {need && (
+        <SecondConfirmDialog
+          need={need}
+          busy={scan.isPending}
+          error={scan.error}
+          onClose={() => {
+            setNeed(null);
+            sent.current = null;
+          }}
+          onConfirm={(a) =>
+            scan.mutate(
+              { token: need.ticket, ...a },
+              {
+                onSuccess: (r) => {
+                  setNeed(null);
+                  setResult(r);
+                },
+                onError: (e) => setNeed(confirmRequired(e) ?? need),
+              },
+            )
+          }
+        />
+      )}
     </StaffShell>
   );
 }

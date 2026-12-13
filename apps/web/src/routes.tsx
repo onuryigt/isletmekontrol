@@ -21,6 +21,9 @@ import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
 // Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
+const ApprovalsPage = lazy(() => import('./pages/panel/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
+const AttendanceRulesPage = lazy(() => import('./pages/panel/AttendanceRulesPage').then((m) => ({ default: m.AttendanceRulesPage })));
+const OvertimePage = lazy(() => import('./pages/panel/OvertimePage').then((m) => ({ default: m.OvertimePage })));
 const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
 const KiosksPage = lazy(() => import('./pages/panel/KiosksPage').then((m) => ({ default: m.KiosksPage })));
 const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ default: m.KioskPage })));
@@ -244,6 +247,9 @@ export function AppRoutes() {
           <Route path="vardiya-sablonlari" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftTemplatesPage /></RequirePermission>} />
           <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
+          <Route path="onaylar" element={<RequireAnyPermission anyOf={['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']}><ApprovalsPage /></RequireAnyPermission>} />
+          <Route path="fazla-mesai" element={<RequirePermission permission="ATTENDANCE_MANAGE"><OvertimePage /></RequirePermission>} />
+          <Route path="mesai-kurallari" element={<RequirePermission permission="ATTENDANCE_MANAGE"><AttendanceRulesPage /></RequirePermission>} />
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />

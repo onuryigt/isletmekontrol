@@ -36,7 +36,8 @@ import { FormEvent, Fragment, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { AttendanceRecord, MissedShift } from '../../api/types';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { CorrectionHistory } from './CorrectionHistory';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -81,7 +82,8 @@ export function AttendancePanelPage() {
   const validRange = !!from && !!to && to >= from;
   const records = useAttendance(params, validRange);
   const missedQuery = useMissedShifts(params, validRange);
-  const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/${id}`), ['attendance']);
+  const [deleteReason, setDeleteReason] = useState('');
+  const remove = useAccountMutation((api, v: { id: string; reason: string }) => api.delete(`/attendance/${v.id}`, { reason: v.reason }), ['attendance', 'attendance-corrections']);
   const list = records.data ?? [];
   // Gelmeyenler ek bilgidir: alınamazsa ekran onsuz çalışır.
   const missed = missedQuery.data ?? [];
@@ -112,6 +114,9 @@ export function AttendancePanelPage() {
         action={
           canManage && (
             <Stack direction="row" spacing={1}>
+              <Button variant="outlined" component={RouterLink} to="/panel/mesai-kurallari">
+                Mola ve mesai kuralları
+              </Button>
               <Button variant="outlined" startIcon={<QrCodeIcon />} component={RouterLink} to="/panel/giris-cikis/kiosk">
                 Kiosk ve QR
               </Button>
@@ -425,17 +430,34 @@ export function AttendancePanelPage() {
           onClose={() => setEditing(null)}
         />
       )}
-      <ConfirmDialog
-        open={!!deleting}
-        title="Kaydı sil"
-        text={deleting ? `${deleting.personName} için ${fmtDay(deleting.clockInAt)} ${timeOf(deleting.clockInAt)} kaydı silinsin mi?` : ''}
-        confirmLabel="Sil"
-        danger
-        busy={remove.isPending}
-        error={remove.error}
-        onClose={() => setDeleting(null)}
-        onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
-      />
+      <Dialog open={!!deleting} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Kaydı sil</DialogTitle>
+        <DialogContent>
+          <ErrorAlert error={remove.error} />
+          <Typography sx={{ mb: 2 }}>{deleting ? `${deleting.personName} için ${fmtDay(deleting.clockInAt)} ${timeOf(deleting.clockInAt)} kaydı silinsin mi? Eski değerler düzeltme geçmişinde kalır.` : ''}</Typography>
+          <TextField
+            fullWidth
+            required
+            label="Silme nedeni"
+            value={deleteReason}
+            onChange={(e) => setDeleteReason(e.target.value)}
+            placeholder="Örn. çift kayıt"
+            helperText="Düzeltme geçmişine yazılır."
+            slotProps={{ htmlInput: { maxLength: 300 } }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleting(null)}>Vazgeç</Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={remove.isPending || deleteReason.trim().length < 3}
+            onClick={() => deleting && remove.mutate({ id: deleting.id, reason: deleteReason.trim() }, { onSuccess: () => { setDeleting(null); setDeleteReason(''); } })}
+          >
+            Sil
+          </Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }
@@ -481,10 +503,11 @@ function RecordDialog(props: {
   const missing = !!r?.missingClockOut;
   const [outTime, setOut] = useState(r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
   const [note, setNote] = useState(r?.note ?? '');
+  const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
   const save = useAccountMutation(
     (api, body: object) => (r ? api.patch(`/attendance/${r.id}`, body) : api.post('/attendance', body)),
-    ['attendance', 'attendance-me'],
+    ['attendance', 'attendance-me', 'attendance-corrections'],
   );
 
   function submit(e: FormEvent) {
@@ -494,6 +517,8 @@ function RecordDialog(props: {
       clockInAt: startsAt.toISOString(),
       clockOutAt: outTime ? endsAt.toISOString() : r ? null : undefined,
       note: note.trim() || (r ? null : undefined),
+      // 41. aşama: düzeltme nedeni geçmişe yazılır (saat değişiyorsa zorunlu).
+      reason: reason.trim() || undefined,
     };
     save.mutate(r ? body : { ...body, branchId, membershipId }, { onSuccess: props.onClose });
   }
@@ -537,11 +562,23 @@ function RecordDialog(props: {
               />
             </Stack>
             <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. giriş yapmayı unutmuş" />
+            {r && (
+              <TextField
+                label="Düzeltme nedeni"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                required
+                placeholder="Örn. çıkışı unutmuş, kamera kaydına göre düzeltildi"
+                helperText="Eski ve yeni saatlerle birlikte düzeltme geçmişine yazılır."
+                slotProps={{ htmlInput: { maxLength: 300 } }}
+              />
+            )}
+            {r && <CorrectionHistory recordId={r.id} />}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime)}>
+          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && reason.trim().length < 3)}>
             Kaydet
           </Button>
         </DialogActions>

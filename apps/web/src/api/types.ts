@@ -810,6 +810,9 @@ export interface KioskPairing {
 /** Kiosk ekranının her yenilemede aldığı QR. */
 export interface KioskQr {
   kiosk: { id: string; name: string; branchName: string; businessName: string; timezone: string };
+  /** 41. aşama: kioskun modu ve (işletme açtıysa) dört haneli sayısal kod. */
+  mode?: 'shift' | 'break';
+  code?: string | null;
   token: string;
   url: string;
   svg: string;
@@ -819,8 +822,14 @@ export interface KioskQr {
 }
 
 export interface QrScanResult {
-  action: 'in' | 'out';
-  record: AttendanceRecord;
+  action: 'in' | 'out' | 'break-start' | 'break-end';
+  /** Giriş-çıkış kodunda dolu; mola kodunda yoktur. */
+  record?: AttendanceRecord;
+  /** Mola kodunda dolu (41. aşama). */
+  break?: AttendanceBreak;
+  allowance?: import('./phase41').BreakAllowanceUsage | null;
+  breakTypes?: BreakType[];
+  overtime?: { id: string; declaredMinutes: number; status: string };
   /** Okutmadan önce çıkışı unutulmuş eski kayıt kapatıldı (cila 4). */
   closedMissingClockOut?: boolean;
 }
@@ -843,6 +852,9 @@ export interface AttendanceMe {
   upcomingShifts: Shift[];
   /** Çıkışı unutulmuş açık kayıt; kişi "içeride" sayılmaz, yeni girişte kapatılır. */
   missingClockOut?: { clockInAt: string; branchName: string } | null;
+  /** 41. aşama: günlük mola hakkı kullanımı ve işletmenin giriş-çıkış kuralları. */
+  breakAllowance?: import('./phase41').BreakAllowanceUsage | null;
+  policy?: { breakBlockOnExhausted: boolean; secondConfirmEnabled: boolean; codeEntryEnabled: boolean } | null;
 }
 
 export interface ChecklistItem {
@@ -1870,6 +1882,9 @@ export interface TimesheetTotals {
 }
 
 export interface TimesheetRow {
+  /** Yönetici onaylı / onay bekleyen fazla mesai bildirimleri (41. aşama). */
+  approvedOvertimeMinutes?: number;
+  pendingOvertimeMinutes?: number;
   membershipId: string;
   personName: string;
   restDay: number | null;
@@ -1900,6 +1915,9 @@ export interface Timesheet {
     leaveDays: number;
     absentDays: number;
     weightedMinutes: number;
+    /** Yönetici onaylı / onay bekleyen fazla mesai bildirimleri (41. aşama). */
+    approvedOvertimeMinutes?: number;
+    pendingOvertimeMinutes?: number;
   };
 }
 

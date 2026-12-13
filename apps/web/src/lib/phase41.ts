@@ -1,0 +1,68 @@
+/** 41. aşama sorguları (ayrı dosya: ortak `queries.ts` ile çakışmasın). */
+import { ApiError } from '../api/client';
+import type {
+  ApprovalList,
+  ApprovalSummary,
+  ApprovalTab,
+  AttendancePolicy,
+  BreakAllowanceList,
+  BreakRule,
+  ConfirmRequired,
+  CorrectionRow,
+  EffectiveAllowance,
+  OperationalRequest,
+  OvertimeList,
+  OvertimeRow,
+} from '../api/phase41';
+import { useAccountQuery } from './queries';
+
+function qs(params: Record<string, string | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+export const useBreakRules = (businessId?: string, archived = false, enabled = true) =>
+  useAccountQuery<BreakRule[]>('break-rules', `/break-rules${qs({ businessId, archived: archived ? 'true' : undefined })}`, !!businessId && enabled, [businessId, archived]);
+export const useBreakAllowances = (businessId?: string, enabled = true) =>
+  useAccountQuery<BreakAllowanceList>('break-allowances', `/break-allowances${qs({ businessId })}`, !!businessId && enabled, [businessId]);
+export const useEffectiveAllowance = (membershipId?: string, businessId?: string, enabled = true) =>
+  useAccountQuery<EffectiveAllowance>('break-allowances', `/break-allowances/effective${qs({ membershipId, businessId })}`, !!membershipId && enabled, ['effective', membershipId, businessId]);
+export const useAttendancePolicy = (businessId?: string, enabled = true) =>
+  useAccountQuery<AttendancePolicy>('attendance-policy', `/attendance-policy${qs({ businessId })}`, !!businessId && enabled, [businessId]);
+
+export type OvertimeParams = { from?: string; to?: string; branchId?: string; membershipId?: string; status?: string };
+export const useOvertime = (params: OvertimeParams, enabled = true) => useAccountQuery<OvertimeList>('overtime', `/overtime${qs(params)}`, enabled, [params]);
+export const useMyOvertime = (enabled = true) => useAccountQuery<OvertimeRow[]>('overtime', '/overtime/mine', enabled, ['mine']);
+export const useCorrections = (params: { status?: string; branchId?: string; membershipId?: string; attendanceRecordId?: string }, enabled = true) =>
+  useAccountQuery<CorrectionRow[]>('attendance-corrections', `/attendance-corrections${qs(params)}`, enabled, [params]);
+
+/** Hata ikinci onay sorusuysa gövdesini döndürür. */
+export function confirmRequired(err: unknown): ConfirmRequired | null {
+  if (err instanceof ApiError && err.code === 'CONFIRM_REQUIRED' && err.details && typeof err.details === 'object') return err.details as ConfirmRequired;
+  return null;
+}
+
+export const minutesLabel = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}` : `${m} dk`);
+export const OVERTIME_KEYS = ['overtime', 'approvals', 'timesheet', 'attendance'];
+
+// ---- Gün içi talepler ve birleşik onay kutusu ----
+
+export const useApprovalSummary = (enabled = true) => useAccountQuery<ApprovalSummary>('approvals', '/approvals/summary', enabled, ['summary']);
+export const useApprovals = (tab: ApprovalTab | undefined, enabled = true) => useAccountQuery<ApprovalList>('approvals', `/approvals${qs({ tab })}`, enabled, ['list', tab]);
+export const useMyOperationalRequests = (enabled = true) => useAccountQuery<OperationalRequest[]>('operational-requests', '/operational-requests/mine', enabled, ['mine']);
+
+/** Onay kutusunda karar sonrası yenilenecek listeler. */
+export const APPROVAL_KEYS = ['approvals', 'overtime', 'attendance-corrections', 'operational-requests', 'leaves', 'shift-requests', 'open-shifts', 'shifts', 'attendance', 'timesheet', 'notifications', 'notifications-count'];
+
+/** Onay kutusu sekmelerinin adres karşılıkları (`?sekme=`). */
+export const APPROVAL_TAB_SLUG: Record<ApprovalTab, string> = {
+  leaves: 'izin',
+  'shift-requests': 'vardiya',
+  'open-shifts': 'acik-vardiya',
+  overtime: 'fazla-mesai',
+  corrections: 'duzeltmeler',
+  operational: 'gun-ici',
+};
+export const approvalTabOf = (slug: string | null): ApprovalTab | null => (Object.entries(APPROVAL_TAB_SLUG).find(([, s]) => s === slug)?.[0] as ApprovalTab | undefined) ?? null;

@@ -55,7 +55,7 @@ import type {
 import { useSession } from './session';
 
 /** Hesaba bağlı sorgular: anahtarda hesap kimliği var, hesap değişince yeniden yüklenir. */
-function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
+export function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: [name, accountId, ...extraKey],

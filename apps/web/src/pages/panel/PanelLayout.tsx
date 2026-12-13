@@ -1,3 +1,6 @@
+import InboxIcon from '@mui/icons-material/InboxOutlined';
+import MoreTimeIcon from '@mui/icons-material/MoreTime';
+import RuleIcon from '@mui/icons-material/Rule';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HistoryEduIcon from '@mui/icons-material/HistoryEduOutlined';
@@ -67,6 +70,7 @@ import { BRAND } from '../../config';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { useShiftRequestsToDecide } from '../../lib/queries';
+import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
@@ -90,13 +94,16 @@ interface NavItem {
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
-  badge?: 'shiftRequests';
+  badge?: 'shiftRequests' | 'approvals';
 }
 
 interface NavGroup {
   label: string;
   items: NavItem[];
 }
+
+/** Onay kutusunu gören izinler: izin onayı, vardiya yönetimi, mesai yönetimi. */
+const APPROVERS: PermissionKey[] = ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE'];
 
 /**
  * Menü, Kardo'ya alışkın işletmecinin aradığını bulacağı gruplarla
@@ -113,6 +120,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Personel',
     items: [
+      { to: '/panel/onaylar', label: 'Onay kutusu', icon: <InboxIcon />, anyOf: APPROVERS, badge: 'approvals' },
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW' },
       { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE' },
@@ -120,6 +128,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests' },
       { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE' },
       { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
@@ -223,7 +233,8 @@ export function PanelLayout() {
   const owner = isOwner(access);
   const nav = navFor(access);
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
-  const badges = { shiftRequests: waitingCount(shiftRequests.data) };
+  const approvals = useApprovalSummary(canAny(access, APPROVERS));
+  const badges = { shiftRequests: waitingCount(shiftRequests.data), approvals: approvals.data?.total ?? 0 };
   const status = access?.account.status;
   const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
   const onBillingPage = location.pathname === '/panel/abonelik';
