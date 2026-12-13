@@ -56,6 +56,12 @@ import { AckDocumentsController, MyAckDocumentsController } from './ack-document
 import { AckDocumentsScheduler } from './ack-documents/ack-documents.scheduler';
 import { AckDocumentsService } from './ack-documents/ack-documents.service';
 import { AckFileStorage } from './ack-documents/ack-file-storage';
+import { AnnouncementImageStorage } from './notices/announcement-image-storage';
+import { AnnouncementsService } from './notices/announcements.service';
+import { AnnouncementsController, AnnouncementTemplatesController, MyAnnouncementsController, ReminderSettingsController } from './notices/notices.controller';
+import { NoticesScheduler } from './notices/notices.scheduler';
+import { ReminderPolicyService } from './notices/reminder-policy.service';
+import { RemindersService } from './notices/reminders.service';
 import { CountsController } from './counts/counts.controller';
 import { CountsService } from './counts/counts.service';
 import { TimesheetController } from './timesheet/timesheet.controller';
@@ -113,7 +119,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -139,6 +145,11 @@ function jwtSecret() {
     AckDocumentsService,
     AckFileStorage,
     AckDocumentsScheduler,
+    RemindersService,
+    ReminderPolicyService,
+    AnnouncementsService,
+    AnnouncementImageStorage,
+    NoticesScheduler,
     BonusService,
     SalesSourcesService,
     SalesReportsService,

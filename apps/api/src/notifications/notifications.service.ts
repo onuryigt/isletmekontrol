@@ -24,7 +24,7 @@ import { isExpoPushToken } from './push';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
-export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST';
+export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'ANNOUNCEMENT' | 'ATTENDANCE';
 
 export interface NewNotification {
   kind: string;
@@ -39,6 +39,13 @@ export interface NewNotification {
   exclude?: string | null;
   /** Bildirim bir şubeyle ilgiliyse: şubenin sessiz saatleri de uygulanır. */
   branchId?: string | null;
+  /**
+   * Zamana bağlı hatırlatmalar (42. aşama): sessiz saat bu andan sonra
+   * bitiyorsa telefona ve e-postaya bekletilip sonra gönderilmez, çünkü o
+   * zaman artık anlamsızdır (ör. vardiya başladıktan sonra "vardiyanız
+   * yaklaşıyor"). Uygulama içi bildirim yine oluşur.
+   */
+  staleAt?: Date | null;
 }
 
 /** Kişinin sessiz saatleri (API biçimi: saatler "22:00"). */
@@ -63,6 +70,7 @@ interface Payload {
   branchId: string | null;
   entityType: string | null;
   entityId: string | null;
+  staleAt?: Date | null;
 }
 
 interface OutboxRow {
@@ -144,6 +152,7 @@ export class NotificationsService {
         branchId: n.branchId ?? null,
         entityType: n.entityType ?? null,
         entityId: n.entityId ?? null,
+        staleAt: n.staleAt ?? null,
       };
       onCommit(() => this.deliver(accountId, recipients, payload));
     }
@@ -207,12 +216,12 @@ export class NotificationsService {
       if (!channels.length) continue;
       const decision = quietDecision(now, [personalWindow(p.notificationPref), branchQuiet]);
       if (decision.quiet) {
-        if (decision.mode === 'DIGEST') {
+        if (decision.mode === 'DIGEST' && !(n.staleAt && decision.releaseAt > n.staleAt)) {
           held.push({ accountId, membershipId: p.id, branchId: n.branchId, kind: n.kind, title: n.title, body: n.body, link: n.link, releaseAt: decision.releaseAt, createdAt: now });
         }
         continue;
       }
-      const { branchId: _b, ...content } = n;
+      const { branchId: _b, staleAt: _s, ...content } = n;
       for (const ch of channels) {
         await this.send(ch, { accountId, membershipId: p.id, ...content, recipient: p.user, devices: p.pushDevices });
       }

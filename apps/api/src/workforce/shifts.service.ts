@@ -27,6 +27,7 @@ type ShiftRow = {
   endsAt: Date;
   note: string | null;
   stationId?: string | null;
+  confirmedAt?: Date | null;
   membership: { user: { fullName: string } };
   branch: { name: string };
 };
@@ -78,6 +79,8 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     note: s.note,
     /** 41. aşama: vardiyanın istasyonu (yoksa null). */
     stationId: s.stationId ?? null,
+    /** 42. aşama: çalışanın vardiyayı onayladığı an (onaylamadıysa null). */
+    confirmedAt: s.confirmedAt ?? null,
     /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
     ...(availability ? { availability } : {}),
     /** Kaydederken onaylanan uyarılar (36. aşama); yalnız kaydetme yanıtında. */
