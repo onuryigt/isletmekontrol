@@ -1,0 +1,572 @@
+/**
+ * Gün sonu kasa kapanışı formu: açılış kasası, banknot sayımı, kasadan ödenen
+ * giderler, ödeme kalemlerinin beyanı ve devreden kasa. Dar ekranda tam ekran
+ * açılır; alanlar alt alta dizilir.
+ *
+ * Kör beyan: kapanışı giren kişi sistem tutarını ve farkı görmez (sunucu
+ * göndermez). Gören (finans görüntüleme ya da onay yetkisi) yazarken farkı
+ * anlık izler.
+ */
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  IconButton,
+  MenuItem,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useState } from 'react';
+
+import { ApiError } from '../../../api/client';
+import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
+import { SectionCard, StatusBadge } from '../../../components/ui';
+import {
+  type Closing,
+  type ClosingForm,
+  CLOSING_STATUS_BADGE,
+  closingSummary,
+  denominationLabel,
+  denominationTotal,
+  diffLabel,
+  FINANCE_INVALIDATE,
+  kurusOf,
+  tlInput,
+  useClosingForm,
+  VERDICT_BADGE,
+} from '../../../lib/finance';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { useAccountMutation } from '../../../lib/queries';
+import { MoneyField } from './common';
+
+interface SaveVars {
+  submit: boolean;
+  acknowledgeWarnings?: boolean;
+}
+
+const OPENING_HINT: Record<ClosingForm['opening']['source'], (f: ClosingForm) => string> = {
+  PREVIOUS_CLOSING: (f) => `Önceki kapanışta (${f.opening.previousDate ? fmtDate(f.opening.previousDate) : 'önceki gün'}) kasada bırakılan tutar önerildi.`,
+  COUNT_TEMPLATE: () => 'Gün sonu sayım şablonundaki kasa avansı önerildi.',
+  NONE: () => 'Gün başında kasada duran nakit.',
+};
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <Stack direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
+      <Typography color="text.secondary">{label}</Typography>
+      <Typography sx={{ fontWeight: strong ? 700 : 500, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+    </Stack>
+  );
+}
+
+/** Kapanışın kim tarafından, ne zaman girildiği ve onay durumu. */
+function History({ c }: { c: Closing }) {
+  const parts = [
+    c.submittedAt && `${c.submittedByName ?? 'Bir kişi'} gönderdi (${fmtDateTime(c.submittedAt)})`,
+    c.approvedAt && `${c.approvedByName ?? 'Bir kişi'} onayladı (${fmtDateTime(c.approvedAt)})`,
+    c.status === 'REOPENED' && c.reopenedAt && `${c.reopenedByName ?? 'Bir kişi'} yeniden açtı (${fmtDateTime(c.reopenedAt)})${c.reopenReason ? `: ${c.reopenReason}` : ''}`,
+    c.staleOverrideReason && `Veri bayat uyarısına rağmen onaylandı: ${c.staleOverrideReason}`,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+      {parts.join(' · ')}
+    </Typography>
+  );
+}
+
+function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
+  const c = form.closing;
+  const p = form.permissions;
+  const editable = p.canWrite;
+  const otherLines = form.lines.filter((l) => l.kind !== 'CASH');
+
+  const [opening, setOpening] = useState(() => tlInput(c ? c.openingFloat : form.opening.amount));
+  const [mode, setMode] = useState<'grid' | 'total'>(() => (c && !c.denominations.length ? 'total' : 'grid'));
+  const [counts, setCounts] = useState<Record<number, string>>(() => Object.fromEntries((c?.denominations ?? []).map((d) => [d.value, String(d.count)])));
+  const [counted, setCounted] = useState(() => (c ? tlInput(c.countedCash) : ''));
+  const [carry, setCarry] = useState(() => tlInput(c ? c.carryOver : form.opening.amount));
+  const [declared, setDeclared] = useState<Record<string, string>>(() => Object.fromEntries(otherLines.map((l) => [l.lineId, c || l.declared ? tlInput(l.declared) : ''])));
+  const [note, setNote] = useState(c?.note ?? '');
+  const [countSessionId, setCountSessionId] = useState<string | null>(c?.countSessionId ?? null);
+  const [asRevenue, setAsRevenue] = useState(form.revenueFromClosing);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pendingWarnings, setPendingWarnings] = useState<{ code: string; message: string }[] | null>(null);
+  const [staleReason, setStaleReason] = useState<string | null>(null);
+  const [reopenReason, setReopenReason] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  // Kasadan ödenen gider ekleme satırı.
+  const [expCategory, setExpCategory] = useState('');
+  const [expText, setExpText] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expError, setExpError] = useState<string | null>(null);
+
+  const countedKurus = mode === 'grid' ? denominationTotal(counts) : (kurusOf(counted) ?? 0);
+  const openingKurus = kurusOf(opening) ?? 0;
+  const carryKurus = kurusOf(carry) ?? 0;
+  const lineKurus = otherLines.map((l) => kurusOf(declared[l.lineId] ?? '') ?? 0);
+  const summary = closingSummary({ openingFloat: openingKurus, countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
+  const systemOf = new Map((c?.lines ?? []).map((l) => [l.lineId, l.system ?? null]));
+  const liveDiff = form.system ? summary.declaredTotal - form.system.total : null;
+
+  const save = useAccountMutation((api, vars: SaveVars) => {
+    const denominations = mode === 'grid' ? form.denominations.map((value) => ({ value, count: Number(counts[value] ?? 0) || 0 })).filter((d) => d.count > 0) : [];
+    return api.put<Closing>('/finance/closings', {
+      branchId: form.branch.id,
+      businessDate: form.businessDate,
+      openingFloat: openingKurus,
+      ...(denominations.length ? { denominations } : { countedCash: countedKurus }),
+      carryOver: carryKurus,
+      lines: otherLines.map((l, i) => ({ lineId: l.lineId, declared: lineKurus[i] })),
+      note: note.trim() || null,
+      countSessionId,
+      submit: vars.submit,
+      ...(vars.acknowledgeWarnings ? { acknowledgeWarnings: true } : {}),
+      ...(form.canSaveAsRevenue ? { saveAsRevenue: asRevenue } : {}),
+    });
+  }, FINANCE_INVALIDATE);
+  const approve = useAccountMutation((api, vars: { overrideStale?: boolean; reason?: string }) => api.post(`/finance/closings/${c!.id}/approve`, vars), FINANCE_INVALIDATE);
+  const reopen = useAccountMutation((api, reason: string) => api.post(`/finance/closings/${c!.id}/reopen`, { reason }), FINANCE_INVALIDATE);
+  const remove = useAccountMutation((api) => api.delete(`/finance/closings/${c!.id}`), FINANCE_INVALIDATE);
+  const addExpense = useAccountMutation(
+    (api, vars: { categoryId: string; description: string; amount: number }) =>
+      api.post('/finance/expenses', {
+        branchId: form.branch.id,
+        categoryId: vars.categoryId,
+        businessDate: form.businessDate,
+        description: vars.description || null,
+        amount: vars.amount,
+        paymentMethod: 'CASH_REGISTER',
+        fromClosing: true,
+      }),
+    FINANCE_INVALIDATE,
+  );
+  const removeExpense = useAccountMutation((api, id: string) => api.delete(`/finance/expenses/${id}`), FINANCE_INVALIDATE);
+
+  const validate = (): string | null => {
+    if (opening.trim() && kurusOf(opening) === null) return 'Açılış kasası geçerli bir tutar olmalı.';
+    if (mode === 'total' && kurusOf(counted) === null) return 'Sayılan nakdi girin.';
+    if (mode === 'grid' && Object.values(counts).some((t) => t.trim() && !/^\d+$/.test(t.trim()))) return 'Banknot adetleri tam sayı olmalı.';
+    if (carry.trim() && kurusOf(carry) === null) return 'Devreden kasa geçerli bir tutar olmalı.';
+    if (carryKurus > countedKurus) return 'Devreden kasa, sayılan nakitten büyük olamaz.';
+    const bad = otherLines.find((l) => (declared[l.lineId] ?? '').trim() && kurusOf(declared[l.lineId]) === null);
+    if (bad) return `${bad.name} için geçerli bir tutar girin.`;
+    return null;
+  };
+
+  const run = (vars: SaveVars) => {
+    const err = validate();
+    setFormError(err);
+    setSaved(null);
+    if (err) return;
+    save.mutate(vars, {
+      onSuccess: () => {
+        setPendingWarnings(null);
+        setSaved(vars.submit ? 'Kapanış gönderildi.' : 'Taslak kaydedildi.');
+        if (vars.submit && !p.seesSystem) onClose();
+      },
+      onError: (e) => {
+        if (e instanceof ApiError && e.code === 'CLOSING_WARNINGS') {
+          const list = (e.details as { warnings?: { code: string; message: string }[] } | undefined)?.warnings ?? [];
+          setPendingWarnings(list.length ? list : [{ code: 'WARNING', message: e.message }]);
+        }
+      },
+    });
+  };
+
+  const runApprove = (vars: { overrideStale?: boolean; reason?: string }) =>
+    approve.mutate(vars, {
+      onSuccess: () => setStaleReason(null),
+      onError: (e) => {
+        if (e instanceof ApiError && e.code === 'CLOSING_STALE_DATA' && staleReason === null) setStaleReason('');
+      },
+    });
+
+  const submitExpense = () => {
+    const amount = kurusOf(expAmount);
+    if (!expCategory) return setExpError('Gider kategorisini seçin.');
+    if (!amount) return setExpError('Gider tutarını girin.');
+    setExpError(null);
+    addExpense.mutate(
+      { categoryId: expCategory, description: expText.trim(), amount },
+      {
+        onSuccess: () => {
+          setExpText('');
+          setExpAmount('');
+        },
+      },
+    );
+  };
+
+  const saveError = save.error instanceof ApiError && save.error.code === 'CLOSING_WARNINGS' ? null : save.error;
+  const approveError = approve.error instanceof ApiError && approve.error.code === 'CLOSING_STALE_DATA' && staleReason !== null ? null : approve.error;
+  const editingSubmitted = c?.status === 'SUBMITTED';
+
+  return (
+    <>
+      <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
+          <StatusBadge status={CLOSING_STATUS_BADGE[c?.status ?? 'NOT_ENTERED']} label={c?.statusLabel ?? 'Girilmedi'} />
+          {c?.verdict && c.verdictLabel && <StatusBadge status={VERDICT_BADGE[c.verdict]} label={c.verdictLabel} />}
+          {c?.systemChanged && <StatusBadge status="behind" label="Gönderildikten sonra satış verisi değişti" />}
+        </Stack>
+        {c && <History c={c} />}
+
+        {form.warnings.map((w) => (
+          <Alert key={w.code} severity={w.code === 'DAY_OPEN' || w.code === 'STALE_DATA' ? 'warning' : 'info'} sx={{ mb: 1.5 }}>
+            {w.message}
+          </Alert>
+        ))}
+        {!editable && c?.status === 'APPROVED' && (
+          <Alert severity="info" sx={{ mb: 1.5 }}>
+            Bu kapanış onaylandı ve kilitlendi. Değiştirmek için önce yeniden açılmalı.
+          </Alert>
+        )}
+        {!editable && c?.status !== 'APPROVED' && p.canSubmit && (
+          <Alert severity="info" sx={{ mb: 1.5 }}>
+            {c?.status === 'SUBMITTED' ? 'Gönderilmiş kapanışı düzenleme yetkiniz yok.' : 'Bu gün için kapanış giremezsiniz: en fazla 2 gün geriye girilebilir.'}
+          </Alert>
+        )}
+
+        <Stack spacing={2}>
+          <SectionCard title="Açılış" padding={2}>
+            <MoneyField label="Açılış kasası" value={opening} onChange={setOpening} disabled={!editable} fullWidth helperText={OPENING_HINT[form.opening.source](form)} />
+          </SectionCard>
+
+          <SectionCard
+            title="Nakit sayımı"
+            padding={2}
+            action={
+              <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v: 'grid' | 'total' | null) => v && setMode(v)} aria-label="Sayım biçimi" disabled={!editable}>
+                <ToggleButton value="grid">Banknot dökümü</ToggleButton>
+                <ToggleButton value="total">Toplam tutar</ToggleButton>
+              </ToggleButtonGroup>
+            }
+          >
+            {form.blindCount && (
+              <Alert
+                severity="info"
+                sx={{ mb: 2 }}
+                action={
+                  editable && (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        setMode('total');
+                        setCounted(tlInput(form.blindCount!.countedCash));
+                        setCountSessionId(form.blindCount!.sessionId);
+                      }}
+                    >
+                      Bu tutarı kullan
+                    </Button>
+                  )
+                }
+              >
+                Gün sonu sayımında {form.blindCount.countedByName ?? 'personel'} kasada {fmtMoney(form.blindCount.countedCash)} saydı.
+                {countSessionId === form.blindCount.sessionId ? ' Bu kapanış o sayıma bağlı.' : ''}
+              </Alert>
+            )}
+            {mode === 'grid' ? (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }} role="group" aria-label="Banknot ve madeni para adetleri">
+                {form.denominations.map((value) => (
+                  <TextField
+                    key={value}
+                    size="small"
+                    label={denominationLabel(value)}
+                    value={counts[value] ?? ''}
+                    onChange={(e) => {
+                      setCounts((s) => ({ ...s, [value]: e.target.value }));
+                      setCountSessionId(null);
+                    }}
+                    disabled={!editable}
+                    placeholder="0"
+                    slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': `${denominationLabel(value)} adedi` }, inputLabel: { shrink: true } }}
+                    helperText={Number(counts[value]) > 0 ? fmtMoney(value * Number(counts[value])) : ' '}
+                  />
+                ))}
+              </Box>
+            ) : (
+              <MoneyField
+                label="Sayılan nakit"
+                value={counted}
+                onChange={(v) => {
+                  setCounted(v);
+                  setCountSessionId(null);
+                }}
+                disabled={!editable}
+                fullWidth
+              />
+            )}
+            <Row label="Sayılan nakit" value={fmtMoney(countedKurus)} strong />
+          </SectionCard>
+
+          <SectionCard title="Kasadan ödenen giderler" subtitle="Gün içinde kasadaki nakitten yapılan ödemeler. Nakit satış hesabına eklenir." padding={2}>
+            {form.cashExpenses.length === 0 && (
+              <Typography color="text.secondary" sx={{ mb: 1 }}>
+                Bu gün kasadan ödenen gider yok.
+              </Typography>
+            )}
+            {form.cashExpenses.map((e) => (
+              <Stack key={e.id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography noWrap>{e.description || e.categoryName}</Typography>
+                  <Typography variant="body2" color="text.secondary" noWrap>
+                    {e.categoryName}
+                    {e.createdByName ? ` · ${e.createdByName}` : ''}
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(e.amount)}</Typography>
+                {e.canManage && c?.status !== 'APPROVED' && (
+                  <IconButton size="small" aria-label={`${e.description || e.categoryName} giderini sil`} onClick={() => removeExpense.mutate(e.id)} disabled={removeExpense.isPending}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                )}
+              </Stack>
+            ))}
+            {form.blindCount?.cashOuts.length ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Gün sonu sayımında kasadan çıkan olarak yazılanlar: {form.blindCount.cashOuts.map((o) => `${fmtMoney(o.amount)}${o.note ? ` (${o.note})` : ''}`).join(', ')}. Gider olarak eklemediyseniz aşağıdan ekleyin.
+              </Typography>
+            ) : null}
+            {(p.canSubmit || p.canManageExpenses) && c?.status !== 'APPROVED' && form.expenseCategories.length > 0 && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.5 }} role="group" aria-label="Kasadan ödenen gider ekle">
+                <TextField select size="small" label="Kategori" value={expCategory} onChange={(e) => setExpCategory(e.target.value)} sx={{ minWidth: 160 }}>
+                  {form.expenseCategories.map((k) => (
+                    <MenuItem key={k.id} value={k.id}>
+                      {k.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField size="small" label="Açıklama" value={expText} onChange={(e) => setExpText(e.target.value)} sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+                <MoneyField label="Tutar" value={expAmount} onChange={setExpAmount} sx={{ width: { sm: 140 } }} />
+                <Button variant="outlined" onClick={submitExpense} disabled={addExpense.isPending}>
+                  Gider ekle
+                </Button>
+              </Stack>
+            )}
+            {expError && (
+              <Alert severity="error" sx={{ mt: 1 }}>
+                {expError}
+              </Alert>
+            )}
+            <ErrorAlert error={addExpense.error ?? removeExpense.error} />
+            <Row label="Kasadan ödenen toplam" value={fmtMoney(form.cashExpensesTotal)} strong />
+          </SectionCard>
+
+          <SectionCard title="Ödeme kalemleri" subtitle="Nakit dışındaki satışlar: POS gün sonu raporundaki tutarları girin." padding={2}>
+            <Stack spacing={1.5}>
+              {otherLines.map((l, i) => {
+                const sys = systemOf.get(l.lineId);
+                return (
+                  <MoneyField
+                    key={l.lineId}
+                    label={l.archived ? `${l.name} (arşivli)` : l.name}
+                    value={declared[l.lineId] ?? ''}
+                    onChange={(v) => setDeclared((s) => ({ ...s, [l.lineId]: v }))}
+                    disabled={!editable}
+                    fullWidth
+                    helperText={p.seesSystem && sys !== null && sys !== undefined ? `Sistemde ${fmtMoney(sys)} · ${diffLabel(lineKurus[i] - sys, fmtMoney)}` : undefined}
+                  />
+                );
+              })}
+              {otherLines.length === 0 && <Typography color="text.secondary">Nakit dışında ödeme kalemi tanımlı değil.</Typography>}
+            </Stack>
+          </SectionCard>
+
+          <SectionCard title="Devreden kasa" padding={2}>
+            <MoneyField label="Yarına kasada bırakılan" value={carry} onChange={setCarry} disabled={!editable} fullWidth helperText="Kalan nakit teslim edilen tutardır." />
+          </SectionCard>
+
+          <SectionCard title="Özet" padding={2}>
+            <Row label="Nakit satış (sayılan − açılış + kasadan ödenen)" value={fmtMoney(summary.cashDeclared)} />
+            <Row label="Diğer ödeme kalemleri" value={fmtMoney(summary.otherDeclared)} />
+            <Row label="Beyan edilen toplam" value={fmtMoney(summary.declaredTotal)} strong />
+            <Row label="Teslim edilen nakit" value={fmtMoney(summary.handedOver)} />
+            {p.seesSystem && (
+              <>
+                <Divider sx={{ my: 1 }} />
+                {form.system ? (
+                  <>
+                    <Row label={`Sistem toplamı (${form.system.sourceLabel})`} value={fmtMoney(form.system.total)} />
+                    {form.system.unallocated !== 0 && <Row label="Kaleme bağlanamayan satış" value={fmtMoney(form.system.unallocated)} />}
+                    <Row label="Fark" value={diffLabel(liveDiff, fmtMoney)} strong />
+                    <Typography variant="body2" color="text.secondary">
+                      Kabul edilen fark: {fmtMoney(form.tolerance)}.
+                    </Typography>
+                  </>
+                ) : (
+                  <Typography color="text.secondary">Bu gün için karşılaştırılacak satış verisi yok.</Typography>
+                )}
+              </>
+            )}
+            {!p.seesSystem && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Sistem tutarı ve fark, kapanışı onaylayan yöneticiye gösterilir.
+              </Typography>
+            )}
+          </SectionCard>
+
+          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} disabled={!editable} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+          {form.canSaveAsRevenue && editable && (
+            <FormControlLabel
+              control={<Checkbox checked={asRevenue} onChange={(e) => setAsRevenue(e.target.checked)} />}
+              label="Bu gün için kasa verisi yok: beyanı günün cirosu olarak kaydet"
+            />
+          )}
+        </Stack>
+
+        {formError && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {formError}
+          </Alert>
+        )}
+        {saved && !formError && (
+          <Alert severity="success" sx={{ mt: 2 }}>
+            {saved}
+          </Alert>
+        )}
+        <Box sx={{ mt: 2 }}>
+          <ErrorAlert error={saveError ?? approveError ?? reopen.error ?? remove.error} />
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: { xs: 2, sm: 3 }, py: 1.5 }}>
+        {c && p.canDelete && c.status !== 'APPROVED' && (
+          <Button color="error" onClick={() => setConfirmDelete(true)} sx={{ mr: 'auto' }}>
+            Sil
+          </Button>
+        )}
+        <Button onClick={onClose}>Kapat</Button>
+        {c && p.canApprove && (c.status === 'SUBMITTED' || c.status === 'APPROVED') && (
+          <Button onClick={() => setReopenReason('')} disabled={reopen.isPending}>
+            Yeniden aç
+          </Button>
+        )}
+        {editable && !editingSubmitted && (
+          <Button variant="outlined" onClick={() => run({ submit: false })} disabled={save.isPending}>
+            Taslak kaydet
+          </Button>
+        )}
+        {editable && (
+          <Button variant={c?.status === 'SUBMITTED' && p.canApprove ? 'outlined' : 'contained'} onClick={() => run({ submit: true })} disabled={save.isPending}>
+            {editingSubmitted ? 'Değişiklikleri kaydet' : 'Say ve gönder'}
+          </Button>
+        )}
+        {c?.status === 'SUBMITTED' && p.canApprove && (
+          <Button variant="contained" onClick={() => runApprove({})} disabled={approve.isPending}>
+            Onayla
+          </Button>
+        )}
+      </DialogActions>
+
+      <Dialog open={!!pendingWarnings} onClose={() => setPendingWarnings(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Yine de gönderilsin mi?</DialogTitle>
+        <DialogContent>
+          {(pendingWarnings ?? []).map((w) => (
+            <DialogContentText key={w.code} sx={{ mb: 1 }}>
+              {w.message}
+            </DialogContentText>
+          ))}
+          <DialogContentText>Satışlar tamamlanmadan gönderilen kapanışta fark çıkabilir.</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPendingWarnings(null)}>Vazgeç</Button>
+          <Button variant="contained" onClick={() => run({ submit: true, acknowledgeWarnings: true })} disabled={save.isPending}>
+            Yine de gönder
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={staleReason !== null} onClose={() => setStaleReason(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Satış verisi güncel değil</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 2 }}>{approve.error instanceof ApiError ? approve.error.message : 'Yine de onaylamak için gerekçe yazın.'}</DialogContentText>
+          <TextField label="Gerekçe" value={staleReason ?? ''} onChange={(e) => setStaleReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setStaleReason(null)}>Vazgeç</Button>
+          <Button variant="contained" disabled={(staleReason ?? '').trim().length < 3 || approve.isPending} onClick={() => runApprove({ overrideStale: true, reason: (staleReason ?? '').trim() })}>
+            Yine de onayla
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={reopenReason !== null} onClose={() => setReopenReason(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Kapanış yeniden açılsın mı?</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 2 }}>Kapanış düzeltilebilir duruma döner; giren kişiye bildirim gider.</DialogContentText>
+          <TextField label="Neden" value={reopenReason ?? ''} onChange={(e) => setReopenReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReopenReason(null)}>Vazgeç</Button>
+          <Button
+            variant="contained"
+            disabled={(reopenReason ?? '').trim().length < 3 || reopen.isPending}
+            onClick={() => reopen.mutate((reopenReason ?? '').trim(), { onSuccess: () => setReopenReason(null) })}
+          >
+            Yeniden aç
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Kapanış silinsin mi?"
+        text="Kapanış kalıcı olarak silinir; gün yeniden girilmedi görünür. Kasadan ödenen giderler silinmez."
+        confirmLabel="Sil"
+        danger
+        busy={remove.isPending}
+        error={remove.error}
+        onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
+        onClose={() => setConfirmDelete(false)}
+      />
+    </>
+  );
+}
+
+/** Bir şube-günün kapanış formu. */
+export function ClosingFormDialog({ branchId, day, onClose }: { branchId: string; day: string; onClose(): void }) {
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const form = useClosingForm(branchId, day);
+  const data = form.data;
+  return (
+    <Dialog open onClose={onClose} fullScreen={narrow} maxWidth="md" fullWidth aria-labelledby="kapanis-baslik">
+      <DialogTitle id="kapanis-baslik">
+        Kasa kapanışı{data ? `: ${data.branch.name}, ${fmtDate(data.businessDate)}` : ''}
+      </DialogTitle>
+      {form.isPending && (
+        <DialogContent>
+          <Loading />
+        </DialogContent>
+      )}
+      {form.isError && (
+        <>
+          <DialogContent>
+            <ErrorAlert error={form.error} />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>Kapat</Button>
+          </DialogActions>
+        </>
+      )}
+      {data && <FormBody key={`${data.branch.id}|${data.businessDate}|${data.closing?.id ?? 'yeni'}|${data.closing?.status ?? ''}`} form={data} onClose={onClose} />}
+    </Dialog>
+  );
+}

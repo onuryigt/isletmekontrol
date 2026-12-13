@@ -1,0 +1,726 @@
+/**
+ * Gider ve kasa modülü (47. aşama): yanıt tipleri, sorgular ve ekranların
+ * ortak hesapları. Sunucu bütün tutarları kuruş olarak alır ve verir;
+ * ekranda TL yazılır, gönderirken kuruşa çevrilir.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import type { Status } from '../components/ui';
+import { parseTl } from './posHub';
+import { useSession } from './session';
+
+// ---------------------------------------------------------------------------
+// Tipler
+// ---------------------------------------------------------------------------
+
+export type PaymentMethodKey = 'CASH_REGISTER' | 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'OTHER';
+export type LineKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'TRANSFER' | 'OTHER';
+
+export interface FinanceMeta {
+  paymentMethods: { key: PaymentMethodKey; label: string }[];
+  lineKinds: { key: LineKind; label: string }[];
+  denominations: number[];
+}
+
+export interface FinanceDocument {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedByName: string | null;
+  createdAt: string;
+}
+
+export interface FinanceCategory {
+  id: string;
+  businessId: string;
+  name: string;
+  builtIn: boolean;
+  sortOrder: number;
+  archivedAt: string | null;
+}
+
+export interface FinancePaymentLine extends FinanceCategory {
+  kind: LineKind;
+  kindLabel: string;
+  labelMatch: string[];
+}
+
+export interface FinanceBranchSetting {
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  canManage: boolean;
+  closingRequired: boolean;
+  reminderHour: number;
+  staleAfterHours: number;
+  closingTolerance: number;
+  dailyEmailEnabled: boolean;
+}
+
+export interface Expense {
+  id: string;
+  businessId: string;
+  branchId: string;
+  branchName: string;
+  categoryId: string;
+  categoryName: string;
+  businessDate: string;
+  description: string | null;
+  amount: number;
+  paymentMethod: PaymentMethodKey;
+  paymentMethodLabel: string;
+  supplierName: string | null;
+  source: string;
+  sourceLabel: string;
+  recurring: { occurrenceId: string; costId: string; name: string } | null;
+  createdByName: string | null;
+  createdAt: string;
+  updatedByName: string | null;
+  updatedAt: string;
+  documents: FinanceDocument[];
+  canManage: boolean;
+}
+
+export interface ExpenseList {
+  from: string;
+  to: string;
+  items: Expense[];
+  truncated: boolean;
+  total: { amount: number; count: number };
+  byCategory: { categoryId: string; name: string; amount: number; count: number; sharePct: number }[];
+  byMethod: { method: PaymentMethodKey; label: string; amount: number; count: number }[];
+  revenue: { net: number; ratioPct: number | null } | null;
+  canCreate: boolean;
+}
+
+export type ScheduleKind = 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
+
+export interface RecurringCost {
+  id: string;
+  businessId: string;
+  branchId: string;
+  branchName: string;
+  categoryId: string;
+  categoryName: string;
+  name: string;
+  supplierName: string | null;
+  amount: number;
+  amountType: 'FIXED' | 'VARIABLE';
+  amountTypeLabel: string;
+  schedule: ScheduleKind;
+  monthDays: number[];
+  yearDates: { month: number; day: number }[];
+  scheduleText: string;
+  paymentMethod: PaymentMethodKey;
+  paymentMethodLabel: string;
+  startDate: string;
+  endDate: string | null;
+  note: string | null;
+  createdByName: string | null;
+  archivedAt: string | null;
+  nextDue: string | null;
+  documents: FinanceDocument[];
+  canManage: boolean;
+}
+
+export interface RecurringCostList {
+  items: RecurringCost[];
+  monthlyEstimate: number;
+  canCreate: boolean;
+}
+
+export type OccurrenceStatus = 'PENDING' | 'PAID' | 'SKIPPED';
+
+export interface Occurrence {
+  id: string;
+  costId: string;
+  name: string;
+  supplierName: string | null;
+  categoryName: string;
+  amountType: 'FIXED' | 'VARIABLE';
+  branchId: string;
+  branchName: string;
+  dueDate: string;
+  amount: number;
+  status: OccurrenceStatus;
+  statusLabel: string;
+  overdue: boolean;
+  paymentMethod: PaymentMethodKey;
+  expenseId: string | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  note: string | null;
+  canManage: boolean;
+}
+
+export interface OccurrenceList {
+  from: string;
+  to: string;
+  today: string;
+  items: Occurrence[];
+  totals: { pending: number; overdue: number; overdueCount: number; next7Days: number; paid: number };
+  overdueBefore: number;
+}
+
+export type OtherPaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface OtherPayment {
+  id: string;
+  businessId: string;
+  branchId: string;
+  branchName: string;
+  direction: 'PAYMENT' | 'COLLECTION';
+  directionLabel: string;
+  businessDate: string;
+  counterparty: string | null;
+  description: string;
+  paymentMethod: PaymentMethodKey;
+  paymentMethodLabel: string;
+  amount: number;
+  status: OtherPaymentStatus;
+  statusLabel: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  rejectReason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  documents: FinanceDocument[];
+  canManage: boolean;
+  canApprove: boolean;
+}
+
+export interface OtherPaymentList {
+  from: string;
+  to: string;
+  items: OtherPayment[];
+  totals: { payments: number; collections: number; pending: number; pendingCount: number };
+  canCreate: boolean;
+}
+
+export interface ManualRevenueRow {
+  id: string;
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  total: number;
+  lines: { lineId: string; name: string; amount: number }[];
+  origin: 'MANUAL' | 'CLOSING';
+  originLabel: string;
+  note: string | null;
+  enteredByName: string | null;
+  updatedAt: string;
+  /** Kasa verisi de olduğu için raporlarda sayılmıyor. */
+  ignored: boolean;
+  tillNet: number | null;
+  canManage: boolean;
+}
+
+export interface ManualRevenueList {
+  from: string;
+  to: string;
+  items: ManualRevenueRow[];
+  total: number;
+  ignoredCount: number;
+  salesModuleOn: boolean;
+  canCreate: boolean;
+}
+
+export interface ManualRevenueDay {
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  exists: boolean;
+  origin: 'MANUAL' | 'CLOSING' | null;
+  total: number;
+  note: string | null;
+  lines: { lineId: string; name: string; kind: LineKind; amount: number }[];
+  tillNet: number | null;
+  canManage: boolean;
+}
+
+export type ClosingStatus = 'NOT_ENTERED' | 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REOPENED';
+export type ClosingVerdict = 'OK' | 'SHIFTED' | 'DIFF' | 'NO_SYSTEM';
+
+export interface ClosingListRow {
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  closingId: string | null;
+  status: ClosingStatus;
+  statusLabel: string;
+  countedCash: number | null;
+  cashDeclared: number | null;
+  otherDeclared: number | null;
+  declaredTotal: number | null;
+  cashExpenses: number | null;
+  handedOver: number | null;
+  carryOver: number | null;
+  systemTotal: number | null;
+  systemSource: string | null;
+  totalDiff: number | null;
+  verdict: ClosingVerdict | null;
+  verdictLabel: string | null;
+  systemChanged: boolean;
+  enteredByName: string | null;
+  approvedByName: string | null;
+  tracked: boolean;
+  missing: boolean;
+}
+
+export interface ClosingPermissions {
+  canSubmit: boolean;
+  canEdit: boolean;
+  canApprove: boolean;
+  canDelete: boolean;
+  canManageExpenses: boolean;
+  seesSystem: boolean;
+  canWrite?: boolean;
+}
+
+export interface ClosingBranch extends ClosingPermissions {
+  id: string;
+  name: string;
+  businessId: string;
+  today: string;
+}
+
+export interface ClosingList {
+  from: string;
+  to: string;
+  items: ClosingListRow[];
+  summary: { entered: number; missing: number; pendingApproval: number; diffDays: number; totalDiff: number | null };
+  branches: ClosingBranch[];
+}
+
+export interface ClosingSystem {
+  source: string;
+  sourceLabel: string;
+  total: number;
+  receipts: number;
+  unallocated: number;
+}
+
+export interface ClosingWarning {
+  code: 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
+  message: string;
+  blocksApproval?: boolean;
+}
+
+export interface ClosingLine {
+  lineId: string;
+  name: string;
+  kind: LineKind;
+  kindLabel: string;
+  archived: boolean;
+  declared: number;
+  system?: number | null;
+  diff?: number | null;
+}
+
+export interface Closing {
+  id: string;
+  businessId: string;
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  status: Exclude<ClosingStatus, 'NOT_ENTERED'>;
+  statusLabel: string;
+  openingFloat: number;
+  denominations: { value: number; count: number }[];
+  countedCash: number;
+  carryOver: number;
+  handedOver: number;
+  cashExpenses: number;
+  cashDeclared: number;
+  declaredTotal: number;
+  note: string | null;
+  countSessionId: string | null;
+  createdByName: string | null;
+  submittedAt: string | null;
+  submittedByName: string | null;
+  approvedAt: string | null;
+  approvedByName: string | null;
+  reopenedAt: string | null;
+  reopenedByName: string | null;
+  reopenReason: string | null;
+  staleOverrideReason: string | null;
+  lines: ClosingLine[];
+  system: ClosingSystem | null;
+  totalDiff: number | null;
+  verdict: ClosingVerdict | null;
+  verdictLabel: string | null;
+  systemChanged: boolean;
+}
+
+export interface ClosingCashExpense {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  description: string | null;
+  supplierName: string | null;
+  amount: number;
+  createdByName: string | null;
+  canManage: boolean;
+}
+
+export interface ClosingForm {
+  branch: { id: string; name: string; businessId: string; businessName: string };
+  businessDate: string;
+  today: string;
+  closing: Closing | null;
+  lines: ClosingLine[];
+  opening: { amount: number; source: 'PREVIOUS_CLOSING' | 'COUNT_TEMPLATE' | 'NONE'; previousDate: string | null };
+  cashExpenses: ClosingCashExpense[];
+  cashExpensesTotal: number;
+  expenseCategories: { id: string; name: string }[];
+  blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
+  system: ClosingSystem | null;
+  canSaveAsRevenue: boolean;
+  revenueFromClosing: boolean;
+  warnings: ClosingWarning[];
+  tolerance: number;
+  denominations: number[];
+  permissions: ClosingPermissions & { canWrite: boolean };
+}
+
+export interface DailyReport {
+  from: string;
+  to: string;
+  branches: { id: string; name: string; businessName: string }[];
+  days: {
+    date: string;
+    revenue: number;
+    hasRevenue: boolean;
+    revenueSources: string[];
+    expenses: number;
+    net: number;
+    diff: number | null;
+    closingsEntered: number;
+    branches: {
+      branchId: string;
+      /** Ciro verisi olmayan günde null. */
+      revenue: number | null;
+      revenueSource: string;
+      receipts: number;
+      manualIgnored: boolean;
+      expenses: number;
+      cashExpenses: number;
+      net: number;
+      closingStatus: ClosingStatus;
+      closingId: string | null;
+      diff: number | null;
+      verdict: ClosingVerdict | null;
+    }[];
+  }[];
+  byBranch: {
+    branchId: string;
+    branchName: string;
+    businessName: string;
+    revenue: number;
+    expenses: number;
+    net: number;
+    expenseRatioPct: number | null;
+    diff: number | null;
+    daysWithRevenue: number;
+    manualDays: number;
+    closingsEntered: number;
+  }[];
+  total: { revenue: number; expenses: number; net: number; expenseRatioPct: number | null; diff: number | null };
+  sourceLabels: Record<string, string>;
+  wasteIncluded: boolean;
+}
+
+export interface DailyDayReport {
+  branchId: string;
+  branchName: string;
+  businessDate: string;
+  revenue: {
+    source: string;
+    sourceLabel: string;
+    net: number | null;
+    receipts: number;
+    manualIgnored: boolean;
+    lines: { lineId: string; name: string; kindLabel: string; amount: number }[];
+    unallocated: number;
+  };
+  expenseTotal: number;
+  otherPayments: { id: string; direction: 'PAYMENT' | 'COLLECTION'; directionLabel: string; counterparty: string | null; description: string; amount: number; status: OtherPaymentStatus }[];
+  closing: {
+    id: string;
+    status: ClosingStatus;
+    statusLabel: string;
+    declaredTotal: number;
+    countedCash: number;
+    handedOver: number;
+    carryOver: number;
+    totalDiff: number | null;
+    verdict: ClosingVerdict;
+    verdictLabel: string;
+    submittedByName: string | null;
+    approvedByName: string | null;
+  } | null;
+  net: number;
+  expenses: {
+    id: string;
+    categoryName: string;
+    description: string | null;
+    supplierName: string | null;
+    amount: number;
+    paymentMethodLabel: string;
+    sourceLabel: string;
+    createdByName: string | null;
+  }[];
+}
+
+export type FinanceBucket = 'day' | 'week' | 'month' | 'year';
+
+export interface ExpenseChartReport {
+  from: string;
+  to: string;
+  groupBy: FinanceBucket;
+  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; revenue: number | null; ratioPct: number | null }[];
+  categories: { categoryId: string; name: string; total: number; sharePct: number; byBucket: number[] }[];
+  total: { amount: number; manual: number; recurring: number; closing: number; revenue: number | null; ratioPct: number | null };
+  sourceLabels: Record<string, string>;
+}
+
+export interface ClosingExpensesReport {
+  from: string;
+  to: string;
+  items: {
+    id: string;
+    branchId: string;
+    branchName: string;
+    businessDate: string;
+    categoryName: string;
+    description: string | null;
+    supplierName: string | null;
+    amount: number;
+    createdByName: string | null;
+    closingStatus: ClosingStatus;
+    closingStatusLabel: string;
+  }[];
+  total: { amount: number; count: number };
+  byCategory: { categoryId?: string; name: string; amount: number; count: number }[];
+}
+
+export interface ProfitRow {
+  key?: string;
+  label?: string;
+  revenue: number;
+  expenses: number;
+  fixedCosts: number;
+  staffCost: number | null;
+  otherPayments: number;
+  otherCollections: number;
+  profit: number;
+  marginPct: number | null;
+  hasManualRevenue?: boolean;
+}
+
+export interface ProfitReport {
+  from: string;
+  to: string;
+  today: string;
+  groupBy: FinanceBucket;
+  spread: boolean;
+  rows: (ProfitRow & { key: string; label: string })[];
+  total: ProfitRow;
+  staffCostStatus: 'OK' | 'PARTIAL' | 'NO_PERMISSION' | 'UNAVAILABLE';
+  pendingFixedCosts: number;
+  disclaimer: string;
+}
+
+// ---------------------------------------------------------------------------
+// Hesaplar
+// ---------------------------------------------------------------------------
+
+/** "1.250,50" ya da "1250.5" → 125050 kuruş; boş ya da geçersizse null. Eksi tutar kabul edilmez. */
+export function kurusOf(text: string): number | null {
+  const tl = parseTl(text);
+  if (tl === null || tl < 0) return null;
+  return Math.round(tl * 100);
+}
+
+/** Kuruş → giriş kutusu metni: 125050 → "1250,50", 120000 → "1200". */
+export function tlInput(kurus: number | null | undefined): string {
+  if (kurus === null || kurus === undefined) return '';
+  const whole = Math.trunc(kurus / 100);
+  const rest = Math.abs(kurus % 100);
+  return rest ? `${whole},${String(rest).padStart(2, '0')}` : String(whole);
+}
+
+/** Banknot ve madeni para: 20000 → "200 TL", 50 → "50 kr". */
+export function denominationLabel(value: number): string {
+  return value >= 100 ? `${value / 100} TL` : `${value} kr`;
+}
+
+/** Sayım tablosundaki adetlerden toplam (kuruş). Boş ya da geçersiz adet 0 sayılır. */
+export function denominationTotal(counts: Record<number, string>): number {
+  let total = 0;
+  for (const [value, text] of Object.entries(counts)) {
+    const n = Number(text);
+    if (Number.isInteger(n) && n > 0) total += Number(value) * n;
+  }
+  return total;
+}
+
+export interface ClosingDraft {
+  openingFloat: number;
+  countedCash: number;
+  carryOver: number;
+  cashExpenses: number;
+  /** Nakit dışındaki kalemlerin beyanı (kuruş). */
+  otherLines: number[];
+}
+
+/**
+ * Kapanış formunun anlık özeti; sunucudaki hesapla aynı:
+ * nakit satış = sayılan − açılış + kasadan ödenen giderler,
+ * teslim edilen = sayılan − devreden.
+ */
+export function closingSummary(d: ClosingDraft) {
+  const cashDeclared = d.countedCash - d.openingFloat + d.cashExpenses;
+  const otherDeclared = d.otherLines.reduce((a, b) => a + b, 0);
+  return {
+    cashDeclared,
+    otherDeclared,
+    declaredTotal: cashDeclared + otherDeclared,
+    handedOver: d.countedCash - d.carryOver,
+  };
+}
+
+/** Kasa farkı metni: "₺25,00 fazla", "₺10,00 eksik", "Fark yok". */
+export function diffLabel(diff: number | null | undefined, fmt: (kurus: number) => string): string {
+  if (diff === null || diff === undefined) return '–';
+  if (diff === 0) return 'Fark yok';
+  return `${fmt(Math.abs(diff))} ${diff > 0 ? 'fazla' : 'eksik'}`;
+}
+
+export const CLOSING_STATUS_BADGE: Record<ClosingStatus, Status> = {
+  NOT_ENTERED: 'locked',
+  DRAFT: 'ontrack',
+  SUBMITTED: 'info',
+  APPROVED: 'ahead',
+  REOPENED: 'behind',
+};
+
+export const VERDICT_BADGE: Record<ClosingVerdict, Status> = {
+  OK: 'ahead',
+  SHIFTED: 'behind',
+  DIFF: 'critical',
+  NO_SYSTEM: 'locked',
+};
+
+export const OTHER_PAYMENT_BADGE: Record<OtherPaymentStatus, Status> = {
+  PENDING: 'behind',
+  APPROVED: 'ahead',
+  REJECTED: 'critical',
+};
+
+export const OCCURRENCE_BADGE: Record<OccurrenceStatus, Status> = {
+  PENDING: 'info',
+  PAID: 'ahead',
+  SKIPPED: 'locked',
+};
+
+/** "YYYY-MM-DD" gününe gün ekler (saat dilimsiz takvim günü). */
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1, d + n));
+  return x.toISOString().slice(0, 10);
+}
+
+/** Ayın ilk günü: "2026-12-13" → "2026-12-01". */
+export const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
+
+/** Sorgu metni; boş değerler atlanır. */
+export function financeQs(params: object): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params) as [string, unknown][]) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Kasa kapanışı ekranının adresi: bildirimler ve raporlar aynı adresi kullanır. */
+export function closingPath(branchId?: string, day?: string): string {
+  return `/panel/finans/kasa-kapanisi${financeQs({ sube: branchId, gun: day })}`;
+}
+
+/** İzin grupları: menü ve sayfa girişleri aynı listeyi kullanır. */
+export const FINANCE_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
+export const OTHER_PAYMENT_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE'] as const;
+export const CLOSING_READERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'FINANCE_VIEW', 'FINANCE_APPROVE', 'CASH_CLOSE_DELETE'] as const;
+
+// ---------------------------------------------------------------------------
+// Sorgular
+// ---------------------------------------------------------------------------
+
+/** Bir sorgunun yenileyeceği listeler: finans kayıtları birbirini etkiler. */
+export const FINANCE_INVALIDATE = [
+  'finance-expenses',
+  'finance-closings',
+  'finance-closing-form',
+  'finance-recurring',
+  'finance-occurrences',
+  'finance-other-payments',
+  'finance-manual-revenue',
+  'finance-manual-revenue-day',
+  'finance-reports',
+  'notifications',
+  'notifications-count',
+];
+
+function useFinanceQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+  });
+}
+
+export const useFinanceMeta = () => useFinanceQuery<FinanceMeta>('finance-meta', '/finance/meta');
+export const useFinanceBranches = (enabled = true) =>
+  useFinanceQuery<{ items: FinanceBranchSetting[] }>('finance-branch-settings', '/finance/branch-settings', enabled);
+export const useFinanceCategories = (businessId: string | undefined, includeArchived = false, enabled = true) =>
+  useFinanceQuery<{ canManage: boolean; items: FinanceCategory[] }>(
+    'finance-categories',
+    `/finance/categories${financeQs({ businessId, includeArchived })}`,
+    enabled && !!businessId,
+  );
+export const useFinancePaymentLines = (businessId: string | undefined, includeArchived = false, enabled = true) =>
+  useFinanceQuery<{ canManage: boolean; items: FinancePaymentLine[] }>(
+    'finance-payment-lines',
+    `/finance/payment-lines${financeQs({ businessId, includeArchived })}`,
+    enabled && !!businessId,
+  );
+
+export interface RangeFilter {
+  from: string;
+  to: string;
+  branchId: string;
+}
+
+export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMethod?: string; source?: string; q?: string }) =>
+  useFinanceQuery<ExpenseList>('finance-expenses', `/finance/expenses${financeQs(f)}`);
+export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean }) =>
+  useFinanceQuery<RecurringCostList>('finance-recurring', `/finance/recurring-costs${financeQs(f)}`);
+export const useOccurrences = (f: RangeFilter & { status?: string }) =>
+  useFinanceQuery<OccurrenceList>('finance-occurrences', `/finance/recurring-costs/occurrences${financeQs(f)}`);
+export const useOtherPayments = (f: RangeFilter & { direction?: string; status?: string }) =>
+  useFinanceQuery<OtherPaymentList>('finance-other-payments', `/finance/other-payments${financeQs(f)}`);
+export const useManualRevenue = (f: RangeFilter) =>
+  useFinanceQuery<ManualRevenueList>('finance-manual-revenue', `/finance/manual-revenue${financeQs(f)}`);
+export const useManualRevenueDay = (branchId: string, businessDate: string, enabled = true) =>
+  useFinanceQuery<ManualRevenueDay>('finance-manual-revenue-day', `/finance/manual-revenue/day${financeQs({ branchId, businessDate })}`, enabled && !!branchId && !!businessDate);
+export const useClosings = (f: RangeFilter & { status?: string }) =>
+  useFinanceQuery<ClosingList>('finance-closings', `/finance/closings${financeQs(f)}`);
+export const useClosingForm = (branchId: string, businessDate: string, enabled = true) =>
+  useFinanceQuery<ClosingForm>('finance-closing-form', `/finance/closings/form${financeQs({ branchId, businessDate })}`, enabled && !!branchId && !!businessDate);
+export const useFinanceReport = <T,>(path: string, params: Record<string, string | boolean | undefined>, enabled = true) =>
+  useFinanceQuery<T>('finance-reports', `/finance/reports/${path}${financeQs(params)}`, enabled);

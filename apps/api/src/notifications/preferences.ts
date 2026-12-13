@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -36,6 +36,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Belge onayları',
     description: 'Onayınızı bekleyen belgeler, hatırlatmalar, süresi geçen onaylar ve belge sorularının yanıtları.',
   },
+  {
+    code: 'FINANCE',
+    label: 'Gider ve kasa',
+    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış ve kapanışta çıkan kasa farkı.',
+    permission: 'CASH_CLOSE_SUBMIT',
+  },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
 
@@ -49,6 +55,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('COUNT_')) return 'COUNTS';
   if (kind.startsWith('PERSONNEL_')) return 'PERSONNEL';
   if (kind.startsWith('DOCACK_')) return 'DOC_ACKS';
+  if (kind.startsWith('FINANCE_')) return 'FINANCE';
   return 'ACCOUNT';
 }
 

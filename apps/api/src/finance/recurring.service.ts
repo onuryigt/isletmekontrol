@@ -1,0 +1,500 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import {
+  dayOf,
+  dueDates,
+  MAX_RECURRING_PER_BRANCH,
+  OCCURRENCE_HORIZON_DAYS,
+  PAYMENT_METHOD_LABEL,
+  PaymentMethodKey,
+  plusDays,
+  scheduleError,
+  ScheduleKind,
+  scheduleText,
+  YearDate,
+} from './finance';
+import {
+  actorName,
+  allBranches,
+  assertCashDayOpen,
+  businessToday,
+  coveredBranch,
+  dbDate,
+  ensureCategories,
+  financeRuns,
+  FinBranch,
+  mustDay,
+  readOnlyRequest,
+  requireAny,
+  resolveRange,
+  visibleBranches,
+} from './finance-common';
+import { documentsOf } from './expenses.service';
+import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
+
+const COST_INCLUDE = {
+  branch: { select: { name: true } },
+  category: { select: { name: true } },
+} satisfies Prisma.RecurringCostInclude;
+
+type CostRow = Prisma.RecurringCostGetPayload<{ include: typeof COST_INCLUDE }>;
+
+const OCC_INCLUDE = {
+  recurringCost: { select: { id: true, name: true, supplierName: true, amountType: true, schedule: true, paymentMethod: true, archivedAt: true, category: { select: { name: true } } } },
+  branch: { select: { name: true } },
+} satisfies Prisma.RecurringCostOccurrenceInclude;
+
+type OccRow = Prisma.RecurringCostOccurrenceGetPayload<{ include: typeof OCC_INCLUDE }>;
+
+const STATUS_LABEL = { PENDING: 'Bekliyor', PAID: 'Ödendi', SKIPPED: 'Atlandı' } as const;
+
+const clean = (v: string | null | undefined) => {
+  const t = (v ?? '').trim().replace(/\s+/g, ' ');
+  return t || null;
+};
+
+function yearDatesOf(json: unknown): YearDate[] {
+  if (!Array.isArray(json)) return [];
+  return json.filter((d): d is YearDate => !!d && typeof d === 'object' && Number.isInteger((d as YearDate).month) && Number.isInteger((d as YearDate).day)).map((d) => ({ month: d.month, day: d.day }));
+}
+
+const scheduleOf = (c: { schedule: string; monthDays: number[]; yearDates: unknown; startDate: Date; endDate: Date | null }) => ({
+  schedule: c.schedule as ScheduleKind,
+  monthDays: c.monthDays,
+  yearDates: yearDatesOf(c.yearDates),
+  startDate: dayOf(c.startDate),
+  endDate: c.endDate ? dayOf(c.endDate) : null,
+});
+
+/** Sabit maliyetler (tekrarlayan giderler) ve beklenen ödemeleri. */
+@Injectable()
+export class RecurringCostsService {
+  private readonly logger = new Logger('RecurringCostsService');
+  now: () => Date = () => new Date();
+
+  constructor(private readonly db: PrismaService) {}
+
+  private costView(c: CostRow, extra: { nextDue: string | null; documents: unknown[]; canManage: boolean }) {
+    const s = scheduleOf(c);
+    return {
+      id: c.id,
+      businessId: c.businessId,
+      branchId: c.branchId,
+      branchName: c.branch.name,
+      categoryId: c.categoryId,
+      categoryName: c.category.name,
+      name: c.name,
+      supplierName: c.supplierName,
+      amount: c.amount,
+      amountType: c.amountType,
+      amountTypeLabel: c.amountType === 'FIXED' ? 'Sabit' : 'Değişken',
+      schedule: c.schedule,
+      monthDays: s.monthDays,
+      yearDates: s.yearDates,
+      scheduleText: scheduleText(s),
+      paymentMethod: c.paymentMethod,
+      paymentMethodLabel: PAYMENT_METHOD_LABEL[c.paymentMethod as PaymentMethodKey],
+      startDate: s.startDate,
+      endDate: s.endDate,
+      note: c.note,
+      createdByName: c.createdByName,
+      archivedAt: c.archivedAt,
+      ...extra,
+    };
+  }
+
+  private occView(o: OccRow, today: string, canManage: boolean) {
+    const due = dayOf(o.dueDate);
+    return {
+      id: o.id,
+      costId: o.recurringCostId,
+      name: o.recurringCost.name,
+      supplierName: o.recurringCost.supplierName,
+      categoryName: o.recurringCost.category.name,
+      amountType: o.recurringCost.amountType,
+      branchId: o.branchId,
+      branchName: o.branch.name,
+      dueDate: due,
+      amount: o.amount,
+      status: o.status,
+      statusLabel: STATUS_LABEL[o.status],
+      overdue: o.status === 'PENDING' && due < today,
+      paymentMethod: o.recurringCost.paymentMethod,
+      expenseId: o.expenseId,
+      decidedAt: o.decidedAt,
+      decidedByName: o.decidedByName,
+      note: o.note,
+      canManage,
+    };
+  }
+
+  /**
+   * Beklenen ödemeleri üretir. Aynı tanım ve gün için tek satır olur
+   * (benzersiz dizin + skipDuplicates): kaç kez çalışırsa çalışsın çoğalmaz.
+   */
+  private async generate(tx: Tx, c: { id: string; accountId: string; businessId: string; branchId: string; amount: number; schedule: string; monthDays: number[]; yearDates: unknown; startDate: Date; endDate: Date | null }, from: string, to: string): Promise<number> {
+    const days = dueDates(scheduleOf(c), from, to);
+    if (!days.length) return 0;
+    const res = await tx.recurringCostOccurrence.createMany({
+      data: days.map((d) => ({ accountId: c.accountId, businessId: c.businessId, branchId: c.branchId, recurringCostId: c.id, dueDate: dbDate(d), amount: c.amount })),
+      skipDuplicates: true,
+    });
+    return res.count;
+  }
+
+  /**
+   * Eksik beklenen ödemeleri tamamlar: her tanım için son üretilen günün
+   * ertesinden (tanım değiştiyse değiştiği günden) ufka kadar. Zamanlanmış
+   * iş ve sabit maliyet sayfası çağırır.
+   */
+  private async topUp(tx: Tx, branches: FinBranch[]): Promise<number> {
+    if (!branches.length) return 0;
+    const byId = new Map(branches.map((b) => [b.id, b]));
+    const costs = await tx.recurringCost.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, archivedAt: null, schedule: { not: 'NONE' } } });
+    if (!costs.length) return 0;
+    const latest = await tx.recurringCostOccurrence.groupBy({ by: ['recurringCostId'], where: { recurringCostId: { in: costs.map((c) => c.id) } }, _max: { dueDate: true } });
+    const latestOf = new Map(latest.map((l) => [l.recurringCostId, l._max.dueDate]));
+    let created = 0;
+    for (const c of costs) {
+      const b = byId.get(c.branchId)!;
+      const today = businessToday(b, this.now());
+      const last = latestOf.get(c.id);
+      const changed = dayIn(c.updatedAt, b.tz);
+      let from = last ? plusDays(dayOf(last), 1) : dayOf(c.startDate);
+      if (from < changed) from = changed;
+      created += await this.generate(tx, c, from, plusDays(today, OCCURRENCE_HORIZON_DAYS));
+    }
+    return created;
+  }
+
+  /** Zamanlanmış iş: modülü açık bütün hesaplarda beklenen ödemeleri tamamlar. */
+  async generateAll(): Promise<{ accounts: number; created: number }> {
+    const ids = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT finance_account_ids AS id FROM finance_account_ids()`));
+    let created = 0;
+    let accounts = 0;
+    for (const { id: accountId } of ids) {
+      try {
+        created += await this.db.run({ accountId }, async (tx) => {
+          if (!(await financeRuns(tx, accountId, this.now()))) return 0;
+          accounts++;
+          return this.topUp(tx, await allBranches(tx));
+        });
+      } catch (e) {
+        this.logger.error(`Sabit maliyet üretimi başarısız (${accountId}): ${(e as Error).message}`);
+      }
+    }
+    return { accounts, created };
+  }
+
+  list(access: Access, q: RecurringListQueryDto) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
+      const found = await tx.recurringCost.findMany({
+        where: { branchId: { in: branches.map((b) => b.id) }, ...(q.includeArchived ? {} : { archivedAt: null }) },
+        include: COST_INCLUDE,
+      });
+      // Türkçe sıralama veritabanının harf sırasına bırakılmaz: açık olanlar önce, sonra ada göre.
+      const rows = found.sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || a.name.localeCompare(b.name, 'tr') || a.createdAt.getTime() - b.createdAt.getTime());
+      const next = await tx.recurringCostOccurrence.groupBy({
+        by: ['recurringCostId'],
+        where: { recurringCostId: { in: rows.map((r) => r.id) }, status: 'PENDING' },
+        _min: { dueDate: true },
+      });
+      const nextOf = new Map(next.map((n) => [n.recurringCostId, n._min.dueDate]));
+      const docs = await documentsOf(tx, 'RECURRING_COST', rows.map((r) => r.id));
+      const active = rows.filter((r) => !r.archivedAt);
+      return {
+        items: rows.map((c) =>
+          this.costView(c, {
+            nextDue: nextOf.get(c.id) ? dayOf(nextOf.get(c.id)!) : null,
+            documents: docs.get(c.id) ?? [],
+            canManage: access.coversBranch('FINANCE_MANAGE', { id: c.branchId, businessId: c.businessId }),
+          }),
+        ),
+        // Aylık karşılık: günlük × 30, yıllık ÷ 12 (yaklaşık).
+        monthlyEstimate: active.reduce((a, c) => a + monthlyEquivalent(c), 0),
+        canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
+      };
+    });
+  }
+
+  create(access: Access, dto: CreateRecurringCostDto) {
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
+      const today = businessToday(branch, this.now());
+      const input = {
+        schedule: dto.schedule,
+        monthDays: dto.schedule === 'MONTHLY' ? [...new Set(dto.monthDays ?? [])].sort((a, b) => a - b) : [],
+        yearDates: dto.schedule === 'YEARLY' ? (dto.yearDates ?? []).map((d) => ({ month: d.month, day: d.day })) : [],
+      };
+      const err = scheduleError(input);
+      if (err) throw new BadRequestException(err);
+      const startDate = dto.startDate ? mustDay(dto.startDate, 'Başlangıç tarihi') : today;
+      if (startDate < plusDays(today, -366)) throw new BadRequestException('Başlangıç tarihi en fazla bir yıl geriye olabilir.');
+      const endDate = dto.endDate ? mustDay(dto.endDate, 'Bitiş tarihi') : null;
+      if (endDate && endDate < startDate) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
+      const count = await tx.recurringCost.count({ where: { branchId: branch.id, archivedAt: null } });
+      if (count >= MAX_RECURRING_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_RECURRING_PER_BRANCH} sabit maliyet olabilir.`);
+      const category = await this.category(tx, access, branch.businessId, dto.categoryId);
+      const name = await actorName(tx, access);
+      const row = await tx.recurringCost.create({
+        data: {
+          accountId: access.accountId,
+          businessId: branch.businessId,
+          branchId: branch.id,
+          categoryId: category.id,
+          name: clean(dto.name)!,
+          supplierName: clean(dto.supplierName),
+          amount: dto.amount,
+          amountType: dto.amountType ?? 'FIXED',
+          schedule: input.schedule,
+          monthDays: input.monthDays,
+          yearDates: input.yearDates as unknown as Prisma.InputJsonValue,
+          paymentMethod: dto.paymentMethod ?? 'BANK_TRANSFER',
+          startDate: dbDate(startDate),
+          endDate: endDate ? dbDate(endDate) : null,
+          note: clean(dto.note),
+          createdById: access.membershipId,
+          createdByName: name,
+        },
+        include: COST_INCLUDE,
+      });
+      const generated = await this.generate(tx, row, startDate, plusDays(today, OCCURRENCE_HORIZON_DAYS));
+      await audit(tx, access, {
+        action: 'finance.recurring_saved',
+        entityType: 'RECURRING_COST',
+        entityId: row.id,
+        meta: { created: true, name: row.name, branchName: branch.name, amount: row.amount, schedule: scheduleText(input), generated },
+      });
+      return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true });
+    });
+  }
+
+  update(access: Access, id: string, dto: UpdateRecurringCostDto) {
+    return this.db.run(access, async (tx) => {
+      const c = await tx.recurringCost.findUnique({ where: { id }, include: COST_INCLUDE });
+      if (!c) throw new NotFoundException('Sabit maliyet bulunamadı.');
+      const branch = await coveredBranch(tx, access, c.branchId, ['FINANCE_MANAGE']);
+      if (c.archivedAt) throw new BadRequestException('Arşivlenmiş sabit maliyet düzenlenemez. Önce geri alın.');
+      const today = businessToday(branch, this.now());
+      const cur = scheduleOf(c);
+      const schedule = dto.schedule ?? cur.schedule;
+      const input = {
+        schedule,
+        monthDays: schedule === 'MONTHLY' ? [...new Set(dto.monthDays ?? cur.monthDays)].sort((a, b) => a - b) : [],
+        yearDates: schedule === 'YEARLY' ? (dto.yearDates ?? cur.yearDates).map((d) => ({ month: d.month, day: d.day })) : [],
+      };
+      const err = scheduleError(input);
+      if (err) throw new BadRequestException(err);
+      const startDate = dto.startDate ? mustDay(dto.startDate, 'Başlangıç tarihi') : cur.startDate;
+      const endDate = dto.endDate === undefined ? cur.endDate : dto.endDate ? mustDay(dto.endDate, 'Bitiş tarihi') : null;
+      if (endDate && endDate < startDate) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
+      const categoryId = dto.categoryId && dto.categoryId !== c.categoryId ? (await this.category(tx, access, c.businessId, dto.categoryId)).id : c.categoryId;
+      const updated = await tx.recurringCost.update({
+        where: { id },
+        data: {
+          categoryId,
+          ...(dto.name !== undefined ? { name: clean(dto.name)! } : {}),
+          ...(dto.supplierName !== undefined ? { supplierName: clean(dto.supplierName) } : {}),
+          ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
+          ...(dto.amountType !== undefined ? { amountType: dto.amountType } : {}),
+          schedule: input.schedule,
+          monthDays: input.monthDays,
+          yearDates: input.yearDates as unknown as Prisma.InputJsonValue,
+          ...(dto.paymentMethod !== undefined ? { paymentMethod: dto.paymentMethod } : {}),
+          startDate: dbDate(startDate),
+          endDate: endDate ? dbDate(endDate) : null,
+          ...(dto.note !== undefined ? { note: clean(dto.note) } : {}),
+        },
+        include: COST_INCLUDE,
+      });
+      // Bugünden sonraki bekleyen ödemeler yeni tanıma göre baştan üretilir; ödenmiş ve atlanmışlara dokunulmaz.
+      const removed = await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', dueDate: { gte: dbDate(today) } } });
+      const generated = await this.generate(tx, updated, today > startDate ? today : startDate, plusDays(today, OCCURRENCE_HORIZON_DAYS));
+      await audit(tx, access, {
+        action: 'finance.recurring_saved',
+        entityType: 'RECURRING_COST',
+        entityId: id,
+        meta: { name: updated.name, branchName: branch.name, before: { amount: c.amount, schedule: scheduleText(cur) }, after: { amount: updated.amount, schedule: scheduleText(input) }, removed: removed.count, generated },
+      });
+      const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
+      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true });
+    });
+  }
+
+  /** Arşivler (ileri tarihli bekleyen ödemeler kalkar) ya da geri alır. */
+  setArchived(access: Access, id: string, archived: boolean) {
+    return this.db.run(access, async (tx) => {
+      const c = await tx.recurringCost.findUnique({ where: { id }, include: COST_INCLUDE });
+      if (!c) throw new NotFoundException('Sabit maliyet bulunamadı.');
+      const branch = await coveredBranch(tx, access, c.branchId, ['FINANCE_MANAGE']);
+      const today = businessToday(branch, this.now());
+      const updated = await tx.recurringCost.update({ where: { id }, data: { archivedAt: archived ? this.now() : null }, include: COST_INCLUDE });
+      let removed = 0;
+      if (archived) removed = (await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', dueDate: { gte: dbDate(today) } } })).count;
+      else await this.generate(tx, updated, today, plusDays(today, OCCURRENCE_HORIZON_DAYS));
+      await audit(tx, access, { action: 'finance.recurring_archived', entityType: 'RECURRING_COST', entityId: id, meta: { name: c.name, branchName: branch.name, archived, removed } });
+      const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
+      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true });
+    });
+  }
+
+  /** Beklenen ödemeler takvimi: gecikenler, bugünküler, yaklaşanlar. */
+  occurrences(access: Access, q: OccurrenceQueryDto) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
+      const today = branches.length ? businessToday(branches[0], this.now()) : dayIn(this.now(), 'Europe/Istanbul');
+      // Zamanlanmış iş kapalı olsa da takvim eksik kalmasın.
+      if (!readOnlyRequest()) await this.topUp(tx, branches);
+      const range =
+        q.from || q.to
+          ? resolveRange(q.from, q.to, today, 60)
+          : { from: plusDays(today, -30), to: plusDays(today, OCCURRENCE_HORIZON_DAYS) };
+      const rows = await tx.recurringCostOccurrence.findMany({
+        where: {
+          branchId: { in: branches.map((b) => b.id) },
+          dueDate: { gte: dbDate(range.from), lte: dbDate(range.to) },
+          ...(q.status ? { status: q.status } : {}),
+        },
+        include: OCC_INCLUDE,
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+        take: 2000,
+      });
+      // Aralığın dışında kalmış eski gecikenler de gözden kaçmasın.
+      const overdueBefore = q.status && q.status !== 'PENDING' ? 0 : await tx.recurringCostOccurrence.count({ where: { branchId: { in: branches.map((b) => b.id) }, status: 'PENDING', dueDate: { lt: dbDate(range.from) } } });
+      const items = rows.map((o) => this.occView(o, today, access.coversBranch('FINANCE_MANAGE', { id: o.branchId, businessId: o.businessId })));
+      const sum = (f: (i: (typeof items)[number]) => boolean) => items.filter(f).reduce((a, i) => a + i.amount, 0);
+      return {
+        from: range.from,
+        to: range.to,
+        today,
+        items,
+        totals: {
+          pending: sum((i) => i.status === 'PENDING'),
+          overdue: sum((i) => i.overdue),
+          overdueCount: items.filter((i) => i.overdue).length,
+          next7Days: sum((i) => i.status === 'PENDING' && i.dueDate >= today && i.dueDate <= plusDays(today, 7)),
+          paid: sum((i) => i.status === 'PAID'),
+        },
+        overdueBefore,
+      };
+    });
+  }
+
+  private async loadOccurrence(tx: Tx, access: Access, id: string) {
+    const o = await tx.recurringCostOccurrence.findUnique({ where: { id }, include: { ...OCC_INCLUDE, recurringCost: { include: { category: { select: { name: true } } } } } });
+    if (!o) throw new NotFoundException('Beklenen ödeme bulunamadı.');
+    const branch = await coveredBranch(tx, access, o.branchId, ['FINANCE_MANAGE']);
+    return { o, branch };
+  }
+
+  /** Ödendi işaretler: o güne bir gider kaydı oluşur ve ödemeye bağlanır. */
+  pay(access: Access, id: string, dto: PayOccurrenceDto) {
+    return this.db.run(access, async (tx) => {
+      const { o, branch } = await this.loadOccurrence(tx, access, id);
+      if (o.status === 'PAID') throw new ConflictException('Bu ödeme zaten ödendi olarak işaretli.');
+      const today = businessToday(branch, this.now());
+      const due = dayOf(o.dueDate);
+      const paidDate = dto.paidDate ? mustDay(dto.paidDate, 'Ödeme tarihi') : due > today ? today : due;
+      if (paidDate > today) throw new BadRequestException('İleri tarihli ödeme işaretlenemez.');
+      const method = dto.paymentMethod ?? o.recurringCost.paymentMethod;
+      if (method === 'CASH_REGISTER') await assertCashDayOpen(tx, o.branchId, paidDate);
+      const amount = dto.amount ?? o.amount;
+      const name = await actorName(tx, access);
+      const expense = await tx.expense.create({
+        data: {
+          accountId: access.accountId,
+          businessId: o.businessId,
+          branchId: o.branchId,
+          categoryId: o.recurringCost.categoryId,
+          businessDate: dbDate(paidDate),
+          description: o.recurringCost.name,
+          amount,
+          paymentMethod: method,
+          supplierName: o.recurringCost.supplierName,
+          source: 'RECURRING',
+          createdById: access.membershipId,
+          createdByName: name,
+        },
+      });
+      const updated = await tx.recurringCostOccurrence.update({
+        where: { id },
+        data: { status: 'PAID', expenseId: expense.id, decidedAt: this.now(), decidedById: access.membershipId, decidedByName: name, note: clean(dto.note) },
+        include: OCC_INCLUDE,
+      });
+      await audit(tx, access, {
+        action: 'finance.recurring_paid',
+        entityType: 'RECURRING_COST',
+        entityId: o.recurringCostId,
+        meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: due, paidDate, expected: o.amount, amount, expenseId: expense.id },
+      });
+      return this.occView(updated, today, true);
+    });
+  }
+
+  /** Bu seferlik ödenmeyecek (ör. o ay fatura gelmedi). */
+  skip(access: Access, id: string, dto: SkipOccurrenceDto) {
+    return this.db.run(access, async (tx) => {
+      const { o, branch } = await this.loadOccurrence(tx, access, id);
+      if (o.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen ödeme atlanabilir.');
+      const name = await actorName(tx, access);
+      const updated = await tx.recurringCostOccurrence.update({
+        where: { id },
+        data: { status: 'SKIPPED', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: name, note: clean(dto.note) },
+        include: OCC_INCLUDE,
+      });
+      await audit(tx, access, { action: 'finance.recurring_skipped', entityType: 'RECURRING_COST', entityId: o.recurringCostId, meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: dayOf(o.dueDate), note: clean(dto.note) } });
+      return this.occView(updated, businessToday(branch, this.now()), true);
+    });
+  }
+
+  /** Ödendi ya da atlandı işaretini geri alır; ödemeden oluşan gider silinir. */
+  reset(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { o, branch } = await this.loadOccurrence(tx, access, id);
+      if (o.status === 'PENDING') throw new ConflictException('Bu ödeme zaten bekliyor.');
+      const name = await actorName(tx, access);
+      if (o.expenseId) {
+        const e = await tx.expense.findUnique({ where: { id: o.expenseId } });
+        if (e && !e.deletedAt) {
+          if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+          await tx.expense.update({ where: { id: e.id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });
+        }
+      }
+      const updated = await tx.recurringCostOccurrence.update({
+        where: { id },
+        data: { status: 'PENDING', expenseId: null, decidedAt: null, decidedById: null, decidedByName: null, note: null },
+        include: OCC_INCLUDE,
+      });
+      await audit(tx, access, { action: 'finance.recurring_reset', entityType: 'RECURRING_COST', entityId: o.recurringCostId, meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: dayOf(o.dueDate), was: o.status, expenseId: o.expenseId } });
+      return this.occView(updated, businessToday(branch, this.now()), true);
+    });
+  }
+
+  private async category(tx: Tx, access: Access, businessId: string, categoryId: string) {
+    await ensureCategories(tx, access.accountId, businessId);
+    const category = await tx.expenseCategory.findFirst({ where: { id: categoryId, businessId } });
+    if (!category) throw new BadRequestException('Kategori bu işletmeye ait değil.');
+    if (category.archivedAt) throw new BadRequestException('Arşivlenmiş kategori seçilemez.');
+    return category;
+  }
+
+  private async nextDue(tx: Tx, costId: string): Promise<string | null> {
+    const next = await tx.recurringCostOccurrence.findFirst({ where: { recurringCostId: costId, status: 'PENDING' }, orderBy: { dueDate: 'asc' }, select: { dueDate: true } });
+    return next ? dayOf(next.dueDate) : null;
+  }
+}
+
+function monthlyEquivalent(c: { amount: number; schedule: string; monthDays: number[]; yearDates: unknown }): number {
+  if (c.schedule === 'DAILY') return c.amount * 30;
+  if (c.schedule === 'MONTHLY') return c.amount * Math.max(1, c.monthDays.length);
+  if (c.schedule === 'YEARLY') return Math.round((c.amount * Math.max(1, yearDatesOf(c.yearDates).length)) / 12);
+  return 0;
+}

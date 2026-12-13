@@ -61,6 +61,15 @@ export const MODULES = [
     permissions: ['POS_HUB_MANAGE'],
     requires: ['SALES'],
   },
+  {
+    key: 'FINANCE',
+    label: 'Gider ve kasa',
+    description:
+      'Gider kaydı ve kategorileri, sabit maliyetler ve ödeme takvimi, diğer ödeme ve tahsilatlar, banknot sayımlı gün sonu kasa kapanışı (beyan ile sistem tutarı kalem kalem yan yana, onaylı), kasası bağlı olmayan işletme için elle ciro, günlük operasyon özeti, gider grafiği ve tahmini kâr-zarar görünümü. Satış ve kasa modülü olmadan da çalışır; açıksa sistem tutarları kasadan gelir. Kapatınca kayıtlar silinmez.',
+    defaultEnabled: false,
+    permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'],
+    requires: [],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];
