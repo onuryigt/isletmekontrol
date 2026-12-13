@@ -1,8 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
-import AssessmentIcon from '@mui/icons-material/AssessmentOutlined';
 import BoltIcon from '@mui/icons-material/Bolt';
-import LibraryIcon from '@mui/icons-material/LibraryAddCheckOutlined';
-import TodayIcon from '@mui/icons-material/TodayOutlined';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import SearchIcon from '@mui/icons-material/Search';
@@ -23,20 +20,21 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { FormEvent, memo, useCallback, useMemo, useState } from 'react';
+import { FormEvent, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import type { ChecklistItem, StaffPerson, Task, TaskRecurrence, TaskRoleOption } from '../../api/types';
+import type { ChecklistItem, StaffPerson, Task, TaskRecurrence, TaskRoleOption, TaskTemplate } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskReviewQueue, useTaskRoles, useTasks } from '../../lib/queries';
+import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskReviewQueue, useTaskRoles, useTasks, useTaskTemplates } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { Stars, TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect } from './BranchFilter';
 import { Row, SimpleTable } from './SalesInsights';
+import { TaskSubNav, useUrlFilters, validId } from './taskPages';
 import {
   assigneesOf,
   checklistProgress,
@@ -110,6 +108,14 @@ export function TasksPanelPage() {
   const remove = useAccountMutation((api, id: string) => api.delete(`/tasks/${id}`), ['tasks']);
   const remind = useAccountMutation((api, id: string) => api.post(`/tasks/${id}/remind`, {}), ['tasks']);
   const canCreate = can(access, 'TASK_MANAGE');
+  // Şablon kitaplığından gelen "?sablon=" bağlantısı görev formunu şablonla açar.
+  const [urlParams, patchUrl] = useUrlFilters();
+  const templateParam = validId(urlParams.get('sablon'));
+  const templateList = useTaskTemplates(false, !!templateParam && canCreate);
+  const fromTemplate = templateParam ? (templateList.data?.find((x) => x.id === templateParam) ?? null) : null;
+  useEffect(() => {
+    if (fromTemplate) setEditing((cur) => cur ?? 'new');
+  }, [fromTemplate]);
   // Değerlendirme bekleyenler: sekme başlığındaki sayı için her zaman okunur.
   const queue = useTaskReviewQueue({ branchId: branch }, canCreate);
   const now = new Date();
@@ -158,19 +164,7 @@ export function TasksPanelPage() {
           )
         }
       />
-      {canCreate && (
-        <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap component="nav" aria-label="Görev sayfaları">
-          <Button component={RouterLink} to="/panel/gorevler/bugun" size="small" startIcon={<TodayIcon />}>
-            Günün görevleri
-          </Button>
-          <Button component={RouterLink} to="/panel/gorevler/rapor" size="small" startIcon={<AssessmentIcon />}>
-            Görev raporu
-          </Button>
-          <Button component={RouterLink} to="/panel/gorevler/sablonlar" size="small" startIcon={<LibraryIcon />}>
-            Şablonlar ve madde havuzu
-          </Button>
-        </Stack>
-      )}
+      {canCreate && <TaskSubNav current="list" />}
       {!recurring && status !== 'REVIEW' && !live.isPending && !live.error && (
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
@@ -319,10 +313,14 @@ export function TasksPanelPage() {
         <TaskDialog
           task={editing === 'new' || editing === 'urgent' ? null : editing}
           urgent={editing === 'urgent'}
+          template={editing === 'new' ? fromTemplate : null}
           defaultBranchId={branchId || branches.data?.[0]?.id || ''}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            if (templateParam) patchUrl({ sablon: null });
+          }}
         />
       )}
       <ConfirmDialog
@@ -523,6 +521,8 @@ function TaskDialog(props: {
   task: Task | null;
   /** "Yeni acil görev" kısayolu: tek seferlik, ekip görevi, acil; hemen bildirilir. */
   urgent?: boolean;
+  /** Şablon kitaplığından "Bu şablonla görev aç": form şablonla dolu açılır. */
+  template?: TaskTemplate | null;
   defaultBranchId: string;
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
@@ -531,14 +531,20 @@ function TaskDialog(props: {
   const t = props.task;
   const [branchId, setBranchId] = useState(t?.branchId ?? props.defaultBranchId);
   const [title, setTitle] = useState(t?.title ?? '');
-  const [description, setDescription] = useState(t?.description ?? '');
+  const tpl0 = t ? null : (props.template ?? null);
+  const [description, setDescription] = useState(t?.description ?? tpl0?.description ?? '');
   const [assigneeId, setAssignee] = useState(t?.assigneeId ?? '');
   const [roleIds, setRoleIds] = useState<string[]>(t?.roleIds ?? []);
   const [target, setTarget] = useState(emptyTarget);
   const [dueAt, setDueAt] = useState(toLocalInput(t?.dueAt ?? null));
-  const [checklist, setChecklist] = useState(checklistFrom(t?.checklist ?? []));
-  const [flags, setFlags] = useState({ photoRequired: t?.photoRequired ?? false, noteRequired: t?.noteRequired ?? false, urgent: t?.urgent ?? !!props.urgent });
-  const [templateName, setTemplateName] = useState<string | null>(null);
+  const [checklist, setChecklist] = useState(checklistFrom(t?.checklist ?? tpl0?.items ?? []));
+  const [flags, setFlags] = useState({
+    photoRequired: t?.photoRequired ?? tpl0?.photoRequired ?? false,
+    noteRequired: t?.noteRequired ?? tpl0?.noteRequired ?? false,
+    urgent: t?.urgent ?? !!props.urgent,
+  });
+  const [templateName, setTemplateName] = useState<string | null>(tpl0?.name ?? null);
+  const [templateId, setTemplateId] = useState<string | null>(tpl0?.id ?? null);
   const staff = useBranchStaff(branchId || undefined);
   const roles = useTaskRoles();
   const save = useAccountMutation(
@@ -551,6 +557,7 @@ function TaskDialog(props: {
   }, []);
   const onTemplate = useCallback((tpl: TemplateFill) => {
     setTemplateName(tpl.name);
+    setTemplateId(tpl.id);
     setDescription((d) => (!d.trim() && tpl.description ? tpl.description : d));
     setFlags((f) => ({ ...f, photoRequired: f.photoRequired || tpl.photoRequired, noteRequired: f.noteRequired || tpl.noteRequired }));
   }, []);
@@ -582,6 +589,7 @@ function TaskDialog(props: {
           dueAt: due ?? undefined,
           checklist: checklistBody(checklist),
           ...flagBody(flags, false),
+          ...(templateId ? { templateId } : {}),
         },
         { onSuccess: props.onClose },
       );

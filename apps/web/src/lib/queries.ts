@@ -135,7 +135,7 @@ export const useTaskRecurrences = (params: { branchId?: string } = {}, enabled =
 export const useTaskRecurrenceArchive = (params: { branchId?: string } = {}, enabled = true) =>
   useAccountQuery<TaskRecurrence[]>('task-recurrences', `/task-recurrences${qs({ ...params, archived: 'true' })}`, enabled, ['archived', params]);
 export const useTaskDay = (params: { day?: string; branchId?: string; targetKind?: string; roleId?: string } = {}, enabled = true) =>
-  useAccountQuery<TaskDay>('tasks', `/tasks/day${qs(params)}`, enabled, ['day', params]);
+  useAccountListQuery<TaskDay>('tasks', `/tasks/day${qs(params)}`, enabled);
 export const useTaskReviewQueue = (params: { branchId?: string } = {}, enabled = true) =>
   useAccountQuery<TaskReviewQueue>('tasks', `/tasks/review-queue${qs(params)}`, enabled, ['review-queue', params]);
 export const useTaskOverdue = (params: { branchId?: string } = {}, enabled = true) =>
@@ -146,9 +146,9 @@ export const useTaskTemplates = (archived = false, enabled = true) =>
 export const useTaskPoolItems = (archived = false, enabled = true) =>
   useAccountQuery<TaskPoolItem[]>('task-pool-items', `/task-pool-items${archived ? '?archived=true' : ''}`, enabled, [archived]);
 export const useTaskGeneralReport = (params: { from?: string; to?: string; branchId?: string }, enabled = true) =>
-  useAccountQuery<TaskGeneralReport>('tasks', `/task-reports/general${qs(params)}`, enabled, ['report-general', params]);
+  useAccountListQuery<TaskGeneralReport>('tasks', `/task-reports/general${qs(params)}`, enabled);
 export const useTaskSingleReport = (params: { key: string; from?: string; to?: string }, enabled = true) =>
-  useAccountQuery<TaskSingleReport>('tasks', `/task-reports/single${qs(params)}`, enabled && !!params.key, ['report-single', params]);
+  useAccountListQuery<TaskSingleReport>('tasks', `/task-reports/single${qs(params)}`, enabled && !!params.key);
 export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);
 export const useLeaves = (status?: string, enabled = true) =>
   useAccountQuery<Leave[]>('leaves', `/leaves${qs({ status })}`, enabled, [status]);

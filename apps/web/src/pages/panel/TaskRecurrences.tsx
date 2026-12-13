@@ -265,7 +265,9 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
     setBranchId(v);
     setTarget((cur) => ({ ...cur, people: {} }));
   }, []);
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const onTemplate = useCallback((tpl: TemplateFill) => {
+    setTemplateId(tpl.id);
     setDescription((d) => (!d.trim() && tpl.description ? tpl.description : d));
     setFlags((f) => ({ ...f, photoRequired: f.photoRequired || tpl.photoRequired, noteRequired: f.noteRequired || tpl.noteRequired }));
   }, []);
@@ -307,7 +309,7 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
       );
     } else {
       save.mutate(
-        { ...common, branchId, description: description.trim() || undefined, ...targetBody(target), dueTime: multi ? undefined : dueTime || undefined, endsOn: endsOn || undefined },
+        { ...common, branchId, description: description.trim() || undefined, ...targetBody(target), dueTime: multi ? undefined : dueTime || undefined, endsOn: endsOn || undefined, ...(templateId ? { templateId } : {}) },
         { onSuccess: props.onClose },
       );
     }

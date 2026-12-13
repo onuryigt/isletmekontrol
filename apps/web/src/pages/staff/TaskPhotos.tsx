@@ -40,7 +40,7 @@ export async function shrinkPhoto(file: File, maxSide = 1600, quality = 0.82): P
 }
 
 /** Fotoğraf yetkiyle (oturum başlığıyla) indirilir, sayfada geçici adresle gösterilir. */
-function usePhotoUrl(taskId: string, photoId: string) {
+export function usePhotoUrl(taskId: string, photoId: string) {
   const { api, accountId } = useSession();
   const blob = useQuery({
     queryKey: ['task-photo', accountId, photoId],

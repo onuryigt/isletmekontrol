@@ -255,6 +255,7 @@ export function checklistBody(v: ChecklistValue): string[] | TaskItemDef[] {
 }
 
 export interface TemplateFill {
+  id: string;
   description: string | null;
   photoRequired: boolean;
   noteRequired: boolean;
@@ -275,7 +276,7 @@ export const ChecklistFields = memo(function ChecklistFields(props: { value: Che
 
   function applyTemplate(t: TaskTemplate) {
     onChange(checklistFrom(t.items));
-    props.onTemplate?.({ description: t.description, photoRequired: t.photoRequired, noteRequired: t.noteRequired, name: t.name });
+    props.onTemplate?.({ id: t.id, description: t.description, photoRequired: t.photoRequired, noteRequired: t.noteRequired, name: t.name });
   }
 
   return (
