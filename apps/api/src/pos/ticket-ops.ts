@@ -33,6 +33,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { discountAmount, percentOf, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
+import { applyPromotion, removePromotion } from './promo-ops';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
 export type LineRow = Prisma.PosTicketLineGetPayload<object>;
@@ -75,7 +76,7 @@ export interface OpsEnv {
   host: OpsHost;
 }
 
-export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES']);
+export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
 /** İki adisyonu birden değiştiren komutlar: satır kilitleri sıralı alınır. */
 export const TWO_TICKET_COMMANDS = new Set(['MERGE', 'UNDO_MERGE', 'MOVE_LINES']);
 
@@ -643,6 +644,11 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
       return undoMerge(env);
     case 'MOVE_LINES':
       return moveLines(env);
+    // POS-4b: elle kampanya ve kupon (promo-ops.ts)
+    case 'APPLY_PROMOTION':
+      return applyPromotion(env);
+    case 'REMOVE_PROMOTION':
+      return removePromotion(env);
     default:
       throw bad('POS_COMMAND_INVALID', 'Bilinmeyen komut.');
   }

@@ -1,6 +1,6 @@
 /** POS-4: işlem kuralları panelinin istek gövdeleri. */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { APPROVAL_ACTIONS, REASON_KINDS } from './ops-policy';
 
@@ -94,6 +94,29 @@ export class ApproversQueryDto {
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+/** POS-4b: kampanya koşulunun bir yanı (birincil ya da ikincil): ürün/kategori ve adet. */
+export class PromoSideDto {
+  @IsInt() @Min(1) @Max(99) qty!: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
+}
+
+/** POS-4b: kampanya koşulu (Kardo "n birincil → m ikincil"). */
+export class PromoConditionDto {
+  @Transform(trim) @IsString() @Length(1, 80) title!: string;
+  @ValidateNested() @Type(() => PromoSideDto) primary!: PromoSideDto;
+  @ValidateNested() @Type(() => PromoSideDto) secondary!: PromoSideDto;
+  @IsIn(['PERCENT', 'AMOUNT', 'FIXED_PRICE']) effectType!: 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE';
+  @IsInt() @Min(0) @Max(100_000_000) effectValue!: number;
+}
+
+/** POS-4b: haftalık programın bir satırı (başı ve sonu aynıysa o gün tüm gün). */
+export class ScheduleSlotDto {
+  @IsInt() @Min(1) @Max(7) weekday!: number;
+  @IsString() @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/) start!: string;
+  @IsString() @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/) end!: string;
+}
+
 /** POS-4: promosyon (kampanya, happy hour, süreli indirim). */
 export class PromotionDto {
   @Transform(trim) @IsString() @Length(1, 80) name!: string;
@@ -115,11 +138,21 @@ export class PromotionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) weekdays?: number[];
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) dailyStart?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) dailyEnd?: string | null;
-  @IsIn(['PERCENT', 'AMOUNT', 'FIXED_PRICE', 'BUY_X_PAY_Y']) effectType!: 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y';
+  @IsIn(['PERCENT', 'AMOUNT', 'FIXED_PRICE', 'BUY_X_PAY_Y', 'CONDITIONS']) effectType!: 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) effectValue?: number;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(2) @Max(99) buyQty?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(98) payQty?: number | null;
   @IsOptional() @IsIn(['LINE', 'TICKET']) scope?: 'LINE' | 'TICKET';
+  // ---- POS-4b ----
+  /** AUTO (varsayılan), MANUAL (adisyonda seçilir), COUPON (kupon koduyla). */
+  @IsOptional() @IsIn(['AUTO', 'MANUAL', 'COUPON']) applyMode?: 'AUTO' | 'MANUAL' | 'COUPON';
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 32) couponCode?: string | null;
+  /** Toplam kullanım (ödenmiş adisyon) sınırı; null: sınırsız. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000) usageLimit?: number | null;
+  /** effectType CONDITIONS iken koşullar (1–20). */
+  @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromoConditionDto) conditions?: PromoConditionDto[] | null;
+  /** Haftalık program; doluysa weekdays/dailyStart/dailyEnd yerine geçer. */
+  @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(28) @ValidateNested({ each: true }) @Type(() => ScheduleSlotDto) schedule?: ScheduleSlotDto[] | null;
 }
 
 export class CreatePromotionDto extends PromotionDto {
@@ -128,6 +161,66 @@ export class CreatePromotionDto extends PromotionDto {
 
 export class UpdatePromotionDto extends PromotionDto {
   @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+/** POS-4b: promosyon listesi. */
+export class PromotionListQueryDto {
+  @IsUUID() businessId!: string;
+  /** Arşivdekiler de gelsin. */
+  @IsOptional() @IsIn(['true', 'false']) includeArchived?: 'true' | 'false';
+}
+
+/** POS-4b: tek dokunuşla aç/kapa ve arşive al/çıkar. */
+export class PatchPromotionDto {
+  @IsOptional() @IsBoolean() active?: boolean;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+/** POS-4b: öncelik sırası (ilk = en yüksek). */
+export class PromotionOrderDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+export class PromotionSummaryQueryDto {
+  /** Günlere göre dökümün kaç gün geriye gideceği (varsayılan 30). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(366) days?: number;
+}
+
+/** POS-4b: simülatör sepet satırı. */
+export class SimulateLineDto {
+  @IsUUID() itemId!: string;
+  @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(9999) quantity!: number;
+  /** Birim fiyat (kuruş); boşsa ürünün (şubedeki) fiyatı. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) unitPrice?: number;
+  /** Kategori; boşsa ürünün menü kategorisi. */
+  @IsOptional() @IsUUID() categoryId?: string;
+  /** Elle indirimli ya da ikram kalem (promosyon almaz). */
+  @IsOptional() @IsBoolean() excluded?: boolean;
+  /** Sipariş anı (boşsa `at`). */
+  @IsOptional() @IsDateString() at?: string;
+}
+
+/** POS-4b: örnek sepet simülatörü (veritabanına yazmaz). */
+export class SimulatePromotionDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsDateString() at?: string;
+  @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+  @IsOptional() @IsBoolean() hasCustomer?: boolean;
+  /** Kaydedilmemiş taslak tanım. */
+  @IsOptional() @ValidateNested() @Type(() => PromotionDto) promotion?: PromotionDto;
+  /** Kayıtlı (arşivde olmayan) promosyonlar da değerlendirilsin (varsayılan true). */
+  @IsOptional() @IsBoolean() includeExisting?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @Length(1, 32, { each: true }) couponCodes?: string[];
+  /** Elle seçilmiş sayılacak MANUAL promosyonlar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) selectedPromotionIds?: string[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => SimulateLineDto) lines!: SimulateLineDto[];
+}
+
+/** POS-4b terminal: elle seçilebilir promosyonlar (adisyona göre uygunluk). */
+export class TerminalPromotionsQueryDto {
+  @IsOptional() @IsUUID() ticketId?: string;
 }
 
 export { HHMM };

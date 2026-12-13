@@ -44,6 +44,7 @@ import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
 import { priceTicket, type Pricing } from './pricing';
 import { applyPromotions, type PromoNote } from './promotions';
+import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, runOp, TWO_TICKET_COMMANDS, type EventInfo } from './ticket-ops';
 import { verifyPin } from './pin-check';
 
@@ -144,6 +145,8 @@ export function ticketView(t: TicketRow) {
     /** Otomatik promosyon indirimi ve açıklamaları ("neden bu indirim / neden uygulanmadı"). */
     promoTotal: pricing.promoTotal,
     promotions: (t.promoNotes ?? []) as unknown as PromoNote[],
+    /** POS-4b: adisyonda elle/kupon koduyla seçili promosyonlar (notlarda `selected: true`). */
+    selectedPromotionIds: t.selectedPromoIds,
     treatTotal: pricing.treatTotal,
     serviceChargeTotal: pricing.serviceCharge,
     discount: t.discountType ? { type: t.discountType, value: t.discountValue, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
@@ -444,12 +447,22 @@ export class PosTicketsService {
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
       }
       const { others: _o, floor: _f, ...rest } = res;
+      // POS-4b: ürün eklenince onu kapsayan elle kampanyalar (Kardo "Kampanya seçiniz"); terminal seçtirir.
+      if (dto.type === 'ADD_ITEM' && !res.duplicate) return { ...this.announce(ctx, rest), campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
       return this.announce(ctx, rest);
     } catch (e) {
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
       throw e;
     }
+  }
+
+  /** POS-4b: son eklenen ürünü kapsayan/tetikleyen, seçili olmayan elle kampanyalar. */
+  private async campaignChoices(ctx: StaffCtx, ticket: TicketView, menuItemId: string | undefined) {
+    // Barkodla eklenende ürün kimliği yok: son eklenen kalem.
+    const id = menuItemId ?? [...ticket.lines].filter((l) => l.menuItemId).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.menuItemId;
+    if (!id) return [];
+    return this.db.run({ accountId: ctx.accountId }, (tx) => manualChoices(tx, ctx, ticket.id, { menuItemId: id }));
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer; seçim hatası 400 ve açıklamalı kod. */
@@ -850,7 +863,7 @@ export class PosTicketsService {
   private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo): Promise<number> {
     const pick = <K extends keyof TicketRow>(k: K): TicketRow[K] => ((ticketData as Record<string, unknown>)[k as string] !== undefined ? (ticketData as Record<string, unknown>)[k as string] : t[k]) as TicketRow[K];
     // POS-4: açık adisyonda otomatik promosyonlar yeniden değerlendirilir (ödeme/iptal anında donar).
-    if (pick('status') === 'OPEN') await this.evaluatePromotions(tx, ctx, t.id, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef') });
+    if (pick('status') === 'OPEN') await this.evaluatePromotions(tx, ctx, t.id, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), selectedPromoIds: pick('selectedPromoIds') });
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: t.id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
     const after = lines.filter((l) => !l.removedAt);
     const pricing = pricingOf({ lines, discountType: pick('discountType'), discountValue: pick('discountValue'), serviceChargeType: pick('serviceChargeType'), serviceChargeValue: pick('serviceChargeValue'), guestCount: pick('guestCount'), promoDiscount: pick('promoDiscount') });
@@ -939,32 +952,25 @@ export class PosTicketsService {
    * POS-4: promosyon motoru. Kalemlerin promosyon indirimi ve adisyonun
    * promosyon indirimi/açıklamaları güncellenir (`ticketData`'ya yazılır).
    */
-  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, ticketId: string, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null }) {
-    const promos = await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, active: true, archivedAt: null } });
-    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null } });
-    const tops = lines.filter((l) => !l.parentLineId);
+  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, ticketId: string, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }) {
+    // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar; kullanım sınırı ödenmiş adisyonlardan.
+    const { promos, usage } = await ticketPromotions(tx, ctx.businessId, info.selectedPromoIds);
+    const { tops, promoLines } = await ticketPromoLines(tx, ticketId);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
     if (!promos.length) {
       for (const l of dirty) await tx.posTicketLine.update({ where: { id: l.id }, data: { promoDiscount: 0, promoId: null, promoName: null } });
       Object.assign(ticketData, { promoDiscount: 0, promoNotes: Prisma.DbNull });
       return;
     }
-    const itemIds = [...new Set(tops.map((l) => l.menuItemId).filter((x): x is string => !!x))];
-    const cats = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, menuCategoryId: true } }) : [];
-    const catOf = new Map(cats.map((c) => [c.id, c.menuCategoryId]));
-    const kids = new Map<string, typeof lines>();
-    for (const l of lines) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
-    const subtreeGross = (l: (typeof lines)[number]): number => lineTotal(l.unitPrice, Number(l.quantity)) + (kids.get(l.id) ?? []).reduce((a, c) => a + subtreeGross(c), 0);
-    const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
-    const res = applyPromotions(
-      promos,
-      tops.map((l) => {
-        const gross = subtreeGross(l);
-        const q = Number(l.quantity);
-        return { id: l.id, menuItemId: l.menuItemId, categoryId: l.menuItemId ? (catOf.get(l.menuItemId) ?? null) : null, quantity: q, unitGross: q > 0 ? Math.round(gross / q) : gross, gross, at: l.createdAt, excluded: l.treat || !!l.discountType };
-      }),
-      { now: new Date(), timezone: branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', orderType: info.orderType, branchId: ctx.branchId, hasCustomer: !!info.customerRef },
-    );
+    const res = applyPromotions(promos, promoLines, {
+      now: new Date(),
+      timezone: await branchTimezone(tx, ctx.branchId),
+      orderType: info.orderType,
+      branchId: ctx.branchId,
+      hasCustomer: !!info.customerRef,
+      selectedIds: info.selectedPromoIds,
+      usage,
+    });
     for (const l of tops) {
       const p = res.lines.get(l.id);
       const amount = p?.amount ?? 0;
