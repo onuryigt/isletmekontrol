@@ -17,6 +17,7 @@ describe('personel kartı', () => {
       'Vardiyalar',
       'Giriş-çıkış',
       'İzinler',
+      'Çalışma koşulları',
       'Görevler',
       'Prim ve hedefModül kapalı',
       'Notlar ve uyarılar',

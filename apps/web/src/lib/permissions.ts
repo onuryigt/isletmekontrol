@@ -19,6 +19,7 @@ export type PermissionKey =
   | 'ATTENDANCE_MANAGE'
   | 'LEAVE_REQUEST'
   | 'LEAVE_APPROVE'
+  | 'LEAVE_MANAGE'
   | 'TASK_VIEW'
   | 'TASK_MANAGE'
   | 'REPORT_VIEW'
@@ -93,6 +94,7 @@ const MANAGEMENT: PermissionKey[] = [
   'SHIFT_MANAGE',
   'ATTENDANCE_MANAGE',
   'LEAVE_APPROVE',
+  'LEAVE_MANAGE',
   'TASK_MANAGE',
   'SALES_VIEW',
   'SALES_MANAGE',

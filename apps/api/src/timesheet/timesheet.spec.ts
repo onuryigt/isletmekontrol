@@ -132,4 +132,33 @@ describe('fazla mesai', () => {
     const r = personTimesheet(input({}, { restDay: null }), '2026-12-06', '2026-12-06', settings(), new Map());
     expect(r.cells[0].status).toBe('NONE');
   });
+
+  it('40. aşama: ücretli/ücretsiz izin, değişken hafta tatili ve kişiye özel katsayı', () => {
+    const r = personTimesheet(
+      input(
+        { '2026-12-07': 10 * H },
+        {
+          leaveByDay: new Map([
+            ['2026-12-08', 'ANNUAL'],
+            ['2026-12-09', 'UNPAID'],
+          ]),
+          restDay: 7,
+          paidLeaveTypes: new Set(['ANNUAL']),
+          weeklyOffMarks: new Set(['2026-12-10']),
+          overtimeRatePct: 200,
+        },
+      ),
+      '2026-12-07',
+      '2026-12-13',
+      settings({ dailyLimitMinutes: 8 * H }),
+      new Map(),
+    );
+    expect(r.cells.find((c) => c.day === '2026-12-10')).toMatchObject({ status: 'REST', weeklyOffMarked: true });
+    // İşaretli haftada pazar hafta tatili sayılmaz.
+    expect(r.cells.find((c) => c.day === '2026-12-13')).toMatchObject({ status: 'NONE', restDay: false });
+    expect(r.cells.find((c) => c.day === '2026-12-09')).toMatchObject({ leavePaid: false });
+    expect(r.totals).toMatchObject({ paidLeaveDays: 1, unpaidLeaveDays: 1, overtimeMinutes: 2 * H });
+    // 8 saat normal + 2 saat × 2,0.
+    expect(r.totals.weightedMinutes).toBe(12 * H);
+  });
 });

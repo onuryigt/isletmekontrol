@@ -1,0 +1,139 @@
+import { Alert, Box, Button, Card, CardContent, Checkbox, FormControlLabel, Grid, Stack, Switch, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+
+import type { LeavePolicy, LeaveSettings, LeaveTypeSetting } from '../../../api/leaveTerms';
+import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
+import { LEAVE_KEYS, useLeaveSettings } from '../../../lib/leaveTerms';
+import { useAccountMutation } from '../../../lib/queries';
+import { Row, SimpleTable } from '../SalesInsights';
+
+/** İzin türleri (ücretli / ücretsiz, bakiyeden düşer, talep edilebilir) ve izin hakkı varsayılanları (P31, P29). */
+export function LeaveSettingsTab() {
+  const settings = useLeaveSettings();
+  if (settings.isPending) return <Loading />;
+  if (settings.error) return <ErrorAlert error={settings.error} />;
+  return <SettingsForm key={JSON.stringify(settings.data)} data={settings.data!} />;
+}
+
+type TypeRow = Pick<LeaveTypeSetting, 'type' | 'label' | 'paid' | 'deductsBalance' | 'requestable'>;
+
+function SettingsForm({ data }: { data: LeaveSettings }) {
+  const [types, setTypes] = useState<TypeRow[]>(data.types.map(({ type, label, paid, deductsBalance, requestable }) => ({ type, label, paid, deductsBalance, requestable })));
+  const [policy, setPolicy] = useState<LeavePolicy>(data.policy);
+  const [saved, setSaved] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const save = useAccountMutation((api, body: object) => api.put('/leave-settings', body), [...LEAVE_KEYS, 'leave-settings']);
+  const ro = !data.canEdit;
+  const setType = (i: number, patch: Partial<TypeRow>) => {
+    setSaved(false);
+    setTypes(types.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  };
+  const num = (k: keyof LeavePolicy, label: string, help?: string, min = 0, max = 365) => (
+    <TextField
+      type="number"
+      size="small"
+      label={label}
+      helperText={help}
+      value={policy[k] ?? ''}
+      disabled={ro}
+      onChange={(e) => {
+        setSaved(false);
+        setPolicy({ ...policy, [k]: e.target.value === '' ? null : Number(e.target.value) });
+      }}
+      slotProps={{ htmlInput: { min, max } }}
+      fullWidth
+    />
+  );
+  const submit = () =>
+    save.mutate(
+      { types: types.map(({ type, paid, deductsBalance, requestable }) => ({ type, paid, deductsBalance, requestable })), policy: { ...policy, maxCarryDays: policy.maxCarryDays ?? undefined } },
+      { onSuccess: () => setSaved(true) },
+    );
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info">{data.legalNote}</Alert>
+      {ro && <Alert severity="warning">Bu ayarlar bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.</Alert>}
+      <ErrorAlert error={save.error} />
+      {saved && <Alert severity="success">Ayarlar kaydedildi. Yeni hesaplar bundan sonraki bakiye ve puantajda geçerlidir.</Alert>}
+      <SimpleTable label="İzin türleri" head={['İzin türü', 'Ücretli', 'Bakiyeden düşer', 'Personel talep edebilir']}>
+        {types.map((t, i) => (
+          <Row
+            key={t.type}
+            cells={[
+              t.label,
+              <Switch key="p" checked={t.paid} disabled={ro} onChange={(e) => setType(i, { paid: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} ücretli` } }} />,
+              <Switch key="d" checked={t.deductsBalance} disabled={ro} onChange={(e) => setType(i, { deductsBalance: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} bakiyeden düşer` } }} />,
+              <Switch key="r" checked={t.requestable} disabled={ro} onChange={(e) => setType(i, { requestable: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} talep edilebilir` } }} />,
+            ]}
+          />
+        ))}
+      </SimpleTable>
+      <Typography variant="body2" color="text.secondary">
+        Ücretli izin günü puantajda ve ücret tahmininde ücretli gün sayılır. Varsayılan: yıllık ve mazeret izni ücretli; hastalık izni (raporlu günlerde ödeme SGK'dan gelir), ücretsiz izin ve diğer ücretsiz.
+      </Typography>
+      <Card>
+        <CardContent>
+          <Typography fontWeight={700} sx={{ mb: 1.5 }}>
+            Yıllık izin hakkı (kıdeme göre, iş günü)
+          </Typography>
+          <Grid container spacing={1.5}>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier1', '1-5 yıl', 'varsayılan 14')}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier2', '5-15 yıl', 'varsayılan 20')}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier3', '15 yıl ve üstü', 'varsayılan 26')}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('minDaysYoungOld', '18 yaş altı / 50 yaş üstü en az', 'varsayılan 20')}</Grid>
+            <Grid size={{ xs: 12, md: 6 }}>{num('maxCarryDays', 'Sonraki yıla devreden en fazla gün', 'boş: sınır yok')}</Grid>
+          </Grid>
+          <Stack sx={{ mt: 1 }}>
+            <FormControlLabel
+              control={<Checkbox checked={policy.waitFirstYear} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, waitFirstYear: e.target.checked }); }} />}
+              label="İlk yıl dolmadan yıllık izin hakkı doğmaz"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={policy.excludeHolidays} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, excludeHolidays: e.target.checked }); }} />}
+              label="Resmi tatiller izin süresinden sayılmaz"
+            />
+          </Stack>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent>
+          <Typography fontWeight={700} sx={{ mb: 0.5 }}>
+            Varsayılan çalışma koşulu
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Kişi kartında kendi koşulu girilmemiş herkese uygulanır.
+          </Typography>
+          <Grid container spacing={1.5}>
+            <Grid size={{ xs: 6, md: 3 }}>{num('defaultWeeklyDays', 'Haftalık çalışma günü', undefined, 1, 7)}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('defaultDailyMinutes', 'Günlük çalışma (dakika)', '450 = 7,5 saat', 30, 1440)}</Grid>
+          </Grid>
+          <FormControlLabel
+            sx={{ mt: 1 }}
+            control={<Checkbox checked={policy.defaultPaidWeeklyOff} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, defaultPaidWeeklyOff: e.target.checked }); }} />}
+            label="Hafta tatili ücretli"
+          />
+        </CardContent>
+      </Card>
+      {!ro && (
+        <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+          <Button color="inherit" onClick={() => setConfirmReset(true)} disabled={save.isPending || (!data.policyCustomized && !data.types.some((t) => t.customized))}>
+            Varsayılana dön
+          </Button>
+          <Button variant="contained" onClick={submit} disabled={save.isPending}>
+            Kaydet
+          </Button>
+        </Box>
+      )}
+      <ConfirmDialog
+        open={confirmReset}
+        title="Varsayılan ayarlara dönülsün mü?"
+        text="İzin türleri ve izin hakkı ayarları ilk hâline döner. Kişilere tek tek girilen çalışma koşulları ve bakiye düzeltmeleri değişmez."
+        confirmLabel="Varsayılana dön"
+        busy={save.isPending}
+        error={save.error}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => save.mutate({ reset: true }, { onSuccess: () => setConfirmReset(false) })}
+      />
+    </Stack>
+  );
+}

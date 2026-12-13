@@ -70,7 +70,7 @@ describe('personel dosyası: yardımcılar', () => {
 
   it('sekme kaydı: sırayı kayıt, görünürlüğü sunucu belirler; yeni sekme kendi görünürlüğünü verebilir', () => {
     const c = card({}, { tabs: [{ key: 'account', state: 'open' }, { key: 'overview', state: 'open' }, { key: 'bonus', state: 'locked', module: 'BONUS' }] });
-    expect(visibleTabs(c, ownerAccess()).map((t) => `${t.def.key}:${t.state}`)).toEqual(['overview:open', 'bonus:locked', 'account:open']);
+    expect(visibleTabs(c, ownerAccess()).map((t) => `${t.def.key}:${t.state}`)).toEqual(['overview:open', 'workConditions:open', 'bonus:locked', 'account:open']);
     const payments: PersonTabDef = { key: 'payments', slug: 'odemeler', label: 'Ödemeler', Component: () => null, visible: (_card, access) => (access?.role.isOwner ? 'open' : false) };
     expect(visibleTabs(c, ownerAccess(), [...PERSON_TABS, payments]).map((t) => t.def.key)).toContain('payments');
     expect(visibleTabs(c, staffAccess(), [...PERSON_TABS, payments]).map((t) => t.def.key)).not.toContain('payments');

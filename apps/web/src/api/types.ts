@@ -1190,6 +1190,20 @@ export interface Leave {
   usedDaysThisYear?: number;
   /** Aynı şubeden aynı günlere düşen onaylı ya da bekleyen izinler. */
   overlaps?: LeaveOverlap[];
+  /** 40. aşama: iş günü (eski kayıtta boş), saatlik izin saatleri, ücret ve bakiye bilgisi. */
+  workDays?: number | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  paid?: boolean | null;
+  deductsBalance?: boolean | null;
+  /** Yönetici doğrudan atadı. */
+  assigned?: boolean;
+  /** Onaylıyken yönetici iptal etti. */
+  revoked?: boolean;
+  cancelledAt?: string | null;
+  cancelNote?: string | null;
+  /** Onaylayan listesinde, bakiyeden düşen bekleyen talep için. */
+  balance?: { status: 'OK' | 'NO_HIRE_DATE'; remaining: number | null; afterThis: number | null } | null;
 }
 
 export interface LeaveOverlap {
@@ -3029,7 +3043,15 @@ export interface ShiftWeekSummary {
     startDate: string;
     endDate: string;
     days: string[];
+    /** 40. aşama; eski sunucu göndermez. */
+    startTime?: string | null;
+    endTime?: string | null;
+    paid?: boolean;
+    assigned?: boolean;
+    workDays?: number | null;
   }[];
+  /** 40. aşama: kişinin hafta tatili (sabit ya da işaretli) ve resmi tatil günleri. */
+  offDays?: { membershipId: string; day: string; reason: 'REST' | 'WEEKLY_OFF' | 'HOLIDAY'; weeklyOffId: string | null; name?: string }[];
   days: {
     date: string;
     weekday: number;

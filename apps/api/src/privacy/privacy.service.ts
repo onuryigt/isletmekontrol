@@ -139,7 +139,21 @@ export class PrivacyService {
             }),
             tx.leaveRequest.findMany({
               where: { membershipId: mid },
-              select: { type: true, startDate: true, endDate: true, note: true, status: true, decidedAt: true, decisionNote: true, createdAt: true },
+              select: {
+                type: true,
+                startDate: true,
+                endDate: true,
+                startMinute: true,
+                endMinute: true,
+                workDays: true,
+                note: true,
+                status: true,
+                decidedAt: true,
+                decisionNote: true,
+                cancelledAt: true,
+                cancelNote: true,
+                createdAt: true,
+              },
               orderBy: { startDate: 'asc' },
             }),
             tx.shiftChangeRequest.findMany({
@@ -202,6 +216,24 @@ export class PrivacyService {
               orderBy: { createdAt: 'asc' },
             }),
           ]);
+          // İzin bakiyesi ve çalışma koşulları (40. aşama).
+          const [workConditions, leaveAdjustments, weeklyOffDays] = await Promise.all([
+            tx.workCondition.findMany({
+              where: { membershipId: mid },
+              select: { effectiveFrom: true, weeklyDays: true, dailyMinutes: true, paidWeeklyOff: true, annualLeaveDays: true, overtimeRatePct: true, note: true, createdAt: true },
+              orderBy: { effectiveFrom: 'asc' },
+            }),
+            tx.leaveBalanceAdjustment.findMany({
+              where: { membershipId: mid },
+              select: { effectiveOn: true, days: true, kind: true, note: true, createdAt: true },
+              orderBy: { effectiveOn: 'asc' },
+            }),
+            tx.weeklyOffDay.findMany({
+              where: { membershipId: mid },
+              select: { day: true, note: true, createdAt: true },
+              orderBy: { day: 'asc' },
+            }),
+          ]);
           // Belge onayı (45. aşama): kişinin verdiği okundu onayları ile soru ve itirazları.
           const [ackConfirmations, ackResponses] = await Promise.all([
             tx.ackDocumentConfirmation.findMany({
@@ -243,6 +275,9 @@ export class PrivacyService {
             attendance: attendance.map(({ branch, ...a }) => ({ ...a, branch: branch.name })),
             tasks: tasks.map(({ branch, ...t }) => ({ ...t, branch: branch.name })),
             leaveRequests: leaves,
+            workConditions,
+            leaveBalanceAdjustments: leaveAdjustments,
+            weeklyOffDays,
             shiftRequests: shiftRequests.map(({ branch, requesterId, ...r }) => ({ ...r, branch: branch.name, mine: requesterId === mid })),
             notifications,
             announcements,
@@ -358,6 +393,11 @@ export class PrivacyService {
       const attendanceCodeLocks = await tx.attendanceCodeLock.findMany({ orderBy: { updatedAt: 'asc' } });
       const holidays = await tx.businessHoliday.findMany({ orderBy: [{ businessId: 'asc' }, { date: 'asc' }] });
       const memberRestDays = await tx.memberRestDay.findMany({ orderBy: { createdAt: 'asc' } });
+      const leaveTypeSettings = await tx.leaveTypeSetting.findMany({ orderBy: { type: 'asc' } });
+      const leavePolicies = await tx.leavePolicy.findMany();
+      const workConditions = await tx.workCondition.findMany({ orderBy: [{ membershipId: 'asc' }, { effectiveFrom: 'asc' }] });
+      const leaveBalanceAdjustments = await tx.leaveBalanceAdjustment.findMany({ orderBy: [{ membershipId: 'asc' }, { effectiveOn: 'asc' }] });
+      const weeklyOffDays = await tx.weeklyOffDay.findMany({ orderBy: [{ membershipId: 'asc' }, { day: 'asc' }] });
       const shiftTemplates = await tx.shiftTemplate.findMany({ include: { slots: { orderBy: { position: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       const countTemplates = await tx.countTemplate.findMany({ include: { items: { orderBy: { sortOrder: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       // Kalemler ayrı okunur: iç içe yükleme binlerce sayımda PostgreSQL'in yığın sınırını aşar.
@@ -449,6 +489,11 @@ export class PrivacyService {
         timesheetSettings,
         holidays,
         memberRestDays,
+        leaveTypeSettings,
+        leavePolicies,
+        workConditions,
+        leaveBalanceAdjustments,
+        weeklyOffDays,
         shiftTemplates,
         countTemplates,
         countSessions,

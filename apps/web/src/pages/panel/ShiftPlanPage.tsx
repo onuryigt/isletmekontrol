@@ -63,7 +63,8 @@ import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
 import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
-import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
+import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
+import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
 type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
@@ -153,6 +154,8 @@ export function ShiftPlanPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
+  const canAssignLeave = can(access, 'LEAVE_MANAGE');
+  const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
   const [showAvailability, setShowAvailability] = useState(true);
   // Hücreye klavyeyle saat yazma (41. aşama): açıkken her hücrede küçük bir saat kutusu durur.
   const [quickEntry, setQuickEntry] = useState(false);
@@ -283,6 +286,11 @@ export function ShiftPlanPage() {
       {sum && <WeekTiles summary={sum} />}
       {sum && <WeekAlerts summary={sum} />}
       {branchId && <StaffingGapsAlert branchId={branchId} weekStart={weekStart} enabled={canManage} />}
+      {leaveNotice && (
+        <Alert severity="info" sx={{ mb: 2 }} onClose={() => setLeaveNotice(null)}>
+          {leaveNotice}
+        </Alert>
+      )}
       {waiting > 0 && (
         <Alert
           severity="warning"
@@ -343,7 +351,24 @@ export function ShiftPlanPage() {
                       <Stack spacing={0.5} alignItems="center">
                         {(() => {
                           const leave = leaveOn(sum, p.membershipId, dayKey(d));
-                          return leave ? <LeaveBadge leave={leave} /> : null;
+                          const off = offDayOn(sum, p.membershipId, dayKey(d));
+                          return (
+                            <>
+                              {leave ? <LeaveBadge leave={leave} /> : off ? <OffDayBadge off={off} /> : null}
+                              {canManage && sum && (
+                                <ShiftCellLeaveMenu
+                                  membershipId={p.membershipId}
+                                  personName={p.fullName}
+                                  day={dayKey(d)}
+                                  leave={leave}
+                                  off={off}
+                                  canAssign={canAssignLeave}
+                                  canMark
+                                  onDone={setLeaveNotice}
+                                />
+                              )}
+                            </>
+                          );
                         })()}
                         {canManage && showAvailability && availability.data && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
                         {cell(p.membershipId, d).map((s) => {

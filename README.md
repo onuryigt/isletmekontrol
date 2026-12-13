@@ -151,6 +151,12 @@ Yapılanlar:
   uyarı ve teşekkür kayıtları; belge ve sertifika bitiş takibi; işten ayrılış
   ve yeniden işe alma; çalışanın kendi dosyası ve onaylı düzeltme; hesap
   sahipliğinin devri (`docs/asama-39.md`).
+- **40. aşama:** izin bakiyesi, izin atama ve çalışma koşulları: işe giriş
+  yıl dönümüne bağlı, kıdeme göre yıllık izin hakkı, devreden, kullanılan ve
+  kalan gün, bakiye düzeltmeleri ve ekip bakiye listesi; iş günü sayımı;
+  yöneticinin doğrudan izin ataması (vardiya planından da) ve onaylı izni
+  iptali; ücretli / ücretsiz izin türleri, saatlik izin, değişken hafta tatili;
+  kişiye özel tarihli çalışma koşulları (`docs/asama-40.md`).
 - **41. aşama:** mola kuralları, fazla mesai ve onay kutusu: kioskta mola
   kipi ve dört haneli kod, vardiya uzunluğuna göre mola hakkı, kişi > rol >
   işletme önceliğiyle günlük mola hakkı ve aşım bildirimi; erken giriş, geç ve

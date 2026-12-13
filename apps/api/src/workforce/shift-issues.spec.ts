@@ -57,6 +57,15 @@ describe('vardiya çakışma ve uyarı denetimi', () => {
     expect(kinds(input({ start: at('2026-12-15', '20:00'), end: at('2026-12-16', '02:00'), leaves: [leave] }))).toEqual(['LEAVE']);
   });
 
+  it('saatlik izin (40. aşama) yalnız kendi saatleriyle çakışan vardiyayı engeller', () => {
+    const day = new Date('2026-12-16T00:00:00Z');
+    const leave = { id: 'l2', startDate: day, endDate: day, startMinute: 10 * 60, endMinute: 12 * 60 };
+    expect(kinds(input({ start: at('2026-12-16', '13:00'), end: at('2026-12-16', '18:00'), leaves: [leave] }))).toEqual([]);
+    const issues = evaluateShift(input({ leaves: [leave] }));
+    expect(issues[0]).toMatchObject({ kind: 'LEAVE', severity: 'BLOCK' });
+    expect(issues[0].message).toContain('bu saatlerde saatlik izinde');
+  });
+
   it('kapanıştan sonra açılış: 11 saatten kısa dinlenme uyarıdır', () => {
     // Salı 16:00–24:00 kapanış, Çarşamba 08:00 açılış: 8 saat.
     const closing = other('2026-12-15', '16:00', '00:00', 'Merkez', '2026-12-16');

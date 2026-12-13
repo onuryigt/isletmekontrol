@@ -104,7 +104,8 @@ describe('vardiya talepleri ve açık vardiyalar ekranı (derinlik)', () => {
     });
     const tile = await screen.findByRole('region', { name: 'Onayınızı bekleyen' });
     expect(tile).toHaveTextContent('1 tanesi 24 saat içinde kendiliğinden kapanır');
-    expect(screen.getByRole('region', { name: 'Onay oranı' })).toHaveTextContent('%50');
+    // Sonuçlanan talepler ayrı istekle gelir; oran o yanıt gelince dolar.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Onay oranı' })).toHaveTextContent('%50'));
     const cards = screen.getAllByRole('region', { name: /vardiya talebi$/ });
     expect(cards[0]).toHaveAccessibleName('Ayşe Yılmaz vardiya talebi');
     expect(within(cards[0]).getByText('5 sa içinde kapanır')).toBeInTheDocument();

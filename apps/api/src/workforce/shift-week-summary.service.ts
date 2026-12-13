@@ -24,6 +24,8 @@ import { addDays, isoWeekday, localParts } from './availability';
 import { DAY, parseDay } from './dates';
 import { ShiftWeekSummaryQueryDto } from './dto';
 import { weeklyLimitOf } from './shift-issues';
+import { calendarFor, loadConditionVersions, loadHolidays, loadLeaveConfig, loadPeopleBase, loadWeeklyOffMarks } from './leave-data';
+import { clockText, conditionOn, LeaveTypeKey, offReason } from './leave-terms';
 import { activeBranches, branchTimeZone, expandUnits } from './workplace';
 
 /** Beklenen ciro için geriye bakılan hafta sayısı. */
@@ -43,6 +45,22 @@ export interface WeekLeave {
   endDate: string;
   /** Bu haftaya düşen günler. */
   days: string[];
+  /** 40. aşama: saatlik izin saatleri, ücretli mi, yönetici mi atadı. */
+  startTime: string | null;
+  endTime: string | null;
+  paid: boolean;
+  assigned: boolean;
+  workDays: number | null;
+}
+
+/** Kişinin haftadaki izin günü: hafta tatili (sabit ya da işaretli) ya da resmi tatil. */
+export interface WeekOffDay {
+  membershipId: string;
+  day: string;
+  reason: 'REST' | 'WEEKLY_OFF' | 'HOLIDAY';
+  /** İşaretli hafta tatilinin kimliği (kaldırmak için). */
+  weeklyOffId: string | null;
+  name?: string;
 }
 
 export interface WeekPerson {
@@ -156,6 +174,7 @@ export class ShiftWeekSummaryService {
           })
         : [];
       const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const leaveConfig = await loadLeaveConfig(tx);
       const leaves: WeekLeave[] = leaveRows.map((l) => ({
         id: l.id,
         membershipId: l.membershipId,
@@ -165,7 +184,36 @@ export class ShiftWeekSummaryService {
         startDate: iso(l.startDate),
         endDate: iso(l.endDate),
         days: dates.filter((d) => d >= iso(l.startDate) && d <= iso(l.endDate)),
+        startTime: l.startMinute !== null ? clockText(l.startMinute) : null,
+        endTime: l.endMinute !== null ? clockText(l.endMinute) : null,
+        paid: leaveConfig.types[l.type as LeaveTypeKey]?.paid ?? false,
+        assigned: !!l.assignedById,
+        workDays: l.workDays,
       }));
+
+      // 40. aşama: kişilerin hafta tatili (sabit ya da işaretli) ve resmi tatil günleri.
+      const offDays: WeekOffDay[] = [];
+      if (ids.length) {
+        const [bases, versions, marks, markRows] = await Promise.all([
+          loadPeopleBase(tx, ids),
+          loadConditionVersions(tx, ids),
+          loadWeeklyOffMarks(tx, ids, dates[0], dates[6]),
+          tx.weeklyOffDay.findMany({
+            where: { membershipId: { in: ids }, day: { gte: new Date(`${dates[0]}T00:00:00.000Z`), lte: new Date(`${dates[6]}T00:00:00.000Z`) } },
+            select: { id: true, membershipId: true, day: true },
+          }),
+        ]);
+        const holidays = await loadHolidays(tx, [...new Set([...bases.values()].flatMap((b) => b.businessIds))], dates[0], dates[6]);
+        for (const id of ids) {
+          for (const d of dates) {
+            const cal = calendarFor(bases.get(id)!, conditionOn(versions.get(id) ?? [], d, leaveConfig.policy), holidays, marks.get(id) ?? new Set(), { ...leaveConfig.policy, excludeHolidays: true });
+            const reason = offReason(d, cal);
+            if (!reason) continue;
+            const mark = markRows.find((m) => m.membershipId === id && iso(m.day) === d);
+            offDays.push({ membershipId: id, day: d, reason, weeklyOffId: mark?.id ?? null, ...(reason === 'HOLIDAY' ? { name: cal.holidays.get(d) } : {}) });
+          }
+        }
+      }
 
       // Planlanan maliyet: yalnız personel maliyetini görebilene.
       const costVisible = access.coversBranch('PAYROLL_VIEW', branch);
@@ -255,6 +303,7 @@ export class ShiftWeekSummaryService {
         lookbackWeeks: LOOKBACK_WEEKS,
         people,
         leaves,
+        offDays,
         days,
         missingRates,
         totals: {

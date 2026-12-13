@@ -210,6 +210,11 @@ model Account {
   ledgerInvoices        LedgerInvoice[]
   ledgerInvoiceLines    LedgerInvoiceLine[]
   ledgerAllocations     LedgerAllocation[]
+  leaveTypeSettings       LeaveTypeSetting[]
+  leavePolicy             LeavePolicy?
+  workConditions          WorkCondition[]
+  leaveAdjustments        LeaveBalanceAdjustment[]
+  weeklyOffDays           WeeklyOffDay[]
   inspectionSections    InspectionSection[]
   inspectionQuestions   InspectionQuestion[]
   inspectionForms       InspectionForm[]
@@ -439,6 +444,9 @@ model Membership {
   profileChanges       MemberProfileChange[]
   ackAudiences         AckDocumentAudience[]
   ackMarks             AckDocumentMark[]
+  workConditions       WorkCondition[]
+  leaveAdjustments     LeaveBalanceAdjustment[]
+  weeklyOffDays        WeeklyOffDay[]
   inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
   inspections          Inspection[]            @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
@@ -1239,6 +1247,20 @@ model LeaveRequest {
   decidedById  String?     @map("decided_by_id") @db.Uuid
   decidedAt    DateTime?   @map("decided_at")
   decisionNote String?     @map("decision_note")
+  /// Saatlik izin (40. aşama): tek günlük iznin başlangıç ve bitiş saati,
+  /// gece yarısından dakika. İkisi de boşsa izin tam gündür.
+  startMinute   Int?        @map("start_minute")
+  endMinute     Int?        @map("end_minute")
+  /// İş günü sayısı (40. aşama): talep anında çalışma koşulları, hafta
+  /// tatili ve resmi tatillerden hesaplanır; yönetici düzeltebilir. Saatlik
+  /// izinde günün kesri. Eski kayıtlarda boştur (okurken hesaplanır).
+  workDays      Float?      @map("work_days")
+  /// Yönetici doğrudan atadıysa atayan kullanıcı (izin onaylı doğar).
+  assignedById  String?     @map("assigned_by_id") @db.Uuid
+  /// Onaylı iznin yönetici tarafından iptali: silinmez, iptal işaretlenir.
+  cancelledById String?     @map("cancelled_by_id") @db.Uuid
+  cancelledAt   DateTime?   @map("cancelled_at")
+  cancelNote    String?     @map("cancel_note")
   createdAt    DateTime    @default(now()) @map("created_at")
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
@@ -5334,4 +5356,142 @@ model StaffLedgerDocument {
   @@index([accountId])
   @@index([entryId])
   @@map("staff_ledger_documents")
+}
+
+// ---------------------------------------------------------------------------
+// 40. aşama: izin bakiyesi, izin türü ayarları, çalışma koşulları
+// ---------------------------------------------------------------------------
+
+/// İzin türünün hesaba özel ayarı. Satır yoksa koddaki varsayılan geçerlidir.
+model LeaveTypeSetting {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  type           LeaveType
+  /// Ücretli izin günü ücretten kesilmez; ücretsiz gün günlük pay kadar kesilir.
+  paid           Boolean
+  /// Yıllık izin bakiyesinden düşer mi?
+  deductsBalance Boolean   @map("deducts_balance")
+  /// Personel bu türü kendisi talep edebilir mi? (Kapalıysa yalnız yönetici atar.)
+  requestable    Boolean   @default(true)
+  updatedById    String?   @map("updated_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, type])
+  @@index([accountId])
+  @@map("leave_type_settings")
+}
+
+/// Hesabın yıllık izin ve çalışma koşulu varsayılanları. Değerler İş
+/// Kanunu'ndaki asgari süreleri esas alan düzenlenebilir varsayılanlardır.
+model LeavePolicy {
+  id                   String   @id @default(uuid()) @db.Uuid
+  accountId            String   @unique @map("account_id") @db.Uuid
+  /// Kıdem 1-5 yıl (5 dahil) yıllık izin günü.
+  daysTier1            Int      @default(14) @map("days_tier1")
+  /// Kıdem 5 yıldan fazla, 15 yıldan az.
+  daysTier2            Int      @default(20) @map("days_tier2")
+  /// Kıdem 15 yıl ve üstü.
+  daysTier3            Int      @default(26) @map("days_tier3")
+  /// 18 yaş ve altı ile 50 yaş ve üstü için en az gün.
+  minDaysYoungOld      Int      @default(20) @map("min_days_young_old")
+  /// İlk hak, işe girişten bir yıl sonra doğar.
+  waitFirstYear        Boolean  @default(true) @map("wait_first_year")
+  /// Yeni izin yılına devreden en fazla gün; boşsa sınırsız.
+  maxCarryDays         Int?     @map("max_carry_days")
+  /// Resmi tatiller izin süresinden (iş günü sayısından) düşülür.
+  excludeHolidays      Boolean  @default(true) @map("exclude_holidays")
+  defaultWeeklyDays    Int      @default(6) @map("default_weekly_days")
+  defaultDailyMinutes  Int      @default(450) @map("default_daily_minutes")
+  defaultPaidWeeklyOff Boolean  @default(true) @map("default_paid_weekly_off")
+  updatedById          String?  @map("updated_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("leave_policies")
+}
+
+/// Kişinin çalışma koşulları, tarihli sürümler. Hesap anında o gün geçerli
+/// en yeni sürüm kullanılır; hiç sürüm yoksa hesabın varsayılanları.
+model WorkCondition {
+  id              String   @id @default(uuid()) @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  membershipId    String   @map("membership_id") @db.Uuid
+  effectiveFrom   DateTime @map("effective_from") @db.Date
+  /// Haftada çalışılan gün (1-7).
+  weeklyDays      Int      @map("weekly_days")
+  /// Günlük çalışma (dakika).
+  dailyMinutes    Int      @map("daily_minutes")
+  /// Hafta tatili ücretli mi?
+  paidWeeklyOff   Boolean  @map("paid_weekly_off")
+  /// Kişiye özel yıllık izin günü; boşsa kıdeme göre varsayılan.
+  annualLeaveDays Int?     @map("annual_leave_days")
+  /// Kişiye özel fazla mesai katsayısı (yüzde, 150 = 1,5); boşsa işletme ayarı.
+  overtimeRatePct Int?     @map("overtime_rate_pct")
+  note            String?
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, membershipId, effectiveFrom])
+  @@index([accountId])
+  @@map("member_work_conditions")
+}
+
+enum LeaveAdjustmentKind {
+  /// Sisteme geçmeden önceki devreden ya da kullanılmış gün.
+  OPENING
+  /// Elle düzeltme.
+  CORRECTION
+  /// Kullanılmayan iznin ücreti ödendi (bakiyeden düşer).
+  PAID_OUT
+}
+
+/// Yıllık izin bakiyesine elle eklenen ya da düşülen gün. Silinmez kayıt
+/// değildir ama her ekleme ve silme işlem geçmişine yazılır.
+model LeaveBalanceAdjustment {
+  id           String              @id @default(uuid()) @db.Uuid
+  accountId    String              @map("account_id") @db.Uuid
+  membershipId String              @map("membership_id") @db.Uuid
+  /// Düzeltmenin ait olduğu izin yılını belirleyen gün.
+  effectiveOn  DateTime            @map("effective_on") @db.Date
+  /// Artı: bakiyeye eklenir; eksi: bakiyeden düşer.
+  days         Float
+  kind         LeaveAdjustmentKind
+  note         String
+  createdById  String?             @map("created_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([membershipId])
+  @@map("leave_balance_adjustments")
+}
+
+/// Değişken hafta tatili işareti: o hafta kişinin hafta tatili bu gündür.
+/// İşaretli haftada sabit hafta tatili günü yerine işaretli gün sayılır.
+model WeeklyOffDay {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  day          DateTime @db.Date
+  note         String?
+  createdById  String?  @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, membershipId, day])
+  @@index([accountId])
+  @@map("weekly_off_days")
 }
