@@ -164,6 +164,14 @@ Vardiya önerisi yapay zekâ kullanmaz; aynı plan ve kurallarla her zaman aynı
   kişinin şubelerini kapsayan vardiya yönetimiyle düzenlenir.
 - **Hazır vardiya şeridi** seçimi sayfada tutulur, adrese yazılmaz; şube
   değişince bırakılır.
+- **Paketler arası bağlar:** 51. aşamanın üst çubuğu önce indi; asistan
+  düğmesi yeni üst çubukta tema ile bildirim zili arasına oturdu, komut
+  paleti Yapay zekâ sayfasını ve alt sekmelerini (bağlantılar, kredi) bulur.
+  57. aşamanın modül kategorisi kullanıldı. 55. aşamanın belgeden okuma
+  sürücüsü henüz inmedi: bağı (okuma sürücüsünü `spendFor` ile AI
+  sağlayıcısına bağlamak ve kredi düşmek) 55. aşama iner inmez kurar.
+- **Belge ekleme** yalnız düz metin dosyalarını alır; PDF'ten metin çıkarma
+  bu aşamada yok (yeni bağımlılık gerektirir).
 - Demo verisi eklenmedi (tasarım hattına ait). Önerilen demo verisi: yarı
   zamanlı rolü (20 sa hedef), bir kişide çalışabildiği günler, bir hazır
   vardiya, iki asistan konuşması ve bir dış asistan bağlantısı.
