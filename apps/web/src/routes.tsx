@@ -40,6 +40,7 @@ const MyCountPage = lazy(() => import('./pages/staff/MyCountPage').then((m) => (
 const TimesheetPage = lazy(() => import('./pages/panel/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ default: m.RolesPage })));
 const SalesPage = lazy(() => import('./pages/panel/SalesPage').then((m) => ({ default: m.SalesPage })));
+const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
@@ -220,6 +221,7 @@ export function AppRoutes() {
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
+          <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />
           <Route path="personel-maliyeti" element={<RequirePermission permission="PAYROLL_VIEW"><LaborCostPage /></RequirePermission>} />
           <Route path="satis-kaynaklari" element={<RequirePermission permission="SALES_MANAGE"><SalesSourcesPage /></RequirePermission>} />
           <Route path="kasa-merkezi" element={<RequirePermission permission="POS_HUB_MANAGE"><PosHubPage /></RequirePermission>} />

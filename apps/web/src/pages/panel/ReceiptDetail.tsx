@@ -1,0 +1,374 @@
+/**
+ * Fiş ayrıntısı ve yönetici incelemesi (37. aşama). Ayrıntı penceresi
+ * kalemleri, ödemeleri, kaynağı ve şüpheli işlem türünü gösterir; inceleme
+ * formu hem burada hem şüpheli işlem listesindeki hızlı pencerede kullanılır.
+ */
+import CloseIcon from '@mui/icons-material/Close';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  Radio,
+  RadioGroup,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFooter,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+  useMediaQuery,
+} from '@mui/material';
+import type { Theme } from '@mui/material/styles';
+import { FormEvent, type ReactNode, useState } from 'react';
+
+import type { SaleAlertRow, SaleDetail, SaleReview, SaleReviewStatus } from '../../api/types';
+import { ErrorAlert, Loading } from '../../components/common';
+import { StatusBadge } from '../../components/ui';
+import { dsOf } from '../../design/ds';
+import { fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
+import { SALE_REVIEW_INVALIDATE, useAccountMutation, useSaleDetail } from '../../lib/queries';
+import { fmtTaxRate, receiptBadges, receiptTitle, reviewBadge, SOURCE_KIND_LABEL, SUSPICIOUS_LABEL, suspiciousBadge } from '../../lib/receipts';
+
+const NOTE_MAX = 500;
+const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
+
+/** Yapılmış incelemenin özeti: sonuç, kim, ne zaman, not. */
+export function ReviewSummary({ review }: { review: SaleReview }) {
+  const badge = reviewBadge(review.status);
+  return (
+    <Box>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <StatusBadge status={badge.status} label={badge.label} />
+        <Typography variant="body2" color="text.secondary">
+          {review.reviewerName ?? 'Bir yönetici'} · {fmtDateTime(review.reviewedAt)}
+        </Typography>
+      </Stack>
+      {review.note && (
+        <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: 'pre-wrap' }}>
+          {review.note}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+/**
+ * İnceleme formu: "Sorun yok" ya da "Sorunlu" (not zorunlu). Var olan
+ * inceleme değiştirilebilir ya da geri alınabilir.
+ */
+export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review: SaleReview | null; onSaved?: () => void }) {
+  const [status, setStatus] = useState<SaleReviewStatus | null>(review?.status ?? null);
+  const [note, setNote] = useState(review?.note ?? '');
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useAccountMutation<{ status: SaleReviewStatus; note?: string }>((api, body) => api.put(`/sales-alerts/${saleId}/review`, body), SALE_REVIEW_INVALIDATE);
+  const clear = useAccountMutation<void>((api) => api.delete(`/sales-alerts/${saleId}/review`), SALE_REVIEW_INVALIDATE);
+  const busy = save.isPending || clear.isPending;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const text = note.trim();
+    if (!status) return setProblem('Sorun yok ya da Sorunlu seçin.');
+    if (status === 'ISSUE' && !text) return setProblem('Sorunlu işaretlerken ne olduğunu not olarak yazın.');
+    setProblem(null);
+    save.mutate({ status, ...(text ? { note: text } : {}) }, { onSuccess: () => onSaved?.() });
+  }
+
+  return (
+    <Box component="form" onSubmit={submit} noValidate>
+      <ErrorAlert error={save.error ?? clear.error} />
+      <RadioGroup
+        row
+        aria-label="İnceleme sonucu"
+        value={status ?? ''}
+        onChange={(e) => {
+          setStatus(e.target.value as SaleReviewStatus);
+          setProblem(null);
+        }}
+      >
+        <FormControlLabel value="OK" control={<Radio />} label="Sorun yok" />
+        <FormControlLabel value="ISSUE" control={<Radio />} label="Sorunlu" />
+      </RadioGroup>
+      <TextField
+        label="Not"
+        value={note}
+        onChange={(e) => {
+          setNote(e.target.value.slice(0, NOTE_MAX));
+          setProblem(null);
+        }}
+        multiline
+        minRows={2}
+        fullWidth
+        required={status === 'ISSUE'}
+        error={!!problem}
+        helperText={problem ?? (status === 'ISSUE' ? 'Ne olduğunu yazın: kim, neden, ne yapıldı.' : 'İsteğe bağlı. Örneğin: müşteri fikir değiştirdi, kasiyer doğruladı.')}
+        sx={{ mt: 1 }}
+      />
+      <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+        <Button type="submit" variant="contained" disabled={busy}>
+          İncelemeyi kaydet
+        </Button>
+        {review && (
+          <Button color="inherit" disabled={busy} onClick={() => clear.mutate(undefined, { onSuccess: () => onSaved?.() })}>
+            İncelemeyi geri al
+          </Button>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+const OWN_SALE_TEXT = 'Bu fiş sizin adınıza kayıtlı; kendi fişinizi inceleyemezsiniz. Fişi başka bir yönetici inceleyebilir.';
+
+/** Şüpheli işlem listesinden açılan hızlı inceleme penceresi. */
+export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: SaleAlertRow; canReview: boolean; onClose(): void; onOpenDetail(): void }) {
+  const badge = suspiciousBadge(row.kind);
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="review-title">
+      <DialogTitle id="review-title">Fiş {receiptTitle(row)} incelemesi</DialogTitle>
+      <DialogContent>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+          <StatusBadge status={badge.status} label={badge.label} />
+          <Typography variant="body2" color="text.secondary">
+            {row.branchName} · {fmtDateTime(row.soldAt)}
+            {row.staffName ? ` · ${row.staffName}` : ''}
+          </Typography>
+        </Stack>
+        <Typography sx={{ mb: 2 }}>
+          Tutar <b>{fmtMoney(row.total)}</b>
+          {row.discountTotal > 0 && (
+            <>
+              {' '}
+              · indirim <b>{fmtMoney(row.discountTotal)}</b> ({fmtPct(row.discountPct)})
+            </>
+          )}
+        </Typography>
+        {row.review && (
+          <Box sx={{ mb: 2 }}>
+            <ReviewSummary review={row.review} />
+          </Box>
+        )}
+        {canReview ? <ReviewForm saleId={row.id} review={row.review} onSaved={onClose} /> : <Alert severity="info">{OWN_SALE_TEXT}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onOpenDetail}>Fiş ayrıntısı</Button>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography component="dt" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>
+        {label}
+      </Typography>
+      <Typography component="dd" sx={{ m: 0, fontSize: 14, overflowWrap: 'anywhere' }}>
+        {children}
+      </Typography>
+    </Box>
+  );
+}
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return (
+    <Typography component="h3" sx={{ fontSize: 15, fontWeight: 600, mt: 3, mb: 1 }}>
+      {children}
+    </Typography>
+  );
+}
+
+function DetailBody({ sale }: { sale: SaleDetail }) {
+  const itemsTotal = sale.items.reduce((a, i) => a + i.total, 0);
+  const itemStaff = sale.items.some((i) => i.staffName && i.staffName !== sale.staffName);
+  const paidDiff = sale.paidTotal === null || sale.status === 'CANCELLED' ? 0 : sale.paidTotal - sale.total;
+  return (
+    <>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 2, m: 0 }}>
+        <Fact label="Şube">{sale.branchName}</Fact>
+        <Fact label="Fiş zamanı">{fmtDateTime(sale.soldAt)}</Fact>
+        <Fact label="Personel">{sale.staffName ?? 'Belirtilmemiş'}</Fact>
+        <Fact label="Tür">{sale.type === 'RETURN' ? 'İade fişi' : 'Satış fişi'}</Fact>
+        <Fact label="Toplam">
+          <Box component="span" sx={{ fontWeight: 600, ...numeric }}>
+            {fmtMoney(sale.total)}
+          </Box>
+        </Fact>
+        <Fact label="İndirim">{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal)} (${fmtPct(sale.discountPct)})` : 'Yok'}</Fact>
+        <Fact label="Ödenen">{sale.paidTotal === null ? 'Ödeme bilgisi gelmedi' : fmtMoney(sale.paidTotal)}</Fact>
+        <Fact label="KDV">{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal)}</Fact>
+        <Fact label="Kaynak">
+          {sale.sourceName}
+          <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+            {SOURCE_KIND_LABEL[sale.sourceKind] ?? ''}
+          </Box>
+        </Fact>
+        <Fact label="Kasadaki kimlik">{sale.externalId}</Fact>
+        <Fact label="Bize ulaştı">{fmtDateTime(sale.receivedAt)}</Fact>
+        {sale.cancelledAt && <Fact label="İptal zamanı">{fmtDateTime(sale.cancelledAt)}</Fact>}
+      </Box>
+      {paidDiff !== 0 && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          Ödenen tutar fiş toplamından {fmtMoney(Math.abs(paidDiff))} {paidDiff > 0 ? 'fazla' : 'eksik'}.
+        </Alert>
+      )}
+      {sale.cancelledAfterClose && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          Bu fiş kasadan önce tamamlanmış olarak geldi, sonra iptal edildi.
+        </Alert>
+      )}
+
+      <SectionTitle>Kalemler</SectionTitle>
+      {sale.items.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Kasa bu fişin ürün satırlarını göndermedi.
+        </Typography>
+      ) : (
+        <TableContainer sx={(t) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 })}>
+          <Table size="small" aria-label="Fiş kalemleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Ürün</TableCell>
+                <TableCell>Kategori</TableCell>
+                <TableCell align="right">Miktar</TableCell>
+                <TableCell align="right">Birim fiyat</TableCell>
+                <TableCell align="right">KDV</TableCell>
+                {itemStaff && <TableCell>Giren</TableCell>}
+                <TableCell align="right">Tutar</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sale.items.map((i, n) => (
+                <TableRow key={n}>
+                  <TableCell>
+                    {i.name}
+                    {i.productCode && (
+                      <Box component="span" sx={{ color: 'text.secondary', fontSize: 12, ml: 0.75 }}>
+                        {i.productCode}
+                      </Box>
+                    )}
+                  </TableCell>
+                  <TableCell>{i.category ?? '–'}</TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    {i.quantity.toLocaleString('tr-TR')}
+                  </TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    {fmtMoney(i.unitPrice)}
+                  </TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    {fmtTaxRate(i.taxRateBp, i.taxLabel)}
+                  </TableCell>
+                  {itemStaff && <TableCell>{i.staffName ?? '–'}</TableCell>}
+                  <TableCell align="right" sx={numeric}>
+                    {fmtMoney(i.total)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell colSpan={itemStaff ? 6 : 5} sx={{ fontWeight: 600, color: 'text.primary' }}>
+                  {sale.items.length} kalem
+                </TableCell>
+                <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
+                  {fmtMoney(itemsTotal)}
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </TableContainer>
+      )}
+
+      <SectionTitle>Ödemeler</SectionTitle>
+      {sale.payments.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Bu fiş için ödeme bilgisi gelmedi.
+        </Typography>
+      ) : (
+        <TableContainer sx={(t) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2, maxWidth: 420 })}>
+          <Table size="small" aria-label="Fiş ödemeleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Ödeme tipi</TableCell>
+                <TableCell align="right">Tutar</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sale.payments.map((p, n) => (
+                <TableRow key={n}>
+                  <TableCell>{p.label}</TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    {fmtMoney(p.amount)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+
+      {(sale.flags.length > 0 || sale.review) && (
+        <Box component="section" aria-label="İnceleme">
+          <SectionTitle>İnceleme</SectionTitle>
+          {sale.flags.length > 0 ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Şubenin kurallarına göre şüpheli işlem: {sale.flags.map((f) => SUSPICIOUS_LABEL[f]).join(', ')}.
+            </Typography>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Bu fiş şubenin şimdiki kurallarına göre şüpheli işlem değil; önceki inceleme kayıtlı duruyor.
+            </Typography>
+          )}
+          {sale.review && (
+            <Box sx={{ mb: 2 }}>
+              <ReviewSummary review={sale.review} />
+            </Box>
+          )}
+          {sale.flags.length > 0 && (sale.canReview ? <ReviewForm key={sale.review?.reviewedAt ?? 'new'} saleId={sale.id} review={sale.review} /> : <Alert severity="info">{OWN_SALE_TEXT}</Alert>)}
+        </Box>
+      )}
+    </>
+  );
+}
+
+/** Fiş ayrıntısı penceresi. Fiş, adresteki `fis` değeriyle açılır. */
+export function ReceiptDetailDialog({ saleId, onClose }: { saleId: string; onClose(): void }) {
+  const detail = useSaleDetail(saleId);
+  const fullScreen = useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
+  const sale = detail.data;
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={fullScreen} aria-labelledby="receipt-title">
+      <DialogTitle id="receipt-title" sx={{ pr: 7 }}>
+        {sale ? `Fiş ${receiptTitle(sale)}` : 'Fiş ayrıntısı'}
+        {sale && (
+          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+            {receiptBadges({ ...sale, reviewStatus: sale.review?.status ?? null }).map((b) => (
+              <StatusBadge key={b.key} status={b.status} label={b.label} />
+            ))}
+          </Stack>
+        )}
+        <IconButton aria-label="Pencereyi kapat" onClick={onClose} sx={{ position: 'absolute', right: 12, top: 12 }}>
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={detail.error} />
+        {detail.isPending && <Loading label="Fiş yükleniyor" />}
+        {sale && <DetailBody sale={sale} />}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
