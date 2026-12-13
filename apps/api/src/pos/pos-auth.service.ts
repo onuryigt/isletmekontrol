@@ -30,7 +30,8 @@ export interface TerminalCtx {
   accountId: string;
   businessId: string;
   branchId: string;
-  terminalId: string;
+  /** POS-5: panel bağlamında null (terminalsiz işlem; bkz. tickets.service). */
+  terminalId: string | null;
   terminalName: string;
   branchName: string;
   businessName: string;

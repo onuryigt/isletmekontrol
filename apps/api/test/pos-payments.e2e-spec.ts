@@ -52,6 +52,19 @@ describe('POS-5 ödeme', () => {
     ]);
   });
 
+  it('aynı yöntemle iki kısmi ödeme ve silinen ödemeden sonra aynı yöntemle yeniden ödeme satış kaydına yazılır', async () => {
+    let t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 10_000 })).ticket;
+    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 5_000 })).ticket;
+    t = (await cmd(k.M(), t, { type: 'PAYMENT_VOID', paymentId: t.payments[1].id, reason: 'Yanlış tutar' })).ticket;
+    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 5_000 })).ticket;
+    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 30_000 });
+    const sale = await k.saleOf(t.id);
+    expect((await pays(sale.id)).map((p: any) => [p.method, p.amount])).toEqual([['CASH', 15_000], ['CASH', 10_000], ['CASH', 5_000]]);
+    expect(await voids(sale.id)).toEqual([expect.objectContaining({ method: 'CASH', amount: 5_000, state: 'REMOVED' })]);
+  });
+
   it('yemek kartı sağlayıcısı ve mobil ödeme; satış paketi yöntem bayraklarını verir', async () => {
     const pkg = (await k.W().get('/pos/menu/terminal').expect(200)).body;
     expect(pkg.paymentMethods.find((m: any) => m.name === 'Multinet')).toMatchObject({ kind: 'MEAL_CARD', provider: 'MULTINET', terminal: false, allowTip: false, loyaltyAllowed: true });
