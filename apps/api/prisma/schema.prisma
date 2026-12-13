@@ -7599,6 +7599,8 @@ model PosTicketPayment {
   terminalTxId        String?           @map("terminal_tx_id")
   failureCode         String?           @map("failure_code")
   failureMessage      String?           @map("failure_message")
+  /// POS-5: banka QR ödemesinde terminalin verdiği QR içeriği (satış ekranı gösterir).
+  qrPayload           String?           @map("qr_payload")
   /// Terminal isteğinin başladığı an (10/90 sn kalıbı ve QR 60 sn zaman aşımı).
   requestedAt         DateTime?         @map("requested_at")
   settledAt           DateTime?         @map("settled_at")

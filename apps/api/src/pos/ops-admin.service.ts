@@ -480,6 +480,8 @@ export class PosOpsService {
       ]);
       const reasons: Record<string, { name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ name: o.name, needsNote: o.needsNote }));
+      // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
+      reasons.PAYMENT_EDIT = reasons.PAYMENT_VOID ?? [];
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
@@ -509,6 +511,15 @@ export class PosOpsService {
           mergeTable: has('POS_MERGE_TABLE'),
           moveLines: has('POS_MOVE_LINES'),
           approve: has('POS_APPROVE'),
+          // POS-5: ödeme işlemleri.
+          takePayment: has('POS_TAKE_PAYMENT'),
+          unpaid: has('POS_UNPAID'),
+          paymentVoid: has('POS_PAYMENT_VOID'),
+          paymentEdit: has('POS_PAYMENT_EDIT'),
+          refund: has('POS_REFUND'),
+          reopen: has('POS_REOPEN'),
+          loyalty: has('POS_LOYALTY'),
+          accountManage: has('POS_ACCOUNT_MANAGE'),
         },
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
       };
@@ -516,7 +527,8 @@ export class PosOpsService {
   }
 
   approvers(ctx: StaffCtx, action: string) {
-    const permission = ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
+    // POS-5: cari limit aşımını cari yetkilisi onaylar.
+    const permission = action === 'ACCOUNT_LIMIT' ? 'POS_ACCOUNT_MANAGE' : ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
     if (!permission) throw bad('POS_COMMAND_INVALID', 'Bilinmeyen işlem.');
     return this.db.run({ accountId: ctx.accountId }, (tx) => approversFor(tx, ctx, permission));
   }

@@ -96,7 +96,7 @@ export class OpsLogQueryDto {
 }
 
 export class ApproversQueryDto {
-  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES']) action!: string;
+  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'ACCOUNT_LIMIT']) action!: string;
 }
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
