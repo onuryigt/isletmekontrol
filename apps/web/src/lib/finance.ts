@@ -140,6 +140,30 @@ export interface RecurringCost {
   canManage: boolean;
 }
 
+/** Sabit gider ayrıntısı (57. aşama): tanım, ödeme planı, toplamlar, bağlı cari ve geçmiş. */
+export interface RecurringCostDetail {
+  cost: RecurringCost;
+  today: string;
+  monthlyEstimate: number;
+  supplier: { id: string; name: string; archived: boolean } | null;
+  totals: {
+    paid: number;
+    paidCount: number;
+    pending: number;
+    pendingCount: number;
+    overdue: number;
+    overdueCount: number;
+    skippedCount: number;
+    upcoming30: number;
+    lastPaidDate: string | null;
+    lastPaidAmount: number | null;
+  };
+  occurrences: (Occurrence & {
+    expense: { id: string; amount: number; businessDate: string; paymentMethodLabel: string; deleted: boolean; documents: number } | null;
+  })[];
+  history: { id: string; action: string; label?: string; at: string; actorName: string | null; meta: Record<string, unknown> | null }[];
+}
+
 export interface RecurringCostList {
   items: RecurringCost[];
   monthlyEstimate: number;
@@ -764,6 +788,8 @@ export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMetho
   useFinanceQuery<ExpenseList>('finance-expenses', `/finance/expenses${financeQs(f)}`);
 export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean; tagId?: string; supplierId?: string }) =>
   useFinanceQuery<RecurringCostList>('finance-recurring', `/finance/recurring-costs${financeQs(f)}`);
+export const useRecurringCostDetail = (id: string | undefined) =>
+  useFinanceQuery<RecurringCostDetail>('finance-recurring', `/finance/recurring-costs/${id}`, !!id);
 export const useOccurrences = (f: RangeFilter & { status?: string }) =>
   useFinanceQuery<OccurrenceList>('finance-occurrences', `/finance/recurring-costs/occurrences${financeQs(f)}`);
 export const useOtherPayments = (f: RangeFilter & { direction?: string; status?: string }) =>

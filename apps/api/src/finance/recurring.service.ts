@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { audit } from '../audit/audit';
+import { audit, AUDIT_ACTIONS } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import {
@@ -424,7 +424,7 @@ export class RecurringCostsService {
             expense: e ? { id: e.id, amount: e.amount, businessDate: dayOf(e.businessDate), paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey], deleted: !!e.deletedAt, documents: (expenseDocs.get(e.id) ?? []).length } : null,
           };
         }),
-        history: logs.map((l) => ({ id: l.id, action: l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),
+        history: logs.map((l) => ({ id: l.id, action: l.action, label: (AUDIT_ACTIONS as Record<string, string>)[l.action] ?? l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),
       };
     });
   }

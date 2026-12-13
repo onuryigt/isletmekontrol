@@ -30,6 +30,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
@@ -52,6 +53,9 @@ import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
+
+/** Sabit gider ayrıntı sayfası (57. aşama). */
+export const recurringCostPath = (id: string) => `/panel/finans/sabit-maliyetler/${id}`;
 
 const SCHEDULES: { value: ScheduleKind; label: string }[] = [
   { value: 'MONTHLY', label: 'Her ay, belirli günlerde' },
@@ -98,7 +102,7 @@ interface CostDraft {
   note: string;
 }
 
-function CostDialog({ cost, branches, initialBranch, onClose }: { cost: RecurringCost | null; branches: ScopeBranch[]; initialBranch: string; onClose(): void }) {
+export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: RecurringCost | null; branches: ScopeBranch[]; initialBranch: string; onClose(): void }) {
   const writable = branches.filter((b) => b.canManage);
   const meta = useFinanceMeta();
   const [d, setD] = useState<CostDraft>(() =>
@@ -282,7 +286,7 @@ function CostDialog({ cost, branches, initialBranch, onClose }: { cost: Recurrin
 }
 
 /** "Ödendi" ya da "Atla" penceresi. */
-function DecideDialog({ occurrence: o, action, onClose }: { occurrence: Occurrence; action: 'pay' | 'skip'; onClose(): void }) {
+export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: Occurrence; action: 'pay' | 'skip'; onClose(): void }) {
   const meta = useFinanceMeta();
   const [amount, setAmount] = useState(() => tlInput(o.amount));
   const [paidDate, setPaidDate] = useState(o.dueDate);
@@ -395,7 +399,11 @@ function Upcoming({ branchId }: { branchId: string }) {
                     .map((o) => (
                       <Stack key={o.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} sx={{ py: 0.75 }}>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography sx={{ fontWeight: 600 }}>{o.name}</Typography>
+                          <Typography sx={{ fontWeight: 600 }}>
+                            <Box component={RouterLink} to={recurringCostPath(o.costId)} sx={{ color: 'inherit' }}>
+                              {o.name}
+                            </Box>
+                          </Typography>
                           <Typography variant="body2" color="text.secondary">
                             {[o.branchName, o.categoryName, o.supplierName, o.amountType === 'VARIABLE' ? 'tahmini tutar' : null].filter(Boolean).join(' · ')}
                           </Typography>
@@ -480,7 +488,9 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                 {data.items.map((c) => (
                   <TableRow key={c.id} hover>
                     <TableCell>
-                      {c.name}
+                      <Box component={RouterLink} to={recurringCostPath(c.id)} sx={{ color: 'inherit', fontWeight: 500 }} aria-label={`${c.name} ayrıntısı`}>
+                        {c.name}
+                      </Box>
                       {c.archivedAt && ' (arşivli)'}
                       <Typography variant="caption" color="text.secondary" component="div">
                         {[c.categoryName, c.supplierName].filter(Boolean).join(' · ')}

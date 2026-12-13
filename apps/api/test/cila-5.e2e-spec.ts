@@ -310,6 +310,7 @@ describe('57. aşama: cila 5', () => {
       expect(paid.expense).toMatchObject({ amount: 5_500, businessDate: D2, deleted: false });
       expect(after.history.map((h: any) => h.action)).toEqual(expect.arrayContaining(['finance.recurring_skipped']));
       expect(after.history.length).toBeGreaterThanOrEqual(3);
+      expect(after.history.find((h: any) => h.action === 'finance.recurring_paid')).toMatchObject({ label: 'Sabit maliyet ödendi işaretlendi' });
       expect(after.monthlyEstimate).toBeGreaterThan(0);
     });
 
