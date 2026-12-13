@@ -1,8 +1,13 @@
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DownloadIcon from '@mui/icons-material/Download';
 import {
   Alert,
+  Box,
   Button,
   Card,
+  Chip,
+  Grid,
+  InputAdornment,
   MenuItem,
   Stack,
   Tab,
@@ -10,23 +15,51 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFooter,
   TableHead,
   TableRow,
+  TableSortLabel,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, TaskReportRow } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
+import { useDs } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
-import { addDays, dayKey, fmtDate, fmtDuration, LEAVE_TYPE_LABEL } from '../../lib/format';
+import { addDays, dayKey, fmtDate, fmtDuration, fmtPct, LEAVE_TYPE_LABEL } from '../../lib/format';
+import { can, type PermissionKey } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
-import { useSession } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { Bar } from './SalesInsights';
+import {
+  activePreset,
+  attendanceHighlights,
+  attendanceTiles,
+  fulfilment,
+  type Highlight,
+  leaveHighlights,
+  leaveTiles,
+  presetRange,
+  previousRange,
+  punctuality,
+  punctualityHighlights,
+  punctualityTiles,
+  RANGE_PRESETS,
+  rangeDays,
+  sortBy,
+  taskHighlights,
+  taskTiles,
+  type TileSpec,
+} from './reportInsights';
 
 export type ReportKind = 'attendance' | 'punctuality' | 'leaves' | 'tasks';
 
@@ -81,6 +114,8 @@ export function signedDuration(minutes: number): string {
 
 export function ReportsPage() {
   const { api, accountId } = useSession();
+  const { data: access } = useAccess();
+  const navigate = useNavigate();
   const businesses = useBusinesses();
   const branches = useBranches();
   const [kind, setKind] = useState<ReportKind>('attendance');
@@ -95,11 +130,20 @@ export function ReportsPage() {
     queryFn: () => api.get<unknown>(path),
     enabled: !!accountId && !invalid,
   });
+  // Aynı uzunluktaki önceki dönem: özet kartlarındaki karşılaştırma için.
+  const prevPath = reportQuery(kind, { ...filters, ...previousRange(filters) });
+  const previous = useQuery({
+    queryKey: ['report', accountId, prevPath],
+    queryFn: () => api.get<unknown>(prevPath),
+    enabled: !!accountId && !invalid && report.data !== undefined,
+  });
 
   const branchList = (branches.data ?? []).filter((b) => !filters.businessId || b.businessId === filters.businessId);
   const set = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
   // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
   useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
+  const preset = activePreset(filters);
+  const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
   async function downloadCsv() {
     setDownloadError(null);
@@ -126,6 +170,19 @@ export function ReportsPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır aralıklar">
+          {RANGE_PRESETS.map((p) => (
+            <Chip
+              key={p.value}
+              label={p.label}
+              clickable
+              aria-pressed={preset === p.value}
+              color={preset === p.value ? 'primary' : 'default'}
+              variant={preset === p.value ? 'filled' : 'outlined'}
+              onClick={() => set(presetRange(p.value))}
+            />
+          ))}
+        </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
           <TextField type="date" label="Başlangıç" value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label="Bitiş" value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
@@ -169,105 +226,359 @@ export function ReportsPage() {
       {!invalid && report.isPending && <Loading />}
       {report.data !== undefined && (
         <>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {fmtDate(filters.from)} – {fmtDate(filters.to)}
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {fmtDate(filters.from)} – {fmtDate(filters.to)} · {rangeDays(filters)} gün
+            {previous.data !== undefined && `, önceki ${rangeDays(filters)} günle karşılaştırılıyor`}
           </Typography>
-          {kind === 'attendance' && <AttendanceTable data={report.data as AttendanceReport} />}
-          {kind === 'punctuality' && <PunctualityTable data={report.data as PunctualityReport} />}
-          {kind === 'leaves' && <LeaveTable data={report.data as LeaveReport} />}
-          {kind === 'tasks' && <TaskTable rows={filters.groupBy === 'branch' ? (report.data as TaskReport).byBranch : (report.data as TaskReport).byAssignee} groupBy={filters.groupBy} />}
+          {kind === 'attendance' && <AttendanceView data={report.data as AttendanceReport} prev={previous.data as AttendanceReport | undefined} onOpen={openPerson} />}
+          {kind === 'punctuality' && <PunctualityView data={report.data as PunctualityReport} prev={previous.data as PunctualityReport | undefined} onOpen={openPerson} />}
+          {kind === 'leaves' && <LeaveView data={report.data as LeaveReport} prev={previous.data as LeaveReport | undefined} onOpen={openPerson} />}
+          {kind === 'tasks' && <TaskView data={report.data as TaskReport} prev={previous.data as TaskReport | undefined} groupBy={filters.groupBy} onOpen={openPerson} />}
         </>
+      )}
+      <OtherReports />
+    </>
+  );
+}
+
+type OpenPerson = ((id: string) => void) | undefined;
+
+function Tiles({ tiles }: { tiles: TileSpec[] }) {
+  return (
+    <Grid container spacing={1.5} sx={{ mb: 2 }}>
+      {tiles.map((t) => (
+        <Grid key={t.label} size={{ xs: 6, sm: 4, md: 'grow' }}>
+          <StatTile label={t.label} value={t.value} change={t.change} trend={t.trend} note={t.note} />
+        </Grid>
+      ))}
+    </Grid>
+  );
+}
+
+function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson }) {
+  const ds = useDs();
+  if (items.length === 0) return null;
+  const dot = { good: ds.good, warn: ds.warn, crit: ds.crit, info: ds.ink3 };
+  return (
+    <SectionCard title="Öne çıkanlar" padding={2}>
+      <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {items.map((h) => {
+          const link = h.membershipId && onOpen;
+          return (
+            <Box
+              component="li"
+              key={h.text}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.25, fontSize: 14 }}
+            >
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: 999, bgcolor: dot[h.tone], flexShrink: 0 }} />
+              <Box sx={{ flex: 1 }}>{h.text}</Box>
+              {link && (
+                <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => onOpen(h.membershipId!)} aria-label={`${h.text} Kişi kartını aç`}>
+                  Kart
+                </Button>
+              )}
+            </Box>
+          );
+        })}
+      </Stack>
+    </SectionCard>
+  );
+}
+
+export interface Column<T> {
+  label: string;
+  value: (r: T) => number | string | null;
+  render?: (r: T) => ReactNode;
+}
+
+/** Sıralanabilir, aranabilir rapor tablosu. İlk sütun addır. */
+function ReportTable<T>({
+  label,
+  rows,
+  columns,
+  rowKey,
+  rowPerson,
+  onOpen,
+  footer,
+  initialSort = 0,
+  searchLabel = 'Kişi ara',
+}: {
+  label: string;
+  rows: T[];
+  columns: Column<T>[];
+  rowKey: (r: T) => string;
+  rowPerson?: (r: T) => string | null;
+  onOpen?: OpenPerson;
+  footer?: ReactNode[];
+  initialSort?: number;
+  searchLabel?: string;
+}) {
+  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' }>({ col: initialSort, dir: initialSort === 0 ? 'asc' : 'desc' });
+  const [q, setQ] = useState('');
+  const shown = useMemo(() => {
+    const needle = q.trim().toLocaleLowerCase('tr');
+    const filtered = needle ? rows.filter((r) => String(columns[0].value(r)).toLocaleLowerCase('tr').includes(needle)) : rows;
+    return sortBy(filtered, columns[sort.col].value, sort.dir);
+  }, [rows, columns, sort, q]);
+
+  if (rows.length === 0) return <EmptyState title="Bu aralıkta kayıt yok" text="Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz." />;
+  const toggle = (i: number) => setSort((s) => (s.col === i ? { col: i, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col: i, dir: i === 0 ? 'asc' : 'desc' }));
+  return (
+    <>
+      {rows.length > 5 && (
+        <TextField
+          size="small"
+          label={searchLabel}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          sx={{ mb: 1.5, width: { xs: '100%', sm: 280 } }}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+        />
+      )}
+      <TableContainer component={Card}>
+        <Table size="small" aria-label={label}>
+          <TableHead>
+            <TableRow>
+              {columns.map((c, i) => (
+                <TableCell key={c.label} align={i === 0 ? 'left' : 'right'} sortDirection={sort.col === i ? sort.dir : false}>
+                  <TableSortLabel active={sort.col === i} direction={sort.col === i ? sort.dir : i === 0 ? 'asc' : 'desc'} onClick={() => toggle(i)}>
+                    {c.label}
+                  </TableSortLabel>
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {shown.map((r) => {
+              const person = rowPerson?.(r) ?? null;
+              const open = person && onOpen ? () => onOpen(person) : undefined;
+              return (
+                <TableRow key={rowKey(r)} hover={!!open} onClick={open} sx={open ? { cursor: 'pointer' } : undefined}>
+                  {columns.map((c, i) => (
+                    <TableCell key={c.label} align={i === 0 ? 'left' : 'right'}>
+                      {i === 0 && open ? (
+                        <Box
+                          component="button"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            open();
+                          }}
+                          aria-label={`${String(c.value(r))} kartını aç`}
+                          sx={{ all: 'unset', cursor: 'pointer', fontWeight: 500, '&:hover': { textDecoration: 'underline' }, '&:focus-visible': { outline: '2px solid', outlineOffset: 2 } }}
+                        >
+                          {c.render ? c.render(r) : c.value(r)}
+                        </Box>
+                      ) : c.render ? (
+                        c.render(r)
+                      ) : (
+                        c.value(r)
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })}
+            {shown.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={columns.length} sx={{ color: 'text.secondary' }}>
+                  Aramaya uyan kayıt yok.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+          {footer && (
+            <TableFooter>
+              <TableRow>
+                {footer.map((f, i) => (
+                  <TableCell key={i} align={i === 0 ? 'left' : 'right'} sx={{ fontWeight: 700, color: 'text.primary', fontSize: 14 }}>
+                    {f}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </TableContainer>
+    </>
+  );
+}
+
+/** Oran hücresi: küçük çubuk ve yüzde. */
+function RateCell({ pct, status }: { pct: number | null; status?: Status }) {
+  if (pct === null) return <>–</>;
+  return (
+    <Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
+      <Bar value={Math.min(pct, 100)} max={100} width={64} />
+      {status ? <StatusBadge status={status} label={fmtPct(pct)} /> : <span>{fmtPct(pct)}</span>}
+    </Stack>
+  );
+}
+
+/** Yüzdeye göre durum rengi: 95 ve üstü iyi, 80 altı kritik. */
+export function rateStatus(pct: number | null): Status | undefined {
+  if (pct === null) return undefined;
+  if (pct >= 95) return 'ahead';
+  if (pct >= 80) return 'behind';
+  return 'critical';
+}
+
+function Body({ tiles, highlights, onOpen, children }: { tiles: TileSpec[]; highlights: Highlight[]; onOpen: OpenPerson; children: ReactNode }) {
+  return (
+    <>
+      <Tiles tiles={tiles} />
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, lg: highlights.length ? 8 : 12 }}>{children}</Grid>
+        {highlights.length > 0 && (
+          <Grid size={{ xs: 12, lg: 4 }}>
+            <Highlights items={highlights} onOpen={onOpen} />
+          </Grid>
+        )}
+      </Grid>
+    </>
+  );
+}
+
+type AttRow = AttendanceReport['rows'][number];
+
+function AttendanceView({ data, prev, onOpen }: { data: AttendanceReport; prev?: AttendanceReport; onOpen: OpenPerson }) {
+  const cols: Column<AttRow>[] = [
+    { label: 'Kişi', value: (r) => r.personName },
+    { label: 'Gün', value: (r) => r.daysWorked },
+    { label: 'Net çalışılan', value: (r) => r.workedMinutes, render: (r) => fmtDuration(r.workedMinutes) },
+    { label: 'Planlanan', value: (r) => r.plannedMinutes, render: (r) => fmtDuration(r.plannedMinutes) },
+    { label: 'Fark', value: (r) => r.differenceMinutes, render: (r) => signedDuration(r.differenceMinutes) },
+    { label: 'Gerçekleşme', value: (r) => fulfilment(r.workedMinutes, r.plannedMinutes), render: (r) => <RateCell pct={fulfilment(r.workedMinutes, r.plannedMinutes)} /> },
+    { label: 'Ücretsiz mola', value: (r) => r.unpaidBreakMinutes, render: (r) => fmtDuration(r.unpaidBreakMinutes) },
+    { label: 'Açık kayıt', value: (r) => r.openRecords, render: (r) => (r.openRecords ? <StatusBadge status="behind" label={String(r.openRecords)} /> : 0) },
+    { label: 'Düzeltilen', value: (r) => r.editedRecords },
+  ];
+  if (data.rows.length === 0) return <ReportTable label="Mesai raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
+  const t = data.totals;
+  return (
+    <Body tiles={attendanceTiles(data, prev)} highlights={attendanceHighlights(data)} onOpen={onOpen}>
+      <ReportTable
+        label="Mesai raporu"
+        rows={data.rows}
+        columns={cols}
+        rowKey={(r) => r.membershipId}
+        rowPerson={(r) => r.membershipId}
+        onOpen={onOpen}
+        footer={['Toplam', '', fmtDuration(t.workedMinutes), fmtDuration(t.plannedMinutes), signedDuration(t.workedMinutes - t.plannedMinutes), <RateCell key="r" pct={fulfilment(t.workedMinutes, t.plannedMinutes)} />, fmtDuration(t.unpaidBreakMinutes), '', '']}
+      />
+    </Body>
+  );
+}
+
+type PunRow = PunctualityReport['rows'][number];
+
+function PunctualityView({ data, prev, onOpen }: { data: PunctualityReport; prev?: PunctualityReport; onOpen: OpenPerson }) {
+  const cols: Column<PunRow>[] = [
+    { label: 'Kişi', value: (r) => r.personName },
+    { label: 'Vardiya', value: (r) => r.shifts },
+    { label: 'Dakiklik', value: (r) => punctuality(r), render: (r) => <RateCell pct={punctuality(r)} status={rateStatus(punctuality(r))} /> },
+    { label: 'Zamanında', value: (r) => r.onTime },
+    { label: 'Geç', value: (r) => r.late },
+    { label: 'Geç (toplam)', value: (r) => r.lateMinutes, render: (r) => fmtDuration(r.lateMinutes) },
+    { label: 'Gelmedi', value: (r) => r.absent },
+    { label: 'İzinli', value: (r) => r.onLeave },
+    { label: 'Erken çıkış', value: (r) => r.earlyLeave },
+  ];
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Vardiya başlangıcından {data.graceMinutes} dakika sonrasına kadar giriş zamanında sayılır. Toplam {data.incidentsTotal} geç kalma, devamsızlık ya da erken çıkış var.
+      </Typography>
+      {data.rows.length === 0 ? (
+        <ReportTable label="Geç kalma raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />
+      ) : (
+        <Body tiles={punctualityTiles(data, prev)} highlights={punctualityHighlights(data)} onOpen={onOpen}>
+          <ReportTable label="Geç kalma raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
+        </Body>
       )}
     </>
   );
 }
 
-function ReportTable({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty: boolean }) {
-  if (empty) return <EmptyState title="Bu aralıkta kayıt yok" text="Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz." />;
-  return (
-    <TableContainer component={Card}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            {head.map((h, i) => (
-              <TableCell key={i} align={i === 0 ? 'left' : 'right'}>
-                {h}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>{children}</TableBody>
-      </Table>
-    </TableContainer>
-  );
-}
+type LeaveRow = LeaveReport['rows'][number];
 
-function Row({ cells }: { cells: ReactNode[] }) {
-  return (
-    <TableRow>
-      {cells.map((c, i) => (
-        <TableCell key={i} align={i === 0 ? 'left' : 'right'}>
-          {c}
-        </TableCell>
-      ))}
-    </TableRow>
-  );
-}
-
-function AttendanceTable({ data }: { data: AttendanceReport }) {
-  return (
-    <>
-      <ReportTable empty={data.rows.length === 0} head={['Kişi', 'Gün', 'Ücretsiz mola', 'Net çalışılan', 'Planlanan', 'Fark', 'Açık kayıt', 'Düzeltilen']}>
-        {data.rows.map((r) => (
-          <Row
-            key={r.membershipId}
-            cells={[r.personName, r.daysWorked, fmtDuration(r.unpaidBreakMinutes), fmtDuration(r.workedMinutes), fmtDuration(r.plannedMinutes), signedDuration(r.differenceMinutes), r.openRecords, r.editedRecords]}
-          />
-        ))}
-        <Row cells={[<b key="t">Toplam</b>, '', fmtDuration(data.totals.unpaidBreakMinutes), fmtDuration(data.totals.workedMinutes), fmtDuration(data.totals.plannedMinutes), signedDuration(data.totals.workedMinutes - data.totals.plannedMinutes), '', '']} />
-      </ReportTable>
-    </>
-  );
-}
-
-function PunctualityTable({ data }: { data: PunctualityReport }) {
-  return (
-    <>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Vardiya başlangıcından {data.graceMinutes} dakika sonrasına kadar giriş zamanında sayılır. Toplam {data.incidentsTotal} geç kalma, devamsızlık ya da erken çıkış var.
-      </Typography>
-      <ReportTable empty={data.rows.length === 0} head={['Kişi', 'Vardiya', 'Zamanında', 'Geç', 'Geç (toplam)', 'Gelmedi', 'İzinli', 'Erken çıkış']}>
-        {data.rows.map((r) => (
-          <Row
-            key={r.membershipId}
-            cells={[r.personName, r.shifts, r.onTime, r.late, fmtDuration(r.lateMinutes), r.absent, r.onLeave, r.earlyLeave]}
-          />
-        ))}
-      </ReportTable>
-    </>
-  );
-}
-
-function LeaveTable({ data }: { data: LeaveReport }) {
+function LeaveView({ data, prev, onOpen }: { data: LeaveReport; prev?: LeaveReport; onOpen: OpenPerson }) {
   const types = data.types.filter((t) => data.rows.some((r) => r.approvedDays[t] > 0));
+  const cols: Column<LeaveRow>[] = [
+    { label: 'Kişi', value: (r) => r.personName },
+    ...types.map((t) => ({ label: LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ?? t, value: (r: LeaveRow) => r.approvedDays[t] ?? 0 })),
+    { label: 'Onaylı gün', value: (r) => r.approvedTotal },
+    { label: 'Bekleyen', value: (r) => r.pending, render: (r) => (r.pending ? <StatusBadge status="behind" label={String(r.pending)} /> : 0) },
+    { label: 'Reddedilen', value: (r) => r.rejected },
+  ];
+  if (data.rows.length === 0) return <ReportTable label="İzin raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
   return (
-    <ReportTable
-      empty={data.rows.length === 0}
-      head={['Kişi', ...types.map((t) => LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ?? t), 'Onaylı gün', 'Bekleyen', 'Reddedilen']}
-    >
-      {data.rows.map((r) => (
-        <Row key={r.membershipId} cells={[r.personName, ...types.map((t) => r.approvedDays[t] ?? 0), r.approvedTotal, r.pending, r.rejected]} />
-      ))}
-    </ReportTable>
+    <Body tiles={leaveTiles(data, prev)} highlights={leaveHighlights(data)} onOpen={onOpen}>
+      <ReportTable label="İzin raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
+    </Body>
   );
 }
 
-function TaskTable({ rows, groupBy }: { rows: TaskReportRow[]; groupBy: 'assignee' | 'branch' }) {
+function TaskView({ data, prev, groupBy, onOpen }: { data: TaskReport; prev?: TaskReport; groupBy: 'assignee' | 'branch'; onOpen: OpenPerson }) {
+  const rows = groupBy === 'branch' ? data.byBranch : data.byAssignee;
+  const cols: Column<TaskReportRow>[] = [
+    { label: groupBy === 'branch' ? 'Şube' : 'Kişi', value: (r) => r.name },
+    { label: 'Verilen', value: (r) => r.created },
+    { label: 'Tamamlanan', value: (r) => r.done },
+    { label: 'Geç tamamlanan', value: (r) => r.doneLate },
+    { label: 'Açık', value: (r) => r.open },
+    { label: 'Süresi geçen', value: (r) => r.overdue, render: (r) => (r.overdue ? <StatusBadge status="critical" label={String(r.overdue)} /> : 0) },
+    { label: 'Tamamlanma', value: (r) => r.completionRate, render: (r) => <RateCell pct={r.completionRate} status={rateStatus(r.completionRate)} /> },
+  ];
+  if (rows.length === 0) return <ReportTable label="Görev raporu" rows={rows} columns={cols} rowKey={(r) => r.key ?? '-'} />;
   return (
-    <ReportTable empty={rows.length === 0} head={[groupBy === 'branch' ? 'Şube' : 'Kişi', 'Verilen', 'Tamamlanan', 'Geç tamamlanan', 'Açık', 'Süresi geçen', 'Tamamlanma']}>
-      {rows.map((r) => (
-        <Row key={r.key ?? '-'} cells={[r.name, r.created, r.done, r.doneLate, r.open, r.overdue, `%${r.completionRate}`]} />
-      ))}
-    </ReportTable>
+    <Body tiles={taskTiles(data, prev)} highlights={taskHighlights(rows, groupBy)} onOpen={onOpen}>
+      <ReportTable
+        label="Görev raporu"
+        rows={rows}
+        columns={cols}
+        rowKey={(r) => r.key ?? '-'}
+        rowPerson={groupBy === 'assignee' ? (r) => r.key : undefined}
+        onOpen={onOpen}
+        searchLabel={groupBy === 'branch' ? 'Şube ara' : 'Kişi ara'}
+      />
+    </Body>
+  );
+}
+
+const OTHER: { to: string; title: string; text: string; permission: PermissionKey }[] = [
+  { to: '/panel/puantaj', title: 'Puantaj', text: 'Kişi kişi, gün gün çalışma çizelgesi.', permission: 'REPORT_VIEW' },
+  { to: '/panel/personel-maliyeti', title: 'Personel maliyeti', text: 'Ücret, maliyet ve ciroya oranı.', permission: 'PAYROLL_VIEW' },
+  { to: '/panel/satislar', title: 'Satışlar', text: 'Ciro, saat yoğunluğu, ürün ve KDV dökümü.', permission: 'SALES_VIEW' },
+  { to: '/panel/prim', title: 'Prim ve hedef', text: 'Hedefler, puanlar ve hakedişler.', permission: 'BONUS_MANAGE' },
+  { to: '/panel/sayim', title: 'Gün sonu sayım', text: 'Kasa ve stok sayım farkları.', permission: 'COUNT_MANAGE' },
+];
+
+function OtherReports() {
+  const { data: access } = useAccess();
+  const items = OTHER.filter((o) => can(access, o.permission));
+  if (items.length === 0) return null;
+  return (
+    <Box component="section" aria-label="Diğer raporlar" sx={{ mt: 3 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
+        Diğer raporlar
+      </Typography>
+      <Grid container spacing={1.5}>
+        {items.map((o) => (
+          <Grid key={o.to} size={{ xs: 12, sm: 6, md: 'grow' }}>
+            <Card
+              component={RouterLink}
+              to={o.to}
+              sx={{ p: 2, display: 'block', height: '100%', textDecoration: 'none', color: 'inherit', '&:hover': { borderColor: 'primary.main' } }}
+            >
+              <Typography sx={{ fontWeight: 600 }}>{o.title}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {o.text}
+              </Typography>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+    </Box>
   );
 }
