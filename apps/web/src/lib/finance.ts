@@ -30,6 +30,15 @@ export interface FinanceDocument {
   createdAt: string;
 }
 
+/** Kayda takılı etiket (48. aşama; tanımı lib/ledger içindedir). */
+export interface FinanceTag {
+  id: string;
+  name: string;
+  color: string;
+  direction: 'BOTH' | 'INCOME' | 'EXPENSE';
+  archived: boolean;
+}
+
 export interface FinanceCategory {
   id: string;
   businessId: string;
@@ -71,6 +80,11 @@ export interface Expense {
   paymentMethod: PaymentMethodKey;
   paymentMethodLabel: string;
   supplierName: string | null;
+  /** Bağlı tedarikçi kartı (48. aşama); yoksa null. */
+  supplierId?: string | null;
+  /** Onaylı faturadan doğan giderde faturanın kimliği. */
+  invoiceId?: string | null;
+  tags?: FinanceTag[];
   source: string;
   sourceLabel: string;
   recurring: { occurrenceId: string; costId: string; name: string } | null;
@@ -105,6 +119,8 @@ export interface RecurringCost {
   categoryName: string;
   name: string;
   supplierName: string | null;
+  supplierId?: string | null;
+  tags?: FinanceTag[];
   amount: number;
   amountType: 'FIXED' | 'VARIABLE';
   amountTypeLabel: string;
@@ -479,9 +495,9 @@ export interface ExpenseChartReport {
   from: string;
   to: string;
   groupBy: FinanceBucket;
-  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; revenue: number | null; ratioPct: number | null }[];
+  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null }[];
   categories: { categoryId: string; name: string; total: number; sharePct: number; byBucket: number[] }[];
-  total: { amount: number; manual: number; recurring: number; closing: number; revenue: number | null; ratioPct: number | null };
+  total: { amount: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null };
   sourceLabels: Record<string, string>;
 }
 
@@ -706,9 +722,9 @@ export interface RangeFilter {
   branchId: string;
 }
 
-export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMethod?: string; source?: string; q?: string }) =>
+export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMethod?: string; source?: string; q?: string; tagId?: string; supplierId?: string }) =>
   useFinanceQuery<ExpenseList>('finance-expenses', `/finance/expenses${financeQs(f)}`);
-export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean }) =>
+export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean; tagId?: string; supplierId?: string }) =>
   useFinanceQuery<RecurringCostList>('finance-recurring', `/finance/recurring-costs${financeQs(f)}`);
 export const useOccurrences = (f: RangeFilter & { status?: string }) =>
   useFinanceQuery<OccurrenceList>('finance-occurrences', `/finance/recurring-costs/occurrences${financeQs(f)}`);

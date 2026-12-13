@@ -1,0 +1,430 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import { requireAny } from './finance-common';
+import { changePct, INVOICE_KIND_LABEL, InvoiceKind, readBreakdown, VatBucket } from './ledger';
+import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, tableFile, tagsOf, tl } from './ledger-common';
+import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
+
+const LINE_INCLUDE = {
+  invoice: {
+    select: {
+      id: true,
+      kind: true,
+      isReturn: true,
+      documentNo: true,
+      documentDate: true,
+      createdAt: true,
+      partyId: true,
+      party: { select: { name: true } },
+      counterBranch: { select: { name: true } },
+      branch: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.LedgerInvoiceLineInclude;
+
+type LineRow = Prisma.LedgerInvoiceLineGetPayload<{ include: typeof LINE_INCLUDE }>;
+
+const LIST_LIMIT = 1000;
+const EXPORT_LIMIT = 20_000;
+const HISTORY_SCAN = 20_000;
+const VAT_SCAN = 20_000;
+
+/** KDV hariç birim fiyat (kuruş, iki ondalık): satır iskontosu düşülmüş tutar / miktar. */
+const unitNetOf = (l: { net: number; quantity: Prisma.Decimal | number }) => {
+  const q = Number(l.quantity);
+  return q > 0 ? Math.round((l.net / q) * 100) / 100 : 0;
+};
+
+/** Fatura kalemleri listesi, fiyat geçmişi ve KDV raporları. Yalnızca onaylı belgeler girer. */
+@Injectable()
+export class LedgerReportsService {
+  now: () => Date = () => new Date();
+
+  constructor(private readonly db: PrismaService) {}
+
+  // -------------------------------------------------------------------------
+  // Fatura kalemleri
+  // -------------------------------------------------------------------------
+
+  private async lineWhere(tx: Tx, branchIds: string[], q: InvoiceLineQueryDto): Promise<Prisma.LedgerInvoiceLineWhereInput> {
+    const range = openRange(q.from, q.to);
+    const term = q.q?.trim();
+    const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
+    let tagged: Prisma.LedgerInvoiceLineWhereInput = {};
+    if (q.tagId) {
+      const [lineIds, invoiceIds] = await Promise.all([ownersWithTag(tx, 'INVOICE_LINE', q.tagId), ownersWithTag(tx, 'INVOICE', q.tagId)]);
+      tagged = { OR: [{ id: { in: lineIds } }, { invoiceId: { in: invoiceIds } }] };
+    }
+    return {
+      invoice: {
+        branchId: { in: branchIds },
+        deletedAt: null,
+        status: 'APPROVED',
+        kind: q.kind ?? { in: ['PURCHASE', 'SALES', 'DISPATCH'] },
+        ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
+        ...(q.partyId ? { partyId: q.partyId } : {}),
+      },
+      ...(q.vatRate !== undefined ? { vatRate: q.vatRate } : {}),
+      ...(q.productName ? { productName: { equals: q.productName.trim(), mode: 'insensitive' } } : {}),
+      AND: [tagged, contains ? { OR: [{ productName: contains }, { invoice: { documentNo: contains } }] } : {}],
+    };
+  }
+
+  /**
+   * Her satırın, aynı cariden aynı ürünün bir önceki alımına göre fiyat
+   * değişimi: aynı ürün adı (büyük-küçük harf ayırmadan) ve aynı cari.
+   */
+  private async previousPrices(tx: Tx, branchIds: string[], rows: LineRow[]): Promise<Map<string, { unitNet: number; date: string }>> {
+    const out = new Map<string, { unitNet: number; date: string }>();
+    const names = [...new Set(rows.map((r) => r.productName))];
+    const parties = [...new Set(rows.map((r) => r.invoice.partyId).filter((p): p is string => !!p))];
+    if (!names.length || !parties.length) return out;
+    const history = await tx.ledgerInvoiceLine.findMany({
+      where: {
+        productName: { in: names, mode: 'insensitive' },
+        invoice: { branchId: { in: branchIds }, deletedAt: null, status: 'APPROVED', isReturn: false, partyId: { in: parties }, kind: { in: [...new Set(rows.map((r) => r.invoice.kind))] } },
+      },
+      select: { id: true, productName: true, net: true, quantity: true, invoice: { select: { partyId: true, kind: true, documentDate: true, createdAt: true } } },
+      orderBy: [{ invoice: { documentDate: 'asc' } }, { invoice: { createdAt: 'asc' } }, { sortOrder: 'asc' }],
+      take: HISTORY_SCAN,
+    });
+    const last = new Map<string, { unitNet: number; date: string }>();
+    for (const h of history) {
+      const key = `${h.invoice.partyId}|${h.invoice.kind}|${nameKey(h.productName)}`;
+      const prev = last.get(key);
+      if (prev) out.set(h.id, prev);
+      last.set(key, { unitNet: unitNetOf(h), date: dayOf(h.invoice.documentDate) });
+    }
+    return out;
+  }
+
+  private async lineRows(tx: Tx, access: Access, q: InvoiceLineQueryDto, limit: number) {
+    const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId, branchId: q.branchId });
+    const where = await this.lineWhere(tx, scope.branchIds, q);
+    const found = await tx.ledgerInvoiceLine.findMany({
+      where,
+      include: LINE_INCLUDE,
+      orderBy: [{ invoice: { documentDate: 'desc' } }, { invoice: { createdAt: 'desc' } }, { sortOrder: 'asc' }],
+      take: limit + 1,
+    });
+    const rows = found.slice(0, limit);
+    const [tags, previous] = await Promise.all([tagsOf(tx, 'INVOICE_LINE', rows.map((r) => r.id)), this.previousPrices(tx, scope.branchIds, rows)]);
+    const items = rows.map((l) => {
+      const sign = l.invoice.isReturn ? -1 : 1;
+      const unitNet = unitNetOf(l);
+      const prev = previous.get(l.id) ?? null;
+      return {
+        id: l.id,
+        invoiceId: l.invoiceId,
+        documentNo: l.invoice.documentNo,
+        documentDate: dayOf(l.invoice.documentDate),
+        kind: l.invoice.kind as InvoiceKind,
+        kindLabel: `${INVOICE_KIND_LABEL[l.invoice.kind as InvoiceKind]}${l.invoice.isReturn ? ' (iade)' : ''}`,
+        isReturn: l.invoice.isReturn,
+        partyId: l.invoice.partyId,
+        partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? null,
+        branchName: l.invoice.branch.name,
+        productName: l.productName,
+        quantity: Number(l.quantity),
+        unit: l.unit,
+        /** KDV hariç, satır iskontosu düşülmüş birim fiyat (kuruş). */
+        unitNet,
+        vatRate: l.vatRate,
+        base: sign * l.base,
+        vat: sign * l.vat,
+        total: sign * l.total,
+        previousUnitNet: prev?.unitNet ?? null,
+        previousDate: prev?.date ?? null,
+        changePct: prev && !l.invoice.isReturn ? changePct(unitNet, prev.unitNet) : null,
+        tags: tags.get(l.id) ?? [],
+      };
+    });
+    return { scope, where, items, truncated: found.length > limit };
+  }
+
+  /** Onaylı faturaların kalemleri: süzgeçler, toplamlar ve bir önceki alıma göre fiyat değişimi. */
+  lines(access: Access, q: InvoiceLineQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const { where, items, truncated } = await this.lineRows(tx, access, q, LIST_LIMIT);
+      // İade satırları toplamdan düşülür: iki ayrı toplam alınır.
+      const [plus, minus] = await Promise.all([
+        tx.ledgerInvoiceLine.aggregate({ where: { AND: [where, { invoice: { isReturn: false } }] }, _sum: { base: true, vat: true, total: true }, _count: { _all: true } }),
+        tx.ledgerInvoiceLine.aggregate({ where: { AND: [where, { invoice: { isReturn: true } }] }, _sum: { base: true, vat: true, total: true }, _count: { _all: true } }),
+      ]);
+      return {
+        items,
+        truncated,
+        totals: {
+          count: plus._count._all + minus._count._all,
+          base: (plus._sum.base ?? 0) - (minus._sum.base ?? 0),
+          vat: (plus._sum.vat ?? 0) - (minus._sum.vat ?? 0),
+          total: (plus._sum.total ?? 0) - (minus._sum.total ?? 0),
+        },
+      };
+    });
+  }
+
+  async linesExport(access: Access, q: InvoiceLineQueryDto): Promise<LedgerFile> {
+    requireAny(access, LEDGER_READERS);
+    const { items } = await this.db.run(access, (tx) => this.lineRows(tx, access, q, EXPORT_LIMIT));
+    type Row = (typeof items)[number];
+    return tableFile<Row>(
+      q.format,
+      `fatura-kalemleri${q.from ? `-${q.from}` : ''}${q.to ? `_${q.to}` : ''}`,
+      'Fatura kalemleri',
+      [
+        { header: 'Tarih', value: (r) => r.documentDate, width: 12 },
+        { header: 'Tür', value: (r) => r.kindLabel, width: 18 },
+        { header: 'Belge no', value: (r) => r.documentNo, width: 18 },
+        { header: 'Cari', value: (r) => r.partyName, width: 28 },
+        { header: 'Şube', value: (r) => r.branchName, width: 18 },
+        { header: 'Ürün', value: (r) => r.productName, width: 30 },
+        { header: 'Miktar', value: (r) => r.quantity, width: 10 },
+        { header: 'Birim', value: (r) => r.unit, width: 10 },
+        { header: 'Birim fiyat (TL, KDV hariç)', value: (r) => r.unitNet / 100, width: 22 },
+        { header: 'Önceki fiyat (TL)', value: (r) => (r.previousUnitNet === null ? null : r.previousUnitNet / 100), width: 18 },
+        { header: 'Değişim (%)', value: (r) => r.changePct, width: 12 },
+        { header: 'KDV (%)', value: (r) => r.vatRate, width: 10 },
+        { header: 'Matrah (TL)', value: (r) => tl(r.base), width: 14 },
+        { header: 'KDV (TL)', value: (r) => tl(r.vat), width: 14 },
+        { header: 'Toplam (TL)', value: (r) => tl(r.total), width: 14 },
+        { header: 'Etiketler', value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
+      ],
+      items,
+      { from: q.from ?? null, to: q.to ?? null, kind: q.kind ?? null, partyId: q.partyId ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: items.length },
+    );
+  }
+
+  /**
+   * Bir ürünün fiyat geçmişi: tedarikçi bazında son fiyat, önceki fiyata
+   * göre değişim, en düşük ve en yüksek fiyat; tedarikçiler son fiyata göre
+   * ucuzdan pahalıya sıralanır.
+   */
+  priceHistory(access: Access, q: InvoiceLineQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const name = q.productName?.trim();
+      if (!name) throw new NotFoundException('Ürün adı gerekli.');
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId, branchId: q.branchId });
+      const range = openRange(q.from, q.to);
+      const rows = await tx.ledgerInvoiceLine.findMany({
+        where: {
+          productName: { equals: name, mode: 'insensitive' },
+          invoice: {
+            branchId: { in: scope.branchIds },
+            deletedAt: null,
+            status: 'APPROVED',
+            isReturn: false,
+            kind: q.kind ?? 'PURCHASE',
+            ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
+            ...(q.partyId ? { partyId: q.partyId } : {}),
+          },
+        },
+        include: LINE_INCLUDE,
+        orderBy: [{ invoice: { documentDate: 'asc' } }, { invoice: { createdAt: 'asc' } }],
+        take: 2000,
+      });
+      const groups = new Map<string, { partyId: string | null; partyName: string; points: { date: string; unitNet: number; quantity: number; unit: string; invoiceId: string; documentNo: string }[] }>();
+      for (const l of rows) {
+        const key = l.invoice.partyId ?? `b:${l.invoice.counterBranch?.name ?? ''}`;
+        const g = groups.get(key) ?? { partyId: l.invoice.partyId, partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? '', points: [] };
+        g.points.push({ date: dayOf(l.invoice.documentDate), unitNet: unitNetOf(l), quantity: Number(l.quantity), unit: l.unit, invoiceId: l.invoiceId, documentNo: l.invoice.documentNo });
+        groups.set(key, g);
+      }
+      const suppliers = [...groups.values()]
+        .map((g) => {
+          const prices = g.points.map((p) => p.unitNet);
+          const last = g.points[g.points.length - 1];
+          const prev = g.points.length > 1 ? g.points[g.points.length - 2] : null;
+          return {
+            partyId: g.partyId,
+            partyName: g.partyName,
+            count: g.points.length,
+            lastPrice: last.unitNet,
+            lastDate: last.date,
+            unit: last.unit,
+            previousPrice: prev?.unitNet ?? null,
+            changePct: changePct(last.unitNet, prev?.unitNet),
+            minPrice: Math.min(...prices),
+            maxPrice: Math.max(...prices),
+            points: g.points,
+          };
+        })
+        .sort((a, b) => a.lastPrice - b.lastPrice);
+      return { productName: name, suppliers, cheapest: suppliers.length > 1 ? suppliers[0].partyName : null };
+    });
+  }
+
+  /**
+   * Kalem girerken öneri: bu cariden daha önce alınan ürünler, son birim
+   * fiyatları ve bir önceki fiyat. Form, yazılan fiyatla farkı buradan gösterir.
+   */
+  priceHints(access: Access, partyId: string) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { businessId: true } });
+      if (!party) throw new NotFoundException('Cari kart bulunamadı.');
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: party.businessId });
+      const rows = await tx.ledgerInvoiceLine.findMany({
+        where: { invoice: { partyId, branchId: { in: scope.branchIds }, deletedAt: null, status: 'APPROVED', isReturn: false, kind: { in: ['PURCHASE', 'SALES'] } } },
+        select: { productName: true, unit: true, unitPrice: true, vatIncluded: true, vatRate: true, vatGroupId: true, net: true, quantity: true, invoice: { select: { documentDate: true } } },
+        orderBy: [{ invoice: { documentDate: 'desc' } }, { invoice: { createdAt: 'desc' } }],
+        take: 3000,
+      });
+      const seen = new Map<string, { productName: string; unit: string; unitPrice: number; vatIncluded: boolean; vatRate: number; vatGroupId: string | null; unitNet: number; date: string; previousUnitNet: number | null }>();
+      for (const r of rows) {
+        const key = nameKey(r.productName);
+        const cur = seen.get(key);
+        if (!cur) {
+          seen.set(key, {
+            productName: r.productName,
+            unit: r.unit,
+            unitPrice: Number(r.unitPrice),
+            vatIncluded: r.vatIncluded,
+            vatRate: r.vatRate,
+            vatGroupId: r.vatGroupId,
+            unitNet: unitNetOf(r),
+            date: dayOf(r.invoice.documentDate),
+            previousUnitNet: null,
+          });
+        } else if (cur.previousUnitNet === null) cur.previousUnitNet = unitNetOf(r);
+      }
+      return { items: [...seen.values()].slice(0, 500).sort((a, b) => a.productName.localeCompare(b.productName, 'tr')) };
+    });
+  }
+
+  /** Ürün adı önerileri: işletmede daha önce faturalarda geçen adlar. */
+  productNames(access: Access, q: LedgerBusinessQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
+      const rows = await tx.ledgerInvoiceLine.findMany({
+        where: { invoice: { branchId: { in: scope.branchIds }, deletedAt: null } },
+        select: { productName: true },
+        distinct: ['productName'],
+        orderBy: { productName: 'asc' },
+        take: 2000,
+      });
+      return { items: rows.map((r) => r.productName) };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // KDV raporları
+  // -------------------------------------------------------------------------
+
+  private async vatData(tx: Tx, access: Access, q: VatReportQueryDto) {
+    const scope = await ledgerScope(tx, access, ['FINANCE_VIEW'], { businessId: q.businessId, branchId: q.branchId });
+    const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
+    // Süzgeç verilmediyse içinde bulunulan ay. Aralığın üst sınırı yoktur.
+    const range = q.from || q.to ? openRange(q.from, q.to) : { from: monthStartOf(today), to: today };
+    const found = await tx.ledgerInvoice.findMany({
+      where: {
+        branchId: { in: scope.branchIds },
+        deletedAt: null,
+        status: 'APPROVED',
+        kind: q.side === 'SUPPLIER' ? 'PURCHASE' : 'SALES',
+        partyType: q.side,
+        ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
+      },
+      select: { id: true, partyId: true, isReturn: true, documentDate: true, vatBreakdown: true, party: { select: { name: true, taxId: true, taxOffice: true } } },
+      orderBy: [{ documentDate: 'asc' }],
+      take: VAT_SCAN + 1,
+    });
+    const invoices = found.slice(0, VAT_SCAN);
+    const add = (list: VatBucket[], b: VatBucket, sign: number) => {
+      const cur = list.find((x) => x.rate === b.rate);
+      if (cur) {
+        cur.base += sign * b.base;
+        cur.vat += sign * b.vat;
+      } else list.push({ rate: b.rate, base: sign * b.base, vat: sign * b.vat });
+    };
+    const parties = new Map<string, { partyId: string; partyName: string; taxId: string | null; taxOffice: string | null; invoiceCount: number; returnCount: number; byRate: VatBucket[] }>();
+    const months = new Map<string, VatBucket[]>();
+    const byRate: VatBucket[] = [];
+    for (const inv of invoices) {
+      const sign = inv.isReturn ? -1 : 1;
+      const id = inv.partyId ?? '';
+      const p = parties.get(id) ?? { partyId: id, partyName: inv.party?.name ?? '', taxId: inv.party?.taxId ?? null, taxOffice: inv.party?.taxOffice ?? null, invoiceCount: 0, returnCount: 0, byRate: [] };
+      if (inv.isReturn) p.returnCount += 1;
+      else p.invoiceCount += 1;
+      const month = dayOf(inv.documentDate).slice(0, 7);
+      const m = months.get(month) ?? [];
+      for (const b of readBreakdown(inv.vatBreakdown)) {
+        add(p.byRate, b, sign);
+        add(m, b, sign);
+        add(byRate, b, sign);
+      }
+      parties.set(id, p);
+      months.set(month, m);
+    }
+    const sum = (list: VatBucket[]) => ({ base: list.reduce((a, b) => a + b.base, 0), vat: list.reduce((a, b) => a + b.vat, 0) });
+    const withTotals = (list: VatBucket[]) => {
+      const s = sum(list);
+      return { byRate: [...list].sort((a, b) => b.rate - a.rate), base: s.base, vat: s.vat, total: s.base + s.vat };
+    };
+    const rows = [...parties.values()].map((p) => ({ ...p, ...withTotals(p.byRate) })).sort((a, b) => b.vat - a.vat || a.partyName.localeCompare(b.partyName, 'tr'));
+    return {
+      side: q.side,
+      sideLabel: q.side === 'SUPPLIER' ? 'Tedarikçi KDV raporu (indirilecek KDV)' : 'Müşteri KDV raporu (hesaplanan KDV)',
+      from: range.from,
+      to: range.to,
+      rates: [...byRate].map((b) => b.rate).sort((a, b) => b - a),
+      rows,
+      byMonth: [...months.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, list]) => ({ month, ...withTotals(list) })),
+      totals: { invoiceCount: rows.reduce((a, r) => a + r.invoiceCount, 0), returnCount: rows.reduce((a, r) => a + r.returnCount, 0), ...withTotals(byRate) },
+      truncated: found.length > VAT_SCAN,
+    };
+  }
+
+  /** KDV raporu: cari ve oran bazında matrah ve KDV; iadeler düşülür. Yalnızca onaylı faturalar. */
+  vat(access: Access, q: VatReportQueryDto) {
+    requireAny(access, ['FINANCE_VIEW']);
+    return this.db.run(access, (tx) => this.vatData(tx, access, q));
+  }
+
+  async vatExport(access: Access, q: VatReportQueryDto): Promise<LedgerFile> {
+    requireAny(access, ['FINANCE_VIEW']);
+    const r = await this.db.run(access, (tx) => this.vatData(tx, access, q));
+    type Row = (typeof r.rows)[number];
+    const of = (list: VatBucket[], rate: number) => list.find((b) => b.rate === rate) ?? { rate, base: 0, vat: 0 };
+    const rateColumns = r.rates.flatMap((rate) => [
+      { header: `Matrah %${rate} (TL)`, value: (row: Row) => tl(of(row.byRate, rate).base), width: 16 },
+      { header: `KDV %${rate} (TL)`, value: (row: Row) => tl(of(row.byRate, rate).vat), width: 14 },
+    ]);
+    return tableFile<Row>(
+      q.format,
+      `${q.side === 'SUPPLIER' ? 'tedarikci' : 'musteri'}-kdv-raporu${r.from ? `-${r.from}` : ''}${r.to ? `_${r.to}` : ''}`,
+      'KDV raporu',
+      [
+        { header: 'Cari', value: (row) => row.partyName, width: 32 },
+        { header: 'Vergi dairesi', value: (row) => row.taxOffice, width: 18 },
+        { header: 'Vergi no', value: (row) => row.taxId, width: 14 },
+        { header: 'Fatura', value: (row) => row.invoiceCount, width: 10 },
+        { header: 'İade', value: (row) => row.returnCount, width: 8 },
+        ...rateColumns,
+        { header: 'Toplam matrah (TL)', value: (row) => tl(row.base), width: 18 },
+        { header: 'Toplam KDV (TL)', value: (row) => tl(row.vat), width: 16 },
+        { header: 'KDV dahil (TL)', value: (row) => tl(row.total), width: 16 },
+      ],
+      r.rows,
+      { side: q.side, from: r.from, to: r.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: r.rows.length },
+      [
+        'Toplam',
+        '',
+        '',
+        r.totals.invoiceCount,
+        r.totals.returnCount,
+        ...r.rates.flatMap((rate) => [tl(of(r.totals.byRate, rate).base), tl(of(r.totals.byRate, rate).vat)]),
+        tl(r.totals.base),
+        tl(r.totals.vat),
+        tl(r.totals.total),
+      ],
+    );
+  }
+}

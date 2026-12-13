@@ -5,11 +5,17 @@ import { FinanceReportsService } from './finance-reports.service';
 import { FinanceSetupService } from './finance-setup.service';
 import { FinanceController } from './finance.controller';
 import { FinanceScheduler } from './finance.scheduler';
+import { InvoiceEffects } from './invoice-effects';
+import { InvoicesService } from './invoices.service';
+import { LedgerReportsService } from './ledger-reports.service';
+import { LedgerSetupService } from './ledger-setup.service';
+import { LedgerController } from './ledger.controller';
 import { OtherPaymentsService } from './other-payments.service';
+import { PartiesService } from './parties.service';
 import { RecurringCostsService } from './recurring.service';
 
-/** Gider ve kasa (47. aşama): app.module.ts bunları tek satırla ekler. */
-export const FINANCE_CONTROLLERS = [FinanceController];
+/** Gider ve kasa (47. aşama), cari ve fatura (48. aşama): app.module.ts bunları tek satırla ekler. */
+export const FINANCE_CONTROLLERS = [FinanceController, LedgerController];
 export const FINANCE_PROVIDERS = [
   FinanceDocumentStorage,
   FinanceSetupService,
@@ -19,4 +25,9 @@ export const FINANCE_PROVIDERS = [
   ClosingsService,
   FinanceReportsService,
   FinanceScheduler,
+  LedgerSetupService,
+  PartiesService,
+  InvoiceEffects,
+  InvoicesService,
+  LedgerReportsService,
 ];

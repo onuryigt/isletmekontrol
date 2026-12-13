@@ -1,0 +1,683 @@
+/**
+ * Belge formu: gelir ve gider faturası, irsaliye (kalemli), ödeme ve tahsilat
+ * (tek tutar, açık faturalarla eşleme). Toplamlar yazarken hesaplanır; kayıt
+ * taslak olarak ya da doğrudan onaya gönderilerek yapılır. Taslak hiçbir
+ * bakiyeyi değiştirmez.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  IconButton,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useMemo, useState } from 'react';
+
+import { ConfirmDialog, ErrorAlert } from '../../../components/common';
+import { kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
+import { fmtDate, fmtMoney } from '../../../lib/format';
+import {
+  changeLabel,
+  changePct,
+  computeInvoice,
+  type InvoiceDetail,
+  type InvoiceKind,
+  isMoneyKind,
+  KIND_OPTIONS,
+  LEDGER_INVALIDATE,
+  type LedgerTag,
+  type Party,
+  PARTY_TYPE_LABEL,
+  PARTY_TYPES_OF,
+  type PartyType,
+  parseQty,
+  qtyInput,
+  useLedgerMeta,
+  useOpenInvoices,
+  usePriceHints,
+  useVatGroups,
+} from '../../../lib/ledger';
+import { useAccountMutation } from '../../../lib/queries';
+import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from './common';
+import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
+
+interface LineDraft {
+  key: number;
+  productName: string;
+  quantity: string;
+  unit: string;
+  /** Birim fiyat, TL (dört ondalık haneye kadar). */
+  unitPrice: string;
+  /** "g:<kdv grubu>" ya da "r:<oran>". */
+  vat: string;
+  vatIncluded: boolean;
+  discount: string;
+  otv: string;
+  tags: LedgerTag[];
+  open: boolean;
+}
+
+interface Draft {
+  kind: InvoiceKind;
+  isReturn: boolean;
+  branchId: string;
+  partyType: PartyType;
+  partyId: string | null;
+  partyName: string | null;
+  counterBranchId: string;
+  documentNo: string;
+  documentDate: string;
+  dueDate: string;
+  description: string;
+  paymentMethod: PaymentMethodKey;
+  amount: string;
+  expenseCategoryId: string;
+  discount: string;
+  shipping: string;
+  shippingVatRate: string;
+  rounding: string;
+  tags: LedgerTag[];
+  lines: LineDraft[];
+  /** Eşleme: fatura kimliği → TL metni. */
+  allocations: Record<string, string>;
+}
+
+/** "33,3333" TL → 3333.33 kuruş (kuruşun yüzde birine kadar). */
+export function unitPriceOf(text: string): number | null {
+  const t = text.trim().replace(/\s|₺|TL/gi, '');
+  if (!t) return null;
+  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
+  if (!/^\d+(\.\d{1,4})?$/.test(normalized)) return null;
+  return Math.round(Number(normalized) * 10_000) / 100;
+}
+
+/** Kuruş (ondalıklı) → TL giriş metni: 3333.33 → "33,3333", 5000 → "50". */
+export function unitPriceInput(kurus: number): string {
+  const tl = (Math.round(kurus * 100) / 10_000).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  return tl.replace('.', ',');
+}
+
+let lineKey = 0;
+const emptyLine = (vat: string): LineDraft => ({ key: ++lineKey, productName: '', quantity: '1', unit: 'adet', unitPrice: '', vat, vatIncluded: false, discount: '', otv: '', tags: [], open: false });
+const rateOf = (vat: string, groups: { id: string; rate: number }[]): number | null => {
+  if (vat.startsWith('r:')) return Number(vat.slice(2));
+  return groups.find((g) => g.id === vat.slice(2))?.rate ?? null;
+};
+const signedKurus = (text: string): number | null => {
+  const t = text.trim();
+  if (!t) return 0;
+  const neg = t.startsWith('-');
+  const v = kurusOf(neg ? t.slice(1) : t);
+  return v === null ? null : neg ? -v : v;
+};
+
+export function InvoiceFormDialog(props: {
+  invoice: InvoiceDetail | null;
+  branches: LedgerBranch[];
+  initial?: { kind?: InvoiceKind; partyId?: string | null; partyName?: string | null; partyType?: PartyType; branchId?: string };
+  onClose(): void;
+  onSaved?(saved: InvoiceDetail): void;
+}) {
+  const { invoice } = props;
+  const writable = props.branches.filter((b) => b.canCreate);
+  const meta = useLedgerMeta();
+  const [d, setD] = useState<Draft>(() => {
+    if (invoice) {
+      return {
+        kind: invoice.kind,
+        isReturn: invoice.isReturn,
+        branchId: invoice.branchId,
+        partyType: invoice.partyType,
+        partyId: invoice.partyId,
+        partyName: invoice.partyName,
+        counterBranchId: invoice.counterBranchId ?? '',
+        documentNo: invoice.documentNo,
+        documentDate: invoice.documentDate,
+        dueDate: invoice.dueDate ?? '',
+        description: invoice.description ?? '',
+        paymentMethod: invoice.paymentMethod ?? 'BANK_TRANSFER',
+        amount: isMoneyKind(invoice.kind) ? tlInput(invoice.grandTotal) : '',
+        expenseCategoryId: invoice.expenseCategoryId ?? '',
+        discount: invoice.discount ? tlInput(invoice.discount) : '',
+        shipping: invoice.shipping ? tlInput(invoice.shipping) : '',
+        shippingVatRate: String(invoice.shippingVatRate ?? 20),
+        rounding: invoice.rounding ? tlInput(invoice.rounding) : '',
+        tags: invoice.tags,
+        lines: invoice.lines.map((l) => ({
+          key: ++lineKey,
+          productName: l.productName,
+          quantity: qtyInput(l.quantity),
+          unit: l.unit,
+          unitPrice: unitPriceInput(l.unitPrice),
+          vat: l.vatGroupId ? `g:${l.vatGroupId}` : `r:${l.vatRate}`,
+          vatIncluded: l.vatIncluded,
+          discount: l.discount ? tlInput(l.discount) : '',
+          otv: l.otv ? tlInput(l.otv) : '',
+          tags: l.tags,
+          open: !!(l.discount || l.otv || l.vatIncluded || l.tags.length),
+        })),
+        allocations: Object.fromEntries(invoice.allocations.map((a) => [a.invoiceId, tlInput(a.amount)])),
+      };
+    }
+    const kind = props.initial?.kind ?? 'PURCHASE';
+    return {
+      kind,
+      isReturn: false,
+      branchId: writable.some((b) => b.id === props.initial?.branchId) ? (props.initial?.branchId as string) : (writable[0]?.id ?? ''),
+      partyType: props.initial?.partyType ?? PARTY_TYPES_OF[kind][0],
+      partyId: props.initial?.partyId ?? null,
+      partyName: props.initial?.partyName ?? null,
+      counterBranchId: '',
+      documentNo: '',
+      documentDate: todayKey(),
+      dueDate: '',
+      description: '',
+      paymentMethod: 'BANK_TRANSFER',
+      amount: '',
+      expenseCategoryId: '',
+      discount: '',
+      shipping: '',
+      shippingVatRate: '20',
+      rounding: '',
+      tags: [],
+      lines: isMoneyKind(kind) ? [] : [emptyLine('r:20')],
+      allocations: {},
+    };
+  });
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const set = (patch: Partial<Draft>) => {
+    setDirty(true);
+    setD((x) => ({ ...x, ...patch }));
+  };
+  const setLine = (key: number, patch: Partial<LineDraft>) => set({ lines: d.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
+
+  const branch = props.branches.find((b) => b.id === d.branchId);
+  const businessId = branch?.businessId ?? invoice?.businessId;
+  const money = isMoneyKind(d.kind);
+  const hasParty = d.partyType !== 'BRANCH';
+  const groups = useVatGroups(businessId);
+  const groupItems = groups.data?.items ?? [];
+  const hints = usePriceHints(hasParty ? d.partyId : null, !money);
+  const hintOf = (name: string) => hints.data?.items.find((h) => h.productName.toLocaleLowerCase('tr-TR') === name.trim().toLocaleLowerCase('tr-TR'));
+  const expenseOk = d.kind === 'PURCHASE' && d.partyType === 'SUPPLIER' && !d.isReturn;
+  const categories = useFinanceCategories(businessId, false, expenseOk);
+  const open = useOpenInvoices(money ? d.partyId : null, d.kind === 'COLLECTION' ? 'COLLECTION' : 'PAYMENT', invoice?.id, money);
+
+  const parsed = d.lines.map((l) => ({
+    quantity: parseQty(l.quantity),
+    unitPrice: unitPriceOf(l.unitPrice),
+    vatRate: rateOf(l.vat, groupItems),
+    discount: l.discount.trim() ? kurusOf(l.discount) : 0,
+    otv: l.otv.trim() ? kurusOf(l.otv) : 0,
+  }));
+  const calc = useMemo(
+    () =>
+      computeInvoice(
+        d.lines.map((l, i) => ({
+          quantity: parsed[i].quantity ?? 0,
+          unitPrice: parsed[i].unitPrice ?? 0,
+          vatRate: parsed[i].vatRate ?? 0,
+          vatIncluded: l.vatIncluded,
+          discount: parsed[i].discount ?? 0,
+          otv: parsed[i].otv ?? 0,
+        })),
+        { discount: kurusOf(d.discount) ?? 0, shipping: kurusOf(d.shipping) ?? 0, shippingVatRate: Number(d.shippingVatRate) || 0, rounding: signedKurus(d.rounding) ?? 0 },
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [d.lines, d.discount, d.shipping, d.shippingVatRate, d.rounding, groups.data],
+  );
+  const amount = kurusOf(d.amount) ?? 0;
+  const allocated = Object.values(d.allocations).reduce((a, t) => a + (kurusOf(t) ?? 0), 0);
+
+  const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
+    const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
+    if (file && saved?.id) {
+      const form = new FormData();
+      form.append('file', file);
+      await api.upload(`/finance/documents/INVOICE/${saved.id}`, form);
+    }
+    return saved;
+  }, LEDGER_INVALIDATE);
+
+  const pickKind = (kind: InvoiceKind) => {
+    const types = PARTY_TYPES_OF[kind];
+    const partyType = types.includes(d.partyType) ? d.partyType : types[0];
+    set({
+      kind,
+      partyType,
+      isReturn: kind === 'SALES' || kind === 'PURCHASE' ? d.isReturn : false,
+      ...(partyType !== d.partyType ? { partyId: null, partyName: null } : {}),
+      lines: isMoneyKind(kind) ? [] : d.lines.length ? d.lines : [emptyLine('r:20')],
+      tags: [],
+      allocations: {},
+    });
+  };
+  const pickParty = (p: Party | null) => {
+    const term = p?.paymentTermDays;
+    set({
+      partyId: p?.id ?? null,
+      partyName: p?.name ?? null,
+      allocations: {},
+      ...(p && !d.dueDate && term !== null && term !== undefined && !money && d.kind !== 'DISPATCH' && d.documentDate ? { dueDate: shiftDay(d.documentDate, term) } : {}),
+    });
+  };
+  /** Eski vadeden başlayarak açık faturalara dağıtır. */
+  const autoAllocate = () => {
+    let left = amount;
+    const next: Record<string, string> = {};
+    for (const o of open.data?.items ?? []) {
+      if (left <= 0) break;
+      const take = Math.min(left, o.open);
+      next[o.id] = tlInput(take);
+      left -= take;
+    }
+    set({ allocations: next });
+  };
+
+  const submit = (send: boolean) => {
+    if (!d.branchId) return setError('Şubeyi seçin.');
+    if (hasParty && !d.partyId) return setError(`${PARTY_TYPE_LABEL[d.partyType]} seçin.`);
+    if (!hasParty && !d.counterBranchId) return setError('Karşı şubeyi seçin.');
+    if (!d.documentDate) return setError('Belge tarihini seçin.');
+    if (!money && !d.documentNo.trim()) return setError('Belge numarasını yazın.');
+    if (d.dueDate && d.dueDate < d.documentDate) return setError('Vade tarihi belge tarihinden önce olamaz.');
+    const body: Record<string, unknown> = {
+      ...(invoice ? {} : { branchId: d.branchId, kind: d.kind }),
+      partyType: d.partyType,
+      partyId: hasParty ? d.partyId : null,
+      counterBranchId: hasParty ? null : d.counterBranchId,
+      documentDate: d.documentDate,
+      dueDate: d.dueDate || null,
+      description: d.description.trim() || null,
+      tagIds: d.tags.map((t) => t.id),
+      submit: send,
+    };
+    if (d.documentNo.trim()) body.documentNo = d.documentNo.trim();
+    if (money) {
+      if (!amount) return setError('Tutarı girin.');
+      if (allocated > amount) return setError('Faturalara ayrılan tutar belge tutarını aşamaz.');
+      const allocations = [];
+      for (const [invoiceId, text] of Object.entries(d.allocations)) {
+        if (!text.trim()) continue;
+        const v = kurusOf(text);
+        if (v === null) return setError('Eşleme tutarlarından biri geçersiz.');
+        const target = open.data?.items.find((o) => o.id === invoiceId);
+        if (target && v > target.open) return setError(`${target.documentNo} numaralı faturanın açık tutarı ${fmtMoney(target.open)}; daha fazlası ayrılamaz.`);
+        if (v > 0) allocations.push({ invoiceId, amount: v });
+      }
+      body.amount = amount;
+      body.paymentMethod = d.paymentMethod;
+      body.allocations = allocations;
+    } else {
+      if (!d.lines.length) return setError('En az bir kalem ekleyin.');
+      const lines = [];
+      for (let i = 0; i < d.lines.length; i += 1) {
+        const l = d.lines[i];
+        const p = parsed[i];
+        const no = `${i + 1}. kalem`;
+        if (!l.productName.trim()) return setError(`${no}: ürün adını yazın.`);
+        if (p.quantity === null) return setError(`${no}: miktar geçersiz (en çok üç ondalık hane).`);
+        if (!l.unit.trim()) return setError(`${no}: birimi yazın.`);
+        if (p.unitPrice === null && d.kind !== 'DISPATCH') return setError(`${no}: birim fiyat geçersiz.`);
+        if (p.vatRate === null) return setError(`${no}: KDV oranını seçin.`);
+        if (p.discount === null || p.otv === null) return setError(`${no}: iskonto ya da ÖTV tutarı geçersiz.`);
+        lines.push({
+          productName: l.productName.trim(),
+          quantity: p.quantity,
+          unit: l.unit.trim(),
+          unitPrice: p.unitPrice ?? 0,
+          vatRate: p.vatRate,
+          vatGroupId: l.vat.startsWith('g:') ? l.vat.slice(2) : null,
+          vatIncluded: l.vatIncluded,
+          discount: p.discount,
+          otv: p.otv,
+          tagIds: l.tags.map((t) => t.id),
+        });
+      }
+      const rounding = signedKurus(d.rounding);
+      if (rounding === null || Math.abs(rounding) > 100) return setError('Yuvarlama farkı en çok 1,00 TL olabilir.');
+      if (d.kind !== 'DISPATCH' && calc.grandTotal <= 0) return setError('Belge toplamı sıfır olamaz.');
+      body.lines = lines;
+      body.discount = kurusOf(d.discount) ?? 0;
+      body.shipping = kurusOf(d.shipping) ?? 0;
+      body.shippingVatRate = Number(d.shippingVatRate) || 0;
+      body.rounding = rounding;
+      if (d.kind === 'SALES' || d.kind === 'PURCHASE') body.isReturn = d.isReturn;
+      body.expenseCategoryId = expenseOk && d.expenseCategoryId ? d.expenseCategoryId : null;
+    }
+    setError(null);
+    save.mutate(body, {
+      onSuccess: (saved) => {
+        props.onSaved?.(saved);
+        props.onClose();
+      },
+    });
+  };
+
+  const close = () => (dirty && !save.isPending ? setLeaving(true) : props.onClose());
+  const vatOptions = (l: LineDraft) => {
+    const opts = groupItems.map((g) => ({ value: `g:${g.id}`, label: `${g.name} (%${g.rate})` }));
+    if (!opts.some((o) => o.value === l.vat)) opts.push({ value: l.vat, label: l.vat.startsWith('r:') ? `%${l.vat.slice(2)}` : 'Arşivli KDV grubu' });
+    return opts;
+  };
+  const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
+
+  return (
+    <>
+      <Dialog open onClose={close} maxWidth="lg" fullWidth aria-labelledby="invoice-form-title">
+        <DialogTitle id="invoice-form-title">{invoice ? `${kindLabel}: düzenle` : 'Belge ekle'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <TextField select size="small" label="Belge türü" value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice}>
+                {KIND_OPTIONS.map((k) => (
+                  <MenuItem key={k.key} value={k.key}>
+                    {k.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <FinanceBranchSelect branches={invoice ? props.branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, partyId: null, partyName: null, allocations: {} })} required fullWidth disabled={!!invoice} />
+              {PARTY_TYPES_OF[d.kind].length > 1 && (
+                <TextField select size="small" label="Karşı taraf" value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
+                  {PARTY_TYPES_OF[d.kind].map((t) => (
+                    <MenuItem key={t} value={t}>
+                      {PARTY_TYPE_LABEL[t]}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Stack>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              {hasParty ? (
+                <PartySelect
+                  businessId={businessId}
+                  role={d.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER'}
+                  value={d.partyId}
+                  fallbackName={d.partyName}
+                  onChange={pickParty}
+                  label={PARTY_TYPE_LABEL[d.partyType]}
+                  required
+                />
+              ) : (
+                <TextField select size="small" label="Karşı şube" value={d.counterBranchId} onChange={(e) => set({ counterBranchId: e.target.value })} required fullWidth>
+                  {props.branches
+                    .filter((b) => b.businessId === businessId && b.id !== d.branchId)
+                    .map((b) => (
+                      <MenuItem key={b.id} value={b.id}>
+                        {b.name}
+                      </MenuItem>
+                    ))}
+                </TextField>
+              )}
+              <TextField
+                size="small"
+                label="Belge no"
+                value={d.documentNo}
+                onChange={(e) => set({ documentNo: e.target.value })}
+                required={!money}
+                fullWidth
+                helperText={money ? 'Boş bırakılırsa numara kendiliğinden verilir.' : undefined}
+                slotProps={{ htmlInput: { maxLength: 60 } }}
+              />
+              <DayField label="Belge tarihi" value={d.documentDate} onChange={(documentDate) => set({ documentDate })} max={todayKey()} required fullWidth />
+              {!money && d.kind !== 'DISPATCH' && <DayField label="Vade tarihi" value={d.dueDate} onChange={(dueDate) => set({ dueDate })} min={d.documentDate} fullWidth />}
+            </Stack>
+            {(d.kind === 'SALES' || d.kind === 'PURCHASE') && (
+              <FormControlLabel control={<Checkbox checked={d.isReturn} onChange={(e) => set({ isReturn: e.target.checked })} />} label="İade faturası (bakiyeyi ters yönde etkiler)" />
+            )}
+
+            {money ? (
+              <>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <MoneyField label="Tutar" value={d.amount} onChange={(v) => set({ amount: v })} required fullWidth />
+                  <TextField select size="small" label="Ödeme şekli" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
+                    {(meta.data?.paymentMethods ?? []).map((m) => (
+                      <MenuItem key={m.key} value={m.key}>
+                        {m.label}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </Stack>
+                {d.partyId && (
+                  <Box role="group" aria-label="Fatura eşleme">
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                      <Typography variant="subtitle2">Açık faturalarla eşle</Typography>
+                      <Button size="small" onClick={autoAllocate} disabled={!amount || !(open.data?.items.length ?? 0)}>
+                        Eski vadeden başlayarak dağıt
+                      </Button>
+                    </Stack>
+                    {open.data && open.data.items.length === 0 && (
+                      <Typography variant="body2" color="text.secondary">
+                        Bu carinin açık faturası yok. Belge bakiyeden düşer; sonradan bir faturayla eşleyebilirsiniz.
+                      </Typography>
+                    )}
+                    {(open.data?.items ?? []).map((o) => (
+                      <Stack key={o.id} direction="row" spacing={2} alignItems="center" sx={{ py: 0.5 }}>
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography variant="body2" noWrap>
+                            {o.documentNo} · {fmtDate(o.documentDate)}
+                          </Typography>
+                          <Typography variant="caption" color={o.overdue ? 'error' : 'text.secondary'}>
+                            Açık {fmtMoney(o.open)}
+                            {o.dueDate ? ` · vade ${fmtDate(o.dueDate)}${o.overdue ? ' (geçti)' : ''}` : ''}
+                          </Typography>
+                        </Box>
+                        <MoneyField
+                          label="Ayrılan"
+                          value={d.allocations[o.id] ?? ''}
+                          onChange={(v) => set({ allocations: { ...d.allocations, [o.id]: v } })}
+                          sx={{ width: 150 }}
+                          slotProps={{ htmlInput: { 'aria-label': `${o.documentNo} faturasına ayrılan tutar` } }}
+                        />
+                      </Stack>
+                    ))}
+                    {amount > 0 && (
+                      <Typography variant="body2" color={allocated > amount ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
+                        Faturalara ayrılan {fmtMoney(allocated)} · boşta kalan {fmtMoney(Math.max(0, amount - allocated))}
+                      </Typography>
+                    )}
+                    <ErrorAlert error={open.error} />
+                  </Box>
+                )}
+              </>
+            ) : (
+              <>
+                <Divider />
+                <Box role="group" aria-label="Kalemler">
+                  {d.lines.map((l, i) => {
+                    const hint = hintOf(l.productName);
+                    const price = parsed[i].unitPrice;
+                    const net = price !== null && parsed[i].vatRate !== null && l.vatIncluded ? price / (1 + (parsed[i].vatRate as number) / 100) : price;
+                    const change = hint && net ? changePct(Math.round(net), hint.unitNet) : null;
+                    return (
+                      <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={`${i + 1}. kalem`}>
+                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
+                          <Autocomplete
+                            freeSolo
+                            size="small"
+                            options={(hints.data?.items ?? []).map((h) => h.productName)}
+                            inputValue={l.productName}
+                            onInputChange={(_, v, reason) => {
+                              const picked = reason !== 'input' && reason !== 'clear';
+                              if (picked && !v) return;
+                              const h = picked ? hintOf(v) : undefined;
+                              // Öneriden seçilince birim, fiyat ve KDV son alıştan doldurulur.
+                              setLine(l.key, h ? { productName: v, unit: h.unit, unitPrice: unitPriceInput(h.unitPrice), vatIncluded: h.vatIncluded, vat: h.vatGroupId && groupItems.some((g) => g.id === h.vatGroupId) ? `g:${h.vatGroupId}` : `r:${h.vatRate}` } : { productName: v });
+                            }}
+                            sx={{ flex: 3, minWidth: 180 }}
+                            renderInput={(params) => <TextField {...params} label="Ürün ya da hizmet" required slotProps={{ htmlInput: { ...params.inputProps, maxLength: 160 } }} />}
+                          />
+                          <TextField size="small" label="Miktar" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} sx={{ flex: 1, minWidth: 80 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+                          <Autocomplete
+                            freeSolo
+                            size="small"
+                            options={meta.data?.units ?? []}
+                            inputValue={l.unit}
+                            onInputChange={(_, v) => setLine(l.key, { unit: v })}
+                            sx={{ flex: 1, minWidth: 100 }}
+                            renderInput={(params) => <TextField {...params} label="Birim" slotProps={{ htmlInput: { ...params.inputProps, maxLength: 20 } }} />}
+                          />
+                          <MoneyField label={l.vatIncluded ? 'Birim fiyat (KDV dahil)' : 'Birim fiyat'} value={l.unitPrice} onChange={(v) => setLine(l.key, { unitPrice: v })} sx={{ flex: 1.5, minWidth: 130 }} />
+                          <TextField select size="small" label="KDV" value={l.vat} onChange={(e) => setLine(l.key, { vat: e.target.value })} sx={{ flex: 1.5, minWidth: 130 }}>
+                            {vatOptions(l).map((o) => (
+                              <MenuItem key={o.value} value={o.value}>
+                                {o.label}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <Box sx={{ flex: 1, minWidth: 110, textAlign: 'right', pt: 1 }}>
+                            <Typography sx={NUM} aria-label={`${i + 1}. kalem toplamı`}>
+                              {fmtMoney(calc.lines[i]?.total ?? 0)}
+                            </Typography>
+                          </Box>
+                          <IconButton size="small" onClick={() => set({ lines: d.lines.filter((x) => x.key !== l.key) })} aria-label={`${i + 1}. kalemi sil`} disabled={d.lines.length === 1}>
+                            <DeleteOutlineIcon fontSize="small" />
+                          </IconButton>
+                        </Stack>
+                        <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
+                          <Button size="small" onClick={() => setLine(l.key, { open: !l.open })} aria-expanded={l.open}>
+                            {l.open ? 'Ayrıntıyı gizle' : 'İskonto, ÖTV, etiket'}
+                          </Button>
+                          {hint && (
+                            <Typography variant="caption" color={change && change > 0 ? 'error' : 'text.secondary'}>
+                              Son alış: {fmtMoney(hint.unitNet)} ({fmtDate(hint.date)}){change !== null ? ` · ${changeLabel(change)}` : ''}
+                            </Typography>
+                          )}
+                        </Stack>
+                        {l.open && (
+                          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
+                            <MoneyField label="Satır iskontosu" value={l.discount} onChange={(v) => setLine(l.key, { discount: v })} sx={{ flex: 1 }} />
+                            <MoneyField label="ÖTV" value={l.otv} onChange={(v) => setLine(l.key, { otv: v })} sx={{ flex: 1 }} />
+                            <FormControlLabel control={<Checkbox checked={l.vatIncluded} onChange={(e) => setLine(l.key, { vatIncluded: e.target.checked })} />} label="Fiyata KDV dahil" />
+                            <Box sx={{ flex: 2 }}>
+                              <TagPicker businessId={businessId} kind={d.kind} value={l.tags} onChange={(tags) => setLine(l.key, { tags })} label="Kalem etiketleri" />
+                            </Box>
+                          </Stack>
+                        )}
+                      </Box>
+                    );
+                  })}
+                  <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => set({ lines: [...d.lines, emptyLine(d.lines[d.lines.length - 1]?.vat ?? 'r:20')] })} disabled={d.lines.length >= 200}>
+                    Kalem ekle
+                  </Button>
+                </Box>
+
+                <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} alignItems={{ md: 'flex-start' }}>
+                  <Stack spacing={2} sx={{ flex: 1 }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                      <MoneyField label="Fatura iskontosu" value={d.discount} onChange={(v) => set({ discount: v })} fullWidth />
+                      <MoneyField label="Kargo / nakliye" value={d.shipping} onChange={(v) => set({ shipping: v })} fullWidth />
+                      <TextField size="small" label="Kargo KDV (%)" value={d.shippingVatRate} onChange={(e) => set({ shippingVatRate: e.target.value })} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
+                    </Stack>
+                    <MoneyField label="Yuvarlama farkı" value={d.rounding} onChange={(v) => set({ rounding: v })} helperText="Kâğıt faturadaki toplamla kuruş farkı varsa: en çok 1,00 TL, eksi olabilir." />
+                    {expenseOk && (
+                      <TextField
+                        select
+                        size="small"
+                        label="Gider kategorisi"
+                        value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                        onChange={(e) => set({ expenseCategoryId: e.target.value })}
+                        helperText="Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler."
+                      >
+                        <MenuItem value="">Gider kaydı açma</MenuItem>
+                        {(categories.data?.items ?? []).map((c) => (
+                          <MenuItem key={c.id} value={c.id}>
+                            {c.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                  </Stack>
+                  <Box sx={{ minWidth: 280 }} role="region" aria-label="Toplamlar">
+                    {(
+                      [
+                        ['Ara toplam', calc.subtotal],
+                        ...(calc.lineDiscountTotal ? [['Satır iskontoları (düşüldü)', calc.lineDiscountTotal] as [string, number]] : []),
+                        ...(calc.discount ? [['Fatura iskontosu', -calc.discount] as [string, number]] : []),
+                        ...(calc.otvTotal ? [['ÖTV', calc.otvTotal] as [string, number]] : []),
+                        ...(calc.shipping ? [['Kargo', calc.shipping] as [string, number]] : []),
+                        ...calc.vatBreakdown.map((b) => [`KDV %${b.rate}`, b.vat] as [string, number]),
+                        ...(calc.rounding ? [['Yuvarlama farkı', calc.rounding] as [string, number]] : []),
+                      ] as [string, number][]
+                    ).map(([k, v]) => (
+                      <Stack key={k} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          {k}
+                        </Typography>
+                        <Typography variant="body2" sx={NUM}>
+                          {fmtMoney(v)}
+                        </Typography>
+                      </Stack>
+                    ))}
+                    <Divider sx={{ my: 0.75 }} />
+                    <Stack direction="row" justifyContent="space-between" spacing={2}>
+                      <Typography sx={{ fontWeight: 700 }}>Genel toplam</Typography>
+                      <Typography sx={{ ...NUM, fontWeight: 700 }} aria-label="Genel toplam">
+                        {fmtMoney(calc.grandTotal)}
+                      </Typography>
+                    </Stack>
+                  </Box>
+                </Stack>
+              </>
+            )}
+
+            <TagPicker businessId={businessId} kind={d.kind} value={d.tags} onChange={(tags) => set({ tags })} label="Belge etiketleri" />
+            <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+            {invoice ? (
+              <Documents ownerType="INVOICE" ownerId={invoice.id} documents={invoice.documents} canManage={invoice.can.edit} />
+            ) : (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Button component="label" size="small" variant="outlined">
+                  Belge dosyası seç
+                  <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label="Fatura dosyası" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                </Button>
+                <Typography variant="body2" color="text.secondary" noWrap>
+                  {file ? file.name : 'İsteğe bağlı: görsel ya da PDF'}
+                </Typography>
+              </Stack>
+            )}
+            <Alert severity="info">Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.</Alert>
+            {error && <Alert severity="error">{error}</Alert>}
+            <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={close}>Vazgeç</Button>
+          <Button onClick={() => submit(false)} disabled={save.isPending}>
+            {invoice && invoice.status === 'PENDING' ? 'Kaydet' : 'Taslak kaydet'}
+          </Button>
+          {(!invoice || invoice.status !== 'PENDING') && (
+            <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending}>
+              Kaydet ve onaya gönder
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+      <ConfirmDialog
+        open={leaving}
+        title="Kaydedilmemiş değişiklikler var"
+        text="Formu kapatırsanız yazdıklarınız kaybolur."
+        confirmLabel="Kaydetmeden kapat"
+        danger
+        onConfirm={props.onClose}
+        onClose={() => setLeaving(false)}
+      />
+    </>
+  );
+}

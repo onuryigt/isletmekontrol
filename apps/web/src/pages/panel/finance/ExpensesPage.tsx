@@ -24,6 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { Meter, SectionCard, StatTile } from '../../../components/ui';
@@ -31,12 +32,15 @@ import { type Expense, FINANCE_INVALIDATE, financeQs, kurusOf, type PaymentMetho
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
+import { invoicePath, type LedgerTag } from '../../../lib/ledger';
+import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 
 const SOURCES = [
   { value: '', label: 'Bütün kaynaklar' },
   { value: 'MANUAL', label: 'Elle girilen' },
   { value: 'RECURRING', label: 'Sabit maliyetten' },
   { value: 'CLOSING', label: 'Kasa kapanışından' },
+  { value: 'INVOICE', label: 'Onaylı faturadan' },
 ];
 
 /** Tek işletme varsa ya da şube seçiliyse kategoriler o işletmeden okunur. */
@@ -54,6 +58,8 @@ interface ExpenseDraft {
   amount: string;
   paymentMethod: PaymentMethodKey;
   supplierName: string;
+  supplierId: string | null;
+  tags: LedgerTag[];
   description: string;
 }
 
@@ -69,6 +75,8 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
           amount: tlInput(expense.amount),
           paymentMethod: expense.paymentMethod,
           supplierName: expense.supplierName ?? '',
+          supplierId: expense.supplierId ?? null,
+          tags: expense.tags ?? [],
           description: expense.description ?? '',
         }
       : {
@@ -78,6 +86,8 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
           amount: '',
           paymentMethod: 'CASH',
           supplierName: '',
+          supplierId: null,
+          tags: [],
           description: '',
         },
   );
@@ -114,7 +124,9 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
         businessDate: d.businessDate,
         amount,
         paymentMethod: d.paymentMethod,
+        supplierId: d.supplierId,
         supplierName: d.supplierName.trim() || null,
+        tagIds: d.tags.map((t) => t.id),
         description: d.description.trim() || null,
       },
       { onSuccess: onClose },
@@ -145,7 +157,8 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Tedarikçi ya da ödeme yapılan yer" value={d.supplierName} onChange={(e) => set({ supplierName: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label="Tedarikçi ya da ödeme yapılan yer" />
+          <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
           <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {expense ? (
             <Documents ownerType="EXPENSE" ownerId={expense.id} documents={expense.documents} canManage={expense.canManage} />
@@ -185,12 +198,13 @@ export function ExpensesPage() {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [source, setSource] = useState('');
   const [q, setQ] = useState('');
+  const [tagId, setTagId] = useState('');
   const [editing, setEditing] = useState<Expense | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Expense | null>(null);
   const businessId = businessOf(scope.branches, scope.branchId);
   const categories = useFinanceCategories(businessId, true);
   const validCategory = categories.data?.items.some((c) => c.id === categoryId) ? categoryId : '';
-  const filter = { ...filterOf(range, scope.branchId), categoryId: validCategory, paymentMethod, source, q: q.trim() };
+  const filter = { ...filterOf(range, scope.branchId), categoryId: validCategory, paymentMethod, source, q: q.trim(), tagId };
   const list = useExpenses(filter);
   const remove = useAccountMutation((api, id: string) => api.delete(`/finance/expenses/${id}`), FINANCE_INVALIDATE);
   const data = list.data;
@@ -237,6 +251,7 @@ export function ExpensesPage() {
             </MenuItem>
           ))}
         </TextField>
+        <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
         <TextField size="small" label="Ara" placeholder="Açıklama ya da tedarikçi" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
@@ -343,6 +358,7 @@ export function ExpensesPage() {
                             {e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel}
                           </Typography>
                         )}
+                        <TagChips tags={e.tags ?? []} />
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                         {e.description || '–'}
@@ -415,9 +431,16 @@ function ExpenseView({ expense: e, onClose }: { expense: Expense; onClose(): voi
             <Typography sx={{ textAlign: 'right' }}>{v}</Typography>
           </Stack>
         ))}
+        <TagChips tags={e.tags ?? []} />
+        {e.source === 'INVOICE' && <Alert severity="info" sx={{ my: 1 }}>Bu gider onaylı bir faturadan doğdu. Değiştirmek için faturanın onayını kaldırın.</Alert>}
         <Documents ownerType="EXPENSE" ownerId={e.id} documents={e.documents} canManage={false} />
       </DialogContent>
       <DialogActions>
+        {e.invoiceId && (
+          <Button component={RouterLink} to={invoicePath(e.invoiceId)}>
+            Faturayı aç
+          </Button>
+        )}
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
     </Dialog>

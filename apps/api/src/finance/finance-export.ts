@@ -1,4 +1,5 @@
 import type { Tx } from '../db/prisma.service';
+import { ledgerExport } from './ledger-export';
 
 /**
  * Hesap verisi dışa aktarımına (gizlilik) giren gider ve kasa kayıtları.
@@ -22,5 +23,7 @@ export async function financeExport(tx: Tx) {
     branchSettings: await tx.financeBranchSettings.findMany({ orderBy: { createdAt: 'asc' } }),
     closingReminders: await tx.cashClosingReminder.findMany({ orderBy: { createdAt: 'asc' } }),
     documents: documents.map(({ storageKey: _key, ...d }) => d),
+    /** 48. aşama: cari kartlar, etiketler, KDV grupları, faturalar ve eşlemeler. */
+    ledger: await ledgerExport(tx),
   };
 }

@@ -22,11 +22,11 @@ describe('modül kaydı', () => {
     expect(moduleOfPermission('POS_HUB_MANAGE')).toBe('POS_HUB');
   });
 
-  it('gider ve kasa modülü varsayılan kapalı, tek başına çalışır ve altı iznini kapsar', () => {
+  it('gider ve kasa modülü varsayılan kapalı, tek başına çalışır; kasa ve fatura izinlerini kapsar', () => {
     expect(getModule('FINANCE')).toMatchObject({
       defaultEnabled: false,
       requires: [],
-      permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'],
+      permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'],
     });
     expect(moduleOfPermission('CASH_CLOSE_SUBMIT')).toBe('FINANCE');
     // Kör sayım modüle bağlı değil: gider ve kasa kapalıyken de çalışır.

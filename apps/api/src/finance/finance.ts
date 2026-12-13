@@ -45,6 +45,7 @@ export const EXPENSE_SOURCE_LABEL: Record<string, string> = {
   MANUAL: 'Elle',
   RECURRING: 'Sabit maliyet',
   CLOSING: 'Kasa kapanışı',
+  INVOICE: 'Fatura',
 };
 
 /** Yeni işletmeye gelen hazır gider kategorileri. Düzenlenebilir, arşivlenebilir. */

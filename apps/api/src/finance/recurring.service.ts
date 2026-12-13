@@ -35,6 +35,7 @@ import {
   visibleBranches,
 } from './finance-common';
 import { documentsOf } from './expenses.service';
+import { copyTags, expenseTagFits, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 
 const COST_INCLUDE = {
@@ -79,7 +80,7 @@ export class RecurringCostsService {
 
   constructor(private readonly db: PrismaService) {}
 
-  private costView(c: CostRow, extra: { nextDue: string | null; documents: unknown[]; canManage: boolean }) {
+  private costView(c: CostRow, extra: { nextDue: string | null; documents: unknown[]; canManage: boolean; tags?: TagView[] }) {
     const s = scheduleOf(c);
     return {
       id: c.id,
@@ -90,6 +91,7 @@ export class RecurringCostsService {
       categoryName: c.category.name,
       name: c.name,
       supplierName: c.supplierName,
+      supplierId: c.supplierId,
       amount: c.amount,
       amountType: c.amountType,
       amountTypeLabel: c.amountType === 'FIXED' ? 'Sabit' : 'Değişken',
@@ -105,6 +107,7 @@ export class RecurringCostsService {
       createdByName: c.createdByName,
       archivedAt: c.archivedAt,
       ...extra,
+      tags: extra.tags ?? [],
     };
   }
 
@@ -196,7 +199,12 @@ export class RecurringCostsService {
     return this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
       const found = await tx.recurringCost.findMany({
-        where: { branchId: { in: branches.map((b) => b.id) }, ...(q.includeArchived ? {} : { archivedAt: null }) },
+        where: {
+          branchId: { in: branches.map((b) => b.id) },
+          ...(q.includeArchived ? {} : { archivedAt: null }),
+          ...(q.supplierId ? { supplierId: q.supplierId } : {}),
+          ...(q.tagId ? { id: { in: await ownersWithTag(tx, 'RECURRING_COST', q.tagId) } } : {}),
+        },
         include: COST_INCLUDE,
       });
       // Türkçe sıralama veritabanının harf sırasına bırakılmaz: açık olanlar önce, sonra ada göre.
@@ -208,6 +216,7 @@ export class RecurringCostsService {
       });
       const nextOf = new Map(next.map((n) => [n.recurringCostId, n._min.dueDate]));
       const docs = await documentsOf(tx, 'RECURRING_COST', rows.map((r) => r.id));
+      const tags = await tagsOf(tx, 'RECURRING_COST', rows.map((r) => r.id));
       const active = rows.filter((r) => !r.archivedAt);
       return {
         items: rows.map((c) =>
@@ -215,6 +224,7 @@ export class RecurringCostsService {
             nextDue: nextOf.get(c.id) ? dayOf(nextOf.get(c.id)!) : null,
             documents: docs.get(c.id) ?? [],
             canManage: access.coversBranch('FINANCE_MANAGE', { id: c.branchId, businessId: c.businessId }),
+            tags: tags.get(c.id) ?? [],
           }),
         ),
         // Aylık karşılık: günlük × 30, yıllık ÷ 12 (yaklaşık).
@@ -243,6 +253,7 @@ export class RecurringCostsService {
       if (count >= MAX_RECURRING_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_RECURRING_PER_BRANCH} sabit maliyet olabilir.`);
       const category = await this.category(tx, access, branch.businessId, dto.categoryId);
       const name = await actorName(tx, access);
+      const supplier = await resolveSupplier(tx, branch.businessId, dto);
       const row = await tx.recurringCost.create({
         data: {
           accountId: access.accountId,
@@ -250,7 +261,8 @@ export class RecurringCostsService {
           branchId: branch.id,
           categoryId: category.id,
           name: clean(dto.name)!,
-          supplierName: clean(dto.supplierName),
+          supplierName: supplier?.supplierName ?? null,
+          supplierId: supplier?.supplierId ?? null,
           amount: dto.amount,
           amountType: dto.amountType ?? 'FIXED',
           schedule: input.schedule,
@@ -272,7 +284,9 @@ export class RecurringCostsService {
         entityId: row.id,
         meta: { created: true, name: row.name, branchName: branch.name, amount: row.amount, schedule: scheduleText(input), generated },
       });
-      return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true });
+      await setTags(tx, access.accountId, branch.businessId, 'RECURRING_COST', row.id, dto.tagIds, expenseTagFits);
+      const tags = await tagsOf(tx, 'RECURRING_COST', [row.id]);
+      return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true, tags: tags.get(row.id) ?? [] });
     });
   }
 
@@ -296,12 +310,14 @@ export class RecurringCostsService {
       const endDate = dto.endDate === undefined ? cur.endDate : dto.endDate ? mustDay(dto.endDate, 'Bitiş tarihi') : null;
       if (endDate && endDate < startDate) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
       const categoryId = dto.categoryId && dto.categoryId !== c.categoryId ? (await this.category(tx, access, c.businessId, dto.categoryId)).id : c.categoryId;
+      const supplier = await resolveSupplier(tx, c.businessId, dto, c.supplierId);
+      await setTags(tx, access.accountId, c.businessId, 'RECURRING_COST', id, dto.tagIds, expenseTagFits);
       const updated = await tx.recurringCost.update({
         where: { id },
         data: {
           categoryId,
           ...(dto.name !== undefined ? { name: clean(dto.name)! } : {}),
-          ...(dto.supplierName !== undefined ? { supplierName: clean(dto.supplierName) } : {}),
+          ...(supplier ? supplier : {}),
           ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
           ...(dto.amountType !== undefined ? { amountType: dto.amountType } : {}),
           schedule: input.schedule,
@@ -324,7 +340,8 @@ export class RecurringCostsService {
         meta: { name: updated.name, branchName: branch.name, before: { amount: c.amount, schedule: scheduleText(cur) }, after: { amount: updated.amount, schedule: scheduleText(input) }, removed: removed.count, generated },
       });
       const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
-      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true });
+      const tags = await tagsOf(tx, 'RECURRING_COST', [id]);
+      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true, tags: tags.get(id) ?? [] });
     });
   }
 
@@ -341,7 +358,8 @@ export class RecurringCostsService {
       else await this.generate(tx, updated, today, plusDays(today, OCCURRENCE_HORIZON_DAYS));
       await audit(tx, access, { action: 'finance.recurring_archived', entityType: 'RECURRING_COST', entityId: id, meta: { name: c.name, branchName: branch.name, archived, removed } });
       const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
-      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true });
+      const tags = await tagsOf(tx, 'RECURRING_COST', [id]);
+      return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true, tags: tags.get(id) ?? [] });
     });
   }
 
@@ -419,11 +437,14 @@ export class RecurringCostsService {
           amount,
           paymentMethod: method,
           supplierName: o.recurringCost.supplierName,
+          supplierId: o.recurringCost.supplierId,
           source: 'RECURRING',
           createdById: access.membershipId,
           createdByName: name,
         },
       });
+      // Ödemeden doğan gider, sabit maliyetin etiketlerini taşır.
+      await copyTags(tx, access.accountId, { type: 'RECURRING_COST', id: o.recurringCostId }, { type: 'EXPENSE', id: expense.id });
       const updated = await tx.recurringCostOccurrence.update({
         where: { id },
         data: { status: 'PAID', expenseId: expense.id, decidedAt: this.now(), decidedById: access.membershipId, decidedByName: name, note: clean(dto.note) },

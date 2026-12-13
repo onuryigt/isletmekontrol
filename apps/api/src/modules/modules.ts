@@ -65,9 +65,9 @@ export const MODULES = [
     key: 'FINANCE',
     label: 'Gider ve kasa',
     description:
-      'Gider kaydı ve kategorileri, sabit maliyetler ve ödeme takvimi, diğer ödeme ve tahsilatlar, banknot sayımlı gün sonu kasa kapanışı (beyan ile sistem tutarı kalem kalem yan yana, onaylı), kasası bağlı olmayan işletme için elle ciro, günlük operasyon özeti, gider grafiği ve tahmini kâr-zarar görünümü. Satış ve kasa modülü olmadan da çalışır; açıksa sistem tutarları kasadan gelir. Kapatınca kayıtlar silinmez.',
+      'Gider kaydı ve kategorileri, sabit maliyetler ve ödeme takvimi, diğer ödeme ve tahsilatlar, banknot sayımlı gün sonu kasa kapanışı (beyan ile sistem tutarı kalem kalem yan yana, onaylı), kasası bağlı olmayan işletme için elle ciro, günlük operasyon özeti, gider grafiği ve tahmini kâr-zarar görünümü; tedarikçi ve müşteri işletme carileri, onaylı fatura, ödeme, tahsilat ve irsaliye kayıtları, vade takibi, etiketler ve KDV raporları. Satış ve kasa modülü olmadan da çalışır; açıksa sistem tutarları kasadan gelir. Kapatınca kayıtlar silinmez.',
     defaultEnabled: false,
-    permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'],
+    permissions: ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'],
     requires: [],
   },
 ] as const satisfies readonly ModuleDef[];
