@@ -96,10 +96,12 @@ yönetici uygulaması); dalga 4 planının 53. fazıdır.
   küçültülür.
 - Kişisel veri dışa aktarımında fotoğrafın türü ve zamanı; hesabını silen
   kişinin fotoğraf dosyası ve alanları silinir.
-- **54. aşama için:** web hesap sayfası (`/panel/hesabim`) fotoğrafı aynı
-  uçlarla kurar; `User.avatarUpdatedAt` web tiplerinde de var. Panelde hazır
-  bir yükleme bileşeni olarak `pages/staff/MyProfilePage.tsx` içindeki
-  `squareCrop` ve `useMyAvatarUrl` kullanılabilir.
+- **54. aşama ile bağ (bu aşama ikinci indi):** Hesabım'ın Profil sekmesine
+  (`/panel/hesabim`, `/m/hesabim`) "Profil fotoğrafı" kartı eklendi. Denetim
+  ortak bileşendir (`components/ProfilePhotoEditor.tsx`); `/m/profil` da aynı
+  bileşeni kullanır.
+- Fotoğrafı kaldırmak her yerde onay ister (web'de onay penceresi, telefonda
+  "Evet, fotoğrafı kaldır" adımı); onaysız istek gitmez.
 
 ## Haftalık özet
 
@@ -217,7 +219,8 @@ maddeleri bu aşamada "var" oldu:
   hedef türüne göre güncellendi.
 - Web: `src/pages/staff/weeklySummary.test.tsx` (hafta adı, bildirim
   bağlantısı, haftalık özet sayfası ve hafta seçimi, profil fotoğrafı yükleme
-  ve kaldırma).
+  ve onaylı kaldırma); `src/pages/panel/account/account.test.tsx` (Hesabım'da
+  fotoğraf yükleme, onaylı kaldırma, desteklenmeyen türün gönderilmemesi).
 
 ## Açık kalanlar
 

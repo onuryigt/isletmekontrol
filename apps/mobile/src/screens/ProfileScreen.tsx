@@ -27,6 +27,7 @@ function AvatarCard() {
   const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   if (!user) return null;
   const has = !!user.avatarUpdatedAt;
 
@@ -58,6 +59,7 @@ function AvatarCard() {
     setBusy('remove');
     try {
       await api.del('/me/avatar', { account: false });
+      setConfirmRemove(false);
       setUser({ ...user, avatarUpdatedAt: null });
     } catch (e) {
       setError(e);
@@ -80,8 +82,17 @@ function AvatarCard() {
       <ErrorBanner error={error} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         <Button title={has ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'} onPress={() => void pick()} loading={busy === 'upload'} disabled={busy !== null} />
-        {has ? <Button tone="plain" title="Fotoğrafı kaldır" onPress={() => void remove()} loading={busy === 'remove'} disabled={busy !== null} /> : null}
+        {has && !confirmRemove ? <Button tone="plain" title="Fotoğrafı kaldır" onPress={() => setConfirmRemove(true)} disabled={busy !== null} /> : null}
       </View>
+      {has && confirmRemove ? (
+        <View style={{ marginTop: space(1) }}>
+          <Text style={{ color: colors.muted, fontSize: 13, marginBottom: space(1) }}>Fotoğrafınız bütün işyerlerinizden kaldırılır; yerine baş harfleriniz görünür.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            <Button tone="danger" title="Evet, fotoğrafı kaldır" onPress={() => void remove()} loading={busy === 'remove'} disabled={busy !== null} />
+            <Button tone="plain" title="Vazgeç" onPress={() => setConfirmRemove(false)} disabled={busy !== null} />
+          </View>
+        </View>
+      ) : null}
     </Card>
   );
 }

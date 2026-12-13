@@ -646,7 +646,11 @@ describe('profilim', () => {
     expect(up.headers['X-Account-Id']).toBeUndefined();
     expect(require('expo-image-picker').launchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({ allowsEditing: true, aspect: [1, 1] }));
     await fireEvent.press(screen.getByText('Fotoğrafı kaldır'));
+    // Kaldırma onay ister; onaysız istek gitmez.
+    expect(f.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    await fireEvent.press(await screen.findByText('Evet, fotoğrafı kaldır'));
     expect(await screen.findByText('Fotoğraf seç')).toBeTruthy();
+    expect(f.calls.filter((c) => c.method === 'DELETE' && c.path === '/me/avatar')).toHaveLength(1);
   });
 
   it('2 MB üstü fotoğrafı göndermez', async () => {

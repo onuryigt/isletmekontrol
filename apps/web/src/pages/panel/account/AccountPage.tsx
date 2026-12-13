@@ -2,7 +2,7 @@
  * Hesabım (54. aşama): kişinin kendi profili ve güvenliği. Yönetim panelinde
  * `/panel/hesabim`, personel ekranında `/m/hesabim` aynı içeriği gösterir.
  *
- * Profil: ad soyad, e-posta (doğrulama durumu), telefon (mevcut SMS
+ * Profil: fotoğraf (53. aşamanın `/me/avatar` ucu), ad soyad, e-posta (doğrulama durumu), telefon (mevcut SMS
  * doğrulamasıyla) ve üye olunan hesaplar. Güvenlik: parola değiştirme
  * (mevcut parolayla; diğer oturumlar kapanır), e-posta değiştirme (yeni
  * adrese onay bağlantısı, eski adrese uyarı), açık oturumlar ve son
@@ -39,6 +39,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { DeviceInfo, MyAccountOverview, UserSessionItem } from '../../../api/phase54';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { PhoneSettingsCard } from '../../../components/PhoneVerification';
+import { ProfilePhotoEditor } from '../../../components/ProfilePhotoEditor';
 import { fmtDateTime } from '../../../lib/format';
 import { MY_ACCOUNT_KEYS, useMyAccount, useMySecurityEvents, useMySessions } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
@@ -112,6 +113,14 @@ function ProfileSection({ data }: { data: MyAccountOverview }) {
 
   return (
     <Stack spacing={2}>
+      <Card>
+        <CardContent>
+          <Typography variant="h6" component="h2" gutterBottom>
+            Profil fotoğrafı
+          </Typography>
+          <ProfilePhotoEditor hint="Bütün işyerlerinizde aynıdır; yöneticileriniz ve ekip listesinde görünür." />
+        </CardContent>
+      </Card>
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>

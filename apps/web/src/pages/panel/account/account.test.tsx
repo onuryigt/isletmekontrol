@@ -142,6 +142,43 @@ describe('Hesabım (54. aşama)', () => {
     expect(api.find('POST', '/auth/logout')[0].headers.Authorization).toBe('Bearer eski-jeton');
     expect(localStorage.getItem('ik.token')).toBeNull();
   });
+  it('Hesabım profil sekmesinde fotoğraf yüklenir ve onayla kaldırılır (53. aşamanın ucu)', async () => {
+    let avatarUpdatedAt: string | null = null;
+    const base = routes();
+    const me = (base as Record<string, unknown>)['GET /me'] as { user: Record<string, unknown>; accounts: unknown[] };
+    const { api } = renderApp('/panel/hesabim', {
+      ...signedIn,
+      routes: {
+        ...base,
+        'GET /me': () => ({ ...me, user: { ...me.user, avatarUpdatedAt } }),
+        'POST /me/avatar': () => {
+          avatarUpdatedAt = '2026-12-13T10:00:00.000Z';
+          return { hasAvatar: true, avatarUpdatedAt };
+        },
+        'DELETE /me/avatar': () => {
+          avatarUpdatedAt = null;
+          return { hasAvatar: false, avatarUpdatedAt: null };
+        },
+        'GET /me/avatar': { status: 404, body: { message: 'yok' } },
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Profil fotoğrafı' });
+    await userEvent.upload(within(section).getByTestId('profil-foto'), new File(['x'], 'ben.webp', { type: 'image/webp' }));
+    await userEvent.click(await within(section).findByRole('button', { name: 'Fotoğrafı kaldır' }));
+    expect(api.find('POST', '/me/avatar')).toHaveLength(1);
+    const dialog = await screen.findByRole('dialog', { name: 'Fotoğraf kaldırılsın mı?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaldır' }));
+    expect(await within(section).findByRole('button', { name: 'Fotoğraf yükle' })).toBeInTheDocument();
+    expect(api.find('DELETE', '/me/avatar')).toHaveLength(1);
+  });
+
+  it('desteklenmeyen dosya türü gönderilmez', async () => {
+    const { api } = renderApp('/panel/hesabim', { ...signedIn, routes: routes() });
+    const section = await screen.findByRole('region', { name: 'Profil fotoğrafı' });
+    await userEvent.upload(within(section).getByTestId('profil-foto'), new File(['x'], 'belge.gif', { type: 'image/gif' }), { applyAccept: false });
+    expect(await within(section).findByText('Yalnız JPEG, PNG ya da WebP fotoğraf yüklenebilir.')).toBeInTheDocument();
+    expect(api.find('POST', '/me/avatar')).toHaveLength(0);
+  });
 });
 
 describe('e-posta değişikliği onay sayfası', () => {

@@ -120,9 +120,8 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
   sınır aşılınca doğru parola da 15 dakika beklenir. Ele geçirilmiş bir
   jetonla parola tahmin edilmesin diye. Hatalı denemeler güvenlik olaylarında
   görünür.
-- Profil fotoğrafı 53. aşamanın ucuna bağlıdır; 53 bu aşama inerken ana dalda
-  yoktu, bu yüzden Hesabım'da fotoğraf alanı yok. 53 indiğinde fotoğraf
-  Hesabım'a eklenir.
+- Profil fotoğrafı 53. aşamanın ucuna bağlıdır; 53 bu aşamadan sonra indi ve
+  Hesabım'ın Profil sekmesine fotoğraf kartını ekledi (`docs/asama-53.md`).
 
 ### Ayarlar ve işletme bilgileri (G9)
 

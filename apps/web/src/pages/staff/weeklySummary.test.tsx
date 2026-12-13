@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -92,6 +92,10 @@ describe('haftalık özetim (personel ekranı)', () => {
     expect(await screen.findByRole('button', { name: 'Fotoğrafı kaldır' })).toBeInTheDocument();
     expect(api.find('POST', '/me/avatar')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Fotoğrafı kaldır' }));
+    // Kaldırma onay ister; onaysız istek gitmez.
+    const dialog = await screen.findByRole('dialog', { name: 'Fotoğraf kaldırılsın mı?' });
+    expect(api.find('DELETE', '/me/avatar')).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaldır' }));
     expect(await screen.findByRole('button', { name: 'Fotoğraf yükle' })).toBeInTheDocument();
     await waitFor(() => expect(api.find('DELETE', '/me/avatar')).toHaveLength(1));
   });
