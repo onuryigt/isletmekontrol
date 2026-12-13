@@ -1,10 +1,11 @@
 /**
  * POS-4: yerinde onayda yöneticinin PIN'i. Girişteki kural (`staff.service`
  * `login`) aynen geçerlidir: 5 hatalı denemede PIN 15 dakika kilitlenir.
+ * Hatalar 403'tür (401 personel oturumunun düştüğü anlamına gelir).
  * Hatalı deneme ayrı bir işlemde kaydedilir (komut reddedilse de sayılır)
  * ve "PIN hatalı" onay kaydı olarak şüpheli işlem raporunda görünür.
  */
-import { HttpException, HttpStatus, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 
 import { audit } from '../audit/audit';
 import { verifyPassword } from '../auth/password';
@@ -18,7 +19,7 @@ export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: 
     const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
     const [m] = p ? await membersWithAccess(tx, ctx.accountId, { ids: [membershipId] }) : [];
     if (!p || !m || !m.access.coversBranch('POS_APPROVE', { id: ctx.branchId, businessId: ctx.businessId })) {
-      return { error: new UnauthorizedException({ statusCode: 401, code: 'POS_APPROVER_INVALID', message: 'Bu kişi bu şubede onay veremez.' }) };
+      return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: 'Bu kişi bu şubede onay veremez.' }) };
     }
     if (p.lockedUntil && p.lockedUntil.getTime() > now) {
       return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: `${m.fullName} için PIN kilitli: çok fazla hatalı deneme.` }, HttpStatus.LOCKED) };
@@ -51,7 +52,7 @@ export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: 
         await audit(tx, { accountId: ctx.accountId }, { action: 'pos.pin_locked', entityType: 'Membership', entityId: membershipId, meta: { terminalId: ctx.terminalId, approval: true } });
         return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil, message: `Çok fazla hatalı deneme: ${m.fullName} için PIN 15 dakika kilitlendi.` }, HttpStatus.LOCKED) };
       }
-      return { error: new UnauthorizedException({ statusCode: 401, code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: `Onay PIN'i hatalı. ${PIN_MAX_FAILS - fails} deneme hakkı kaldı.` }) };
+      return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: `Onay PIN'i hatalı. ${PIN_MAX_FAILS - fails} deneme hakkı kaldı.` }) };
     }
     await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
     return { member: m };

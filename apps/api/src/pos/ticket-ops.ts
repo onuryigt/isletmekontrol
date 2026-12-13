@@ -304,7 +304,8 @@ async function treat(env: OpsEnv) {
 async function untreat(env: OpsEnv) {
   const line = topLine(env, env.dto.lineId);
   if (!line.treat) throw bad('POS_NOT_TREAT', 'Bu kalem ikram değil.');
-  if (!env.ctx.access.coversBranch('POS_TREAT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_TREAT_NOT_ALLOWED', message: 'İkramı kaldırma yetkiniz yok.' });
+  // İkramı kaldırmak müşteri aleyhine değildir; yalnız ikram yetkisi (yoksa yerinde onay) ister.
+  await gate(env, { action: 'TREAT', amount: 0, summary: `İkram kaldırıldı: ${line.name}` });
   await env.tx.posTicketLine.update({ where: { id: line.id }, data: { treat: false, treatReason: null, treatNote: null, treatedByName: null } });
   return { lineId: line.id, name: line.name, from: { reason: line.treatReason, by: line.treatedByName } };
 }
@@ -385,7 +386,8 @@ async function discount(env: OpsEnv) {
     if (line.treat) throw bad('POS_LINE_TREAT', 'İkram kaleme indirim yapılamaz.');
     base = grossOf(subtree(env.live, line.id));
   } else {
-    const p = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity) })), {});
+    // Taban: kalem indirimleri ve otomatik promosyonlardan sonra (fiyatlamadaki sırayla aynı).
+    const p = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { promoAmount: env.t.promoDiscount });
     base = p.total;
   }
   const amount = discountAmount(base, type, value);

@@ -115,8 +115,8 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     expect(need.approvers.map((a: any) => a.name)).toEqual(['Mine Müdür']);
     // Kendi kendini onaylayamaz; onay yetkisi olmayan kişi onaylayamaz.
     expect((await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', approval: { membershipId: waiter.membershipId, pin: '1357' } }, 400)).code).toBe('POS_APPROVER_SELF');
-    expect((await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', approval: { membershipId: senior.membershipId, pin: '2468' } }, 401)).code).toBe('POS_APPROVER_INVALID');
-    const wrong = await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', ...approve('0000') }, 401);
+    expect((await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', approval: { membershipId: senior.membershipId, pin: '2468' } }, 403)).code).toBe('POS_APPROVER_INVALID');
+    const wrong = await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', ...approve('0000') }, 403);
     expect(wrong).toMatchObject({ code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: 4 });
     const ok = await cmd(W(), t, { type: 'VOID_LINE', lineId: kebap.id, reason: 'Yanlış giriş', reasonNote: 'masa 4 yerine', ...approve() });
     expect(ok.ticket.lines.map((l: any) => l.name)).toEqual(['Çay']);
@@ -308,7 +308,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
   it('yanlış PIN 5 kez: onaycının PIN\'i kilitlenir (423)', async () => {
     const t = await ticketWith(W(), [[cayId, 1]]);
     const body = { type: 'VOID_LINE', lineId: t.lines[0].id, reason: 'Yanlış giriş' };
-    for (let i = 0; i < 4; i++) expect((await cmd(W(), t, { ...body, ...approve('1111') }, 401)).code).toBe('POS_APPROVER_PIN_INVALID');
+    for (let i = 0; i < 4; i++) expect((await cmd(W(), t, { ...body, ...approve('1111') }, 403)).code).toBe('POS_APPROVER_PIN_INVALID');
     expect((await cmd(W(), t, { ...body, ...approve('1111') }, 423)).code).toBe('POS_PIN_LOCKED');
     expect((await cmd(W(), t, { ...body, ...approve() }, 423)).code).toBe('POS_PIN_LOCKED');
     // Kilidi yönetici PIN'i yenileyerek açar.
