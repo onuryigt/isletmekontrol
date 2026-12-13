@@ -123,6 +123,16 @@ export const MODULES = [
     permissions: ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'],
     requires: [],
   },
+  {
+    key: 'AI',
+    label: 'Yapay zekâ asistanı',
+    category: 'connections',
+    description:
+      'Panelin sağından açılan asistan: "bugün kim geç kaldı", "dünkü ciro", "bekleyen onaylar", "kritik stok", "bu haftanın fazla mesaisi" gibi hazır soruları kendi yetkinizdeki veriyle yanıtlar ve her yanıtta verinin nereden geldiğini gösterir. Aylık kredi bakiyesi, kişi başı sınır ve kullanım geçmişi; ChatGPT, Claude gibi dış asistanları salt okunur bağlantı anahtarıyla (MCP) bağlama. Hazır sorular kredi harcamaz; serbest soru ve belge okuma için yapay zekâ sağlayıcısı tanımlanmış olmalı. Konuşmalar yalnızca soran kişiye görünür, 90 gün saklanır. Kapatınca konuşmalar ve kredi geçmişi silinmez, dış asistan bağlantıları çalışmaz.',
+    defaultEnabled: false,
+    permissions: ['AI_USE', 'AI_MANAGE'],
+    requires: [],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];

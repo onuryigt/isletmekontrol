@@ -38,6 +38,7 @@ import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { AvatarStorage } from '../auth/avatar-storage';
 import { financeExport } from '../finance/finance-export';
 import { stockExport } from '../stock/stock-export';
+import { aiExport, ownAiExport } from '../ai/ai-export';
 import { einvoiceExport, loyaltyExport } from '../loyalty/loyalty-export';
 import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
@@ -273,6 +274,8 @@ export class PrivacyService {
             select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
             orderBy: { createdAt: 'asc' },
           });
+          // Yapay zekâ (56. aşama): kişinin kendi asistan konuşmaları, bağlantıları ve planlama sınırları.
+          const ai = await ownAiExport(tx, mid);
           return {
             account: m.account,
             role: m.role.name,
@@ -301,6 +304,7 @@ export class PrivacyService {
             })),
             documentConfirmations: ackConfirmations.map(({ document, ...c }) => ({ ...c, document: document.title })),
             documentResponses: ackResponses.map(({ document, ...r }) => ({ ...r, document: document.title })),
+            ai,
           };
         }),
       );
@@ -388,6 +392,8 @@ export class PrivacyService {
       const loyalty = await loyaltyExport(tx);
       const einvoice = await einvoiceExport(tx);
       const apiAccess = await apiAccessExport(tx);
+      // 56. aşama: yapay zekâ ayarları, kredi hareketleri, konuşmalar (içeriksiz), bağlantılar, planlama sınırları.
+      const ai = await aiExport(tx);
       const inspections = await inspectionExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
@@ -472,6 +478,7 @@ export class PrivacyService {
         loyalty,
         einvoice,
         apiAccess,
+        ai,
         inspections,
         businesses,
         branches,

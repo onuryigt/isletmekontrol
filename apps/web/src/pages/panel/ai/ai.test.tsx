@@ -1,0 +1,364 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import type { AiConnection, AiConnectionList, AiMessage, AiOverview, AskResponse, UsageList } from '../../../lib/ai';
+import { claudeCodeCommand, desktopConfig, filterPresets, modelsByProvider, readAttachment } from '../../../lib/ai';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+function withAi(a: MyAccess, manage = true): MyAccess {
+  return { ...a, permissions: { ...a.permissions, AI_USE: 'ACCOUNT', ...(manage ? { AI_MANAGE: 'ACCOUNT' } : {}) } };
+}
+
+const presets = [
+  { key: 'late_today', question: 'Bugün kim geç kaldı?', category: 'STAFF' as const, categoryLabel: 'Personel', featured: true },
+  { key: 'revenue_yesterday', question: 'Dünkü ciro ne kadardı?', category: 'SALES' as const, categoryLabel: 'Satış ve ürünler', featured: true },
+  { key: 'pending_approvals', question: 'Onay bekleyen neler var?', category: 'OPERATIONS' as const, categoryLabel: 'Operasyon', featured: true },
+  { key: 'working_now', question: 'Şu an kim çalışıyor?', category: 'STAFF' as const, categoryLabel: 'Personel', featured: true },
+  { key: 'expenses_month', question: 'Bu ayın giderleri ne kadar?', category: 'FINANCE' as const, categoryLabel: 'Gelir ve gider', featured: false },
+];
+
+const settings = {
+  modelOrder: [],
+  assistantEnabled: true,
+  freeTextEnabled: true,
+  documentEnabled: true,
+  shiftExplainEnabled: true,
+  invoiceReadEnabled: true,
+  connectionsEnabled: true,
+  perUserMonthlyLimit: null,
+  warnPercent: 20,
+  warnedPeriod: null,
+};
+
+const models = [
+  { key: 'fake-dengeli', label: 'Dengeli', provider: 'fake', providerLabel: 'Deneme', speed: 2, creditMultiplier: 1, recommended: true, description: 'Günlük sorular için.' },
+  { key: 'fake-hizli', label: 'Hızlı', provider: 'fake', providerLabel: 'Deneme', speed: 3, creditMultiplier: 0.5, recommended: false, description: 'Kısa yanıtlar.' },
+  { key: 'fake-derin', label: 'Derin', provider: 'fake', providerLabel: 'Deneme', speed: 1, creditMultiplier: 3, recommended: false, description: 'Uzun belgeler.' },
+];
+
+function overview(over: Partial<AiOverview> = {}): AiOverview {
+  return {
+    greeting: 'Günaydın',
+    driver: 'none',
+    providerAvailable: false,
+    canManage: true,
+    features: { assistant: true, freeText: false, document: false, shiftExplain: false, invoiceRead: false, connections: true },
+    models: [],
+    balance: { period: '2026-12', balance: 480, monthly: { granted: 500, used: 20, remaining: 480 }, extra: 0, low: false, exhausted: false },
+    monthlyCredits: 500,
+    me: { used: 20, limit: null },
+    presets,
+    categories: [
+      { key: 'SALES', label: 'Satış ve ürünler' },
+      { key: 'FINANCE', label: 'Gelir ve gider' },
+      { key: 'STAFF', label: 'Personel' },
+      { key: 'OPERATIONS', label: 'Operasyon' },
+    ],
+    retentionDays: 90,
+    settings,
+    ...over,
+  };
+}
+
+const msg = (over: Partial<AiMessage>): AiMessage => ({
+  id: 'x',
+  role: 'ASSISTANT',
+  content: '',
+  sources: [],
+  table: null,
+  suggestions: null,
+  intent: null,
+  model: null,
+  credits: 0,
+  attachmentName: null,
+  createdAt: '2026-12-13T08:00:00Z',
+  ...over,
+});
+
+const lateAnswer: AskResponse = {
+  conversation: { id: 'c-1', title: 'Bugün kim geç kaldı?' },
+  messages: [
+    msg({ id: 'm1', role: 'USER', content: 'Bugün kim geç kaldı?' }),
+    msg({
+      id: 'm2',
+      content: 'Bugün 1 kişi geç kaldı.',
+      table: { columns: ['Kişi', 'Gecikme'], rows: [['Ali Demir', '12 dk']] },
+      sources: [{ label: 'Geç kalanlar', path: '/panel/gec-kalanlar' }],
+      intent: 'late_today',
+    }),
+  ],
+  credits: 0,
+  balance: overview().balance,
+};
+
+const conversationRoutes = {
+  'GET /ai/conversations': { retentionDays: 90, items: [] },
+  'GET /ai/conversations/c-1': { id: 'c-1', title: 'Bugün kim geç kaldı?', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T08:00:00Z', messages: lateAnswer.messages },
+};
+
+const routes = (extra: Record<string, unknown> = {}, access: MyAccess = withAi(ownerAccess())) => ({
+  ...signedInRoutes(access),
+  'GET /ai': overview(),
+  ...conversationRoutes,
+  ...extra,
+});
+
+describe('yapay zekâ yardımcıları', () => {
+  it('modelleri sağlayıcıya göre gruplar, soruları süzer, komutları kurar', async () => {
+    expect(modelsByProvider(models)).toEqual([{ provider: 'fake', label: 'Deneme', models }]);
+    expect(filterPresets(presets, 'ciro', 'ALL').map((p) => p.key)).toEqual(['revenue_yesterday']);
+    expect(filterPresets(presets, '', 'FINANCE').map((p) => p.key)).toEqual(['expenses_month']);
+    expect(claudeCodeCommand('https://x.test/api/mcp', 'ikm_abc')).toBe('claude mcp add --transport http isletmekontrol https://x.test/api/mcp --header "Authorization: Bearer ikm_abc"');
+    expect(JSON.parse(desktopConfig('https://x.test/api/mcp', 'ikm_abc')).mcpServers.isletmekontrol.args).toContain('Authorization: Bearer ikm_abc');
+    await expect(readAttachment({ name: 'resim.png', size: 10, text: async () => 'x' })).rejects.toThrow(/Yalnızca metin belgeleri/);
+    await expect(readAttachment({ name: 'buyuk.txt', size: 200_000, text: async () => 'x' })).rejects.toThrow(/100 KB/);
+    await expect(readAttachment({ name: 'not.txt', size: 5, text: async () => 'merhaba' })).resolves.toEqual({ name: 'not.txt', text: 'merhaba' });
+  });
+});
+
+describe('asistan çekmecesi', () => {
+  it('yetkisi olmayan kişi asistan düğmesini ve menüyü görmez', async () => {
+    renderApp('/panel', { ...signedIn, routes: routes({}, ownerAccess()) });
+    expect(await screen.findByRole('button', { name: 'Kullanıcı menüsü' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asistanı aç' })).not.toBeInTheDocument();
+  });
+
+  it('selamlar, öne çıkan soruyu kredisiz yanıtlar; tablo ve kaynak bağlantısı gösterir', async () => {
+    const { api } = renderApp('/panel', { ...signedIn, routes: routes({ 'POST /ai/ask': lateAnswer }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    expect(await within(drawer).findByText('Günaydın, Ayşe')).toBeInTheDocument();
+    expect(within(drawer).getByText('480 kredi')).toBeInTheDocument();
+    const suggested = within(drawer).getByLabelText('Önerilen sorular');
+    expect(within(suggested).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Bugün kim geç kaldı?',
+      'Dünkü ciro ne kadardı?',
+      'Onay bekleyen neler var?',
+      'Şu an kim çalışıyor?',
+      'Daha fazla soru',
+    ]);
+    expect(within(drawer).getByText(/Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil/)).toBeInTheDocument();
+    expect(within(drawer).queryByLabelText('Model')).not.toBeInTheDocument();
+
+    await userEvent.click(within(suggested).getByRole('button', { name: 'Bugün kim geç kaldı?' }));
+    await waitFor(() => expect(api.find('POST', '/ai/ask')).toHaveLength(1));
+    expect(api.find('POST', '/ai/ask')[0].body).toEqual({ text: 'Bugün kim geç kaldı?', tool: 'late_today' });
+    const answer = await within(drawer).findByTestId('ai-answer');
+    expect(within(answer).getByText('Bugün 1 kişi geç kaldı.')).toBeInTheDocument();
+    expect(within(within(answer).getByRole('table', { name: 'Yanıt tablosu' })).getByText('Ali Demir')).toBeInTheDocument();
+    expect(within(answer).getByRole('link', { name: 'Geç kalanlar' })).toHaveAttribute('href', '/panel/gec-kalanlar');
+    expect(within(answer).getByText('Kredi harcanmadı')).toBeInTheDocument();
+  });
+
+  it('daha fazla soruda arar ve kategoriye göre süzer', async () => {
+    renderApp('/panel', { ...signedIn, routes: routes() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Daha fazla soru' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Gelir ve gider' }));
+    expect(within(within(drawer).getByLabelText('Bütün sorular')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Bu ayın giderleri ne kadar?']);
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Hepsi' }));
+    await userEvent.type(within(drawer).getByLabelText('Soru ara'), 'ciro');
+    expect(within(within(drawer).getByLabelText('Bütün sorular')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dünkü ciro ne kadardı?']);
+  });
+
+  it('sağlayıcı varken modeli seçtirir, serbest soruyu belgeyle gönderir; kredi bitince söyler', async () => {
+    const answer: AskResponse = {
+      conversation: { id: 'c-2', title: 'Faturayı özetle' },
+      messages: [msg({ id: 'u', role: 'USER', content: 'Faturayı özetle', attachmentName: 'fatura.txt' }), msg({ id: 'a', content: 'Faturada 3 kalem var.', credits: 3, model: 'fake-derin' })],
+      credits: 3,
+      balance: overview().balance,
+    };
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai': overview({ providerAvailable: true, driver: 'fake', models, features: { assistant: true, freeText: true, document: true, shiftExplain: true, invoiceRead: true, connections: true } }),
+        'POST /ai/ask': answer,
+      }),
+    });
+    const model = await screen.findByRole('combobox', { name: 'Model' });
+    expect(model).toHaveTextContent('Otomatik');
+    await userEvent.click(model);
+    expect(screen.getByRole('option', { name: 'Dengeli · ×1 · Önerilen' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Derin · ×3' }));
+
+    const file = new File(['Tedarikçi: Ece Gıda\nToplam: 1.200 TL'], 'fatura.txt', { type: 'text/plain' });
+    // jsdom'un File nesnesinde text() her sürümde yok; tarayıcıdaki davranışı taklit et.
+    Object.defineProperty(file, 'text', { value: async () => 'Tedarikçi: Ece Gıda\nToplam: 1.200 TL' });
+    await userEvent.upload(screen.getByTestId('ai-file'), file);
+    expect(await screen.findByText('Belge: fatura.txt')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Sorunuzu yazın'), 'Faturayı özetle');
+    await userEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/ask')).toHaveLength(1));
+    expect(api.find('POST', '/ai/ask')[0].body).toEqual({
+      text: 'Faturayı özetle',
+      model: 'fake-derin',
+      attachment: { name: 'fatura.txt', text: 'Tedarikçi: Ece Gıda\nToplam: 1.200 TL' },
+    });
+    expect(await screen.findByText('3 kredi harcandı')).toBeInTheDocument();
+    expect(screen.getByText('Eklenen belge: fatura.txt')).toBeInTheDocument();
+  });
+
+  it('sunucunun kredi hatasını gösterir', async () => {
+    renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai': overview({ providerAvailable: true, models, features: { assistant: true, freeText: true, document: true, shiftExplain: true, invoiceRead: true, connections: true }, balance: { ...overview().balance, balance: 0, exhausted: true } }),
+        'POST /ai/ask': reply(402, { statusCode: 402, code: 'AI_CREDITS_EXHAUSTED', message: 'Bu ayın yapay zekâ kredisi bitti.' }),
+      }),
+    });
+    expect(await screen.findByText(/Hazır sorular kredi harcamadan çalışmaya devam eder/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Sorunuzu yazın'), 'Geçen yılla kıyasla');
+    await userEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    expect(await screen.findByText('Bu ayın yapay zekâ kredisi bitti.')).toBeInTheDocument();
+  });
+
+  it('geçmişte arar, konuşmayı açar ve onayla siler', async () => {
+    const row = { id: 'c-1', title: 'Bugün kim geç kaldı?', model: null, messageCount: 2, creditsUsed: 0, lastMessageAt: '2026-12-13T08:00:00Z', createdAt: '2026-12-13T08:00:00Z' };
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/conversations': { retentionDays: 90, items: [row] }, 'DELETE /ai/conversations/c-1': { ok: true } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
+    const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
+    expect(within(list).getByText('2 mesaj', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/yalnızca size görünür ve 90 gün saklanır/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Geçmişte ara'), 'geç');
+    await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('q') === 'geç')).toBe(true));
+
+    const searched = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
+    await userEvent.click(within(searched).getByRole('button', { name: 'Bugün kim geç kaldı? konuşmasını sil' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Konuşma silinsin mi?' });
+    expect(api.find('DELETE', '/ai/conversations/c-1')).toHaveLength(0);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(api.find('DELETE', '/ai/conversations/c-1')).toHaveLength(1));
+
+    await userEvent.click(within(await screen.findByRole('list', { name: 'Konuşma geçmişi' })).getByText('Bugün kim geç kaldı?'));
+    expect(await screen.findByText('Bugün 1 kişi geç kaldı.')).toBeInTheDocument();
+  });
+});
+
+describe('yapay zekâ sayfası', () => {
+  it('menüde görünür; yönetici olmayan yalnızca asistan ve bağlantı sekmelerini görür', async () => {
+    const manager: MyAccess = withAi({ ...staffAccess(), permissions: { ...staffAccess().permissions, SHIFT_MANAGE: 'BRANCH' } }, false);
+    renderApp('/panel/yapay-zeka', { ...signedIn, routes: routes({ 'GET /ai': overview({ canManage: false, settings: null }) }, manager) });
+    const tabs = await screen.findByRole('tablist', { name: 'Yapay zekâ bölümleri' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Asistan', 'Dış asistan bağlantısı']);
+    await userEvent.click(screen.getByRole('button', { name: 'Menüyü aç' }));
+    expect(within(await screen.findByRole('navigation', { name: 'Ana menü' })).getByRole('link', { name: 'Yapay zekâ' })).toHaveAttribute('href', '/panel/yapay-zeka');
+  });
+
+  it('ayarlar: özelliği kapatır, sınırı kaydeder ve model sırasını değiştirir', async () => {
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai': overview({ providerAvailable: true, models }), 'PUT /ai/settings': settings }),
+    });
+    expect(await screen.findByRole('region', { name: 'Deneme' })).toHaveTextContent('3 model');
+    const table = screen.getByRole('table', { name: 'Model bilgisi' });
+    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    expect(within(table).getByText('×0,5')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Serbest soru' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/ai/settings')[0].body).toEqual({ freeTextEnabled: false });
+
+    await userEvent.type(screen.getByLabelText('Kişi başı aylık sınır'), '50');
+    await userEvent.click(screen.getByRole('button', { name: 'Sınırları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/settings')).toHaveLength(2));
+    expect(api.find('PUT', '/ai/settings')[1].body).toEqual({ perUserMonthlyLimit: 50, warnPercent: 20 });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Model sırasını yönet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Model sırasını yönet' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Derin yukarı' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sırayı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/settings')).toHaveLength(3));
+    expect(api.find('PUT', '/ai/settings')[2].body).toEqual({ modelOrder: ['fake-dengeli', 'fake-derin', 'fake-hizli'] });
+  });
+
+  it('kredi: bakiye kutuları, süzgeçler adreste, kişiye inme ve dosya indirme', async () => {
+    const usage: UsageList = {
+      from: '2026-12-01',
+      to: '2026-12-13',
+      truncated: false,
+      items: [
+        { id: 'l2', createdAt: '2026-12-10T09:00:00Z', kind: 'USAGE', kindLabel: 'Kullanım', feature: 'ASSISTANT', featureLabel: 'Asistan', membershipId: 'm-ali', personName: 'Ali Demir', model: 'fake-dengeli', amount: -20, balanceAfter: 480, note: null },
+        { id: 'l1', createdAt: '2026-12-01T00:00:00Z', kind: 'MONTHLY_GRANT', kindLabel: 'Aylık kredi', feature: null, featureLabel: null, membershipId: null, personName: null, model: null, amount: 500, balanceAfter: 500, note: 'Aralık 2026' },
+      ],
+      totals: { used: 20, granted: 500, expired: 0, count: 2 },
+      byPerson: [{ membershipId: 'm-ali', personName: 'Ali Demir', credits: 20, count: 1 }],
+      byFeature: [{ feature: 'ASSISTANT', label: 'Asistan', credits: 20, count: 1 }],
+      people: [{ id: 'm-ali', name: 'Ali Demir' }],
+    };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=kredi', { ...signedIn, routes: routes({ 'GET /ai/usage': usage }) });
+    expect(await screen.findByRole('region', { name: 'Kalan kredi' })).toHaveTextContent('480 kredi');
+    expect(screen.getByRole('region', { name: 'Aylık ücretsiz kredi' })).toHaveTextContent('20 / 500');
+    const table = await screen.findByRole('table', { name: 'Kredi hareketleri' });
+    expect(within(table).getByText('−20')).toBeInTheDocument();
+    expect(within(table).getByText('+500')).toBeInTheDocument();
+    expect(within(table).getByText('Asistan · fake-dengeli')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Hareket' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Kullanım' }));
+    await waitFor(() => expect(api.find('GET', '/ai/usage').some((c) => c.query.get('kind') === 'USAGE')).toBe(true));
+
+    await waitFor(() => expect(api.find('GET', '/ai/usage').length).toBeGreaterThan(1));
+    await userEvent.click(within(await screen.findByRole('table', { name: 'Kredi hareketleri' })).getByRole('button', { name: 'Ali Demir' }));
+    await waitFor(() => expect(api.find('GET', '/ai/usage').some((c) => c.query.get('membershipId') === 'm-ali' && c.query.get('kind') === 'USAGE')).toBe(true));
+
+    await userEvent.click(screen.getByRole('button', { name: 'CSV indir' }));
+    await waitFor(() => expect(api.find('GET', '/ai/usage/export')).toHaveLength(1));
+    const q = api.find('GET', '/ai/usage/export')[0].query;
+    expect(q.get('format')).toBe('csv');
+    expect(q.get('kind')).toBe('USAGE');
+    expect(q.get('membershipId')).toBe('m-ali');
+  });
+
+  it('bağlantı: anahtarı bir kez gösterir, iptali onaylatır, son erişimleri listeler', async () => {
+    const conn: AiConnection = {
+      id: 'k-1', name: 'Telefondaki ChatGPT', prefix: 'ikm_ab12cd', categories: ['SALES'], membershipId: 'm-owner', personName: 'Ayşe Yılmaz', mine: true,
+      status: 'ACTIVE', statusLabel: 'Etkin', createdAt: '2026-12-01T08:00:00Z', expiresAt: '2026-12-31T08:00:00Z', daysLeft: 18, lastUsedAt: null, lastTool: null, callCount: 0, revokedAt: null, archivedAt: null,
+    };
+    const list: AiConnectionList = {
+      connectionsEnabled: true, canManage: true, maxActive: 10, maxDays: 90, items: [conn], totals: { active: 1, revoked: 0, expired: 0, archived: 0 },
+      recentCalls: [{ id: 'r1', connectionId: 'k-1', connectionName: 'Telefondaki ChatGPT', personName: 'Ayşe Yılmaz', method: 'tools/call', tool: 'revenue_yesterday', ok: true, error: null, durationMs: 42, createdAt: '2026-12-12T10:00:00Z' }],
+    };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=baglantilar', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/connections': list,
+        'POST /ai/connections': reply(201, { token: 'ikm_gizlianahtar123', connection: { ...conn, id: 'k-2', name: 'Claude' } }),
+        'POST /ai/connections/k-1/revoke': reply(201, { ...conn, status: 'REVOKED' }),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Bağlı asistanlar' });
+    expect(within(table).getByText('Satış ve ürünler')).toBeInTheDocument();
+    expect(within(table).getByText('18 gün kaldı')).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Son erişimler' })).getByText('revenue_yesterday')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'ChatGPT ile bağlama' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Claude Code komutu') as HTMLInputElement).value).toMatch(/^claude mcp add --transport http isletmekontrol \S+\/mcp --header "Authorization: Bearer ANAHTARINIZ"$/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Asistan bağla' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asistan bağla' });
+    await userEvent.type(within(dialog).getByLabelText(/Bağlantı adı/), 'Claude');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Personel' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Anahtar oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/ai/connections')).toHaveLength(1));
+    expect(api.find('POST', '/ai/connections')[0].body).toEqual({ name: 'Claude', days: 30, categories: ['STAFF'] });
+    const shown = await screen.findByRole('dialog', { name: 'Bağlantı anahtarı hazır' });
+    expect(within(shown).getByLabelText('Bağlantı anahtarı')).toHaveValue('ikm_gizlianahtar123');
+    expect((within(shown).getByLabelText('Claude Code komutu') as HTMLInputElement).value).toContain('Bearer ikm_gizlianahtar123');
+    await userEvent.click(within(shown).getByRole('button', { name: 'Tamam, anahtarı kopyaladım' }));
+    await waitFor(() => expect(screen.queryByLabelText('Bağlantı anahtarı')).not.toBeInTheDocument());
+
+    await userEvent.click(await within(await screen.findByRole('table', { name: 'Bağlı asistanlar' })).findByRole('button', { name: 'İptal et' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Bağlantı iptal edilsin mi?' });
+    expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(0);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'İptal et' }));
+    await waitFor(() => expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(1));
+  });
+});

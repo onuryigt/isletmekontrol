@@ -1,0 +1,317 @@
+/**
+ * Vardiya önerisi uçları (56. aşama): önizleme, uygulama ve tek adımda geri
+ * alma. Öneri kural tabanlıdır (shift-suggest.ts) ve yapay zekâ modülüne
+ * bağlı değildir; vardiya yönetimi yetkisi yeter.
+ *
+ * Önizleme hiçbir şey yazmaz. Uygulamada seçilen öneriler normal vardiya
+ * olarak yazılır ve bir "öneri uygulaması" kaydı tutulur; kişilere bildirim
+ * yalnızca istenirse gider (varsayılan: sessiz, taslak gibi). Geri alma o
+ * kayıttaki vardiyalardan henüz başlamamış ve değişmemiş olanları siler.
+ */
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { formatShiftRange } from '../notifications/format';
+import { NotificationsService } from '../notifications/notifications.service';
+import { addDays, isoWeekday, localParts } from './availability';
+import { loadSlots } from './availability.service';
+import { DAY, parseDay } from './dates';
+import { SuggestApplyDto, SuggestPreviewDto } from './phase56.dto';
+import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
+import { clockOf } from './planning-rules';
+import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
+import { SuggestPerson, suggestionSummary, suggestWeek } from './shift-suggest';
+import { activeBranches, branchTimeZone, expandUnits, loadBranch } from './workplace';
+
+/** Bir uygulamada en çok bu kadar vardiya. */
+const MAX_APPLY = 400;
+
+interface StoredItem {
+  shiftId: string;
+  membershipId: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+@Injectable()
+export class ShiftSuggestService {
+  /** Şimdiki an; testler değiştirebilir. */
+  now: () => Date = () => new Date();
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  private assertWeek(weekStart: string) {
+    if (!parseDay(weekStart) || isoWeekday(weekStart) !== 1) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
+  }
+
+  private async plannerBranch(tx: Tx, access: Access, branchId: string) {
+    const branch = await loadBranch(tx, branchId, { active: true });
+    if (!access.coversBranch('SHIFT_MANAGE', branch)) throw new NotFoundException('Şube bulunamadı.');
+    return branch;
+  }
+
+  /** Şubede çalışan, mesaisi açık aktif kişiler. */
+  private async staff(tx: Tx, branchId: string) {
+    const branches = await activeBranches(tx);
+    const members = await tx.membership.findMany({
+      where: { status: 'ACTIVE', shiftEnabled: true },
+      select: { id: true, user: { select: { fullName: true } }, units: { select: { businessId: true, branchId: true } } },
+    });
+    return members.filter((m) => expandUnits(m.units, branches).branches.some((b) => b.id === branchId)).map((m) => ({ id: m.id, name: m.user.fullName }));
+  }
+
+  /** Öneriyi hesaplar (hiçbir şey yazmaz). */
+  async preview(access: Access, dto: SuggestPreviewDto) {
+    this.assertWeek(dto.weekStart);
+    return this.db.run(access, async (tx) => {
+      const branch = await this.plannerBranch(tx, access, dto.branchId);
+      const tz = branchTimeZone(branch);
+      const staff = await this.staff(tx, branch.id);
+      const ids = staff.map((s) => s.id);
+      const weekFrom = new Date(`${dto.weekStart}T00:00:00.000Z`);
+      const windowFrom = new Date(weekFrom.getTime() - 9 * DAY);
+      const windowTo = new Date(weekFrom.getTime() + 16 * DAY);
+      const business = await businessLimitsOf(tx, branch.businessId);
+      const [limits, quickShifts, staffing, shifts, leaves, slots, stations] = await Promise.all([
+        loadEffectiveLimits(tx, ids, business),
+        tx.quickShift.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.staffingRule.findMany({ where: { branchId: branch.id, archivedAt: null } }),
+        ids.length
+          ? tx.shift.findMany({ where: { membershipId: { in: ids }, startsAt: { gte: windowFrom, lt: windowTo } }, select: { membershipId: true, branchId: true, startsAt: true, endsAt: true } })
+          : [],
+        ids.length
+          ? tx.leaveRequest.findMany({
+              where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(weekFrom.getTime() + 8 * DAY) }, endDate: { gte: new Date(weekFrom.getTime() - DAY) } },
+              select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
+            })
+          : [],
+        loadSlots(tx, ids, addDays(dto.weekStart, -1), addDays(dto.weekStart, 8)),
+        tx.station.findMany({ where: { businessId: branch.businessId }, select: { id: true, name: true } }),
+      ]);
+      const weekTo = new Date(weekFrom.getTime() + 8 * DAY);
+      const branchShifts = await tx.shift.findMany({
+        where: { branchId: branch.id, startsAt: { gte: new Date(weekFrom.getTime() - DAY), lt: weekTo } },
+        select: { membershipId: true, startsAt: true, endsAt: true },
+      });
+      const people: SuggestPerson[] = staff.map((s) => ({
+        membershipId: s.id,
+        name: s.name,
+        limits: limits.get(s.id)!,
+        shifts: shifts.filter((x) => x.membershipId === s.id),
+        leaves: leaves.filter((l) => l.membershipId === s.id),
+        availability: (slots.get(s.id) ?? []) as SuggestPerson['availability'],
+      }));
+      const result = suggestWeek({
+        weekStart: dto.weekStart,
+        timeZone: tz,
+        slots: quickShifts.map((q) => ({ quickShiftId: q.id, name: q.name, startMinute: q.startMinute, endMinute: q.endMinute, stationId: q.stationId })),
+        staffing,
+        people,
+        branchShifts,
+        stationNames: new Map(stations.map((s) => [s.id, s.name])),
+        fillTargets: dto.fillTargets,
+        now: this.now(),
+      });
+      const local = (d: Date) => localParts(d, tz);
+      return {
+        branchId: branch.id,
+        branchName: branch.name,
+        weekStart: dto.weekStart,
+        timeZone: tz,
+        summary: suggestionSummary(result),
+        counts: {
+          items: result.items.length,
+          minutes: result.items.reduce((a, i) => a + i.minutes, 0),
+          people: new Set(result.items.map((i) => i.membershipId)).size,
+          uncovered: result.uncovered.length,
+          staffingRules: staffing.length,
+          quickShifts: quickShifts.length,
+          staff: staff.length,
+        },
+        items: result.items.map((i) => ({
+          ...i,
+          startsAt: i.startsAt.toISOString(),
+          endsAt: i.endsAt.toISOString(),
+          start: clockOf(local(i.startsAt).minute),
+          end: clockOf(local(i.endsAt).minute),
+        })),
+        uncovered: result.uncovered,
+        people: result.people,
+        skipped: result.skipped,
+      };
+    });
+  }
+
+  /** Seçilen önerileri vardiya olarak yazar. */
+  async apply(access: Access, dto: SuggestApplyDto) {
+    this.assertWeek(dto.weekStart);
+    if (!dto.items.length) throw new BadRequestException('Uygulanacak öneri seçilmedi.');
+    if (dto.items.length > MAX_APPLY) throw new BadRequestException(`Bir seferde en çok ${MAX_APPLY} vardiya uygulanabilir.`);
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const branch = await this.plannerBranch(tx, access, dto.branchId);
+      const tz = branchTimeZone(branch);
+      const staff = new Map((await this.staff(tx, branch.id)).map((s) => [s.id, s.name]));
+      const weekFrom = new Date(`${dto.weekStart}T00:00:00.000Z`);
+      const lastDay = addDays(dto.weekStart, 6);
+      const stored: StoredItem[] = [];
+      const warnings: { membershipId: string; personName: string; message: string }[] = [];
+      for (const item of dto.items) {
+        const startsAt = new Date(item.startsAt);
+        const endsAt = new Date(item.endsAt);
+        const name = staff.get(item.membershipId);
+        if (!name) throw new BadRequestException('Önerideki kişilerden biri bu şubede çalışmıyor ya da mesaisi kapalı.');
+        if (endsAt <= startsAt || endsAt.getTime() - startsAt.getTime() > DAY) throw new BadRequestException('Vardiya saatleri geçersiz.');
+        if (startsAt <= now) throw new BadRequestException('Geçmiş bir saate vardiya önerisi uygulanamaz.');
+        const day = localParts(startsAt, tz).day;
+        if (day < dto.weekStart || day > lastDay || startsAt < new Date(weekFrom.getTime() - DAY)) throw new BadRequestException('Önerilerden biri seçilen haftanın dışında.');
+        if (item.stationId) {
+          const st = await tx.station.findFirst({ where: { id: item.stationId, businessId: branch.businessId }, select: { id: true } });
+          if (!st) throw new BadRequestException('Önerideki istasyon bulunamadı.');
+        }
+        const issues = (await loadShiftIssues(tx, [{ membershipId: item.membershipId, name }], startsAt, endsAt, branch)).get(item.membershipId)!.issues;
+        const blocks = blockingIssues(issues);
+        if (blocks.length) {
+          throw new ConflictException({ statusCode: 409, code: 'SUGGESTION_CONFLICT', message: `Öneri uygulanamadı: ${blocks[0].message} Önizlemeyi yenileyin.`, issues: blocks });
+        }
+        for (const w of warningIssues(issues)) warnings.push({ membershipId: item.membershipId, personName: name, message: w.message });
+        const shift = await tx.shift.create({
+          data: {
+            accountId: access.accountId,
+            branchId: branch.id,
+            membershipId: item.membershipId,
+            startsAt,
+            endsAt,
+            stationId: item.stationId ?? null,
+            note: item.label?.trim() || null,
+            createdById: access.userId,
+          },
+          select: { id: true },
+        });
+        stored.push({ shiftId: shift.id, membershipId: item.membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() });
+      }
+      const minutes = stored.reduce((a, s) => a + Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60_000), 0);
+      const run = await tx.shiftSuggestionRun.create({
+        data: {
+          accountId: access.accountId,
+          branchId: branch.id,
+          weekStart: weekFrom,
+          shiftIds: stored.map((s) => s.shiftId),
+          summary: { items: stored, minutes, notified: !!dto.notify, warnings: warnings.length } as unknown as Prisma.InputJsonValue,
+          createdById: access.userId,
+        },
+      });
+      await audit(tx, access, {
+        action: 'shift_suggestion.applied',
+        entityType: 'SHIFT_SUGGESTION',
+        entityId: run.id,
+        meta: { branchId: branch.id, weekStart: dto.weekStart, shifts: stored.length, minutes, notified: !!dto.notify },
+      });
+      if (dto.notify) {
+        const byPerson = new Map<string, StoredItem[]>();
+        for (const s of stored) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
+        for (const [membershipId, list] of byPerson) {
+          await this.notifications.notify(tx, access.accountId, {
+            kind: 'SHIFT_ASSIGNED',
+            title: list.length === 1 ? 'Yeni vardiya' : `${list.length} yeni vardiya`,
+            body: `${list.map((i) => formatShiftRange(new Date(i.startsAt), new Date(i.endsAt), tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
+            entityType: 'SHIFT',
+            entityId: null,
+            branchId: branch.id,
+            recipients: [membershipId],
+            exclude: access.membershipId,
+          });
+        }
+      }
+      return { id: run.id, created: stored.length, minutes, notified: !!dto.notify, warnings: warnings.slice(0, 20), warningCount: warnings.length };
+    });
+  }
+
+  /** Şubenin (ve haftanın) öneri uygulamaları, yeniden eskiye. */
+  async runs(access: Access, branchId: string, weekStart?: string) {
+    if (weekStart) this.assertWeek(weekStart);
+    return this.db.run(access, async (tx) => {
+      await this.plannerBranch(tx, access, branchId);
+      const rows = await tx.shiftSuggestionRun.findMany({
+        where: { branchId, ...(weekStart ? { weekStart: new Date(`${weekStart}T00:00:00.000Z`) } : {}) },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      });
+      const userIds = [...new Set(rows.flatMap((r) => [r.createdById, r.undoneById].filter((x): x is string => !!x)))];
+      const users = userIds.length ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
+      const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
+      const latest = rows.find((r) => r.status === 'APPLIED');
+      return rows.map((r) => {
+        const s = r.summary as unknown as { minutes?: number; notified?: boolean; kept?: number; removed?: number };
+        return {
+          id: r.id,
+          weekStart: r.weekStart.toISOString().slice(0, 10),
+          status: r.status,
+          shiftCount: r.shiftIds.length,
+          minutes: s.minutes ?? 0,
+          notified: !!s.notified,
+          removed: s.removed ?? null,
+          kept: s.kept ?? null,
+          createdAt: r.createdAt,
+          createdByName: nameOf.get(r.createdById) ?? null,
+          undoneAt: r.undoneAt,
+          undoneByName: r.undoneById ? (nameOf.get(r.undoneById) ?? null) : null,
+          /** Tek adımda geri alma: yalnızca en son uygulanan geri alınabilir. */
+          canUndo: r.status === 'APPLIED' && latest?.id === r.id,
+        };
+      });
+    });
+  }
+
+  /** Son uygulanan öneriyi geri alır: başlamamış ve değişmemiş vardiyaları siler. */
+  async undo(access: Access, id: string) {
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const run = await tx.shiftSuggestionRun.findUnique({ where: { id } });
+      if (!run) throw new NotFoundException('Öneri uygulaması bulunamadı.');
+      const branch = await this.plannerBranch(tx, access, run.branchId);
+      if (run.status !== 'APPLIED') throw new ConflictException('Bu öneri zaten geri alınmış.');
+      const newer = await tx.shiftSuggestionRun.findFirst({ where: { branchId: run.branchId, status: 'APPLIED', createdAt: { gt: run.createdAt } }, select: { id: true } });
+      if (newer) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
+      const summary = run.summary as unknown as { items?: StoredItem[]; notified?: boolean; minutes?: number; warnings?: number };
+      const items = summary.items ?? [];
+      const current = await tx.shift.findMany({ where: { id: { in: run.shiftIds } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } });
+      const byId = new Map(current.map((s) => [s.id, s]));
+      const removable = items.filter((i) => {
+        const s = byId.get(i.shiftId);
+        return !!s && s.membershipId === i.membershipId && s.startsAt.toISOString() === i.startsAt && s.endsAt.toISOString() === i.endsAt && s.startsAt > now;
+      });
+      if (removable.length) await tx.shift.deleteMany({ where: { id: { in: removable.map((i) => i.shiftId) } } });
+      const kept = items.length - removable.length;
+      await tx.shiftSuggestionRun.update({
+        where: { id },
+        data: { status: 'UNDONE', undoneAt: now, undoneById: access.userId, summary: { ...summary, removed: removable.length, kept } as unknown as Prisma.InputJsonValue },
+      });
+      await audit(tx, access, { action: 'shift_suggestion.undone', entityType: 'SHIFT_SUGGESTION', entityId: id, meta: { branchId: run.branchId, removed: removable.length, kept } });
+      if (summary.notified && removable.length) {
+        const tz = branchTimeZone(branch);
+        const byPerson = new Map<string, StoredItem[]>();
+        for (const s of removable) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
+        for (const [membershipId, list] of byPerson) {
+          await this.notifications.notify(tx, access.accountId, {
+            kind: 'SHIFT_CANCELLED',
+            title: list.length === 1 ? 'Vardiyanız kaldırıldı' : `${list.length} vardiyanız kaldırıldı`,
+            body: `${list.map((e) => formatShiftRange(new Date(e.startsAt), new Date(e.endsAt), tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
+            entityType: 'SHIFT',
+            entityId: null,
+            branchId: branch.id,
+            recipients: [membershipId],
+            exclude: access.membershipId,
+          });
+        }
+      }
+      return { id, removed: removable.length, kept };
+    });
+  }
+}

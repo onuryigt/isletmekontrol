@@ -1,4 +1,5 @@
 import AvTimerIcon from '@mui/icons-material/AvTimer';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import ManageHistoryIcon from '@mui/icons-material/ManageHistoryOutlined';
 import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
@@ -127,6 +128,8 @@ import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
+import { AssistantButton } from '../../components/assistant/AssistantButton';
+import { AI_PATH } from '../../lib/ai';
 import { Logo } from '../auth/AuthShell';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
@@ -292,6 +295,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
+      { to: AI_PATH, label: 'Yapay zekâ', icon: <AutoAwesomeIcon />, permission: 'AI_USE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
       { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
       { to: '/panel/ayarlar', label: 'Ayarlar', icon: <SettingsIcon />, end: true },
@@ -509,6 +513,7 @@ export function PanelLayout() {
             <SearchButton compact={!desktop} />
             <HelpMenuButton access={access} />
             <ColorModeButton />
+            <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
               <NotificationBell variant="panel" />
             </Box>

@@ -48,6 +48,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/panel/gizlilik': 'kvkk veri dışa aktar hesabı kapat',
   '/panel/abonelik': 'ödeme plan fatura paket',
   '/panel/ayarlar/moduller': 'paket özellik aç kapat',
+  '/panel/yapay-zeka': 'asistan ai yapay zeka kredi chatgpt claude mcp',
 };
 
 /** Ayarlar başlığı altında da çıkan sayfalar. */
@@ -82,6 +83,8 @@ export const EXTRA_PAGES: ExtraPage[] = [
   { to: '/panel/giris-cikis/kiosk', label: 'Kiosk cihazları', parent: '/panel/giris-cikis', permission: 'ATTENDANCE_MANAGE', keywords: 'tablet qr' },
   { to: '/panel/satis-raporlari/gruplar', label: 'Rapor grupları', parent: '/panel/satis-raporlari', permission: 'SALES_VIEW' },
   { to: '/panel/satis-raporlari/is-gunu', label: 'İş günü kuralı', parent: '/panel/satis-raporlari', permission: 'SALES_VIEW', keywords: 'gece yarısı kapanış' },
+  { to: '/panel/yapay-zeka?sekme=baglantilar', label: 'Dış asistan bağlantıları', parent: '/panel/yapay-zeka', permission: 'AI_USE', keywords: 'chatgpt claude mcp' },
+  { to: '/panel/yapay-zeka?sekme=kredi', label: 'Yapay zekâ kredi kullanımı', parent: '/panel/yapay-zeka', permission: 'AI_MANAGE', keywords: 'kota harcama' },
 ];
 
 /** Ayrıntı sayfaları: konum satırındaki son halka. */

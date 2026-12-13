@@ -46,6 +46,7 @@ import { leaveLength, paidLabel } from '../../../lib/leaveTerms';
 import { AssignLeaveDialog } from '../leave/AssignLeaveDialog';
 import { RevokeLeaveDialog } from '../leave/RevokeLeaveDialog';
 import { PersonMonthPanel } from '../PersonProfilePage';
+import { PersonPlanningLimitsCard } from '../PlanningLimits';
 import { type Editing, ShiftDialog } from '../ShiftPlanPage';
 import { LeaveBalanceSection } from './LeaveTermsTab';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
@@ -205,6 +206,7 @@ export function monthGrid(first: Date): Date[] {
 export function ShiftsTab({ id, card }: PersonTabProps) {
   const p = card.person;
   const { data: access } = useAccess();
+  const showLimits = can(access, 'SHIFT_MANAGE') || p.self;
   const [params, setParams] = useSearchParams();
   const view = params.get('gorunum') === 'takvim' ? 'calendar' : 'list';
   const month = useMemo(() => monthStart(params.get('ay')), [params]);
@@ -269,6 +271,11 @@ export function ShiftsTab({ id, card }: PersonTabProps) {
 
   return (
     <>
+      {showLimits && (
+        <Box sx={{ mb: 2 }}>
+          <PersonPlanningLimitsCard membershipId={id} />
+        </Box>
+      )}
       <TabToolbar
         summary={
           shifts.data

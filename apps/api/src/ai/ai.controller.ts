@@ -1,0 +1,117 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+
+import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
+import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { AiService } from './ai.service';
+import { AskDto, ConnectionQueryDto, ConversationQueryDto, CreateConnectionDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
+import { AiConnectionsService } from './connections.service';
+
+const Id = () => Param('id', new ParseUUIDPipe());
+
+/** Yapay zekâ asistanı, ayarlar, kredi ve dış asistan bağlantıları. */
+@Controller('ai')
+export class AiController {
+  constructor(
+    private readonly ai: AiService,
+    private readonly connections: AiConnectionsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get()
+  @RequirePermission('AI_USE')
+  overview(@CurrentAccess() access: Access) {
+    return this.ai.overview(access);
+  }
+
+  @Put('settings')
+  @RequirePermission('AI_MANAGE')
+  updateSettings(@CurrentAccess() access: Access, @Body() dto: UpdateAiSettingsDto) {
+    return this.ai.updateSettings(access, dto);
+  }
+
+  @Post('ask')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  ask(@CurrentAccess() access: Access, @Body() dto: AskDto) {
+    return this.ai.ask(access, dto);
+  }
+
+  @Get('conversations')
+  @RequirePermission('AI_USE')
+  conversations(@CurrentAccess() access: Access, @Query() q: ConversationQueryDto) {
+    return this.ai.conversations(access, q);
+  }
+
+  @Get('conversations/:id')
+  @RequirePermission('AI_USE')
+  conversation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.ai.conversation(access, id);
+  }
+
+  @Delete('conversations/:id')
+  @RequirePermission('AI_USE')
+  deleteConversation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.ai.deleteConversation(access, id);
+  }
+
+  @Get('usage')
+  @RequirePermission('AI_MANAGE')
+  usage(@CurrentAccess() access: Access, @Query() q: UsageQueryDto) {
+    return this.ai.usage(access, q);
+  }
+
+  @Get('usage/export')
+  @RequirePermission('AI_MANAGE')
+  async usageExport(@CurrentAccess() access: Access, @Query() q: UsageQueryDto, @Res() res: Response) {
+    const file = await this.ai.usageExport(access, q);
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'ai-credits', meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(file.body);
+  }
+
+  @Post('shift-explain')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  shiftExplain(@CurrentAccess() access: Access, @Body() dto: ShiftExplainDto) {
+    return this.ai.shiftExplain(access, dto);
+  }
+
+  // --- Dış asistan bağlantıları ---
+
+  @Get('connections')
+  @RequirePermission('AI_USE')
+  listConnections(@CurrentAccess() access: Access, @Query() q: ConnectionQueryDto) {
+    return this.connections.list(access, q);
+  }
+
+  @Post('connections')
+  @RequirePermission('AI_USE')
+  createConnection(@CurrentAccess() access: Access, @Body() dto: CreateConnectionDto) {
+    return this.connections.create(access, dto);
+  }
+
+  @Post('connections/archive-inactive')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  archiveInactive(@CurrentAccess() access: Access, @Query() q: ConnectionQueryDto) {
+    return this.connections.archiveInactive(access, q.all === 'true');
+  }
+
+  @Post('connections/:id/revoke')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  revoke(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.connections.revoke(access, id);
+  }
+
+  @Post('connections/:id/archive')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  archive(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.connections.archive(access, id);
+  }
+}

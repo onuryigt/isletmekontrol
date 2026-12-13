@@ -61,7 +61,9 @@ export type PermissionKey =
   | 'SUPPORT_CREATE'
   | 'LOYALTY_MANAGE'
   | 'LOYALTY_OPERATE'
-  | 'API_MANAGE';
+  | 'API_MANAGE'
+  | 'AI_USE'
+  | 'AI_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

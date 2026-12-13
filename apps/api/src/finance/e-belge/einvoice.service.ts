@@ -779,9 +779,12 @@ export class EInvoiceService {
   // Belgeden okuma
   // -------------------------------------------------------------------------
 
-  readerStatus(access: Access) {
+  async readerStatus(access: Access) {
     requireAny(access, EINVOICE_READERS);
-    return { enabled: this.reader.enabled, driver: this.reader.driver };
+    if (!this.reader.enabled || !this.reader.statusFor) return { enabled: this.reader.enabled, driver: this.reader.driver };
+    // 56. aşama: yapay zekâ okuyucusu hesaba göre kapalı olabilir (modül, ayar, kredi).
+    const st = await this.reader.statusFor(access);
+    return { enabled: st.enabled, driver: this.reader.driver, ...(st.reason ? { reason: st.reason } : {}) };
   }
 
   /**
@@ -805,7 +808,7 @@ export class EInvoiceService {
       if (!kind) throw new BadRequestException('Yalnızca fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası okunur.');
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
-        draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer });
+        draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
       } catch (e) {
         if (e instanceof InvoiceReaderError) throw new BadRequestException(`Belge okunamadı: ${e.message}`);
         throw e;

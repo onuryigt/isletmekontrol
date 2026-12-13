@@ -1,0 +1,468 @@
+/**
+ * Asistan (56. aşama): üst çubuktaki çekmecede ve Yapay zekâ sayfasında
+ * aynı bileşen. Hazır sorular kişinin kendi yetkisiyle, kredi harcamadan
+ * yanıtlanır; serbest soru ve belge bir sağlayıcı ve kredi ister.
+ */
+import AttachFileIcon from '@mui/icons-material/AttachFile';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import HistoryIcon from '@mui/icons-material/History';
+import AddCommentIcon from '@mui/icons-material/AddCommentOutlined';
+import SendIcon from '@mui/icons-material/Send';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  InputAdornment,
+  ListSubheader,
+  MenuItem,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import {
+  AI_INVALIDATE,
+  type AiCategory,
+  type AiMessage,
+  type AskResponse,
+  AttachmentError,
+  balanceTone,
+  filterPresets,
+  fmtCredits,
+  modelsByProvider,
+  multiplierLabel,
+  readAttachment,
+  useAiOverview,
+  useConversation,
+  useConversations,
+} from '../../lib/ai';
+import { fmtDateTime } from '../../lib/format';
+import { useSession } from '../../lib/session';
+import { useDebounced } from '../../lib/useDebounced';
+import { ConfirmDialog, ErrorAlert, Loading } from '../common';
+import { StatusBadge } from '../ui';
+
+type View = 'chat' | 'history';
+
+function MessageBubble({ m, onPick }: { m: AiMessage; onPick(key: string, question: string): void }) {
+  const mine = m.role === 'USER';
+  return (
+    <Box sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
+      <Box
+        sx={(t) => ({
+          px: 1.5,
+          py: 1,
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: 'divider',
+          bgcolor: mine ? t.palette.action.hover : 'background.paper',
+        })}
+      >
+        {m.attachmentName && (
+          <Typography variant="caption" color="text.secondary" component="div">
+            Eklenen belge: {m.attachmentName}
+          </Typography>
+        )}
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+          {m.content}
+        </Typography>
+        {m.table && m.table.rows.length > 0 && (
+          <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
+            <Table size="small" aria-label="Yanıt tablosu">
+              <TableHead>
+                <TableRow>
+                  {m.table.columns.map((c) => (
+                    <TableCell key={c}>{c}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {m.table.rows.map((r, i) => (
+                  <TableRow key={i}>
+                    {r.map((c, j) => (
+                      <TableCell key={j} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {c}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        {m.suggestions && m.suggestions.length > 0 && (
+          <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
+            {m.suggestions.map((s) => (
+              <Chip key={s.key} size="small" variant="outlined" label={s.question} onClick={() => onPick(s.key, s.question)} />
+            ))}
+          </Stack>
+        )}
+      </Box>
+      {!mine && (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
+          {m.sources
+            .filter((s) => s.path)
+            .map((s) => (
+              <Button key={s.path + s.label} size="small" component={RouterLink} to={s.path} sx={{ px: 0.5, minWidth: 0 }}>
+                {s.label}
+              </Button>
+            ))}
+          <Typography variant="caption" color="text.secondary">
+            {m.credits > 0 ? `${fmtCredits(m.credits)} harcandı` : 'Kredi harcanmadı'}
+          </Typography>
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; activeId: string | null; onDeleted(id: string): void }) {
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
+  const term = useDebounced(q, 250);
+  const list = useConversations({ q: term || undefined, sort });
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/ai/conversations/${id}`),
+    onSuccess: async (_r, id) => {
+      setDeleting(null);
+      onDeleted(id);
+      await qc.invalidateQueries({ queryKey: ['ai-conversations'] });
+    },
+  });
+  return (
+    <Stack spacing={1.5}>
+      <Stack direction="row" spacing={1} alignItems="center">
+        <TextField size="small" fullWidth label="Geçmişte ara" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as 'newest' | 'oldest')} inputProps={{ 'aria-label': 'Sıralama' }}>
+          <MenuItem value="newest">En yeni</MenuItem>
+          <MenuItem value="oldest">En eski</MenuItem>
+        </Select>
+      </Stack>
+      <ErrorAlert error={list.error} />
+      {list.isPending ? (
+        <Loading rows={2} />
+      ) : list.data!.items.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          {term ? 'Aramaya uyan konuşma yok.' : 'Henüz konuşma yok.'}
+        </Typography>
+      ) : (
+        <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Konuşma geçmişi">
+          {list.data!.items.map((c) => (
+            <Stack
+              key={c.id}
+              component="li"
+              direction="row"
+              alignItems="center"
+              sx={{ border: '1px solid', borderColor: c.id === activeId ? 'text.primary' : 'divider', borderRadius: 2, pl: 1.5 }}
+            >
+              <Box sx={{ flex: 1, minWidth: 0, py: 0.75, cursor: 'pointer' }} onClick={() => onOpen(c.id)}>
+                <Typography variant="body2" noWrap fontWeight={600}>
+                  {c.title}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {fmtDateTime(c.lastMessageAt)} · {c.messageCount} mesaj · {c.creditsUsed ? fmtCredits(c.creditsUsed) : 'kredisiz'}
+                </Typography>
+              </Box>
+              <Tooltip title="Konuşmayı sil">
+                <IconButton aria-label={`${c.title} konuşmasını sil`} onClick={() => setDeleting({ id: c.id, title: c.title })}>
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <Typography variant="caption" color="text.secondary">
+        Konuşmalar yalnızca size görünür ve {list.data?.retentionDays ?? 90} gün saklanır.
+      </Typography>
+      <ConfirmDialog
+        open={!!deleting}
+        title="Konuşma silinsin mi?"
+        text={`"${deleting?.title ?? ''}" konuşması ve bütün mesajları kalıcı olarak silinir.`}
+        confirmLabel="Sil"
+        danger
+        busy={remove.isPending}
+        error={remove.error}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onClose={() => setDeleting(null)}
+      />
+    </Stack>
+  );
+}
+
+export function AssistantPanel({ onClose, compact = false }: { onClose?: () => void; compact?: boolean }) {
+  const overview = useAiOverview();
+  const { api, user } = useSession();
+  const qc = useQueryClient();
+  const [view, setView] = useState<View>('chat');
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const conversation = useConversation(conversationId);
+  const [pending, setPending] = useState<AiMessage[]>([]);
+  const [text, setText] = useState('');
+  const [model, setModel] = useState('auto');
+  const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [presetQ, setPresetQ] = useState('');
+  const [category, setCategory] = useState<AiCategory | 'ALL'>('ALL');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const ask = useMutation({
+    mutationFn: (body: object) => api.post<AskResponse>('/ai/ask', body),
+    onSuccess: async (res) => {
+      setConversationId(res.conversation.id);
+      setPending(res.messages);
+      setText('');
+      setAttachment(null);
+      await Promise.all(AI_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    },
+  });
+
+  useEffect(() => {
+    // Sunucudaki konuşma gelince geçici mesajlar bırakılır.
+    if (conversation.data) setPending([]);
+  }, [conversation.data]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [conversation.data, pending]);
+
+  const messages = useMemo(() => {
+    const saved = conversation.data?.messages ?? [];
+    const ids = new Set(saved.map((m) => m.id));
+    return [...saved, ...pending.filter((m) => !ids.has(m.id))];
+  }, [conversation.data, pending]);
+
+  if (overview.isPending) return <Loading rows={3} />;
+  if (overview.error) return <ErrorAlert error={overview.error} onRetry={() => overview.refetch()} />;
+  const o = overview.data!;
+  const featured = o.presets.filter((p) => p.featured);
+  const filtered = filterPresets(o.presets, presetQ, category);
+  const firstName = (user?.fullName ?? '').split(/\s+/)[0];
+  const canFree = o.features.freeText;
+  const canDoc = o.features.document;
+
+  const send = (body: { text: string; tool?: string }) => {
+    if (ask.isPending) return;
+    ask.mutate({ ...body, ...(conversationId ? { conversationId } : {}), ...(model !== 'auto' ? { model } : {}), ...(attachment ? { attachment } : {}) });
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    send({ text: t });
+  };
+  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      setAttachment(await readAttachment(f));
+      setAttachError(null);
+    } catch (err) {
+      setAttachError(err instanceof AttachmentError ? err.message : 'Belge okunamadı.');
+    }
+  };
+  const fresh = () => {
+    setConversationId(null);
+    setPending([]);
+    setView('chat');
+    ask.reset();
+  };
+
+  return (
+    <Stack spacing={1.5} sx={{ height: '100%', minHeight: 0 }}>
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
+          Asistan
+        </Typography>
+        <Tooltip title={`Bu ay kalan: ${fmtCredits(o.balance.balance)} (aylık ${fmtCredits(o.balance.monthly.granted)})`}>
+          <span>
+            <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
+          </span>
+        </Tooltip>
+        <Tooltip title="Yeni konuşma">
+          <IconButton aria-label="Yeni konuşma" onClick={fresh}>
+            <AddCommentIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Geçmiş">
+          <IconButton aria-label="Konuşma geçmişi" aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
+            <HistoryIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        {onClose && (
+          <IconButton aria-label="Asistanı kapat" onClick={onClose}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        )}
+      </Stack>
+
+      {!o.features.assistant && <Alert severity="info">Asistan yapay zekâ ayarlarında kapatılmış.</Alert>}
+
+      {view === 'history' ? (
+        <History
+          activeId={conversationId}
+          onOpen={(id) => {
+            setConversationId(id);
+            setPending([]);
+            setView('chat');
+          }}
+          onDeleted={(id) => id === conversationId && fresh()}
+        />
+      ) : (
+        <>
+          <Box sx={{ flex: 1, minHeight: compact ? 200 : 280, overflowY: 'auto' }}>
+            {messages.length === 0 ? (
+              <Stack spacing={1.5}>
+                <Typography variant="h5" component="p">
+                  {o.greeting}
+                  {firstName ? `, ${firstName}` : ''}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.
+                </Typography>
+                {o.presets.length === 0 ? (
+                  <Alert severity="info">Yetkinizde yanıtlayabileceğim hazır soru yok.</Alert>
+                ) : (
+                  <Stack spacing={0.75} aria-label="Önerilen sorular">
+                    {featured.map((p) => (
+                      <Button key={p.key} variant="outlined" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })} disabled={!o.features.assistant}>
+                        {p.question}
+                      </Button>
+                    ))}
+                    <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setMore((v) => !v)} aria-expanded={more}>
+                      {more ? 'Daha az soru' : 'Daha fazla soru'}
+                    </Button>
+                  </Stack>
+                )}
+                {more && (
+                  <Stack spacing={1}>
+                    <TextField size="small" label="Soru ara" value={presetQ} onChange={(e) => setPresetQ(e.target.value)} />
+                    <ToggleButtonGroup size="small" exclusive value={category} onChange={(_e, v) => v && setCategory(v)} aria-label="Soru kategorisi" sx={{ flexWrap: 'wrap' }}>
+                      <ToggleButton value="ALL">Hepsi</ToggleButton>
+                      {o.categories.map((c) => (
+                        <ToggleButton key={c.key} value={c.key}>
+                          {c.label}
+                        </ToggleButton>
+                      ))}
+                    </ToggleButtonGroup>
+                    {filtered.length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">
+                        Bu kategoride yetkinize uyan soru yok.
+                      </Typography>
+                    ) : (
+                      <Stack spacing={0.5} aria-label="Bütün sorular">
+                        {filtered.map((p) => (
+                          <Button key={p.key} size="small" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })}>
+                            {p.question}
+                          </Button>
+                        ))}
+                      </Stack>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+            ) : (
+              <Stack spacing={1.5} aria-live="polite">
+                {conversation.isFetching && !conversation.data && <Loading rows={2} />}
+                {messages.map((m) => (
+                  <MessageBubble key={m.id} m={m} onPick={(key, question) => send({ text: question, tool: key })} />
+                ))}
+                <div ref={endRef} />
+              </Stack>
+            )}
+          </Box>
+
+          <ErrorAlert error={ask.error ?? conversation.error} />
+          {attachError && <Alert severity="warning">{attachError}</Alert>}
+          {!canFree && (
+            <Typography variant="caption" color="text.secondary">
+              {o.providerAvailable
+                ? 'Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.'
+                : 'Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.'}
+            </Typography>
+          )}
+          {o.balance.exhausted && <Alert severity="warning">Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.</Alert>}
+
+          <Box component="form" onSubmit={submit}>
+            {attachment && (
+              <Chip size="small" sx={{ mb: 1 }} label={`Belge: ${attachment.name}`} onDelete={() => setAttachment(null)} />
+            )}
+            <TextField
+              fullWidth
+              size="small"
+              multiline
+              maxRows={4}
+              label="Sorunuzu yazın"
+              value={text}
+              onChange={(e) => setText(e.target.value.slice(0, 2000))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) submit(e);
+              }}
+              disabled={!o.features.assistant}
+              slotProps={{
+                input: {
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Tooltip title={canDoc ? 'Belge ekle (.txt, .csv, .md, .json)' : 'Belge okuma için sağlayıcı gerekir'}>
+                        <span>
+                          <IconButton aria-label="Belge ekle" onClick={() => fileRef.current?.click()} disabled={!o.features.assistant}>
+                            <AttachFileIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                      <IconButton type="submit" aria-label="Gönder" disabled={!text.trim() || ask.isPending || !o.features.assistant}>
+                        <SendIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            <input ref={fileRef} type="file" hidden accept=".txt,.csv,.md,.json,text/plain,text/csv,application/json" onChange={onFile} data-testid="ai-file" />
+          </Box>
+          {o.models.length > 0 && (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography variant="caption" color="text.secondary">
+                Model
+              </Typography>
+              <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': 'Model' }} sx={{ minWidth: 200 }}>
+                <MenuItem value="auto">Otomatik</MenuItem>
+                {modelsByProvider(o.models).flatMap((g) => [
+                  <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
+                  ...g.models.map((m) => (
+                    <MenuItem key={m.key} value={m.key}>
+                      {m.label} · {multiplierLabel(m.creditMultiplier)}
+                      {m.recommended ? ' · Önerilen' : ''}
+                    </MenuItem>
+                  )),
+                ])}
+              </Select>
+            </Stack>
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}

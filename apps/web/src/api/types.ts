@@ -3080,7 +3080,19 @@ export interface ShiftWeekSummary {
   costVisible: boolean;
   salesVisible: boolean;
   lookbackWeeks: number;
-  people: { membershipId: string; personName: string; branchMinutes: number; weekMinutes: number; shiftCount: number; overLimit: boolean }[];
+  people: {
+    membershipId: string;
+    personName: string;
+    branchMinutes: number;
+    weekMinutes: number;
+    shiftCount: number;
+    overLimit: boolean;
+    /** 56. aşama: kişiye geçerli haftalık sınır, kaynağı ve hedef. */
+    limitMinutes?: number | null;
+    limitSource?: 'PERSON' | 'ROLE' | 'BUSINESS';
+    targetMinutes?: number | null;
+    workMode?: 'FULL_TIME' | 'PART_TIME' | 'ON_CALL' | null;
+  }[];
   leaves: {
     id: string;
     membershipId: string;

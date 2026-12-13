@@ -1,0 +1,266 @@
+/**
+ * Dış asistan bağlantıları (MCP): ChatGPT, Claude gibi bir asistanın,
+ * kişinin kendi yetkisiyle işletme verisini OKUMASI için kişiye özel jeton.
+ *
+ *  - Jeton yalnızca oluşturulurken bir kez gösterilir; veritabanında
+ *    SHA-256 özeti tutulur.
+ *  - En çok 90 gün geçerlidir; süresi dolan ya da iptal edilen jeton çalışmaz.
+ *  - Jeton yetki taşımaz: her çağrıda kişinin güncel yetkisi yeniden okunur.
+ *    Rolü daraltılan, hesaptan çıkarılan ya da modülü kapatılan kişinin
+ *    jetonu da aynı anda daralır ya da durur.
+ *  - Yazma aracı yoktur.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash, randomBytes } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { loadAiSettings } from './ai.service';
+import { ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
+
+export const MCP_TOKEN_PREFIX = 'ikm_';
+/** Kişi başı aynı anda etkin bağlantı sayısı. */
+export const MAX_ACTIVE_CONNECTIONS = 10;
+export const MAX_CONNECTION_DAYS = 90;
+const DEFAULT_DAYS = 30;
+const DAY = 86_400_000;
+
+export function hashMcpToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function newMcpToken(): string {
+  return MCP_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+}
+
+export interface ResolvedConnection {
+  connection_id: string;
+  account_id: string;
+  membership_id: string;
+  user_id: string;
+  expires_at: Date;
+}
+
+export type ConnectionStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+
+export const CONNECTION_STATUS_LABEL: Record<ConnectionStatus, string> = {
+  ACTIVE: 'Etkin',
+  EXPIRED: 'Süresi doldu',
+  REVOKED: 'İptal edildi',
+};
+
+type ConnectionRow = Prisma.AiConnectionGetPayload<object>;
+
+const statusOf = (c: Pick<ConnectionRow, 'revokedAt' | 'expiresAt'>, now: Date): ConnectionStatus =>
+  c.revokedAt ? 'REVOKED' : c.expiresAt <= now ? 'EXPIRED' : 'ACTIVE';
+
+@Injectable()
+export class AiConnectionsService {
+  now: () => Date = () => new Date();
+
+  constructor(private readonly db: PrismaService) {}
+
+  private view(c: ConnectionRow, now: Date, names: Map<string, string>, mine: string) {
+    const status = statusOf(c, now);
+    return {
+      id: c.id,
+      name: c.name,
+      prefix: c.prefix,
+      categories: c.categories,
+      membershipId: c.membershipId,
+      personName: names.get(c.membershipId) ?? 'Ayrılan kişi',
+      mine: c.membershipId === mine,
+      status,
+      statusLabel: CONNECTION_STATUS_LABEL[status],
+      createdAt: c.createdAt,
+      expiresAt: c.expiresAt,
+      daysLeft: status === 'ACTIVE' ? Math.max(0, Math.ceil((c.expiresAt.getTime() - now.getTime()) / DAY)) : 0,
+      lastUsedAt: c.lastUsedAt,
+      lastTool: c.lastTool,
+      callCount: c.callCount,
+      revokedAt: c.revokedAt,
+      archivedAt: c.archivedAt,
+    };
+  }
+
+  private async names(tx: Tx, ids: string[]) {
+    if (!ids.length) return new Map<string, string>();
+    const rows = await tx.membership.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, user: { select: { fullName: true } } } });
+    return new Map(rows.map((r) => [r.id, r.user.fullName]));
+  }
+
+  async list(access: Access, q: ConnectionQueryDto) {
+    const all = q.all === 'true';
+    if (all && !access.has('AI_MANAGE')) throw new ForbiddenException('Hesaptaki bütün bağlantıları görmek için yapay zekâ yönetimi yetkisi gerekir.');
+    const archived = q.archived === 'true';
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const settings = await loadAiSettings(tx, access.accountId);
+      const rows = await tx.aiConnection.findMany({
+        where: { ...(all ? {} : { membershipId: access.membershipId }), archivedAt: archived ? { not: null } : null },
+        orderBy: [{ createdAt: 'desc' }],
+        take: 500,
+      });
+      const names = await this.names(tx, rows.map((r) => r.membershipId));
+      const items = rows.map((r) => this.view(r, now, names, access.membershipId));
+      const ids = rows.map((r) => r.id);
+      const calls = ids.length
+        ? await tx.aiConnectionCall.findMany({ where: { connectionId: { in: ids } }, orderBy: { createdAt: 'desc' }, take: 30 })
+        : [];
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const counts = await tx.aiConnection.groupBy({
+        by: ['archivedAt'],
+        where: all ? {} : { membershipId: access.membershipId },
+        _count: { _all: true },
+      });
+      const archivedCount = counts.filter((c) => c.archivedAt !== null).reduce((a, c) => a + c._count._all, 0);
+      return {
+        connectionsEnabled: settings.connectionsEnabled,
+        canManage: access.has('AI_MANAGE'),
+        maxActive: MAX_ACTIVE_CONNECTIONS,
+        maxDays: MAX_CONNECTION_DAYS,
+        items,
+        totals: {
+          active: items.filter((i) => i.status === 'ACTIVE').length,
+          revoked: items.filter((i) => i.status === 'REVOKED').length,
+          expired: items.filter((i) => i.status === 'EXPIRED').length,
+          archived: archivedCount,
+        },
+        recentCalls: calls.map((c) => ({
+          id: c.id,
+          connectionId: c.connectionId,
+          connectionName: byId.get(c.connectionId)?.name ?? '',
+          personName: byId.get(c.connectionId)?.personName ?? '',
+          method: c.method,
+          tool: c.tool,
+          ok: c.ok,
+          error: c.error,
+          durationMs: c.durationMs,
+          createdAt: c.createdAt,
+        })),
+      };
+    });
+  }
+
+  async create(access: Access, dto: CreateConnectionDto) {
+    const now = this.now();
+    const days = dto.days ?? DEFAULT_DAYS;
+    if (days > MAX_CONNECTION_DAYS) throw new BadRequestException('Bağlantı en çok 90 gün geçerli olabilir.');
+    return this.db.run(access, async (tx) => {
+      const settings = await loadAiSettings(tx, access.accountId);
+      if (!settings.connectionsEnabled) {
+        throw new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message: 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.' });
+      }
+      const active = await tx.aiConnection.count({ where: { membershipId: access.membershipId, revokedAt: null, expiresAt: { gt: now } } });
+      if (active >= MAX_ACTIVE_CONNECTIONS) {
+        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_LIMIT', message: `En çok ${MAX_ACTIVE_CONNECTIONS} etkin bağlantınız olabilir. Kullanmadığınız bir bağlantıyı iptal edin.` });
+      }
+      const token = newMcpToken();
+      const row = await tx.aiConnection.create({
+        data: {
+          accountId: access.accountId,
+          membershipId: access.membershipId,
+          userId: access.userId,
+          name: dto.name,
+          prefix: token.slice(0, 10),
+          tokenHash: hashMcpToken(token),
+          categories: [...new Set(dto.categories ?? [])],
+          expiresAt: new Date(now.getTime() + days * DAY),
+        },
+      });
+      await audit(tx, access, {
+        action: 'ai.connection_created',
+        entityType: 'AI_CONNECTION',
+        entityId: row.id,
+        meta: { name: row.name, days, categories: row.categories },
+      });
+      const names = await this.names(tx, [row.membershipId]);
+      return { connection: this.view(row, now, names, access.membershipId), token };
+    });
+  }
+
+  private async editable(tx: Tx, access: Access, id: string) {
+    const c = await tx.aiConnection.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Bağlantı bulunamadı.');
+    if (c.membershipId !== access.membershipId && !access.has('AI_MANAGE')) throw new NotFoundException('Bağlantı bulunamadı.');
+    return c;
+  }
+
+  async revoke(access: Access, id: string) {
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const c = await this.editable(tx, access, id);
+      if (c.revokedAt) return { ok: true, alreadyRevoked: true };
+      await tx.aiConnection.update({ where: { id }, data: { revokedAt: now, revokedById: access.membershipId } });
+      await audit(tx, access, {
+        action: 'ai.connection_revoked',
+        entityType: 'AI_CONNECTION',
+        entityId: id,
+        meta: { name: c.name, owner: c.membershipId, byManager: c.membershipId !== access.membershipId },
+      });
+      return { ok: true, alreadyRevoked: false };
+    });
+  }
+
+  async archive(access: Access, id: string) {
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const c = await this.editable(tx, access, id);
+      if (statusOf(c, now) === 'ACTIVE') {
+        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_ACTIVE', message: 'Etkin bağlantı arşivlenemez; önce iptal edin.' });
+      }
+      if (c.archivedAt) return { ok: true, archived: 0 };
+      await tx.aiConnection.update({ where: { id }, data: { archivedAt: now } });
+      await audit(tx, access, { action: 'ai.connection_archived', entityType: 'AI_CONNECTION', entityId: id, meta: { name: c.name, count: 1 } });
+      return { ok: true, archived: 1 };
+    });
+  }
+
+  /** İptal edilen ve süresi dolan bağlantıları topluca arşivler. */
+  async archiveInactive(access: Access, all: boolean) {
+    if (all && !access.has('AI_MANAGE')) throw new ForbiddenException('Hesaptaki bütün bağlantılar için yapay zekâ yönetimi yetkisi gerekir.');
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const where: Prisma.AiConnectionWhereInput = {
+        ...(all ? {} : { membershipId: access.membershipId }),
+        archivedAt: null,
+        OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }],
+      };
+      const { count } = await tx.aiConnection.updateMany({ where, data: { archivedAt: now } });
+      if (count) {
+        await audit(tx, access, { action: 'ai.connection_archived', entityType: 'AI_CONNECTION', entityId: access.accountId, meta: { count, all } });
+      }
+      return { ok: true, archived: count };
+    });
+  }
+
+  /** Jetonu çözer; geçersiz ya da iptal edilmişse null. */
+  async resolve(raw: string | null): Promise<ResolvedConnection | null> {
+    if (!raw || !raw.startsWith(MCP_TOKEN_PREFIX) || raw.length > 200) return null;
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<ResolvedConnection[]>(Prisma.sql`SELECT connection_id, account_id, membership_id, user_id, expires_at FROM ai_connection_resolve(${hashMcpToken(raw)})`),
+    );
+    return rows[0] ?? null;
+  }
+
+  async categoriesOf(accountId: string, connectionId: string): Promise<string[]> {
+    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true } }));
+    return c?.categories ?? [];
+  }
+
+  /** Her çağrı kaydedilir; bağlantının son kullanımı güncellenir. */
+  async record(accountId: string, connectionId: string, call: { method: string; tool: string | null; ok: boolean; error: string | null; durationMs: number }) {
+    const now = this.now();
+    await this.db.run({ accountId }, async (tx) => {
+      await tx.aiConnectionCall.create({
+        data: { accountId, connectionId, method: call.method, tool: call.tool, ok: call.ok, error: call.error?.slice(0, 300) ?? null, durationMs: Math.max(0, Math.round(call.durationMs)), createdAt: now },
+      });
+      await tx.aiConnection.update({
+        where: { id: connectionId },
+        data: { lastUsedAt: now, callCount: { increment: 1 }, ...(call.tool ? { lastTool: call.tool } : {}) },
+      });
+    });
+  }
+}

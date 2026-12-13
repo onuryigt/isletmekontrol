@@ -62,6 +62,9 @@ import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
+import { NoPlanNotice, QuickShiftStrip, SuggestPlanButton, useQuickAssign } from './ShiftSuggest';
+import type { QuickShift } from '../../api/phase41';
+import { targetText } from '../../lib/shiftSuggest';
 import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
 import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
@@ -163,6 +166,8 @@ export function ShiftPlanPage() {
   const [search, setSearch] = useSearchParams();
   const [applying, setApplying] = useState<{ templateId?: string; copyFrom?: string } | null>(() => (search.get('sablon') ? { templateId: search.get('sablon')! } : null));
   const [savingWeek, setSavingWeek] = useState(false);
+  // Hazır vardiya şeridi (56. aşama): seçiliyken hücredeki + doğrudan ekler.
+  const [armed, setArmed] = useState<QuickShift | null>(null);
   const closeApply = () => {
     setApplying(null);
     if (search.has('sablon')) {
@@ -192,6 +197,9 @@ export function ShiftPlanPage() {
   const personSummary = (membershipId: string) => sum?.people.find((p) => p.membershipId === membershipId);
   const daySummary = (d: Date) => sum?.days.find((x) => x.date === dayKey(d));
   const branchName = branches.data?.find((b) => b.id === branchId)?.name ?? '';
+  const businessId = branches.data?.find((b) => b.id === branchId)?.businessId;
+  const quick = useQuickAssign(branchId ?? '', (day, membershipId, start, end) => setEditing({ day, membershipId, start, end }));
+  useEffect(() => setArmed(null), [branchId]);
   const openShiftIds = useMemo(() => new Set((requests.data ?? []).flatMap((r) => [r.shift.id, ...(r.targetShift ? [r.targetShift.id] : [])])), [requests.data]);
 
   const people: StaffPerson[] = useMemo(() => {
@@ -251,6 +259,7 @@ export function ShiftPlanPage() {
         )}
         {canManage && branchId && (
           <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
+            <SuggestPlanButton branchId={branchId} weekStart={weekStart} onApplied={setLeaveNotice} />
             <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
               Şablondan oluştur
             </Button>
@@ -282,6 +291,15 @@ export function ShiftPlanPage() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, '@media print': { display: 'none' } }}>
           Hücredeki kutuya saat aralığını yazıp Enter'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.
         </Typography>
+      )}
+      {canManage && branchId && <QuickShiftStrip businessId={businessId} armed={armed} onArm={setArmed} />}
+      {quick.problem && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={quick.clear}>
+          {quick.problem}
+        </Alert>
+      )}
+      {canManage && staff.data && shifts.data && (
+        <NoPlanNotice names={(staff.data ?? []).filter((p) => !shifts.data!.some((s) => s.membershipId === p.membershipId)).map((p) => p.fullName)} />
       )}
       {sum && <WeekTiles summary={sum} />}
       {sum && <WeekAlerts summary={sum} />}
@@ -343,8 +361,13 @@ export function ShiftPlanPage() {
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       {p.roleName ? `${p.roleName} · ` : ''}
-                      <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={sum?.weeklyLimitMinutes ?? null} />
+                      <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={personSummary(p.membershipId)?.limitMinutes ?? sum?.weeklyLimitMinutes ?? null} />
                     </Typography>
+                    {canManage && sum && (
+                      <Typography variant="caption" color="text.secondary" component="div" data-testid="person-target">
+                        {targetText(personSummary(p.membershipId))}
+                      </Typography>
+                    )}
                   </TableCell>
                   {days.map((d, colIndex) => (
                     <TableCell key={d.toISOString()} align="center" sx={(t) => ({ verticalAlign: 'top', bgcolor: dayKey(d) === todayKey ? dsOf(t).surface2 : undefined })}>
@@ -399,8 +422,9 @@ export function ShiftPlanPage() {
                         {canManage && (
                           <IconButton
                             size="small"
-                            aria-label={`${p.fullName} ${fmtDay(d)} vardiya ekle`}
-                            onClick={() => setEditing({ day: dayKey(d), membershipId: p.membershipId })}
+                            aria-label={armed ? `${p.fullName} ${fmtDay(d)} ${armed.name} ekle` : `${p.fullName} ${fmtDay(d)} vardiya ekle`}
+                            disabled={quick.busy}
+                            onClick={() => (armed ? quick.assign(armed, dayKey(d), p.membershipId) : setEditing({ day: dayKey(d), membershipId: p.membershipId }))}
                             sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}
                           >
                             <AddIcon fontSize="small" />
@@ -478,7 +502,7 @@ export function ShiftPlanPage() {
         <ShiftDialog
           editing={editing}
           branchId={branchId}
-          businessId={branches.data?.find((b) => b.id === branchId)?.businessId}
+          businessId={businessId}
           people={people}
           availabilityOf={availability.data ? availabilityOf : undefined}
           weekDays={days}
