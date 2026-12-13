@@ -806,7 +806,7 @@ export function SaleScreen({
   }, []);
 
   return (
-    <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+    <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
       <PosShellContext.Provider value={shell}>
       <TopBar
         branchName={terminal.branchName}

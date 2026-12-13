@@ -78,8 +78,15 @@ export const HISTORY_SCREEN = 'onceki';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Bugün (yerel) YYYY-AA-GG. */
-export function localDay(d = new Date()): string {
+/** Bugün YYYY-AA-GG (verilirse şubenin saat diliminde, yoksa cihazın). */
+export function localDay(d = new Date(), timeZone?: string): string {
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    } catch {
+      /* bilinmeyen saat dilimi: cihazın günü */
+    }
+  }
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -91,16 +98,16 @@ export function shiftDay(day: string, n: number): string {
   return localDay(new Date(y, m - 1, d + n));
 }
 
-/** Varsayılan süzgeç: bugün. */
-export function defaultFilter(now = new Date()): ReceiptFilter {
-  const today = localDay(now);
+/** Varsayılan süzgeç: bugün (şubenin saat diliminde). */
+export function defaultFilter(now = new Date(), timeZone?: string): ReceiptFilter {
+  const today = localDay(now, timeZone);
   return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', page: 1 };
 }
 
 /** Adresten süzgeç (geçersiz değerler varsayılana düşer). */
-export function filterFromSearch(search: string, now = new Date()): ReceiptFilter {
+export function filterFromSearch(search: string, now = new Date(), timeZone?: string): ReceiptFilter {
   const p = new URLSearchParams(search);
-  const f = defaultFilter(now);
+  const f = defaultFilter(now, timeZone);
   const get = (k: keyof ReceiptFilter) => p.get(URL_KEYS[k])?.trim() ?? '';
   if (DAY.test(get('from'))) f.from = get('from');
   if (DAY.test(get('to'))) f.to = get('to');
@@ -116,9 +123,9 @@ export function filterFromSearch(search: string, now = new Date()): ReceiptFilte
 }
 
 /** Süzgeci adrese yazar (varsayılan değerler yazılmaz); diğer parametreler korunur. */
-export function filterToSearch(f: ReceiptFilter, current: string, extra: Record<string, string | null> = {}, now = new Date()): string {
+export function filterToSearch(f: ReceiptFilter, current: string, extra: Record<string, string | null> = {}, now = new Date(), timeZone?: string): string {
   const p = new URLSearchParams(current);
-  const d = defaultFilter(now);
+  const d = defaultFilter(now, timeZone);
   for (const k of Object.keys(URL_KEYS) as (keyof ReceiptFilter)[]) {
     const v = String(f[k] ?? '');
     if (v && v !== String(d[k])) p.set(URL_KEYS[k], v);

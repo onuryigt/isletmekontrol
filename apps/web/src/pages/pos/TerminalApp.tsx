@@ -165,13 +165,14 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
-  const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search));
+  const tz = home.terminal.timezone;
+  const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
   const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
   useEffect(() => {
     const { pathname, search, hash } = window.location;
-    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }) : filterToSearch(defaultFilter(), search, { ekran: null, adisyon: null });
+    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: null, adisyon: null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
-  }, [historyOpen, hFilter, hDetail]);
+  }, [historyOpen, hFilter, hDetail, tz]);
   const historyOptions = useMemo(
     () => ({
       staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
@@ -308,6 +309,7 @@ export function TerminalApp({
         filter={hFilter}
         detailId={hDetail}
         options={historyOptions}
+        timeZone={tz}
         load={loadReceipts}
         loadDetail={loadReceipt}
         onFilter={setHFilter}
@@ -315,7 +317,7 @@ export function TerminalApp({
         onClose={() => {
           setHistoryOpen(false);
           setHDetail(null);
-          setHFilter(defaultFilter());
+          setHFilter(defaultFilter(new Date(), tz));
         }}
       />
     </OskProvider>

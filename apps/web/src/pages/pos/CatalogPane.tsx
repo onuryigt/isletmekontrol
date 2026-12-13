@@ -427,7 +427,7 @@ export function CatalogPane({
                     </Typography>
                   )}
                 </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', pr: detail ? 4 : 0 }}>
                   <Typography sx={{ ...displayNumberSx, fontSize: 18 }}>
                     {fmtMoney(item.price)}
                     {kg && (

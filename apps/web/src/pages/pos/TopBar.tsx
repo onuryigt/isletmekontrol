@@ -116,11 +116,11 @@ export function TopBar({
             <PauseCircleOutlineIcon />
           </Badge>
         }
-        sx={{ borderColor: ds.line2 }}
+        sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none' }}
       >
         Bekleyenler ({openCount})
       </Button>
-      <Button variant="outlined" color="inherit" onClick={onRecent} startIcon={<HistoryIcon />} sx={{ borderColor: ds.line2 }}>
+      <Button variant="outlined" color="inherit" onClick={onRecent} startIcon={<HistoryIcon />} sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none', ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }}>
         Son satışlar
       </Button>
         </>

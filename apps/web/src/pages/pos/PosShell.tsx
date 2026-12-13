@@ -169,7 +169,7 @@ export function StatusIndicator({ status, bridgeName }: { status: StatusParts; b
   }
   return (
     <Tooltip title={title}>
-      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`Bağlantı durumu: ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none' }}>
+      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`Bağlantı durumu: ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none', display: { xs: 'none', lg: 'flex' } }}>
         {sum.parts.map((p) => {
           const Icon = ICON[p.key];
           return <Icon key={p.key} aria-hidden sx={{ fontSize: 18, color: p.state === 'ok' ? ds.good : ds.ink3, opacity: p.state === 'none' ? 0.45 : 1 }} />;

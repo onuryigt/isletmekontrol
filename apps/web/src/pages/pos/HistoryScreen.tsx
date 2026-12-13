@@ -48,6 +48,8 @@ import { childRows } from './TicketPanel';
 import { displayNumberSx } from './ui';
 
 export const HISTORY_PAGE_SIZE = 20;
+/** Boş değerde "Tümü" görünsün, etiket yukarıda dursun. */
+const SELECT_SLOT = { inputLabel: { shrink: true }, select: { displayEmpty: true } } as const;
 
 export interface HistoryOptions {
   staff: { membershipId: string; name: string }[];
@@ -66,6 +68,7 @@ export function HistoryScreen({
   filter,
   detailId,
   options,
+  timeZone,
   load,
   loadDetail,
   onFilter,
@@ -76,6 +79,8 @@ export function HistoryScreen({
   filter: ReceiptFilter;
   detailId: string | null;
   options: HistoryOptions;
+  /** Şubenin saat dilimi ("bugün" ve varsayılan süzgeç). */
+  timeZone?: string;
   load(query: string): Promise<ReceiptPage>;
   loadDetail(id: string): Promise<ReceiptDetail>;
   onFilter(f: ReceiptFilter): void;
@@ -113,9 +118,9 @@ export function HistoryScreen({
 
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
-    const d = defaultFilter();
+    const d = defaultFilter(new Date(), timeZone);
     return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number);
-  }, [filter]);
+  }, [filter, timeZone]);
 
   return (
     <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
@@ -136,12 +141,12 @@ export function HistoryScreen({
         <Box component="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(4, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
           <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
           <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
-          <TextField size="small" select label="Durum" value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
+          <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="PAID">Ödenen</MenuItem>
             <MenuItem value="CANCELLED">İptal</MenuItem>
           </TextField>
-          <TextField size="small" select label="Masa" value={filter.table} onChange={(e) => set({ table: e.target.value })}>
+          <TextField size="small" select label="Masa" slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="QUICK">Masasız (hızlı satış)</MenuItem>
             {options.tables.map((t) => (
@@ -150,7 +155,7 @@ export function HistoryScreen({
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Personel" value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
+          <TextField size="small" select label="Personel" slotProps={SELECT_SLOT} value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
             {options.staff.map((s) => (
               <MenuItem key={s.membershipId} value={s.membershipId}>
@@ -158,7 +163,7 @@ export function HistoryScreen({
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Ödeme yöntemi" value={filter.method} onChange={(e) => set({ method: e.target.value })}>
+          <TextField size="small" select label="Ödeme yöntemi" slotProps={SELECT_SLOT} value={filter.method} onChange={(e) => set({ method: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
             {options.methods.map((m) => (
               <MenuItem key={m.id} value={m.id}>
@@ -173,7 +178,7 @@ export function HistoryScreen({
             onChange={(e) => set({ number: e.target.value.replace(/\D/g, '').slice(0, 8) })}
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
-          <Button color="inherit" startIcon={<FilterAltOffOutlinedIcon />} disabled={!filtered} onClick={() => onFilter(defaultFilter())} sx={{ minHeight: 40, justifySelf: 'start' }}>
+          <Button color="inherit" startIcon={<FilterAltOffOutlinedIcon />} disabled={!filtered} onClick={() => onFilter(defaultFilter(new Date(), timeZone))} sx={{ minHeight: 40, justifySelf: 'start' }}>
             Temizle
           </Button>
         </Box>
@@ -368,7 +373,7 @@ function ReceiptDrawer({ id, load, onClose }: { id: string | null; load(id: stri
   }, [id, load, tick]);
 
   return (
-    <Drawer anchor="right" open={!!id} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
+    <Drawer anchor="right" open={!!id} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id="pos-receipt-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
           {d ? `Adisyon #${d.number}` : 'Adisyon'}

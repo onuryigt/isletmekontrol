@@ -90,7 +90,7 @@ export function PinScreen({
         </Box>
         <MoreMenu locked />
       </Box>
-      <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 4 } }}>
+      <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
         {selected ? (
           <PinPad
             staff={selected}
@@ -304,7 +304,7 @@ function PinPad({
         </Box>
       )}
       <Box role="status" aria-live="polite" aria-label={`PIN: ${pin.length} hane girildi`} sx={{ display: 'flex', gap: 1.5, height: 20, alignItems: 'center' }}>
-        {Array.from({ length: PIN_MAX }, (_, i) => (
+        {Array.from({ length: autoLength ?? PIN_MAX }, (_, i) => (
           <Box
             key={i}
             sx={{
@@ -357,7 +357,7 @@ function PinPad({
         })}
       </Box>
       <Typography variant="caption" color="text.secondary" textAlign="center">
-        PIN {PIN_MIN}–{PIN_MAX} hanedir. Klavyeden de yazabilirsiniz; Enter ile girin.
+        {autoLength ? `PIN ${autoLength} hanedir; son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.` : `PIN ${PIN_MIN}–${PIN_MAX} hanedir. Klavyeden de yazabilirsiniz; Enter ile girin.`}
       </Typography>
     </Stack>
   );

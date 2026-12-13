@@ -15,6 +15,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { methodKeys } from '../../lib/posD1a';
+import { durationText, minutesSince } from '../../lib/posFloor';
 import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
@@ -124,8 +125,9 @@ export function TicketPanel({
           </Typography>
           {/* D1-8 (A·S-07): açılış saati ve ürün adedi */}
           {ticket?.number ? (
-            <Typography variant="caption" color="text.secondary" component="p" aria-label={`Açılış ${timeOf(ticket.openedAt)}, ${qtyText(ticket.itemCount)} ürün`} sx={{ lineHeight: 1.3 }}>
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
               Açılış {timeOf(ticket.openedAt)} · {qtyText(ticket.itemCount)} ürün
+              {ticket.lastOrderAt ? ` · son sipariş ${sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}` : ''}
             </Typography>
           ) : hasLines ? (
             <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
@@ -335,7 +337,7 @@ export function TicketPanel({
                     borderColor: primary ? undefined : ds.line2,
                     ...ring,
                   }}
-                  endIcon={key ? <Kbd sx={primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key}</Kbd> : undefined}
+                  endIcon={key ? <Kbd sx={{ ...(primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : {}), ...(fast ? { display: { xs: 'none', lg: 'inline-flex' } } : {}) }}>{key}</Kbd> : undefined}
                 >
                   <Box component="span" sx={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {m.name}
@@ -397,5 +399,8 @@ export function childRows(children: readonly TicketChildLine[], depth = 0): Chil
   }
   return out;
 }
+
+/** "az önce" ya da "12 dk önce". */
+const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az önce' : `${durationText(min)} önce`);
 
 const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '10px', width: 44, height: 44 });
