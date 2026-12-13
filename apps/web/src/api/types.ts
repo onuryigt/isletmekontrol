@@ -696,6 +696,9 @@ export interface AttendanceRecord {
   branchName: string;
   membershipId: string;
   personName: string;
+  /** 41. aşama: role göre süzmek için. */
+  roleId?: string;
+  roleName?: string;
   clockInAt: string;
   clockOutAt: string | null;
   clockInDistanceM: number | null;
@@ -734,6 +737,7 @@ export interface MissedShift {
   shiftId: string;
   membershipId: string;
   personName: string;
+  roleId?: string;
   branchId: string;
   branchName: string;
   startsAt: string;

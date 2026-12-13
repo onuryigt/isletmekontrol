@@ -43,6 +43,8 @@ const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => (
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
 const AckDocumentsPage = lazy(() => import('./pages/panel/AckDocumentsPage').then((m) => ({ default: m.AckDocumentsPage })));
 const AckDocumentDetailPage = lazy(() => import('./pages/panel/AckDocumentDetailPage').then((m) => ({ default: m.AckDocumentDetailPage })));
+const WorkingHoursPage = lazy(() => import('./pages/panel/WorkingHoursPage').then((m) => ({ default: m.WorkingHoursPage })));
+const ShiftListPrintPage = lazy(() => import('./pages/panel/ShiftListPrintPage').then((m) => ({ default: m.ShiftListPrintPage })));
 const AckRecordPrintPage = lazy(() => import('./pages/panel/AckRecordPrintPage').then((m) => ({ default: m.AckRecordPrintPage })));
 const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentsPage })));
 const MyDocumentPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentPage })));
@@ -253,6 +255,7 @@ export function AppRoutes() {
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="izinler" element={<LeavesPanelPage />} />
+          <Route path="calisma-saatleri" element={<RequirePermission permission="REPORT_VIEW"><WorkingHoursPage /></RequirePermission>} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
           <Route path="belge-onaylari" element={<RequireAnyPermission anyOf={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentsPage /></RequireAnyPermission>} />
@@ -326,6 +329,19 @@ export function AppRoutes() {
               <Staff>
                 <RequireAnyPermission anyOf={['DOC_ACK_VIEW']}>
                   <AckRecordPrintPage />
+                </RequireAnyPermission>
+              </Staff>
+            </FixedColorMode>
+          }
+        />
+        <Route
+          path="/vardiya-listesi/yazdir"
+          element={
+            // Yazdırılabilir vardiya listesi: kâğıda açık zeminde çıkar.
+            <FixedColorMode mode="light">
+              <Staff>
+                <RequireAnyPermission anyOf={['SHIFT_VIEW']}>
+                  <ShiftListPrintPage />
                 </RequireAnyPermission>
               </Staff>
             </FixedColorMode>

@@ -33,7 +33,7 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, Fragment, useMemo, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -56,6 +56,7 @@ import {
   planStats,
   RECORD_KINDS,
   type RecordKind,
+  rolesIn,
 } from './attendanceInsights';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 import { Row, SimpleTable } from './SalesInsights';
@@ -84,9 +85,19 @@ export function AttendancePanelPage() {
   const missedQuery = useMissedShifts(params, validRange);
   const [deleteReason, setDeleteReason] = useState('');
   const remove = useAccountMutation((api, v: { id: string; reason: string }) => api.delete(`/attendance/${v.id}`, { reason: v.reason }), ['attendance', 'attendance-corrections']);
-  const list = records.data ?? [];
+  // Rol süzgeci (41. aşama): adres çubuğunda durur; özet kutuları ve liste aynı süzgeçle hesaplanır.
+  const [search, setSearch] = useSearchParams();
+  const roles = useMemo(() => rolesIn(records.data ?? []), [records.data]);
+  const roleId = roles.some((r) => r.id === search.get('rol')) ? search.get('rol')! : '';
+  const setRole = (id: string) => {
+    const next = new URLSearchParams(search);
+    if (id) next.set('rol', id);
+    else next.delete('rol');
+    setSearch(next, { replace: true });
+  };
+  const list = useMemo(() => (records.data ?? []).filter((r) => !roleId || r.roleId === roleId), [records.data, roleId]);
   // Gelmeyenler ek bilgidir: alınamazsa ekran onsuz çalışır.
-  const missed = missedQuery.data ?? [];
+  const missed = (missedQuery.data ?? []).filter((m) => !roleId || m.roleId === roleId);
   const now = new Date();
   const inside = list.filter((r) => !r.clockOutAt && !isForgotten(r, now));
   const onBreak = inside.filter((r) => r.openBreak);
@@ -150,6 +161,16 @@ export function AttendancePanelPage() {
         )}
         <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        {roles.length > 1 && (
+          <TextField select label="Rol" value={roleId} onChange={(e) => setRole(e.target.value)} sx={{ minWidth: 180 }}>
+            <MenuItem value="">Bütün roller</MenuItem>
+            {roles.map((r) => (
+              <MenuItem key={r.id} value={r.id}>
+                {r.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
       </Stack>
       {waiting.length > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label="Vardiyası başladı, giriş yok">

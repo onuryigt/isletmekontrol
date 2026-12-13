@@ -62,9 +62,10 @@ import { waitingCount } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { ApplyTemplateDialog, SaveWeekAsTemplateDialog } from './ShiftTemplatesPage';
+import { CopyShiftToWeekDialog, QuickHoursInput, ShiftListMenu } from './ShiftPlanExtras';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
-type Editing = { shift?: Shift; day: string; membershipId: string };
+type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
 type AvailabilityLookup = (membershipId: string, day: string) => AvailabilityDay | undefined;
 
@@ -153,6 +154,8 @@ export function ShiftPlanPage() {
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
   const [showAvailability, setShowAvailability] = useState(true);
+  // Hücreye klavyeyle saat yazma (41. aşama): açıkken her hücrede küçük bir saat kutusu durur.
+  const [quickEntry, setQuickEntry] = useState(false);
   // Şablonlar sayfasındaki "Bir haftaya uygula" buraya ?sablon=<id> ile gelir.
   const [search, setSearch] = useSearchParams();
   const [applying, setApplying] = useState<{ templateId?: string; copyFrom?: string } | null>(() => (search.get('sablon') ? { templateId: search.get('sablon')! } : null));
@@ -237,6 +240,13 @@ export function ShiftPlanPage() {
           <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
         )}
         {canManage && branchId && (
+          <FormControlLabel
+            sx={{ '@media print': { display: 'none' } }}
+            control={<Switch checked={quickEntry} onChange={(e) => setQuickEntry(e.target.checked)} />}
+            label="Klavyeyle saat yaz"
+          />
+        )}
+        {canManage && branchId && (
           <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
             <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
               Şablondan oluştur
@@ -250,15 +260,25 @@ export function ShiftPlanPage() {
           </Stack>
         )}
       </Stack>
-      {branchId && (shifts.data?.length ?? 0) > 0 && (
-        <Stack direction="row" spacing={1} sx={{ mb: 2, '@media print': { display: 'none' } }}>
-          <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
-            Listeyi indir
-          </Button>
-          <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
-            Yazdır
-          </Button>
+      {branchId && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
+          {(shifts.data?.length ?? 0) > 0 && (
+            <>
+              <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
+                Listeyi indir
+              </Button>
+              <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
+                Yazdır
+              </Button>
+            </>
+          )}
+          <ShiftListMenu week={week} branchId={branchId} />
         </Stack>
+      )}
+      {quickEntry && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, '@media print': { display: 'none' } }}>
+          Hücredeki kutuya saat aralığını yazıp Enter'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.
+        </Typography>
       )}
       {sum && <WeekTiles summary={sum} />}
       {sum && <WeekAlerts summary={sum} />}
@@ -306,7 +326,7 @@ export function ShiftPlanPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {people.map((p) => (
+              {people.map((p, rowIndex) => (
                 <TableRow key={p.membershipId}>
                   <TableCell>
                     <Typography fontWeight={600} variant="body2">
@@ -317,7 +337,7 @@ export function ShiftPlanPage() {
                       <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={sum?.weeklyLimitMinutes ?? null} />
                     </Typography>
                   </TableCell>
-                  {days.map((d) => (
+                  {days.map((d, colIndex) => (
                     <TableCell key={d.toISOString()} align="center" sx={(t) => ({ verticalAlign: 'top', bgcolor: dayKey(d) === todayKey ? dsOf(t).surface2 : undefined })}>
                       <Stack spacing={0.5} alignItems="center">
                         {(() => {
@@ -339,6 +359,17 @@ export function ShiftPlanPage() {
                             </Tooltip>
                           );
                         })}
+                        {canManage && quickEntry && (
+                          <QuickHoursInput
+                            label={`${p.fullName} ${fmtDay(d)} saat yaz`}
+                            branchId={branchId}
+                            membershipId={p.membershipId}
+                            day={dayKey(d)}
+                            row={rowIndex}
+                            col={colIndex}
+                            onNeedsDialog={(start, end) => setEditing({ day: dayKey(d), membershipId: p.membershipId, start, end })}
+                          />
+                        )}
                         {canManage && (
                           <IconButton
                             size="small"
@@ -423,6 +454,8 @@ export function ShiftPlanPage() {
           branchId={branchId}
           people={people}
           availabilityOf={availability.data ? availabilityOf : undefined}
+          weekDays={days}
+          weekShifts={shifts.data ?? []}
           onClose={() => setEditing(null)}
         />
       )}
@@ -435,6 +468,8 @@ function ShiftDialog({
   branchId,
   people,
   availabilityOf,
+  weekDays,
+  weekShifts,
   onClose,
 }: {
   editing: Editing;
@@ -442,13 +477,17 @@ function ShiftDialog({
   people: StaffPerson[];
   /** Plan haftasının müsaitlik bilgisi (yalnız o hafta içindeki günler için). */
   availabilityOf?: AvailabilityLookup;
+  /** Plandaki hafta ve o haftanın vardiyaları: "Haftaya kopyala" için. */
+  weekDays: Date[];
+  weekShifts: Shift[];
   onClose(): void;
 }) {
   const s = editing.shift;
   const [membershipId, setMember] = useState(editing.membershipId);
   const [day, setDay] = useState(editing.day);
-  const [start, setStart] = useState(s ? timeOf(s.startsAt) : '09:00');
-  const [end, setEnd] = useState(s ? timeOf(s.endsAt) : '17:00');
+  const [start, setStart] = useState(s ? timeOf(s.startsAt) : (editing.start ?? '09:00'));
+  const [end, setEnd] = useState(s ? timeOf(s.endsAt) : (editing.end ?? '17:00'));
+  const [copying, setCopying] = useState(false);
   const [note, setNote] = useState(s?.note ?? '');
   const save = useAccountMutation(
     (api, body: object) => (s ? api.patch<Shift>(`/shifts/${s.id}`, body) : api.post<Shift>('/shifts', body)),
@@ -573,6 +612,7 @@ function ShiftDialog({
               <Button color="error" onClick={() => remove.mutate(s.id, { onSuccess: onClose })} disabled={remove.isPending}>
                 Sil
               </Button>
+              <Button onClick={() => setCopying(true)}>Haftaya kopyala</Button>
             </Box>
           )}
           <Button onClick={onClose}>Vazgeç</Button>
@@ -581,6 +621,18 @@ function ShiftDialog({
           </Button>
         </DialogActions>
       </form>
+      {copying && s && (
+        <CopyShiftToWeekDialog
+          shift={s}
+          branchId={branchId}
+          weekDays={weekDays}
+          personShifts={weekShifts.filter((x) => x.membershipId === s.membershipId)}
+          onClose={() => {
+            setCopying(false);
+            onClose();
+          }}
+        />
+      )}
       <AvailabilityConfirmDialog
         message={confirm?.message ?? null}
         busy={save.isPending}

@@ -220,3 +220,65 @@ export interface ApprovalBulkResult {
   failed: number;
   results: { id: string; ok: boolean; message: string | null }[];
 }
+
+// --- Çalışma saatleri raporu ve vardiya listesi ---
+
+export interface WorkingHoursFigures {
+  plannedMinutes: number;
+  presenceMinutes: number;
+  breakMinutes: number;
+  activeMinutes: number;
+  limitedMinutes: number;
+  differenceMinutes: number;
+}
+export interface WorkingHoursDay extends WorkingHoursFigures {
+  day: string;
+  shiftCount: number;
+  recordCount: number;
+}
+export interface WorkingHoursRow extends WorkingHoursFigures {
+  membershipId: string;
+  personName: string;
+  roleId: string;
+  roleName: string;
+  branchNames: string[];
+  shiftCount: number;
+  workedDays: number;
+  missedShifts: number;
+  days: WorkingHoursDay[];
+}
+export interface WorkingHoursReport {
+  from: string;
+  to: string;
+  timeZone: string;
+  scope: 'own' | 'branches';
+  roles: { id: string; name: string }[];
+  rows: WorkingHoursRow[];
+  totals: WorkingHoursFigures & { people: number; shiftCount: number; missedShifts: number };
+}
+
+export interface ShiftListCell {
+  text: string;
+  minutes: number;
+  items: { startsAt: string; endsAt: string; branchName: string; note: string | null }[];
+}
+export interface ShiftListRow {
+  membershipId: string;
+  personName: string;
+  roleId: string;
+  roleName: string;
+  shiftCount: number;
+  totalMinutes: number;
+  cells: Record<string, ShiftListCell>;
+}
+export interface ShiftList {
+  from: string;
+  to: string;
+  timeZone: string;
+  days: string[];
+  title: string;
+  roles: { id: string; name: string }[];
+  rows: ShiftListRow[];
+  dayTotals: Record<string, { people: number; minutes: number }>;
+  totals: { people: number; shiftCount: number; totalMinutes: number };
+}

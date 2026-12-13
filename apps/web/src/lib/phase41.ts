@@ -13,6 +13,8 @@ import type {
   OperationalRequest,
   OvertimeList,
   OvertimeRow,
+  ShiftList,
+  WorkingHoursReport,
 } from '../api/phase41';
 import { useAccountQuery } from './queries';
 
@@ -66,3 +68,15 @@ export const APPROVAL_TAB_SLUG: Record<ApprovalTab, string> = {
   operational: 'gun-ici',
 };
 export const approvalTabOf = (slug: string | null): ApprovalTab | null => (Object.entries(APPROVAL_TAB_SLUG).find(([, s]) => s === slug)?.[0] as ApprovalTab | undefined) ?? null;
+
+export type WorkingHoursParams = { from: string; to: string; branchId?: string; roleId?: string };
+export const workingHoursPath = (p: WorkingHoursParams, format?: 'csv' | 'xlsx') => `/reports/working-hours${qs({ ...p, format })}`;
+export const useWorkingHours = (p: WorkingHoursParams, enabled = true) => useAccountQuery<WorkingHoursReport>('working-hours', workingHoursPath(p), enabled, [p]);
+export type ShiftListParams = { from: string; to: string; branchId?: string; roleId?: string };
+export const shiftListPath = (p: ShiftListParams, format?: 'csv' | 'xlsx') => `/shift-list${qs({ ...p, format })}`;
+export const useShiftList = (p: ShiftListParams, enabled = true) => useAccountQuery<ShiftList>('shift-list', shiftListPath(p), enabled, [p]);
+/** Dakikayı saat olarak yazar: "7,5 sa", eksi değerlerde "−1,5 sa". */
+export function hoursLabel(minutes: number): string {
+  const h = Math.round((Math.abs(minutes) / 60) * 100) / 100;
+  return `${minutes < 0 ? '−' : ''}${h.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sa`;
+}

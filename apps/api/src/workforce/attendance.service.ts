@@ -638,7 +638,7 @@ export class AttendanceService {
             q.membershipId ? { membershipId: q.membershipId } : {},
           ],
         },
-        include: { membership: { select: { user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
+        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
         orderBy: { startsAt: 'desc' },
         take: 1000,
       });
@@ -668,6 +668,7 @@ export class AttendanceService {
           shiftId: s.id,
           membershipId: s.membershipId,
           personName: s.membership.user.fullName,
+          roleId: s.membership.roleId,
           branchId: s.branchId,
           branchName: s.branch.name,
           startsAt: s.startsAt,

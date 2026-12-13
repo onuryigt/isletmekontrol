@@ -1,3 +1,4 @@
+import AvTimerIcon from '@mui/icons-material/AvTimer';
 import InboxIcon from '@mui/icons-material/InboxOutlined';
 import MoreTimeIcon from '@mui/icons-material/MoreTime';
 import RuleIcon from '@mui/icons-material/Rule';
@@ -130,6 +131,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },

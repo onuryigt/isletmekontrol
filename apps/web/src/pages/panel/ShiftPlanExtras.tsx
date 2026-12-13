@@ -1,0 +1,314 @@
+/**
+ * Vardiya planı ekleri (41. aşama): hücreye klavyeyle saat yazma, bir vardiyayı
+ * haftanın öbür günlerine kopyalama ve haftalık/aylık vardiya listesini indirme.
+ * Ayrı dosyada durur ki plan sayfasındaki değişiklik küçük kalsın.
+ */
+import DownloadIcon from '@mui/icons-material/DownloadOutlined';
+import PrintIcon from '@mui/icons-material/PrintOutlined';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  InputBase,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { type KeyboardEvent, useState } from 'react';
+
+import { ApiError } from '../../api/client';
+import type { Shift } from '../../api/types';
+import { ErrorAlert } from '../../components/common';
+import { dsOf } from '../../design/ds';
+import { availabilityConflict } from '../../lib/availability';
+import { saveBlob } from '../../lib/download';
+import { addDays, dayKey, fmtDay, fmtLongDay, shiftTimes, timeOf } from '../../lib/format';
+import { shiftListPath } from '../../lib/phase41';
+import { useAccountMutation } from '../../lib/queries';
+import { useSession } from '../../lib/session';
+import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function clock(text: string): string | null {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?$/.exec(text) ?? /^(\d{2})(\d{2})$/.exec(text);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (h > 24 || min > 59 || (h === 24 && min > 0)) return null;
+  return `${pad(h === 24 ? 0 : h)}:${pad(min)}`;
+}
+
+/**
+ * Hücreye yazılan saat aralığını çözer: "9-17", "09:00-17:30", "9.30 18", "0900-1730".
+ * Bitiş başlangıçtan önceyse vardiya ertesi güne sarkar (sunucu kuralıyla aynı).
+ */
+export function parseQuickHours(text: string): { start: string; end: string } | null {
+  const parts = text
+    .trim()
+    .split(/\s*[-–—]\s*|\s+/)
+    .filter(Boolean);
+  if (parts.length !== 2) return null;
+  const start = clock(parts[0]);
+  const end = clock(parts[1]);
+  return start && end && start !== end ? { start, end } : null;
+}
+
+/** Hücrede klavyeyle saat yazma kutusu: Enter kaydeder, Esc temizler, yukarı/aşağı ok satır değiştirir. */
+export function QuickHoursInput(props: {
+  label: string;
+  branchId: string;
+  membershipId: string;
+  day: string;
+  row: number;
+  col: number;
+  /** Sunucu uyarı ya da engelle geri çevirdiğinde ayrıntılı pencere aynı saatlerle açılır. */
+  onNeedsDialog(start: string, end: string): void;
+}) {
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useAccountMutation((api, body: object) => api.post<Shift>('/shifts', body), ['shifts', 'attendance-me']);
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') {
+      setText('');
+      setProblem(null);
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const next = document.querySelector<HTMLInputElement>(`input[data-quick-row="${props.row + (e.key === 'ArrowDown' ? 1 : -1)}"][data-quick-col="${props.col}"]`);
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!text.trim() || save.isPending) return;
+    const hours = parseQuickHours(text);
+    if (!hours) {
+      setProblem('Saat aralığı okunamadı. Örnek: 09-17 ya da 09:30-18:00.');
+      return;
+    }
+    const { startsAt, endsAt } = shiftTimes(props.day, hours.start, hours.end);
+    save.mutate(
+      { branchId: props.branchId, membershipId: props.membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
+      {
+        onSuccess: () => {
+          setText('');
+          setProblem(null);
+        },
+        onError: (err) => {
+          if (availabilityConflict(err) || shiftWarningConflict(err) || shiftBlockConflict(err)) {
+            setText('');
+            setProblem(null);
+            props.onNeedsDialog(hours.start, hours.end);
+          } else {
+            setProblem(err instanceof ApiError ? err.message : 'Vardiya kaydedilemedi.');
+          }
+        },
+      },
+    );
+  }
+
+  return (
+    <Tooltip title={problem ?? ''} open={!!problem} arrow>
+      <InputBase
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setProblem(null);
+        }}
+        onKeyDown={onKeyDown}
+        placeholder="09-17"
+        disabled={save.isPending}
+        slotProps={{ input: { 'aria-label': props.label, 'aria-invalid': !!problem, 'data-quick-row': props.row, 'data-quick-col': props.col, inputMode: 'numeric', autoComplete: 'off' } as object }}
+        sx={(t) => ({
+          width: 96,
+          px: 0.75,
+          fontSize: 12.5,
+          fontVariantNumeric: 'tabular-nums',
+          borderRadius: 1.5,
+          border: `1px dashed ${problem ? dsOf(t).crit : dsOf(t).line2}`,
+          '&.Mui-focused': { borderStyle: 'solid', borderColor: dsOf(t).accent },
+          '@media print': { display: 'none' },
+        })}
+      />
+    </Tooltip>
+  );
+}
+
+type CopyResult = { day: string; ok: boolean; message: string };
+
+/** Bir vardiyayı aynı haftanın seçilen günlerine aynı saatlerle kopyalar; her günün sonucu ayrı yazılır. */
+export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; weekDays: Date[]; personShifts: Shift[]; onClose(): void }) {
+  const { shift } = props;
+  const start = timeOf(shift.startsAt);
+  const end = timeOf(shift.endsAt);
+  const sourceDay = dayKey(new Date(shift.startsAt));
+  const busy = new Set(props.personShifts.map((s) => dayKey(new Date(s.startsAt))));
+  const options = props.weekDays.map((d) => dayKey(d)).filter((d) => d !== sourceDay);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(options.filter((d) => !busy.has(d))));
+  const [allowWarnings, setAllowWarnings] = useState(false);
+  const [results, setResults] = useState<CopyResult[] | null>(null);
+
+  const copy = useAccountMutation(
+    async (api, days: string[]) => {
+      const out: CopyResult[] = [];
+      for (const day of days) {
+        const t = shiftTimes(day, start, end);
+        try {
+          await api.post<Shift>('/shifts', {
+            branchId: props.branchId,
+            membershipId: shift.membershipId,
+            startsAt: t.startsAt.toISOString(),
+            endsAt: t.endsAt.toISOString(),
+            note: shift.note ?? undefined,
+            ...(allowWarnings ? { allowWarnings: true } : {}),
+          });
+          out.push({ day, ok: true, message: 'Eklendi' });
+        } catch (err) {
+          const issues = shiftBlockConflict(err) ?? shiftWarningConflict(err);
+          const message = issues?.map((i) => i.message).join(' ') ?? availabilityConflict(err) ?? (err instanceof ApiError ? err.message : 'Eklenemedi.');
+          out.push({ day, ok: false, message });
+        }
+      }
+      return out;
+    },
+    ['shifts', 'attendance-me'],
+  );
+  const toggle = (day: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
+  const days = options.filter((d) => picked.has(d));
+  const added = results?.filter((r) => r.ok).length ?? 0;
+
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Vardiyayı haftaya kopyala</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={copy.error} />
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {shift.personName} için {start}–{end} vardiyası, seçtiğiniz günlere aynı saatlerle eklenir.
+        </Typography>
+        {results ? (
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            <Alert severity={added === results.length ? 'success' : added ? 'warning' : 'error'}>
+              {results.length} günden {added} tanesine vardiya eklendi.
+            </Alert>
+            {results.map((r) => (
+              <Typography key={r.day} variant="body2" color={r.ok ? 'text.primary' : 'error'}>
+                <strong>{fmtLongDay(`${r.day}T12:00:00`)}:</strong> {r.message}
+              </Typography>
+            ))}
+          </Stack>
+        ) : (
+          <Stack>
+            {options.map((d) => (
+              <FormControlLabel
+                key={d}
+                control={<Checkbox checked={picked.has(d)} onChange={() => toggle(d)} />}
+                label={
+                  <>
+                    {fmtLongDay(`${d}T12:00:00`)}
+                    {busy.has(d) && (
+                      <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                        Bu gün vardiyası var
+                      </Typography>
+                    )}
+                  </>
+                }
+              />
+            ))}
+            <FormControlLabel
+              sx={{ mt: 1 }}
+              control={<Checkbox checked={allowWarnings} onChange={(e) => setAllowWarnings(e.target.checked)} />}
+              label="Uyarı çıkan günlere de ekle (kısa dinlenme, haftalık süre)"
+            />
+            <Typography variant="caption" color="text.secondary">
+              Aynı saatte vardiya ya da onaylı izin olan günlere eklenmez; bu günler sonuçta ayrıca yazılır.
+            </Typography>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>{results ? 'Kapat' : 'Vazgeç'}</Button>
+        {!results && (
+          <Button variant="contained" disabled={!days.length || copy.isPending} onClick={() => copy.mutate(days, { onSuccess: setResults })}>
+            {days.length ? `${days.length} güne kopyala` : 'Gün seçin'}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+
+/** Haftalık ya da aylık vardiya listesi: Excel olarak iner ya da yazdırma görünümünde açılır (oradan PDF'e alınır). */
+export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string }) {
+  const { api } = useSession();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const monthStart = new Date(week.getFullYear(), week.getMonth(), 1);
+  const ranges = {
+    week: { from: dayKey(week), to: dayKey(addDays(week, 6)), label: `Hafta (${fmtDay(week)} – ${fmtDay(addDays(week, 6))})` },
+    month: { from: dayKey(monthStart), to: dayKey(new Date(week.getFullYear(), week.getMonth() + 1, 0)), label: `Ay (${monthFmt.format(monthStart)})` },
+  };
+
+  async function download(r: { from: string; to: string }) {
+    setAnchor(null);
+    setError(null);
+    setBusy(true);
+    try {
+      const out = await api.download(shiftListPath({ from: r.from, to: r.to, branchId }, 'xlsx'), `vardiya-listesi_${r.from}_${r.to}.xlsx`);
+      saveBlob(out.blob, out.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const printHref = (r: { from: string; to: string }) => `/vardiya-listesi/yazdir?bas=${r.from}&bit=${r.to}&sube=${branchId}`;
+
+  return (
+    <>
+      <Button size="small" startIcon={<DownloadIcon />} disabled={busy} aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
+        Vardiya listesi
+      </Button>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+        {(['week', 'month'] as const).map((k) => (
+          <MenuItem key={`x-${k}`} onClick={() => download(ranges[k])}>
+            <ListItemIcon>
+              <DownloadIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary={`${ranges[k].label}: Excel indir`} />
+          </MenuItem>
+        ))}
+        {(['week', 'month'] as const).map((k) => (
+          <MenuItem key={`p-${k}`} component="a" href={printHref(ranges[k])} target="_blank" rel="noopener" onClick={() => setAnchor(null)}>
+            <ListItemIcon>
+              <PrintIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary={`${ranges[k].label}: yazdır ya da PDF`} />
+          </MenuItem>
+        ))}
+      </Menu>
+      {error != null && <ErrorAlert error={error} />}
+    </>
+  );
+}
