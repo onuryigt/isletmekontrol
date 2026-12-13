@@ -67,6 +67,13 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - POS-10: çevrimdışı yapılandırma ve test kipi sunucu ayarı.
 - Güvenlik: fiyat ve doğrulama atlama istemciye bırakılmaz.
 
+## Ek turdan (pos/16 "Ek tur") aşamalara ekler
+- **POS-5 (ödeme):** ödeme kaydı ve adisyon kapanışı tek sunucu işlemi olsun (Kardo'da iki ayrı istek; ödeme alınıp adisyon açık kalabiliyor). Kart cihazı gerekip gerekmediğine sunucu ödeme yöntemi ayarından kendisi karar versin.
+- **POS-5:** müşteri ekranı aç/kapa ödeme ekranına bağlı olsun (yalnız masa servisinde).
+- **POS-8 (raporlar):** "adisyon tutarı uyuşmazlıkları" kontrol raporu eklensin. Rapor uçları tek tek ayrı olsun.
+- **Anlık kanal:** panel ve satış ekranı her açılışta kısa ömürlü bir bağlantı bileti alsın (Kardo panelinde böyle).
+- **Gizlilik:** yönetici panelinde oturum kaydı aracı (Clarity benzeri) olmasın.
+
 ## Görülemedi
 - **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.

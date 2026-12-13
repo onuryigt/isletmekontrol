@@ -137,3 +137,12 @@ Kaynak yollar `pos_react` kaynak haritasındaki uygulama yollarıdır (ör. `sto
 |---|---|
 | REA ev_42a91cb9 (istek adresleri ve gövde yapıları) | masa, kilit, kalem, onay ve ödeme uçları; alan adları (değer yok) |
 | REA ev_463fef39 (panel istekleri ve gövde yapıları) | venue_api uç listesi, zarf biçimi, restaurant_settings alan adları (değer yok) |
+
+## Ek tur (pos/16 "Ek tur" bölümü)
+| Alıntı / bulgu | Kaynak |
+|---|---|
+| `CloseReceipt` → `DELETE receipts/:id {from_summary}`, başarı/başarısız uyarı metin anahtarları | POS kaynak haritası `operations/ReceiptItemOperations.js` 226-240 |
+| `UpdateBackScreen(show)` → `back_screens`, yalnız masa servisinde | `operations/ReceiptItemOperations.js` 1495; `pages/Payment/Payment.js` 146-148 |
+| `skip_pos_validation` ödeme yöntemi ayarından | `pages/Payment/Payment.js` 378, 570 |
+| Ürün fiyatı istemcide `product.price`/paket slotlarından | `components/Pos/Product/ProductModal/receiptItemParams.js` |
+| Panel 30 sayfa → uç eşlemesi, ortak çağrılar, `sessions/ws_ticket`, Clarity/Sentry/Cloudflare | REA `ev_8a75bc7d…`, `ev_45c60f44…`, `ev_2623b5b3…`, `ev_adf277a1…`, `ev_df467c4c…` (salt okunur adres gezintisi; gövde ve başlık değeri alınmadı; ham paket silindi) |

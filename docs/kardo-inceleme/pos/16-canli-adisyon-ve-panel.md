@@ -87,9 +87,40 @@ Uçların hepsi `kardoapp.com/pos_app/api/…` altında ve hepsi 200 döndü.
 - **POS-10:** çevrimdışı yapılandırmayı bir sunucu ayarıyla açıp sınamak için bir test kipi olsun.
 - **Güvenlik:** fiyat ve doğrulama atlama kararını istemciye bırakmayalım. İK kişisel verisini profil ucundan ayıralım.
 
+## Ek tur: kaynak koddan doğrulama ve panelin geri kalanı
+**Kaynak haritasından doğrulananlar** (`operations/ReceiptItemOperations.js`, `pages/Payment/Payment.js`):
+- `DELETE receipts/:id {from_summary}` = **adisyonu kapatma** (`CloseReceipt`). Başarılı olursa "ödeme alındı ve adisyon kapandı" uyarısı çıkıyor. Paket serviste masaya, masada ise salona dönülüyor. Başarısız olursa "ödeme alındı ama adisyon kapanmadı" hatası veriliyor; ödeme ve kapanış iki ayrı istek. Bizde bu ikisi tek sunucu işleminde olmalı.
+- `back_screens {show}` = **müşteri ekranı** (`UpdateBackScreen`). Ödeme ekranı açılınca `true`, kapanınca `false` gidiyor; paket serviste hiç gönderilmiyor.
+- `skip_pos_validation` istemcinin serbest kararı değil. Değer **ödeme yöntemi ayarından** okunup iletiliyor; o ödeme yöntemi kart cihazı istemiyorsa `true` oluyor. Yine de ayar sunucuda belli olduğu halde istemciden geri yollanıyor; bizde sunucu ayarı kendisi okusun.
+- Ürün fiyatı istemcide ürün kaydından hesaplanıyor (`receiptItemParams.js`; menü paketlerinde slot fiyatlarıyla). Fiyat değişikliği ayrı bir işlem; gerekçe ayarı var.
+
+**Panelin geri kalanı (REA, salt okunur adres gezintisi, 30 sayfa):** İşletme sahibi işi ajana bıraktı ("iş yönetimi sende"). Ajan panelde yalnız adres yazarak sayfa açtı; tıklama, form ya da kaydetme yok. Kanıt: `ev_8a75bc7d…`, `ev_45c60f44…`, `ev_2623b5b3…`, `ev_adf277a1…`, `ev_df467c4c…`. Gövde alınmadı.
+- **Her sayfada ortak çağrılar:** `permissions`, `profile`, `restaurants`, `verifications`, `general_notifications`, `changelog_entries`, `guide`, `ai_credit_balance`, `copilot/conversations`, `copilot/model_options` ve **`POST sessions/ws_ticket`**. Panel anlık bağlantı için her açılışta kısa ömürlü bir bilet alıyor. Bu, pos/15'te satış ekranında görülen "anahtar çerçevede" modelinden daha iyi; bizde bu bilet modelini kullanalım.
+- **Panelde izleme araçları:** Microsoft Clarity (oturum kaydı ve ısı haritası), Sentry (hata) ve Cloudflare Insights. Clarity yönetici ekranlarını kaydedebiliyor; bizde panelde oturum kaydı aracı kullanılmasın.
+- **Sayfa → uç eşlemesi:**
+  - POS onay ayarları → `pos_approval_settings`.
+  - POS işlem talepleri → `pos_action_requests`, `shops`.
+  - İşletme ayarları → `restaurant_settings`, **`shift_rules`**.
+  - Personel rolleri → `staff_roles`.
+  - API sayfası → `api_keys`, `api_credit_balance`, `api_changelog`, `api_write_events`. İşletmelere açık bir API var; kredi ile ölçülüyor ve yazma olayları kaydediliyor.
+  - POS kategorileri → `product_categories`, `products`.
+  - Personel ürün puanı → **`staff_product_points`**. Bu uç panelde var; kod/F'deki "hiçbir pakette yok" bulgusu yalnız telefon uygulamaları için geçerli.
+  - Masa özeti, ikram, silinen ürün, indirim, personel satış, kuver ve ödeme yöntemi karşılaştırması → `reports/…` altında ayrı uçlar.
+  - Çalışma saatleri → `reports/management_work_hours_summary`.
+  - Muhasebe → `receipts`, **`receipts/amount_mismatches`** (adisyon tutarı uyuşmazlıkları için kontrol raporu), `register_closings`, `restaurant_transactions` (+`banks`).
+  - Personel → `targets`, `staff_tasks`, `break_times`, `shop_discounts` (personel indirimi).
+  - Stok → `wasted_products`, `stock_items/category_counts`.
+  - Paket servis → `delivery_requests` (+`stats`, `filter_options`).
+  - Sadakat → `loyalty/settings` (+`onboarding`, `preview_banner`).
+  - Müşteriler → `customers`.
+- Fiyat değişiklikleri, kasa açılış kayıtları ve paket servis ayarları sayfaları açılışta veri istemedi; bu sayfalar filtre seçilince yükleniyor olmalı (çıkarım).
+- **Bizim için:** `receipts/amount_mismatches` benzeri bir tutarlılık raporu (adisyon toplamı ile kalemler ve ödemeler arası fark) POS-8'e eklensin. Rapor uçları tek tek ayrı olsun. Anlık kanalda bilet modeli kullanılsın.
+
+**Kapanış:** Ayrı Chrome penceresi kapatıldı. Oturum çerezlerini içeren geçici profil klasörü silindi.
+
 ## Yapılmayanlar
 1. **Yanıt değerleri:** alınmadı, yalnız yapılar alındı; kişisel ve mali veri içeriyor.
-2. **`DELETE receipts/:id {from_summary}` ve `back_screens` uçlarının gerçek anlamı:** doğrulanmadı, çıkarım olarak işaretlendi. Gereken: kaynak haritasında bu çağrıların bileşenini okumak.
+2. ~~`from_summary` ve `back_screens` anlamı~~: ek turda kaynak koddan doğrulandı.
 3. **Sunucunun istemci fiyatını kullanıp kullanmadığı:** test edilmedi. Test etmek için farklı fiyatla istek üretmek gerekir; bu, ajanın istek üretmeme kuralına aykırı.
-4. **Panelde gezilmeyen sayfalar** (personel, stok hareketleri, kampanya düzenleme vb.) ve panelin kapsam dışı 204 isteği: incelenmedi. 204 isteğin hangi alanlara gittiği REA tarafından listelenmedi; büyük kısmının analitik ve yazı tipi olduğu düşünülüyor (çıkarım).
+4. **Panel:** ek turda 30 sayfa gezildi. Kapsam dışı istekler: Clarity, Sentry, Cloudflare ve Google Fonts. Gezilmeyenler: kayıt ya da düzenleme formları (`/new` sayfaları), ödeme ve abonelik satın alma sayfaları (yazma riski), muhasebe entegrasyon ayarları (Paraşüt, WeFact, ERP) ve sadakat alt sayfalarının çoğu. Statik API listesi (pos/13, 484 yol) bunların uçlarını zaten içeriyor.
 5. **Bu oturumun anlık kanal çerçeveleri:** görülmedi (bağlantı kayıttan önce açılmıştı). pos/15'teki kayıt kanal yapısını zaten gösteriyor.
