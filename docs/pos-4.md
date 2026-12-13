@@ -183,6 +183,11 @@ Kural değişince terminallere `settings` olayı gider.
 **Panel:**
 - "İşlem kuralları" sayfası: servis ücreti ve indirim, indirim türleri, sebepler, onay kuralları, rol limitleri.
 - "İşlem günlüğü" sayfası: süzgeç, yalnız şüpheli, personel özeti.
+- "Promosyonlar" sayfası:
+  - liste: "şu an etkin" durumu ve özet ("Hafta içi 17:00–19:00, İçecekler %20");
+  - düzenleyici: Kapsam, Koşul, Zaman, Etki ve Öncelik bölümleri;
+  - hazır şablonlar: Happy hour, Süreli indirim, Kampanya, 3 al 2 öde.
+- Satış ekranında promosyon rozeti, "Promosyon" satırı ve "Neden bu indirim?" listesi.
 - Ayarlarda "İşlemler" grubu (açıklama zorunlulukları).
 - Ürün düzenleyicisinde "Açık fiyatlı ürün".
 
