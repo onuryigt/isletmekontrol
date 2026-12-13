@@ -158,30 +158,30 @@ Kimliğin harfi incelemeyi gösterir:
 | 28 | A·S-13 | Ödeme penceresi (POS-1 bugünkü hâli; asıl ödeme POS-5) | POS-1/1b | Kardo |
 | 29 | A·S-14 | Otomatik kilit / sipariş sonrası yönlendirme / paroladan sonra açılacak sayfa | POS-1/1b | Kardo |
 | 30 | A·S-15 | Tercihler (diller) | POS-1/1b | Kardo |
-| 31 | B·P59 | Ürün detayı — Menü ürünü (set menü) hâli | POS-2/2b | Kardo |
+| 31 | B·P59 | Ürün detayı — Menü ürünü (set menü) hâli | POS-2/2b | biz (d1c) |
 | 32 | B·P59b | Ürün detayında opsiyon kartları (ürüne özel opsiyon, zorunlu/isteğe bağlı bağlama) | POS-2/2b | biz |
-| 33 | B·P65 | Ürün Opsiyonları (liste) | POS-2/2b | Kardo |
-| 34 | B·P66 | Ürün Opsiyonları — sekme/arşiv görünümü | POS-2/2b | Kardo |
-| 35 | B·P67 | Ürün opsiyonu detayı | POS-2/2b | Kardo |
-| 36 | B·P68 | Menü Slotları | POS-2/2b | Kardo |
-| 37 | B·P69 | Menü Slotları — arşiv dahil | POS-2/2b | Kardo |
-| 38 | B·P70 | Menü slotu detayı | POS-2/2b | Kardo |
-| 39 | B·P90 | Ön Tanımlı Notlar | POS-2/2b | Kardo |
-| 40 | B·P91 | Ön Tanımlı Notlar — arşiv dahil | POS-2/2b | berabere |
-| 41 | B·R267 | Seçim Grubu Satış Raporları | POS-2/2b | Kardo |
-| 42 | B·R268 | Ürün Opsiyonu Raporları | POS-2/2b | Kardo |
-| 43 | B·R269 | Menü Bileşeni Satış Raporları | POS-2/2b | Kardo |
+| 33 | B·P65 | Ürün Opsiyonları (liste) | POS-2/2b | biz (d1c) |
+| 34 | B·P66 | Ürün Opsiyonları — sekme/arşiv görünümü | POS-2/2b | biz (d1c) |
+| 35 | B·P67 | Ürün opsiyonu detayı | POS-2/2b | biz (d1c) |
+| 36 | B·P68 | Menü Slotları | POS-2/2b | biz (d1c) |
+| 37 | B·P69 | Menü Slotları — arşiv dahil | POS-2/2b | biz (d1c) |
+| 38 | B·P70 | Menü slotu detayı | POS-2/2b | biz (d1c) |
+| 39 | B·P90 | Ön Tanımlı Notlar | POS-2/2b | biz (d1c) |
+| 40 | B·P91 | Ön Tanımlı Notlar — arşiv dahil | POS-2/2b | biz (d1c) |
+| 41 | B·R267 | Seçim Grubu Satış Raporları | POS-2/2b | biz (d1c) |
+| 42 | B·R268 | Ürün Opsiyonu Raporları | POS-2/2b | biz (d1c) |
+| 43 | B·R269 | Menü Bileşeni Satış Raporları | POS-2/2b | biz (d1c) |
 | 44 | B·R270 | Opsiyon Raporları (tanım envanteri) | POS-2/2b | biz |
-| 45 | B·REA | REA'dan çıkan menü yolları | POS-2/2b | Kardo |
-| 46 | B·A1 | İşletme ayarlarından POS-2'ye düşenler | POS-2/2b | Kardo |
+| 45 | B·REA | REA'dan çıkan menü yolları | POS-2/2b | biz (d1c) |
+| 46 | B·A1 | İşletme ayarlarından POS-2'ye düşenler | POS-2/2b | Kardo (POS-6) |
 | 47 | B·S1 | Opsiyon / varyant seçim penceresi | POS-2/2b | biz |
-| 48 | B·S2 | Menü ürünü (slot) seçim penceresi | POS-2/2b | biz |
-| 49 | B·S3 | Ürün detay penceresi notu ve ön tanımlı notlar | POS-2/2b | Kardo |
-| 50 | B·S4 | Adisyon notu | POS-2/2b | Kardo |
-| 51 | B·S5 | Barkodla ürün ve porsiyon ekleme | POS-2/2b | biz |
+| 48 | B·S2 | Menü ürünü (slot) seçim penceresi | POS-2/2b | biz (d1c) |
+| 49 | B·S3 | Ürün detay penceresi notu ve ön tanımlı notlar | POS-2/2b | Kardo (D1-8) |
+| 50 | B·S4 | Adisyon notu | POS-2/2b | biz (POS-4 birleşince) |
+| 51 | B·S5 | Barkodla ürün ve porsiyon ekleme | POS-2/2b | biz (d1c) |
 | 52 | B·S6 | Porsiyon kavramı | POS-2/2b | biz |
-| 53 | B·S7 | Opsiyon düzeyinde tükendi | POS-2/2b | Kardo |
-| 54 | B·S8 | Marş (kurs) atama | POS-2/2b | Kardo |
+| 53 | B·S7 | Opsiyon düzeyinde tükendi | POS-2/2b | biz (POS-3) |
+| 54 | B·S8 | Marş (kurs) atama | POS-2/2b | Kardo (POS-6) |
 | 55 | C·P3-01 | Bölümler / Masalar listesi (`/venue/sections`) | POS-3 | Kardo |
 | 56 | C·P3-02 | Bölümler — arşiv dahil (`?show_archive=true`) | POS-3 | biz |
 | 57 | C·P3-03 | Bölüm detayı (masalar) (`/venue/sections/:id`) | POS-3 | Kardo |
@@ -805,10 +805,11 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - "Ham Maddeler" bilgi metnine döner (menünün kendi reçetesi yok, maliyet bileşenlerden) — **VAR** [main] — `PosCatalogPage.tsx:742-750, 805` (menüde reçete alanı yok; `setCost` bileşen reçetelerinden)
   - "Menü Slotları" kartı: tanımlı slotu aramalı listeden bağlama, boş durum — **VAR** [main] — `apps/web/src/pages/panel/pos/ItemLinks.tsx:123-229` ("Bölüm ekle", "Henüz menü bölümü yok"); `PUT /pos/menu/items/:id/set-slots`
   - Bağlı slot satırında "Alternatif grup" metin kutusu ve kaldırma — **VAR** [main] — `ItemLinks.tsx:173-183`; test "menü ürününe bölümleri alternatif grupla bağlar; tek kalan alternatifi reddeder"
-  - Ürün sayfasından "Yeni Slot" ile slot açma — **KISMİ** [main] — `ItemLinks.tsx:19-28, 198-200` yalnız Seçenekler › Menü bölümleri sayfasına bağlantı veriyor — ürün penceresinden bölüm açılamıyor
-  - Bağlı slot adına tıklayınca slot detayına gitme — **KISMİ** [main] — bölüm başlığında genel bağlantı var (`ItemLinks.tsx:24-26`) — satır başına bölüme giden bağlantı yok
+  - Ürün sayfasından "Yeni Slot" ile slot açma — **VAR** [d1c] — `apps/web/src/pages/panel/pos/ItemLinks.tsx` "Yeni bölüm" (açılan bölüm menüye kendiliğinden eklenir); test `posOptionsD1c.test.tsx` "menü ürününde "Yeni bölüm"…" — önceden **KISMİ** [main] — `ItemLinks.tsx:19-28, 198-200` yalnız Seçenekler › Menü bölümleri sayfasına bağlantı veriyor — ürün penceresinden bölüm açılamıyor
+  - Bağlı slot adına tıklayınca slot detayına gitme — **VAR** [d1c] — `ItemLinks.tsx` `DetailLink` → `/panel/satis-ekrani/secenekler/bolum/:id` (yeni sekmede; pencere kaybolmaz); aynı test — önceden **KISMİ** [main] — bölüm başlığında genel bağlantı var (`ItemLinks.tsx:24-26`) — satır başına bölüme giden bağlantı yok
 - Bizdeki fazlası: menü ürününde maliyet ve kâr marjı aralığı, "Eksik reçete" uyarısı (`PosCatalogPage.tsx:742-750, 362-376`); bölüm değişince maliyetin yeniden hesaplanacağı uyarısı (`:761`); türü değişince kalkacak bağların uyarısı (`droppedLinks`, `:684-688`); menü fiyatının kuruş kaybetmeden paylaştırılması (`apps/api/src/pos/money.ts` `allocate`; `selection.spec.ts` "toplam her zaman korunur").
-- Bugün kazanan: **Kardo** — iki küçük madde KISMİ: ürün penceresinden bölüm açılamıyor, bölüme satırdan geçilemiyor.
+- Bugün kazanan: **biz** (d1c) — iki KISMİ kapandı; fazla: ürün penceresinde açılan bölüm menüye kendiliğinden eklenir (Kardo'da bağlanmaz, KK 01:131), bölüm adından detay sayfası yeni sekmede (pencere kaybolmaz), maliyet/marj aralığı. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — iki küçük madde KISMİ: ürün penceresinden bölüm açılamıyor, bölüme satırdan geçilemiyor.
 - Kazanmak için iş: ürün penceresinde "Yeni bölüm" (açınca ürüne kendiliğinden bağlansın; Kardo'da bağlanmıyor, KK 01:131); bağlı bölüm adını Seçenekler sayfasındaki bölüm düzenleyicisine bağlantı yapmak.
 - Kullanılabilirlik: ürün detayı Kardo'daki gibi ayrı bir sayfa değil, katalogdaki ürün düzenleme penceresi (adres yok, paylaşılamaz). Maliyet ve marj rozetleri tek satırda (`aria-label="Maliyet ve marj"`, `:740`). Alternatif grup alanı `datalist` öneriyle, satır başına `aria-label` (`ItemLinks.tsx:178`). Kaldırma düğmesi `IconButton size="small"`: dokunmatik hedef 44 px'in altında kalabilir.
 
@@ -821,7 +822,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Boş durum ve "Opsiyonları yönet →" — **VAR** [main] — `ItemLinks.tsx:81-84`
   - Satırdan kaldırma — **VAR** [main] — `ItemLinks.tsx:71`
 - Bizdeki fazlası: grupların ürün içinde sorulma sırası (Kardo'da yalnız aç/kapa); [2b] koşullu grup "Şu seçilince sor" (`2b:apps/web/src/pages/panel/pos/ItemLinks.tsx:36, 94`; test "ürünün gruplarında "Şu seçilince sor": yalnız önceki grupların seçenekleri…"); [2b] stok kartından tek seferde birçok ürüne seçenek ekleme.
-- Bugün kazanan: **biz** (2b birleşince) — bütün maddeler VAR ve sıralama ile koşullu grup fazladan. **main'e göre: Kardo** (stok bağı KISMİ).
+- Bugün kazanan: **biz** (d1c; 2b main'de) — bütün maddeler VAR; fazla: sorulma sırası, koşullu grup, "Bu ürüne özel seçenek" tek adımda grup açıp bağlar, "Bu üründe gizle" (ürün bağında seçenek gizleme).
+  - Önceki değerlendirme: **biz** (2b birleşince) — bütün maddeler VAR ve sıralama ile koşullu grup fazladan. **main'e göre: Kardo** (stok bağı KISMİ).
 - Kazanmak için iş: 2b'yi birleştirmek; ürün penceresinde "Bu ürüne özel seçenek ekle" kısa yolu (grup açıp bağlamayı tek adımda yapmak).
 - Kullanılabilirlik: Kardo'da iki ayrı kart (Zorunlu / İsteğe bağlı) ve anahtar var; bizde tek sıralı liste ve aramalı ekleme. Dokunuş: Kardo'da bağlamak 1 dokunuş (anahtar, anında kaydedilir), bizde arama + seçim + pencerenin Kaydet'i (3).
 
@@ -832,13 +834,14 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Sekmeler Tümü / Zorunlu / Opsiyonel, sekmede sayı — **VAR** [main] — `PosOptionsPage.tsx:155, 300-303` (+ Porsiyon); test "listeyi gösterir; tür sekmesi ve seçenek adıyla arama süzer"
   - "Grup veya seçenek adı" araması — **VAR** [main] — `PosOptionsPage.tsx:141-145, 305`
   - Sürükle tutamağıyla sıralama — **VAR** [main] — `Sortable.tsx`, `PUT /pos/option-groups/order`; test "grupları klavyeyle sıralar; kullanılan grubu onayla arşivler"
-  - Ad sütununa göre sıralama (başlığa tıklayınca) — **EKSİK** [—] — `PosOptionsPage.tsx`'te `TableSortLabel` yok; yalnız elle sıra
+  - Ad sütununa göre sıralama (başlığa tıklayınca) — **VAR** [d1c] — `PosOptionsPage.tsx` + `optionShared.tsx` `NameSortLabel` (elle sıra → A→Z → Z→A, adreste `sirala=`); test "Ad başlığı: elle sıra → A→Z → Z→A…" — önceden **EKSİK** — `PosOptionsPage.tsx`'te `TableSortLabel` yok; yalnız elle sıra
   - "⋯" Düzenle / Kopyala / Arşivle — **VAR** [main] — `PosOptionsPage.tsx:231-248`; `POST /pos/option-groups/:id/copy`, `PATCH /pos/option-groups/:id {archived}`
   - Boş durum + "Opsiyon Ekle" — **VAR** [main] — `PosOptionsPage.tsx:283-297`; test "grup yoksa ne işe yaradığını anlatır ve örnekle başlatır"
   - Ekle/düzenle çekmecesi: grup türü, gösterim adı, soru metni, tekli/çoklu + min/maks, öğeler (ad, ek fiyat, varsayılan, aktif, sürükle) — **VAR** [main] — `optionEditors.tsx:177-306, 398-467, 258`; testler "eksi fiyat yalnız porsiyonda; gönderimde kuruş ve stok bağı", "düzenlemede çoklu seçim, kullanan ürünler ve sunucu hatası"
   - Grup ve öğe adlarında 7 dil — **VAR** [2b] — `2b:apps/web/src/pages/panel/pos/optionEditors.tsx:147-148, 192, 282-286`; `nameI18n`; test "seçim grubu, seçenek ve menü bölümünde "Diğer diller"; yalnız değişen gönderilir" — main'de **EKSİK** (`docs/pos-2.md:180, 220`)
 - Bizdeki fazlası: tekrar seçim (aynı öğe birden çok kez), porsiyon türü, öğe başına reçete maliyeti ve marj (`optionEditors.tsx:155, 445`), "Kullanan ürünler" sütunu, kullanılan grubu arşivlerken ürün listesiyle onay (`PosOptionsPage.tsx:389-396`), örnek "Boy" grubuyla başlama. Kardo'daki "çoklu seçimli grubu düzenlerken Seçim Durumu boş geliyor" hatası (KK 01:190) bizde yok: düzenlemede çoklu seçim testli.
-- Bugün kazanan: **Kardo** — ad sütununa göre sıralama yok; main'de dil yok.
+- Bugün kazanan: **biz** (d1c) — ad sıralaması ve 7 dil VAR; fazla: tekrar seçim, porsiyon türü, öğe maliyeti/marjı, kullanan ürünler, sıralama adreste. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — ad sütununa göre sıralama yok; main'de dil yok.
 - Kazanmak için iş: tablo görünümünde Ad başlığına sıralama (elle sıra varsayılan kalsın); 2b'yi birleştirmek.
 - Kullanılabilirlik: geniş ekranda tablo, dar ekranda kart listesi (`:312-336`). Sekmeler `aria-label="Grup türü"`, kaydırılabilir. Satır düğmelerinde ad içeren `aria-label` ("… grubunu düzenle"). Yükleniyor (`Loading rows={3}`), hata (`ErrorAlert` + yeniden dene), boş durum ve "süzgece uyan grup yok" ayrı ayrı var. Başarı bildirimi `role="status"`.
 
@@ -846,24 +849,26 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kaynak: KK ESL:66; KK yeni-panel/01-pos-menu.md:173, 209
 - Kardo özellikleri ve bizdeki durum:
   - "Aktif" / "Arşivlenenler dahil" seçimi — **VAR** [main] — `PosOptionsPage.tsx:145` "Arşivdekileri göster", `:216` — bizde açılınca yalnız arşivdekiler listeleniyor, Kardo'daki gibi "dahil" değil
-  - Sekme ve arşiv seçimi adreste — **KISMİ** [main] — üst sekme `?sekme=` adreste (`PosOptionsPage.tsx:65-77`) — grup türü sekmesi ve arşiv anahtarı adrese yazılmıyor (`useState`, `:205-207`)
+  - Sekme ve arşiv seçimi adreste — **VAR** [d1c] — `PosOptionsPage.tsx` `useListParams` (`tur=`, `arsiv=1`); testler "adresle açılan sayfa doğru tür sekmesinde…", "arsiv=1 arşivdekileri gösterir…" — önceden **KISMİ** [main] — üst sekme `?sekme=` adreste (`PosOptionsPage.tsx:65-77`) — grup türü sekmesi ve arşiv anahtarı adrese yazılmıyor (`useState`, `:205-207`)
   - Arşivden geri alma — **VAR** [main] — `PosOptionsPage.tsx:241-243`
 - Bizdeki fazlası: yok (görünür).
-- Bugün kazanan: **Kardo** — tür sekmesi ve arşiv seçimi adrese yazılmıyor, bağlantıyla paylaşılamıyor.
+- Bugün kazanan: **biz** (d1c) — tür sekmesi ve arşiv adreste; fazla: ad sıralaması da adreste (`sirala=`), sekme değişince süzgeçler temizlenir. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — tür sekmesi ve arşiv seçimi adrese yazılmıyor, bağlantıyla paylaşılamıyor.
 - Kazanmak için iş: `tur=` ve `arsiv=1` sorgu parametreleri (`useSearchParams`, sekme gibi).
 - Kullanılabilirlik: arşiv görünümünde sürükle tutamağı gizleniyor (`:364`); boş arşiv için ayrı metin (`:309`).
 
 ##### B·P67 Ürün opsiyonu detayı
 - Kaynak: KK ESL:67; KK yeni-panel/01-pos-menu.md:192-205
 - Kardo özellikleri ve bizdeki durum:
-  - Ayrı detay sayfası (kendi adresi, kırıntı, "⋯") — **EKSİK** [—] — bizde liste kartı + düzenleme penceresi (`optionEditors.tsx`); grubun adresi yok
+  - Ayrı detay sayfası (kendi adresi, kırıntı, "⋯") — **VAR** [d1c] — `apps/web/src/pages/panel/pos/OptionDetailPages.tsx` `PosOptionGroupPage` (`/panel/satis-ekrani/secenekler/:id`), `GET /pos/option-owner/:id`; test "doğrudan adresle açılır: kırıntı…" — önceden **EKSİK** — bizde liste kartı + düzenleme penceresi (`optionEditors.tsx`); grubun adresi yok
   - "Bu seçim grubunu kullanan ürünler" + boş durum — **VAR** [main] — `PosOptionsPage.tsx:124-139, 329, 376` ("Hiçbir üründe kullanılmıyor"); `GET /pos/option-groups` yanıtında ürünler; e2e "gruplar oluşturulur, stok opsiyonuna bağlanır, ürünlere bağlanır; maliyet ve kullanan ürünler görünür"
-  - Öğe başına reçete (malzeme ekle/düzenle: stok ürünü, miktar, birim) — **KISMİ** [main + 2b] — öğe var olan stok reçetesi opsiyonuna bağlanıyor (`PosOption.saleKey` → `StockRecipeOption`, `docs/pos-2.md:22-26`); [2b] stok kartından ürünlerin reçetesine yazılıyor — opsiyon sayfasında öğe başına malzeme düzenleyici yok
-  - "Aynı opsiyonun tüm öğelerine uygula" — **EKSİK** [—] — `docs/pos-2.md:190` "YOK (reçete ekranının işi)"; plan POS-2 kapsamında yazılıydı (`docs/pos-plan.md:440` civarı, §10 madde 2), yeni aşamaya taşınmadı
+  - Öğe başına reçete (malzeme ekle/düzenle: stok ürünü, miktar, birim) — **VAR** [d1c] — `OptionDetailPages.tsx` `RecipeEditor`, `apps/api/src/pos/option-recipes.service.ts` (grubu kullanan her ürünün reçetesine); e2e `pos-options-d1c` "seçeneğin malzemesi grubu kullanan her ürünün reçetesine yazılır…", web "seçeneğin malzemesi satır içinde yazılır…" — önceden **KISMİ** [main + 2b] — öğe var olan stok reçetesi opsiyonuna bağlanıyor (`PosOption.saleKey` → `StockRecipeOption`, `docs/pos-2.md:22-26`); [2b] stok kartından ürünlerin reçetesine yazılıyor — opsiyon sayfasında öğe başına malzeme düzenleyici yok
+  - "Aynı opsiyonun tüm öğelerine uygula" — **VAR** [d1c] — `POST /pos/option-groups/:id/recipes/apply-all`, `OptionDetailPages.tsx` `ApplyAll` (onaylı); aynı e2e, web ""Tüm seçeneklere uygula" onayla gönderilir" — önceden **EKSİK** — `docs/pos-2.md:190` "YOK (reçete ekranının işi)"; plan POS-2 kapsamında yazılıydı (`docs/pos-plan.md:440` civarı, §10 madde 2), yeni aşamaya taşınmadı
   - Öğenin aktif/tükendi durumu — **VAR** [main] — `optionEditors.tsx:467` (açık/tükendi anahtarı), `PosOptionsPage.tsx:192` "(tükendi)"
   - Öğe ek fiyatı — **VAR** [main] — `PosOptionsPage.tsx:178-199` (OptionPreview)
 - Bizdeki fazlası: öğe başına maliyet ve marj ipucu (`optionEditors.tsx:445`); porsiyon öğesine barkod (`optionEditors.tsx:65, 140-145`).
-- Bugün kazanan: **Kardo** — ayrı detay sayfası, öğe başına malzeme düzenleme ve "tüm öğelere uygula" yok.
+- Bugün kazanan: **biz** (d1c) — ayrı detay sayfası, satır içi malzeme ve "tüm öğelere uygula" VAR; fazla: malzeme grubu kullanan bütün ürün reçetelerine tek kayıtla yazılır, "x/y ürünün reçetesinde" kapsamı ve "ürünlere göre farklı" uyarısı, onaylı toplu uygulama, rapor bağlantısı. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — ayrı detay sayfası, öğe başına malzeme düzenleme ve "tüm öğelere uygula" yok.
 - Kazanmak için iş: `/panel/satis-ekrani/secenekler/:id` detay sayfası; öğe kartında satır içi reçete düzenleme (stok reçetesi API'si üzerinden) ve "tüm öğelere uygula".
 - Kullanılabilirlik: stok bağı yüklenemezse açıklayıcı uyarı (`optionEditors.tsx:379`); öğe satırları klavyeyle sıralanabiliyor (`useSortable`, `:258`).
 
@@ -872,14 +877,15 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kardo özellikleri ve bizdeki durum:
   - Sütunlar: ad, bileşen sayısı, min/maks, tekrar seçim, durum — **VAR** [main] — `PosOptionsPage.tsx:408-422` (bileşenler, seçim, durum rozeti), SlotsTab `:425-`
   - Sürükleyerek sıralama — **VAR** [main] — `PUT /pos/set-slots/order`, `sort.handle`
-  - Ad sütununa göre sıralama — **EKSİK** [—] — sütun sıralaması yok
+  - Ad sütununa göre sıralama — **VAR** [d1c] — `PosOptionsPage.tsx` SlotsTab `NameSortLabel` — önceden **EKSİK** — sütun sıralaması yok
   - "⋯" Düzenle / Kopyala / Arşivle — **VAR** [main] — `POST /pos/set-slots/:id/copy`, `PATCH /pos/set-slots/:id`; arşivde kullanılan menüleri sayan onay (`PosOptionsPage.tsx:~466-470`)
   - Çekmece: ad, açıklama (soru), kaynak kategori, min/maks, tekrar, bileşenler (ürün, ek fiyat, aktif, sürükle; menü ürünü listelenmez) — **VAR** [main] — `optionEditors.tsx:540-717`; testler "bölümleri listeler; yeni bölümü ürünleri ve fiyat farkıyla gönderir", "kaynak kategori seçilince ürün listesi gönderilmez"; e2e "set menü bölümleri: bileşen menü olamaz…", "kategoriden beslenen menü bölümü: … yeni ürün kendiliğinden gelir, menü ürünü gelmez"
-  - Slot durumu Aktif/Pasif — **KISMİ** [main] — slot düzeyinde aktif/pasif bayrağı yok (`PosSetMenuSlot` şemasında `active` yok); arşiv ve durum rozeti ("Hazır", "Seçilecek ürün yok", "Arşivde ürün var") ile bileşen düzeyinde açık/kapalı var — slotu arşivlemeden geçici kapatma yok
+  - Slot durumu Aktif/Pasif — **VAR** [d1c] — `PosSetMenuSlot.pausedAt` (göç `20270301000840`), "Geçici kapat / Satışa aç" (liste ve detay); e2e "kapalı bölüm pakette yok; zorunluysa menü satılamaz ve nedeni söylenir…", web "bölüm geçici kapat…" — önceden **KISMİ** [main] — slot düzeyinde aktif/pasif bayrağı yok (`PosSetMenuSlot` şemasında `active` yok); arşiv ve durum rozeti ("Hazır", "Seçilecek ürün yok", "Arşivde ürün var") ile bileşen düzeyinde açık/kapalı var — slotu arşivlemeden geçici kapatma yok
   - Slot adında çok dil — **VAR** [2b] — `2b:optionEditors.tsx:558, 595-600` — main'de **EKSİK**
   - Boş durum — **VAR** [main] — "Henüz menü bölümü yok" + açıklama (Kardo'da görülemedi)
 - Bizdeki fazlası: bileşen varsayılanı, bölümün kullanıldığı menüler (`UsedBy … unit="menü"`; Kardo'da görünmüyor, KK 01:165), "Seçilecek ürün yok" ve "Arşivde ürün var" uyarıları, şubede satışa kapalı bileşenin menüde gizlenmesi (e2e "menü bölümündeki bileşen şubede satışa kapanınca menüde seçilemez").
-- Bugün kazanan: **Kardo** — ad sıralaması yok, slot aktif/pasif bayrağı yok.
+- Bugün kazanan: **biz** (d1c) — ad sıralaması, geçici kapalı ve dil VAR; fazla: kapatırken etkilenen menüleri ve zorunluluk etkisini söyleyen onay, adla kopyalama, kullanıldığı menüler. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — ad sıralaması yok, slot aktif/pasif bayrağı yok.
 - Kazanmak için iş: Ad sütununa sıralama; bölüme "geçici kapalı" bayrağı (arşivlemeden); kopyalamada onay ve adı o anda düzenleme (ESL:68 hedefi).
 - Kullanılabilirlik: kaynak kategoride kategorinin ürünleri ilk 6 adla önizleniyor (`optionEditors.tsx:630`). Bileşen satırları klavyeyle sıralanıyor. Varsayılan sayısı en çok seçimi aşarsa açık hata metni (`:572`).
 
@@ -887,22 +893,24 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kaynak: KK ESL:69; KK yeni-panel/01-pos-menu.md:140
 - Kardo özellikleri ve bizdeki durum:
   - "Arşivi Göster" anahtarı — **VAR** [main] — ortak `ListToolbar` (`PosOptionsPage.tsx:141-145`)
-  - Arşiv seçimi adreste — **EKSİK** [—] — yalnız `useState`
+  - Arşiv seçimi adreste — **VAR** [d1c] — `arsiv=1` (`useListParams`) — önceden **EKSİK** — yalnız `useState`
   - Arşivden geri alma — **VAR** [main]
 - Bizdeki fazlası: yok.
-- Bugün kazanan: **Kardo** — arşiv seçimi adrese yazılmıyor.
+- Bugün kazanan: **biz** (d1c) — arşiv adreste; fazla: ad sıralaması da adreste, arşiv görünümünde sürükleme kapanır. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — arşiv seçimi adrese yazılmıyor.
 - Kazanmak için iş: P66 ile aynı sorgu parametresi.
 - Kullanılabilirlik: P66 ile aynı.
 
 ##### B·P70 Menü slotu detayı
 - Kaynak: KK ESL:70; KK yeni-panel/01-pos-menu.md:160-165
 - Kardo özellikleri ve bizdeki durum:
-  - Ayrı detay sayfası (adres, kırıntı) — **EKSİK** [—] — liste kartı + düzenleme penceresi
+  - Ayrı detay sayfası (adres, kırıntı) — **VAR** [d1c] — `OptionDetailPages.tsx` `PosSetSlotPage` (`/panel/satis-ekrani/secenekler/bolum/:id`); web "doğrudan adresle açılır; bileşenler, kullanan menüler, "Bileşen satışları" bağlantısı…" — önceden **EKSİK** — liste kartı + düzenleme penceresi
   - Rozetler: N ürün, min/maks, tekrar, durum — **VAR** [main] — liste kartında (`PosOptionsPage.tsx:408-422`)
   - Bileşen listesi + "Bileşenleri yönet" — **VAR** [main] — kartta bileşenler, düzenleyici
   - "⋯" Düzenle / Kopyala / Arşivle — **VAR** [main]
 - Bizdeki fazlası: bölümün kullanıldığı menüler (Kardo'nun detay sayfasında yok).
-- Bugün kazanan: **Kardo** — ayrı detay sayfası yok.
+- Bugün kazanan: **biz** (d1c) — ayrı detay sayfası VAR; fazla: kullanan menüler (alternatif grup adıyla), "Bileşen satışları" rapor bağlantısı, geçici kapat ve etkisi, kategoriden beslenen bölümde canlı bileşen listesi. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — ayrı detay sayfası yok.
 - Kazanmak için iş: bölüm detay adresi; ESL:70 hedefi olan "bileşen satışları → Menü bileşenleri raporu" bağlantısı.
 - Kullanılabilirlik: bilgi kartta özetli; düzenlemek için pencere açılıyor.
 
@@ -913,9 +921,10 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Düzenle — **VAR** [main] — yerinde düzenleme (`:~715-760`); test "notu yerinde düzenler"
   - Arşivle — **VAR** [main] — `PATCH /pos/note-presets/:id`
   - Boş durum — **VAR** [main] — "Hazır not yok" (`:~666`)
-  - Not sütununa göre (alfabetik) sıralama — **EKSİK** [—] — yalnız elle sıra
+  - Not sütununa göre (alfabetik) sıralama — **VAR** [d1c] — "A→Z sırala" (geri alınabilir) `PosOptionsPage.tsx` NotesTab; web "notlar: "A→Z sırala"…" — önceden **EKSİK** — yalnız elle sıra
 - Bizdeki fazlası: elle sıralama (satış ekranındaki çip sırası; `PUT /pos/note-presets/order`), aynı notun ikinci kez eklenmesine sunucu mesajı, Enter ile hızlı ekleme.
-- Bugün kazanan: **Kardo** — tek eksik ada göre sütun sıralaması; geri kalanı VAR ve elle sıralama fazladan.
+- Bugün kazanan: **biz** (d1c) — A→Z VAR; fazla: elle sıralama (satış ekranı sırası), A→Z'nin "Geri al"ı, aynı not uyarısı, Enter ile ekleme. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — tek eksik ada göre sütun sıralaması; geri kalanı VAR ve elle sıralama fazladan.
 - Kazanmak için iş: "A→Z sırala" düğmesi (elle sırayı bir kez alfabetik yapan); not ile kategoriyi bağlamak ("içecekte 'az pişmiş' çıkmasın", ESL:90 hedefi; Kardo'da da yok).
 - Kullanılabilirlik: form `aria-label="Not ekle"`, yardım metni "Enter ile ekleyin. En çok 60 karakter."; satır düğmelerinde not metnini içeren `aria-label`.
 
@@ -925,7 +934,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Arşivdeki notları görme (`show_archive=true`) — **VAR** [main] — "Arşivdeki notlar" listesi hep ayrı bölümde (`PosOptionsPage.tsx:~679-690`)
   - Arşivden geri alma — **VAR** [main] — `aria-label="… notunu arşivden geri al"`
 - Bizdeki fazlası: yok (görünür).
-- Bugün kazanan: **berabere** — iki madde de VAR; ayrı anahtar gerekmiyor.
+- Bugün kazanan: **biz** (d1c) — iki madde VAR; fazla: arşivdeki not geri alınırken aynı metinde etkin not varsa sunucu açıklamayla reddeder (`options.service.ts` `uniqueNote`), arşiv listesi anahtarsız hep görünür. (Önceki: berabere.)
+  - Önceki değerlendirme: **berabere** — iki madde de VAR; ayrı anahtar gerekmiyor.
 - Kazanmak için iş: —
 - Kullanılabilirlik: arşiv listesi ayrı başlıkla, anahtara gerek yok.
 
@@ -933,36 +943,39 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kaynak: KK ESL:267; KK yeni-panel/08-raporlar.md:150-162
 - Kardo özellikleri ve bizdeki durum:
   - Sekmeler Tümü / Opsiyonel / Zorunlu — **VAR** [main] — `apps/api/src/sales/option-reports.ts:45-50` (+ Porsiyon); web "katalogda "Seçenek ve menü" grubu; tür sekmesi Tümü/Zorunlu/İsteğe bağlı/Porsiyon ve sorguya yazılır"; e2e "seçim grubu satışları: … sekme süzgeci"
-  - Tarih aralığı (en çok 730 gün) — **KISMİ** [main] — aralık var ama en çok 366 gün (`apps/api/src/sales/sales-depth.service.ts:199, 320`)
-  - Seçim grubu çoklu seçim süzgeci — **EKSİK** [—] — yalnız metin araması `q`
-  - Ad (ürün adı) süzgeci — **KISMİ** [main] — `q` grup ve seçenek adında arıyor (`option-reports.ts:57`) — ürün adıyla aranmıyor
+  - Tarih aralığı (en çok 730 gün) — **VAR** [d1c] — `option-reports.ts` `OPTION_REPORT_MAX_DAYS = 730`; e2e "700 günlük aralık kabul edilir, 731 reddedilir…" — önceden **KISMİ** (366)
+  - Seçim grubu çoklu seçim süzgeci — **VAR** [d1c] — `optionGroups=` (`sales-depth.service.ts` `optionGroupIds`, `SalesReportPage.tsx` `OptionGroupsPicker`); e2e "seçim grubu çoklu süzgeci…", web `optionReportsD1c.test.tsx` — önceden **EKSİK** — yalnız metin araması `q`
+  - Ad (ürün adı) süzgeci — **VAR** [d1c] — `q` üst kalemin ürün adına da bakar (`option-reports.ts` `optionSales`); aynı e2e — önceden **KISMİ** [main] — `q` grup ve seçenek adında arıyor (`option-reports.ts:57`) — ürün adıyla aranmıyor
   - Arşivi Göster — **VAR** [main] — satırda grup/seçenek adı saklı, arşivdeki grupların seçimleri hep dahil (`docs/pos-2.md:44-45`) — anahtar yok
   - Boş durum — **VAR** [main] — ortak rapor boş durumu
 - Bizdeki fazlası: grup içi pay, ek ciro (porsiyon farkı dahil), ortalama ek fiyat, fiş sayısı, özet kartları ("En çok seçilen"), CSV/Excel (`option-reports.ts:81-87`).
-- Bugün kazanan: **Kardo** — grup çoklu seçimi yok; aralık 366 gün; ürün adıyla arama yok.
+- Bugün kazanan: **biz** (d1c) — çoklu grup süzgeci, 730 gün ve ürün adıyla arama VAR; fazla: grup içi pay, ek ciro, ortalama ek fiyat, porsiyon sekmesi, CSV/Excel. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — grup çoklu seçimi yok; aralık 366 gün; ürün adıyla arama yok.
 - Kazanmak için iş: `group` çoklu süzgeci (rapor süzgeç altyapısında `products` gibi); seçenek raporlarında `maxDays` 730; `q`'ya üst kalemin ürün adı.
 - Kullanılabilirlik: genel rapor bileşeni (yükleniyor/hata/boş ortak); tür sekmesi adrese yazılıyor (test `groupBy=portion`).
 
 ##### B·R268 Ürün Opsiyonu Raporları
 - Kaynak: KK ESL:268; KK yeni-panel/08-raporlar.md:164-171
 - Kardo özellikleri ve bizdeki durum:
-  - Tarih aralığı (en çok 730 gün) — **KISMİ** [main] — 366 gün
+  - Tarih aralığı (en çok 730 gün) — **VAR** [d1c] — 730 gün (aynı e2e) — önceden **KISMİ** (366)
   - Ad (opsiyon adı) süzgeci — **VAR** [main] — `option-reports.ts:94` (ürün ya da seçenek adı)
   - Opsiyon öğesi satış adedi/tutarı — **VAR** [main] — Adet, Ek ciro sütunları (`:129`); e2e "ürün opsiyonları: ürünün satılan adedine göre seçilme oranı; menü içindeki bileşenin seçimleri de"
 - Bizdeki fazlası: seçilme oranı (ESL:268 hedefi), ürün adedi, "Menüde de" sütunu, tür sekmeleri.
-- Bugün kazanan: **Kardo** — yalnız aralık sınırı (366 / 730).
+- Bugün kazanan: **biz** (d1c) — 730 gün VAR; fazla: seçilme oranı, "Menüde de", grup süzgeci. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — yalnız aralık sınırı (366 / 730).
 - Kazanmak için iş: `maxDays` 730.
 - Kullanılabilirlik: R267 ile aynı.
 
 ##### B·R269 Menü Bileşeni Satış Raporları
 - Kaynak: KK ESL:269; KK yeni-panel/08-raporlar.md:173-179
 - Kardo özellikleri ve bizdeki durum:
-  - Tarih aralığı (en çok 730 gün) — **KISMİ** [main] — 366 gün
+  - Tarih aralığı (en çok 730 gün) — **VAR** [d1c] — 730 gün (aynı e2e) — önceden **KISMİ** (366)
   - Ad süzgeci — **VAR** [main] — `option-reports.ts:141` (menü, bileşen, bölüm adı)
   - Arşivi Göster — **VAR** [main] — adlar kalemde saklı, arşivdekiler hep dahil — anahtar yok
   - Bileşen satış adedi — **VAR** [main] — e2e "menü bileşenleri: bölüm içi pay, menü başına adet, fiyat farkı ve paylaştırılan ciro"
 - Bizdeki fazlası: bölüm içi pay, menü başına adet, fiyat farkı cirosu, paylaştırılan ciro, "Satılan menü" ve "Menü cirosu" kartları (`option-reports.ts:172-177`); [2b] Satış adetleri raporunda "Menü ek ücreti" sütunu (`2b:apps/api/src/sales/sales-depth.service.ts:857-873`).
-- Bugün kazanan: **Kardo** — yalnız aralık sınırı.
+- Bugün kazanan: **biz** (d1c) — 730 gün VAR; fazla: en çok/en az seçilen bileşen kartları (ESL:269 hedefi; `option-reports.ts`), bölüm içi pay, paylaştırılan ciro. (Önceki: Kardo.)
+  - Önceki değerlendirme: **Kardo** — yalnız aralık sınırı.
 - Kazanmak için iş: `maxDays` 730; ESL:269 hedefi "en çok ve en az seçilen bileşen yan yana" kartı.
 - Kullanılabilirlik: R267 ile aynı.
 
@@ -983,11 +996,12 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kardo özellikleri ve bizdeki durum:
   - `pre_defined_notes` — **VAR** [main] — `/pos/note-presets` (`apps/api/src/pos/pos.controller.ts:142-165`)
   - `product_variants` — **VAR** [main] — `/pos/option-groups` (`pos.controller.ts:62-103`)
-  - `product_variants/override_activity` — **EKSİK** (anlamı belirsiz) — yalnız yol adı biliniyor. Olası anlamı: opsiyonun ürün ya da şube başına etkinliğini değiştirmek. Bizde `PosOption.active` işletme genelinde; ürün başına öğe kapatma yok. Şube başına tükendi POS-3 dalında (aşağıdaki S7)
-  - `product_sold_outs` — **PLANLI (POS-3)** — `docs/pos-plan.md:254, 507, 527, 985`; kodu [wt-03] `PUT /pos/stock-outs` (`wt-03-masalar/apps/api/src/pos/pos.controller.ts:536-545`)
+  - `product_variants/override_activity` — **VAR** [d1c] (ürün başına etkinlik anlamında) — `PosMenuItemOptionGroup.hiddenOptionIds`, ürün penceresinde "Bu üründe gizle"; e2e "gizlenen seçenek o üründe pakette yok ve seçilemez, başka üründe var…" — önceden **EKSİK** (anlamı belirsiz) — yalnız yol adı biliniyor. Olası anlamı: opsiyonun ürün ya da şube başına etkinliğini değiştirmek. Bizde `PosOption.active` işletme genelinde; ürün başına öğe kapatma yok. Şube başına tükendi POS-3 dalında (aşağıdaki S7)
+  - `product_sold_outs` — **VAR** [main, POS-3 #106 birleşti] — `PUT /pos/stock-outs` — önceden **PLANLI (POS-3)** — `docs/pos-plan.md:254, 507, 527, 985`; kodu [wt-03] `PUT /pos/stock-outs` (`wt-03-masalar/apps/api/src/pos/pos.controller.ts:536-545`)
   - `product_packages` — **doğrulanamadı** — yol adı "paket ürün" (bundle/set menü) olabilir, paket servis de olabilir. Set menü anlamındaysa bizde `kind: SET` VAR
 - Bizdeki fazlası: —
-- Bugün kazanan: **Kardo** — override_activity karşılığı yok; tükendi main'de yok.
+- Bugün kazanan: **biz** (d1c) — override_activity karşılığı (ürün bağında gizleme) ve tükendi (POS-3) VAR; `product_packages` doğrulanamadı (sayılmadı). Fazla: gizleme kuralı zorunlu grupta açık seçenek bırakır, barkod adaylarından gizli boylu ürün düşer.
+  - Önceki değerlendirme: **Kardo** — override_activity karşılığı yok; tükendi main'de yok.
 - Kazanmak için iş: ürün bağında seçenek gizleme (`PosMenuItemOptionGroup.hiddenOptionIds`), "bu üründe Yulaf sütü yok" gibi; POS-3'ü birleştirmek.
 - Kullanılabilirlik: —
 
@@ -999,7 +1013,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - "Ürün eklendikten sonra ürün detayında kalma" — **VAR** [2b] — pencerede "Eklemeden sonra açık kalsın" anahtarı, terminalde hatırlanır (`2b:apps/web/src/pages/pos/OptionDialog.tsx:70, 480-508`; `2b:SaleScreen.tsx:125, 312`); web ""Eklemeden sonra açık kalsın": pencere aynı ürünle varsayılanlara döner; tercih terminalde hatırlanır" — işletme düzeyinde ayar değil, terminal tercihi. main'de **PLANLI (POS-2b)**
   - Mutfak yönlendirme (KDS): menü bileşenleri kendi mutfağına ayrı kart — **PLANLI (POS-6)** — `docs/pos-plan.md:678` ("KDS'e menü bileşeni ayrı kart"), `:699` (e2e `pos-kitchen` "bileşen kartı"); kod yok (main/2b/wt-03)
 - Bizdeki fazlası: [2b] "Hepsine aynısını uygula" ve "eksik adedi söyleyip o adede geçme" (web "eksik adet: Ekle hangi adedin eksik olduğunu söyler ve o adede geçer"); aynı seçimli adetlerin tek kalemde birleşmesi; ayar ürün başına (Kardo'da işletme geneli).
-- Bugün kazanan: **Kardo** — tek satır basımı ve bileşen yönlendirmesi POS-6'ya kaldı. main'de dört maddenin hiçbiri yok.
+- Bugün kazanan: **Kardo** (POS-6'ya kadar) — "dağıt" ve "açık kal" VAR ve d1c ile terminal profili varsayılanı oldu (`keepChoiceOpen`, `splitOptionsPerUnit`; e2e "terminal profili varsayılanı…"); tek satır basımı ve KDS bileşen kartı **PLANLI (POS-6)**, kabul satırı `docs/pos-plan.md` POS-6'ya yazıldı (D2b-2).
+  - Önceki değerlendirme: **Kardo** — tek satır basımı ve bileşen yönlendirmesi POS-6'ya kaldı. main'de dört maddenin hiçbiri yok.
 - Kazanmak için iş: 2b'yi birleştirmek; POS-6'da `printAsSingleLine` basımı ve bileşen kartı; POS-3 terminal profili gelince "açık kal" ve "dağıt" için profil varsayılanı (`docs/pos-2b.md:69-72`).
 - Kullanılabilirlik: bayraklar ürün penceresinde anahtar; "açık kal" satış penceresinin altında, kasiyerin kendi tercihi. Kardo'daki çevrilmemiş etiket ("distribute options across quantity", K pos/06:38) bizde Türkçe.
 
@@ -1032,7 +1047,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Pasif / şubede kapalı bileşen seçilemez — **VAR** [main] — e2e "menü bölümündeki bileşen şubede satışa kapanınca menüde seçilemez"
   - KDV ve stok bileşenlerden — **VAR** [main] — `mirror.spec.ts` "set menü başlığı yazılmaz; bileşenler menü içinde, kendi KDV oranıyla"; `selection.spec.ts` "fiyat bileşenlere liste fiyatı oranında paylaştırılır; KDV bileşenin oranıyla"
 - Bizdeki fazlası: bileşenin kendi seçim grupları menü içinde soruluyor (Kardo'da set menüye grup bağlanamıyor, `docs/pos-2.md:33-34`); adım çubuğu ve özet; varsayılan bileşen; "Son seçim"; [2b] "açık kal" ve bileşende koşullu grup.
-- Bugün kazanan: **biz** — bütün maddeler VAR, bileşen seçenekleri ve adım adım akış fazladan.
+- Bugün kazanan: **biz** (d1c) — alternatif grubun bütün dalları boşalınca (şubede kapalı ya da tükendi) menü paketten düşer (`selection.ts` `setSellable`; e2e "alternatif grubun bütün dalları boşsa…"); zorunlu bölüm geçici kapalıysa neden söylenir (`POS_SET_PAUSED`).
+  - Önceki değerlendirme: **biz** — bütün maddeler VAR, bileşen seçenekleri ve adım adım akış fazladan.
 - Kazanmak için iş: —
 - Kullanılabilirlik: adım çubuğu `nav aria-label="Menü adımları"`, `aria-current="step"`, her adımda "tamam/eksik" `aria-label` (`SetMenuDialog.tsx:196-220`); adım düğmeleri 48 px, Geri/İleri 52 px. Tekli bölüm dolunca sonraki eksik adıma geçiyor. Dokunuş: iki bölümlü varsayılansız menü = ürün + 2 seçim + Ekle = **4**; varsayılanlarla **2**.
 
@@ -1044,7 +1060,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Kalem notunu sonradan değiştirme — **VAR** [main] — `SET_NOTE` (`apps/api/src/pos/tickets.service.ts:400`); web "not ve adetle eklenir; kalem düzenlenince UPDATE_LINE, not değişince SET_NOTE gider"
   - Notun mutfak/bar fişine basılması — **PLANLI (POS-6)** — `docs/pos-2.md:225`; `docs/pos-plan.md:679` (fiş şablonu)
 - Bizdeki fazlası: notu kaldırma düğmesi (`NoteEditor.tsx:119`); 140 karakter sayacı; notlu kalem adisyonda italik ve simgeli, ekran okuyucu etiketinde "not: …".
-- Bugün kazanan: **Kardo** — seçeneksiz üründe eklemeden önce not/adet penceresi yok; not fişe basılmıyor (POS-6).
+- Bugün kazanan: **Kardo** — seçeneksiz üründe ekleme öncesi pencere D1-8'in işi (d1a); notun fişe basılması POS-6.
+  - Önceki değerlendirme: **Kardo** — seçeneksiz üründe eklemeden önce not/adet penceresi yok; not fişe basılmıyor (POS-6).
 - Kazanmak için iş: ürün kartında uzun basma ya da küçük "detay" simgesiyle seçeneksiz ürün için de aynı pencere (not + hazır not + adet).
 - Kullanılabilirlik: dokunuş, seçeneksiz ürüne hazır not: bizde ürün → not düğmesi → çip → Kaydet = **4**; Kardo'da detay simgesi → çip → Ekle → Adisyona Ekle = **4**. Çipler 44 px, not alanı 48 px, pencere düğmeleri 48 px. Not penceresinde Enter kaydediyor (`onSubmit`), hata `role="alert"`.
 
@@ -1053,7 +1070,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kardo özellikleri ve bizdeki durum:
   - Adisyon düzeyinde not penceresi — **EKSİK** [—] — komutlar: `OPEN`, `ADD_ITEM`, `UPDATE_LINE`, `SET_NOTE` (yalnız kalem), `SET_QUANTITY`, `REMOVE_LINE`, `SET_CUSTOMER`, `PAY`, `DISCARD` (`apps/api/src/pos/tickets.service.ts:330-472`); 2b ve wt-03'te de yok; `docs/pos-plan.md`'de "adisyon notu" geçmiyor
 - Bizdeki fazlası: —
-- Bugün kazanan: **Kardo** — adisyon notu yok.
+- Bugün kazanan: **biz** (POS-4 birleşince) — `SET_TICKET_NOTE` POS-4 dalında (`origin/pos/04-islemler`: `tickets.service.ts`, `TicketNoteDialog.tsx`); eksik parçalar d1c raporunda "POS-4'e not" (hazır notlardan seçim, Enter ile kayıt, clientOpId e2e'si, §6.4.1 not zorunluluğu kuralı). main'e göre: Kardo.
+  - Önceki değerlendirme: **Kardo** — adisyon notu yok.
 - Kazanmak için iş: `SET_TICKET_NOTE` komutu, adisyon başlığında not simgesi, hazır notlar; fişte gösterim POS-6'da.
 - Kullanılabilirlik: —
 
@@ -1064,7 +1082,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Ek barkodlar (bir ürüne birden çok) — **VAR** [2b; POS-1b işi] — web "ek barkod okutulunca ürün eklenir; görsel tembel yüklenir…" (2b `PosScreen.test.tsx`)
   - Seçenekli ürün barkodla: varsayılanlarla; eksikse pencere — **VAR** [main] — `SaleScreen.tsx:160-186`; web "barkodla seçimli ürün: varsayılanla eksikse pencere açılır; seçim hatasında pencere açık kalır"
 - Bizdeki fazlası: porsiyona (boya) barkod; okutulunca ürün o boyla ekleniyor; barkod ürünler ve boylar arasında tekil (`apps/api/src/pos/options.service.ts:150-159`, `catalog.service.ts:214-223`; e2e "boy stok reçetesindeki boy opsiyonuna bağlanır (boya göre düşüm); boy barkodu okutulunca ürün o boyla eklenir").
-- Bugün kazanan: **biz** — bütün maddeler VAR (ek barkod 2b/1b ile), porsiyon barkodu fazladan.
+- Bugün kazanan: **biz** (d1c) — çoklu eşleşmede "Hangi ürün?" listesi (ad, boy, fiyat; Enter ilk ürün, 1–9 ile seçim; `BarcodeChoiceDialog.tsx`; web `PosScreenD1c.test.tsx`, e2e `POS_BARCODE_AMBIGUOUS` adaylarla); fazla: porsiyon barkodu, gizli boylu ürün adaylardan düşer. Market kipi karekod birleştirme bilinçli kapsam dışı (`docs/pos-2.md`).
+  - Önceki değerlendirme: **biz** — bütün maddeler VAR (ek barkod 2b/1b ile), porsiyon barkodu fazladan.
 - Kazanmak için iş: 2b/1b'yi birleştirmek (main'de ek barkod yok).
 - Kullanılabilirlik: barkod tek dokunuşsuz ekleniyor; eksik seçimde pencere kendiliğinden açılıyor.
 
@@ -1081,10 +1100,11 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 - Kaynak: K pos/10:28; K pos/11:44, 75
 - Kardo özellikleri ve bizdeki durum:
   - Panelde öğe aktif/pasif — **VAR** [main] — `optionEditors.tsx:467`
-  - Satış ekranından yetkili kişinin opsiyon (ve ürün) tükendi işaretlemesi; Ürünler/Opsiyonlar sekmesi, Tükenenler sayacı — **PLANLI (POS-3)** — `docs/pos-plan.md:254, 527, 985`; kodu yalnız [wt-03]: `wt-03-masalar/apps/web/src/pages/pos/StockOutDialog.tsx:37-125`, `PUT /pos/stock-outs` (`wt-03…/pos.controller.ts:542-545`) — main ve 2b'de yok
+  - Satış ekranından yetkili kişinin opsiyon (ve ürün) tükendi işaretlemesi; Ürünler/Opsiyonlar sekmesi, Tükenenler sayacı — **VAR** [main, POS-3 birleşti; d1c doğruladı] — `apps/web/src/pages/pos/StockOutDialog.tsx`, `PUT /pos/stock-outs`; e2e `pos-stock-out` — önceden **PLANLI (POS-3)** — `docs/pos-plan.md:254, 527, 985`; kodu yalnız [wt-03]: `wt-03-masalar/apps/web/src/pages/pos/StockOutDialog.tsx:37-125`, `PUT /pos/stock-outs` (`wt-03…/pos.controller.ts:542-545`) — main ve 2b'de yok
   - Tükenen öğe satış ekranında seçilemez — **VAR** [main] — pakette yalnız açık seçenekler (`lib/pos.ts:133`); sunucu `POS_OPTION_UNAVAILABLE`
 - Bizdeki fazlası: (POS-3 dalında: kalan adet sayacı, sıfırda kendiliğinden tükendi, canlı yayılım — main'de değil.)
-- Bugün kazanan: **Kardo** — main'de terminalden tükendi işaretlenemiyor; panel anahtarı işletme genelinde.
+- Bugün kazanan: **biz** (POS-3 main'de; d1c doğruladı) — terminalden tükendi, pakette `soldOut` (pencerede pasif gösterilir); fazla: kalan adet sayacı, sıfırda kendiliğinden tükendi, canlı yayılım.
+  - Önceki değerlendirme: **Kardo** — main'de terminalden tükendi işaretlenemiyor; panel anahtarı işletme genelinde.
 - Kazanmak için iş: POS-3'ü birleştirmek.
 - Kullanılabilirlik: main'de tükenen öğe pencereden kayboluyor, "tükendi" diye gösterilmiyor; kasiyer neden olmadığını göremiyor.
 
@@ -1096,7 +1116,8 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
   - Marşı atlama — **PLANLI (POS-6)** — aynı (`:711` kabul)
   - "Marş (Kurs) Sistemi" işletme ayarı — **PLANLI (POS-6)** — aynı
 - Bizdeki fazlası: —
-- Bugün kazanan: **Kardo** — dört madde de kodda yok.
+- Bugün kazanan: **Kardo** — dört madde **PLANLI (POS-6)** (`docs/pos-plan.md` POS-6, `ASSIGN_COURSE`).
+  - Önceki değerlendirme: **Kardo** — dört madde de kodda yok.
 - Kazanmak için iş: POS-6.
 - Kullanılabilirlik: —
 
@@ -3080,9 +3101,15 @@ Bugün (main + 2b): **biz 6** (P59b, R270, S1, S2, S5, S6), **berabere 1**
 | D2-8 | Bileşen KDV özellik testi | Plan, "bileşen KDV'leri toplamı = satır KDV'si" için özellik testi istiyordu; yalnız fiyat paylaştırmasında var. | `fast-check` ile 1000 rastgele menü. | XS |
 | D2-9 | Belge çelişkisi | `docs/pos-2.md`, "dağıt / detayda kal"ı POS-4'e; plan §10 ise POS-2b'ye bağlıyor. Kod 2b'de. Belge düzeltilir. | Tek kaynak. | XS |
 
+**Durum (d1c, `pos/d1c-secenekler`):** D2-2, D2-3, D2-4, D2-5, D2-6, D2-7, D2-8, D2-9,
+D2-10, D2-11 **VAR** (kod yolları ve testler 1.B bloklarında ve d1c raporunda).
+D2-1 POS-4 dalında (`SET_TICKET_NOTE`, `TicketNoteDialog.tsx`); eksik parçalar
+POS-4'e not olarak iletildi. D2-8: `apps/api/src/pos/selection-d1c.spec.ts`
+"özellik: set menü KDV ayrıştırması" (tohumlu 1000 menü; `fast-check` eklenmedi).
+
 Diğer aşamalara bağlı olanlar:
 
-- B·S7 (opsiyon tükendi): POS-3 birleşince kapanır.
+- B·S7 (opsiyon tükendi): POS-3 birleşince kapanır. (d1c: POS-3 main'de, VAR.)
 - B·S8 (marş) ve B·A1 (tek satır basımı, bileşen yönlendirmesi): POS-6.
 - B·S3: D1-8 ile aynı iş.
 
@@ -3116,6 +3143,12 @@ VAR; 1b'ye bakıldığı için orada görülmemişti.
 | --- | --- | --- | --- | --- |
 | D2b-1 | Profil varsayılanı | POS-3 birleşince "açık kal" ve "dağıt" için terminal profili varsayılanı (`docs/pos-2b.md:69-72`). | Bar profilinde açık kal açık, salon profilinde kapalı (e2e). | S |
 | D2b-2 | B·A1'in basım tarafı | `printAsSingleLine` basımı ve bileşen kartı POS-6 kabulüne yazılır. | POS-6 kabul satırı. | XS |
+
+**Durum (d1c):** D2b-1 **VAR** — ayarlar `keepChoiceOpen`, `splitOptionsPerUnit`
+(`apps/api/src/pos/settings.ts`, `apps/web/src/lib/posFloor.ts`; satış ekranında
+kasiyer tercihi yoksa profil varsayılanı geçer); e2e `pos-options-d1c` "terminal
+profili varsayılanı…", web `PosScreenD1c.test.tsx`. D2b-2 **VAR** — kabul satırı
+`docs/pos-plan.md` POS-6 "Kabul (Kardo çizelgesi B·A1, D2b-2)".
 
 ### 2.5 POS-3 (#106, açık)
 

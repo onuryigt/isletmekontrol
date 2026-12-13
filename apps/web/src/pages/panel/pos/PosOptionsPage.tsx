@@ -210,7 +210,7 @@ function ListToolbar({
   );
 }
 
-const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } as const;
+const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } as const;
 
 // ---- Seçim grupları ----
 
@@ -297,7 +297,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   const doArchive = (g: OptionGroupAdmin, archived: boolean) =>
     archive.mutate({ id: g.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${g.name}" arşivlendi.` : `"${g.name}" arşivden geri alındı.`); } });
   const actions = (g: OptionGroupAdmin) => (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
+    <Stack direction="row" spacing={0.5} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} sx={{ flexWrap: { xs: 'wrap', lg: 'nowrap' } }}>
       {!g.archived && (
         <Button size="small" onClick={() => setEditing(g)} aria-label={`${g.name} grubunu düzenle`} sx={touchSx}>
           Düzenle
@@ -323,7 +323,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         {g.name}
       </Link>
       {g.prompt && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
           {g.prompt}
         </Typography>
       )}
@@ -539,7 +539,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
   const doArchive = (s: SetSlotAdmin, archived: boolean) =>
     archive.mutate({ id: s.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${s.name}" arşivlendi.` : `"${s.name}" arşivden geri alındı.`); } });
   const actions = (s: SetSlotAdmin) => (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
+    <Stack direction="row" spacing={0.5} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} sx={{ flexWrap: { xs: 'wrap', lg: 'nowrap' } }}>
       {!s.archived && (
         <Button size="small" onClick={() => setEditing(s)} aria-label={`${s.name} bölümünü düzenle`} sx={touchSx}>
           Düzenle
@@ -575,7 +575,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
         {s.name}
       </Link>
       {s.prompt && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
           {s.prompt}
         </Typography>
       )}

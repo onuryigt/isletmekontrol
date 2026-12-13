@@ -12,7 +12,7 @@ import { POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE } from '../../../lib/posPan
 import { useAccountMutation } from '../../../lib/queries';
 
 /** Satır düğmeleri: dokunmatikte en az 44 px hedef. */
-export const touchSx = { minHeight: 44, minWidth: 44 } as const;
+export const touchSx = { minHeight: 44, minWidth: 44, whiteSpace: 'nowrap' } as const;
 
 /**
  * Kopyalamadan önce onay ve yeni ad (Kardo'da kopya "… (kopya)" adıyla

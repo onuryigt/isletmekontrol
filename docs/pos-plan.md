@@ -683,6 +683,14 @@ Sale → rapor" zinciri.
 - **Kabul:** her kalem tek kez ve doğru istasyona gider; mutfağa gitmiş kalem
   silinince iptal fişi çıkar ve kalem zayi sorulur; basılamayan iş yeniden
   denenir ve terminalde uyarı olur.
+- **Kabul (Kardo çizelgesi B·A1, D2b-2):** `printAsSingleLine` işaretli menü
+  ürünü adisyon/ön hesap fişinde tek satır basılır ("Öğle Menüsü ×2 · tutar";
+  bileşenler ve seçenekleri yazılmaz, KDV dökümü bileşen oranlarıyla kalır);
+  işaretsiz menüde bileşenler girintili alt satırdır. Mutfakta (KDS ve mutfak
+  fişi) menü bileşeni kendi istasyonuna **ayrı kart** olarak gider (menü adı
+  kartın üst bilgisinde), aynı menünün bileşenleri birlikte "hazır" sayılmaz.
+  e2e `pos-kitchen` "tek satır menü fişi" ve "bileşen kartı" testleri; birim
+  fiş şablonunun anlık görüntüsü iki biçimi de kapsar.
 - **Testler:** e2e `pos-kitchen` (yönlendirme, iptal fişi), birim fiş
   şablonu (metin çıktısı anlık görüntü); web KDS.
 - **Bağımlılık:** POS-1 (POS-2 ile opsiyonlar fişe yazılır, POS-4 ile iptal fişi).
