@@ -27,6 +27,8 @@ const OFF_TEXT: Record<string, string> = {
     'Stok ekranları menüden kalkar, kritik stok bildirimi gitmez. Ürün kartları, depo bakiyeleri ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.',
   LOYALTY:
     'Sadakat ekranları menüden kalkar, satışlardan puan kazanımı durur. Üyeler, bakiyeler ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.',
+  API_ACCESS:
+    "Veri API'si anahtarlarıyla yapılan istekler reddedilir (MODULE_DISABLED) ve API sayfası menüden kalkar. Anahtarlar ve kullanım kayıtları silinmez; modülü yeniden açınca anahtarlar yeniden çalışır. Kasa anahtarlarıyla satış gönderme bu modüle bağlı değildir.",
 };
 
 type Status = { label: string; color: 'success' | 'info' | 'default' | 'warning' };

@@ -55,7 +55,7 @@ export const DEFAULT_PRICING: PricingConfig = {
   graceDays: 3,
   maxBranches: 500,
   // Öneri: kesin fiyatlar belirlenince BILLING_PRICING_JSON ile değişir.
-  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, LOYALTY: 29_000 },
+  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000 },
 };
 
 const INT_FIELDS: (keyof PricingConfig)[] = [

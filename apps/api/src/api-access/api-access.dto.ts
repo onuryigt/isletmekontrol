@@ -1,0 +1,93 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export const API_SCOPES = ['READ', 'READ_WRITE'] as const;
+
+export class CreateApiKeyDto {
+  @IsString() @MinLength(2) @MaxLength(80) name!: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+  @IsIn(API_SCOPES) scope!: (typeof API_SCOPES)[number];
+  /** Boş ya da yok: bütün şubeler. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) branchIds?: string[];
+  @IsOptional() @IsDateString() expiresAt?: string;
+}
+
+export class UpdateApiKeyDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+}
+
+export class ApiKeysQueryDto {
+  /** "1": arşivlenmiş anahtarları da getir. */
+  @IsOptional() @IsIn(['0', '1']) archived?: string;
+}
+
+export class ApiUsageQueryDto {
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
+  @IsOptional() @IsUUID() keyId?: string;
+}
+
+export class ApiRequestsQueryDto {
+  @IsOptional() @IsUUID() keyId?: string;
+  @IsOptional() @IsIn(['ok', 'rejected']) result?: string;
+  @IsOptional() @IsString() @MaxLength(40) reason?: string;
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @IsString() @MaxLength(200) cursor?: string;
+}
+
+export class ApiWritesQueryDto {
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  /** Araç: kasa anahtarı ya da veri API'si anahtarı. */
+  @IsOptional() @IsUUID() keyId?: string;
+  /** Onaylayan: anahtarı oluşturan kişi. */
+  @IsOptional() @IsUUID() approvedById?: string;
+  @IsOptional() @IsIn(['PUSH', 'PRICE_CHANGES', 'Z_REPORTS', 'ROWS', 'API_WRITE']) kind?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @IsString() @MaxLength(200) cursor?: string;
+}
+
+// ---------------------------------------------------------------------------
+// /v1 sorguları
+// ---------------------------------------------------------------------------
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export class V1PageQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @IsString() @MaxLength(200) cursor?: string;
+}
+
+export class V1BranchQueryDto extends V1PageQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class V1StaffQueryDto extends V1BranchQueryDto {
+  @IsOptional() @IsIn(['ACTIVE', 'ALL']) status?: string;
+}
+
+export class V1RangeQueryDto extends V1BranchQueryDto {
+  @IsString() @Matches(DATE, { message: 'from YYYY-AA-GG biçiminde olmalı.' }) from!: string;
+  @IsString() @Matches(DATE, { message: 'to YYYY-AA-GG biçiminde olmalı.' }) to!: string;
+}
+
+export class V1WriteQueryDto {
+  @IsOptional() @IsIn(['0', '1', 'true', 'false']) dryRun?: string;
+}

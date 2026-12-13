@@ -58,7 +58,8 @@ export type PermissionKey =
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
   | 'LOYALTY_MANAGE'
-  | 'LOYALTY_OPERATE';
+  | 'LOYALTY_OPERATE'
+  | 'API_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -131,6 +132,7 @@ const MANAGEMENT: PermissionKey[] = [
   'STOCK_COUNT',
   'STOCK_TRANSFER',
   'LOYALTY_MANAGE',
+  'API_MANAGE',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

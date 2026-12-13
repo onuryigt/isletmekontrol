@@ -8,6 +8,9 @@
  *   (şube açıkken) yöneticiye bir kez haber verilir.
  * - Z mutabakatı: girilen ya da gelen gün sonu raporu bizdeki satışla
  *   tutmuyorsa yöneticiye bir kez haber verilir.
+ * - 52. aşama: her çekme olay günlüğüne yazılır; duraklatılmış kaynak
+ *   çekilmez; "koptu" eşiği ve yerel ajanın kopması için ayrıca bir kez
+ *   haber verilir.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -28,6 +31,8 @@ import { AdapterError, Json, PullAdapter } from './adapters/types';
 import { coversSource, netForDay, upsertDayClose } from './pos-hub.service';
 import { dayCloseStatus } from './reconcile';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
+import { AGENT_DOWN_MINUTES } from './agent-status';
+import { recordSourceEvent } from './source-events';
 import { LastRun, syncStateOf } from './sync-state';
 
 const PERM = 'POS_HUB_MANAGE';
@@ -146,7 +151,8 @@ export class PosSyncService {
       if (!loaded || loaded.archived) return { sourceId, status: 'SKIPPED' };
       const { source, adapter, config, secret, tz } = loaded;
       const st = syncStateOf(source.syncState);
-      if (st.paused && !opts.manual) return { sourceId, status: 'SKIPPED' };
+      if ((st.paused || source.pausedAt) && !opts.manual) return { sourceId, status: 'SKIPPED' };
+      const startedAt = Date.now();
 
       let result;
       try {
@@ -167,7 +173,7 @@ export class PosSyncService {
         });
       } catch (e) {
         if (!(e instanceof AdapterError)) this.logger.error(`Kasa çekme hatası (${sourceId}): ${(e as Error).message}`);
-        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError('Kasadan gelen veri işlenemedi.', 'BAD_RESPONSE'));
+        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError('Kasadan gelen veri işlenemedi.', 'BAD_RESPONSE'), Date.now() - startedAt);
       }
 
       const res = result;
@@ -219,6 +225,18 @@ export class PosSyncService {
               nextSyncAt: next,
             },
           });
+          await recordSourceEvent(tx, {
+            accountId,
+            sourceId,
+            branchId: loaded!.branchId,
+            kind: 'PULL',
+            outcome: 'ACCEPTED',
+            rowCount: res.sales.length,
+            createdCount: written.created,
+            updatedCount: written.updated,
+            message: res.dayCloses.length ? `${res.dayCloses.length} gün sonu raporu` : null,
+            durationMs: Date.now() - startedAt,
+          });
           return { sourceId, status: 'OK' as const, created: written.created, updated: written.updated, dayCloses: res.dayCloses.length, requests: res.requests, done: res.done };
         },
         { timeoutMs: WRITE_MS },
@@ -228,7 +246,7 @@ export class PosSyncService {
     }
   }
 
-  private fail(accountId: string, sourceId: string, now: Date, err: AdapterError): Promise<SyncOutcome> {
+  private fail(accountId: string, sourceId: string, now: Date, err: AdapterError, durationMs?: number): Promise<SyncOutcome> {
     return this.db.run({ accountId }, async (tx) => {
       const s = await tx.salesSource.findUnique({
         where: { id: sourceId },
@@ -248,6 +266,16 @@ export class PosSyncService {
           nextSyncAt: new Date(now.getTime() + Math.max(1, backoff) * 60_000),
           syncState: { ...st, lastRun } as unknown as Prisma.InputJsonValue,
         },
+      });
+      await recordSourceEvent(tx, {
+        accountId,
+        sourceId,
+        branchId: s.branchId,
+        kind: 'PULL',
+        outcome: 'REJECTED',
+        errorCode: err.code,
+        message: err.message,
+        durationMs: durationMs ?? null,
       });
       const notifyNow = failures === NOTIFY_AFTER_FAILURES || (failures === 1 && HARD_ERRORS.has(err.code));
       if (notifyNow) {
@@ -272,13 +300,15 @@ export class PosSyncService {
 
   async runDue(now = new Date()) {
     const rows = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id::text AS id FROM pos_hub_account_ids() AS id`));
-    const out = { synced: [] as SyncOutcome[], stale: 0, zMismatches: 0 };
+    const out = { synced: [] as SyncOutcome[], stale: 0, down: 0, agentsDown: 0, zMismatches: 0 };
     for (const { id } of rows) {
       try {
         const due = await this.dueSources(id, now);
         for (const sid of due) out.synced.push(await this.syncSource(id, sid, { now }));
         const checks = await this.checkAccount(id, now);
         out.stale += checks.stale;
+        out.down += checks.down;
+        out.agentsDown += checks.agentsDown;
         out.zMismatches += checks.zMismatches;
       } catch (e) {
         this.logger.error(`Kasa merkezi kontrol hatası (${id}): ${(e as Error).message}`);
@@ -300,10 +330,10 @@ export class PosSyncService {
       if (!(await this.accountActive(tx, accountId, now))) return [];
       const rows = await tx.salesSource.findMany({
         where: { kind: 'PULL', archivedAt: null, nextSyncAt: { lte: now }, branch: { archivedAt: null }, business: { archivedAt: null } },
-        select: { id: true, syncState: true },
+        select: { id: true, syncState: true, pausedAt: true },
         orderBy: { nextSyncAt: 'asc' },
       });
-      return rows.filter((r) => !syncStateOf(r.syncState).paused).map((r) => r.id);
+      return rows.filter((r) => !r.pausedAt && !syncStateOf(r.syncState).paused).map((r) => r.id);
     });
   }
 
@@ -312,7 +342,7 @@ export class PosSyncService {
     return this.db.run(
       { accountId },
       async (tx) => {
-        const res = { stale: 0, zMismatches: 0 };
+        const res = { stale: 0, down: 0, agentsDown: 0, zMismatches: 0 };
         if (!(await this.accountActive(tx, accountId, now))) return res;
 
         // 1) Tazelik
@@ -325,7 +355,7 @@ export class PosSyncService {
         });
         for (const s of sources) {
           if (s.branch?.archivedAt) continue;
-          if (s.kind === 'PULL' && syncStateOf(s.syncState).paused) continue;
+          if (s.pausedAt || (s.kind === 'PULL' && syncStateOf(s.syncState).paused)) continue;
           const since = s.lastDataAt ?? s.createdAt;
           const silentMin = (now.getTime() - since.getTime()) / 60_000;
           if (silentMin <= s.staleAfterMinutes!) continue;
@@ -349,6 +379,65 @@ export class PosSyncService {
             recipients: await recipientsForSource(tx, accountId, s),
           });
           res.stale++;
+        }
+
+        // 1b) "Koptu" eşiği (52. aşama): gecikti uyarısından sonra ikinci, daha güçlü uyarı.
+        const downs = await tx.salesSource.findMany({
+          where: { archivedAt: null, pausedAt: null, downAfterMinutes: { not: null }, downNotifiedAt: null, business: { archivedAt: null } },
+          include: {
+            branch: { select: { name: true, timezone: true, archivedAt: true, salesTarget: { select: { openHour: true, closeHour: true } } } },
+            business: { select: { timezone: true } },
+          },
+        });
+        for (const s of downs) {
+          if (s.branch?.archivedAt) continue;
+          if (s.kind === 'PULL' && syncStateOf(s.syncState).paused) continue;
+          const since = s.lastDataAt ?? s.createdAt;
+          const silentMin = (now.getTime() - since.getTime()) / 60_000;
+          if (silentMin <= s.downAfterMinutes!) continue;
+          if (s.branch?.salesTarget) {
+            const tz = s.branch.timezone ?? s.business.timezone;
+            if (!businessClock(now, tz, s.branch.salesTarget).open) continue;
+          }
+          await tx.salesSource.update({ where: { id: s.id }, data: { downNotifiedAt: now, ...(s.staleNotifiedAt ? {} : { staleNotifiedAt: now }) } });
+          const hours = Math.round(silentMin / 60);
+          await this.notifications.notify(tx, accountId, {
+            kind: 'SALES_POS_DOWN',
+            title: `${s.branch?.name ?? s.name}: kasa bağlantısı koptu`,
+            body: `"${s.name}" kaynağından ${hours >= 1 ? `${hours} saattir` : `${Math.round(silentMin)} dakikadır`} veri gelmiyor. Olay günlüğünde son hatayı görebilir, kaynağı geçici olarak duraklatabilirsiniz.`,
+            entityType: 'SALES_SOURCE',
+            entityId: s.id,
+            branchId: s.branchId,
+            link: `/panel/kasa-merkezi?sekme=olaylar&kaynak=${s.id}`,
+            recipients: await recipientsForSource(tx, accountId, s),
+          });
+          res.down++;
+        }
+
+        // 1c) Yerel ajan koptu: kalp atışı belirli süredir gelmiyor.
+        const agents = await tx.posAgent.findMany({
+          where: {
+            downNotifiedAt: null,
+            lastHeartbeatAt: { lt: new Date(now.getTime() - AGENT_DOWN_MINUTES * 60_000) },
+            key: { revokedAt: null },
+            source: { archivedAt: null, pausedAt: null },
+          },
+          include: { source: { select: { id: true, name: true, businessId: true, branchId: true } }, key: { select: { branch: { select: { name: true, archivedAt: true } } } } },
+        });
+        for (const a of agents) {
+          await tx.posAgent.update({ where: { id: a.id }, data: { downNotifiedAt: now } });
+          if (a.key.branch.archivedAt) continue;
+          await this.notifications.notify(tx, accountId, {
+            kind: 'SALES_AGENT_DOWN',
+            title: `${a.key.branch.name}: yerel kasa ajanı koptu`,
+            body: `"${a.name}" (${a.hostname ?? 'bilgisayar adı yok'}) ${AGENT_DOWN_MINUTES} dakikadır haber vermiyor. Kasa bilgisayarının açık ve internete bağlı olduğunu kontrol edin.`,
+            entityType: 'SALES_SOURCE',
+            entityId: a.sourceId,
+            branchId: a.branchId,
+            link: `/panel/kasa-merkezi?sekme=ajan&kaynak=${a.sourceId}`,
+            recipients: await recipientsForSource(tx, accountId, { businessId: a.source.businessId, branchId: a.branchId }),
+          });
+          res.agentsDown++;
         }
 
         // 2) Z mutabakatı

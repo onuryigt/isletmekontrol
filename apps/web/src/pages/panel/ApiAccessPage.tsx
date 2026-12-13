@@ -1,0 +1,705 @@
+/**
+ * API sayfası (52. aşama): veri API'si anahtarları, kullanım ve dış
+ * bağlantıların yazdığı kayıtlar. Yalnızca hesap sahibi (API_MANAGE).
+ *
+ * Anahtar oluşturulunca bir kez gösterilir; sunucu yalnızca özetini saklar.
+ * Kasa anahtarları (satış gönderme) burada salt okunur listelenir; onları
+ * Satış kaynakları sayfası yönetir.
+ */
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Grid,
+  Link,
+  MenuItem,
+  Radio,
+  RadioGroup,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+
+import type { ApiKeyList, ApiKeyScope, ApiRequestPage, ApiUsage, ApiWritePage, CreatedApiKey, DataApiKey } from '../../api/types';
+import { BarChart } from '../../components/charts/BarChart';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { API_BASE } from '../../config';
+import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
+import { fmtDateTime } from '../../lib/format';
+import { ago } from '../../lib/posHub';
+import { useAccountMutation, useBranches } from '../../lib/queries';
+import { useSession } from '../../lib/session';
+
+type TabKey = 'anahtarlar' | 'kullanim' | 'yazma';
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'anahtarlar', label: 'Anahtarlar' },
+  { key: 'kullanim', label: 'Kullanım' },
+  { key: 'yazma', label: 'Yazma kayıtları' },
+];
+
+const KEY_QUERIES = ['api-keys', 'api-usage', 'api-requests'];
+
+export const API_ENDPOINTS: { method: 'GET' | 'POST'; path: string; text: string; write?: boolean }[] = [
+  { method: 'GET', path: '/v1/me', text: 'Anahtarın adı, yetkisi ve kapsadığı şubeler' },
+  { method: 'GET', path: '/v1/branches', text: 'İşletmeler ve şubeler' },
+  { method: 'GET', path: '/v1/staff', text: 'Personel (ad, rol, şube; iletişim bilgisi yok)' },
+  { method: 'GET', path: '/v1/shifts?from=&to=', text: 'Vardiyalar' },
+  { method: 'GET', path: '/v1/attendance?from=&to=', text: 'Giriş-çıkış kayıtları (konum yok)' },
+  { method: 'GET', path: '/v1/sales/summary?from=&to=', text: 'Şube ve gün bazında ciro özeti' },
+  { method: 'GET', path: '/v1/sales/receipts?from=&to=', text: 'Fişler' },
+  { method: 'GET', path: '/v1/stock/levels', text: 'Depo stok bakiyeleri' },
+  { method: 'POST', path: '/v1/sales?branchId=&dryRun=1', text: 'Satış yazma (kasa bağlantısı biçimi); dryRun=1 yalnızca doğrular', write: true },
+];
+
+function useKeys(archived: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: ['api-keys', accountId, archived], queryFn: () => api.get<ApiKeyList>(`/api-access/keys${archived ? '?archived=1' : ''}`), enabled: !!accountId });
+}
+
+export function ApiAccessPage() {
+  const [params, setParams] = useSearchParams();
+  const tab: TabKey = TABS.find((t) => t.key === params.get('sekme'))?.key ?? 'anahtarlar';
+  const go = (next: Record<string, string | null>) => {
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(next)) {
+      if (v) p.set(k, v);
+      else p.delete(k);
+    }
+    setParams(p, { replace: true });
+  };
+  return (
+    <>
+      <PageHeader
+        title="API ve dış bağlantılar"
+        subtitle="Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada."
+      />
+      <Tabs value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label="API bölümleri">
+        {TABS.map((t) => (
+          <Tab key={t.key} value={t.key} label={t.label} />
+        ))}
+      </Tabs>
+      {tab === 'anahtarlar' && <KeysTab showArchived={params.get('arsiv') === '1'} onArchived={(v) => go({ arsiv: v ? '1' : null })} />}
+      {tab === 'kullanim' && <UsageTab params={params} go={go} />}
+      {tab === 'yazma' && <WritesTab params={params} go={go} />}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Anahtarlar
+// ---------------------------------------------------------------------------
+
+function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchived(v: boolean): void }) {
+  const keys = useKeys(showArchived);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [revoking, setRevoking] = useState<DataApiKey | null>(null);
+  const [editing, setEditing] = useState<DataApiKey | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const revoke = useAccountMutation<string>((a, id) => a.post(`/api-access/keys/${id}/revoke`), KEY_QUERIES);
+  const restore = useAccountMutation<string>((a, id) => a.post(`/api-access/keys/${id}/restore`), KEY_QUERIES);
+  const archive = useAccountMutation<void, { archived: number }>((a) => a.post('/api-access/keys/archive-revoked'), KEY_QUERIES);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const base = /^https?:\/\//.test(API_BASE) ? API_BASE : `${origin}${API_BASE}`;
+  const data = keys.data;
+
+  return (
+    <Stack spacing={2}>
+      <ErrorAlert error={keys.error ?? restore.error} />
+      {keys.isPending && <Loading />}
+      {data && (
+        <>
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="Etkin anahtar" value={data.keys.filter((k) => k.status === 'ACTIVE').length} />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="Bugünkü istek" value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString('tr-TR')} />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="İstek sınırı" value={`${data.limits.perMinute} / dk`} note="anahtar başına; aşılınca 429 döner" />
+            </Grid>
+          </Grid>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+            <Button variant="contained" onClick={() => setCreating(true)}>
+              + Anahtar oluştur
+            </Button>
+            <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onArchived(e.target.checked)} />} label="Arşivlenenleri göster" />
+            <Box sx={{ flex: 1 }} />
+            <Button onClick={() => setArchiving(true)} disabled={data.archivable === 0}>
+              İptal edilenleri arşivle{data.archivable ? ` (${data.archivable})` : ''}
+            </Button>
+          </Stack>
+          {archive.data && (
+            <Alert severity="success" onClose={() => archive.reset()}>
+              {archive.data.archived} anahtar arşivlendi. "Arşivlenenleri göster" ile görüp geri alabilirsiniz.
+            </Alert>
+          )}
+          {data.keys.length === 0 ? (
+            <EmptyState
+              title={showArchived ? 'Anahtar yok' : 'Henüz API anahtarı yok'}
+              text="Bir anahtar oluşturup kendi yazılımınıza ya da muhasebe aracınıza verin. Okuma anahtarı veri değiştiremez; şubelerle sınırlayabilir, son kullanma tarihi koyabilirsiniz."
+            />
+          ) : (
+            <TableContainer>
+              <Table size="small" aria-label="API anahtarları">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Ad</TableCell>
+                    <TableCell>Yetki ve kapsam</TableCell>
+                    <TableCell>Durum</TableCell>
+                    <TableCell>Son kullanım</TableCell>
+                    <TableCell align="right">Bugün</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.keys.map((k) => (
+                    <TableRow key={k.id} data-testid={`api-key-${k.id}`}>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {k.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" component="div">
+                          {k.prefix}… · {fmtDateTime(k.createdAt)}
+                          {k.createdByName ? `, ${k.createdByName}` : ''}
+                        </Typography>
+                        {k.note && (
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {k.note}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {SCOPE_LABEL[k.scope]}
+                        <Typography variant="caption" color="text.secondary" component="div">
+                          {k.allBranches ? 'Bütün şubeler' : k.branches.map((b) => b.name).join(', ')}
+                          {k.expiresAt ? ` · ${fmtDateTime(k.expiresAt)} tarihine kadar` : ''}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? 'Arşivde' : KEY_STATUS[k.status].label} />
+                      </TableCell>
+                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : 'hiç'}</TableCell>
+                      <TableCell align="right">
+                        {k.today.requests.toLocaleString('tr-TR')}
+                        {k.today.rejected ? ` (${k.today.rejected} ret)` : ''}
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {k.archivedAt ? (
+                          <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
+                            Geri al
+                          </Button>
+                        ) : (
+                          <>
+                            <Button size="small" onClick={() => setEditing(k)}>
+                              Düzenle
+                            </Button>
+                            {k.status !== 'REVOKED' && (
+                              <Button size="small" color="error" onClick={() => setRevoking(k)}>
+                                İptal et
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+
+          <SectionCard title="Kasa anahtarları" subtitle="Kasa yazılımının ve yerel ajanın satış göndermek için kullandığı anahtarlar. Bunlar Satış kaynakları sayfasından yönetilir.">
+            {data.salesKeys.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Kasa anahtarı yok.
+              </Typography>
+            ) : (
+              <Table size="small" aria-label="Kasa anahtarları">
+                <TableBody>
+                  {data.salesKeys.map((k) => (
+                    <TableRow key={k.id}>
+                      <TableCell>
+                        {k.name}
+                        <Typography variant="caption" color="text.secondary" component="div">
+                          {k.prefix}… · {k.source.name}
+                          {k.branch ? ` · ${k.branch.name}` : ''}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{SCOPE_LABEL.SALES_PUSH}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={KEY_STATUS[k.status].status} label={KEY_STATUS[k.status].label} />
+                      </TableCell>
+                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : 'hiç'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            <Link component={RouterLink} to="/panel/satis-kaynaklari" sx={{ display: 'inline-block', mt: 1.5 }}>
+              Satış kaynaklarına git
+            </Link>
+          </SectionCard>
+
+          <SectionCard title="Nasıl kullanılır" subtitle={`Her isteğe "Authorization: Bearer ${data.limits.prefix}…" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.`}>
+            <Typography variant="body2" sx={{ fontFamily: 'monospace', mb: 1.5, wordBreak: 'break-all' }}>
+              {base}
+            </Typography>
+            <Table size="small" aria-label="Veri API'si uçları">
+              <TableBody>
+                {API_ENDPOINTS.map((e) => (
+                  <TableRow key={e.path}>
+                    <TableCell sx={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                      {e.method} {e.path}
+                    </TableCell>
+                    <TableCell>
+                      {e.text}
+                      {e.write ? ' (okuma ve yazma anahtarı gerekir)' : ''}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve
+              yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.
+            </Typography>
+          </SectionCard>
+        </>
+      )}
+      {creating && (
+        <CreateKeyDialog
+          onClose={() => setCreating(false)}
+          onCreated={(k) => {
+            setCreating(false);
+            setCreated(k);
+          }}
+        />
+      )}
+      {created && <CreatedKeyDialog created={created} onClose={() => setCreated(null)} />}
+      {editing && <EditKeyDialog apiKey={editing} onClose={() => setEditing(null)} />}
+      <ConfirmDialog
+        open={!!revoking}
+        title="Anahtar iptal edilsin mi?"
+        text={`"${revoking?.name ?? ''}" anahtarıyla yapılan istekler hemen reddedilir. İptal geri alınamaz; gerekirse yeni bir anahtar oluşturursunuz. Kullanım kayıtları silinmez.`}
+        confirmLabel="İptal et"
+        danger
+        busy={revoke.isPending}
+        error={revoke.error}
+        onConfirm={() => revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })}
+        onClose={() => setRevoking(null)}
+      />
+      <ConfirmDialog
+        open={archiving}
+        title="İptal edilenler arşivlensin mi?"
+        text={`İptal edilmiş ve süresi dolmuş ${data?.archivable ?? 0} anahtar listeden kalkar. Arşivdeki anahtarlar çalışmaz; "Arşivlenenleri göster" ile görüp listeye geri alabilirsiniz.`}
+        confirmLabel="Arşivle"
+        busy={archive.isPending}
+        error={archive.error}
+        onConfirm={() => archive.mutate(undefined, { onSuccess: () => setArchiving(false) })}
+        onClose={() => setArchiving(false)}
+      />
+    </Stack>
+  );
+}
+
+function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k: CreatedApiKey): void }) {
+  const branches = useBranches();
+  const open = (branches.data ?? []).filter((b) => !b.archivedAt);
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const [scope, setScope] = useState<ApiKeyScope>('READ');
+  const [all, setAll] = useState(true);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [expires, setExpires] = useState('');
+  const create = useAccountMutation<void, CreatedApiKey>(
+    (a) =>
+      a.post('/api-access/keys', {
+        name: name.trim(),
+        ...(note.trim() ? { note: note.trim() } : {}),
+        scope,
+        branchIds: all ? [] : picked,
+        ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
+      }),
+    KEY_QUERIES,
+  );
+  const ready = name.trim().length >= 2 && (all || picked.length > 0);
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Anahtar oluştur</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={create.error} />
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText="Anahtarı kimin, hangi araç için kullandığını anlatın. Örneğin: Muhasebe aktarımı." />
+          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
+          <RadioGroup value={scope} onChange={(e) => setScope(e.target.value as ApiKeyScope)}>
+            <FormControlLabel value="READ" control={<Radio />} label="Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur" />
+            <FormControlLabel value="READ_WRITE" control={<Radio />} label="Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)" />
+          </RadioGroup>
+          <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Bütün şubeler (sonradan açılanlar dahil)" />
+          {!all && (
+            <TextField
+              select
+              label="Şubeler"
+              value={picked}
+              onChange={(e) => setPicked(typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as string[]))}
+              SelectProps={{ multiple: true }}
+              error={picked.length === 0}
+              helperText={picked.length === 0 ? 'En az bir şube seçin.' : 'Anahtar yalnızca bu şubelerin verisini görür.'}
+            >
+              {open.map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {b.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <TextField
+            type="date"
+            label="Son kullanma (isteğe bağlı)"
+            value={expires}
+            onChange={(e) => setExpires(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            helperText="Bu günün sonunda anahtar kendiliğinden çalışmaz olur."
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={!ready || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onCreated })}>
+          Oluştur
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClose(): void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard?.writeText(created.key);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Anahtar oluşturuldu</DialogTitle>
+      <DialogContent>
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.
+        </Alert>
+        <Typography data-testid="api-created-key" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
+          {created.key}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+          {created.name} · {SCOPE_LABEL[created.scope]}
+          {created.expiresAt ? ` · ${fmtDateTime(created.expiresAt)} tarihine kadar` : ''}
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={copy}>{copied ? 'Kopyalandı' : 'Kopyala'}</Button>
+        <Button variant="contained" onClick={onClose}>
+          Kopyaladım, kapat
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): void }) {
+  const [name, setName] = useState(apiKey.name);
+  const [note, setNote] = useState(apiKey.note ?? '');
+  const save = useAccountMutation<void>((a) => a.patch(`/api-access/keys/${apiKey.id}`, { name: name.trim(), note: note.trim() || null }), KEY_QUERIES);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Anahtarı düzenle</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={save.error} />
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
+          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
+          <Typography variant="body2" color="text.secondary">
+            Yetki, şubeler ve son kullanma tarihi sonradan değişmez; gerekirse yeni bir anahtar oluşturup bunu iptal edin.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={name.trim().length < 2 || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Kullanım
+// ---------------------------------------------------------------------------
+
+type Go = (next: Record<string, string | null>) => void;
+
+function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
+  const { api, accountId } = useSession();
+  const days = params.get('gun') === '30' ? 30 : 7;
+  const keyId = params.get('anahtar') ?? '';
+  const result = params.get('sonuc') ?? '';
+  const keys = useKeys(true);
+  const usage = useQuery({
+    queryKey: ['api-usage', accountId, days, keyId],
+    queryFn: () => api.get<ApiUsage>(`/api-access/usage${query({ days, keyId })}`),
+    enabled: !!accountId,
+  });
+  const requests = useInfiniteQuery({
+    queryKey: ['api-requests', accountId, keyId, result],
+    queryFn: ({ pageParam }) => api.get<ApiRequestPage>(`/api-access/requests${query({ keyId, result, cursor: pageParam ?? undefined, limit: 50 })}`),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: !!accountId,
+  });
+  const u = usage.data;
+  const rows = requests.data?.pages.flatMap((p) => p.items) ?? [];
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+        <TextField select size="small" label="Dönem" value={String(days)} onChange={(e) => go({ gun: e.target.value === '30' ? '30' : null })} sx={{ minWidth: 140 }}>
+          <MenuItem value="7">Son 7 gün</MenuItem>
+          <MenuItem value="30">Son 30 gün</MenuItem>
+        </TextField>
+        <TextField select size="small" label="Anahtar" value={keyId} onChange={(e) => go({ anahtar: e.target.value || null })} sx={{ minWidth: 220 }}>
+          <MenuItem value="">Tümü</MenuItem>
+          {(keys.data?.keys ?? []).map((k) => (
+            <MenuItem key={k.id} value={k.id}>
+              {k.name}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+      <ErrorAlert error={usage.error ?? requests.error} />
+      {usage.isPending && <Loading />}
+      {u && (
+        <>
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="İstek" value={u.totals.requests.toLocaleString('tr-TR')} />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="Reddedilen" value={u.totals.rejected.toLocaleString('tr-TR')} trend={u.totals.rejected ? 'bad' : 'neutral'} />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <StatTile label="Yazma" value={u.totals.writes.toLocaleString('tr-TR')} />
+            </Grid>
+          </Grid>
+          <SectionCard>
+            <BarChart
+              title="Günlük istek"
+              axis={(v) => v.toLocaleString('tr-TR')}
+              points={u.series.map((d) => ({
+                key: d.day,
+                label: shortDay(d.day),
+                value: d.requests,
+                title: shortDay(d.day),
+                detail: `${d.requests.toLocaleString('tr-TR')} istek · ${d.rejected.toLocaleString('tr-TR')} ret`,
+              }))}
+            />
+          </SectionCard>
+          {u.reasons.length > 0 && (
+            <SectionCard title="Ret nedenleri" subtitle="Son 90 günün istek kaydından">
+              <Stack spacing={0.5}>
+                {u.reasons.map((r) => (
+                  <Typography key={r.code} variant="body2">
+                    {r.label || r.code} ({r.code}): {r.count.toLocaleString('tr-TR')}
+                  </Typography>
+                ))}
+              </Stack>
+            </SectionCard>
+          )}
+        </>
+      )}
+      <SectionCard
+        title="İstek kaydı"
+        subtitle="Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur."
+        action={
+          <TextField select size="small" label="Sonuç" value={result} onChange={(e) => go({ sonuc: e.target.value || null })} sx={{ minWidth: 150 }}>
+            <MenuItem value="">Tümü</MenuItem>
+            <MenuItem value="ok">Başarılı</MenuItem>
+            <MenuItem value="rejected">Reddedilen</MenuItem>
+          </TextField>
+        }
+      >
+        {requests.isPending ? (
+          <Loading />
+        ) : rows.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Kayıt yok.
+          </Typography>
+        ) : (
+          <TableContainer>
+            <Table size="small" aria-label="İstek kaydı">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Zaman</TableCell>
+                  <TableCell>Anahtar</TableCell>
+                  <TableCell>İstek</TableCell>
+                  <TableCell>Sonuç</TableCell>
+                  <TableCell align="right">Süre</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id} data-testid={`api-request-${r.id}`}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.at)}</TableCell>
+                    <TableCell>
+                      {r.keyName}
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        {r.keyPrefix}…
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace' }}>
+                      {r.method} {r.path}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={r.ok ? 'ahead' : 'critical'} label={r.ok ? String(r.status) : `${r.status} ${r.reasonLabel || r.reason || ''}`.trim()} />
+                    </TableCell>
+                    <TableCell align="right">{durationText(r.durationMs)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        {requests.hasNextPage && (
+          <Button sx={{ mt: 1 }} onClick={() => requests.fetchNextPage()} disabled={requests.isFetchingNextPage}>
+            {requests.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla göster'}
+          </Button>
+        )}
+      </SectionCard>
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Yazma kayıtları
+// ---------------------------------------------------------------------------
+
+function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
+  const { api, accountId } = useSession();
+  const from = params.get('bas') ?? '';
+  const to = params.get('bit') ?? '';
+  const approvedById = params.get('onaylayan') ?? '';
+  const keyId = params.get('arac') ?? '';
+  const filters = { from: dayEdge(from, 'start'), to: dayEdge(to, 'end'), approvedById, keyId };
+  const writes = useInfiniteQuery({
+    queryKey: ['api-writes', accountId, filters],
+    queryFn: ({ pageParam }) => api.get<ApiWritePage>(`/api-access/writes${query({ ...filters, cursor: pageParam ?? undefined, limit: 50 })}`),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: !!accountId,
+  });
+  const first = writes.data?.pages[0];
+  const rows = writes.data?.pages.flatMap((p) => p.items) ?? [];
+
+  return (
+    <Stack spacing={2}>
+      <Typography variant="body2" color="text.secondary">
+        Kasa anahtarlarının ve veri API'si anahtarlarının hesaba yazdığı her kayıt. "Onaylayan", anahtarı oluşturan kişidir. Tarih seçilmezse son 30 gün gösterilir.
+      </Typography>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
+        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField select size="small" label="Onaylayan" value={approvedById} onChange={(e) => go({ onaylayan: e.target.value || null })} sx={{ minWidth: 180 }}>
+          <MenuItem value="">Tümü</MenuItem>
+          {(first?.filters.approvers ?? []).map((u) => (
+            <MenuItem key={u.id} value={u.id}>
+              {u.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Araç" value={keyId} onChange={(e) => go({ arac: e.target.value || null })} sx={{ minWidth: 220 }}>
+          <MenuItem value="">Tümü</MenuItem>
+          {(first?.filters.tools ?? []).map((t) => (
+            <MenuItem key={t.keyId} value={t.keyId}>
+              {t.name} ({t.type === 'DATA_API' ? "veri API'si" : 'kasa'})
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+      <ErrorAlert error={writes.error} />
+      {writes.isPending && <Loading />}
+      {first && rows.length === 0 && <EmptyState title="Bu dönemde dış bağlantı yazmadı" text="Kasa yazılımı, yerel ajan ya da veri API'si satış yazdıkça her gönderim burada bir satır olur." />}
+      {rows.length > 0 && (
+        <TableContainer>
+          <Table size="small" aria-label="Yazma kayıtları">
+            <TableHead>
+              <TableRow>
+                <TableCell>Zaman</TableCell>
+                <TableCell>Araç</TableCell>
+                <TableCell>Kayıt</TableCell>
+                <TableCell>Bağlantı</TableCell>
+                <TableCell>Onaylayan</TableCell>
+                <TableCell>Hedef</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id} data-testid={`api-write-${r.id}`}>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.at)}</TableCell>
+                  <TableCell>
+                    {r.tool.name}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {r.tool.prefix}…
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    {EVENT_KIND_LABEL[r.kind]}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {[r.rows !== null ? `${r.rows} kayıt` : null, r.created ? `${r.created} yeni` : null, r.updated ? `${r.updated} güncellenen` : null].filter(Boolean).join(', ')}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>{r.tool.type === 'DATA_API' ? "Veri API'si" : 'Kasa anahtarı'}</TableCell>
+                  <TableCell>{r.approvedByName ?? 'bilinmiyor'}</TableCell>
+                  <TableCell>
+                    {r.branchName ?? 'şube yok'}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {r.sourceName}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {writes.hasNextPage && (
+        <Box>
+          <Button onClick={() => writes.fetchNextPage()} disabled={writes.isFetchingNextPage}>
+            {writes.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla göster'}
+          </Button>
+        </Box>
+      )}
+    </Stack>
+  );
+}

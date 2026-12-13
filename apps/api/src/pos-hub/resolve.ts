@@ -193,5 +193,5 @@ export async function afterWrite(tx: Tx, scope: Scope): Promise<void> {
   if (scope.saleIds) await runSalesAfterWrite(tx, scope.accountId, scope.saleIds);
   // Tazelik: bu kaynaktan veri geldi; gecikme uyarısı yeniden kurulabilir.
   await tx.$executeRaw(Prisma.sql`
-    UPDATE sales_sources SET last_data_at = now(), stale_notified_at = NULL WHERE id = ${scope.sourceId}::uuid`);
+    UPDATE sales_sources SET last_data_at = now(), stale_notified_at = NULL, down_notified_at = NULL WHERE id = ${scope.sourceId}::uuid`);
 }

@@ -26,6 +26,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { apiAccessExport } from '../api-access/privacy-export';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
@@ -378,6 +379,7 @@ export class PrivacyService {
       const stock = await stockExport(tx);
       const loyalty = await loyaltyExport(tx);
       const einvoice = await einvoiceExport(tx);
+      const apiAccess = await apiAccessExport(tx);
       const inspections = await inspectionExport(tx);
       const breakTypes = await tx.breakType.findMany({ orderBy: { createdAt: 'asc' } });
       const attendanceBreaks = await tx.attendanceBreak.findMany({ orderBy: { startedAt: 'asc' } });
@@ -453,6 +455,7 @@ export class PrivacyService {
         stock,
         loyalty,
         einvoice,
+        apiAccess,
         inspections,
         businesses,
         branches,

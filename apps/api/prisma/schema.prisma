@@ -94,154 +94,159 @@ model Account {
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
-  businesses            Business[]
-  branches              Branch[]
-  memberships           Membership[]
-  membershipUnits       MembershipUnit[]
-  roles                 Role[]
-  rolePermissions       RolePermission[]
-  invitations           Invitation[]
-  shifts                Shift[]
-  shiftRequests         ShiftChangeRequest[]
-  availabilitySlots     AvailabilitySlot[]
-  openShifts            OpenShift[]
-  shiftTemplates        ShiftTemplate[]
-  shiftTemplateSlots    ShiftTemplateSlot[]
-  openShiftApps         OpenShiftApplication[]
-  attendance            AttendanceRecord[]
-  kioskDevices          KioskDevice[]
-  breakTypes            BreakType[]
-  breaks                AttendanceBreak[]
-  timesheetSettings     TimesheetSettings[]
-  holidays              BusinessHoliday[]
-  memberRestDays        MemberRestDay[]
-  countTemplates        CountTemplate[]
-  countTemplateItems    CountTemplateItem[]
-  countSessions         CountSession[]
-  bonusPlans            BonusPlan[]
-  bonusPayouts          BonusPayout[]
-  bonusAdjustments      BonusPointAdjustment[]
-  staffLedgerEntries    StaffLedgerEntry[]
-  staffLedgerDocuments  StaffLedgerDocument[]
-  countEntries          CountEntry[]
-  tasks                 Task[]
-  taskRecurrences       TaskRecurrence[]
-  taskPhotos            TaskPhoto[]
-  taskTemplates         TaskTemplate[]
-  taskPoolItems         TaskPoolItem[]
-  leaveRequests         LeaveRequest[]
-  subscription          Subscription?
-  billingProfile        BillingProfile?
-  payments              Payment[]
-  notifications         Notification[]
-  pushDevices           PushDevice[]
-  notificationPrefs     NotificationPreference[]
-  auditLogs             AuditLog[]
-  salesSources          SalesSource[]
-  salesApiKeys          SalesApiKey[]
-  salesImports          SalesImport[]
-  productCategories     ProductCategory[]
-  posMappings           PosMapping[]
-  posDayCloses          PosDayClose[]
-  sales                 Sale[]
-  saleAlertSettings     SaleAlertSettings[]
-  saleReviews           SaleReview[]
+  businesses              Business[]
+  branches                Branch[]
+  memberships             Membership[]
+  membershipUnits         MembershipUnit[]
+  roles                   Role[]
+  rolePermissions         RolePermission[]
+  invitations             Invitation[]
+  shifts                  Shift[]
+  shiftRequests           ShiftChangeRequest[]
+  availabilitySlots       AvailabilitySlot[]
+  openShifts              OpenShift[]
+  shiftTemplates          ShiftTemplate[]
+  shiftTemplateSlots      ShiftTemplateSlot[]
+  openShiftApps           OpenShiftApplication[]
+  attendance              AttendanceRecord[]
+  kioskDevices            KioskDevice[]
+  breakTypes              BreakType[]
+  breaks                  AttendanceBreak[]
+  timesheetSettings       TimesheetSettings[]
+  holidays                BusinessHoliday[]
+  memberRestDays          MemberRestDay[]
+  countTemplates          CountTemplate[]
+  countTemplateItems      CountTemplateItem[]
+  countSessions           CountSession[]
+  bonusPlans              BonusPlan[]
+  bonusPayouts            BonusPayout[]
+  bonusAdjustments        BonusPointAdjustment[]
+  staffLedgerEntries      StaffLedgerEntry[]
+  staffLedgerDocuments    StaffLedgerDocument[]
+  countEntries            CountEntry[]
+  tasks                   Task[]
+  taskRecurrences         TaskRecurrence[]
+  taskPhotos              TaskPhoto[]
+  taskTemplates           TaskTemplate[]
+  taskPoolItems           TaskPoolItem[]
+  leaveRequests           LeaveRequest[]
+  subscription            Subscription?
+  billingProfile          BillingProfile?
+  payments                Payment[]
+  notifications           Notification[]
+  pushDevices             PushDevice[]
+  notificationPrefs       NotificationPreference[]
+  auditLogs               AuditLog[]
+  salesSources            SalesSource[]
+  salesApiKeys            SalesApiKey[]
+  salesSourceEvents       SalesSourceEvent[]
+  posAgents               PosAgent[]
+  apiKeys                 ApiKey[]
+  apiUsageDaily           ApiUsageDaily[]
+  apiRequestLogs          ApiRequestLog[]
+  salesImports            SalesImport[]
+  productCategories       ProductCategory[]
+  posMappings             PosMapping[]
+  posDayCloses            PosDayClose[]
+  sales                   Sale[]
+  saleAlertSettings       SaleAlertSettings[]
+  saleReviews             SaleReview[]
   saleRemovedItems        SaleRemovedItem[]
   saleVoidPayments        SaleVoidPayment[]
   salePriceChanges        SalePriceChange[]
   productReportGroups     ProductReportGroup[]
   productReportGroupItems ProductReportGroupItem[]
-  saleItems             SaleItem[]
-  salePayments          SalePayment[]
-  payRates              MemberPayRate[]
-  salesTargets          BranchSalesTarget[]
-  salesTargetResults    BranchSalesTargetResult[]
-  salesAlerts           BranchSalesAlert[]
-  branchQuietHours      BranchQuietHours[]
-  notificationOutbox    NotificationOutbox[]
-  onboarding            AccountOnboarding?
-  modules               AccountModule[]
-  invoices              Invoice[]
-  billingNotices        BillingNotice[]
-  expenseCategories     ExpenseCategory[]
-  expenses              Expense[]
-  recurringCosts        RecurringCost[]
-  recurringOccurrences  RecurringCostOccurrence[]
-  otherPayments         OtherPayment[]
-  closingPaymentLines   ClosingPaymentLine[]
-  cashClosings          CashClosing[]
-  cashClosingLines      CashClosingLine[]
-  manualRevenues        ManualRevenue[]
-  financeBranchSettings FinanceBranchSettings[]
-  cashClosingReminders  CashClosingReminder[]
-  financeDocuments      FinanceDocument[]
-  stockUnits            StockUnit[]
-  stockWarehouses       StockWarehouse[]
-  stockCategories       StockCategory[]
-  stockProducts         StockProduct[]
-  stockProductBarcodes  StockProductBarcode[]
-  stockLevels           StockLevel[]
-  stockMovements        StockMovement[]
-  stockEntries          StockEntry[]
-  stockEntryLines       StockEntryLine[]
-  stockWasteReasons     StockWasteReason[]
-  reminderPolicies      ReminderPolicy[]
-  scheduledNoticeLogs   ScheduledNoticeLog[]
-  announcements         Announcement[]
-  announcementRecipients AnnouncementRecipient[]
-  announcementTemplates AnnouncementTemplate[]
-  stockWastes           StockWaste[]
-  stockSettings         StockSettings[]
-  stockRecipes          StockRecipe[]
-  stockRecipeGroups     StockRecipeGroup[]
-  stockRecipeOptions    StockRecipeOption[]
-  stockRecipeLines      StockRecipeLine[]
-  stockRecipeCosts      StockRecipeCost[]
-  stockCostRecords      StockCostRecord[]
-  stockSaleSyncs        StockSaleSync[]
-  stockCounts           StockCount[]
-  stockCountLines       StockCountLine[]
-  stockTransfers        StockTransfer[]
-  stockTransferLines    StockTransferLine[]
-  einvoiceSettings      EInvoiceSettings[]
-  incomingEInvoices     IncomingEInvoice[]
-  incomingEInvoiceLines IncomingEInvoiceLine[]
-  invoiceLineMatches    InvoiceLineMatch[]
-  loyaltyPrograms       LoyaltyProgram[]
-  loyaltyMembers        LoyaltyMember[]
-  loyaltyTransactions   LoyaltyTransaction[]
-  loyaltyRedeemCodes    LoyaltyRedeemCode[]
-  memberProfiles        MemberProfile[]
-  memberRecords         MemberRecord[]
-  documentTypes         PersonnelDocumentType[]
-  memberDocuments       MemberDocument[]
-  profileChanges        MemberProfileChange[]
-  ackDocumentTypes      AckDocumentType[]
-  ackDocuments          AckDocument[]
-  ackAudiences          AckDocumentAudience[]
-  ackVersions           AckDocumentVersion[]
-  ackConfirmations      AckDocumentConfirmation[]
-  ackResponses          AckDocumentResponse[]
-  ackMarks              AckDocumentMark[]
-  ledgerParties         LedgerParty[]
-  ledgerTags            LedgerTag[]
-  ledgerTagLinks        LedgerTagLink[]
-  vatGroups             VatGroup[]
-  ledgerInvoices        LedgerInvoice[]
-  ledgerInvoiceLines    LedgerInvoiceLine[]
-  ledgerAllocations     LedgerAllocation[]
+  saleItems               SaleItem[]
+  salePayments            SalePayment[]
+  payRates                MemberPayRate[]
+  salesTargets            BranchSalesTarget[]
+  salesTargetResults      BranchSalesTargetResult[]
+  salesAlerts             BranchSalesAlert[]
+  branchQuietHours        BranchQuietHours[]
+  notificationOutbox      NotificationOutbox[]
+  onboarding              AccountOnboarding?
+  modules                 AccountModule[]
+  invoices                Invoice[]
+  billingNotices          BillingNotice[]
+  expenseCategories       ExpenseCategory[]
+  expenses                Expense[]
+  recurringCosts          RecurringCost[]
+  recurringOccurrences    RecurringCostOccurrence[]
+  otherPayments           OtherPayment[]
+  closingPaymentLines     ClosingPaymentLine[]
+  cashClosings            CashClosing[]
+  cashClosingLines        CashClosingLine[]
+  manualRevenues          ManualRevenue[]
+  financeBranchSettings   FinanceBranchSettings[]
+  cashClosingReminders    CashClosingReminder[]
+  financeDocuments        FinanceDocument[]
+  stockUnits              StockUnit[]
+  stockWarehouses         StockWarehouse[]
+  stockCategories         StockCategory[]
+  stockProducts           StockProduct[]
+  stockProductBarcodes    StockProductBarcode[]
+  stockLevels             StockLevel[]
+  stockMovements          StockMovement[]
+  stockEntries            StockEntry[]
+  stockEntryLines         StockEntryLine[]
+  stockWasteReasons       StockWasteReason[]
+  reminderPolicies        ReminderPolicy[]
+  scheduledNoticeLogs     ScheduledNoticeLog[]
+  announcements           Announcement[]
+  announcementRecipients  AnnouncementRecipient[]
+  announcementTemplates   AnnouncementTemplate[]
+  stockWastes             StockWaste[]
+  stockSettings           StockSettings[]
+  stockRecipes            StockRecipe[]
+  stockRecipeGroups       StockRecipeGroup[]
+  stockRecipeOptions      StockRecipeOption[]
+  stockRecipeLines        StockRecipeLine[]
+  stockRecipeCosts        StockRecipeCost[]
+  stockCostRecords        StockCostRecord[]
+  stockSaleSyncs          StockSaleSync[]
+  stockCounts             StockCount[]
+  stockCountLines         StockCountLine[]
+  stockTransfers          StockTransfer[]
+  stockTransferLines      StockTransferLine[]
+  einvoiceSettings        EInvoiceSettings[]
+  incomingEInvoices       IncomingEInvoice[]
+  incomingEInvoiceLines   IncomingEInvoiceLine[]
+  invoiceLineMatches      InvoiceLineMatch[]
+  loyaltyPrograms         LoyaltyProgram[]
+  loyaltyMembers          LoyaltyMember[]
+  loyaltyTransactions     LoyaltyTransaction[]
+  loyaltyRedeemCodes      LoyaltyRedeemCode[]
+  memberProfiles          MemberProfile[]
+  memberRecords           MemberRecord[]
+  documentTypes           PersonnelDocumentType[]
+  memberDocuments         MemberDocument[]
+  profileChanges          MemberProfileChange[]
+  ackDocumentTypes        AckDocumentType[]
+  ackDocuments            AckDocument[]
+  ackAudiences            AckDocumentAudience[]
+  ackVersions             AckDocumentVersion[]
+  ackConfirmations        AckDocumentConfirmation[]
+  ackResponses            AckDocumentResponse[]
+  ackMarks                AckDocumentMark[]
+  ledgerParties           LedgerParty[]
+  ledgerTags              LedgerTag[]
+  ledgerTagLinks          LedgerTagLink[]
+  vatGroups               VatGroup[]
+  ledgerInvoices          LedgerInvoice[]
+  ledgerInvoiceLines      LedgerInvoiceLine[]
+  ledgerAllocations       LedgerAllocation[]
   leaveTypeSettings       LeaveTypeSetting[]
   leavePolicy             LeavePolicy?
   workConditions          WorkCondition[]
   leaveAdjustments        LeaveBalanceAdjustment[]
   weeklyOffDays           WeeklyOffDay[]
-  inspectionSections    InspectionSection[]
-  inspectionQuestions   InspectionQuestion[]
-  inspectionForms       InspectionForm[]
-  inspectionSchedules   InspectionSchedule[]
-  inspections           Inspection[]
-  inspectionAnswers     InspectionAnswer[]
-  inspectionPhotos      InspectionPhoto[]
+  inspectionSections      InspectionSection[]
+  inspectionQuestions     InspectionQuestion[]
+  inspectionForms         InspectionForm[]
+  inspectionSchedules     InspectionSchedule[]
+  inspections             Inspection[]
+  inspectionAnswers       InspectionAnswer[]
+  inspectionPhotos        InspectionPhoto[]
 
   @@map("accounts")
 }
@@ -427,21 +432,21 @@ model Membership {
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
 
-  account              Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user                 User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role                 Role                    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
+  account              Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user                 User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role                 Role                     @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Restrict)
   units                MembershipUnit[]
   shifts               Shift[]
-  shiftRequestsMade    ShiftChangeRequest[]    @relation("ShiftRequestRequester")
-  shiftRequestsOffered ShiftChangeRequest[]    @relation("ShiftRequestTarget")
+  shiftRequestsMade    ShiftChangeRequest[]     @relation("ShiftRequestRequester")
+  shiftRequestsOffered ShiftChangeRequest[]     @relation("ShiftRequestTarget")
   availabilitySlots    AvailabilitySlot[]
   openShiftApps        OpenShiftApplication[]
-  openShiftsFilled     OpenShift[]             @relation("OpenShiftFilledBy")
+  openShiftsFilled     OpenShift[]              @relation("OpenShiftFilledBy")
   shiftTemplateSlots   ShiftTemplateSlot[]
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
   restDays             MemberRestDay[]
-  countSessions        CountSession[]          @relation("CountSessionCountedBy")
+  countSessions        CountSession[]           @relation("CountSessionCountedBy")
   bonusPayouts         BonusPayout[]
   bonusAdjustments     BonusPointAdjustment[]
   staffLedgerEntries   StaffLedgerEntry[]
@@ -456,7 +461,7 @@ model Membership {
   posMappings          PosMapping[]
   staffSales           Sale[]
   saleReviews          SaleReview[]
-  saleRemovedItems     SaleRemovedItem[]       @relation("SaleRemovedItemBy")
+  saleRemovedItems     SaleRemovedItem[]        @relation("SaleRemovedItemBy")
   staffSaleItems       SaleItem[]
   profile              MemberProfile?
   records              MemberRecord[]
@@ -467,8 +472,8 @@ model Membership {
   workConditions       WorkCondition[]
   leaveAdjustments     LeaveBalanceAdjustment[]
   weeklyOffDays        WeeklyOffDay[]
-  inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
-  inspections          Inspection[]            @relation("InspectionAuditor")
+  inspectionSchedules  InspectionSchedule[]     @relation("InspectionScheduleAuditor")
+  inspections          Inspection[]             @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
 
   @@unique([accountId, userId])
@@ -602,20 +607,20 @@ model PhoneVerification {
 
 /// Planlanmış vardiya: bir kişinin bir şubede çalışacağı zaman aralığı.
 model Shift {
-  id           String   @id @default(uuid()) @db.Uuid
-  accountId    String   @map("account_id") @db.Uuid
-  branchId     String   @map("branch_id") @db.Uuid
-  membershipId String   @map("membership_id") @db.Uuid
-  startsAt     DateTime @map("starts_at")
-  endsAt       DateTime @map("ends_at")
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  startsAt     DateTime  @map("starts_at")
+  endsAt       DateTime  @map("ends_at")
   note         String?
   /// 41. aşama: vardiyanın çalışılacağı istasyon (bar, kasa, mutfak); boş olabilir.
-  stationId    String?  @map("station_id") @db.Uuid
+  stationId    String?   @map("station_id") @db.Uuid
   /// 42. aşama: çalışanın vardiyayı gördüğünü onayladığı an. Saat ya da şube değişince boşalır.
   confirmedAt  DateTime? @map("confirmed_at")
-  createdById  String   @map("created_by_id") @db.Uuid
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
@@ -1029,59 +1034,59 @@ enum TaskStatus {
 
 /// Görev: bir şubeye ait iş. Bir kişiye atanabilir ya da şubedeki herkese açık kalabilir.
 model Task {
-  id             String     @id @default(uuid()) @db.Uuid
-  accountId      String     @map("account_id") @db.Uuid
-  branchId       String     @map("branch_id") @db.Uuid
+  id             String         @id @default(uuid()) @db.Uuid
+  accountId      String         @map("account_id") @db.Uuid
+  branchId       String         @map("branch_id") @db.Uuid
   /// Atanan üyelik. Boşsa şubede çalışan herkes görür ve tamamlayabilir.
-  assigneeId     String?    @map("assignee_id") @db.Uuid
+  assigneeId     String?        @map("assignee_id") @db.Uuid
   title          String
   description    String?
   /// Kontrol listesi: [{ text, done }]
-  checklist      Json       @default("[]")
-  dueAt          DateTime?  @map("due_at")
-  status         TaskStatus @default(OPEN)
-  completedAt    DateTime?  @map("completed_at")
-  completedById  String?    @map("completed_by_id") @db.Uuid
-  createdById    String     @map("created_by_id") @db.Uuid
+  checklist      Json           @default("[]")
+  dueAt          DateTime?      @map("due_at")
+  status         TaskStatus     @default(OPEN)
+  completedAt    DateTime?      @map("completed_at")
+  completedById  String?        @map("completed_by_id") @db.Uuid
+  createdById    String         @map("created_by_id") @db.Uuid
   /// Tamamlarken en az bir fotoğraf zorunlu mu (31. aşama).
-  photoRequired  Boolean    @default(false) @map("photo_required")
+  photoRequired  Boolean        @default(false) @map("photo_required")
   /// Tekrar kuralından üretildiyse kural ve günü (31. aşama). Kural silinince boşalır.
-  recurrenceId   String?    @map("recurrence_id") @db.Uuid
-  occurrenceDate DateTime?  @map("occurrence_date") @db.Date
+  recurrenceId   String?        @map("recurrence_id") @db.Uuid
+  occurrenceDate DateTime?      @map("occurrence_date") @db.Date
   /// Kuralın o günkü örneğinin anahtarı: "gün|sıra|kişi" (43. aşama). Günlük
   /// çoklu görevde sıra saat dilimidir; kişiye özel kuralda her kişiye ayrı görev açılır.
-  occurrenceKey  String?    @map("occurrence_key")
+  occurrenceKey  String?        @map("occurrence_key")
   /// Hedef (43. aşama): TEAM şubedeki herkes, PERSON atanan kişi, ROLE seçilen rolleri taşıyanlar.
   targetKind     TaskTargetKind @default(TEAM) @map("target_kind")
   /// ROLE hedefinde roller. Kimin gördüğü ve tamamlayabildiği o anki role göre çözülür.
-  roleIds        String[]   @default([]) @map("role_ids") @db.Uuid
+  roleIds        String[]       @default([]) @map("role_ids") @db.Uuid
   /// Tamamlarken açıklama yazmak zorunlu mu (43. aşama).
-  noteRequired   Boolean    @default(false) @map("note_required")
+  noteRequired   Boolean        @default(false) @map("note_required")
   /// Acil görev: açılır açılmaz hedefteki herkese bildirim gider.
-  urgent         Boolean    @default(false)
+  urgent         Boolean        @default(false)
   /// Tamamlayan kişinin yazdığı açıklama.
-  completionNote String?    @map("completion_note")
+  completionNote String?        @map("completion_note")
   /// Birden çok kişiye birlikte açılan tek seferlik görevlerin ortak kimliği.
-  groupId        String?    @map("group_id") @db.Uuid
+  groupId        String?        @map("group_id") @db.Uuid
   /// Hangi şablondan açıldı (bilgi amaçlı; şablon arşivlense de kalır).
-  templateId     String?    @map("template_id") @db.Uuid
+  templateId     String?        @map("template_id") @db.Uuid
   /// Yönetici değerlendirmesi (43. aşama): 1–5 puan ve yorum.
   rating         Int?
-  reviewComment  String?    @map("review_comment")
-  reviewedById   String?    @map("reviewed_by_id") @db.Uuid
-  reviewedAt     DateTime?  @map("reviewed_at")
+  reviewComment  String?        @map("review_comment")
+  reviewedById   String?        @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?      @map("reviewed_at")
   /// Geciken görev için son hatırlatma zamanı.
-  lastRemindedAt DateTime?  @map("last_reminded_at")
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
+  lastRemindedAt DateTime?      @map("last_reminded_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
 
-  account    Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  branch     Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch            Branch             @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   // Veritabanında: kişi çıkarılınca yalnızca assignee_id boşalır (migration'a bakın).
-  assignee   Membership?     @relation(fields: [accountId, assigneeId], references: [accountId, id], onDelete: NoAction)
+  assignee          Membership?        @relation(fields: [accountId, assigneeId], references: [accountId, id], onDelete: NoAction)
   // Veritabanında: kural silinince yalnızca recurrence_id boşalır (migration'a bakın).
-  recurrence TaskRecurrence? @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
-  photos     TaskPhoto[]
+  recurrence        TaskRecurrence?    @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
+  photos            TaskPhoto[]
   inspectionAnswers InspectionAnswer[]
 
   @@unique([accountId, id])
@@ -1256,17 +1261,17 @@ enum LeaveStatus {
 
 /// İzin talebi. Tarihler gün olarak tutulur (başlangıç ve bitiş dahil).
 model LeaveRequest {
-  id           String      @id @default(uuid()) @db.Uuid
-  accountId    String      @map("account_id") @db.Uuid
-  membershipId String      @map("membership_id") @db.Uuid
-  type         LeaveType
-  startDate    DateTime    @map("start_date") @db.Date
-  endDate      DateTime    @map("end_date") @db.Date
-  note         String?
-  status       LeaveStatus @default(PENDING)
-  decidedById  String?     @map("decided_by_id") @db.Uuid
-  decidedAt    DateTime?   @map("decided_at")
-  decisionNote String?     @map("decision_note")
+  id            String      @id @default(uuid()) @db.Uuid
+  accountId     String      @map("account_id") @db.Uuid
+  membershipId  String      @map("membership_id") @db.Uuid
+  type          LeaveType
+  startDate     DateTime    @map("start_date") @db.Date
+  endDate       DateTime    @map("end_date") @db.Date
+  note          String?
+  status        LeaveStatus @default(PENDING)
+  decidedById   String?     @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?   @map("decided_at")
+  decisionNote  String?     @map("decision_note")
   /// Saatlik izin (40. aşama): tek günlük iznin başlangıç ve bitiş saati,
   /// gece yarısından dakika. İkisi de boşsa izin tam gündür.
   startMinute   Int?        @map("start_minute")
@@ -1281,8 +1286,8 @@ model LeaveRequest {
   cancelledById String?     @map("cancelled_by_id") @db.Uuid
   cancelledAt   DateTime?   @map("cancelled_at")
   cancelNote    String?     @map("cancel_note")
-  createdAt    DateTime    @default(now()) @map("created_at")
-  updatedAt    DateTime    @updatedAt @map("updated_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
   membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
@@ -1619,19 +1624,27 @@ model SalesSource {
   staleNotifiedAt    DateTime?       @map("stale_notified_at")
   /// Z raporu ve fiş mutabakatında kabul edilen fark (kuruş).
   reconcileTolerance Int             @default(100) @map("reconcile_tolerance")
+  /// 52. aşama: duraklatılmış kaynağa gelen gönderim 423 ile reddedilir, çekme yapılmaz.
+  pausedAt           DateTime?       @map("paused_at")
+  pauseReason        String?         @map("pause_reason")
+  /// İkinci eşik: bu kadar dakika veri gelmezse kaynak "koptu" sayılır ve ayrıca haber verilir.
+  downAfterMinutes   Int?            @map("down_after_minutes")
+  downNotifiedAt     DateTime?       @map("down_notified_at")
   archivedAt         DateTime?       @map("archived_at")
   createdAt          DateTime        @default(now()) @map("created_at")
   updatedAt          DateTime        @updatedAt @map("updated_at")
 
-  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business  Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  branch    Branch?       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  apiKeys   SalesApiKey[]
-  imports   SalesImport[]
-  sales     Sale[]
-  mappings  PosMapping[]
-  dayCloses PosDayClose[]
+  account      Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business     Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch       Branch?            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  apiKeys      SalesApiKey[]
+  imports      SalesImport[]
+  sales        Sale[]
+  mappings     PosMapping[]
+  dayCloses    PosDayClose[]
   priceChanges SalePriceChange[]
+  events       SalesSourceEvent[]
+  agents       PosAgent[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -1657,6 +1670,7 @@ model SalesApiKey {
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
   branch  Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  agents  PosAgent[]
 
   @@index([accountId])
   @@index([sourceId])
@@ -1754,17 +1768,17 @@ model Sale {
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
-  review      SaleReview?
+  review       SaleReview?
   removedItems SaleRemovedItem[]
   voidPayments SaleVoidPayment[]
-  staffMember Membership?   @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
-  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business    Business      @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  branch      Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  source      SalesSource   @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
-  import      SalesImport?  @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
-  items       SaleItem[]
-  payments    SalePayment[]
+  staffMember  Membership?       @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
+  account      Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business     Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch       Branch            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  source       SalesSource       @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  import       SalesImport?      @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
+  items        SaleItem[]
+  payments     SalePayment[]
 
   @@unique([accountId, id])
   @@unique([accountId, sourceId, externalId])
@@ -1830,15 +1844,15 @@ model SaleItem {
 
 /// Fişin ödemesi. Bölünmüş ödemede birden fazla satır olur.
 model SalePayment {
-  id        String            @id @default(uuid()) @db.Uuid
-  accountId String            @map("account_id") @db.Uuid
-  saleId    String            @map("sale_id") @db.Uuid
-  method    SalePaymentMethod
+  id          String            @id @default(uuid()) @db.Uuid
+  accountId   String            @map("account_id") @db.Uuid
+  saleId      String            @map("sale_id") @db.Uuid
+  method      SalePaymentMethod
   /// Kasadaki asıl adı (ör. "Multinet", "Yemeksepeti").
   /// Eşleme anahtarı (34. aşama); eşleme değişince ödeme türü buna göre güncellenir.
-  labelKey  String?           @map("label_key")
-  label     String?
-  amount    Int
+  labelKey    String?           @map("label_key")
+  label       String?
+  amount      Int
   // ---- 38. aşama: banka künyesi ve ödeme ayrıntısı (hepsi isteğe bağlı) ----
   bankName    String?           @map("bank_name")
   /// Yetki (provizyon) kodu.
@@ -2685,42 +2699,42 @@ enum BonusAttribution {
 /// Prim planı. İşletmenin tamamı ya da tek şube için; rol ya da kişi
 /// listesiyle daraltılabilir (ikisi de boşsa kapsamdaki herkes).
 model BonusPlan {
-  id            String           @id @default(uuid()) @db.Uuid
-  accountId     String           @map("account_id") @db.Uuid
-  businessId    String           @map("business_id") @db.Uuid
-  branchId      String?          @map("branch_id") @db.Uuid
-  name          String
-  kind          BonusPlanKind
-  period        BonusPeriod      @default(MONTHLY)
-  metric        BonusMetric      @default(REVENUE)
-  attribution   BonusAttribution @default(SHIFT)
+  id             String           @id @default(uuid()) @db.Uuid
+  accountId      String           @map("account_id") @db.Uuid
+  businessId     String           @map("business_id") @db.Uuid
+  branchId       String?          @map("branch_id") @db.Uuid
+  name           String
+  kind           BonusPlanKind
+  period         BonusPeriod      @default(MONTHLY)
+  metric         BonusMetric      @default(REVENUE)
+  attribution    BonusAttribution @default(SHIFT)
   /// Hedefte adet metriği için eşleşen ürün adları/kodları.
-  productMatch  String[]         @default([]) @map("product_match")
+  productMatch   String[]         @default([]) @map("product_match")
   /// Hedef türü (38. aşama): ALL genel, PRODUCT ürün, CATEGORY kategori, PAYMENT ödeme tipi.
-  targetScope    String    @default("ALL") @map("target_scope")
+  targetScope    String           @default("ALL") @map("target_scope")
   /// Kategori hedefinde eşleşen kategori adları.
-  categoryMatch  String[]  @default([]) @map("category_match")
+  categoryMatch  String[]         @default([]) @map("category_match")
   /// Ödeme tipi hedefinde sayılan ödeme tipleri (CASH, CARD, ...).
-  paymentMethods String[]  @default([]) @map("payment_methods")
+  paymentMethods String[]         @default([]) @map("payment_methods")
   /// Serbest tarih aralığı (period = CUSTOM).
-  startsOn       DateTime? @map("starts_on") @db.Date
-  endsOn         DateTime? @map("ends_on") @db.Date
+  startsOn       DateTime?        @map("starts_on") @db.Date
+  endsOn         DateTime?        @map("ends_on") @db.Date
   /// Boş değilse yalnızca bu rollerdeki kişiler.
-  roleIds       String[]         @default([]) @map("role_ids") @db.Uuid
+  roleIds        String[]         @default([]) @map("role_ids") @db.Uuid
   /// Boş değilse yalnızca bu kişiler.
-  memberIds     String[]         @default([]) @map("member_ids") @db.Uuid
+  memberIds      String[]         @default([]) @map("member_ids") @db.Uuid
   /// Kademeler [{ min, max, rate, fixed }] (bkz. src/bonus/bonus.ts).
-  tiers         Json             @default("[]")
+  tiers          Json             @default("[]")
   /// Puan: tamamlanan görev başına puan.
-  pointsPerTask Int              @default(0) @map("points_per_task")
+  pointsPerTask  Int              @default(0) @map("points_per_task")
   /// Puan: ürün kuralları [{ match: string[], points }].
-  productPoints Json             @default("[]") @map("product_points")
+  productPoints  Json             @default("[]") @map("product_points")
   /// Puan: ödül eşikleri [{ points, label }].
-  rewards       Json             @default("[]")
-  createdById   String?          @map("created_by_id") @db.Uuid
-  archivedAt    DateTime?        @map("archived_at")
-  createdAt     DateTime         @default(now()) @map("created_at")
-  updatedAt     DateTime         @updatedAt @map("updated_at")
+  rewards        Json             @default("[]")
+  createdById    String?          @map("created_by_id") @db.Uuid
+  archivedAt     DateTime?        @map("archived_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
 
   account     Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business    Business               @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -4108,35 +4122,35 @@ model LedgerInvoice {
 
 /// Fatura ya da irsaliye kalemi. Kendi ürün adını, birimini, oranını ve tutarlarını taşır.
 model LedgerInvoiceLine {
-  id            String   @id @default(uuid()) @db.Uuid
-  accountId     String   @map("account_id") @db.Uuid
-  invoiceId     String   @map("invoice_id") @db.Uuid
-  sortOrder     Int      @default(0) @map("sort_order")
-  productName   String   @map("product_name")
-  quantity      Decimal  @db.Decimal(14, 3)
-  unit          String
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  invoiceId      String   @map("invoice_id") @db.Uuid
+  sortOrder      Int      @default(0) @map("sort_order")
+  productName    String   @map("product_name")
+  quantity       Decimal  @db.Decimal(14, 3)
+  unit           String
   /// Birim fiyat (kuruş, iki ondalık).
-  unitPrice     Decimal  @map("unit_price") @db.Decimal(16, 2)
-  vatIncluded   Boolean  @default(false) @map("vat_included")
-  vatRate       Int      @map("vat_rate")
-  vatGroupId    String?  @map("vat_group_id") @db.Uuid
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(16, 2)
+  vatIncluded    Boolean  @default(false) @map("vat_included")
+  vatRate        Int      @map("vat_rate")
+  vatGroupId     String?  @map("vat_group_id") @db.Uuid
   /// 50. aşama: kalemin bağlı olduğu stok kartı ve miktarın birimi (boşsa kartın stok birimi).
-  stockProductId String? @map("stock_product_id") @db.Uuid
-  stockUnitId    String? @map("stock_unit_id") @db.Uuid
+  stockProductId String?  @map("stock_product_id") @db.Uuid
+  stockUnitId    String?  @map("stock_unit_id") @db.Uuid
   /// miktar x birim fiyat (kuruş).
-  gross         Int
+  gross          Int
   /// Satır iskontosu (fiyatla aynı esasta).
-  discount      Int      @default(0)
+  discount       Int      @default(0)
   /// İskonto sonrası KDV hariç tutar.
-  net           Int
+  net            Int
   /// Fatura iskontosundan bu satıra düşen pay.
-  discountShare Int      @default(0) @map("discount_share")
-  otv           Int      @default(0)
+  discountShare  Int      @default(0) @map("discount_share")
+  otv            Int      @default(0)
   /// KDV matrahı: net - pay + ÖTV.
-  base          Int
-  vat           Int
-  total         Int
-  createdAt     DateTime @default(now()) @map("created_at")
+  base           Int
+  vat            Int
+  total          Int
+  createdAt      DateTime @default(now()) @map("created_at")
 
   account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
   invoice  LedgerInvoice @relation(fields: [accountId, invoiceId], references: [accountId, id], onDelete: Cascade)
@@ -4523,9 +4537,9 @@ model StockUnit {
   createdAt    DateTime        @default(now()) @map("created_at")
   updatedAt    DateTime        @updatedAt @map("updated_at")
 
-  account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  products        StockProduct[]   @relation("StockProductUnit")
-  displayProducts StockProduct[]   @relation("StockProductDisplayUnit")
+  account         Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  products        StockProduct[]      @relation("StockProductUnit")
+  displayProducts StockProduct[]      @relation("StockProductDisplayUnit")
   movements       StockMovement[]
   entryLines      StockEntryLine[]
   wastes          StockWaste[]
@@ -4552,13 +4566,13 @@ model StockWarehouse {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account   Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business  Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  branch    Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
-  levels    StockLevel[]
-  movements StockMovement[]
-  entries   StockEntry[]
-  wastes    StockWaste[]
+  account      Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business     Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch       Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  levels       StockLevel[]
+  movements    StockMovement[]
+  entries      StockEntry[]
+  wastes       StockWaste[]
   counts       StockCount[]
   transfersOut StockTransfer[] @relation("StockTransferSource")
   transfersIn  StockTransfer[] @relation("StockTransferTarget")
@@ -4619,22 +4633,22 @@ model StockProduct {
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
 
-  account     Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business    Business              @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
-  category    StockCategory         @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
-  unit        StockUnit             @relation("StockProductUnit", fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
-  displayUnit StockUnit?            @relation("StockProductDisplayUnit", fields: [accountId, displayUnitId], references: [accountId, id], onDelete: Cascade)
-  barcodes    StockProductBarcode[]
-  levels      StockLevel[]
-  movements   StockMovement[]
-  entryLines  StockEntryLine[]
-  wastes      StockWaste[]
+  account             Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business            Business              @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  category            StockCategory         @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
+  unit                StockUnit             @relation("StockProductUnit", fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+  displayUnit         StockUnit?            @relation("StockProductDisplayUnit", fields: [accountId, displayUnitId], references: [accountId, id], onDelete: Cascade)
+  barcodes            StockProductBarcode[]
+  levels              StockLevel[]
+  movements           StockMovement[]
+  entryLines          StockEntryLine[]
+  wastes              StockWaste[]
   recipeLines         StockRecipeLine[]
   semiRecipe          StockRecipe?
   costRecords         StockCostRecord[]
   countLines          StockCountLine[]
-  transferLines       StockTransferLine[] @relation("StockTransferLineProduct")
-  transferTargetLines StockTransferLine[] @relation("StockTransferLineTargetProduct")
+  transferLines       StockTransferLine[]   @relation("StockTransferLineProduct")
+  transferTargetLines StockTransferLine[]   @relation("StockTransferLineTargetProduct")
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -5187,44 +5201,44 @@ model InspectionSchedule {
 
 /// Tarihli denetim kaydı. Sorular açılışta formdan kopyalanır; puan yanıtlardan hesaplanır.
 model Inspection {
-  id              String           @id @default(uuid()) @db.Uuid
-  accountId       String           @map("account_id") @db.Uuid
-  branchId        String           @map("branch_id") @db.Uuid
-  formId          String           @map("form_id") @db.Uuid
+  id                String           @id @default(uuid()) @db.Uuid
+  accountId         String           @map("account_id") @db.Uuid
+  branchId          String           @map("branch_id") @db.Uuid
+  formId            String           @map("form_id") @db.Uuid
   /// Formun açılıştaki adı (form sonradan değişse de kayıt aynı kalır).
-  formName        String           @map("form_name")
-  scheduleId      String?          @map("schedule_id") @db.Uuid
-  status          InspectionStatus @default(PLANNED)
+  formName          String           @map("form_name")
+  scheduleId        String?          @map("schedule_id") @db.Uuid
+  status            InspectionStatus @default(PLANNED)
   /// Denetim günü (şubenin yerel günü).
-  plannedDay      DateTime         @map("planned_day") @db.Date
+  plannedDay        DateTime         @map("planned_day") @db.Date
   /// Planlı denetimin bitmesi gereken an.
-  dueAt           DateTime?        @map("due_at")
-  auditorId       String?          @map("auditor_id") @db.Uuid
-  startedAt       DateTime?        @map("started_at")
-  startedById     String?          @map("started_by_id") @db.Uuid
-  completedAt     DateTime?        @map("completed_at")
-  completedById   String?          @map("completed_by_id") @db.Uuid
-  completedByName String?          @map("completed_by_name")
-  passPct         Int              @map("pass_pct")
-  autoTasks       Boolean          @default(true) @map("auto_tasks")
-  taskDueDays     Int              @default(3) @map("task_due_days")
+  dueAt             DateTime?        @map("due_at")
+  auditorId         String?          @map("auditor_id") @db.Uuid
+  startedAt         DateTime?        @map("started_at")
+  startedById       String?          @map("started_by_id") @db.Uuid
+  completedAt       DateTime?        @map("completed_at")
+  completedById     String?          @map("completed_by_id") @db.Uuid
+  completedByName   String?          @map("completed_by_name")
+  passPct           Int              @map("pass_pct")
+  autoTasks         Boolean          @default(true) @map("auto_tasks")
+  taskDueDays       Int              @default(3) @map("task_due_days")
   /// Sonuç (tamamlanınca kesinleşir).
-  earned          Float            @default(0)
-  possible        Float            @default(0)
-  scorePct        Float?           @map("score_pct")
-  passed          Boolean?
-  criticalFailed  Int              @default(0) @map("critical_failed")
-  failedCount     Int              @default(0) @map("failed_count")
-  questionCount   Int              @default(0) @map("question_count")
+  earned            Float            @default(0)
+  possible          Float            @default(0)
+  scorePct          Float?           @map("score_pct")
+  passed            Boolean?
+  criticalFailed    Int              @default(0) @map("critical_failed")
+  failedCount       Int              @default(0) @map("failed_count")
+  questionCount     Int              @default(0) @map("question_count")
   /// Denetçinin genel notu.
-  summary         String?
-  cancelReason    String?          @map("cancel_reason")
+  summary           String?
+  cancelReason      String?          @map("cancel_reason")
   /// Süresi geçti bildiriminin gönderildiği an (bir kez gider).
   overdueNotifiedAt DateTime?        @map("overdue_notified_at")
-  archivedAt      DateTime?        @map("archived_at")
-  createdById     String           @map("created_by_id") @db.Uuid
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
+  archivedAt        DateTime?        @map("archived_at")
+  createdById       String           @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
 
   account  Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch   Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
@@ -6254,4 +6268,173 @@ model LoyaltyRedeemCode {
   @@index([accountId])
   @@index([memberId, createdAt])
   @@map("loyalty_redeem_codes")
+}
+
+// ---------------------------------------------------------------------------
+// 52. aşama: yerel kasa ajanı, bağlantı olay günlüğü, veri API'si
+// ---------------------------------------------------------------------------
+
+enum SalesSourceEventKind {
+  /// Kasanın satış gönderimi (POST /integrations/sales).
+  PUSH
+  /// Ürün fiyatı değişiklikleri gönderimi.
+  PRICE_CHANGES
+  /// Gün sonu (Z) raporu gönderimi.
+  Z_REPORTS
+  /// Yerel ajanın klasörden okuyup sütun eşlemesiyle gönderdiği tablo satırları.
+  ROWS
+  /// Bizim kasa firmasından çekmemiz.
+  PULL
+  /// Yerel ajanın "çalışıyorum" bildirimi.
+  HEARTBEAT
+  /// Veri API'si (/v1) ile satış yazma.
+  API_WRITE
+}
+
+enum SalesSourceEventOutcome {
+  ACCEPTED
+  REJECTED
+  /// Kuru deneme: doğrulandı, yazılmadı.
+  DRY_RUN
+}
+
+/// Bir satış kaynağına gelen ya da kaynaktan yapılan her işlem (kabul, ret, kuru deneme).
+/// Ham gövde saklanmaz. 90 günden eski satırlar silinir.
+model SalesSourceEvent {
+  id           String                  @id @default(uuid()) @db.Uuid
+  accountId    String                  @map("account_id") @db.Uuid
+  sourceId     String                  @map("source_id") @db.Uuid
+  branchId     String?                 @map("branch_id") @db.Uuid
+  /// Kasa anahtarı (sales_api_keys) ya da veri API'si anahtarı (api_keys); hangisi olduğu `kind`'dan anlaşılır.
+  keyId        String?                 @map("key_id") @db.Uuid
+  keyPrefix    String?                 @map("key_prefix")
+  agentId      String?                 @map("agent_id") @db.Uuid
+  kind         SalesSourceEventKind
+  outcome      SalesSourceEventOutcome
+  /// Gelen kayıt sayısı (fiş, satır, rapor).
+  rowCount     Int                     @default(0) @map("row_count")
+  createdCount Int                     @default(0) @map("created_count")
+  updatedCount Int                     @default(0) @map("updated_count")
+  errorCode    String?                 @map("error_code")
+  message      String?
+  httpStatus   Int?                    @map("http_status")
+  durationMs   Int?                    @map("duration_ms")
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([sourceId, createdAt])
+  @@map("sales_source_events")
+}
+
+/// Kasa bilgisayarında çalışan yerel ajan. Kendini kasa anahtarıyla tanıtır; kalp atışıyla güncellenir.
+model PosAgent {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  sourceId        String    @map("source_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  keyId           String    @map("key_id") @db.Uuid
+  /// Ajanın ilk açılışta ürettiği kimlik (aynı anahtarla iki bilgisayar ayrı görünür).
+  instanceId      String    @map("instance_id")
+  name            String
+  version         String?
+  hostname        String?
+  platform        String?
+  adapter         String?
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  lastReadAt      DateTime? @map("last_read_at")
+  lastSentAt      DateTime? @map("last_sent_at")
+  queueLength     Int       @default(0) @map("queue_length")
+  lastError       String?   @map("last_error")
+  /// Ajanın son bildirdiği ayrıntılar (izlenen klasör, okunan dosya sayısı, geçmiş aktarma ilerlemesi).
+  details         Json?
+  downNotifiedAt  DateTime? @map("down_notified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  key     SalesApiKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+
+  @@unique([keyId, instanceId])
+  @@index([accountId])
+  @@index([sourceId])
+  @@map("pos_agents")
+}
+
+enum ApiKeyScope {
+  READ
+  READ_WRITE
+}
+
+/// Veri API'si anahtarı (hesap düzeyinde). Anahtarın kendisi saklanmaz; yalnızca SHA-256 özeti tutulur.
+model ApiKey {
+  id            String      @id @default(uuid()) @db.Uuid
+  accountId     String      @map("account_id") @db.Uuid
+  name          String
+  note          String?
+  prefix        String
+  keyHash       String      @unique @map("key_hash")
+  scope         ApiKeyScope @default(READ)
+  /// Boşsa hesabın bütün şubeleri.
+  branchIds     String[]    @map("branch_ids") @db.Uuid
+  expiresAt     DateTime?   @map("expires_at")
+  lastUsedAt    DateTime?   @map("last_used_at")
+  revokedAt     DateTime?   @map("revoked_at")
+  revokedById   String?     @map("revoked_by_id") @db.Uuid
+  archivedAt    DateTime?   @map("archived_at")
+  createdById   String?     @map("created_by_id") @db.Uuid
+  createdByName String?     @map("created_by_name")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  usage    ApiUsageDaily[]
+  requests ApiRequestLog[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("api_keys")
+}
+
+/// Anahtar başına günlük istek sayacı (süresiz tutulur).
+model ApiUsageDaily {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  keyId     String   @map("key_id") @db.Uuid
+  day       DateTime @db.Date
+  requests  Int      @default(0)
+  rejected  Int      @default(0)
+  writes    Int      @default(0)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([keyId, day])
+  @@index([accountId])
+  @@map("api_usage_daily")
+}
+
+/// Veri API'si istek kaydı: yol, sonuç, süre ve ret nedeni. Gövde saklanmaz; 90 gün tutulur.
+model ApiRequestLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  keyId      String   @map("key_id") @db.Uuid
+  method     String
+  path       String
+  status     Int
+  durationMs Int      @map("duration_ms")
+  /// Reddedilen istekte neden kodu (bkz. src/api-access/reasons.ts).
+  reason     String?
+  isWrite    Boolean  @default(false) @map("is_write")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([keyId, createdAt])
+  @@map("api_request_logs")
 }

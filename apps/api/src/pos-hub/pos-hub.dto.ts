@@ -49,6 +49,8 @@ export class UpdatePosSourceDto {
   @IsOptional() @IsBoolean() paused?: boolean;
   /** Bu kadar dakika veri gelmezse uyarı; null: uyarı yok. */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(15) @Max(20160) staleAfterMinutes?: number | null;
+  /** İkinci eşik (52. aşama): bu kadar dakika veri gelmezse "koptu"; null: yok. Gecikme eşiğinden büyük olmalı. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(30) @Max(43200) downAfterMinutes?: number | null;
   /** Mutabakatta kabul edilen fark (TL). */
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1000) reconcileToleranceTl?: number;
 }
