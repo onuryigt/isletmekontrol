@@ -1,0 +1,134 @@
+import { dec } from './stock';
+import { consume, consumeMenu, consumeOption, Consumption, countDiff, CostInfo, deductionDelta, profitOf, recipeCost, RecipeShape, saleContentHash, transferLineTotal, transferNo, unitCostOf } from './stock-calc';
+
+const products: Record<string, CostInfo> = {
+  kahve: { name: 'Kahve', unitCost: dec(0.5), recipe: null }, // 0,50 kuruş / g
+  sut: { name: 'Süt', unitCost: dec(3000), recipe: null }, // 30 TL / L
+  yulaf: { name: 'Yulaf sütü', unitCost: dec(6000), recipe: null },
+  bardak: { name: 'Bardak', unitCost: dec(200), recipe: null },
+  surup: { name: 'Şurup', unitCost: null, recipe: null },
+};
+const lookup = (id: string) => products[id];
+
+const latte: RecipeShape = {
+  id: 'latte',
+  yieldQuantity: dec(1),
+  explodeOnSale: true,
+  lines: [
+    { productId: 'kahve', baseQuantity: dec(18), optionId: null },
+    { productId: 'sut', baseQuantity: dec(0.2), optionId: null },
+    { productId: 'bardak', baseQuantity: dec(1), optionId: null },
+    { productId: 'sut', baseQuantity: dec(0.05), optionId: 'tam' },
+    { productId: 'yulaf', baseQuantity: dec(0.05), optionId: 'yulaf' },
+    { productId: 'surup', baseQuantity: dec(0.02), optionId: 'vanilya' },
+  ],
+  groups: [
+    {
+      id: 'g1',
+      name: 'Süt tipi',
+      required: true,
+      options: [
+        { id: 'tam', name: 'Tam yağlı', isDefault: true, saleKey: null },
+        { id: 'yulaf', name: 'Yulaf', isDefault: false, saleKey: 'n:yulaf sutu' },
+      ],
+    },
+    { id: 'g2', name: 'Şurup', required: false, options: [{ id: 'vanilya', name: 'Vanilya', isDefault: false, saleKey: 'n:vanilya' }] },
+  ],
+};
+
+describe('stok 2 hesapları', () => {
+  it('ürün maliyeti = ana reçete + zorunlu grubun varsayılanı; aralık en ucuz ve en pahalı seçimle', () => {
+    const c = recipeCost(latte, lookup);
+    // 18 g × 0,5 + 0,2 L × 3000 + 1 × 200 = 9 + 600 + 200 = 809; tam yağlı 0,05 × 3000 = 150.
+    expect(c.base).toBe(809);
+    expect(c.cost).toBe(959);
+    expect(c.min).toBe(959);
+    // Yulaf 0,05 × 6000 = 300; isteğe bağlı şurubun maliyeti bilinmiyor (0).
+    expect(c.max).toBe(1109);
+    expect(c.optionCosts).toEqual({ tam: 150, yulaf: 300, vanilya: 0 });
+    // Bilinmeyen maliyet yalnızca isteğe bağlı grupta: ürün maliyeti eksik sayılmaz.
+    expect(c.incomplete).toBe(false);
+    expect(c.lineCosts).toEqual([9, 600, 200]);
+  });
+
+  it('maliyeti bilinmeyen ana malzeme maliyeti eksik yapar', () => {
+    const c = recipeCost({ ...latte, lines: [...latte.lines, { productId: 'surup', baseQuantity: dec(0.01), optionId: null }] }, lookup);
+    expect(c.incomplete).toBe(true);
+    expect(c.missing).toEqual(['Şurup']);
+  });
+
+  it('yarı mamul maliyeti reçeteden, verimine bölünerek; döngü sonsuza gitmez', () => {
+    const semi: RecipeShape = { id: 's', yieldQuantity: dec(2), explodeOnSale: true, lines: [{ productId: 'kahve', baseQuantity: dec(100), optionId: null }], groups: [] };
+    const all: Record<string, CostInfo> = { ...products, demleme: { name: 'Soğuk demleme', unitCost: dec(9999), recipe: semi } };
+    expect(Number(unitCostOf('demleme', (id) => all[id]))).toBe(25);
+    const loop: RecipeShape = { id: 'l', yieldQuantity: dec(1), explodeOnSale: true, lines: [{ productId: 'loop', baseQuantity: dec(1), optionId: null }], groups: [] };
+    const cyc: Record<string, CostInfo> = { loop: { name: 'Döngü', unitCost: dec(10), recipe: loop } };
+    expect(Number(unitCostOf('loop', (id) => cyc[id]))).toBe(10);
+  });
+
+  it('satış: ana reçete × adet, zorunlu grupta seçim yoksa varsayılan; ayrı satırdaki opsiyon kendi adediyle', () => {
+    const out = new Consumption();
+    consumeMenu(out, latte, dec(2), new Set(), () => null);
+    let r = out.rounded();
+    expect(Number(r.get('kahve'))).toBe(36);
+    expect(Number(r.get('sut'))).toBe(0.5);
+    expect(Number(r.get('bardak'))).toBe(2);
+    const out2 = new Consumption();
+    consumeMenu(out2, latte, dec(1), new Set(['yulaf']), () => null);
+    consumeOption(out2, latte, 'yulaf', dec(1), () => null);
+    r = out2.rounded();
+    expect(Number(r.get('sut'))).toBe(0.2);
+    expect(Number(r.get('yulaf'))).toBe(0.05);
+  });
+
+  it('satışta açılan yarı mamul hammaddelere dağılır; açılmayan kendi stoğundan düşer', () => {
+    const semi: RecipeShape = { id: 's', yieldQuantity: dec(2), explodeOnSale: true, lines: [{ productId: 'kahve', baseQuantity: dec(100), optionId: null }], groups: [] };
+    const out = new Consumption();
+    consume(out, 'demleme', dec(0.5), (id) => (id === 'demleme' ? semi : null));
+    expect(Number(out.rounded().get('kahve'))).toBe(25);
+    const kept = new Consumption();
+    consume(kept, 'demleme', dec(0.5), (id) => (id === 'demleme' ? { ...semi, explodeOnSale: false } : null));
+    expect(Number(kept.rounded().get('demleme'))).toBe(0.5);
+  });
+
+  it('düşüm farkı: yazılmış hareketlerle hedef arasındaki fark (tekrar gelen fişte 0)', () => {
+    const target = new Map([
+      ['kahve', dec(36)],
+      ['sut', dec(0.5)],
+    ]);
+    expect([...deductionDelta(target, new Map())].map(([k, v]) => [k, Number(v)])).toEqual([
+      ['kahve', -36],
+      ['sut', -0.5],
+    ]);
+    const posted = new Map([
+      ['kahve', dec(-36)],
+      ['sut', dec(-0.5)],
+    ]);
+    expect(deductionDelta(target, posted).size).toBe(0);
+    // Fiş iptal: hedef boş, hepsi geri yazılır.
+    expect([...deductionDelta(new Map(), posted)].map(([k, v]) => [k, Number(v)])).toEqual([
+      ['kahve', 36],
+      ['sut', 0.5],
+    ]);
+  });
+
+  it('fiş özeti içerik değişince değişir, satır sırası önemsizdir', () => {
+    const a = saleContentHash({ status: 'COMPLETED', type: 'SALE', items: [{ productKey: 'a', quantity: 1, treat: false }, { productKey: 'b', quantity: 2, treat: false }] });
+    const b = saleContentHash({ status: 'COMPLETED', type: 'SALE', items: [{ productKey: 'b', quantity: 2, treat: false }, { productKey: 'a', quantity: 1, treat: false }] });
+    const c = saleContentHash({ status: 'CANCELLED', type: 'SALE', items: [{ productKey: 'b', quantity: 2, treat: false }, { productKey: 'a', quantity: 1, treat: false }] });
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+  });
+
+  it('kâr, marj, sayım farkı, transfer tutarı ve belge numarası', () => {
+    expect(profitOf(5000, 959)).toEqual({ grossProfit: 4041, margin: 80.8, markup: 421.4 });
+    expect(profitOf(null, 959)).toEqual({ grossProfit: null, margin: null, markup: null });
+    const d = countDiff(dec(8), dec(10), dec(250));
+    expect(Number(d.diff)).toBe(-2);
+    expect(d.amount).toBe(-500);
+    expect(d.errorRate).toBe(20);
+    expect(countDiff(dec(1), dec(0), null)).toMatchObject({ amount: null, errorRate: null });
+    expect(transferLineTotal(3, 1000, 1000)).toBe(2700);
+    expect(transferNo('2026-12-13', 7)).toBe('TRF-20261213-007');
+  });
+});

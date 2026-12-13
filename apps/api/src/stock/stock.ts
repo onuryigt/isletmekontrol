@@ -123,7 +123,8 @@ export type MovementType =
   | 'SALE_REVERSAL'
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
-  | 'TRANSFER_IN';
+  | 'TRANSFER_IN'
+  | 'TRANSFER_REVERSAL';
 
 export type MovementDirection = 'IN' | 'OUT' | 'BOTH';
 
@@ -135,12 +136,13 @@ export const MOVEMENT_TYPES: Record<MovementType, { label: string; direction: Mo
   WASTE_REVERSAL: { label: 'Atık / zayi iptali', direction: 'IN' },
   ADJUSTMENT: { label: 'Elle düzeltme', direction: 'BOTH' },
   RESET: { label: 'Stok sıfırlama', direction: 'BOTH' },
-  // 50. aşama için ayrılmış türler: defter bunları bugünden tanır.
-  SALE: { label: 'Satış', direction: 'OUT', reserved: true },
-  SALE_REVERSAL: { label: 'Satış iadesi', direction: 'IN', reserved: true },
-  COUNT_CORRECTION: { label: 'Sayım düzeltmesi', direction: 'BOTH', reserved: true },
-  TRANSFER_OUT: { label: 'Depo transferi (çıkış)', direction: 'OUT', reserved: true },
-  TRANSFER_IN: { label: 'Depo transferi (giriş)', direction: 'IN', reserved: true },
+  // 50. aşama: satıştan düşüm, onaylı sayım ve depo transferi.
+  SALE: { label: 'Satış (reçeteden)', direction: 'OUT' },
+  SALE_REVERSAL: { label: 'Satış düzeltmesi', direction: 'IN' },
+  COUNT_CORRECTION: { label: 'Sayım düzeltmesi', direction: 'BOTH' },
+  TRANSFER_OUT: { label: 'Depo transferi (çıkış)', direction: 'OUT' },
+  TRANSFER_IN: { label: 'Depo transferi (giriş)', direction: 'IN' },
+  TRANSFER_REVERSAL: { label: 'Depo transferi iptali', direction: 'BOTH' },
 };
 
 export const MOVEMENT_TYPE_KEYS = Object.keys(MOVEMENT_TYPES) as MovementType[];

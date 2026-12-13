@@ -46,6 +46,9 @@ import MoveToInboxIcon from '@mui/icons-material/MoveToInbox';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
 import WarehouseIcon from '@mui/icons-material/Warehouse';
+import MenuBookIcon from '@mui/icons-material/MenuBook';
+import SaleDeductionIcon from '@mui/icons-material/ShoppingCartCheckout';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
@@ -97,6 +100,7 @@ import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../l
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
+import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, STOCK2_PATHS, TRANSFER_READERS } from '../../lib/stock2';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
@@ -217,7 +221,13 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK_PATHS.entries, label: 'Stok girişi', icon: <MoveToInboxIcon />, anyOf: STOCK_ENTRY_READERS },
       { to: STOCK_PATHS.wastes, label: 'Zayi', icon: <DeleteSweepIcon />, anyOf: STOCK_WASTE_READERS },
       { to: STOCK_PATHS.products, label: 'Ürün kartları', icon: <CategoryIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK2_PATHS.counts, label: 'Envanter sayımı', icon: <FactCheckIcon />, anyOf: COUNT_READERS },
+      { to: STOCK2_PATHS.transfers, label: 'Depo transferi', icon: <SwapHorizIcon />, anyOf: TRANSFER_READERS },
+      { to: STOCK2_PATHS.recipes, label: 'Reçeteler', icon: <MenuBookIcon />, anyOf: RECIPE_READERS },
+      { to: STOCK2_PATHS.costs, label: 'Birim maliyetler', icon: <PriceCheckIcon />, anyOf: RECIPE_READERS },
+      { to: STOCK2_PATHS.saleDeduction, label: 'Satıştan düşüm', icon: <SaleDeductionIcon />, anyOf: SALE_DEDUCTION_READERS },
       { to: STOCK_PATHS.movements, label: 'Stok hareketleri', icon: <ReceiptLongIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK2_PATHS.consumption, label: 'Tüketim', icon: <TrendingDownIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL },
     ],
   },

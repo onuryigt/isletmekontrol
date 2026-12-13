@@ -2,12 +2,15 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
+import { flushEmotionCaches } from './emotion';
+
 // Vardiya planı gibi birkaç sorguyu art arda bekleyen sayfalar tek başına ~1 sn'de açılıyor;
 // tüm dosyalar paralel koşarken findBy*/waitFor'un 1 sn'lik varsayılanı yetmiyor.
 configure({ asyncUtilTimeout: 5_000 });
 
 afterEach(() => {
   cleanup();
+  flushEmotionCaches();
   localStorage.clear();
 });
 

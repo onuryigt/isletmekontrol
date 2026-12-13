@@ -1,0 +1,669 @@
+/**
+ * Stok 2 (50. aşama): depo transferi.
+ *
+ * Kaynak depodan çıkış gönderimde, hedef depoya giriş teslim alınınca
+ * yazılır (aynı şubede varsayılan olarak hemen teslim alınır). Yolda olan
+ * transfer düzeltilebilir; teslim alınmış ya da yoldaki transfer iptal
+ * edilebilir (hareketler ters çevrilir). Satırlarda birim fiyat (varsayılan:
+ * kartın maliyeti) ve indirim vardır; tutar transferin değeridir.
+ *
+ * Aynı hesaptaki başka bir işletmeye gönderimde hedefteki kart stok kodu,
+ * yoksa adıyla eşlenir; hedef kartın maliyeti transfer fiyatıyla
+ * güncellenir. Faturalı transferde (Gider ve kasa modülü açıksa) kaynak
+ * şubede satış faturası ve irsaliye, hedef şubede alış faturası onaylı
+ * olarak oluşur; bu belgeler yalnızca transferden yönetilir ve stoğa ikinci
+ * kez dokunmaz (karşı taraf şube olan belge stok hareketi yazmaz).
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { computeInvoice, LineInput } from '../finance/ledger';
+import { isModuleEnabled } from '../modules/module-state';
+import { CsvColumn } from '../reports/csv';
+import { convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, UnitMismatchError, ZERO } from './stock';
+import { transferLineTotal, transferNo } from './stock-calc';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { StockCostsService } from './stock-costs.service';
+import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { ExportFile, exportFile } from './stock-products.service';
+import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
+
+const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
+const STATUS_LABEL = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+const TRANSFER_INCLUDE = {
+  sourceWarehouse: { select: { name: true } },
+  targetWarehouse: { select: { name: true } },
+  lines: {
+    orderBy: { sortOrder: 'asc' },
+    include: {
+      product: { select: { name: true, code: true, unitId: true } },
+      targetProduct: { select: { name: true, code: true, unitId: true } },
+      unit: { select: { abbreviation: true } },
+    },
+  },
+} satisfies Prisma.StockTransferInclude;
+type TransferRow = Prisma.StockTransferGetPayload<{ include: typeof TRANSFER_INCLUDE }>;
+
+interface Prepared {
+  productId: string;
+  targetProductId: string;
+  quantity: Dec;
+  unitId: string;
+  baseQuantity: Dec;
+  targetQuantity: Dec;
+  unitPrice: number;
+  discountBp: number;
+  lineTotal: number;
+  baseCost: Dec | null;
+  targetCost: Dec | null;
+  name: string;
+  unitAbbr: string;
+}
+
+@Injectable()
+export class StockTransfersService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly ledger: StockLedger,
+    private readonly costs: StockCostsService,
+  ) {}
+
+  // -------------------------------------------------------------------------
+  // Hedefler
+  // -------------------------------------------------------------------------
+
+  /** Kaynak depodan gönderilebilecek depolar. */
+  targets(access: Access, q: TransferTargetsQueryDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, q.sourceWarehouseId, ['STOCK_TRANSFER']);
+      const all = await tx.stockWarehouse.findMany({
+        where: { archivedAt: null, id: { not: warehouse.id } },
+        select: { id: true, name: true, branchId: true, businessId: true, branch: { select: { name: true, archivedAt: true, business: { select: { name: true, archivedAt: true } } } } },
+        orderBy: [{ isSales: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
+      const items = [];
+      for (const w of all) {
+        if (w.branch.archivedAt || w.branch.business.archivedAt) continue;
+        const b = { id: w.branchId, businessId: w.businessId };
+        const covers = access.coversBranch('STOCK_TRANSFER', b);
+        if (w.businessId !== warehouse.businessId && !covers) continue;
+        items.push({
+          id: w.id,
+          name: w.name,
+          branchId: w.branchId,
+          branchName: w.branch.name,
+          businessId: w.businessId,
+          businessName: w.branch.business.name,
+          sameBranch: w.branchId === branch.id,
+          crossBusiness: w.businessId !== warehouse.businessId,
+          canReceive: covers,
+        });
+      }
+      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE') };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Hazırlık
+  // -------------------------------------------------------------------------
+
+  private async resolveTarget(tx: Tx, access: Access, source: { id: string; businessId: string }, targetWarehouseId: string) {
+    if (targetWarehouseId === source.id) throw new BadRequestException('Kaynak ve hedef depo aynı olamaz.');
+    const w = await tx.stockWarehouse.findUnique({ where: { id: targetWarehouseId }, select: { id: true, name: true, branchId: true, businessId: true, archivedAt: true } });
+    if (!w) throw new NotFoundException('Hedef depo bulunamadı.');
+    if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depoya transfer yapılamaz.');
+    const branch = await tx.branch.findUnique({ where: { id: w.branchId }, select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { name: true, timezone: true, archivedAt: true } } } });
+    if (!branch) throw new NotFoundException('Hedef depo bulunamadı.');
+    if (branch.archivedAt || branch.business.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye transfer yapılamaz.');
+    const tb: StockBranch = { id: branch.id, name: branch.name, businessId: branch.businessId, businessName: branch.business.name, tz: branch.timezone ?? branch.business.timezone, archived: false };
+    if (w.businessId !== source.businessId && !access.coversBranch('STOCK_TRANSFER', tb)) throw new ForbiddenException('Başka işletmeye transfer için o şubede de transfer yetkiniz olmalı.');
+    return { warehouse: w, branch: tb };
+  }
+
+  private async prepare(tx: Tx, source: { businessId: string }, target: { businessId: string }, dto: TransferBodyDto): Promise<Prepared[]> {
+    const units = await unitMap(tx);
+    const ids = [...new Set(dto.lines.map((l) => l.productId))];
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, businessId: true, unitId: true, lastCost: true, archivedAt: true } });
+    const cardOf = new Map(cards.map((c) => [c.id, c]));
+    const cross = source.businessId !== target.businessId;
+    const targetCards = cross ? await tx.stockProduct.findMany({ where: { businessId: target.businessId, archivedAt: null }, select: { id: true, name: true, code: true, unitId: true } }) : [];
+    return dto.lines.map((l, i) => {
+      const p = cardOf.get(l.productId);
+      if (!p || p.businessId !== source.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; transfer edilemez.`);
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      let base: Dec;
+      try {
+        base = convertQuantity(l.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      let targetId = p.id;
+      let targetQty = base;
+      let targetUnit = to;
+      if (cross) {
+        const match = targetCards.find((t) => t.code.toLocaleLowerCase('tr-TR') === p.code.toLocaleLowerCase('tr-TR')) ?? targetCards.find((t) => nameKey(t.name) === nameKey(p.name));
+        if (!match) throw new BadRequestException(`${p.name}: hedef işletmede aynı stok kodlu ya da aynı adlı kart yok. Önce hedef işletmede kartı açın.`);
+        targetUnit = units.get(match.unitId)!;
+        if (targetUnit.family !== to.family) throw new BadRequestException(`${p.name}: hedef işletmedeki kartın birimi (${targetUnit.name}) bu birime çevrilemez.`);
+        targetId = match.id;
+        targetQty = convertQuantity(base, to, targetUnit);
+      }
+      const unitPrice = l.unitPrice ?? (p.lastCost ? Number(convertUnitPrice(p.lastCost, to, from).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)) : 0);
+      const discountBp = l.discountBp ?? 0;
+      const lineTotal = transferLineTotal(l.quantity, unitPrice, discountBp);
+      const baseCost = lineTotal > 0 ? roundCost(dec(lineTotal).div(base)) : null;
+      return {
+        productId: p.id,
+        targetProductId: targetId,
+        quantity: dec(l.quantity),
+        unitId: l.unitId,
+        baseQuantity: base,
+        targetQuantity: targetQty,
+        unitPrice,
+        discountBp,
+        lineTotal,
+        baseCost,
+        targetCost: baseCost ? roundCost(convertUnitPrice(baseCost, to, targetUnit)) : null,
+        name: p.name,
+        unitAbbr: from.abbreviation,
+      };
+    });
+  }
+
+  private async nextNo(tx: Tx, day: string) {
+    const prefix = transferNo(day, 0).slice(0, -3);
+    const last = await tx.stockTransfer.findFirst({ where: { documentNo: { startsWith: prefix } }, orderBy: { documentNo: 'desc' }, select: { documentNo: true } });
+    const seq = last ? Number(last.documentNo.slice(prefix.length)) + 1 : 1;
+    return transferNo(day, seq);
+  }
+
+  private outMovements(t: { id: string; sourceWarehouseId: string; documentNo: string }, lines: Prepared[], day: Date): MovementInput[] {
+    return lines.map((l) => ({
+      warehouseId: t.sourceWarehouseId,
+      productId: l.productId,
+      type: 'TRANSFER_OUT' as const,
+      quantity: l.baseQuantity.neg(),
+      enteredQuantity: l.quantity,
+      enteredUnitId: l.unitId,
+      businessDate: day,
+      sourceType: 'STOCK_TRANSFER',
+      sourceId: t.id,
+      note: t.documentNo,
+    }));
+  }
+
+  /** Teslim alma: hedef depoya giriş; başka işletmeye gönderimde hedef kartın maliyeti güncellenir. */
+  private async receiveIn(tx: Tx, actor: LedgerActor, t: { id: string; documentNo: string; targetWarehouseId: string; targetBusinessId: string; sourceBusinessId: string }, lines: Prepared[], day: Date) {
+    const cross = t.targetBusinessId !== t.sourceBusinessId;
+    await this.ledger.post(
+      tx,
+      actor,
+      lines.map((l) => ({
+        warehouseId: t.targetWarehouseId,
+        productId: l.targetProductId,
+        type: 'TRANSFER_IN' as const,
+        quantity: l.targetQuantity,
+        unitCost: cross ? (l.targetCost ?? undefined) : undefined,
+        businessDate: day,
+        sourceType: 'STOCK_TRANSFER',
+        sourceId: t.id,
+        note: t.documentNo,
+      })),
+    );
+    if (!cross) return;
+    const priced = lines.filter((l) => l.targetCost);
+    if (!priced.length) return;
+    const current = await tx.stockProduct.findMany({ where: { id: { in: priced.map((l) => l.targetProductId) } }, select: { id: true, lastCost: true, lastCostAt: true } });
+    const curOf = new Map(current.map((c) => [c.id, c]));
+    const changes = [];
+    const records = [];
+    for (const l of priced) {
+      const cur = curOf.get(l.targetProductId)!;
+      records.push({ businessId: t.targetBusinessId, productId: l.targetProductId, unitCost: l.targetCost!, previousCost: cur.lastCost, effectiveDate: day, source: 'TRANSFER' as const, sourceId: t.id, note: t.documentNo });
+      if (!cur.lastCostAt || cur.lastCostAt.getTime() <= day.getTime()) {
+        await tx.stockProduct.update({ where: { id: l.targetProductId }, data: { lastCost: l.targetCost, lastCostAt: day } });
+        changes.push({ productId: l.targetProductId, before: cur.lastCost, after: l.targetCost });
+      }
+    }
+    await this.costs.record(tx, actor, records);
+    await this.costs.afterCostChange(tx, actor.accountId, t.targetBusinessId, changes);
+  }
+
+  private preparedOf(t: TransferRow): Prepared[] {
+    return t.lines.map((l) => ({
+      productId: l.productId,
+      targetProductId: l.targetProductId,
+      quantity: l.quantity,
+      unitId: l.unitId,
+      baseQuantity: l.baseQuantity,
+      targetQuantity: l.targetQuantity,
+      unitPrice: l.unitPrice,
+      discountBp: l.discountBp,
+      lineTotal: l.lineTotal,
+      baseCost: l.baseCost,
+      targetCost: null,
+      name: l.product.name,
+      unitAbbr: l.unit.abbreviation,
+    }));
+  }
+
+  // -------------------------------------------------------------------------
+  // Gönder, düzelt, teslim al, iptal
+  // -------------------------------------------------------------------------
+
+  create(access: Access, dto: CreateTransferDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER'], { active: true });
+      const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
+      const canReceive = access.coversBranch('STOCK_TRANSFER', tb);
+      const receiveNow = dto.receiveNow ?? (tb.id === sb.id && canReceive);
+      if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
+      if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
+      const day = documentDay(dto.transferDate, sb.tz);
+      const lines = await this.prepare(tx, source, target, dto);
+      const name = await actorName(tx, access);
+      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      const documentNo = await this.nextNo(tx, iso(day));
+      const t = await tx.stockTransfer.create({
+        data: {
+          accountId: access.accountId,
+          documentNo,
+          sourceBusinessId: source.businessId,
+          sourceBranchId: sb.id,
+          sourceWarehouseId: source.id,
+          targetBusinessId: target.businessId,
+          targetBranchId: tb.id,
+          targetWarehouseId: target.id,
+          transferDate: day,
+          note: dto.note?.trim() || null,
+          vatRate: dto.vatRate ?? 0,
+          totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0),
+          sentById: access.userId,
+          sentByName: name,
+        },
+      });
+      await this.writeLines(tx, access.accountId, t.id, lines);
+      await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+      if (receiveNow) {
+        await this.receiveIn(tx, actor, t, lines, day);
+        await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
+      }
+      await audit(tx, access, {
+        action: 'stock.transfer_sent',
+        entityType: 'STOCK_TRANSFER',
+        entityId: t.id,
+        meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow },
+      });
+      if (dto.invoiced) await this.createInvoices(tx, access, t.id, name);
+      return this.detailIn(tx, access, t.id);
+    });
+  }
+
+  private async writeLines(tx: Tx, accountId: string, transferId: string, lines: Prepared[]) {
+    await tx.stockTransferLine.createMany({
+      data: lines.map((l, i) => ({
+        accountId,
+        transferId,
+        productId: l.productId,
+        targetProductId: l.targetProductId,
+        quantity: l.quantity,
+        unitId: l.unitId,
+        baseQuantity: l.baseQuantity,
+        targetQuantity: l.targetQuantity,
+        unitPrice: l.unitPrice,
+        discountBp: l.discountBp,
+        lineTotal: l.lineTotal,
+        baseCost: l.baseCost,
+        sortOrder: i,
+      })),
+    });
+  }
+
+  private async loadEditable(tx: Tx, access: Access, id: string) {
+    const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
+    if (!t) throw new NotFoundException('Transfer bulunamadı.');
+    const sb = await coveredBranch(tx, access, t.sourceBranchId, ['STOCK_TRANSFER']);
+    return { t, sb };
+  }
+
+  /** Yoldaki transferi düzeltir: eski çıkış ters çevrilir, yeni satırlar yazılır. */
+  update(access: Access, id: string, dto: TransferBodyDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { t, sb } = await this.loadEditable(tx, access, id);
+      if (t.status !== 'IN_TRANSIT') throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
+      if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
+      const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
+      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, dto);
+      const name = await actorName(tx, access);
+      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
+      await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
+      await this.writeLines(tx, access.accountId, id, lines);
+      await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
+      await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+      await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0) } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** Transferin bir tarafındaki hareketlerinin tersi (kart başına net). */
+  private async reversals(tx: Tx, t: { id: string; documentNo: string; sourceWarehouseId: string; targetWarehouseId: string; transferDate: Date }, side: 'source' | 'target', note: string): Promise<MovementInput[]> {
+    const warehouseId = side === 'source' ? t.sourceWarehouseId : t.targetWarehouseId;
+    const net = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId }, _sum: { quantity: true } });
+    return net
+      .filter((n) => !(n._sum.quantity ?? ZERO).isZero())
+      .map((n) => ({ warehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
+  }
+
+  receive(access: Access, id: string) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
+      if (!t) throw new NotFoundException('Transfer bulunamadı.');
+      const tb = await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
+      if (t.status !== 'IN_TRANSIT') throw new ConflictException(t.status === 'RECEIVED' ? 'Transfer zaten teslim alındı.' : 'İptal edilen transfer teslim alınamaz.');
+      const name = await actorName(tx, access);
+      const day = documentDay(undefined, tb.tz);
+      const lines = this.preparedOf(t);
+      // Başka işletmeye gönderimde hedef maliyet: transfer fiyatı, hedef kartın birimine çevrilmiş.
+      if (t.targetBusinessId !== t.sourceBusinessId) {
+        const units = await unitMap(tx);
+        for (const [i, l] of t.lines.entries()) {
+          const from = units.get(l.product.unitId)!;
+          const to = units.get(l.targetProduct.unitId)!;
+          lines[i].targetCost = l.baseCost ? roundCost(convertUnitPrice(l.baseCost, from, to)) : null;
+        }
+      }
+      await this.receiveIn(tx, { accountId: access.accountId, userId: access.userId, name }, t, lines, day.getTime() < t.transferDate.getTime() ? t.transferDate : day);
+      await tx.stockTransfer.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
+      await audit(tx, access, { action: 'stock.transfer_received', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, branchId: tb.id, lineCount: t.lines.length } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** İptal: iki taraftaki hareketler ters çevrilir, transferin belgeleri iptal edilir. */
+  cancel(access: Access, id: string, dto: ReasonDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { t } = await this.loadEditable(tx, access, id);
+      if (t.status === 'CANCELLED') throw new ConflictException('Transfer zaten iptal edilmiş.');
+      if (t.status === 'RECEIVED') await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
+      const name = await actorName(tx, access);
+      const reason = dto.reason.trim();
+      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      const inputs = [...(await this.reversals(tx, t, 'source', reason)), ...(await this.reversals(tx, t, 'target', reason))];
+      await this.ledger.post(tx, actor, inputs, { allowNegative: true });
+      if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.cancelRecords(tx, 'TRANSFER', t.id);
+      const invoices = await tx.ledgerInvoice.updateMany({
+        where: { stockTransferId: id, status: { not: 'CANCELLED' } },
+        data: { status: 'CANCELLED', decidedAt: new Date(), decidedById: access.membershipId, decidedByName: name, decisionReason: `Transfer iptal edildi: ${reason}`.slice(0, 300) },
+      });
+      await tx.stockTransfer.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name, cancelReason: reason } });
+      await audit(tx, access, { action: 'stock.transfer_cancelled', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, from: t.status, reason, invoicesCancelled: invoices.count } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // İrsaliye ve fatura
+  // -------------------------------------------------------------------------
+
+  private async assertInvoiceable(tx: Tx, sourceBranchId: string, targetBranchId: string) {
+    if (!(await isModuleEnabled(tx, 'FINANCE'))) throw new BadRequestException('Faturalı transfer için Gider ve kasa modülü açık olmalı.');
+    if (sourceBranchId === targetBranchId) throw new BadRequestException('Aynı şube içindeki transfer faturalanmaz.');
+  }
+
+  /** Mevcut transferi faturalandırır. */
+  invoice(access: Access, id: string) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { t } = await this.loadEditable(tx, access, id);
+      if (t.status === 'CANCELLED') throw new ConflictException('İptal edilen transfer faturalanamaz.');
+      if (t.invoiced) throw new ConflictException('Transfer zaten faturalı.');
+      await this.assertInvoiceable(tx, t.sourceBranchId, t.targetBranchId);
+      await this.createInvoices(tx, access, id, await actorName(tx, access));
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** Kaynakta satış faturası ve irsaliye, hedefte alış faturası (onaylı). */
+  private async createInvoices(tx: Tx, access: Access, id: string, name: string) {
+    const t = await tx.stockTransfer.findUniqueOrThrow({ where: { id }, include: TRANSFER_INCLUDE });
+    const inputs: LineInput[] = t.lines.map((l) => {
+      const gross = Math.round(Number(l.quantity) * l.unitPrice);
+      return { quantity: Number(l.quantity), unitPrice: l.unitPrice, vatRate: t.vatRate, discount: Math.max(0, gross - l.lineTotal) };
+    });
+    const calc = computeInvoice(inputs);
+    const now = new Date();
+    const make = async (kind: 'SALES' | 'PURCHASE' | 'DISPATCH', businessId: string, branchId: string, counterBranchId: string, side: 'source' | 'target') => {
+      const inv = await tx.ledgerInvoice.create({
+        data: {
+          accountId: access.accountId,
+          businessId,
+          branchId,
+          kind,
+          status: 'APPROVED',
+          partyType: 'BRANCH',
+          counterBranchId,
+          documentNo: t.documentNo,
+          documentDate: t.transferDate,
+          description: `Depo transferi ${t.documentNo}: ${t.sourceWarehouse.name} → ${t.targetWarehouse.name}`.slice(0, 300),
+          stockTransferId: t.id,
+          stockWarehouseId: side === 'source' ? t.sourceWarehouseId : t.targetWarehouseId,
+          subtotal: calc.subtotal,
+          lineDiscountTotal: calc.lineDiscountTotal,
+          discount: calc.discount,
+          otvTotal: calc.otvTotal,
+          vatTotal: calc.vatTotal,
+          grandTotal: calc.grandTotal,
+          vatBreakdown: calc.vatBreakdown as unknown as Prisma.InputJsonValue,
+          createdById: access.membershipId,
+          createdByName: name,
+          decidedAt: now,
+          decidedById: access.membershipId,
+          decidedByName: name,
+        },
+      });
+      await tx.ledgerInvoiceLine.createMany({
+        data: t.lines.map((l, i) => ({
+          accountId: access.accountId,
+          invoiceId: inv.id,
+          sortOrder: i,
+          productName: (side === 'source' ? l.product.name : l.targetProduct.name).slice(0, 200),
+          quantity: l.quantity,
+          unit: l.unit.abbreviation,
+          unitPrice: l.unitPrice,
+          vatRate: t.vatRate,
+          stockProductId: side === 'source' ? l.productId : l.targetProductId,
+          stockUnitId: l.unitId,
+          ...calc.lines[i],
+        })),
+      });
+      return inv.id;
+    };
+    const sales = await make('SALES', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId, 'source');
+    const dispatch = await make('DISPATCH', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId, 'source');
+    const purchase = await make('PURCHASE', t.targetBusinessId, t.targetBranchId, t.sourceBranchId, 'target');
+    await tx.stockTransfer.update({ where: { id }, data: { invoiced: true } });
+    await audit(tx, access, { action: 'stock.transfer_invoiced', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, grandTotal: calc.grandTotal, invoices: [sales, dispatch, purchase] } });
+  }
+
+  // -------------------------------------------------------------------------
+  // Liste ve ayrıntı
+  // -------------------------------------------------------------------------
+
+  private async scope(tx: Tx, access: Access, q: TransferQueryDto) {
+    const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const ids = branches.map((b) => b.id);
+    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const side = (dir: 'IN' | 'OUT'): Prisma.StockTransferWhereInput =>
+      dir === 'OUT' ? { sourceBranchId: { in: ids }, ...(q.warehouseId ? { sourceWarehouseId: q.warehouseId } : {}) } : { targetBranchId: { in: ids }, ...(q.warehouseId ? { targetWarehouseId: q.warehouseId } : {}) };
+    const text = q.q?.trim();
+    const where: Prisma.StockTransferWhereInput = {
+      transferDate: { gte: range.from, lte: range.to },
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.direction ? side(q.direction) : { OR: [side('OUT'), side('IN')] }),
+      ...(text ? { AND: [{ OR: [{ documentNo: { contains: text, mode: 'insensitive' } }, { note: { contains: text, mode: 'insensitive' } }, { lines: { some: { product: { name: { contains: text, mode: 'insensitive' } } } } }] }] } : {}),
+    };
+    return { where, branches, range };
+  }
+
+  private async names(tx: Tx, rows: { sourceBranchId: string; targetBranchId: string }[]) {
+    const ids = [...new Set(rows.flatMap((r) => [r.sourceBranchId, r.targetBranchId]))];
+    const b = ids.length ? await tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, business: { select: { name: true } } } }) : [];
+    return new Map(b.map((x) => [x.id, x]));
+  }
+
+  private view(t: TransferRow, names: Map<string, { name: string; business: { name: string } }>, seen: Set<string>) {
+    return {
+      id: t.id,
+      documentNo: t.documentNo,
+      transferDate: iso(t.transferDate),
+      status: t.status,
+      statusLabel: STATUS_LABEL[t.status],
+      direction: seen.has(t.sourceBranchId) ? (seen.has(t.targetBranchId) ? 'BOTH' : 'OUT') : 'IN',
+      sourceBusinessId: t.sourceBusinessId,
+      sourceBranchId: t.sourceBranchId,
+      sourceBranchName: names.get(t.sourceBranchId)?.name ?? '',
+      sourceBusinessName: names.get(t.sourceBranchId)?.business.name ?? '',
+      sourceWarehouseId: t.sourceWarehouseId,
+      sourceWarehouseName: t.sourceWarehouse.name,
+      targetBusinessId: t.targetBusinessId,
+      targetBranchId: t.targetBranchId,
+      targetBranchName: names.get(t.targetBranchId)?.name ?? '',
+      targetBusinessName: names.get(t.targetBranchId)?.business.name ?? '',
+      targetWarehouseId: t.targetWarehouseId,
+      targetWarehouseName: t.targetWarehouse.name,
+      crossBusiness: t.sourceBusinessId !== t.targetBusinessId,
+      invoiced: t.invoiced,
+      vatRate: t.vatRate,
+      totalAmount: t.totalAmount,
+      lineCount: t.lines.length,
+      note: t.note,
+      sentByName: t.sentByName,
+      createdAt: t.createdAt,
+      receivedAt: t.receivedAt,
+      receivedByName: t.receivedByName,
+      cancelledAt: t.cancelledAt,
+      cancelledByName: t.cancelledByName,
+      cancelReason: t.cancelReason,
+    };
+  }
+
+  list(access: Access, q: TransferQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.scope(tx, access, q);
+      const rows = await tx.stockTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }], take: 1000 });
+      const names = await this.names(tx, rows);
+      const seen = new Set(branches.map((b) => b.id));
+      const items = rows.map((t) => this.view(t, names, seen));
+      const live = rows.filter((t) => t.status !== 'CANCELLED');
+      // Ürüne göre gruplama: iptal edilmemiş transferlerin satırları.
+      const units = await unitMap(tx);
+      const byProduct = new Map<string, { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number; transfers: number }>();
+      for (const t of live)
+        for (const l of t.lines) {
+          const g = byProduct.get(l.productId) ?? { productId: l.productId, productName: l.product.name, productCode: l.product.code, unit: units.get(l.product.unitId)?.abbreviation ?? '', quantity: 0, amount: 0, transfers: 0 };
+          g.quantity = Math.round((g.quantity + Number(l.baseQuantity)) * 10_000) / 10_000;
+          g.amount += l.lineTotal;
+          g.transfers++;
+          byProduct.set(l.productId, g);
+        }
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        items,
+        groups: q.groupByProduct ? [...byProduct.values()].sort((a, b) => b.amount - a.amount) : null,
+        total: { count: items.length, amount: live.reduce((s, t) => s + t.totalAmount, 0), inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
+        canCreate: access.has('STOCK_TRANSFER'),
+      };
+    });
+  }
+
+  async export(access: Access, q: TransferQueryDto): Promise<ExportFile> {
+    requireAny(access, READERS);
+    const { rows, range } = await this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.scope(tx, access, q);
+      const list = await tx.stockTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }], take: 5000 });
+      const names = await this.names(tx, list);
+      const seen = new Set(branches.map((b) => b.id));
+      return { rows: list.flatMap((t) => t.lines.map((l) => ({ t: this.view(t, names, seen), l }))), range };
+    });
+    type Row = (typeof rows)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tarih', value: (r) => r.t.transferDate },
+      { header: 'Belge no', value: (r) => r.t.documentNo },
+      { header: 'Durum', value: (r) => r.t.statusLabel },
+      { header: 'Kaynak', value: (r) => `${r.t.sourceBranchName} / ${r.t.sourceWarehouseName}` },
+      { header: 'Hedef', value: (r) => `${r.t.targetBranchName} / ${r.t.targetWarehouseName}` },
+      { header: 'Stok kodu', value: (r) => r.l.product.code },
+      { header: 'Ürün', value: (r) => r.l.product.name },
+      { header: 'Miktar', value: (r) => Number(r.l.quantity) },
+      { header: 'Birim', value: (r) => r.l.unit.abbreviation },
+      { header: 'Birim fiyat (TL)', value: (r) => tl(r.l.unitPrice) },
+      { header: 'İndirim (%)', value: (r) => r.l.discountBp / 100 },
+      { header: 'Tutar (TL)', value: (r) => tl(r.l.lineTotal) },
+      { header: 'Faturalı', value: (r) => (r.t.invoiced ? 'Evet' : 'Hayır') },
+    ];
+    return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+  }
+
+  private async detailIn(tx: Tx, access: Access, id: string) {
+    const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
+    if (!t) throw new NotFoundException('Transfer bulunamadı.');
+    const visible = await visibleBranches(tx, access, READERS, { includeArchived: true });
+    const seen = new Set(visible.map((b) => b.id));
+    if (!seen.has(t.sourceBranchId) && !seen.has(t.targetBranchId)) throw new ForbiddenException('Bu transfer yetki alanınızda değil.');
+    const names = await this.names(tx, [t]);
+    const units = await unitMap(tx);
+    const invoices = await tx.ledgerInvoice.findMany({ where: { stockTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } });
+    const coversSource = access.coversBranch('STOCK_TRANSFER', { id: t.sourceBranchId, businessId: t.sourceBusinessId });
+    const coversTarget = access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId });
+    return {
+      ...this.view(t, names, seen),
+      lines: t.lines.map((l) => ({
+        id: l.id,
+        productId: l.productId,
+        productName: l.product.name,
+        productCode: l.product.code,
+        targetProductId: l.targetProductId,
+        targetProductName: l.targetProduct.name,
+        quantity: Number(l.quantity),
+        unitId: l.unitId,
+        unit: l.unit.abbreviation,
+        baseQuantity: Number(l.baseQuantity),
+        baseUnit: units.get(l.product.unitId)?.abbreviation ?? '',
+        targetQuantity: Number(l.targetQuantity),
+        targetUnit: units.get(l.targetProduct.unitId)?.abbreviation ?? '',
+        unitPrice: l.unitPrice,
+        discountBp: l.discountBp,
+        lineTotal: l.lineTotal,
+        baseCost: num(l.baseCost),
+      })),
+      invoices: invoices.filter((i) => seen.has(i.branchId)),
+      can: {
+        edit: t.status === 'IN_TRANSIT' && !t.invoiced && coversSource,
+        receive: t.status === 'IN_TRANSIT' && coversTarget,
+        cancel: t.status !== 'CANCELLED' && coversSource && (t.status !== 'RECEIVED' || coversTarget),
+        invoice: t.status !== 'CANCELLED' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
+      },
+    };
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, READERS);
+    return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+}

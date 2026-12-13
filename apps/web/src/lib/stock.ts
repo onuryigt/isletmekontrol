@@ -25,7 +25,8 @@ export type MovementType =
   | 'SALE_REVERSAL'
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
-  | 'TRANSFER_IN';
+  | 'TRANSFER_IN'
+  | 'TRANSFER_REVERSAL';
 export type RecordStatus = 'ACTIVE' | 'CANCELLED';
 
 export interface UnitRef {
@@ -522,7 +523,7 @@ export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE
 // İzin grupları ve adresler
 // ---------------------------------------------------------------------------
 
-export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST'] as const;
+export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
 export const STOCK_ENTRY_READERS = ['STOCK_VIEW', 'STOCK_ENTRY'] as const;
 export const STOCK_WASTE_READERS = ['STOCK_VIEW', 'STOCK_WASTE'] as const;
 

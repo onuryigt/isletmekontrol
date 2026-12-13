@@ -1,0 +1,432 @@
+/**
+ * Stok 2 (50. aşama): birim maliyet. Menü ürününün maliyeti reçetesinden
+ * (ana reçete + zorunlu opsiyonların varsayılanı), yarı mamulün maliyeti
+ * reçetesinden verimine bölünerek, hammaddenin maliyeti son alış
+ * fiyatından gelir. Satış fiyatıyla brüt kâr ve marj hesaplanır.
+ *
+ * Maliyet geçmişi: reçete kaydedilince, yeniden hesaplanınca ya da bir
+ * hammaddenin maliyeti değişince (giriş, onaylı fatura, transfer, elle
+ * maliyet) reçetenin yeni maliyeti değiştiyse gerekçesiyle bir satır yazılır.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { convertUnitPrice, Dec, num, ZERO } from './stock';
+import { profitOf, recipeCost, unitCostOf } from './stock-calc';
+import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, unitMap, unitsFor } from './stock-common';
+import { ExportFile, exportFile } from './stock-products.service';
+import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
+import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
+
+export const COST_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const;
+
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+
+export const COST_SOURCE_LABEL: Record<string, string> = {
+  ENTRY: 'Stok girişi',
+  INVOICE: 'Alış faturası',
+  TRANSFER: 'Depo transferi',
+  MANUAL: 'Elle maliyet',
+};
+
+export interface CostChange {
+  productId: string;
+  before: Dec | null;
+  after: Dec | null;
+}
+
+export interface CostRecordInput {
+  businessId: string;
+  productId: string;
+  unitCost: Dec;
+  previousCost: Dec | null;
+  effectiveDate: Date;
+  source: 'ENTRY' | 'INVOICE' | 'TRANSFER' | 'MANUAL';
+  sourceId?: string | null;
+  note?: string | null;
+}
+
+@Injectable()
+export class StockCostsService {
+  constructor(private readonly db: PrismaService) {}
+
+  // -------------------------------------------------------------------------
+  // İç yardımcılar (başka servisler de çağırır)
+  // -------------------------------------------------------------------------
+
+  async record(tx: Tx, actor: { accountId: string; userId?: string | null; name: string }, inputs: CostRecordInput[]) {
+    if (!inputs.length) return;
+    await tx.stockCostRecord.createMany({
+      data: inputs.map((i) => ({
+        accountId: actor.accountId,
+        businessId: i.businessId,
+        productId: i.productId,
+        unitCost: i.unitCost,
+        previousCost: i.previousCost,
+        effectiveDate: i.effectiveDate,
+        source: i.source,
+        sourceId: i.sourceId ?? null,
+        note: i.note?.trim() || null,
+        createdById: actor.userId ?? null,
+        createdByName: actor.name,
+      })),
+    });
+  }
+
+  /** Kaynağı iptal edilen maliyet kayıtları (giriş iptali, fatura onayının kalkması). */
+  async cancelRecords(tx: Tx, source: string, sourceId: string) {
+    await tx.stockCostRecord.updateMany({ where: { source, sourceId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+  }
+
+  /**
+   * Hammadde maliyeti değişince etkilenen reçetelerin yeni maliyetini
+   * geçmişe yazar (değiştiyse). Gerekçe: "Domates maliyeti 30,00 → 35,00 TL/kg".
+   */
+  async afterCostChange(tx: Tx, accountId: string, businessId: string, changes: CostChange[]) {
+    const real = changes.filter((c) => !(c.before && c.after && c.before.eq(c.after)) && !(c.before === null && c.after === null));
+    if (!real.length) return;
+    const data = await loadRecipeData(tx, businessId);
+    const units = await unitMap(tx);
+    const parts = real.slice(0, 3).map((c) => {
+      const p = data.products.get(c.productId);
+      const u = p ? units.get(p.unitId)?.abbreviation : '';
+      const f = (d: Dec | null) => (d ? (Number(d) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '?');
+      return `${p?.name ?? 'Ürün'} maliyeti ${f(c.before)} → ${f(c.after)} TL/${u}`;
+    });
+    const reason = (parts.join('; ') + (real.length > 3 ? ` ve ${real.length - 3} ürün daha` : '')).slice(0, 300);
+    await this.snapshot(tx, accountId, data, reason, { touching: new Set(real.map((c) => c.productId)) });
+  }
+
+  /**
+   * Reçetelerin maliyetini hesaplar ve son kayıttan farklıysa geçmişe yazar.
+   * `touching`: yalnızca bu kartları (doğrudan ya da yarı mamul üzerinden)
+   * kullanan reçeteler. `force`: fark olmasa da yaz.
+   */
+  async snapshot(tx: Tx, accountId: string, data: RecipeData, reason: string, opts: { recipeIds?: string[]; touching?: Set<string>; force?: boolean } = {}): Promise<number> {
+    const all = [...data.menuByKey.values(), ...data.semiByProduct.values()].filter((r) => !r.ignored && r.lines.length);
+    const uses = (r: RecipeRow, depth = 0): boolean => {
+      if (!opts.touching || depth > 5) return !opts.touching;
+      return r.lines.some((l) => opts.touching!.has(l.productId) || (data.semiByProduct.get(l.productId) ? uses(data.semiByProduct.get(l.productId)!, depth + 1) : false));
+    };
+    const targets = all.filter((r) => (!opts.recipeIds || opts.recipeIds.includes(r.id)) && uses(r));
+    if (!targets.length) return 0;
+    const latest = await tx.stockRecipeCost.findMany({ where: { recipeId: { in: targets.map((r) => r.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['recipeId'] });
+    const latestOf = new Map(latest.map((l) => [l.recipeId, l]));
+    const prices = await lastSalePrices(tx, targets[0].businessId, targets.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
+    const rows: Prisma.StockRecipeCostCreateManyInput[] = [];
+    for (const r of targets) {
+      const c = this.costOf(r, data);
+      const salePrice = r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null);
+      const prev = latestOf.get(r.id);
+      if (!opts.force && prev && prev.cost === c.cost && prev.costMin === c.min && prev.costMax === c.max && prev.salePrice === salePrice) continue;
+      rows.push({ accountId, recipeId: r.id, cost: c.cost, costMin: c.min, costMax: c.max, salePrice, incomplete: c.incomplete, reason });
+    }
+    if (rows.length) await tx.stockRecipeCost.createMany({ data: rows });
+    return rows.length;
+  }
+
+  /** Reçetenin maliyeti. Yarı mamulde bir verim biriminin maliyeti de döner. */
+  costOf(r: RecipeRow, data: RecipeData) {
+    const shape = toShape(r);
+    const c = recipeCost(shape, data.lookup);
+    const perUnit = r.kind === 'SEMI' && r.stockProductId ? unitCostOf(r.stockProductId, data.lookup) : null;
+    return { ...c, perUnit: perUnit ? Math.round(Number(perUnit)) : null };
+  }
+
+  // -------------------------------------------------------------------------
+  // Maliyet listesi
+  // -------------------------------------------------------------------------
+
+  private async rows(tx: Tx, access: Access, q: CostQueryDto) {
+    await assertSeesBusiness(tx, access, q.businessId, COST_READERS);
+    const data = await loadRecipeData(tx, q.businessId);
+    const recipes = await tx.stockRecipe.findMany({
+      where: { businessId: q.businessId, ignored: false, ...(q.kind ? { kind: q.kind } : {}), archivedAt: q.archived ? { not: null } : null },
+      include: { groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } }, lines: { orderBy: { sortOrder: 'asc' } }, costs: { orderBy: { createdAt: 'desc' }, take: 2 } },
+      orderBy: { name: 'asc' },
+    });
+    const text = q.q?.trim().toLocaleLowerCase('tr-TR');
+    const filtered = text ? recipes.filter((r) => r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text)) : recipes;
+    const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
+    const units = await unitMap(tx);
+    return filtered.map((r) => {
+      const c = this.costOf(r, data);
+      const salePrice = r.kind === 'MENU' ? (r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null)) : null;
+      const p = profitOf(salePrice, c.cost);
+      const prev = r.costs[1];
+      const semiProduct = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
+      return {
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        category: r.category,
+        productKey: r.productKey,
+        stockProductId: r.stockProductId,
+        yieldQuantity: Number(r.yieldQuantity),
+        yieldUnit: semiProduct ? (units.get(semiProduct.unitId)?.abbreviation ?? '') : null,
+        lineCount: r.lines.filter((l) => !l.optionId).length,
+        groupCount: r.groups.length,
+        cost: c.cost,
+        costMin: c.min,
+        costMax: c.max,
+        unitCost: c.perUnit,
+        incomplete: c.incomplete,
+        missing: c.missing,
+        salePrice,
+        salePriceSource: r.salePrice !== null ? 'RECIPE' : salePrice !== null ? 'POS' : null,
+        ...p,
+        lastChangeAt: r.costs[0]?.createdAt ?? null,
+        lastChangeReason: r.costs[0]?.reason ?? null,
+        previousCost: prev?.cost ?? null,
+        archived: !!r.archivedAt,
+      };
+    });
+  }
+
+  list(access: Access, q: CostQueryDto) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      const items = await this.rows(tx, access, q);
+      const priced = items.filter((i) => i.margin !== null);
+      return {
+        items,
+        total: {
+          count: items.length,
+          incomplete: items.filter((i) => i.incomplete).length,
+          averageMargin: priced.length ? Math.round((priced.reduce((s, i) => s + i.margin!, 0) / priced.length) * 10) / 10 : null,
+          lowMargin: priced.filter((i) => i.margin! < 60).length,
+        },
+        canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+      };
+    });
+  }
+
+  async export(access: Access, q: CostQueryDto): Promise<ExportFile> {
+    requireAny(access, COST_READERS);
+    const rows = await this.db.run(access, (tx) => this.rows(tx, access, q));
+    type Row = (typeof rows)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tür', value: (r) => (r.kind === 'MENU' ? 'Menü ürünü' : 'Yarı mamul') },
+      { header: 'Ürün', value: (r) => r.name },
+      { header: 'Kategori', value: (r) => r.category ?? '' },
+      { header: 'Satış fiyatı (TL)', value: (r) => tl(r.salePrice) },
+      { header: 'Maliyet (TL)', value: (r) => tl(r.cost) },
+      { header: 'En düşük maliyet (TL)', value: (r) => tl(r.costMin) },
+      { header: 'En yüksek maliyet (TL)', value: (r) => tl(r.costMax) },
+      { header: 'Brüt kâr (TL)', value: (r) => tl(r.grossProfit) },
+      { header: 'Kâr marjı (%)', value: (r) => r.margin ?? '' },
+      { header: 'Maliyet üzerine kâr (%)', value: (r) => r.markup ?? '' },
+      { header: 'Eksik maliyet', value: (r) => (r.incomplete ? `Evet: ${r.missing.join(', ')}` : 'Hayır') },
+    ];
+    return exportFile(`birim-maliyetler`, 'Birim maliyetler', q.format, columns, rows, { businessId: q.businessId });
+  }
+
+  /** Reçetenin maliyet dökümü: satır ve opsiyon maliyetleri, geçmiş. */
+  detail(access: Access, recipeId: string) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      const r = await tx.stockRecipe.findUnique({ where: { id: recipeId }, select: { businessId: true } });
+      if (!r) throw new NotFoundException('Reçete bulunamadı.');
+      const [item] = (await this.rows(tx, access, { businessId: r.businessId, archived: undefined })).filter((x) => x.id === recipeId);
+      const archivedItem = item ?? (await this.rows(tx, access, { businessId: r.businessId, archived: true })).find((x) => x.id === recipeId);
+      if (!archivedItem) throw new NotFoundException('Reçete bulunamadı.');
+      const data = await loadRecipeData(tx, r.businessId);
+      const full = await tx.stockRecipe.findUniqueOrThrow({
+        where: { id: recipeId },
+        include: { groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } }, lines: { orderBy: { sortOrder: 'asc' }, include: { unit: { select: { abbreviation: true } } } } },
+      });
+      const units = await unitMap(tx);
+      const lineView = (l: (typeof full.lines)[number]) => {
+        const p = data.products.get(l.productId);
+        const unit = unitCostOf(l.productId, data.lookup);
+        return {
+          productId: l.productId,
+          productName: p?.name ?? '',
+          quantity: Number(l.quantity),
+          unit: l.unit.abbreviation,
+          baseQuantity: Number(l.baseQuantity),
+          baseUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
+          unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,
+          cost: unit ? Math.round(Number(l.baseQuantity.mul(unit))) : null,
+          semi: data.semiByProduct.has(l.productId),
+        };
+      };
+      const history = await tx.stockRecipeCost.findMany({ where: { recipeId }, orderBy: { createdAt: 'desc' }, take: 100 });
+      const c = this.costOf(full as unknown as RecipeRow, data);
+      return {
+        ...archivedItem,
+        lines: full.lines.filter((l) => !l.optionId).map(lineView),
+        groups: full.groups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          required: g.required,
+          options: g.options.map((o) => ({
+            id: o.id,
+            name: o.name,
+            isDefault: o.isDefault,
+            extraPrice: o.extraPrice,
+            cost: c.optionCosts[o.id] ?? 0,
+            lines: full.lines.filter((l) => l.optionId === o.id).map(lineView),
+          })),
+        })),
+        history: history.map((h) => ({ id: h.id, createdAt: h.createdAt, cost: h.cost, costMin: h.costMin, costMax: h.costMax, salePrice: h.salePrice, incomplete: h.incomplete, reason: h.reason, ...profitOf(h.salePrice, h.cost) })),
+      };
+    });
+  }
+
+  /** Bütün reçetelerin maliyetini yeniden hesaplar ve geçmişe yazar. */
+  recalculate(access: Access, dto: RecalculateDto) {
+    return this.db.run(access, async (tx) => {
+      await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+      const data = await loadRecipeData(tx, dto.businessId);
+      if (dto.recipeId && ![...data.menuByKey.values(), ...data.semiByProduct.values()].some((r) => r.id === dto.recipeId)) throw new NotFoundException('Reçete bulunamadı.');
+      const written = await this.snapshot(tx, access.accountId, data, 'Maliyetler yeniden hesaplandı', { recipeIds: dto.recipeId ? [dto.recipeId] : undefined });
+      await audit(tx, access, { action: 'stock.costs_recalculated', entityType: 'BUSINESS', entityId: dto.businessId, meta: { recipeId: dto.recipeId ?? null, changed: written } });
+      return { changed: written };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Stok kartının maliyeti
+  // -------------------------------------------------------------------------
+
+  private async product(tx: Tx, access: Access, productId: string) {
+    const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, unitId: true, lastCost: true, lastCostAt: true, type: true, archivedAt: true } });
+    if (!p) throw new NotFoundException('Ürün bulunamadı.');
+    await assertSeesBusiness(tx, access, p.businessId, COST_READERS);
+    return p;
+  }
+
+  /** Kartın maliyet geçmişi (giriş, fatura, transfer, elle). */
+  productCosts(access: Access, productId: string) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      const p = await this.product(tx, access, productId);
+      const rows = await tx.stockCostRecord.findMany({ where: { productId }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }], take: 200 });
+      const units = await unitMap(tx);
+      return {
+        lastCost: num(p.lastCost),
+        lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
+        unit: units.get(p.unitId)?.abbreviation ?? '',
+        canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
+        items: rows.map((r) => ({
+          id: r.id,
+          effectiveDate: iso(r.effectiveDate),
+          unitCost: Number(r.unitCost),
+          previousCost: num(r.previousCost),
+          source: r.source,
+          sourceLabel: COST_SOURCE_LABEL[r.source] ?? r.source,
+          sourceId: r.sourceId,
+          status: r.status,
+          note: r.note,
+          createdByName: r.createdByName,
+          createdAt: r.createdAt,
+        })),
+      };
+    });
+  }
+
+  /**
+   * Elle maliyet: kartın maliyetini girilen tarihten geçerli olmak üzere
+   * değiştirir (daha yeni bir alış fiyatı varsa kartın maliyeti değişmez,
+   * yalnızca geçmişe yazılır).
+   */
+  addCost(access: Access, productId: string, dto: CostRecordDto) {
+    return this.db.run(access, async (tx) => {
+      const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, unitId: true, lastCost: true, lastCostAt: true, archivedAt: true } });
+      if (!p) throw new NotFoundException('Ürün bulunamadı.');
+      if (!access.coversBusiness('STOCK_MANAGE', p.businessId)) {
+        requireAny(access, ['STOCK_MANAGE']);
+        throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
+      }
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+      const units = await unitMap(tx);
+      const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
+      const base = convertUnitPrice(dto.unitCost, from, to);
+      if (base.lte(ZERO)) throw new BadRequestException('Maliyet 0\'dan büyük olmalı.');
+      const today = iso(new Date());
+      const day = dto.effectiveDate ?? today;
+      if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
+      const date = dbDay(day);
+      const name = await actorName(tx, access);
+      const applies = !p.lastCostAt || p.lastCostAt.getTime() <= date.getTime();
+      await this.record(tx, { accountId: access.accountId, userId: access.userId, name }, [
+        { businessId: p.businessId, productId, unitCost: base, previousCost: p.lastCost, effectiveDate: date, source: 'MANUAL', note: dto.note },
+      ]);
+      if (applies) {
+        await tx.stockProduct.update({ where: { id: productId }, data: { lastCost: base, lastCostAt: date } });
+        await this.afterCostChange(tx, access.accountId, p.businessId, [{ productId, before: p.lastCost, after: base }]);
+      }
+      await audit(tx, access, { action: 'stock.cost_recorded', entityType: 'STOCK_PRODUCT', entityId: productId, meta: { name: p.name, unitCost: Number(base), previousCost: num(p.lastCost), effectiveDate: day, applied: applies } });
+      return { applied: applies, lastCost: Number(applies ? base : p.lastCost ?? 0) };
+    });
+  }
+
+  /**
+   * Kartın 50. aşama özeti: hangi reçetelerde kullanıldığı (satış payıyla),
+   * son 90 günün ortalama alış maliyeti ve kartın reçete maliyeti.
+   */
+  insights(access: Access, productId: string) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      const p = await this.product(tx, access, productId);
+      const data = await loadRecipeData(tx, p.businessId);
+      const units = await unitMap(tx);
+      const lines = await tx.stockRecipeLine.findMany({
+        where: { productId, recipe: { archivedAt: null } },
+        include: { recipe: { select: { id: true, name: true, kind: true, productKey: true } }, option: { select: { name: true, group: { select: { name: true } } } }, unit: { select: { abbreviation: true } } },
+      });
+      const keys = [...new Set(lines.map((l) => l.recipe.productKey).filter((k): k is string => !!k))];
+      const since = new Date(Date.now() - 90 * 86_400_000);
+      const sold = keys.length
+        ? await tx.$queryRaw<{ key: string; qty: Prisma.Decimal }[]>(Prisma.sql`
+            SELECT si."product_key" AS key, SUM(si."quantity") AS qty FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
+            WHERE s."business_id" = ${p.businessId}::uuid AND s."sold_at" >= ${since} AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
+              AND si."product_key" IN (${Prisma.join(keys)})
+            GROUP BY si."product_key"`)
+        : [];
+      const soldOf = new Map(sold.map((s) => [s.key, Number(s.qty)]));
+      const usage = lines.map((l) => {
+        const qty = l.recipe.productKey ? (soldOf.get(l.recipe.productKey) ?? 0) : 0;
+        return {
+          recipeId: l.recipe.id,
+          recipeName: l.recipe.name,
+          kind: l.recipe.kind,
+          option: l.option ? `${l.option.group.name}: ${l.option.name}` : null,
+          quantity: Number(l.quantity),
+          unit: l.unit.abbreviation,
+          baseQuantity: Number(l.baseQuantity),
+          soldQuantity: qty,
+          consumed: Math.round(Number(l.baseQuantity) * qty * 10_000) / 10_000,
+        };
+      });
+      const totalConsumed = usage.reduce((s, u) => s + u.consumed, 0);
+      const purchases = await tx.stockMovement.findMany({ where: { productId, type: 'PURCHASE', businessDate: { gte: since }, unitCost: { not: null } }, select: { quantity: true, unitCost: true } });
+      let qty = ZERO;
+      let value = ZERO;
+      for (const m of purchases) {
+        qty = qty.add(m.quantity);
+        value = value.add(m.quantity.mul(m.unitCost!));
+      }
+      const recipe = data.semiByProduct.get(productId);
+      const unitCost = unitCostOf(productId, data.lookup);
+      return {
+        unit: units.get(p.unitId)?.abbreviation ?? '',
+        lastCost: num(p.lastCost),
+        lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
+        averageCost90: qty.gt(0) ? Math.round(Number(value.div(qty)) * 100) / 100 : null,
+        purchaseQuantity90: Number(qty),
+        recipeCost: recipe ? (unitCost ? Math.round(Number(unitCost) * 100) / 100 : null) : null,
+        semiRecipeId: recipe?.id ?? null,
+        usedIn: usage.map((u) => ({ ...u, share: totalConsumed > 0 ? Math.round((u.consumed / totalConsumed) * 1000) / 10 : null })),
+      };
+    });
+  }
+}
+
+export { money };

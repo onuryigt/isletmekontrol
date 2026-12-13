@@ -1,0 +1,508 @@
+/**
+ * Stok 2 (50. aşama): reçeteler.
+ *
+ * Menü ürünü kasadaki ürün anahtarıdır (satış verisinden bulunur): reçetesi
+ * hammadde ya da yarı mamul satırlarından, isteğe bağlı opsiyon
+ * gruplarından oluşur. Opsiyonun kendi satırları vardır; kasada ayrı satır
+ * olarak satılan opsiyon, satış anahtarıyla eşlenir. Zorunlu grupta kasadan
+ * seçim gelmezse varsayılan seçenek düşülür.
+ *
+ * Yarı mamul reçetesi bir stok kartına (tür: yarı mamul) yazılır; verim
+ * (bir seferde çıkan miktar) ile maliyeti hesaplanır. Satışta hammaddelere
+ * açılır ya da kartın kendi stoğundan düşülür.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { productKeyOf } from '../sales/normalized';
+import { convertQuantity, dec, UnitMismatchError } from './stock';
+import { MAX_RECIPE_LINES, profitOf } from './stock-calc';
+import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, unitsFor } from './stock-common';
+import { COST_READERS, StockCostsService } from './stock-costs.service';
+import { ExportFile, exportFile } from './stock-products.service';
+import { createsCycle, lastSalePrices, loadRecipeData, RECIPE_INCLUDE, saleProducts } from './stock-recipe-data';
+import { CreateRecipeDto, IgnoreProductDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
+
+const READERS = [...COST_READERS] as const;
+const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
+
+@Injectable()
+export class StockRecipesService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly costs: StockCostsService,
+  ) {}
+
+  private async manage(tx: Tx, access: Access, businessId: string) {
+    if (!access.coversBusiness('STOCK_MANAGE', businessId)) {
+      requireAny(access, ['STOCK_MANAGE']);
+      await coveredBusiness(tx, access, businessId, 'STOCK_MANAGE');
+      throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Liste
+  // -------------------------------------------------------------------------
+
+  private async listRows(tx: Tx, access: Access, q: RecipeQueryDto) {
+    await assertSeesBusiness(tx, access, q.businessId, READERS);
+    const kind = q.kind ?? 'MENU';
+    const data = await loadRecipeData(tx, q.businessId);
+    const recipes = await tx.stockRecipe.findMany({ where: { businessId: q.businessId, kind, archivedAt: q.archived ? { not: null } : null }, include: RECIPE_INCLUDE });
+    const units = await unitMap(tx);
+    type Row = {
+      key: string;
+      recipeId: string | null;
+      kind: 'MENU' | 'SEMI';
+      name: string;
+      category: string | null;
+      productKey: string | null;
+      stockProductId: string | null;
+      status: 'RECIPE' | 'MISSING' | 'IGNORED' | 'OPTION';
+      lineCount: number;
+      groupCount: number;
+      cost: number | null;
+      costMin: number | null;
+      costMax: number | null;
+      incomplete: boolean;
+      salePrice: number | null;
+      margin: number | null;
+      soldQuantity: number;
+      lastSoldAt: Date | null;
+      unit: string | null;
+      yieldQuantity: number | null;
+      updatedAt: Date | null;
+      archived: boolean;
+    };
+    const rows: Row[] = [];
+    const recipeView = (r: (typeof recipes)[number]): Row => {
+      const c = r.lines.length ? this.costs.costOf(r, data) : null;
+      const sp = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
+      return {
+        key: r.productKey ?? r.stockProductId ?? r.id,
+        recipeId: r.id,
+        kind: r.kind,
+        name: r.name,
+        category: r.category,
+        productKey: r.productKey,
+        stockProductId: r.stockProductId,
+        status: r.ignored ? 'IGNORED' : r.lines.length ? 'RECIPE' : 'MISSING',
+        lineCount: r.lines.filter((l) => !l.optionId).length,
+        groupCount: r.groups.length,
+        cost: c?.cost ?? null,
+        costMin: c?.min ?? null,
+        costMax: c?.max ?? null,
+        incomplete: c?.incomplete ?? false,
+        salePrice: r.salePrice,
+        margin: null,
+        soldQuantity: 0,
+        lastSoldAt: null,
+        unit: sp ? (units.get(sp.unitId)?.abbreviation ?? null) : null,
+        yieldQuantity: r.kind === 'SEMI' ? Number(r.yieldQuantity) : null,
+        updatedAt: r.updatedAt,
+        archived: !!r.archivedAt,
+      };
+    };
+    if (kind === 'MENU') {
+      const sold = q.archived ? [] : await saleProducts(tx, q.businessId);
+      const byKey = new Map(recipes.map((r) => [r.productKey!, r]));
+      const optionKeys = new Set(data.optionsByKey.keys());
+      const seen = new Set<string>();
+      for (const s of sold) {
+        seen.add(s.key);
+        const r = byKey.get(s.key);
+        const base: Row = r
+          ? recipeView(r)
+          : {
+              key: s.key,
+              recipeId: null,
+              kind: 'MENU',
+              name: s.name,
+              category: s.category,
+              productKey: s.key,
+              stockProductId: null,
+              status: optionKeys.has(s.key) ? 'OPTION' : 'MISSING',
+              lineCount: 0,
+              groupCount: 0,
+              cost: null,
+              costMin: null,
+              costMax: null,
+              incomplete: false,
+              salePrice: null,
+              margin: null,
+              soldQuantity: 0,
+              lastSoldAt: null,
+              unit: null,
+              yieldQuantity: null,
+              updatedAt: null,
+              archived: false,
+            };
+        if (r && !r.lines.length && !r.ignored && optionKeys.has(s.key)) base.status = 'OPTION';
+        base.soldQuantity = s.quantity;
+        base.lastSoldAt = s.lastSoldAt;
+        if (base.salePrice === null) base.salePrice = s.price;
+        rows.push(base);
+      }
+      const rest = recipes.filter((r) => !seen.has(r.productKey!));
+      const prices = await lastSalePrices(tx, q.businessId, rest.filter((r) => r.salePrice === null).map((r) => r.productKey!));
+      for (const r of rest) {
+        const v = recipeView(r);
+        if (v.salePrice === null) v.salePrice = prices.get(r.productKey!) ?? null;
+        rows.push(v);
+      }
+    } else {
+      const semiProducts = [...data.products.values()].filter((p) => p.type === 'SEMI' && !p.archivedAt);
+      const byProduct = new Map(recipes.map((r) => [r.stockProductId!, r]));
+      for (const p of semiProducts) {
+        const r = byProduct.get(p.id);
+        if (r) {
+          rows.push(recipeView(r));
+          continue;
+        }
+        if (q.archived) continue;
+        rows.push({
+          key: p.id,
+          recipeId: null,
+          kind: 'SEMI',
+          name: p.name,
+          category: null,
+          productKey: null,
+          stockProductId: p.id,
+          status: 'MISSING',
+          lineCount: 0,
+          groupCount: 0,
+          cost: null,
+          costMin: null,
+          costMax: null,
+          incomplete: false,
+          salePrice: null,
+          margin: null,
+          soldQuantity: 0,
+          lastSoldAt: null,
+          unit: units.get(p.unitId)?.abbreviation ?? null,
+          yieldQuantity: null,
+          updatedAt: null,
+          archived: false,
+        });
+      }
+      for (const r of recipes) if (!semiProducts.some((p) => p.id === r.stockProductId)) rows.push(recipeView(r));
+    }
+    for (const r of rows) r.margin = r.cost !== null ? profitOf(r.salePrice, r.cost).margin : null;
+    const text = q.q?.trim().toLocaleLowerCase('tr-TR');
+    const status = q.status ?? 'all';
+    return rows
+      .filter((r) => !text || r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text))
+      .filter((r) => status === 'all' || (status === 'recipe' && r.status === 'RECIPE') || (status === 'missing' && r.status === 'MISSING') || (status === 'ignored' && r.status === 'IGNORED'));
+  }
+
+  list(access: Access, q: RecipeQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const items = await this.listRows(tx, access, q);
+      return {
+        items,
+        total: {
+          count: items.length,
+          withRecipe: items.filter((i) => i.status === 'RECIPE').length,
+          missing: items.filter((i) => i.status === 'MISSING').length,
+          ignored: items.filter((i) => i.status === 'IGNORED').length,
+        },
+        canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+      };
+    });
+  }
+
+  async export(access: Access, q: RecipeQueryDto): Promise<ExportFile> {
+    requireAny(access, READERS);
+    const rows = await this.db.run(access, (tx) => this.listRows(tx, access, q));
+    type Row = (typeof rows)[number];
+    const label = { RECIPE: 'Reçeteli', MISSING: 'Reçetesiz', IGNORED: 'Yok sayılıyor', OPTION: 'Opsiyon olarak eşli' };
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Ürün', value: (r) => r.name },
+      { header: 'Kategori', value: (r) => r.category ?? '' },
+      { header: 'Durum', value: (r) => label[r.status] },
+      { header: 'Malzeme sayısı', value: (r) => r.lineCount },
+      { header: 'Opsiyon grubu', value: (r) => r.groupCount },
+      { header: 'Maliyet (TL)', value: (r) => tl(r.cost) },
+      { header: 'Satış fiyatı (TL)', value: (r) => tl(r.salePrice) },
+      { header: 'Kâr marjı (%)', value: (r) => r.margin ?? '' },
+      { header: 'Son 90 gün satış adedi', value: (r) => r.soldQuantity },
+    ];
+    return exportFile(q.kind === 'SEMI' ? 'yari-mamul-receteleri' : 'receteler', 'Reçeteler', q.format, columns, rows, { businessId: q.businessId });
+  }
+
+  /** Opsiyon eşleme seçicisi: kasadan gelen ürün anahtarları. */
+  saleProductList(access: Access, q: SaleProductQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      await assertSeesBusiness(tx, access, q.businessId, READERS);
+      const rows = await saleProducts(tx, q.businessId, 90, q.q);
+      return { items: rows.slice(0, 200).map((r) => ({ key: r.key, name: r.name, category: r.category, price: r.price, quantity: r.quantity })) };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Ayrıntı
+  // -------------------------------------------------------------------------
+
+  private async detailIn(tx: Tx, access: Access, id: string) {
+    const r = await tx.stockRecipe.findUnique({
+      where: { id },
+      include: {
+        groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
+        lines: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { name: true, code: true, type: true, unitId: true, archivedAt: true } }, unit: { select: { abbreviation: true } } } },
+      },
+    });
+    if (!r) throw new NotFoundException('Reçete bulunamadı.');
+    await assertSeesBusiness(tx, access, r.businessId, READERS);
+    const data = await loadRecipeData(tx, r.businessId);
+    const c = r.lines.length ? this.costs.costOf(r, data) : null;
+    const units = await unitMap(tx);
+    const sp = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
+    const prices = r.productKey && r.salePrice === null ? await lastSalePrices(tx, r.businessId, [r.productKey]) : new Map<string, number>();
+    const salePrice = r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null);
+    const lineView = (l: (typeof r.lines)[number]) => ({
+      productId: l.productId,
+      productName: l.product.name,
+      productCode: l.product.code,
+      productType: l.product.type,
+      archived: !!l.product.archivedAt,
+      quantity: Number(l.quantity),
+      unitId: l.unitId,
+      unit: l.unit.abbreviation,
+      baseQuantity: Number(l.baseQuantity),
+      baseUnit: units.get(l.product.unitId)?.abbreviation ?? '',
+    });
+    const names = r.groups.flatMap((g) => g.options.map((o) => o.saleKey)).filter((k): k is string => !!k);
+    const keyNames = names.length
+      ? await tx.$queryRaw<{ key: string; name: string }[]>(Prisma.sql`
+          SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."name" AS name FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
+          WHERE s."business_id" = ${r.businessId}::uuid AND si."product_key" IN (${Prisma.join(names)}) ORDER BY si."product_key", s."sold_at" DESC`)
+      : [];
+    const keyName = new Map(keyNames.map((k) => [k.key, k.name]));
+    return {
+      id: r.id,
+      businessId: r.businessId,
+      kind: r.kind,
+      productKey: r.productKey,
+      stockProductId: r.stockProductId,
+      stockProductUnit: sp ? (units.get(sp.unitId)?.abbreviation ?? '') : null,
+      name: r.name,
+      category: r.category,
+      yieldQuantity: Number(r.yieldQuantity),
+      explodeOnSale: r.explodeOnSale,
+      salePrice: r.salePrice,
+      effectiveSalePrice: salePrice,
+      ignored: r.ignored,
+      note: r.note,
+      archived: !!r.archivedAt,
+      createdByName: r.createdByName,
+      updatedByName: r.updatedByName,
+      updatedAt: r.updatedAt,
+      cost: c ? { cost: c.cost, min: c.min, max: c.max, unitCost: c.perUnit, incomplete: c.incomplete, missing: c.missing, ...profitOf(salePrice, c.cost) } : null,
+      lines: r.lines.filter((l) => !l.optionId).map(lineView),
+      groups: r.groups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        required: g.required,
+        options: g.options.map((o) => ({
+          id: o.id,
+          name: o.name,
+          saleKey: o.saleKey,
+          saleName: o.saleKey ? (keyName.get(o.saleKey) ?? null) : null,
+          isDefault: o.isDefault,
+          extraPrice: o.extraPrice,
+          cost: c?.optionCosts[o.id] ?? null,
+          lines: r.lines.filter((l) => l.optionId === o.id).map(lineView),
+        })),
+      })),
+      canManage: access.coversBusiness('STOCK_MANAGE', r.businessId),
+    };
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, READERS);
+    return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+
+  // -------------------------------------------------------------------------
+  // Yazma
+  // -------------------------------------------------------------------------
+
+  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[], label: string) {
+    const units = await unitMap(tx);
+    const ids = [...new Set(lines.map((l) => l.productId))];
+    const cards = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } }) : [];
+    const cardOf = new Map(cards.map((c) => [c.id, c]));
+    return lines.map((l, i) => {
+      const p = cardOf.get(l.productId);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(`${label} ${i + 1}. satır: ürün bulunamadı.`);
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; reçeteye eklenemez.`);
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      let base;
+      try {
+        base = convertQuantity(l.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      return { productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: base };
+    });
+  }
+
+  /** Reçetenin içeriğini (satırlar, gruplar, opsiyonlar) baştan yazar. */
+  private async writeContent(tx: Tx, accountId: string, recipe: { id: string; businessId: string; kind: string; productKey: string | null; stockProductId: string | null }, dto: UpdateRecipeDto) {
+    const groups = dto.groups ?? [];
+    if (recipe.kind === 'SEMI' && groups.length) throw new BadRequestException('Yarı mamul reçetesinde opsiyon grubu olmaz.');
+    const total = dto.lines.length + groups.reduce((s, g) => s + g.options.reduce((a, o) => a + o.lines.length, 0), 0);
+    if (total > MAX_RECIPE_LINES * 3) throw new BadRequestException('Reçetede çok fazla satır var.');
+    const main = await this.prepareLines(tx, recipe.businessId, dto.lines, 'Reçete');
+    const seenKeys = new Set<string>();
+    const preparedGroups = [];
+    for (const g of groups) {
+      if (g.options.filter((o) => o.isDefault).length > 1) throw new BadRequestException(`${g.name}: tek bir varsayılan seçenek olabilir.`);
+      const options = [];
+      for (const o of g.options) {
+        const saleKey = o.saleKey?.trim() || null;
+        if (saleKey) {
+          if (saleKey === recipe.productKey) throw new BadRequestException(`${o.name}: opsiyon, ürünün kendisiyle eşlenemez.`);
+          if (seenKeys.has(saleKey)) throw new BadRequestException(`${o.name}: aynı kasa ürünü iki opsiyona eşlenemez.`);
+          seenKeys.add(saleKey);
+        }
+        options.push({ o, saleKey, lines: await this.prepareLines(tx, recipe.businessId, o.lines, `${g.name} / ${o.name}`) });
+      }
+      preparedGroups.push({ g, options });
+    }
+    if (recipe.kind === 'SEMI' && recipe.stockProductId) {
+      const data = await loadRecipeData(tx, recipe.businessId);
+      data.semiByProduct.delete(recipe.stockProductId);
+      if (createsCycle(recipe.stockProductId, main.map((l) => l.productId), data.semiByProduct)) throw new BadRequestException('Yarı mamul kendi reçetesine (doğrudan ya da başka bir yarı mamul üzerinden) giremez.');
+    }
+    await tx.stockRecipeLine.deleteMany({ where: { recipeId: recipe.id } });
+    await tx.stockRecipeOption.deleteMany({ where: { recipeId: recipe.id } });
+    await tx.stockRecipeGroup.deleteMany({ where: { recipeId: recipe.id } });
+    await tx.stockRecipeLine.createMany({ data: main.map((l, i) => ({ accountId, recipeId: recipe.id, ...l, sortOrder: i })) });
+    for (const [gi, pg] of preparedGroups.entries()) {
+      const group = await tx.stockRecipeGroup.create({ data: { accountId, recipeId: recipe.id, name: pg.g.name.trim(), required: !!pg.g.required, sortOrder: gi } });
+      for (const [oi, po] of pg.options.entries()) {
+        const option = await tx.stockRecipeOption.create({
+          data: { accountId, recipeId: recipe.id, groupId: group.id, name: po.o.name.trim(), saleKey: po.saleKey, isDefault: !!po.o.isDefault, extraPrice: po.o.extraPrice ?? 0, sortOrder: oi },
+        });
+        if (po.lines.length) await tx.stockRecipeLine.createMany({ data: po.lines.map((l, i) => ({ accountId, recipeId: recipe.id, optionId: option.id, ...l, sortOrder: i })) });
+      }
+    }
+    return { lineCount: main.length, groupCount: preparedGroups.length };
+  }
+
+  create(access: Access, dto: CreateRecipeDto) {
+    return this.db.run(access, async (tx) => {
+      await this.manage(tx, access, dto.businessId);
+      const name = await actorName(tx, access);
+      let productKey: string | null = null;
+      let stockProductId: string | null = null;
+      let recipeName = clean(dto.name);
+      if (dto.kind === 'MENU') {
+        if (!recipeName && !dto.productKey) throw new BadRequestException('Ürün adını yazın.');
+        productKey = dto.productKey?.trim() || productKeyOf(recipeName!, dto.productCode ?? null);
+        if (!recipeName) {
+          const known = (await saleProducts(tx, dto.businessId, 3650)).find((s) => s.key === productKey);
+          recipeName = known?.name ?? null;
+        }
+        if (!recipeName) throw new BadRequestException('Ürün adını yazın.');
+      } else {
+        if (!dto.stockProductId) throw new BadRequestException('Reçetesi yazılacak yarı mamul kartını seçin.');
+        const p = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, type: true } });
+        if (!p || p.businessId !== dto.businessId) throw new BadRequestException('Yarı mamul kartı bulunamadı.');
+        if (p.type !== 'SEMI') throw new BadRequestException(`${p.name} yarı mamul türünde değil; önce kartın türünü değiştirin.`);
+        stockProductId = p.id;
+        recipeName = recipeName ?? p.name;
+      }
+      const existing = await tx.stockRecipe.findFirst({ where: dto.kind === 'MENU' ? { businessId: dto.businessId, productKey } : { stockProductId }, select: { id: true, archivedAt: true, ignored: true, lines: { select: { id: true }, take: 1 } } });
+      if (existing && (existing.archivedAt || existing.lines.length)) {
+        throw new ConflictException(existing.archivedAt ? 'Bu ürünün arşivde bir reçetesi var; arşivden geri alın.' : 'Bu ürünün reçetesi zaten var.');
+      }
+      const recipe = existing
+        ? await tx.stockRecipe.update({ where: { id: existing.id }, data: { name: recipeName!, ignored: false, updatedByName: name } })
+        : await tx.stockRecipe.create({
+            data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, productKey, stockProductId, name: recipeName!, createdById: access.userId, createdByName: name },
+          });
+      return this.save(tx, access, recipe.id, dto, name, true);
+    });
+  }
+
+  update(access: Access, id: string, dto: UpdateRecipeDto) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.stockRecipe.findUnique({ where: { id }, select: { businessId: true, archivedAt: true } });
+      if (!r) throw new NotFoundException('Reçete bulunamadı.');
+      await this.manage(tx, access, r.businessId);
+      if (r.archivedAt) throw new BadRequestException('Arşivdeki reçete değiştirilemez; önce geri alın.');
+      return this.save(tx, access, id, dto, await actorName(tx, access), false);
+    });
+  }
+
+  private async save(tx: Tx, access: Access, id: string, dto: UpdateRecipeDto, actor: string, created: boolean) {
+    const r = await tx.stockRecipe.findUniqueOrThrow({ where: { id } });
+    if (!dto.lines.length && !(dto.groups ?? []).some((g) => g.options.some((o) => o.lines.length))) throw new BadRequestException('Reçeteye en az bir malzeme ekleyin.');
+    const content = await this.writeContent(tx, access.accountId, r, dto);
+    await tx.stockRecipe.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: clean(dto.name) ?? r.name } : {}),
+        ...(dto.category !== undefined ? { category: clean(dto.category) } : {}),
+        ...(dto.yieldQuantity !== undefined && r.kind === 'SEMI' ? { yieldQuantity: dto.yieldQuantity } : {}),
+        ...(dto.explodeOnSale !== undefined && r.kind === 'SEMI' ? { explodeOnSale: dto.explodeOnSale } : {}),
+        ...(dto.salePrice !== undefined && r.kind === 'MENU' ? { salePrice: dto.salePrice } : {}),
+        ...(dto.note !== undefined ? { note: clean(dto.note) } : {}),
+        ignored: false,
+        updatedByName: actor,
+      },
+    });
+    const data = await loadRecipeData(tx, r.businessId);
+    await this.costs.snapshot(tx, access.accountId, data, created ? 'Reçete oluşturuldu' : 'Reçete değiştirildi', { recipeIds: [id] });
+    // Bu yarı mamulü kullanan menü reçetelerinin maliyeti de değişmiş olabilir.
+    if (r.kind === 'SEMI' && r.stockProductId) await this.costs.snapshot(tx, access.accountId, data, `${r.name} reçetesi değişti`, { touching: new Set([r.stockProductId]) });
+    await audit(tx, access, { action: 'stock.recipe_saved', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, kind: r.kind, created, ...content } });
+    return this.detailIn(tx, access, id);
+  }
+
+  setArchived(access: Access, id: string, archived: boolean) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.stockRecipe.findUnique({ where: { id }, select: { businessId: true, name: true, archivedAt: true } });
+      if (!r) throw new NotFoundException('Reçete bulunamadı.');
+      await this.manage(tx, access, r.businessId);
+      if (!!r.archivedAt === archived) return this.detailIn(tx, access, id);
+      await tx.stockRecipe.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
+      await audit(tx, access, { action: 'stock.recipe_archived', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, archived } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /**
+   * Reçetesiz satış ürününü yok say (ör. stok tutulmayan hizmet, şişe su
+   * zaten stok kartıyla takip edilmiyorsa). Yok sayılan ürün satıştan
+   * düşümde "yok sayıldı" olarak geçer, reçetesiz uyarısı çıkmaz.
+   */
+  ignore(access: Access, dto: IgnoreProductDto) {
+    return this.db.run(access, async (tx) => {
+      await this.manage(tx, access, dto.businessId);
+      const name = await actorName(tx, access);
+      const existing = await tx.stockRecipe.findFirst({ where: { businessId: dto.businessId, productKey: dto.productKey }, select: { id: true, lines: { select: { id: true }, take: 1 } } });
+      if (existing?.lines.length && dto.ignored) throw new ConflictException('Bu ürünün reçetesi var; yok saymak yerine reçeteyi arşivleyin.');
+      if (existing) {
+        if (!existing.lines.length && !dto.ignored) await tx.stockRecipe.delete({ where: { id: existing.id } });
+        else await tx.stockRecipe.update({ where: { id: existing.id }, data: { ignored: dto.ignored, updatedByName: name } });
+      } else if (dto.ignored) {
+        await tx.stockRecipe.create({ data: { accountId: access.accountId, businessId: dto.businessId, kind: 'MENU', productKey: dto.productKey, name: dto.name.trim(), ignored: true, createdById: access.userId, createdByName: name } });
+      }
+      await audit(tx, access, { action: 'stock.recipe_ignored', entityType: 'BUSINESS', entityId: dto.businessId, meta: { productKey: dto.productKey, name: dto.name, ignored: dto.ignored } });
+      return { ignored: dto.ignored };
+    });
+  }
+}

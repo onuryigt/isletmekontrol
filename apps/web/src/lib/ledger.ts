@@ -218,6 +218,9 @@ export interface Invoice {
 export interface InvoiceLine {
   id: string;
   productName: string;
+  /** Stok kartı bağlantısı (50. aşama): onaylı alış faturası bu karta giriş yazar. */
+  stockProductId?: string | null;
+  stockUnitId?: string | null;
   quantity: number;
   unit: string;
   unitPrice: number;
@@ -264,6 +267,10 @@ export interface InvoiceDetail extends Invoice {
   expense: { id: string; amount: number; categoryName: string } | null;
   effects: string[];
   effectsApplied: boolean;
+  /** Stok bağlantısı (50. aşama). */
+  stockWarehouseId?: string | null;
+  stockTransferId?: string | null;
+  stockEntryId?: string | null;
   allocationsRemoved?: number;
 }
 

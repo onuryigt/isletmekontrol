@@ -211,6 +211,12 @@ Yapılanlar:
   kalanlar" ekranı; herkese, seçili kişilere ya da o gün vardiyası olanlara
   görselli duyuru, zamanlama, şablon ve okundu bilgisi; web, personel ekranı
   ve telefon uygulamasında duyurular (`docs/asama-42.md`).
+- **50. aşama:** stok 2: menü ürünü ve yarı mamul reçeteleri (opsiyon
+  grupları), birim maliyet, maliyet aralığı ve marj, kasadan gelen satışı
+  reçeteyle fiş başına uzlaştırarak düşme ve geriye dönük düşüm, onaylı
+  envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
+  transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
+  giriş (`docs/asama-50.md`).
 
 ## Yapı
 

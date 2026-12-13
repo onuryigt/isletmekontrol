@@ -6,10 +6,23 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } from './stock';
-import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, StockBranch, unitMap, UnitRow, visibleBranches } from './stock-common';
-import { StockLedger } from './stock-ledger';
+import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
+import { CostChange, StockCostsService } from './stock-costs.service';
+import { LedgerActor, StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
-import { CancelDto, CreateEntryDto, EntryQueryDto } from './stock.dto';
+import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
+
+export interface EntryInput {
+  warehouse: Pick<WarehouseRow, 'id' | 'businessId'>;
+  branchId: string;
+  entryDate: Date;
+  supplierName?: string | null;
+  supplierId?: string | null;
+  invoiceId?: string | null;
+  invoiceNo?: string | null;
+  note?: string | null;
+  lines: Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'unitPrice' | 'brand'>[];
+}
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -22,14 +35,7 @@ const LINE_INCLUDE = {
 } satisfies Prisma.StockEntryLineInclude;
 type LineRow = Prisma.StockEntryLineGetPayload<{ include: typeof LINE_INCLUDE }>;
 
-/** Birim çevirisi: girilen birim ürünün stok birimiyle aynı aileden olmalı. */
-export function unitsFor(units: Map<string, UnitRow>, unitId: string, productUnitId: string, productName: string): { from: UnitRow; to: UnitRow } {
-  const from = units.get(unitId);
-  const to = units.get(productUnitId)!;
-  if (!from || from.archivedAt) throw new BadRequestException(`${productName}: birim bulunamadı ya da arşivlenmiş.`);
-  if (from.family !== to.family) throw new BadRequestException(`${productName}: ${from.name} birimi ürünün stok birimine (${to.name}) çevrilemez.`);
-  return { from, to };
-}
+export { unitsFor };
 
 /**
  * Stok girişi (mal kabul). Tedarikçi adı ve fatura numarası serbest metindir:
@@ -40,104 +46,129 @@ export class StockEntriesService {
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
+    private readonly costs: StockCostsService,
   ) {}
 
   create(access: Access, dto: CreateEntryDto) {
     return this.db.run(access, async (tx) => {
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
       const entryDate = documentDay(dto.entryDate, branch.tz);
-      const units = await unitMap(tx);
-      const ids = [...new Set(dto.lines.map((l) => l.productId))];
-      const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, archivedAt: true } });
-      const cardOf = new Map(cards.map((p) => [p.id, p]));
-      const prepared = dto.lines.map((l, i) => {
-        const p = cardOf.get(l.productId);
-        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-        if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; giriş yapılamaz.`);
-        const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-        let base: Dec;
-        try {
-          base = convertQuantity(l.quantity, from, to);
-        } catch (e) {
-          if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
-          throw e;
-        }
-        if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
-        const priced = l.unitPrice !== null && l.unitPrice !== undefined;
-        return {
-          line: l,
-          product: p,
-          base,
-          baseCost: priced ? convertUnitPrice(l.unitPrice!, from, to) : null,
-          lineTotal: priced ? Number(dec(l.quantity).mul(l.unitPrice!).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)) : null,
-        };
-      });
       const name = await actorName(tx, access);
-      const entry = await tx.stockEntry.create({
-        data: {
-          accountId: access.accountId,
-          businessId: warehouse.businessId,
-          branchId: branch.id,
-          warehouseId: warehouse.id,
-          entryDate,
-          supplierName: dto.supplierName?.trim().replace(/\s+/g, ' ') || null,
-          invoiceNo: dto.invoiceNo?.trim() || null,
-          note: dto.note?.trim() || null,
-          totalAmount: prepared.reduce((s, p) => s + (p.lineTotal ?? 0), 0),
-          createdById: access.userId,
-          createdByName: name,
-        },
-      });
-      // Hareketler ürün kartlarını kilitler: son alış fiyatı bundan sonra okunur ve yazılır.
-      await this.ledger.post(
-        tx,
-        { accountId: access.accountId, userId: access.userId, name },
-        prepared.map((p) => ({
-          warehouseId: warehouse.id,
-          productId: p.product.id,
-          type: 'PURCHASE' as const,
-          quantity: p.base,
-          enteredQuantity: dec(p.line.quantity),
-          enteredUnitId: p.line.unitId,
-          unitCost: p.baseCost ?? undefined,
-          businessDate: entryDate,
-          sourceType: 'STOCK_ENTRY',
-          sourceId: entry.id,
-        })),
-      );
-      const costs = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, lastCost: true, lastCostAt: true } });
-      const costOf = new Map(costs.map((c) => [c.id, c]));
-      await tx.stockEntryLine.createMany({
-        data: prepared.map((p, i) => ({
-          accountId: access.accountId,
-          entryId: entry.id,
-          productId: p.product.id,
-          brand: p.line.brand?.trim() || p.product.brand || null,
-          quantity: p.line.quantity,
-          unitId: p.line.unitId,
-          baseQuantity: p.base,
-          unitPrice: p.line.unitPrice ?? null,
-          lineTotal: p.lineTotal,
-          baseCost: p.baseCost,
-          previousCost: costOf.get(p.product.id)?.lastCost ?? null,
-          sortOrder: i,
-        })),
-      });
-      // Son alış fiyatı: daha yeni tarihli bir girişin fiyatını eski tarihli giriş ezmez.
-      const newCost = new Map<string, Dec>();
-      for (const p of prepared) if (p.baseCost) newCost.set(p.product.id, p.baseCost);
-      for (const [productId, cost] of newCost) {
-        const cur = costOf.get(productId);
-        if (!cur?.lastCostAt || cur.lastCostAt.getTime() <= entryDate.getTime()) await tx.stockProduct.update({ where: { id: productId }, data: { lastCost: cost, lastCostAt: entryDate } });
-      }
+      const entry = await this.createIn(tx, { accountId: access.accountId, userId: access.userId, name }, { warehouse, branchId: branch.id, entryDate, supplierName: dto.supplierName, invoiceNo: dto.invoiceNo, note: dto.note, lines: dto.lines });
       await audit(tx, access, {
         action: 'stock.entry_created',
         entityType: 'STOCK_ENTRY',
         entityId: entry.id,
-        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: prepared.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo },
+        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo },
       });
       return this.detailIn(tx, access, entry.id);
     });
+  }
+
+  /**
+   * Girişi yazar (yetki denetimi çağıranda). 50. aşamada onaylanan alış
+   * faturası da buradan stoğa girer (`invoiceId`, `supplierId` ile).
+   */
+  async createIn(tx: Tx, actor: LedgerActor, input: EntryInput) {
+    const { warehouse, entryDate } = input;
+    const units = await unitMap(tx);
+    const ids = [...new Set(input.lines.map((l) => l.productId))];
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, archivedAt: true } });
+    const cardOf = new Map(cards.map((p) => [p.id, p]));
+    const prepared = input.lines.map((l, i) => {
+      const p = cardOf.get(l.productId);
+      if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+      if (p.archivedAt && !input.invoiceId) throw new BadRequestException(`${p.name} arşivde; giriş yapılamaz.`);
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      let base: Dec;
+      try {
+        base = convertQuantity(l.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      const priced = l.unitPrice !== null && l.unitPrice !== undefined;
+      return {
+        line: l,
+        product: p,
+        base,
+        baseCost: priced ? convertUnitPrice(l.unitPrice!, from, to) : null,
+        lineTotal: priced ? Number(dec(l.quantity).mul(l.unitPrice!).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)) : null,
+      };
+    });
+    const entry = await tx.stockEntry.create({
+      data: {
+        accountId: actor.accountId,
+        businessId: warehouse.businessId,
+        branchId: input.branchId,
+        warehouseId: warehouse.id,
+        entryDate,
+        supplierName: input.supplierName?.trim().replace(/\s+/g, ' ') || null,
+        supplierId: input.supplierId ?? null,
+        invoiceId: input.invoiceId ?? null,
+        invoiceNo: input.invoiceNo?.trim() || null,
+        note: input.note?.trim() || null,
+        totalAmount: prepared.reduce((s, p) => s + (p.lineTotal ?? 0), 0),
+        createdById: actor.userId ?? null,
+        createdByName: actor.name,
+      },
+    });
+    // Hareketler ürün kartlarını kilitler: son alış fiyatı bundan sonra okunur ve yazılır.
+    await this.ledger.post(
+      tx,
+      actor,
+      prepared.map((p) => ({
+        warehouseId: warehouse.id,
+        productId: p.product.id,
+        type: 'PURCHASE' as const,
+        quantity: p.base,
+        enteredQuantity: dec(p.line.quantity),
+        enteredUnitId: p.line.unitId,
+        unitCost: p.baseCost ?? undefined,
+        businessDate: entryDate,
+        sourceType: 'STOCK_ENTRY',
+        sourceId: entry.id,
+      })),
+    );
+    const costs = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, lastCost: true, lastCostAt: true } });
+    const costOf = new Map(costs.map((c) => [c.id, c]));
+    await tx.stockEntryLine.createMany({
+      data: prepared.map((p, i) => ({
+        accountId: actor.accountId,
+        entryId: entry.id,
+        productId: p.product.id,
+        brand: p.line.brand?.trim() || p.product.brand || null,
+        quantity: p.line.quantity,
+        unitId: p.line.unitId,
+        baseQuantity: p.base,
+        unitPrice: p.line.unitPrice ?? null,
+        lineTotal: p.lineTotal,
+        baseCost: p.baseCost,
+        previousCost: costOf.get(p.product.id)?.lastCost ?? null,
+        sortOrder: i,
+      })),
+    });
+    // Son alış fiyatı: daha yeni tarihli bir girişin fiyatını eski tarihli giriş ezmez.
+    const newCost = new Map<string, Dec>();
+    for (const p of prepared) if (p.baseCost) newCost.set(p.product.id, p.baseCost);
+    const changes: CostChange[] = [];
+    for (const [productId, cost] of newCost) {
+      const cur = costOf.get(productId);
+      if (!cur?.lastCostAt || cur.lastCostAt.getTime() <= entryDate.getTime()) {
+        await tx.stockProduct.update({ where: { id: productId }, data: { lastCost: cost, lastCostAt: entryDate } });
+        changes.push({ productId, before: cur?.lastCost ?? null, after: cost });
+      }
+    }
+    // 50. aşama: maliyet geçmişi ve reçete maliyetleri.
+    const source = input.invoiceId ? 'INVOICE' : 'ENTRY';
+    await this.costs.record(
+      tx,
+      actor,
+      [...newCost].map(([productId, cost]) => ({ businessId: warehouse.businessId, productId, unitCost: cost, previousCost: costOf.get(productId)?.lastCost ?? null, effectiveDate: entryDate, source, sourceId: input.invoiceId ?? entry.id, note: input.invoiceNo ?? null })),
+    );
+    await this.costs.afterCostChange(tx, actor.accountId, warehouse.businessId, changes);
+    return entry;
   }
 
   private async where(tx: Tx, access: Access, q: EntryQueryDto) {
@@ -315,43 +346,61 @@ export class StockEntriesService {
    */
   cancel(access: Access, id: string, dto: CancelDto) {
     return this.db.run(access, async (tx) => {
-      const e = await tx.stockEntry.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: 'asc' } } } });
+      const e = await tx.stockEntry.findUnique({ where: { id }, select: { warehouseId: true, invoiceId: true } });
       if (!e) throw new NotFoundException('Stok girişi bulunamadı.');
-      const { warehouse, branch } = await coveredWarehouse(tx, access, e.warehouseId, ['STOCK_ENTRY']);
-      if (e.status !== 'ACTIVE') throw new ConflictException('Bu giriş zaten iptal edilmiş.');
+      await coveredWarehouse(tx, access, e.warehouseId, ['STOCK_ENTRY']);
+      if (e.invoiceId) throw new ConflictException('Bu giriş onaylı bir alış faturasından geldi; faturanın onayını kaldırın.');
       const name = await actorName(tx, access);
-      await this.ledger.post(
-        tx,
-        { accountId: access.accountId, userId: access.userId, name },
-        e.lines.map((l) => ({
-          warehouseId: e.warehouseId,
-          productId: l.productId,
-          type: 'PURCHASE_REVERSAL' as const,
-          quantity: l.baseQuantity.neg(),
-          enteredQuantity: l.quantity,
-          enteredUnitId: l.unitId,
-          unitCost: l.baseCost ?? undefined,
-          businessDate: e.entryDate,
-          sourceType: 'STOCK_ENTRY',
-          sourceId: e.id,
-          note: dto.reason,
-        })),
-        { allowNegative: true },
-      );
-      await tx.stockEntry.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: access.userId, cancelledByName: name, cancelReason: dto.reason.trim() } });
-      // Son alış fiyatı: kalan en yeni fiyatlı giriş; yoksa bu girişten önceki fiyat.
-      const priced = e.lines.filter((l) => l.baseCost);
-      for (const productId of new Set(priced.map((l) => l.productId))) {
-        const latest = await tx.stockEntryLine.findFirst({
-          where: { productId, baseCost: { not: null }, entry: { status: 'ACTIVE' } },
-          orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
-          select: { baseCost: true, entry: { select: { entryDate: true } } },
-        });
-        const previous = priced.find((l) => l.productId === productId)!.previousCost;
-        await tx.stockProduct.update({ where: { id: productId }, data: latest ? { lastCost: latest.baseCost, lastCostAt: latest.entry.entryDate } : { lastCost: previous, lastCostAt: null } });
-      }
-      await audit(tx, access, { action: 'stock.entry_cancelled', entityType: 'STOCK_ENTRY', entityId: id, meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(e.entryDate), lineCount: e.lines.length, totalAmount: e.totalAmount, reason: dto.reason.trim() } });
+      await this.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, id, dto.reason, access);
       return this.detailIn(tx, access, id);
     });
+  }
+
+  /**
+   * Girişi iptal eder: satırlar ters hareketle stoktan düşülür. Mal o arada
+   * kullanıldıysa bakiye eksiye düşebilir (iptal engellenmez, bakiye gerçeği
+   * gösterir). Son alış fiyatı kalan girişlere göre yeniden belirlenir.
+   */
+  async cancelIn(tx: Tx, actor: LedgerActor, id: string, reason: string, access?: Access) {
+    const e = await tx.stockEntry.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: 'asc' } }, warehouse: { select: { name: true } } } });
+    if (!e) throw new NotFoundException('Stok girişi bulunamadı.');
+    if (e.status !== 'ACTIVE') throw new ConflictException('Bu giriş zaten iptal edilmiş.');
+    await this.ledger.post(
+      tx,
+      actor,
+      e.lines.map((l) => ({
+        warehouseId: e.warehouseId,
+        productId: l.productId,
+        type: 'PURCHASE_REVERSAL' as const,
+        quantity: l.baseQuantity.neg(),
+        enteredQuantity: l.quantity,
+        enteredUnitId: l.unitId,
+        unitCost: l.baseCost ?? undefined,
+        businessDate: e.entryDate,
+        sourceType: 'STOCK_ENTRY',
+        sourceId: e.id,
+        note: reason,
+      })),
+      { allowNegative: true },
+    );
+    await tx.stockEntry.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.userId ?? null, cancelledByName: actor.name, cancelReason: reason.trim() } });
+    await this.costs.cancelRecords(tx, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id);
+    // Son alış fiyatı: kalan en yeni fiyatlı giriş; yoksa bu girişten önceki fiyat.
+    const priced = e.lines.filter((l) => l.baseCost);
+    const before = await tx.stockProduct.findMany({ where: { id: { in: priced.map((l) => l.productId) } }, select: { id: true, lastCost: true } });
+    const changes: CostChange[] = [];
+    for (const productId of new Set(priced.map((l) => l.productId))) {
+      const latest = await tx.stockEntryLine.findFirst({
+        where: { productId, baseCost: { not: null }, entry: { status: 'ACTIVE' } },
+        orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
+        select: { baseCost: true, entry: { select: { entryDate: true } } },
+      });
+      const previous = priced.find((l) => l.productId === productId)!.previousCost;
+      const after = latest ? latest.baseCost : previous;
+      await tx.stockProduct.update({ where: { id: productId }, data: latest ? { lastCost: latest.baseCost, lastCostAt: latest.entry.entryDate } : { lastCost: previous, lastCostAt: null } });
+      changes.push({ productId, before: before.find((b) => b.id === productId)?.lastCost ?? null, after });
+    }
+    await this.costs.afterCostChange(tx, actor.accountId, e.businessId, changes);
+    if (access) await audit(tx, access, { action: 'stock.entry_cancelled', entityType: 'STOCK_ENTRY', entityId: id, meta: { branchId: e.branchId, warehouse: e.warehouse.name, entryDate: iso(e.entryDate), lineCount: e.lines.length, totalAmount: e.totalAmount, reason: reason.trim(), invoiceId: e.invoiceId } });
   }
 }

@@ -37,6 +37,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   STOCK_ENTRY: 'STOCK',
   STOCK_WASTE: 'STOCK',
   STOCK_ADJUST: 'STOCK',
+  STOCK_COUNT: 'STOCK',
+  STOCK_TRANSFER: 'STOCK',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
