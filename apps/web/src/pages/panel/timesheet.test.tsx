@@ -5,7 +5,22 @@ import { describe, expect, it } from 'vitest';
 import type { Timesheet, TimesheetCell, TimesheetTotals } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { cellText, currentMonth, hm, hoursText, parseHours, parseRate, settingsSummary, timesheetQuery } from './TimesheetPage';
+import {
+  arrangeRows,
+  cellText,
+  compareNote,
+  currentMonth,
+  dayTotals,
+  daysText,
+  hm,
+  hoursText,
+  parseHours,
+  parseRate,
+  payrollChecks,
+  settingsSummary,
+  shiftMonth,
+  timesheetQuery,
+} from './TimesheetPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -109,8 +124,8 @@ describe('puantaj', () => {
 
     const month = screen.getByLabelText('Ay');
     await userEvent.clear(month);
-    await userEvent.type(month, '2026-11');
-    await waitFor(() => expect(api.find('GET', '/timesheet').some((c) => c.query.get('month') === '2026-11')).toBe(true));
+    await userEvent.type(month, '2026-08');
+    await waitFor(() => expect(api.find('GET', '/timesheet').some((c) => c.query.get('month') === '2026-08')).toBe(true));
   });
 
   it('ayarlar: sınırları kaydeder, resmi tatil ekler', async () => {
@@ -144,5 +159,88 @@ describe('puantaj', () => {
     delete access.permissions.REPORT_VIEW;
     renderApp('/panel/puantaj', { ...signedIn, routes: signedInRoutes(access) });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/));
+  });
+});
+
+const ayse = {
+  membershipId: 'm2',
+  personName: 'Ayşe Demir',
+  restDay: 7,
+  restDaySource: 'business' as const,
+  cells: [
+    cell('2026-12-01', { status: 'WORK', netMinutes: 480, regularMinutes: 480, open: true }),
+    cell('2026-12-02', { status: 'WORK', netMinutes: 600, regularMinutes: 480, overtimeMinutes: 120 }),
+    cell('2026-12-03', { status: 'ABSENT' }),
+  ],
+  totals: totals({ workedDays: 2, netMinutes: 1080, regularMinutes: 960, overtimeMinutes: 120, absentDays: 1, openDays: 1 }),
+};
+const twoPeople: Timesheet = {
+  ...sheet,
+  rows: [...sheet.rows, ayse],
+  totals: { ...sheet.totals, people: 2, workedDays: 3, netMinutes: 1650, overtimeMinutes: 210, absentDays: 2 },
+};
+
+describe('puantaj derinlik', () => {
+  it('ay kaydırma, kıyas, gün toplamı, sıralama yardımcıları', () => {
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(compareNote(660, 600, false)).toBe('geçen ay 10 saat · +%10');
+    expect(compareNote(660, 600, true)).toBe('geçen ayın tamamı 10 saat');
+    expect(compareNote(660, undefined, false)).toBeUndefined();
+    expect(dayTotals(twoPeople)).toEqual([
+      { day: '2026-12-01', netMinutes: 1050, people: 2 },
+      { day: '2026-12-02', netMinutes: 600, people: 1 },
+      { day: '2026-12-03', netMinutes: 0, people: 0 },
+    ]);
+    expect(arrangeRows(twoPeople.rows, '', 'name').map((r) => r.personName)).toEqual(['Ayşe Demir', 'Mehmet Kaya']);
+    expect(arrangeRows(twoPeople.rows, '', 'net').map((r) => r.personName)).toEqual(['Ayşe Demir', 'Mehmet Kaya']);
+    expect(arrangeRows(twoPeople.rows, 'mehmet', 'name').map((r) => r.personName)).toEqual(['Mehmet Kaya']);
+    expect(daysText(['2026-12-01', '2026-12-04', '2026-12-09', '2026-12-10', '2026-12-11'])).toMatch(/^1, 4, 9 Ara ve 2 gün daha$/);
+    const checks = payrollChecks(twoPeople.rows);
+    expect(checks.open.map((x) => [x.name, x.days])).toEqual([['Ayşe Demir', ['2026-12-01']]]);
+    expect(checks.absent.map((x) => x.name)).toEqual(['Ayşe Demir', 'Mehmet Kaya']);
+    expect(checks.extra.map((x) => [x.name, x.minutes])).toEqual([
+      ['Ayşe Demir', 120],
+      ['Mehmet Kaya', 90],
+    ]);
+  });
+
+  it('bordro öncesi kontrol, arama, gün toplamı ve kişi kartına geçiş', async () => {
+    const { api } = renderApp('/panel/puantaj', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /timesheet': twoPeople },
+    });
+    const grid = await screen.findByRole('table', { name: 'Puantaj tablosu' });
+    const checks = screen.getByRole('region', { name: 'Bordrodan önce bakın' });
+    expect(within(within(checks).getByRole('list', { name: 'Çıkışı yapılmamış günler' })).getByText('Ayşe Demir')).toBeInTheDocument();
+    expect(within(checks).getByRole('list', { name: 'Devamsız günler' })).toHaveTextContent('Mehmet Kaya');
+    expect(within(checks).getByRole('list', { name: 'En çok fazla mesai' })).toHaveTextContent('2 saat fazla mesai');
+
+    const footer = within(grid).getByRole('row', { name: 'Gün toplamı' });
+    expect(footer).toHaveTextContent('17:30');
+    expect(footer).toHaveTextContent('2 kişi');
+
+    // Geçen ay için ayrı istek gider.
+    await waitFor(() => expect(api.find('GET', '/timesheet').some((c) => c.query.get('month') === shiftMonth(currentMonth(), -1))).toBe(true));
+
+    await userEvent.type(screen.getByLabelText('Kişi ara'), 'ayşe');
+    expect(within(grid).queryByText('Mehmet Kaya')).not.toBeInTheDocument();
+    expect(screen.getByText('2 kişiden 1 tanesi')).toBeInTheDocument();
+
+    await userEvent.click(within(grid).getByRole('button', { name: 'Ayşe Demir' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/m2'));
+  });
+
+  it('önceki ay düğmesi bir önceki ayı ister, bu aydan ileri gidilmez', async () => {
+    const { api } = renderApp('/panel/puantaj', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /timesheet': sheet },
+    });
+    await screen.findByRole('table', { name: 'Puantaj tablosu' });
+    expect(screen.getByRole('button', { name: 'Sonraki ay' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Önceki ay' }));
+    expect(screen.getByLabelText('Ay')).toHaveValue(shiftMonth(currentMonth(), -1));
+    await waitFor(() => expect(api.find('GET', '/timesheet').some((c) => c.query.get('month') === shiftMonth(currentMonth(), -2))).toBe(true));
+    expect(screen.getByRole('button', { name: 'Sonraki ay' })).toBeEnabled();
   });
 });

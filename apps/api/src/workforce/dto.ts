@@ -410,3 +410,16 @@ export class ApplyShiftTemplateDto {
   /** Kişi uygun olmadığını bildirmişse yine de yaz. */
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
 }
+
+/** Bir haftanın vardiyalarını başka bir haftaya kopyalama (şablon kaydetmeden). */
+export class CopyShiftWeekDto extends ApplyShiftTemplateDto {
+  @IsUUID() branchId: string;
+  /** Kopyalanacak haftanın Pazartesisi. */
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) fromWeek: string;
+}
+
+/** Vardiya planının haftalık özeti (izinler, haftalık saat, maliyet, beklenen ciro). */
+export class ShiftWeekSummaryQueryDto {
+  @IsUUID() branchId: string;
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
+}

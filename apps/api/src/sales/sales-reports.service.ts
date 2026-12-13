@@ -10,6 +10,10 @@
  *  - Fiş sayısı ve ortalama sepet: tamamlanmış satış fişleri.
  *  - İptal: iptal edilmiş fişler (rakamlara katılmaz, ayrı gösterilir).
  * Gün ve saat, satışın yapıldığı şubenin saat dilimine göredir.
+ *
+ * Kırılımlar (breakdown): haftanın günü × saat yoğunluğu, garsona göre
+ * satış, KDV oranlarına göre döküm ve indirimler. Ürün ayrıntısı (product):
+ * bir ürünün günlere, şubelere, saatlere ve garsonlara göre satışı.
  */
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -18,7 +22,7 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { toCsv } from '../reports/csv';
 import { reportPeriod, ReportPeriod } from '../reports/period';
-import { ExportTable, SalesListQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
+import { ExportTable, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 
 const PERM = 'SALES_VIEW';
@@ -57,6 +61,33 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
 const SIGNED = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
 const DONE = Prisma.sql`s.status = 'COMPLETED'`;
+const ITEM_SIGNED = (col: Prisma.Sql) => Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${col} ELSE ${col} END)`;
+/** Garson bilgisi gelmemiş fişlerin satırı. */
+export const NO_STAFF = 'Garson bilgisi yok';
+const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+export interface StaffSalesRow {
+  /** Eşlenmiş personel; eşleme yoksa null. */
+  membershipId: string | null;
+  name: string;
+  /** Kasadaki ad bir kişiye eşlenmiş mi (eşlenmemişse prim ve hedefe yazılmaz). */
+  mapped: boolean;
+  net: number;
+  receipts: number;
+  avgBasket: number;
+  itemsPerReceipt: number;
+  discount: number;
+  share: number;
+}
+
+export interface TaxRow {
+  /** On binde (1000 = %10); bilinmiyorsa null. */
+  rateBp: number | null;
+  label: string;
+  gross: number;
+  base: number | null;
+  tax: number | null;
+}
 
 function change(now: number, before: number): number | null {
   if (!before) return null;
@@ -315,6 +346,210 @@ export class SalesReportsService {
     });
   }
 
+  /** Haftanın günü (1 = Pazartesi) × saat yoğunluğu ve haftanın günlerine göre ortalama. */
+  private async heat(tx: Tx, scope: Scope) {
+    const rows = await tx.$queryRaw<{ wd: number; hour: number; net: number; receipts: number }[]>(Prisma.sql`
+      SELECT EXTRACT(ISODOW FROM ${LOCAL})::int AS wd, EXTRACT(HOUR FROM ${LOCAL})::int AS hour,
+        COALESCE(SUM(${SIGNED}), 0)::float8 AS net,
+        COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
+      FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id
+      WHERE ${this.ids(scope)} AND ${this.range(scope.period.start, scope.period.end)} AND ${DONE}
+      GROUP BY 1, 2`);
+    const dayCount = new Array(8).fill(0);
+    for (let t = scope.period.firstDay.getTime(); t <= scope.period.lastDay.getTime(); t += DAY) {
+      dayCount[((new Date(t).getUTCDay() + 6) % 7) + 1] += 1;
+    }
+    const cells = rows
+      .map((r) => {
+        const days = dayCount[num(r.wd)] || 1;
+        return { weekday: num(r.wd), hour: num(r.hour), net: num(r.net), receipts: num(r.receipts), avgNet: Math.round(num(r.net) / days), avgReceipts: Math.round((num(r.receipts) / days) * 10) / 10 };
+      })
+      .sort((a, b) => a.weekday - b.weekday || a.hour - b.hour);
+    const weekdays = WEEKDAYS.map((label, i) => {
+      const wd = i + 1;
+      const mine = cells.filter((c) => c.weekday === wd);
+      const net = mine.reduce((a, c) => a + c.net, 0);
+      const receipts = mine.reduce((a, c) => a + c.receipts, 0);
+      const days = dayCount[wd];
+      return { weekday: wd, label, days, net, receipts, avgNet: days ? Math.round(net / days) : 0, avgReceipts: days ? Math.round((receipts / days) * 10) / 10 : 0 };
+    });
+    return { cells, weekdays };
+  }
+
+  /** Garsona (kasadaki personele) göre satış. Eşlenmiş olanlar kişi adıyla, eşlenmemişler kasadaki adla görünür. */
+  private async staff(tx: Tx, scope: Scope): Promise<StaffSalesRow[]> {
+    const rows = await tx.$queryRaw<{ mid: string | null; raw: string | null; net: number; gross: number; receipts: number; qty: number; discount: number }[]>(Prisma.sql`
+      SELECT s.staff_membership_id AS mid,
+        CASE WHEN s.staff_membership_id IS NULL THEN NULLIF(btrim(s.staff_name), '') END AS raw,
+        COALESCE(SUM(${SIGNED}), 0)::float8 AS net,
+        COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
+        COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
+        COALESCE(SUM(q.qty) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS qty,
+        COALESCE(SUM(s.discount_total), 0)::float8 AS discount
+      FROM sales s
+      LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty FROM sale_items i WHERE i.sale_id = s.id) q ON true
+      WHERE ${this.ids(scope)} AND ${this.range(scope.period.start, scope.period.end)} AND ${DONE}
+      GROUP BY 1, 2`);
+    const ids = rows.map((r) => r.mid).filter((x): x is string => !!x);
+    const members = ids.length ? await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
+    const names = new Map(members.map((m) => [m.id, m.user.fullName]));
+    const total = rows.reduce((a, r) => a + num(r.net), 0);
+    return rows
+      .map((r) => {
+        const receipts = num(r.receipts);
+        return {
+          membershipId: r.mid,
+          name: r.mid ? (names.get(r.mid) ?? 'Silinmiş personel') : (r.raw ?? NO_STAFF),
+          mapped: !!r.mid,
+          net: num(r.net),
+          receipts,
+          avgBasket: receipts ? Math.round(num(r.gross) / receipts) : 0,
+          itemsPerReceipt: receipts ? Math.round((num(r.qty) / receipts) * 10) / 10 : 0,
+          discount: num(r.discount),
+          share: total ? Math.round((num(r.net) / total) * 1000) / 10 : 0,
+        };
+      })
+      .sort((a, b) => Number(a.name === NO_STAFF) - Number(b.name === NO_STAFF) || b.net - a.net || a.name.localeCompare(b.name, 'tr'));
+  }
+
+  /** KDV oranlarına göre döküm. Tutarlar KDV dahil satır toplamlarından hesaplanır. */
+  private async tax(tx: Tx, scope: Scope): Promise<TaxRow[]> {
+    const rows = await tx.$queryRaw<{ rate: number | null; gross: number }[]>(Prisma.sql`
+      SELECT i.tax_rate_bp AS rate, COALESCE(SUM(${ITEM_SIGNED(Prisma.sql`i.total`)}), 0)::float8 AS gross
+      FROM sale_items i JOIN sales s ON s.id = i.sale_id
+      WHERE ${this.ids(scope)} AND ${this.range(scope.period.start, scope.period.end)} AND ${DONE}
+      GROUP BY 1`);
+    return rows
+      .map((r) => {
+        const gross = num(r.gross);
+        const rate = r.rate === null ? null : num(r.rate);
+        const base = rate === null ? null : Math.round((gross * 10_000) / (10_000 + rate));
+        return { rateBp: rate, label: rate === null ? 'Oranı bilinmiyor' : `%${(rate / 100).toLocaleString('tr-TR')}`, gross, base, tax: base === null ? null : gross - base };
+      })
+      .sort((a, b) => (a.rateBp ?? 1e9) - (b.rateBp ?? 1e9));
+  }
+
+  /** İndirimli fiş sayısı ve indirimin indirimsiz tutara oranı. */
+  private async discounts(tx: Tx, scope: Scope) {
+    const [r] = await tx.$queryRaw<{ total: number; receipts: number; gross: number }[]>(Prisma.sql`
+      SELECT COALESCE(SUM(s.discount_total), 0)::float8 AS total,
+        COUNT(*) FILTER (WHERE s.discount_total > 0 AND s.type = 'SALE')::int AS receipts,
+        COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross
+      FROM sales s
+      WHERE ${this.ids(scope)} AND ${this.range(scope.period.start, scope.period.end)} AND ${DONE}`);
+    const total = num(r?.total);
+    const before = num(r?.gross) + total;
+    return { total, receipts: num(r?.receipts), rate: before ? Math.round((total / before) * 1000) / 10 : 0 };
+  }
+
+  /** Satış kırılımları: yoğunluk, garson, KDV, indirim. */
+  breakdown(access: Access, q: SalesQueryDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.scope(tx, access, q, now);
+      const heat = await this.heat(tx, scope);
+      const tax = await this.tax(tx, scope);
+      const known = tax.filter((t) => t.base !== null);
+      return {
+        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        heatmap: heat.cells,
+        weekdays: heat.weekdays,
+        staff: await this.staff(tx, scope),
+        tax,
+        taxTotals: {
+          gross: tax.reduce((a, t) => a + t.gross, 0),
+          base: known.reduce((a, t) => a + (t.base ?? 0), 0),
+          tax: known.reduce((a, t) => a + (t.tax ?? 0), 0),
+          unknownGross: tax.filter((t) => t.base === null).reduce((a, t) => a + t.gross, 0),
+        },
+        discount: await this.discounts(tx, scope),
+      };
+    });
+  }
+
+  /** Tek ürünün satışı: toplam, önceki dönem, günler, şubeler, saatler, garsonlar ve fişlerdeki payı. */
+  product(access: Access, q: SalesProductQueryDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.scope(tx, access, q, now);
+      const name = q.name;
+      const where = (start: Date, end: Date) => Prisma.sql`${this.ids(scope)} AND ${this.range(start, end)} AND ${DONE} AND i.name = ${name}`;
+      const QTY = ITEM_SIGNED(Prisma.sql`i.quantity`);
+      const REV = ITEM_SIGNED(Prisma.sql`i.total`);
+      const totalsOf = async (start: Date, end: Date) => {
+        const [r] = await tx.$queryRaw<{ qty: number; revenue: number; receipts: number; category: string | null; code: string | null }[]>(Prisma.sql`
+          SELECT COALESCE(SUM(${QTY}), 0)::float8 AS qty, COALESCE(SUM(${REV}), 0)::float8 AS revenue,
+            COUNT(DISTINCT s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts,
+            MAX(i.category) AS category, MAX(i.product_code) AS code
+          FROM sale_items i JOIN sales s ON s.id = i.sale_id
+          WHERE ${where(start, end)}`);
+        return { quantity: Math.round(num(r?.qty) * 1000) / 1000, revenue: num(r?.revenue), receipts: num(r?.receipts), category: r?.category ?? null, code: r?.code ?? null };
+      };
+      const cur = await totalsOf(scope.period.start, scope.period.end);
+      const cmp = shiftPeriod(scope.period, 'previous');
+      const prev = await totalsOf(cmp.start, cmp.end);
+      const [all] = await tx.$queryRaw<{ net: number; receipts: number }[]>(Prisma.sql`
+        SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
+        FROM sales s WHERE ${this.ids(scope)} AND ${this.range(scope.period.start, scope.period.end)} AND ${DONE}`);
+      const dayRows = await tx.$queryRaw<{ day: string; qty: number; revenue: number }[]>(Prisma.sql`
+        SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS day, COALESCE(SUM(${QTY}), 0)::float8 AS qty, COALESCE(SUM(${REV}), 0)::float8 AS revenue
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id
+        WHERE ${where(scope.period.start, scope.period.end)} GROUP BY 1`);
+      const gotDay = new Map(dayRows.map((r) => [r.day, r]));
+      const days: { day: string; quantity: number; revenue: number }[] = [];
+      for (let t = scope.period.firstDay.getTime(); t <= scope.period.lastDay.getTime(); t += DAY) {
+        const day = new Date(t).toISOString().slice(0, 10);
+        const r = gotDay.get(day);
+        days.push({ day, quantity: Math.round(num(r?.qty) * 1000) / 1000, revenue: num(r?.revenue) });
+      }
+      const hourRows = await tx.$queryRaw<{ hour: number; qty: number }[]>(Prisma.sql`
+        SELECT EXTRACT(HOUR FROM ${LOCAL})::int AS hour, COALESCE(SUM(${QTY}), 0)::float8 AS qty
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id
+        WHERE ${where(scope.period.start, scope.period.end)} GROUP BY 1`);
+      const gotHour = new Map(hourRows.map((r) => [num(r.hour), num(r.qty)]));
+      const branchRows = await tx.$queryRaw<{ branch_id: string; qty: number; revenue: number }[]>(Prisma.sql`
+        SELECT s.branch_id, COALESCE(SUM(${QTY}), 0)::float8 AS qty, COALESCE(SUM(${REV}), 0)::float8 AS revenue
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        WHERE ${where(scope.period.start, scope.period.end)} GROUP BY 1 ORDER BY revenue DESC`);
+      const branchNames = new Map(scope.branches.map((b) => [b.id, b.name]));
+      const staffRows = await tx.$queryRaw<{ mid: string | null; raw: string | null; qty: number; revenue: number }[]>(Prisma.sql`
+        SELECT COALESCE(i.staff_membership_id, s.staff_membership_id) AS mid,
+          CASE WHEN COALESCE(i.staff_membership_id, s.staff_membership_id) IS NULL THEN NULLIF(btrim(COALESCE(i.staff_name, s.staff_name)), '') END AS raw,
+          COALESCE(SUM(${QTY}), 0)::float8 AS qty, COALESCE(SUM(${REV}), 0)::float8 AS revenue
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        WHERE ${where(scope.period.start, scope.period.end)} GROUP BY 1, 2 ORDER BY qty DESC LIMIT 10`);
+      const ids = staffRows.map((r) => r.mid).filter((x): x is string => !!x);
+      const members = ids.length ? await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
+      const names = new Map(members.map((m) => [m.id, m.user.fullName]));
+      const netAll = num(all?.net);
+      const receiptsAll = num(all?.receipts);
+      return {
+        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        previousPeriod: { from: cmp.fromDay, to: cmp.toDay },
+        name,
+        code: cur.code ?? prev.code,
+        category: cur.category ?? prev.category,
+        quantity: cur.quantity,
+        revenue: cur.revenue,
+        receipts: cur.receipts,
+        avgPrice: cur.quantity ? Math.round(cur.revenue / cur.quantity) : 0,
+        previous: { quantity: prev.quantity, revenue: prev.revenue },
+        change: { quantity: change(cur.quantity, prev.quantity), revenue: change(cur.revenue, prev.revenue) },
+        /** Ürünün net cirodaki payı ve fişlerin yüzde kaçında geçtiği. */
+        revenueShare: netAll ? Math.round((cur.revenue / netAll) * 1000) / 10 : 0,
+        receiptShare: receiptsAll ? Math.round((cur.receipts / receiptsAll) * 1000) / 10 : 0,
+        days,
+        hours: Array.from({ length: 24 }, (_, hour) => ({ hour, quantity: Math.round((gotHour.get(hour) ?? 0) * 1000) / 1000 })),
+        branches: branchRows.map((r) => ({ branchId: r.branch_id, branchName: branchNames.get(r.branch_id) ?? '', quantity: Math.round(num(r.qty) * 1000) / 1000, revenue: num(r.revenue) })),
+        staff: staffRows.map((r) => ({
+          membershipId: r.mid,
+          name: r.mid ? (names.get(r.mid) ?? 'Silinmiş personel') : (r.raw ?? NO_STAFF),
+          mapped: !!r.mid,
+          quantity: Math.round(num(r.qty) * 1000) / 1000,
+          revenue: num(r.revenue),
+        })),
+      };
+    });
+  }
+
   /** Bir tabloyu CSV olarak verir. */
   exportCsv(access: Access, q: SalesQueryDto & { table: ExportTable }, now = new Date()) {
     return this.db.run(access, async (tx) => {
@@ -367,6 +602,32 @@ export class SalesReportsService {
         case 'categories':
           csv = toCsv([{ header: 'Kategori', value: (r) => r.category }, { header: 'Adet', value: (r) => r.quantity }, money('Ciro (TL)', (r) => r.revenue)], await this.categories(tx, scope));
           break;
+        case 'staff':
+          csv = toCsv(
+            [
+              { header: 'Personel', value: (r: StaffSalesRow) => r.name },
+              { header: 'Eşlendi', value: (r: StaffSalesRow) => (r.mapped ? 'Evet' : 'Hayır') },
+              money('Net ciro (TL)', (r) => r.net),
+              { header: 'Fiş sayısı', value: (r: StaffSalesRow) => r.receipts },
+              money('Ortalama sepet (TL)', (r) => r.avgBasket),
+              { header: 'Fiş başına ürün', value: (r: StaffSalesRow) => r.itemsPerReceipt },
+              money('İndirim (TL)', (r) => r.discount),
+              { header: 'Pay (%)', value: (r: StaffSalesRow) => r.share },
+            ],
+            await this.staff(tx, scope),
+          );
+          break;
+        case 'tax':
+          csv = toCsv(
+            [
+              { header: 'KDV oranı', value: (r: TaxRow) => r.label },
+              money('KDV dahil (TL)', (r) => r.gross),
+              { header: 'KDV hariç (TL)', value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
+              { header: 'KDV (TL)', value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
+            ],
+            await this.tax(tx, scope),
+          );
+          break;
       }
       return { filename: name, csv };
     });
@@ -381,6 +642,9 @@ export class SalesReportsService {
         branchId: { in: scope.branchIds },
         soldAt: { gte: scope.period.start, lt: scope.period.end },
         ...(kind === 'CANCELLED' ? { status: 'CANCELLED' } : kind === 'RETURN' ? { type: 'RETURN' } : {}),
+        ...(q.q?.trim()
+          ? { OR: [{ receiptNo: { contains: q.q.trim(), mode: 'insensitive' as const } }, { externalId: { contains: q.q.trim(), mode: 'insensitive' as const } }] }
+          : {}),
       };
       const [total, rows] = await Promise.all([
         tx.sale.count({ where }),
@@ -389,7 +653,11 @@ export class SalesReportsService {
           orderBy: [{ soldAt: 'desc' }, { id: 'asc' }],
           take: q.limit ?? 50,
           skip: q.offset ?? 0,
-          include: { payments: { select: { method: true, label: true, amount: true } }, _count: { select: { items: true } } },
+          include: {
+            payments: { select: { method: true, label: true, amount: true } },
+            staffMember: { select: { user: { select: { fullName: true } } } },
+            _count: { select: { items: true } },
+          },
         }),
       ]);
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));
@@ -408,6 +676,7 @@ export class SalesReportsService {
           discountTotal: s.discountTotal,
           cancelledAt: s.cancelledAt,
           itemCount: s._count.items,
+          staffName: s.staffMember?.user.fullName ?? s.staffName ?? null,
           payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
         })),
       };
@@ -417,7 +686,15 @@ export class SalesReportsService {
   /** Bir fişin ayrıntısı. */
   detail(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const s = await tx.sale.findUnique({ where: { id }, include: { items: true, payments: true, branch: { select: { name: true, businessId: true } } } });
+      const s = await tx.sale.findUnique({
+        where: { id },
+        include: {
+          items: { include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
+          payments: true,
+          branch: { select: { name: true, businessId: true } },
+          staffMember: { select: { user: { select: { fullName: true } } } },
+        },
+      });
       if (!s) throw new NotFoundException('Fiş bulunamadı.');
       if (!access.coversBranch(PERM, { id: s.branchId, businessId: s.branch.businessId })) throw new ForbiddenException('Bu fişi göremezsiniz.');
       return {
@@ -432,7 +709,18 @@ export class SalesReportsService {
         discountTotal: s.discountTotal,
         taxTotal: s.taxTotal,
         cancelledAt: s.cancelledAt,
-        items: s.items.map((i) => ({ name: i.name, category: i.category, productCode: i.productCode, quantity: Number(i.quantity), unitPrice: i.unitPrice, total: i.total })),
+        staffName: s.staffMember?.user.fullName ?? s.staffName ?? null,
+        staffMapped: !!s.staffMembershipId,
+        items: s.items.map((i) => ({
+          name: i.name,
+          category: i.category,
+          productCode: i.productCode,
+          quantity: Number(i.quantity),
+          unitPrice: i.unitPrice,
+          total: i.total,
+          taxRateBp: i.taxRateBp,
+          staffName: i.staffMember?.user.fullName ?? i.staffName ?? null,
+        })),
         payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
       };
     });
