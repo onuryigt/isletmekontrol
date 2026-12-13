@@ -13,30 +13,34 @@ Erişimi üç yeni izin belirler.
 
 `/panel/kisiler`
 
-- Üstte özet kutuları: çalışan sayısı (mesaisi kapalı olanlarla), ayrılan ve
-  pasif kişi sayısı, bekleyen davet, özlük izni olan için belge uyarısı olan
-  kişi sayısı.
-- Sekmeler: **Çalışanlar**, **Pasif** (yalnızca pasif kişi varsa), **Ayrılanlar**
-  (arşiv), **Bekleyen davetler**, **Onay bekleyenler** (özlük yönetme izni olana).
-  Seçili sekme adrestedir (`?sekme=ayrilanlar`).
-- Arama (ad, e-posta, telefon; Türkçe harfe duyarsız), rol süzgeci, birden çok
-  şube varsa şube süzgeci, "3 / 18 kişi" sayacı, CSV indirme.
-- Satırda: ad (karta bağlantı), rol, birimler, işe giriş ve kıdem, ücret,
-  "Mesai kapalı", belge uyarısı ve "Düzeltme onay bekliyor" rozetleri.
+Liste, "Kişiler derinlik turu" ile gelen canlı durum ve ay özetini korur
+(`docs/derinlik-kisiler.md`); bu aşama üstüne personel dosyasını ekler.
+
+- Sekmeler: **Ekip** (çalışanlar ve pasifler), **Ayrılanlar** (arşiv; ayrılan
+  varsa), **Bekleyen davetler**, **Onay bekleyenler** (özlük yönetme izni
+  olana). Seçili sekme adrestedir (`?sekme=ayrilanlar`).
+- Arama (ad, e-posta, telefon; büyük-küçük harf ve Türkçe karakter ayrımı
+  yapmaz), şube ve rol süzgeci, "3 / 18 kişi" sayacı, CSV indirme.
+- Durum çipleri: Hepsi, Şu an işte, Bugün izinde, Pasif, **Mesai kapalı**,
+  **Belge uyarısı** (son ikisi bu aşamada; yalnızca sayısı sıfırdan büyükse).
+- Satırda: ad, şu anki durum rozeti, rol ve birimler, **işe giriş ve kıdem**,
+  ayın saat özeti, ücret; **"Mesai kapalı", belge uyarısı ve "Düzeltme onay
+  bekliyor"** rozetleri. Satıra basınca kart açılır.
 - Ayrılanlar sekmesinde ayrılış tarihi ve nedeni görünür.
 
 ## Personel kartı
 
 `/panel/kisiler/:id` (sekme adreste: `?sekme=belgeler`)
 
-Başlıkta fotoğraf, ad, rol, birimler, durum, işe giriş ve kıdem. Sekmeleri
-sunucu belirler (`GET /personnel/people/:id` yanıtındaki `tabs`); izni olmayan
-sekme hiç gelmez, modülü kapalı olan kilitli görünür ve Modüller sayfasına
-yönlendirir.
+Künyede fotoğraf, ad, durum (çalışıyor, pasif, ayrıldı, mesai kapalı, şu an
+işte), rol, birimler, e-posta, telefon, işe giriş ve kıdem (işe giriş tarihi
+girilmemişse ekipte geçen süre). Sekmeleri sunucu belirler
+(`GET /personnel/people/:id` yanıtındaki `tabs`); izni olmayan sekme hiç
+gelmez, modülü kapalı olan kilitli görünür ve Modüller sayfasına yönlendirir.
 
 | Sekme | İçerik | Gereken |
 | --- | --- | --- |
-| Genel görünüm | Bu haftanın günleri (planlanan, çalışılan, mola), açık ve gecikmiş görev, bekleyen ve yaklaşan izin, belge ve düzeltme uyarıları, prim özeti | kişiyi görmek |
+| Genel görünüm | Uyarılar (belge, bekleyen düzeltme), bu haftanın günleri, **ay görünümü** (çalışılan saat, dakiklik, ay takvimi, son 6 ay, son giriş-çıkışlar, yaklaşan vardiyalar, izinler, ücret ve maliyet, satış, görevler; `GET /members/:id/profile`), prim özeti | kişiyi görmek; her bölüm kendi izniyle |
 | Vardiyalar | Dönem seçimli vardiya listesi, toplam süre | `SHIFT_VIEW` |
 | Giriş-çıkış | Dönem seçimli kayıtlar, çalışılan ve mola toplamı, açık kayıt | `ATTENDANCE_VIEW` |
 | İzinler | İzin istekleri ve durumları | `LEAVE_APPROVE` |
@@ -48,9 +52,10 @@ yönlendirir.
 | Hesap | Rol ve birimler, işe giriş, mesai anahtarı, ücret, ayrılış, sahiplik devri | `MEMBER_VIEW` |
 
 Sekmeler `apps/web/src/pages/panel/person/tabRegistry.ts` içindeki kayıttan
-çizilir. Yeni bir sekme (ör. 46. aşamanın ödemeleri) kayda bir satır ekleyerek
-gelir: sunucu `tabs` listesinde anahtarını döndürür ya da sekme kendi `visible`
-işlevini verir. Kart başlığı ve diğer sekmeler değişmez.
+çizilir ve ekranları ilk açıldıklarında yüklenir. Yeni bir sekme (ör. 46.
+aşamanın ödemeleri) kayda bir satır ekleyerek gelir: sunucu `tabs` listesinde
+anahtarını döndürür ya da sekme kendi `visible` işlevini verir. Künye ve diğer
+sekmeler değişmez.
 
 ## İşe giriş, kıdem ve "mesai aktif"
 
@@ -276,9 +281,18 @@ Göç: `20270115000000_personnel_file`.
 - **Davette girilen bilgiler** doğrudan karta yazılmaz, onay kuyruğuna düşer.
 - **Sahiplik devri:** eski sahip hesapta kalır ve seçtiği role geçer; hesap
   kapatma sürecinde devir yapılmaz.
-- **Kişiler listesi** temel listeyi `GET /members`'tan almaya devam eder; özlük
-  izni olan için `/personnel/people` ile zenginleşir. Böylece yalnızca
-  `MEMBER_VIEW` izni olan roller için liste eskisi gibi çalışır.
+- **Kişiler listesi** temel listeyi `GET /members`'tan almaya devam eder;
+  `/members/overview` (canlı durum, ay özeti) ve `/personnel/people` (kıdem,
+  belge özeti, bekleyen düzeltme) ile zenginleşir. Biri gelmezse liste o bilgi
+  olmadan çalışır.
+- **Ana dalla birleşme:** bu aşama geliştirilirken ana dala "Kişiler derinlik
+  turu" girdi (liste süzgeçleri ve tek sayfalık personel kartı). İki iş
+  birleştirildi: listenin düzeni ve canlı durumu ana daldaki gibidir, üstüne
+  arşiv, onay kuyruğu ve dosya rozetleri geldi; ana daldaki kartın içeriği
+  sekmeli kartın "Genel görünüm" sekmesine taşındı. O kartın başlığındaki
+  "Düzenle" düğmesi Hesap sekmesindeki "Rol ve birimleri düzenle" ile aynı işi
+  yaptığı için ayrıca çizilmez; "Puantaj" ve "Ücret" düğmeleri ay görünümünün
+  üst satırındadır. Pasif kişiler ayrı sekme yerine "Pasif" çipiyle süzülür.
 - **Mobil uygulama:** profil ekranı olmadığı için ekran eklenmedi.
 - **Demo verisi:** `apps/api/src/demo/demo-personnel.ts` kurulumun sonunda işe
   giriş tarihleri, üç belge türü, belgeler (biri dolmuş, biri dolmak üzere),
@@ -296,6 +310,8 @@ Göç: `20270115000000_personnel_file`.
 - `apps/api/src/personnel/personnel.spec.ts`: şifreleme, maske, doğrulayıcılar,
   kıdem ve belge durumu hesapları.
 - Web: `pages/panel/personnel.test.tsx` (liste ve yardımcılar),
+  `pages/panel/people.test.tsx` (canlı durum ve ay görünümü; kart kabuğunun
+  örnek verisi eklendi),
   `pages/panel/person/personCard.test.tsx` (kart sekmeleri),
   `pages/panel/personnelDocuments.test.tsx`, `pages/staff/myFile.test.tsx`,
   `pages/auth/inviteProfile.test.tsx`.
