@@ -43,6 +43,8 @@ import {
   TimesheetSettingsQueryDto,
   UpdateTimesheetSettingsDto,
 } from './timesheet.dto';
+import { PDF_MIME } from '../pdf/pdf';
+import { timesheetFilename, timesheetPdf } from './timesheet-pdf';
 import { buildXlsx, XlsxCell } from './xlsx';
 
 const PERM = 'REPORT_VIEW';
@@ -81,8 +83,12 @@ export class TimesheetService {
   // Puantaj
   // ---------------------------------------------------------------------------
 
-  async timesheet(access: Access, q: TimesheetQueryDto, now = new Date()) {
-    const where = access.branchWhere(PERM);
+  /**
+   * `perm`: puantajı hangi yetkiyle okuyacağı. Puantaj ekranı REPORT_VIEW,
+   * tahmini maaş (46. aşama) PAYROLL_VIEW ile okur; kapsam aynı kurala uyar.
+   */
+  async timesheet(access: Access, q: TimesheetQueryDto, now = new Date(), perm: string = PERM) {
+    const where = access.branchWhere(perm);
     if (!where) throw new ForbiddenException('Puantajı görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const scopeRows = await tx.branch.findMany({
@@ -163,7 +169,7 @@ export class TimesheetService {
       const active = new Set([...records.map((r) => r.membershipId), ...shifts.map((s) => s.membershipId)]);
       const people = members.filter((m) => {
         const wp = expandUnits(m.units, allBranches);
-        if (!coversPerson(access, PERM, wp)) return false;
+        if (!coversPerson(access, perm, wp)) return false;
         if (q.membershipId) return true;
         if (active.has(m.id)) return true;
         // Mesaisi kapalı kişi (39. aşama) beklenenler arasında sayılmaz; kaydı ya da vardiyası varsa yukarıda zaten gelir.
@@ -213,9 +219,14 @@ export class TimesheetService {
       }
 
       const absentByPerson = new Map<string, Set<string>>();
+      // 46. aşama: gün gün planlı vardiya süresi (tahmini maaşın gün dökümü için).
+      const plannedByPerson = new Map<string, Record<string, number>>();
       for (const sh of shifts) {
         const d = dayIn(sh.startsAt, branchTz.get(sh.branchId) ?? tz);
         if (!inPeriod(d)) continue;
+        let pm = plannedByPerson.get(sh.membershipId);
+        if (!pm) plannedByPerson.set(sh.membershipId, (pm = {}));
+        pm[d] = (pm[d] ?? 0) + Math.max(0, Math.round((sh.endsAt.getTime() - sh.startsAt.getTime()) / 60_000));
         const onLeave = leaveByPerson.get(sh.membershipId)?.has(d) ?? false;
         const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave });
         if (res.outcome !== 'ABSENT') continue;
@@ -262,6 +273,7 @@ export class TimesheetService {
             approvedOvertimeMinutes,
             pendingOvertimeMinutes,
             overtimeDays,
+            plannedDays: plannedByPerson.get(m.id) ?? {},
           };
         })
         .sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
@@ -366,7 +378,10 @@ export class TimesheetService {
     return `puantaj_${r.from}_${r.to}`;
   }
 
-  exportFile(r: Awaited<ReturnType<TimesheetService['timesheet']>>, format: 'csv' | 'csv-grid' | 'xlsx'): ExportFile {
+  async exportFile(r: Awaited<ReturnType<TimesheetService['timesheet']>>, format: 'csv' | 'csv-grid' | 'xlsx' | 'pdf', now = new Date()): Promise<ExportFile> {
+    if (format === 'pdf') {
+      return { filename: timesheetFilename(r), contentType: PDF_MIME, body: await timesheetPdf(r, now) };
+    }
     if (format === 'csv') {
       const cols: CsvColumn<(typeof r.rows)[number]>[] = this.summaryColumns(r);
       return { filename: `${this.baseName(r)}_ozet.csv`, contentType: 'text/csv; charset=utf-8', body: toCsv(cols, r.rows) };

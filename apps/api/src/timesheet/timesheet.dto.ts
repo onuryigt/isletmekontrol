@@ -4,7 +4,7 @@ import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, V
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export const TIMESHEET_FORMATS = ['json', 'csv', 'csv-grid', 'xlsx'] as const;
+export const TIMESHEET_FORMATS = ['json', 'csv', 'csv-grid', 'xlsx', 'pdf'] as const;
 export type TimesheetFormat = (typeof TIMESHEET_FORMATS)[number];
 
 export class TimesheetQueryDto {
