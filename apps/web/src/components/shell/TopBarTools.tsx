@@ -28,6 +28,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
 import { tourForPath } from '../../lib/guides';
+import { can } from '../../lib/permissions';
+import { supportLink } from '../../lib/phase54';
 import { useReleaseUnread } from '../../lib/releaseNotes';
 import { modKey, openPalette, startTour } from './events';
 
@@ -105,6 +107,11 @@ export function HelpMenuButton({ access }: { access: MyAccess | undefined }) {
         <MenuItem onClick={() => go('/panel/yardim')}>
           <ListItemText primary="Yardım" secondary="Sık sorulanlar ve destek" />
         </MenuItem>
+        {can(access, 'SUPPORT_CREATE') && (
+          <MenuItem onClick={() => go(supportLink(pathname))}>
+            <ListItemText primary="Destek talebi aç" secondary="Açık olan sayfa talebe eklenir" />
+          </MenuItem>
+        )}
         <Divider />
         <MenuItem
           onClick={() => {

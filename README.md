@@ -224,6 +224,19 @@ Yapılanlar:
   bağlantısı (MCP); kişi ve rol planlama sınırları, kural tabanlı "Plan öner",
   hazır vardiya şeridi ve haftalık hedef (`docs/asama-56.md`,
   `docs/yapay-zeka-saglayici.md`).
+- **53. aşama:** telefonda yönetici ekranları: "Durum" (ciro, içeride,
+  molada ve geç kalanlar, dikkat isteyenler, beni bekleyenler), canlı mesai
+  durumu, birleşik onay kutusu (tekli ve toplu), gerekçeli giriş-çıkış
+  düzeltmesi, çakışma uyarılı vardiya yazma, personel listesi ve kişi kartı;
+  uygulama kilidi (yüz tanıma, parmak izi ya da PIN), profil fotoğrafı
+  (`/me/avatar`), pazartesi bildirimli haftalık kişisel özet (telefon ve
+  `/m`) (`docs/asama-53.md`).
+- **54. aşama:** Hesabım (profil, parola ve e-posta değişikliği, açık
+  oturumlar ve cihazlar, güvenlik olayları), tek ayar ekranı (arama, düzey,
+  şube çalışma saatleri), işletme logosu ve iletişim bilgileri, kişiye özel
+  izin istisnaları, işlem geçmişi (süzgeç, Excel, CSV), destek talepleri ve
+  yönetici destek kutusu, İK karnesi (0-5 puan, ağırlıklar, Excel, PDF)
+  (`docs/asama-54.md`).
 - **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
   fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
   aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız

@@ -1,5 +1,7 @@
 import InboxIcon from '@mui/icons-material/InboxOutlined';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
+import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
+import InsightsIcon from '@mui/icons-material/InsightsOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
@@ -19,6 +21,7 @@ import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import PrivacyIcon from '@mui/icons-material/PrivacyTip';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccountsOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
@@ -262,9 +265,42 @@ export function StaffHome() {
               </Stack>
             </CardActionArea>
           </Card>
+          <Card component="section" aria-label="Haftalık özetim">
+            <CardActionArea onClick={() => navigate('/m/haftalik-ozet')} sx={{ p: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <IconBox>
+                  <InsightsIcon />
+                </IconBox>
+                <Box>
+                  <Typography fontWeight={600}>Haftalık özetim</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Geçen hafta çalıştığınız saatler, vardiyalar ve görevler.
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardActionArea>
+          </Card>
+          <Card component="section" aria-label="Profilim">
+            <CardActionArea onClick={() => navigate('/m/profil')} sx={{ p: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <IconBox>
+                  <AccountCircleIcon />
+                </IconBox>
+                <Box>
+                  <Typography fontWeight={600}>Profilim</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Profil fotoğrafınızı yükleyin ya da değiştirin.
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardActionArea>
+          </Card>
           {cards.length === 0 && docCount === 0 && !isManager(access) && (
             <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
           )}
+          <Button variant="text" color="inherit" startIcon={<ManageAccountsIcon />} onClick={() => navigate('/m/hesabim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
+            Hesabım, şifre ve oturumlar
+          </Button>
           <Button variant="text" color="inherit" startIcon={<PrivacyIcon />} onClick={() => navigate('/m/verilerim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
             Verilerim ve hesabım
           </Button>

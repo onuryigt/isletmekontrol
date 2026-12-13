@@ -11,7 +11,9 @@
       "bundleIdentifier": "com.example.isletmekontrol",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Giriş ve çıkışınızı şubede olduğunuzu doğrulayarak kaydetmek için konumunuz kullanılır.",
-        "NSCameraUsageDescription": "Şubedeki kiosk ekranında görünen QR kodunu okutarak giriş-çıkış yapmak için kamera kullanılır."
+        "NSCameraUsageDescription": "Şubedeki kiosk ekranında görünen QR kodunu okutarak giriş-çıkış yapmak için kamera kullanılır.",
+        "NSFaceIDUsageDescription": "Uygulama kilidini yüz tanıma ile açmak için Face ID kullanılır.",
+        "NSPhotoLibraryUsageDescription": "Profil fotoğrafınızı seçmek için fotoğraf arşivinize erişilir."
       }
     },
     "android": {
@@ -52,6 +54,20 @@
         "expo-notifications",
         {
           "color": "#4f5bd5"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Uygulama kilidini yüz tanıma ile açmak için Face ID kullanılır."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Profil fotoğrafınızı seçmek için fotoğraf arşivinize erişilir.",
+          "cameraPermission": "Şubedeki kiosk ekranında görünen QR kodunu okutarak giriş-çıkış yapmak için kamera kullanılır.",
+          "microphonePermission": false
         }
       ]
     ],

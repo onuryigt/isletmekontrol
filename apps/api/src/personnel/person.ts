@@ -17,7 +17,7 @@ export const DEFAULT_TZ = 'Europe/Istanbul';
 export const todayDay = (now = new Date()) => dayIn(now, DEFAULT_TZ);
 
 export const PERSON_INCLUDE = {
-  user: { select: { id: true, fullName: true, email: true, phone: true } },
+  user: { select: { id: true, fullName: true, email: true, phone: true, avatarUpdatedAt: true } },
   role: { select: { id: true, name: true, isOwner: true } },
   units: { select: { businessId: true, branchId: true } },
 } as const;
@@ -36,7 +36,7 @@ export interface PersonRow {
   departedAt: Date | null;
   departedById: string | null;
   createdAt: Date;
-  user: { id: string; fullName: string; email: string; phone: string | null };
+  user: { id: string; fullName: string; email: string; phone: string | null; avatarUpdatedAt?: Date | null };
   role: { id: string; name: string; isOwner: boolean };
   units: { businessId: string | null; branchId: string | null }[];
 }

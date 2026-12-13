@@ -1,5 +1,10 @@
 import AvTimerIcon from '@mui/icons-material/AvTimer';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import SettingsIcon from '@mui/icons-material/SettingsOutlined';
+import ManageHistoryIcon from '@mui/icons-material/ManageHistoryOutlined';
+import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
+import GradingIcon from '@mui/icons-material/GradingOutlined';
+import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
@@ -126,6 +131,7 @@ import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
 import { AI_PATH } from '../../lib/ai';
 import { Logo } from '../auth/AuthShell';
+import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
 import { PulseStrip } from '../../components/shell/PulseStrip';
 import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
@@ -195,6 +201,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW' },
+      { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
@@ -291,6 +298,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: AI_PATH, label: 'Yapay zekâ', icon: <AutoAwesomeIcon />, permission: 'AI_USE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
       { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik', icon: <PrivacyIcon /> },
+      { to: '/panel/ayarlar', label: 'Ayarlar', icon: <SettingsIcon />, end: true },
+      { to: '/panel/islem-gecmisi', label: 'İşlem geçmişi', icon: <ManageHistoryIcon />, permission: 'AUDIT_VIEW' },
+      { to: '/panel/destek', label: 'Destek talepleri', icon: <SupportAgentIcon />, permission: 'SUPPORT_CREATE' },
     ],
   },
 ];
@@ -601,6 +611,30 @@ export function PanelLayout() {
           <ColorModeSwitch />
         </Box>
         <Divider />
+        <MenuItem
+          onClick={() => {
+            setUserMenu(null);
+            navigate('/panel/hesabim');
+          }}
+        >
+          <ListItemIcon>
+            <AccountCircleIcon fontSize="small" />
+          </ListItemIcon>
+          Hesabım
+        </MenuItem>
+        {can(access, 'SUPPORT_CREATE') && (
+          <MenuItem
+            onClick={() => {
+              setUserMenu(null);
+              navigate(supportLink(location.pathname));
+            }}
+          >
+            <ListItemIcon>
+              <SupportAgentIcon fontSize="small" />
+            </ListItemIcon>
+            Destek talebi aç
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setUserMenu(null);

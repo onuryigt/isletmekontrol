@@ -33,6 +33,28 @@ jest.mock('expo-notifications', () => ({
 
 jest.mock('expo-device', () => ({ isDevice: true }));
 
+// Uygulama kilidi (53. aşama): testler `__auth` ile donanımı ve sonucu ayarlar.
+jest.mock('expo-local-authentication', () => {
+  const state = { hardware: true, enrolled: true, types: [1], success: true };
+  return {
+    __auth: state,
+    AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2, IRIS: 3 },
+    hasHardwareAsync: jest.fn(async () => state.hardware),
+    isEnrolledAsync: jest.fn(async () => state.enrolled),
+    supportedAuthenticationTypesAsync: jest.fn(async () => state.types),
+    authenticateAsync: jest.fn(async () => (state.success ? { success: true } : { success: false, error: 'user_cancel' })),
+  };
+});
+
+// Profil fotoğrafı: testler `__picker.result` ile seçilen fotoğrafı ayarlar.
+jest.mock('expo-image-picker', () => {
+  const state: { result: unknown } = { result: { canceled: true, assets: null } };
+  return {
+    __picker: state,
+    launchImageLibraryAsync: jest.fn(async () => state.result),
+  };
+});
+
 // Kamera: testler `__camera.permission` ile izni ayarlar, `__camera.scan(veri)` ile okutma taklit eder.
 jest.mock('expo-camera', () => {
   const React = require('react');
@@ -75,6 +97,8 @@ beforeEach(() => {
   cam.state.onScan = null;
   cam.requestPermission.mockClear();
   (require('expo-secure-store').__store as Map<string, string>).clear();
+  Object.assign(require('expo-local-authentication').__auth, { hardware: true, enrolled: true, types: [1], success: true });
+  require('expo-image-picker').__picker.result = { canceled: true, assets: null };
   const r = require('expo-router').__router;
   r.push.mockClear();
   r.replace.mockClear();

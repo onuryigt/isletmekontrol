@@ -118,9 +118,11 @@ export function createApi(opts: ApiOptions) {
     get: <T>(path: string, init?: { account?: boolean }) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: { account?: boolean; accountId?: string }) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown, init?: { account?: boolean }) => request<T>('PUT', path, body, init),
-    del: <T>(path: string, init?: { account?: boolean }) => request<T>('DELETE', path, undefined, init),
+    patch: <T>(path: string, body: unknown, init?: { account?: boolean }) => request<T>('PATCH', path, body, init),
+    /** Gövdeli silme (ör. gerekçe isteyen kayıt silme). */
+    del: <T>(path: string, init?: { account?: boolean }, body?: unknown) => request<T>('DELETE', path, body, init),
     /** Dosya yükleme (multipart). */
-    upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
+    upload: <T>(path: string, form: FormData, init?: { account?: boolean }) => request<T>('POST', path, form, init),
     /** Yetki isteyen bir dosyayı <Image> ile göstermek için adres ve başlıklar. */
     imageSource: (path: string) => ({ uri: `${base}${path}`, headers: authHeaders() }),
   };

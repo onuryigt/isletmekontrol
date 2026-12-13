@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import type { Shift } from '../../api/types';
 import { availabilityWarning } from '../../lib/availability';
@@ -69,6 +69,7 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: space(1) }}>
         {waiting > 0 ? null : <Button tone="plain" title="Vardiya talepleri" onPress={() => router.push('/vardiya-talepleri')} />}
         <Button tone="plain" title="Açık vardiyalar" onPress={() => router.push('/acik-vardiya-onay')} />
+        <Button title="Vardiya ekle" onPress={() => router.push(`/vardiya-duzenle?sube=${encodeURIComponent(branchId)}`)} />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space(1.5) }}>
         <Button tone="plain" title="‹ Önceki" onPress={() => setWeekStart((w) => addDays(w, -7))} />
@@ -87,17 +88,33 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
           </Text>
           {days.map((d) => (
             <Card key={d.day} accessibilityLabel={fmtLongDay(d.date.toISOString())} style={{ marginBottom: space(1) }}>
-              <Text style={{ fontWeight: '700', color: d.day === today ? colors.primary : colors.text }}>
-                {fmtLongDay(d.date.toISOString())}
-                {d.day === today ? ' · Bugün' : ''}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontWeight: '700', color: d.day === today ? colors.primary : colors.text, flex: 1 }}>
+                  {fmtLongDay(d.date.toISOString())}
+                  {d.day === today ? ' · Bugün' : ''}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${fmtLongDay(d.date.toISOString())} vardiya ekle`}
+                  hitSlop={8}
+                  onPress={() => router.push(`/vardiya-duzenle?sube=${encodeURIComponent(branchId)}&gun=${d.day}`)}
+                >
+                  <Text style={{ color: colors.primary, fontWeight: '600' }}>+ Ekle</Text>
+                </Pressable>
+              </View>
               {d.shifts.length === 0 ? (
                 <Text style={{ color: colors.muted, marginTop: 4 }}>Vardiya yok</Text>
               ) : (
                 d.shifts.map((s) => {
                   const warning = availabilityWarning(s.availability);
                   return (
-                    <View key={s.id} style={{ marginTop: 6 }}>
+                    <Pressable
+                      key={s.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${s.personName} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)} vardiyasını düzenle`}
+                      onPress={() => router.push(`/vardiya-duzenle?id=${s.id}&sube=${encodeURIComponent(s.branchId)}&gun=${d.day}`)}
+                      style={{ marginTop: 6 }}
+                    >
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Text style={{ color: colors.text, flex: 1 }}>{s.personName}</Text>
                         <Text style={{ color: colors.text, fontWeight: '600' }}>
@@ -109,14 +126,14 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
                           Uyarı: {warning}
                         </Text>
                       ) : null}
-                    </View>
+                    </Pressable>
                   );
                 })
               )}
             </Card>
           ))}
           <Text style={{ color: colors.muted, fontSize: 12, marginTop: space(1) }}>
-            Vardiya yazmak ve düzenlemek için yönetici panelini kullanın.
+            Düzenlemek için vardiyaya dokunun. Kaydetmeden önce çakışma ve müsaitlik kontrol edilir.
           </Text>
         </>
       )}
@@ -124,7 +141,7 @@ export function ShiftPlanBody({ initialBranchId }: { initialBranchId?: string })
   );
 }
 
-/** Yönetici: şubenin haftalık vardiya planı (yalnız görüntüleme). */
+/** Yönetici: şubenin haftalık vardiya planı; vardiya eklenir ve düzenlenir. */
 export function ShiftPlanScreen({ branchId }: { branchId?: string }) {
   return (
     <ManagerOnly permission="SHIFT_MANAGE">

@@ -178,6 +178,24 @@ export function routeForNotification(kind: string | undefined, entityId?: string
     case 'SALES_BEHIND_TARGET':
     case 'SALES_NO_ACTIVITY':
       return id ? `/satis?sube=${encodeURIComponent(id)}` : '/satis';
+    // Telefonda yönetici ekranları (53. aşama): onay bekleyenler birleşik
+    // onay kutusunun ilgili sekmesini, ekip giriş-çıkış uyarıları canlı
+    // durumu açar; unutulan çıkış düzeltme ekranına gider.
+    case 'ATTENDANCE_CORRECTION_REQUESTED':
+      return '/onaylar?sekme=corrections';
+    case 'OVERTIME_DECLARED':
+      return '/onaylar?sekme=overtime';
+    case 'OPREQ_CREATED':
+      return '/onaylar?sekme=operational';
+    case 'ATTENDANCE_LATE_ARRIVAL_TEAM':
+    case 'ATTENDANCE_NOT_STARTED_TEAM':
+    case 'ATTENDANCE_BREAK_EXCEEDED_TEAM':
+    case 'ATTENDANCE_BREAK_FORGOTTEN_TEAM':
+      return '/durum';
+    case 'ATTENDANCE_CLOCKOUT_FORGOTTEN_TEAM':
+      return '/duzeltme';
+    case 'WEEKLY_SUMMARY_READY':
+      return '/haftalik-ozet';
     default:
       return '/bildirimler';
   }

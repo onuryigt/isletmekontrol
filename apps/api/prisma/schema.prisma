@@ -56,6 +56,11 @@ model User {
   /// (SMS doğrulaması kapalıyken ya da bu özellikten önce kaydedilmiş).
   /// Doğrulama açıkken doğrulanmamış telefonla deneme başlatılamaz.
   phoneVerifiedAt   DateTime? @map("phone_verified_at")
+  /// 53. aşama: profil fotoğrafı (kişiye ait, bütün hesaplarında aynı). Dosya
+  /// UPLOAD_DIR/users/<kişi>/ altında; burada anahtarı, türü ve değiştiği an.
+  avatarKey         String?   @map("avatar_key")
+  avatarMime        String?   @map("avatar_mime")
+  avatarUpdatedAt   DateTime? @map("avatar_updated_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -156,6 +161,7 @@ model Account {
   salePriceChanges        SalePriceChange[]
   productReportGroups     ProductReportGroup[]
   productReportGroupItems ProductReportGroupItem[]
+  weeklySummarySends      WeeklySummarySend[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
   payRates              MemberPayRate[]
@@ -262,6 +268,17 @@ model Business {
   sector     String?
   timezone   String    @default("Europe/Istanbul")
   currency   String    @default("TRY")
+  /// 54. aşama: işletme logosu (dosya anahtarı, PNG/JPEG/WebP, en çok 1 MB).
+  logoKey       String?   @map("logo_key")
+  logoMime      String?   @map("logo_mime")
+  logoUpdatedAt DateTime? @map("logo_updated_at")
+  /// Şirket türü: SOLE, LIMITED, JOINT_STOCK, ORDINARY_PARTNERSHIP, COOPERATIVE.
+  companyType   String?   @map("company_type")
+  address       String?
+  city          String?
+  district      String?
+  phone         String?
+  contactEmail  String?   @map("contact_email")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
@@ -472,6 +489,7 @@ model Membership {
   workConditions       WorkCondition[]
   leaveAdjustments     LeaveBalanceAdjustment[]
   weeklyOffDays        WeeklyOffDay[]
+  weeklySummarySends   WeeklySummarySend[]
   inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
   inspections          Inspection[]            @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
@@ -6766,4 +6784,194 @@ model LoyaltyRedeemCode {
   @@index([accountId])
   @@index([memberId, createdAt])
   @@map("loyalty_redeem_codes")
+}
+
+/// 53. aşama: haftalık kişisel özetin gönderim kaydı. Aynı kişiye aynı hafta
+/// için bir kez gider; `notified` kişinin kategoriyi kapatıp kapatmadığını
+/// (bildirimin oluşup oluşmadığını) tutar.
+model WeeklySummarySend {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  /// Özetlenen haftanın pazartesisi (kişinin şubesinin saat diliminde).
+  weekStart     DateTime @map("week_start") @db.Date
+  workedMinutes Int      @default(0) @map("worked_minutes")
+  notified      Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, weekStart])
+  @@index([accountId, weekStart])
+  @@map("weekly_summary_sends")
+}
+
+// ---------------------------------------------------------------------------
+// 54. aşama: hesap (oturumlar, e-posta değişimi, güvenlik olayları), kişiye
+// özel izin istisnası, destek talepleri, şube çalışma saatleri, İK karnesi.
+// Yabancı anahtarlar migration içindedir (ilişki alanı açılmadı).
+// ---------------------------------------------------------------------------
+
+/// Açık oturum (cihaz). Kişiye aittir, hesaba değil; RLS yalnızca kişinin kendi satırını açar.
+model UserSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  ip            String?
+  userAgent     String?   @map("user_agent")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  lastIp        String?   @map("last_ip")
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+
+  @@index([userId, createdAt])
+  @@map("user_sessions")
+}
+
+/// E-posta değişikliği isteği: yeni adrese giden bağlantıyla onaylanır.
+model EmailChangeRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  oldEmail    String    @map("old_email")
+  newEmail    String    @map("new_email")
+  secretHash  String    @map("secret_hash")
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  cancelledAt DateTime? @map("cancelled_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("email_change_requests")
+}
+
+/// Kişinin güvenlik olayları (parola, e-posta, oturum). Yalnızca eklenir.
+model UserSecurityEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  kind      String
+  meta      Json     @default("{}")
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("user_security_events")
+}
+
+/// Kişiye özel izin istisnası: GRANT rolde olmayan izni verir, REVOKE rolde olanı alır.
+model MemberPermissionOverride {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  membershipId  String           @map("membership_id") @db.Uuid
+  permission    String
+  effect        String
+  scope         PermissionScope?
+  expiresAt     DateTime?        @map("expires_at")
+  note          String?
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String?          @map("created_by_name")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  @@unique([membershipId, permission])
+  @@index([accountId])
+  @@map("member_permission_overrides")
+}
+
+/// Destek talebi (hesap ile ürün ekibi arasındaki yazışma).
+model SupportTicket {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id") @db.Uuid
+  number                Int
+  category              String
+  subject               String
+  status                String    @default("OPEN")
+  phone                 String?
+  createdByUserId       String?   @map("created_by_user_id") @db.Uuid
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdByName         String    @map("created_by_name")
+  createdByEmail        String?   @map("created_by_email")
+  context               Json      @default("{}")
+  replySecretHash       String    @map("reply_secret_hash")
+  messageCount          Int       @default(0) @map("message_count")
+  lastMessageAt         DateTime  @default(now()) @map("last_message_at")
+  lastSupportReplyAt    DateTime? @map("last_support_reply_at")
+  closedAt              DateTime? @map("closed_at")
+  closedBySupport       Boolean   @default(false) @map("closed_by_support")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, number])
+  @@unique([accountId, id])
+  @@index([status, lastMessageAt])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  ticketId     String   @map("ticket_id") @db.Uuid
+  fromSupport  Boolean  @default(false) @map("from_support")
+  authorUserId String?  @map("author_user_id") @db.Uuid
+  authorName   String   @map("author_name")
+  channel      String   @default("PANEL")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  ticketId   String   @map("ticket_id") @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  storageKey String   @map("storage_key")
+  fileName   String   @map("file_name")
+  mime       String
+  sizeBytes  Int      @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([ticketId])
+  @@map("support_attachments")
+}
+
+/// Şube haftalık çalışma saatleri (gün gün). weekday 0 = Pazartesi.
+model BranchWorkingHours {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  weekday     Int
+  closed      Boolean  @default(false)
+  openMinute  Int      @default(540) @map("open_minute")
+  closeMinute Int      @default(1380) @map("close_minute")
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, weekday])
+  @@index([accountId])
+  @@map("branch_working_hours")
+}
+
+/// İK karnesi ayarı (işletme başına ağırlıklar ve görünürlük).
+model HrScoreSettings {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @unique @map("business_id") @db.Uuid
+  weights       Json     @default("{}")
+  graceMinutes  Int      @default(5) @map("grace_minutes")
+  staffCanSee   Boolean  @default(false) @map("staff_can_see")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("hr_score_settings")
 }

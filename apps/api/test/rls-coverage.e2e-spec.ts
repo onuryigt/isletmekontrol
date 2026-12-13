@@ -18,6 +18,12 @@ const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification'
  */
 const PLATFORM_TABLES = new Set(['platform_admins', 'platform_audit_logs', 'platform_view_sessions', 'release_notes']);
 const PLATFORM_MODELS = new Set(['PlatformAdmin', 'PlatformAuditLog', 'PlatformViewSession', 'ReleaseNote']);
+/**
+ * Kişiye ait tablolar (54. aşama): hesaba ait değiller; RLS altında ve
+ * politikaları yalnızca oturumdaki kişinin kendi satırlarını açar.
+ */
+const USER_TABLES = new Set(['user_sessions', 'email_change_requests', 'user_security_events']);
+const USER_MODELS = new Set(['UserSession', 'EmailChangeRequest', 'UserSecurityEvent']);
 
 describe('hesap ayrımı kapsamı', () => {
   let db: Client;
@@ -42,7 +48,7 @@ describe('hesap ayrımı kapsamı', () => {
     const problems: string[] = [];
     for (const r of rows) {
       if (GLOBAL_TABLES.has(r.table)) continue;
-      const keyed = r.has_account_id || r.table === 'accounts' || PLATFORM_TABLES.has(r.table);
+      const keyed = r.has_account_id || r.table === 'accounts' || PLATFORM_TABLES.has(r.table) || USER_TABLES.has(r.table);
       if (!keyed) problems.push(`${r.table}: account_id yok`);
       if (!r.rls || !r.forced) problems.push(`${r.table}: satır düzeyi güvenlik açık/zorunlu değil`);
       if (r.policies === 0) problems.push(`${r.table}: politika yok`);
@@ -52,12 +58,13 @@ describe('hesap ayrımı kapsamı', () => {
 
   it('otomatik filtre her hesaba ait modeli tanıyor', () => {
     const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
-    const missing = models.filter((m) => !GLOBAL_MODELS.has(m) && !PLATFORM_MODELS.has(m) && !TENANT_MODELS[m]);
+    const missing = models.filter((m) => !GLOBAL_MODELS.has(m) && !PLATFORM_MODELS.has(m) && !USER_MODELS.has(m) && !TENANT_MODELS[m]);
     expect(missing).toEqual([]);
     // Platform modelleri hesap filtresine girmemeli (hesaplar arası okunurlar; RLS korur).
     expect([...PLATFORM_MODELS].filter((m) => TENANT_MODELS[m])).toEqual([]);
+    expect([...USER_MODELS].filter((m) => TENANT_MODELS[m])).toEqual([]);
     for (const m of Prisma.dmmf.datamodel.models) {
-      if (GLOBAL_MODELS.has(m.name) || PLATFORM_MODELS.has(m.name) || m.name === 'Account') continue;
+      if (GLOBAL_MODELS.has(m.name) || PLATFORM_MODELS.has(m.name) || USER_MODELS.has(m.name) || m.name === 'Account') continue;
       expect([m.name, m.fields.some((f) => f.name === 'accountId')]).toEqual([m.name, true]);
     }
   });

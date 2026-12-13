@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
+import ImageIcon from '@mui/icons-material/ImageOutlined';
 import CheckIcon from '@mui/icons-material/CheckCircleOutline';
 import MissingIcon from '@mui/icons-material/ErrorOutline';
 import { Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, Link, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
@@ -15,19 +16,75 @@ import { useAccountMutation, useBranches, useBusinesses, useMembers } from '../.
 import { useAccess } from '../../lib/session';
 import { SECTORS } from '../auth/SignupPage';
 import { BreakTypesDialog } from './BreaksPanel';
+import { BusinessLogo, LogoDialog } from './settings/BusinessLogo';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
 
-type Form = { name: string; legalName: string; taxNumber: string; taxOffice: string; sector: string; currency: string };
-const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY' };
+type Form = {
+  name: string;
+  legalName: string;
+  taxNumber: string;
+  taxOffice: string;
+  sector: string;
+  currency: string;
+  /** 54. aşama: şirket türü ve iletişim bilgileri. */
+  companyType?: string;
+  address?: string;
+  city?: string;
+  district?: string;
+  phone?: string;
+  contactEmail?: string;
+};
+const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY', companyType: '', address: '', city: '', district: '', phone: '', contactEmail: '' };
+
+/** Şirket türleri (54. aşama). */
+export const COMPANY_TYPE_LABEL: Record<string, string> = {
+  SOLE: 'Şahıs şirketi',
+  LIMITED: 'Limited şirket',
+  JOINT_STOCK: 'Anonim şirket',
+  ORDINARY_PARTNERSHIP: 'Adi ortaklık',
+  COOPERATIVE: 'Kooperatif',
+};
 
 function toForm(b: Business): Form {
-  return { name: b.name, legalName: b.legalName ?? '', taxNumber: b.taxNumber ?? '', taxOffice: b.taxOffice ?? '', sector: b.sector ?? '', currency: b.currency };
+  return {
+    name: b.name,
+    legalName: b.legalName ?? '',
+    taxNumber: b.taxNumber ?? '',
+    taxOffice: b.taxOffice ?? '',
+    sector: b.sector ?? '',
+    currency: b.currency,
+    companyType: b.companyType ?? '',
+    address: b.address ?? '',
+    city: b.city ?? '',
+    district: b.district ?? '',
+    phone: b.phone ?? '',
+    contactEmail: b.contactEmail ?? '',
+  };
 }
 
 /** Boş isteğe bağlı alanlar: eklemede gönderilmez, düzenlemede temizlenir (null). */
 export function businessBody(f: Form, editing: boolean) {
-  const opt = (v: string) => (v.trim() ? v.trim() : editing ? null : undefined);
-  return { name: f.name.trim(), legalName: opt(f.legalName), taxNumber: opt(f.taxNumber), taxOffice: opt(f.taxOffice), sector: opt(f.sector), currency: f.currency };
+  const opt = (v: string | undefined) => (v?.trim() ? v.trim() : editing ? null : undefined);
+  return {
+    name: f.name.trim(),
+    legalName: opt(f.legalName),
+    taxNumber: opt(f.taxNumber),
+    taxOffice: opt(f.taxOffice),
+    sector: opt(f.sector),
+    currency: f.currency,
+    companyType: opt(f.companyType),
+    address: opt(f.address),
+    city: opt(f.city),
+    district: opt(f.district),
+    phone: opt(f.phone),
+    contactEmail: opt(f.contactEmail),
+  };
+}
+
+/** İşletme kartındaki iletişim satırı. */
+export function businessContactLine(b: Business): string {
+  const place = [b.district, b.city].filter(Boolean).join(' / ');
+  return [b.companyType ? COMPANY_TYPE_LABEL[b.companyType] : null, b.address, place || null, b.phone, b.contactEmail].filter(Boolean).join(' · ');
 }
 
 export function BusinessesPage() {
@@ -44,6 +101,8 @@ export function BusinessesPage() {
   }, [list, branches.data, members.data]);
   const [editing, setEditing] = useState<Business | 'new' | null>(null);
   const [breakTypesOf, setBreakTypesOf] = useState<Business | null>(null);
+  const [logoOf, setLogoOf] = useState<string | null>(null);
+  const logoBusiness = logoOf ? list.find((b) => b.id === logoOf) : undefined;
   const canCreate = scopeOf(access, 'BUSINESS_CREATE') === 'ACCOUNT';
   const canUpdate = can(access, 'BUSINESS_UPDATE');
 
@@ -102,11 +161,19 @@ export function BusinessesPage() {
                 <Card component="section" aria-label={`${b.name} işletmesi`} sx={{ height: '100%' }}>
                   <CardContent>
                     <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
-                      <Typography variant="h6" component="h2">
-                        {b.name}
-                      </Typography>
+                      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
+                        <BusinessLogo business={b} />
+                        <Typography variant="h6" component="h2">
+                          {b.name}
+                        </Typography>
+                      </Stack>
                       {canUpdate && (
                         <Stack direction="row">
+                          <Tooltip title="Logo">
+                            <IconButton size="small" onClick={() => setLogoOf(b.id)} aria-label={`${b.name} logosu`}>
+                              <ImageIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
                           <Tooltip title="Mola türleri">
                             <IconButton size="small" onClick={() => setBreakTypesOf(b)} aria-label={`${b.name} mola türleri`}>
                               <BreakIcon fontSize="small" />
@@ -144,6 +211,11 @@ export function BusinessesPage() {
                         {[b.legalName, b.taxOffice && b.taxNumber ? `${b.taxOffice} VD · ${b.taxNumber}` : b.taxNumber].filter(Boolean).join(' · ')}
                       </Typography>
                     )}
+                    {businessContactLine(b) && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {businessContactLine(b)}
+                      </Typography>
+                    )}
                     <Box component="ul" aria-label={`${b.name} fatura bilgisi`} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
                       {checks.map((c) => (
                         <Stack component="li" key={c.label} direction="row" spacing={0.75} alignItems="center">
@@ -169,6 +241,7 @@ export function BusinessesPage() {
         </>
       )}
       {editing && <BusinessDialog business={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {logoBusiness && <LogoDialog business={logoBusiness} onClose={() => setLogoOf(null)} />}
       {breakTypesOf && <BreakTypesDialog businessId={breakTypesOf.id} businessName={breakTypesOf.name} onClose={() => setBreakTypesOf(null)} />}
     </>
   );
@@ -215,6 +288,23 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
                 error={!!taxProblem}
                 helperText={taxProblem ?? 'Şahıs şirketinde T.C. kimlik numarası'}
               />
+            </Stack>
+            <TextField select label="Şirket türü" value={f.companyType ?? ''} onChange={set('companyType')}>
+              <MenuItem value="">Seçilmedi</MenuItem>
+              {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => (
+                <MenuItem key={k} value={k}>
+                  {v}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField label="Adres" value={f.address ?? ''} onChange={set('address')} multiline minRows={2} />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField label="İlçe" value={f.district ?? ''} onChange={set('district')} fullWidth />
+              <TextField label="İl" value={f.city ?? ''} onChange={set('city')} fullWidth />
+            </Stack>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField label="Telefon" type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
+              <TextField label="İletişim e-postası" type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
             </Stack>
             <TextField select label="Para birimi" value={f.currency} onChange={set('currency')}>
               <MenuItem value="TRY">Türk lirası (TRY)</MenuItem>

@@ -171,6 +171,15 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  // 53. aşama
+  WeeklySummarySend: 'accountId',
+  // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
+  MemberPermissionOverride: 'accountId',
+  SupportTicket: 'accountId',
+  SupportMessage: 'accountId',
+  SupportAttachment: 'accountId',
+  BranchWorkingHours: 'accountId',
+  HrScoreSettings: 'accountId',
   EInvoiceSettings: 'accountId',
   IncomingEInvoice: 'accountId',
   IncomingEInvoiceLine: 'accountId',

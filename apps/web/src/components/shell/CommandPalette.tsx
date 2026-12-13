@@ -20,6 +20,7 @@ import { tourForPath } from '../../lib/guides';
 import { useRecordSearch } from '../../lib/pano';
 import { pageIndex, SEARCH_TYPE_LABEL, searchPages, type ShellNavGroup } from '../../lib/shellIndex';
 import { useDebounced } from '../../lib/useDebounced';
+import { settingsPaletteEntries } from '../../pages/panel/settings/settingsIndex';
 import { modKey, PALETTE_EVENT, startTour } from './events';
 
 interface Row {
@@ -42,6 +43,17 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
   const debounced = useDebounced(q, 200);
   const records = useRecordSearch(debounced, open);
   const pages = useMemo(() => pageIndex(groups, access), [groups, access]);
+  /**
+   * Ayar sonuçları: ayarlar merkezinin dizini (54. aşama) ve menüde ayar
+   * sayılan sayfalar. Aynı sayfaya giden menü girişi dizindeki kartla
+   * zaten kapsanıyorsa tekrar gösterilmez.
+   */
+  const settings = useMemo(() => {
+    const fromIndex = settingsPaletteEntries(access);
+    const covered = new Set(fromIndex.map((e) => e.to.split('?')[0]));
+    const fromNav = pages.filter((p) => p.setting && !covered.has(p.to)).map((p) => ({ ...p, id: p.to }));
+    return [...fromIndex, ...fromNav];
+  }, [pages, access]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,8 +88,8 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
     const term = q.trim();
     const pageHits = term ? searchPages(pages.filter((p) => !p.setting), term, 6) : pages.filter((p) => !p.setting).slice(0, 6);
     for (const p of pageHits) out.push({ id: `p:${p.to}`, section: term ? 'Sayfalar' : 'Sık kullanılanlar', title: p.label, subtitle: p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
-    const settingHits = term ? searchPages(pages.filter((p) => p.setting), term, 5) : [];
-    for (const p of settingHits) out.push({ id: `s:${p.to}`, section: 'Ayarlar', title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
+    const settingHits = term ? searchPages(settings, term, 5) : [];
+    for (const p of settingHits) out.push({ id: `s:${p.id}`, section: 'Ayarlar', title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
       for (const g of records.data.groups) {
         for (const h of g.items) {
@@ -95,7 +107,7 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, pages, records.data, debounced, pathname, access]);
+  }, [q, pages, settings, records.data, debounced, pathname, access]);
 
   useEffect(() => {
     if (active >= rows.length) setActive(Math.max(0, rows.length - 1));

@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -76,9 +76,20 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     description: 'Yöneticilerinizin size gönderdiği duyurular.',
   },
   {
+    code: 'SUPPORT',
+    label: 'Destek talepleri',
+    description: 'Destek ekibinin talebinize verdiği yanıtlar ve talebin durumu.',
+    permission: 'SUPPORT_CREATE',
+  },
+  {
     code: 'RELEASE_NOTES',
     label: 'Yenilikler',
     description: 'Uygulamaya eklenen ve sizin işinizi ilgilendiren yenilikler.',
+  },
+  {
+    code: 'WEEKLY_SUMMARY',
+    label: 'Haftalık özet',
+    description: 'Pazartesi sabahı geçen haftanızın özeti: çalışma saatiniz, geç girişleriniz ve tamamladığınız görevler.',
   },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
@@ -88,6 +99,7 @@ export const CATEGORY_CODES = CATEGORIES.map((c) => c.code);
 export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('REMIND_')) return 'REMINDERS';
   if (kind.startsWith('ANNOUNCEMENT')) return 'ANNOUNCEMENTS';
+  if (kind.startsWith('WEEKLY_SUMMARY')) return 'WEEKLY_SUMMARY';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
@@ -100,6 +112,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('STOCK_')) return 'STOCK';
   if (kind.startsWith('AI_')) return 'AI';
   if (kind.startsWith('INSPECTION_')) return 'INSPECTIONS';
+  if (kind.startsWith('SUPPORT_')) return 'SUPPORT';
   if (kind.startsWith('RELEASE_')) return 'RELEASE_NOTES';
   return 'ACCOUNT';
 }

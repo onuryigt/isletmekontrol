@@ -144,7 +144,7 @@ export function matchScore(e: Pick<PageEntry, 'label' | 'group' | 'keywords'>, q
   return 0;
 }
 
-export function searchPages(entries: PageEntry[], q: string, limit = 8): PageEntry[] {
+export function searchPages<T extends PageEntry>(entries: T[], q: string, limit = 8): T[] {
   return entries
     .map((e, i) => ({ e, i, s: matchScore(e, q) }))
     .filter((x) => x.s > 0)

@@ -14,6 +14,7 @@ import { modKey, openPalette } from '../../../components/shell/events';
 import { SectionCard } from '../../../components/ui';
 import { toursFor } from '../../../lib/guides';
 import { can, canAny, isOwner, type PermissionKey } from '../../../lib/permissions';
+import { supportLink } from '../../../lib/phase54';
 import { useReleaseUnread } from '../../../lib/releaseNotes';
 import { useAccess } from '../../../lib/session';
 import { fold } from '../../../lib/shellIndex';
@@ -24,8 +25,8 @@ interface Faq {
   link?: { to: string; label: string; permission?: PermissionKey; anyOf?: PermissionKey[]; ownerOnly?: boolean };
 }
 
-/** Destek talebi sayfası (54. aşama) inince buraya bağlanır. */
-export const SUPPORT_PATH: string | null = null;
+/** Destek talepleri sayfası (54. aşama). */
+export const SUPPORT_PATH = '/panel/destek';
 
 export const FAQS: Faq[] = [
   {
@@ -85,6 +86,7 @@ function linkAllowed(access: Parameters<typeof can>[0], l: NonNullable<Faq['link
 
 export function HelpPage() {
   const { data: access } = useAccess();
+  const canSupport = can(access, 'SUPPORT_CREATE');
   const [q, setQ] = useState('');
   const unread = useReleaseUnread(true).data?.unread ?? 0;
   const tours = toursFor(access);
@@ -120,14 +122,19 @@ export function HelpPage() {
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Destek" subtitle={SUPPORT_PATH ? 'Sorunuzu yazın, yanıtı bildirim olarak alın.' : 'Sorunuz burada yoksa hesap sahibinize ya da yöneticinize yazın.'}>
-            {SUPPORT_PATH ? (
-              <Button component={RouterLink} to={SUPPORT_PATH} variant="outlined" size="small">
-                Destek talebi aç
-              </Button>
+          <SectionCard title="Destek" subtitle={canSupport ? 'Sorunuzu yazın, yanıtı bildirim ve e-postayla alın.' : 'Sorunuz burada yoksa hesap sahibinize ya da yöneticinize yazın.'}>
+            {canSupport ? (
+              <Stack direction="row" spacing={1}>
+                <Button component={RouterLink} to={supportLink('/panel/yardim')} variant="outlined" size="small">
+                  Destek talebi aç
+                </Button>
+                <Button component={RouterLink} to={SUPPORT_PATH} size="small">
+                  Taleplerim
+                </Button>
+              </Stack>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                Hesap ve ödeme konuları için Abonelik sayfasındaki bilgileri kullanın.
+                Destek talebini hesap sahibi ya da yöneticiler açabilir.
               </Typography>
             )}
           </SectionCard>
