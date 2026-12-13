@@ -443,6 +443,10 @@ export const AUDIT_ACTIONS = {
   'pos.item_image_removed': 'Ürün görseli kaldırıldı',
   // POS-2b: seçenek ekleri
   'pos.stock_option_added': 'Stok kartı ürünlere seçenek olarak eklendi',
+  // POS-3 geriye dönük (D3-1)
+  'pos.tables_reordered': 'Masa sırası değiştirildi',
+  'pos.table_archived': 'Masa arşivlendi',
+  'pos.table_restored': 'Masa arşivden geri alındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

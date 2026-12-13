@@ -558,7 +558,7 @@ export function SaleScreen({
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, ...(settings.askCustomerName || ticket.server?.customerName ? { customerName: v.customerName } : {}) });
+        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -567,7 +567,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, settings.askCustomerName, ticket.server, onFatal],
+    [send, onFatal],
   );
 
   const pickWaiter = useCallback(
@@ -954,7 +954,7 @@ export function SaleScreen({
         title="Kişi sayısı ve müşteri"
         askGuests
         guestsRequired={settings.guestCountRequired}
-        askName={settings.askCustomerName || !!ticket.server?.customerName}
+        askName
         initial={{ guestCount: ticket.server?.guestCount ?? null, customerName: ticket.server?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
@@ -971,7 +971,7 @@ export function SaleScreen({
         onClose={() => setWaiterOpen(false)}
         onPick={(id) => void pickWaiter(id)}
       />
-      {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} />}
+      {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       <PaidScreen ticket={paid} onNew={newSale} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer

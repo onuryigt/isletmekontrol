@@ -10,7 +10,18 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import type { SalePackage } from '../../lib/pos';
+import type { StockOutRow } from './posApi';
 import { searchKey } from './ui';
+
+/** D3-8: "Selin Sorumlu · bugün 14:32" (dün ve öncesi tarihle). */
+export function markText(m: { setByName: string; createdAt: string }, now = Date.now()): string {
+  const d = new Date(m.createdAt);
+  const time = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const day = new Date(now);
+  const same = d.toDateString() === day.toDateString();
+  const when = same ? `bugün ${time}` : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${time}`;
+  return `${m.setByName} · ${when}`;
+}
 
 const ALL = '__all__';
 const OUT = '__out__';
@@ -20,12 +31,15 @@ export function StockOutDialog({
   pkg,
   onClose,
   onToggle,
+  loadMarks,
 }: {
   open: boolean;
   pkg: SalePackage | null;
   onClose(): void;
   /** Sunucuya gönderir; hata fırlatırsa satırda gösterilir. `remaining`: ürüne kalan adet sayacı (null: sayaç yok). */
   onToggle(target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null): Promise<void>;
+  /** D3-8: işaretleri kim, ne zaman koydu (GET /pos/stock-outs). Verilmezse gösterilmez. */
+  loadMarks?(): Promise<StockOutRow[]>;
 }) {
   const ds = useDs();
   const titleId = useId();
@@ -33,6 +47,18 @@ export function StockOutDialog({
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [marks, setMarks] = useState<Map<string, StockOutRow>>(new Map());
+  // Pencere açılınca ve paket değişince (işaret eklendi/kaldırıldı) kim/ne zaman yeniden okunur.
+  useEffect(() => {
+    if (!open || !loadMarks) return;
+    let live = true;
+    loadMarks()
+      .then((rows) => live && setMarks(new Map(rows.flatMap((r) => [...(r.menuItemId ? [[r.menuItemId, r] as const] : []), ...(r.optionId ? [[r.optionId, r] as const] : [])]))))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, loadMarks, pkg?.version]);
 
   const groups = pkg?.optionGroups ?? [];
   const usedGroupIds = useMemo(() => new Set((pkg?.items ?? []).flatMap((i) => i.groupIds)), [pkg]);
@@ -111,6 +137,7 @@ export function StockOutDialog({
                     crit={ds.crit}
                     remaining={i.remaining ?? null}
                     onRemaining={(n) => void toggle(i.id, { menuItemId: i.id }, n !== null, n)}
+                    mark={marks.get(i.id)}
                   />
                 ))}
               </Box>
@@ -122,7 +149,7 @@ export function StockOutDialog({
                 </Typography>
                 <Box component="ul" aria-label="Seçenekler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                   {options.map(({ g, o }) => (
-                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy === o.id} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} />
+                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy === o.id} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={marks.get(o.id)} />
                   ))}
                 </Box>
               </Box>
@@ -152,6 +179,7 @@ function Row({
   crit,
   remaining,
   onRemaining,
+  mark,
 }: {
   name: string;
   group?: string;
@@ -163,6 +191,8 @@ function Row({
   /** Yalnız ürün: kalan adet sayacı. */
   remaining?: number | null;
   onRemaining?(n: number | null): void;
+  /** D3-8: işareti koyan ve zamanı. */
+  mark?: StockOutRow;
 }) {
   const id = useId();
   const [draft, setDraft] = useState(remaining === null || remaining === undefined ? '' : String(remaining));
@@ -183,6 +213,11 @@ function Row({
           {group ? `${group}: ` : ''}
           {name}
         </Typography>
+        {mark && (out || remaining != null) && (
+          <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`İşaretleyen: ${markText(mark)}`}>
+            {out ? 'Tükendi' : 'Sayaç'}: {markText(mark)}
+          </Typography>
+        )}
       </Box>
       {onRemaining && !out && (
         <TextField

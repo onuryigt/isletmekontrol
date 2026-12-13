@@ -37,6 +37,7 @@ import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, ROLE_LABEL, type TerminalRole } from './settings';
 import { membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
+import { discardEmptyTickets } from './empty-ticket';
 
 const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -349,9 +350,12 @@ export class PosTicketsService {
       const t = await this.load(tx, ctx, id);
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) await tx.posTicket.update({ where: { id }, data: NO_LOCK });
-      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
+      // D3-4: hiç kalem eklenmeden bırakılan masa adisyonu açık kalmaz.
+      const discarded = mine ? await discardEmptyTickets(tx, { id }, 'released', { name: ctx.staffName, terminalId: ctx.terminalId, membershipId: ctx.membershipId }) : [];
+      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine, discarded: discarded.length > 0 };
     });
     if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
+    if (res.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: res.ticket.tableId });
     return res;
   }
 
@@ -578,7 +582,7 @@ export class PosTicketsService {
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         const r = await this.resolve(tx, ctx, line.menuItemId, dto);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
-        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
+        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
@@ -595,7 +599,7 @@ export class PosTicketsService {
       case 'SET_QUANTITY': {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
-        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
+        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
         if (qty === 0) {
           await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
@@ -765,21 +769,28 @@ export class PosTicketsService {
    * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
    * değişirse paket değişir: `menu` olayı yayılır.
    */
-  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }) {
+  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, existingLine = false) {
     if (!delta) return;
     const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
     if (!row) return;
     const units = Math.ceil(Math.abs(delta));
+    // D3-8: adisyonda zaten olan kalemin adedini artırmak 409 (kalem durur, yalnız artış reddedilir); yeni ekleme 400.
+    const refuse = existingLine ? conflictError : bad;
     if (delta > 0) {
-      if (row.remaining === null || row.remaining <= 0) throw bad('POS_ITEM_UNAVAILABLE', `${name} tükendi.`, { soldOut: true, menuItemId });
+      if (row.remaining === null || row.remaining <= 0) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
       // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
       const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
-      if (!done.count) throw bad('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
+      if (!done.count) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
     } else if (row.remaining !== null) {
       await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
     } else return;
     effects.menu = true;
   }
+}
+
+/** D3-8: var olan kalemin adet artışı reddi (409). */
+function conflictError(code: string, message: string, extra: object = {}) {
+  return new ConflictException({ statusCode: 409, code, message, ...extra });
 }
 
 /** Olay günlüğü için seçimin kısa dökümü. */

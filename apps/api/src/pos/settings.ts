@@ -75,7 +75,15 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  /**
+   * Renk zamanlayıcısının tabanı (D3-13): LAST_ORDER son siparişten (Kardo ile
+   * aynı, K kod/A:145), OPENED masanın açılışından. Bölüm kendi tabanını seçebilir.
+   */
+  colorBase: ColorBase;
 }
+
+export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
+export type ColorBase = (typeof COLOR_BASES)[number];
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
   tableSales: true,
@@ -102,6 +110,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  colorBase: 'LAST_ORDER',
 };
 
 export type SettingKey = keyof PosSettingsValues;
@@ -136,6 +145,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
+  colorBase: COLOR_BASES,
 };
 
 /**

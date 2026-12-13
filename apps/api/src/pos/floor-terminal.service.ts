@@ -12,7 +12,8 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from './events.service';
-import { readFixtures, readRules } from './floor-admin.service';
+import { discardEmptyTickets, EMPTY_TICKET_GRACE_MS } from './empty-ticket';
+import { readColorBase, readFixtures, readRules } from './floor-admin.service';
 import { minutesOpen, tableState } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { StockOutDto } from './pos3.dto';
@@ -33,9 +34,17 @@ export class PosFloorTerminalService {
   }
 
   /** Salon: bölümler (sıralı), masalar ve açık adisyon özetleri. */
-  floor(ctx: StaffCtx) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+  async floor(ctx: StaffCtx) {
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const now = Date.now();
+      // D3-4: kirası dolmuş (terminal kapandı, bağlantı koptu), hiç kalemsiz masa adisyonu açık kalmaz.
+      const swept = await discardEmptyTickets(
+        tx,
+        { branchId: ctx.branchId, openedAt: { lt: new Date(now - EMPTY_TICKET_GRACE_MS) }, OR: [{ lockExpiresAt: null }, { lockExpiresAt: { lt: new Date(now) } }] },
+        'lease_expired',
+        { name: 'Sistem' },
+        new Date(now),
+      );
       const [cfg, areas, tickets] = await Promise.all([
         terminalSettings(tx, ctx.terminalId),
         tx.posArea.findMany({
@@ -84,6 +93,7 @@ export class PosFloorTerminalService {
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
       return {
+        swept: swept.length,
         serverNow: new Date(now).toISOString(),
         settingsVersion: cfg.version,
         areas: areas.map((a) => ({
@@ -93,6 +103,8 @@ export class PosFloorTerminalService {
           gridRows: a.gridRows,
           showPlan: a.showPlan,
           colorRules: readRules(a.colorRules) ?? cfg.settings.colorRules,
+          /** D3-13: renk zamanlayıcısı tabanı (bölüm ya da işletme ayarı). */
+          colorBase: readColorBase(a.colorBase) ?? cfg.settings.colorBase,
           fixtures: readFixtures(a.fixtures),
           tables: a.tables.map((t) => {
             const open = byTable.get(t.id) ?? [];
@@ -109,6 +121,9 @@ export class PosFloorTerminalService {
         quickTickets: quick,
       };
     });
+    const { swept, ...view } = res;
+    if (swept) this.events.publish(ctx.branchId, { type: 'floor' });
+    return view;
   }
 
   /** Masayı temizlendi yap ("temizlenecek" → boş). */

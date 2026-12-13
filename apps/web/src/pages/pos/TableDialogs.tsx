@@ -50,6 +50,9 @@ export function GuestDialog({
     }
   }, [open, initial?.guestCount, initial?.customerName]);
   const missing = askGuests && guestsRequired && !guests;
+  // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
+  // yalnız açıkça "Vazgeç" (henüz adisyon açılmadı). Zorunlu değilken her yolla kapanır.
+  const sticky = askGuests && guestsRequired && !initial?.guestCount;
   const submit = () => {
     if (missing || busy) return;
     onSubmit({ guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
@@ -57,7 +60,8 @@ export function GuestDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? undefined : onClose}
+      onClose={busy || sticky ? undefined : onClose}
+      disableEscapeKeyDown={sticky}
       aria-labelledby={titleId}
       fullWidth
       maxWidth="xs"

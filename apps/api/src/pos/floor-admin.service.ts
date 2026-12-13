@@ -17,7 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { PosEventsService } from './events.service';
-import { AreaOrderDto, BulkTablesDto, CreateAreaDto, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, UpdateAreaDto } from './pos3.dto';
+import { AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, TableOrderDto, UpdateAreaDto, UpdateTableDto } from './pos3.dto';
 import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule } from './settings';
 
 const PERM = 'POS_MANAGE';
@@ -60,6 +60,27 @@ export function layoutProblem(grid: { cols: number; rows: number }, tables: { na
   for (const x of fixtures) {
     const f = footprint(x);
     if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return 'Bir aksesuar ızgaranın dışına taşıyor.';
+  }
+  return null;
+}
+
+/** Ekranda görünen aksesuar adı (yazı aksesuarında yazının kendisi). */
+const FIXTURE_NAME: Record<(typeof FIXTURE_KINDS)[number], string> = {
+  UMBRELLA: 'Şemsiye', CASHIER: 'Kasa', DOOR_OPEN: 'Kapı (açık)', POOL: 'Havuz', EXTINGUISHER: 'Yangın söndürücü', DOOR_CLOSED: 'Kapı (kapalı)', PALLET: 'Palet',
+  DIVIDER_H: 'Bölücü (yatay)', DIVIDER_V: 'Bölücü (dikey)', WC: 'Tuvalet', BAR: 'Bar', KITCHEN: 'Mutfak', PLANT: 'Bitki', STAIRS: 'Merdiven', WINDOW: 'Pencere', LABEL: 'Yazı',
+};
+export const fixtureName = (f: { kind: string; label?: string | null }) => f.label?.trim() || FIXTURE_NAME[f.kind as keyof typeof FIXTURE_NAME] || 'Aksesuar';
+
+/**
+ * Aksesuar–masa çakışması (C·P3-04): aksesuar bir masanın üstüne binemez
+ * (satış ekranında masa kartı aksesuarın altında kalıp dokunulamaz olur).
+ * Hata mesajı ya da null; tasarımcı aynı kuralla canlı uyarı gösterir.
+ */
+export function fixtureClash(tables: { name: string; x: number; y: number; w: number; h: number; rotation: number }[], fixtures: { kind: string; label?: string | null; x: number; y: number; w: number; h: number; rotation: number }[]): string | null {
+  for (const x of fixtures) {
+    const f = footprint(x);
+    const hit = tables.find((t) => overlaps(footprint(t), f));
+    if (hit) return `"${fixtureName(x)}" aksesuarı "${hit.name}" masasının üstüne biniyor.`;
   }
   return null;
 }
@@ -116,7 +137,7 @@ export class PosFloorAdminService {
     return new Map(rows.map((r) => [r.tableId!, r._count._all]));
   }
 
-  private areaView(a: AreaRow, open: Map<string, number>) {
+  private areaView(a: AreaRow, open: Map<string, number>, archivedTables?: { id: string; name: string; seats: number; archivedAt: Date | null }[]) {
     return {
       id: a.id,
       name: a.name,
@@ -125,6 +146,7 @@ export class PosFloorAdminService {
       gridRows: a.gridRows,
       showPlan: a.showPlan,
       colorRules: readRules(a.colorRules),
+      colorBase: readColorBase(a.colorBase),
       fixtures: readFixtures(a.fixtures),
       layoutVersion: a.layoutVersion,
       archived: !!a.archivedAt,
@@ -132,27 +154,33 @@ export class PosFloorAdminService {
       updatedAt: a.updatedAt,
       tables: a.tables
         .filter((t) => !t.archivedAt)
-        .map((t) => ({ id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats, openTickets: open.get(t.id) ?? 0 })),
+        .map((t) => ({ id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats, openTickets: open.get(t.id) ?? 0, dirty: !!t.dirtyAt })),
+      ...(archivedTables ? { archivedTables: archivedTables.map((t) => ({ id: t.id, name: t.name, seats: t.seats, archivedAt: t.archivedAt })) } : {}),
     };
   }
 
   /** Şubenin salonu: bölümler (sıralı), masalar ve işletmenin varsayılan renk kuralları. */
-  plan(access: Access, branchId: string, archived = false) {
+  plan(access: Access, branchId: string, archived = false, archivedTables = false) {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, branchId);
-      const [areas, settings] = await Promise.all([
+      const [areas, settings, gone] = await Promise.all([
         tx.posArea.findMany({
           where: { branchId, ...(archived ? {} : { archivedAt: null }) },
           include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         }),
         tx.posSettings.findUnique({ where: { businessId: b.businessId } }),
+        archivedTables
+          ? tx.posTable.findMany({ where: { branchId, archivedAt: { not: null } }, orderBy: [{ archivedAt: 'desc' }], select: { id: true, areaId: true, name: true, seats: true, archivedAt: true } })
+          : Promise.resolve(null),
       ]);
       const open = await this.openCounts(tx, areas.flatMap((a) => a.tables.map((t) => t.id)));
+      const eff = effectiveSettings({ business: settings?.settings }).values;
       return {
         branch: { id: b.id, name: b.name, businessId: b.businessId },
-        defaultColorRules: effectiveSettings({ business: settings?.settings }).values.colorRules,
-        areas: areas.map((a) => this.areaView(a, open)),
+        defaultColorRules: eff.colorRules,
+        defaultColorBase: eff.colorBase,
+        areas: areas.map((a) => this.areaView(a, open, gone ? gone.filter((t) => t.areaId === a.id) : undefined)),
       };
     });
   }
@@ -195,6 +223,7 @@ export class PosFloorAdminService {
         Object.assign(data, { gridCols: cols, gridRows: rows, layoutVersion: { increment: 1 } });
       }
       if (dto.showPlan !== undefined) data.showPlan = dto.showPlan;
+      if (dto.colorBase !== undefined) data.colorBase = dto.colorBase;
       if (dto.colorRules !== undefined) {
         try {
           data.colorRules = dto.colorRules === null ? Prisma.DbNull : (normalizeColorRules(dto.colorRules) as unknown as Prisma.InputJsonValue);
@@ -244,6 +273,8 @@ export class PosFloorAdminService {
       const problem = layoutProblem({ cols: a.gridCols, rows: a.gridRows }, dto.tables, dto.fixtures);
       if (problem) throw bad('POS_LAYOUT_INVALID', problem);
       if (new Set(dto.fixtures.map((f) => f.id)).size !== dto.fixtures.length) throw bad('POS_LAYOUT_INVALID', 'Aksesuar kimliği tekrar ediyor.');
+      const clashText = fixtureClash(dto.tables, dto.fixtures);
+      if (clashText) throw bad('POS_LAYOUT_FIXTURE_OVERLAP', clashText);
 
       // Verilen kimlikler bu şubenin masaları olmalı (başka bölümden taşıma serbest).
       const givenIds = dto.tables.map((t) => t.id).filter((x): x is string => !!x);
@@ -267,8 +298,13 @@ export class PosFloorAdminService {
       if (givenIds.length) {
         for (const t of known) await tx.posTable.update({ where: { id: t.id }, data: { name: `~${t.id}` } });
       }
-      for (const [i, t] of dto.tables.entries()) {
-        const data = { name: t.name.trim(), shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats, sortOrder: i, areaId: a.id };
+      // Sıra (D3-1): bu bölümün masaları sırasını korur (masa listesinden elle verilir);
+      // yeni ya da başka bölümden gelen masa sona eklenir.
+      const kept = new Map(a.tables.map((t) => [t.id, t.sortOrder]));
+      let next = Math.max(-1, ...a.tables.filter((t) => givenIds.includes(t.id)).map((t) => t.sortOrder)) + 1;
+      for (const t of dto.tables) {
+        const sortOrder = t.id && kept.has(t.id) ? kept.get(t.id)! : next++;
+        const data = { name: t.name.trim(), shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats, sortOrder, areaId: a.id };
         if (t.id) await tx.posTable.update({ where: { id: t.id }, data });
         else await tx.posTable.create({ data: { ...data, accountId: access.accountId, branchId: a.branchId } });
       }
@@ -288,6 +324,71 @@ export class PosFloorAdminService {
     return res.view;
   }
 
+  /**
+   * D3-1: bölümdeki masaların sırası. Liste bölümün bütün etkin masalarını
+   * içermeli (eksik ya da fazla: 400); satış ekranında liste ve "Yerleşim
+   * sırası" bu sırayla gelir.
+   */
+  async reorderTables(access: Access, id: string, dto: TableOrderDto) {
+    const res = await this.db.run(access, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${id}::uuid FOR UPDATE`);
+      const a = await this.area(tx, access, id);
+      const own = new Set(a.tables.map((t) => t.id));
+      if (new Set(dto.ids).size !== dto.ids.length || dto.ids.length !== own.size || dto.ids.some((x) => !own.has(x))) {
+        throw bad('POS_COMMAND_INVALID', 'Sıralama bu bölümün bütün masalarını bir kez içermeli. Sayfayı yenileyip yeniden deneyin.');
+      }
+      for (const [i, tid] of dto.ids.entries()) await tx.posTable.update({ where: { id: tid }, data: { sortOrder: i } });
+      await tx.posArea.update({ where: { id }, data: { updatedByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: 'pos.tables_reordered', entityType: 'PosArea', entityId: id, meta: { count: dto.ids.length } });
+      return { branchId: a.branchId };
+    });
+    this.events.publish(res.branchId, { type: 'floor' });
+    return { ok: true };
+  }
+
+  /**
+   * D3-1: masayı arşivle ya da arşivden geri al. Geri alınan masa bölümünde
+   * eski hücresine (boşsa) ya da ilk boş hücreye döner; şubede aynı adlı
+   * etkin masa varsa 409 POS_TABLE_NAME_TAKEN. Arşivleme krokiden kaldırmakla
+   * aynıdır (açık adisyon varken 409 POS_TABLE_HAS_OPEN).
+   */
+  async updateTable(access: Access, tableId: string, dto: UpdateTableDto) {
+    const res = await this.db.run(access, async (tx) => {
+      const t0 = await tx.posTable.findUnique({ where: { id: tableId }, select: { areaId: true } });
+      if (!t0) throw new NotFoundException('Masa bulunamadı.');
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${t0.areaId}::uuid FOR UPDATE`);
+      const a = await this.area(tx, access, t0.areaId);
+      const t = await tx.posTable.findUniqueOrThrow({ where: { id: tableId } });
+      if (dto.archived === !!t.archivedAt) return { view: null, branchId: a.branchId, changed: false };
+      if (dto.archived) {
+        const busy = await tx.posTicket.count({ where: { tableId, status: 'OPEN' } });
+        if (busy) throw conflict('POS_TABLE_HAS_OPEN', `"${t.name}" masasında açık adisyon var; kaldırılamaz.`);
+        await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: new Date() } });
+      } else {
+        if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Masanın bölümü arşivde; önce bölümü geri alın.');
+        const names = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null }, select: { name: true } });
+        const keys = new Set(names.flatMap((n) => nameKeys(n.name)));
+        if (nameKeys(t.name).some((k) => keys.has(k))) {
+          throw conflict('POS_TABLE_NAME_TAKEN', `Şubede "${t.name}" adlı etkin bir masa var. Önce o masanın adını değiştirin.`);
+        }
+        const grid = { cols: a.gridCols, rows: a.gridRows };
+        const taken = [...a.tables.map(footprint), ...readFixtures(a.fixtures).map(footprint)];
+        const own = footprint(t);
+        const fits = own.x + own.w <= grid.cols && own.y + own.h <= grid.rows && !taken.some((b) => overlaps(b, own));
+        const spot = fits ? own : freeSpot(grid, taken, own.w, own.h) ?? freeSpot(grid, taken);
+        if (!spot) throw bad('POS_LAYOUT_FULL', 'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.');
+        const resized = spot.w !== own.w || spot.h !== own.h;
+        const sortOrder = Math.max(-1, ...a.tables.map((x) => x.sortOrder)) + 1;
+        await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: null, dirtyAt: null, x: spot.x, y: spot.y, sortOrder, ...(resized ? { w: 1, h: 1, rotation: 0 } : {}) } });
+      }
+      const row = await tx.posArea.update({ where: { id: a.id }, data: { layoutVersion: { increment: 1 }, updatedByName: await actorName(tx, access) }, include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } });
+      await audit(tx, access, { action: dto.archived ? 'pos.table_archived' : 'pos.table_restored', entityType: 'PosTable', entityId: tableId, meta: { name: t.name, areaId: a.id } });
+      return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((x) => x.id))), branchId: a.branchId, changed: true };
+    });
+    if (res.changed) this.events.publish(res.branchId, { type: 'floor', tableId });
+    return res.view ?? { ok: true };
+  }
+
   /** Toplu masa: adlar şubede kaldığı numaradan devam eder, ızgarada ilk boş hücrelere yerleşir. */
   async bulkTables(access: Access, id: string, dto: BulkTablesDto) {
     const res = await this.db.run(access, async (tx) => {
@@ -299,7 +400,9 @@ export class PosFloorAdminService {
       const names = new Set(all.flatMap((t) => nameKeys(t.name)));
       const re = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(\\d+)$`, 'i');
       let n = Math.max(0, ...all.map((t) => Number(re.exec(t.name)?.[1] ?? 0)));
-      const taken = a.tables.map(footprint);
+      // Aksesuarların altına masa düşmesin (aksesuar–masa çakışması kaydı bozardı).
+      const taken = [...a.tables.map(footprint), ...readFixtures(a.fixtures).map(footprint)];
+      const base = Math.max(-1, ...a.tables.map((t) => t.sortOrder)) + 1;
       const created: string[] = [];
       for (let i = 0; i < dto.count; i++) {
         const spot = freeSpot({ cols: a.gridCols, rows: a.gridRows }, taken);
@@ -312,7 +415,7 @@ export class PosFloorAdminService {
         while (nameKeys(name).some((k) => names.has(k)));
         nameKeys(name).forEach((k) => names.add(k));
         taken.push(spot);
-        await tx.posTable.create({ data: { accountId: access.accountId, branchId: a.branchId, areaId: a.id, name, x: spot.x, y: spot.y, w: 1, h: 1, seats: dto.seats ?? 4, sortOrder: a.tables.length + i } });
+        await tx.posTable.create({ data: { accountId: access.accountId, branchId: a.branchId, areaId: a.id, name, x: spot.x, y: spot.y, w: 1, h: 1, seats: dto.seats ?? 4, sortOrder: base + i } });
         created.push(name);
       }
       const row = await tx.posArea.update({ where: { id }, data: { layoutVersion: { increment: 1 }, updatedByName: await actorName(tx, access) }, include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } });
@@ -325,3 +428,7 @@ export class PosFloorAdminService {
 }
 
 export type LayoutTable = LayoutTableDto;
+
+export function readColorBase(raw: string | null | undefined): 'OPENED' | 'LAST_ORDER' | null {
+  return raw === 'OPENED' || raw === 'LAST_ORDER' ? raw : null;
+}

@@ -20,6 +20,7 @@ import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
+import { FloorStockOut } from './FloorStockOut';
 import { TopBar } from './TopBar';
 
 type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
@@ -77,6 +78,8 @@ export function TerminalApp({
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [chooser, setChooser] = useState<{ table: FloorTable } | null>(null);
+  // D3-8: masa planından da tükendi penceresi.
+  const [stockOpen, setStockOpen] = useState(false);
 
   const goFloor = useCallback(() => {
     setView({ kind: 'floor' });
@@ -179,6 +182,7 @@ export function TerminalApp({
             onRecent={settings.quickSales ? goQuick : () => undefined}
             onLock={onLock}
             hideTicketButtons
+            onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
           />
           <FloorScreen
             floor={floor.floor}
@@ -223,6 +227,7 @@ export function TerminalApp({
           onSubmit={(v) => void createTicket(opening.table, v)}
         />
       )}
+      {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} terminalId={home.terminal.id} onFatal={onFatal} onClose={() => setStockOpen(false)} />}
       {chooser && (
         <TicketChooser
           open

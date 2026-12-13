@@ -16,3 +16,7 @@ import { PosProfilesService } from './profiles.service';
 
 export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController];
 export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService];
+
+// POS-3 geriye dönük (D3-8): panelde tükendi listesi.
+import { PosStockOutAdminService } from './stock-out-admin.service';
+(POS_PROVIDERS as unknown[]).push(PosStockOutAdminService);

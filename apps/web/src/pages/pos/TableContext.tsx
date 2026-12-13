@@ -75,7 +75,12 @@ export function TableContext({
         aria-label={ticket.guestCount ? `Kişi sayısı ${ticket.guestCount}, değiştir` : 'Kişi sayısı gir'}
         variant={ticket.guestCount ? 'filled' : 'outlined'}
       />
-      {ticket.customerName && <Chip size="small" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} />}
+      {ticket.customerName ? (
+        <Chip size="small" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
+      ) : (
+        // D3-7: ad, açılışta sorulmasa da sonradan verilebilir (Kardo "Adisyona İsim Ver").
+        !readOnly && <Chip size="small" icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
+      )}
       {showWaiter && (
         <Chip size="small" label={`Garson: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
       )}

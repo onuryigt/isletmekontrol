@@ -23,6 +23,8 @@ export const POS_PATHS = {
   floor: '/panel/satis-ekrani/salon',
   /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
   settings: '/panel/satis-ekrani/ayarlar',
+  /** POS-3 geriye dönük (D3-8): şubenin tükendi listesi. */
+  stockOuts: '/panel/satis-ekrani/tukenenler',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;
@@ -147,7 +149,7 @@ export const usePosNotePresets = (businessId: string | undefined, enabled = true
 
 /** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
 export const usePosFloorPlan = (branchId: string | undefined) =>
-  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true })}`, !!branchId);
+  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true, archivedTables: true })}`, !!branchId);
 /** POS-3: işletme geneli ayarlar ve terminal profilleri. */
 export const usePosSettings = (businessId: string | undefined) => usePosQuery<PosSettingsAdmin>('pos-settings', `/pos/settings${financeQs({ businessId })}`, !!businessId);
 

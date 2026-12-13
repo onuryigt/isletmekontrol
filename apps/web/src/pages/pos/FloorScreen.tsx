@@ -14,6 +14,8 @@ import SearchIcon from '@mui/icons-material/Search';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Badge, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -49,6 +51,7 @@ import {
   TICKET_WARNING_LABEL,
   ticketWarnings,
 } from '../../lib/posFloor';
+import { timerMinutes } from '../../lib/posFloor';
 import { useClock } from './hooks';
 import { Kbd, useFocusRing } from './ui';
 
@@ -82,6 +85,10 @@ function readView(): 'plan' | 'list' | null {
 
 export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick }: FloorScreenProps) {
   const ds = useDs();
+  const theme = useTheme();
+  // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
+  const narrow = useMediaQuery(theme.breakpoints.down('md'));
+  const [ticketsOpen, setTicketsOpen] = useState(false);
   useClock(30_000); // süreler yarım dakikada bir tazelensin
   const now = serverNow();
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
@@ -166,7 +173,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
-    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: { xs: '1fr', md: settings.showOpenTickets ? 'minmax(0,1fr) 320px' : '1fr' }, gridTemplateRows: 'minmax(0,1fr)' }}>
+    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) 320px' : '1fr', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0, pb: 0.25 }}>
@@ -208,6 +215,22 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           {onQuick && (
             <Button variant="outlined" color="inherit" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ borderColor: ds.line2 }} endIcon={<Kbd>F4</Kbd>}>
               Hızlı satış
+            </Button>
+          )}
+          {settings.showOpenTickets && narrow && (
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={() => setTicketsOpen(true)}
+              aria-haspopup="dialog"
+              startIcon={
+                <Badge color="warning" badgeContent={openTickets.length} max={99}>
+                  <ReceiptLongOutlinedIcon />
+                </Badge>
+              }
+              sx={{ minHeight: 44, flex: { xs: '1 1 100%', sm: 'none' } }}
+            >
+              Açık adisyonlar · {fmtMoney(openTotal)}
             </Button>
           )}
         </Stack>
@@ -260,28 +283,63 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           )}
         </Box>
       </Box>
-      {settings.showOpenTickets && (
-        <Box component="aside" aria-label="Açık adisyonlar" sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderLeft: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
-          <Stack direction="row" alignItems="baseline" sx={{ px: 2, pt: 1.5, pb: 1 }}>
-            <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, flex: 1 }}>
-              Açık adisyonlar ({openTickets.length})
-            </Typography>
-            <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label="Açık toplam">
-              {fmtMoney(openTotal)}
-            </Typography>
-          </Stack>
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', flex: 1, borderTop: `1px solid ${ds.line}` }}>
-            {openTickets.length ? (
-              openTickets.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => onTicket(ticket)} />)
-            ) : (
-              <Typography component="li" variant="body2" color="text.secondary" sx={{ p: 2 }}>
-                Açık adisyon yok.
-              </Typography>
-            )}
-          </Box>
+      {settings.showOpenTickets && !narrow && (
+        <Box component="aside" aria-label="Açık adisyonlar" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+          <OpenTicketsPanel rows={openTickets} total={openTotal} now={now} membershipId={membershipId} onTicket={onTicket} />
         </Box>
       )}
+      {settings.showOpenTickets && narrow && (
+        <Drawer
+          anchor="bottom"
+          open={ticketsOpen}
+          onClose={() => setTicketsOpen(false)}
+          PaperProps={{ role: 'dialog', 'aria-label': 'Açık adisyonlar', sx: { maxHeight: '85dvh', borderTopLeftRadius: 16, borderTopRightRadius: 16, display: 'flex', flexDirection: 'column', bgcolor: ds.surface } } as object}
+        >
+          <OpenTicketsPanel
+            rows={openTickets}
+            total={openTotal}
+            now={now}
+            membershipId={membershipId}
+            onTicket={(t) => {
+              setTicketsOpen(false);
+              onTicket(t);
+            }}
+            onClose={() => setTicketsOpen(false)}
+          />
+        </Drawer>
+      )}
     </Box>
+  );
+}
+
+/** Açık adisyonlar listesi: geniş ekranda yan panel, dar ekranda alttan çekmece. */
+function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose }: { rows: { ticket: FloorTicket; label: string }[]; total: number; now: number; membershipId: string; onTicket(t: FloorTicket): void; onClose?(): void }) {
+  const ds = useDs();
+  return (
+    <>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
+        <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, flex: 1 }}>
+          Açık adisyonlar ({rows.length})
+        </Typography>
+        <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label="Açık toplam">
+          {fmtMoney(total)}
+        </Typography>
+        {onClose && (
+          <IconButton onClick={onClose} aria-label="Açık adisyonları kapat" sx={{ width: 44, height: 44 }}>
+            <CloseIcon />
+          </IconButton>
+        )}
+      </Stack>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', flex: 1, borderTop: `1px solid ${ds.line}` }}>
+        {rows.length ? (
+          rows.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => onTicket(ticket)} />)
+        ) : (
+          <Typography component="li" variant="body2" color="text.secondary" sx={{ p: 2 }}>
+            Açık adisyon yok.
+          </Typography>
+        )}
+      </Box>
+    </>
   );
 }
 
@@ -367,7 +425,8 @@ function PlanGrid({ area, now, settings, membershipId, onTable, onClean }: { are
           <Box
             key={f.id}
             aria-hidden
-            sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, borderRadius: '8px', border: `1px dashed ${ds.line2}`, color: ds.ink3, fontSize: 12, display: 'grid', placeItems: 'center', textAlign: 'center', p: 0.5 }}
+            data-shape={f.shape ?? 'RECT'}
+            sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, borderRadius: f.shape === 'ROUND' ? '50%' : '8px', border: `1px dashed ${ds.line2}`, color: ds.ink3, fontSize: 12, display: 'grid', placeItems: 'center', textAlign: 'center', p: 0.5 }}
           >
             {f.label || FIXTURE_LABEL[f.kind]}
           </Box>
@@ -415,7 +474,8 @@ export function TableCard({
   const state = tableState(t.tickets, t.dirtyAt);
   const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
-  const timer = colorFor(minutes, rules);
+  // D3-13: zamanlayıcı bölümün tabanıyla (son sipariş / açılış) sayar; hesap istendiyse nötr.
+  const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -453,6 +513,7 @@ export function TableCard({
         onClick={onOpen}
         aria-label={label}
         data-state={state}
+        data-timer={timer ?? undefined}
         sx={{
           width: '100%',
           height: '100%',

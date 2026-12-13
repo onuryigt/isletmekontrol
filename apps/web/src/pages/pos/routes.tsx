@@ -17,6 +17,7 @@ const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => 
 const PosSettingsPage = lazy(() => import('../panel/pos/PosSettingsPage').then((m) => ({ default: m.PosSettingsPage })));
 const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
 const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
+const PosStockOutsPage = lazy(() => import('../panel/pos/PosStockOutsPage').then((m) => ({ default: m.PosStockOutsPage })));
 
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
@@ -28,6 +29,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/salon', permission: 'POS_MANAGE', Page: PosFloorPage },
   { path: 'satis-ekrani/ayarlar', permission: 'POS_MANAGE', Page: PosSettingsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
+  { path: 'satis-ekrani/tukenenler', permission: 'POS_MANAGE', Page: PosStockOutsPage },
 ];
 
 /** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */

@@ -16,6 +16,7 @@ import {
   START_PAGE_LABEL,
   type TerminalRole,
 } from '../../../lib/posFloor';
+import { COLOR_BASE_LABEL } from '../../../lib/posFloor';
 
 export type Layer = Partial<PosSettingsValues>;
 
@@ -100,6 +101,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return autoLockText(value as number);
     case 'colorRules':
       return rulesText(value as ColorRule[]);
+    case 'colorBase':
+      return COLOR_BASE_LABEL[value as PosSettingsValues['colorBase']];
     default:
       return String(value);
   }

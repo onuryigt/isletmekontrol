@@ -10,6 +10,7 @@ import { Fragment } from 'react';
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { AFTER_ORDER_LABEL, AUTO_LOCK_CHOICES, autoLockText, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { COLOR_BASE_LABEL, SETTING_SOON } from '../../../lib/posFloor';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, setKey, valueText } from './settingsLayers';
 
@@ -81,10 +82,12 @@ export function SettingsEditor({
           </TextField>
         );
       }
+      case 'colorBase':
+        return <EnumField label={label} value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -128,6 +131,17 @@ export function SettingsEditor({
                   </Stack>
                 );
               })}
+              {SETTING_SOON.filter((m) => m.group === g).map((m) => (
+                <Stack key={m.key} data-setting-soon={m.key} direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5 }}>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <FormControlLabel control={<Switch checked={false} disabled inputProps={{ 'aria-describedby': `soon-${m.key}` }} />} label={m.label} sx={{ mr: 0 }} />
+                    <Typography id={`soon-${m.key}`} sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
+                      {m.hint}
+                    </Typography>
+                  </Box>
+                  <StatusBadge status="info" label={`Yakında · ${m.stage}`} />
+                </Stack>
+              ))}
             </Stack>
           </Box>
         );
