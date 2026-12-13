@@ -1054,7 +1054,72 @@ export interface SaleListRow {
   discountTotal: number;
   cancelledAt: string | null;
   itemCount: number;
+  /** Kasadaki garson (eşlenmişse personelin adı). */
+  staffName: string | null;
   payments: { method: string; label: string; amount: number }[];
+}
+
+export interface SaleDetail {
+  id: string;
+  externalId: string;
+  receiptNo: string | null;
+  branchName: string;
+  soldAt: string;
+  type: SaleType;
+  status: SaleStatus;
+  total: number;
+  discountTotal: number;
+  taxTotal: number | null;
+  cancelledAt: string | null;
+  staffName: string | null;
+  staffMapped: boolean;
+  items: { name: string; category: string | null; productCode: string | null; quantity: number; unitPrice: number; total: number; taxRateBp: number | null; staffName: string | null }[];
+  payments: { method: string; label: string; amount: number }[];
+}
+
+export interface StaffSalesRow {
+  membershipId: string | null;
+  name: string;
+  mapped: boolean;
+  net: number;
+  receipts: number;
+  avgBasket: number;
+  itemsPerReceipt: number;
+  discount: number;
+  share: number;
+}
+
+/** Satış kırılımları (yoğunluk, garson, KDV, indirim). Tutarlar kuruş. */
+export interface SalesBreakdown {
+  period: { from: string; to: string; timeZone: string };
+  /** weekday: 1 = Pazartesi … 7 = Pazar; avgNet: o günlerin ortalaması. */
+  heatmap: { weekday: number; hour: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
+  weekdays: { weekday: number; label: string; days: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
+  staff: StaffSalesRow[];
+  tax: { rateBp: number | null; label: string; gross: number; base: number | null; tax: number | null }[];
+  taxTotals: { gross: number; base: number; tax: number; unknownGross: number };
+  discount: { total: number; receipts: number; rate: number };
+}
+
+/** Tek ürünün satış ayrıntısı. */
+export interface SalesProductDetail {
+  period: { from: string; to: string; timeZone: string };
+  previousPeriod: { from: string; to: string };
+  name: string;
+  code: string | null;
+  category: string | null;
+  quantity: number;
+  revenue: number;
+  receipts: number;
+  avgPrice: number;
+  previous: { quantity: number; revenue: number };
+  change: { quantity: number | null; revenue: number | null };
+  revenueShare: number;
+  receiptShare: number;
+  days: { day: string; quantity: number; revenue: number }[];
+  hours: { hour: number; quantity: number }[];
+  branches: { branchId: string; branchName: string; quantity: number; revenue: number }[];
+  staff: { membershipId: string | null; name: string; mapped: boolean; quantity: number; revenue: number }[];
 }
 
 // ---- Genel bakış: günlük satış ve personel maliyeti ----

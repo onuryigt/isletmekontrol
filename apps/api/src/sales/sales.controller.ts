@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
+import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
 import { FIELD_LABEL, MAPPING_FIELDS } from './mapping';
 import { SalesReportsService } from './sales-reports.service';
 import { SalesSourcesService } from './sources.service';
@@ -86,6 +86,18 @@ export class SalesController {
   @Get('summary')
   summary(@CurrentAccess() access: Access, @Query() q: SalesSummaryQueryDto) {
     return this.reports.summary(access, q);
+  }
+
+  /** Yoğunluk (gün × saat), garson, KDV ve indirim kırılımları. */
+  @Get('breakdown')
+  breakdown(@CurrentAccess() access: Access, @Query() q: SalesQueryDto) {
+    return this.reports.breakdown(access, q);
+  }
+
+  /** Tek ürünün satış ayrıntısı. */
+  @Get('product')
+  product(@CurrentAccess() access: Access, @Query() q: SalesProductQueryDto) {
+    return this.reports.product(access, q);
   }
 
   @Get('export')
