@@ -66,6 +66,7 @@ import {
 } from '../../lib/posHub';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { coveredBranches, missingZDays, missingZText, nextSyncText, reconcileSummary, reconcileText, worstText } from './posHubInsights';
 
 type TabKey = 'kaynaklar' | 'eslemeler' | 'mutabakat';
 const TABS: { key: TabKey; label: string }[] = [
@@ -223,6 +224,7 @@ function SourceCard({ source: s, highlighted, onEdit, onMappings }: { source: Po
               ? `Son çekme ${ago(s.sync.lastRun.at)}: ${s.sync.lastRun.ok ? `${s.sync.lastRun.created} yeni, ${s.sync.lastRun.updated} güncellenen fiş` : 'başarısız'}${s.sync.lastRun.ok && !s.sync.lastRun.done ? ', kalanı sonraki çekmede gelecek' : ''}.`
               : 'Henüz çekme yapılmadı.'}
             {s.sync.secretHint && ` Anahtar: ${s.sync.secretHint}.`}
+            {nextSyncText(s.sync, new Date()) && ` ${nextSyncText(s.sync, new Date())}.`}
           </Typography>
         )}
         {s.sync?.lastError && s.sync.failures > 0 && (
@@ -826,6 +828,9 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
   const remove = useAccountMutation<string>((a, id) => a.delete(`/pos-hub/day-closes/${id}`), ['pos-day-closes']);
   const groups = closes.data?.groups ?? [];
   const mismatched = groups.filter((g) => g.status === 'MISMATCH');
+  const summary = reconcileSummary(groups);
+  const scope = coveredBranches(sources, openBranches).filter((b) => !branchId || b.id === branchId);
+  const missingZ = closes.data && rangeOk ? missingZDays(groups, scope, from, to, lastDays(1).to) : [];
 
   return (
     <Stack spacing={3}>
@@ -857,6 +862,17 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         {closes.data && groups.length === 0 && (
           <Typography variant="body2" color="text.secondary">
             Bu aralıkta gün sonu raporu yok.
+          </Typography>
+        )}
+        {groups.length > 0 && (
+          <Typography variant="body2" aria-label="Mutabakat özeti" sx={{ mb: 1.5 }}>
+            {reconcileText(summary)}
+            {worstText(summary) && ` ${worstText(summary)}`}
+          </Typography>
+        )}
+        {missingZ.length > 0 && (
+          <Typography variant="body2" color="warning.main" aria-label="Eksik Z raporları" sx={{ mb: 1.5 }}>
+            Z raporu olmayan gün: {missingZText(missingZ)}. Bu günler karşılaştırılamaz; kasa göndermiyorsa Z raporunu elle girin.
           </Typography>
         )}
         {groups.length > 0 && (
