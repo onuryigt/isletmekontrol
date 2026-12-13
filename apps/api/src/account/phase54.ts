@@ -6,6 +6,9 @@ import { PermissionOverridesController } from '../access/permission-overrides.co
 import { PermissionOverridesService } from '../access/permission-overrides';
 import { AuditTrailController } from '../audit/audit.controller';
 import { AuditTrailService } from '../audit/audit-trail.service';
+import { PlatformSupportService } from '../support/platform-support.service';
+import { PlatformSupportController, SupportController } from '../support/support.controller';
+import { SupportService } from '../support/support.service';
 import { SettingsController } from '../settings/settings.controller';
 import { SettingsService } from '../settings/settings.service';
 import { AccountController } from './account.controller';
@@ -13,5 +16,5 @@ import { AccountFileStorage } from './account-files';
 import { AccountService } from './account.service';
 import { SessionsService } from './sessions.service';
 
-export const PHASE54_CONTROLLERS = [AccountController, SettingsController, PermissionOverridesController, AuditTrailController];
-export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService, PermissionOverridesService, AuditTrailService];
+export const PHASE54_CONTROLLERS = [AccountController, SettingsController, PermissionOverridesController, AuditTrailController, SupportController, PlatformSupportController];
+export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService, PermissionOverridesService, AuditTrailService, SupportService, PlatformSupportService];

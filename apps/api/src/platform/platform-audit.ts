@@ -31,6 +31,12 @@ export const PLATFORM_ACTIONS = {
   'view.started': 'Salt okunur görüntüleme başladı',
   'view.ended': 'Salt okunur görüntüleme bitti',
   'view.request': 'Görüntüleme sırasında sayfa açıldı',
+  // Destek kutusu (54. aşama)
+  'support.listed': 'Destek talepleri görüntülendi',
+  'support.viewed': 'Destek talebi görüntülendi',
+  'support.replied': 'Destek talebi yanıtlandı',
+  'support.status_changed': 'Destek talebinin durumu değişti',
+  'support.attachment_viewed': 'Destek talebinin eki açıldı',
   // Sunucudaki scripts/platform-admin.js komutları
   'cli.admin_added': 'Sunucudan yönetici eklendi',
   'cli.admin_removed': 'Sunucudan yönetici kaldırıldı',

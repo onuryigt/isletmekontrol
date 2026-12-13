@@ -1,0 +1,238 @@
+/**
+ * 54. aşama: destek talebi. Hesap tarafı (talep, yazışma, ek, görünürlük),
+ * platform destek kutusu (liste, yanıt, durum), yanıt bildirimi ve e-postası,
+ * e-postayla yanıt ucu (varsayılan kapalı) ve hesaplar arası ayrım.
+ */
+import { INestApplication } from '@nestjs/common';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from 'pg';
+import request from 'supertest';
+
+import { MemoryMailSender } from '../src/mail/mail';
+import { totpCode } from '../src/platform/totp';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const platformAdminCli = require('../scripts/platform-admin.js') as {
+  run: (url: string, opts: { command: string; email?: string; role: string }, out?: (s: string) => void) => Promise<unknown>;
+};
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)]);
+
+describe('Destek talebi', () => {
+  let app: INestApplication;
+  const mail = new MemoryMailSender();
+  let A: SignedUp;
+  let B: SignedUp;
+  let helper: SignedUp;
+  let helperSession: string;
+  let branchMgr: { token: string; membershipId: string };
+  let branchMgr2: { token: string; membershipId: string };
+  let staff: { token: string; membershipId: string };
+  let uploadDir: string;
+  const saved = { ...process.env };
+  const api = (p: { token: string }, account: SignedUp = A) => as(app, p.token, account.accountId);
+
+  const pf = (session?: string) => {
+    const server = app.getHttpServer();
+    const wrap = (r: request.Test) => {
+      r.set('Authorization', `Bearer ${helper.token}`);
+      if (session) r.set('X-Platform-Session', session);
+      return r;
+    };
+    return { get: (u: string) => wrap(request(server).get(u)), post: (u: string) => wrap(request(server).post(u)) };
+  };
+
+  async function invite(roleName: string, units: object[], name: string) {
+    const roles = await api(A).get('/roles').expect(200);
+    const role = roles.body.find((r: any) => r.name === roleName);
+    const inv = await api(A).post('/invitations').send({ email: uniqueEmail('destek'), roleId: role.id, units }).expect(201);
+    const acc = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token: inv.body.token, fullName: name, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    return { token: acc.body.accessToken as string, membershipId: acc.body.membershipId as string };
+  }
+
+  beforeAll(async () => {
+    uploadDir = mkdtempSync(join(tmpdir(), 'destek-'));
+    process.env.UPLOAD_DIR = uploadDir;
+    process.env.SUPPORT_TEAM_EMAIL = 'ekip@destek.test';
+    app = await createTestApp({ mail });
+    A = await signup(app, 'Destek Kafe');
+    B = await signup(app, 'Başka Kafe');
+    helper = await signup(app, 'Platform Ofisi');
+    await platformAdminCli.run(testEnv().ownerUrl, { command: 'ekle', email: helper.email, role: 'destek' }, () => undefined);
+    const setup = await pf().post('/platform/2fa/setup').send({ password: 'parola-12345' }).expect(200);
+    helperSession = (await pf().post('/platform/2fa/confirm').send({ code: totpCode(setup.body.secret, new Date()) }).expect(200)).body.platformSession;
+    branchMgr = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Şube Müdürü Kişi');
+    branchMgr2 = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'İkinci Müdür');
+    staff = await invite('Personel', [{ branchId: A.branchId }], 'Personel Kişi');
+  });
+  afterAll(async () => {
+    await app.close();
+    process.env = saved;
+    rmSync(uploadDir, { recursive: true, force: true });
+  });
+
+  let ticketId: string;
+
+  it('şube müdürü dosyalı talep açar; bağlam kendiliğinden eklenir; ekibe e-posta gider', async () => {
+    mail.sent.length = 0;
+    const res = await api(branchMgr)
+      .post('/support/tickets')
+      .set('User-Agent', 'Mozilla/5.0 Test')
+      .field('category', 'TECHNICAL')
+      .field('subject', 'Kasa bağlantısı kopuyor')
+      .field('body', 'Akşamları kasa verisi gelmiyor.')
+      .field('phone', '+90 555 000 00 00')
+      .field('context', JSON.stringify({ page: '/panel/kasa', appVersion: '1.2.3', screen: '1280x800' }))
+      .attach('file', PNG, 'ekran.png')
+      .expect(201);
+    ticketId = res.body.id;
+    expect(res.body).toMatchObject({ number: 1, status: 'OPEN', categoryLabel: 'Teknik destek', createdByName: 'Şube Müdürü Kişi' });
+    expect(res.body.context).toMatchObject({ page: '/panel/kasa', appVersion: '1.2.3', userAgent: 'Mozilla/5.0 Test', accountName: 'Destek Kafe', role: 'Şube Müdürü' });
+    expect(res.body.messages[0].attachments[0]).toMatchObject({ fileName: 'ekran.png', mime: 'image/png' });
+    expect(JSON.stringify(res.body)).not.toMatch(/storageKey|replySecret/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mail.sent.find((m) => m.to === 'ekip@destek.test')?.subject).toContain('Destek Kafe #1');
+
+    const file = await api(branchMgr).get(`/support/attachments/${res.body.messages[0].attachments[0].id}`).expect(200);
+    expect(file.headers['content-security-policy']).toContain('sandbox');
+  });
+
+  it('doğrulama: geçersiz tür, kısa açıklama, izin verilmeyen dosya', async () => {
+    await api(branchMgr).post('/support/tickets').send({ category: 'BASKA', subject: 'Konu', body: 'Uzun açıklama' }).expect(400);
+    await api(branchMgr).post('/support/tickets').send({ category: 'SETUP', subject: 'Konu', body: 'k' }).expect(400);
+    await api(branchMgr)
+      .post('/support/tickets')
+      .field('category', 'SETUP')
+      .field('subject', 'Kurulum')
+      .field('body', 'Kurulum yardımı lazım.')
+      .attach('file', Buffer.from('<svg/>'), 'x.svg')
+      .expect(400);
+  });
+
+  it('görünürlük: kişi kendi talebini görür; sahip hepsini; personel açamaz', async () => {
+    await api(staff).get('/support/tickets').expect(403);
+    await api(staff).post('/support/tickets').send({ category: 'SETUP', subject: 'Konu', body: 'Açıklama metni' }).expect(403);
+    const other = await api(branchMgr2).get('/support/tickets').expect(200);
+    expect(other.body.items).toHaveLength(0);
+    await api(branchMgr2).get(`/support/tickets/${ticketId}`).expect(404);
+    await api(branchMgr2).post(`/support/tickets/${ticketId}/messages`).send({ body: 'araya girdim' }).expect(404);
+    const owner = await api(A).get('/support/tickets').expect(200);
+    expect(owner.body.seesAll).toBe(true);
+    expect(owner.body.items.map((t: any) => t.id)).toContain(ticketId);
+  });
+
+  it('platform kutusu listeler, yanıtlar: bildirim ve e-posta gider, durum Yanıtlandı olur', async () => {
+    await pf().get('/platform/support/tickets').expect(401); // 2FA oturumu yok
+    const list = await pf(helperSession).get('/platform/support/tickets?status=open').expect(200);
+    expect(list.body.items.map((t: any) => t.id)).toContain(ticketId);
+    expect(list.body.openCount).toBeGreaterThan(0);
+    const detail = await pf(helperSession).get(`/platform/support/tickets/${ticketId}`).expect(200);
+    expect(detail.body.account.name).toBe('Destek Kafe');
+    expect(detail.body.messages).toHaveLength(1);
+
+    mail.sent.length = 0;
+    const r = await pf(helperSession).post(`/platform/support/tickets/${ticketId}/reply`).send({ body: 'Kasa ajanını güncelleyin lütfen.' }).expect(200);
+    expect(r.body.status).toBe('ANSWERED');
+    await new Promise((res) => setTimeout(res, 50));
+    const sent = mail.sent.find((m) => /yanıtlandı/.test(m.subject))!;
+    expect(sent.text).toContain('Kasa ajanını güncelleyin');
+    // E-postayla yanıt kapalı: özel yanıt adresi yok.
+    expect(sent.replyTo).toBeUndefined();
+
+    const notes = await api(branchMgr).get('/notifications?limit=5').expect(200);
+    const items = Array.isArray(notes.body) ? notes.body : notes.body.items;
+    expect(items[0]).toMatchObject({ kind: 'SUPPORT_REPLY', entityType: 'SUPPORT_TICKET', entityId: ticketId });
+
+    const mine = await api(branchMgr).get(`/support/tickets/${ticketId}`).expect(200);
+    expect(mine.body.messages.map((m: any) => m.fromSupport)).toEqual([false, true]);
+    expect(mine.body.messages[1].authorName).toBe('Destek ekibi');
+
+    // Hesabın işlem kaydında "Destek ekibi" görünür.
+    const log = await api(A).get('/audit-trail?action=support.').expect(200);
+    const replied = log.body.items.find((i: any) => i.action === 'support.replied');
+    expect(replied.actor.fullName).toBe('Destek ekibi');
+  });
+
+  it('müşteri yazınca talep yeniden açılır; kapatır, yeniden yazınca açılır', async () => {
+    const m = await api(branchMgr).post(`/support/tickets/${ticketId}/messages`).field('body', 'Güncelledim, düzeldi.').attach('file', PNG, 'son.png').expect(200);
+    expect(m.body.status).toBe('OPEN');
+    expect(m.body.messages[2].attachments).toHaveLength(1);
+    const closed = await api(branchMgr).post(`/support/tickets/${ticketId}/close`).expect(200);
+    expect(closed.body.status).toBe('CLOSED');
+    const reopened = await api(branchMgr).post(`/support/tickets/${ticketId}/messages`).send({ body: 'Yine oldu.' }).expect(200);
+    expect(reopened.body.status).toBe('OPEN');
+    const st = await pf(helperSession).post(`/platform/support/tickets/${ticketId}/status`).send({ status: 'CLOSED' }).expect(200);
+    expect(st.body).toMatchObject({ status: 'CLOSED', closedBySupport: true });
+  });
+
+  it('e-postayla yanıt ucu varsayılan kapalıdır', async () => {
+    await request(app.getHttpServer()).post('/support/inbound-email').send({ to: 'x@y.z', from: 'a@b.c', text: 'merhaba' }).expect(404);
+  });
+
+  it('e-postayla yanıt (sahte sürücü): doğru adres, gizli anahtar ve gönderen gerekir', async () => {
+    process.env.SUPPORT_INBOUND_DRIVER = 'fake';
+    process.env.SUPPORT_INBOUND_SECRET = 'gelen-posta-test-anahtari';
+    process.env.SUPPORT_REPLY_ADDRESS = 'destek@destek.test';
+    try {
+      mail.sent.length = 0;
+      await pf(helperSession).post(`/platform/support/tickets/${ticketId}/reply`).send({ body: 'Tekrar bakalım.' }).expect(200);
+      await new Promise((r) => setTimeout(r, 50));
+      const sent = mail.sent.find((m) => /yanıtlandı/.test(m.subject))!;
+      expect(sent.replyTo).toMatch(/^destek\+[0-9a-f]{52}@destek\.test$/);
+      const me = await api(branchMgr).get('/me').expect(200);
+      const from = `Şube Müdürü <${me.body.user.email}>`;
+      const inbound = (secret: string, body: object) =>
+        request(app.getHttpServer()).post('/support/inbound-email').set('X-Support-Inbound-Secret', secret).send(body);
+
+      await inbound('yanlis', { to: sent.replyTo, from, text: 'Merhaba' }).expect(403);
+      expect((await inbound('gelen-posta-test-anahtari', { to: sent.replyTo, from: 'baskasi@ornek.test', text: 'Merhaba' }).expect(200)).body.accepted).toBe(false);
+      const forged = sent.replyTo!.replace(/([0-9a-f])@/, (_, c) => `${c === '0' ? '1' : '0'}@`);
+      expect((await inbound('gelen-posta-test-anahtari', { to: forged, from, text: 'Merhaba' }).expect(200)).body.accepted).toBe(false);
+      const ok = await inbound('gelen-posta-test-anahtari', { to: sent.replyTo, from, text: 'E-postadan yazıyorum.\n\n12 Ara 2026 tarihinde Destek yazdı:\n> Tekrar bakalım.' }).expect(200);
+      expect(ok.body.accepted).toBe(true);
+      const t = await api(branchMgr).get(`/support/tickets/${ticketId}`).expect(200);
+      const last = t.body.messages[t.body.messages.length - 1];
+      expect(last).toMatchObject({ channel: 'EMAIL', body: 'E-postadan yazıyorum.', fromSupport: false });
+      expect(t.body.status).toBe('OPEN');
+    } finally {
+      delete process.env.SUPPORT_INBOUND_DRIVER;
+      delete process.env.SUPPORT_INBOUND_SECRET;
+      delete process.env.SUPPORT_REPLY_ADDRESS;
+    }
+  });
+
+  it('hesaplar arası ayrım: B hesabı A talebini, ekini göremez; veritabanı da vermez; müşteri platform kutusuna giremez', async () => {
+    await api(B, B).get(`/support/tickets/${ticketId}`).expect(404);
+    await api(B, B).post(`/support/tickets/${ticketId}/messages`).send({ body: 'merhaba' }).expect(404);
+    await api(B, B).post(`/support/tickets/${ticketId}/close`).expect(404);
+    expect((await api(B, B).get('/support/tickets').expect(200)).body.items).toHaveLength(0);
+    const a = await api(A).get(`/support/tickets/${ticketId}`).expect(200);
+    await api(B, B).get(`/support/attachments/${a.body.messages[0].attachments[0].id}`).expect(404);
+    await as(app, A.token).get('/platform/support/tickets').expect(403);
+
+    const db = new Client({ connectionString: testEnv().appUrl });
+    await db.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(`SELECT set_config('app.account_id', $1, true)`, [B.accountId]);
+      for (const t of ['support_tickets', 'support_messages', 'support_attachments']) {
+        expect((await db.query(`SELECT id FROM ${t}`)).rows).toHaveLength(0);
+      }
+      await expect(db.query(`SELECT * FROM platform_support_tickets(NULL, 'all', 10, 0)`)).rejects.toThrow();
+      await db.query('ROLLBACK');
+      // Destek yazışması değiştirilemez.
+      await db.query('BEGIN');
+      await db.query(`SELECT set_config('app.account_id', $1, true)`, [A.accountId]);
+      await expect(db.query(`UPDATE support_messages SET body = 'x'`)).rejects.toThrow();
+      await db.query('ROLLBACK');
+    } finally {
+      await db.end();
+    }
+  });
+});
