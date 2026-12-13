@@ -141,13 +141,10 @@ export class PosFloorTerminalService {
       }
       const where = dto.menuItemId ? { branchId: ctx.branchId, menuItemId: dto.menuItemId } : { branchId: ctx.branchId, optionId: dto.optionId! };
       const existing = await tx.posStockOut.findFirst({ where });
-      if (dto.out && !existing) {
-        await tx.posStockOut.create({ data: { accountId: ctx.accountId, ...where, name, setByMembershipId: ctx.membershipId, setByName: ctx.staffName } });
-      } else if (!dto.out && existing) {
-        await tx.posStockOut.delete({ where: { id: existing.id } });
-      } else {
-        return { changed: false, name };
-      }
+      // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
+      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
+      const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
+      if (!created?.count && !removed?.count) return { changed: false, name };
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName } });
       return { changed: true, name };
     });

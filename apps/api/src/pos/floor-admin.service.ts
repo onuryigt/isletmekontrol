@@ -31,6 +31,16 @@ export function footprint(t: { x: number; y: number; w: number; h: number; rotat
   return { x: t.x, y: t.y, w: turned ? t.h : t.w, h: turned ? t.w : t.h };
 }
 
+/**
+ * Ad karşılaştırma anahtarları: Türkçe küçük harf ve veritabanının tekil
+ * dizinindeki `lower()` karşılığı. İkisinden biri eşleşirse ad aynı sayılır
+ * (ör. "MASI" ile "masi": Türkçede farklı, dizinde aynı).
+ */
+const nameKeys = (name: string) => {
+  const n = name.trim();
+  return [n.toLocaleLowerCase('tr'), n.toLowerCase()];
+};
+
 const overlaps = (a: ReturnType<typeof footprint>, b: ReturnType<typeof footprint>) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Yerleşim denetimi (saf): ızgara sınırı, masa çakışması, ad tekilliği. Hata mesajı ya da null. */
@@ -38,9 +48,9 @@ export function layoutProblem(grid: { cols: number; rows: number }, tables: { na
   const names = new Set<string>();
   const boxes: { name: string; f: ReturnType<typeof footprint> }[] = [];
   for (const t of tables) {
-    const key = t.name.trim().toLocaleLowerCase('tr');
-    if (names.has(key)) return `"${t.name}" adı iki masada kullanılmış.`;
-    names.add(key);
+    const keys = nameKeys(t.name);
+    if (keys.some((k) => names.has(k))) return `"${t.name}" adı iki masada kullanılmış.`;
+    keys.forEach((k) => names.add(k));
     const f = footprint(t);
     if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return `"${t.name}" ızgaranın dışına taşıyor.`;
     const hit = boxes.find((b) => overlaps(b.f, f));
@@ -242,8 +252,8 @@ export class PosFloorAdminService {
 
       // Şubede ad tekilliği (bu bölüm dışındaki masalarla).
       const others = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null, areaId: { not: a.id }, id: { notIn: givenIds } }, select: { name: true } });
-      const otherNames = new Set(others.map((o) => o.name.toLocaleLowerCase('tr')));
-      const clash = dto.tables.find((t) => otherNames.has(t.name.trim().toLocaleLowerCase('tr')));
+      const otherNames = new Set(others.flatMap((o) => nameKeys(o.name)));
+      const clash = dto.tables.find((t) => nameKeys(t.name).some((k) => otherNames.has(k)));
       if (clash) throw bad('POS_TABLE_NAME_TAKEN', `"${clash.name}" adı şubenin başka bir bölümünde kullanılıyor.`);
 
       // Listede olmayanlar arşivlenir (açık adisyon yoksa).
@@ -283,7 +293,7 @@ export class PosFloorAdminService {
       if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
       const prefix = dto.prefix?.trim() || 'Masa';
       const all = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null }, select: { name: true } });
-      const names = new Set(all.map((t) => t.name.toLocaleLowerCase('tr')));
+      const names = new Set(all.flatMap((t) => nameKeys(t.name)));
       const re = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(\\d+)$`, 'i');
       let n = Math.max(0, ...all.map((t) => Number(re.exec(t.name)?.[1] ?? 0)));
       const taken = a.tables.map(footprint);
@@ -296,8 +306,8 @@ export class PosFloorAdminService {
         }
         let name: string;
         do name = `${prefix} ${++n}`;
-        while (names.has(name.toLocaleLowerCase('tr')));
-        names.add(name.toLocaleLowerCase('tr'));
+        while (nameKeys(name).some((k) => names.has(k)));
+        nameKeys(name).forEach((k) => names.add(k));
         taken.push(spot);
         await tx.posTable.create({ data: { accountId: access.accountId, branchId: a.branchId, areaId: a.id, name, x: spot.x, y: spot.y, w: 1, h: 1, seats: dto.seats ?? 4, sortOrder: a.tables.length + i } });
         created.push(name);

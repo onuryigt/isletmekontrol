@@ -493,7 +493,16 @@ export class PosTerminalController {
   @Get('terminal/settings')
   async terminalSettings(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
     const ctx = await this.auth.staff(authorization, session);
-    return this.floor.settings(ctx);
+    const branch = { id: ctx.branchId, businessId: ctx.businessId };
+    return {
+      ...(await this.floor.settings(ctx)),
+      // Giriş yapan personelin satış ekranındaki ek yetkileri (düğmeler buna göre görünür; sunucu yine denetler).
+      can: {
+        takeover: ctx.access.coversBranch('POS_TABLE_TAKEOVER', branch),
+        stockOut: ctx.access.coversBranch('POS_STOCK_OUT', branch),
+        assignWaiter: ctx.access.coversBranch('POS_ASSIGN_WAITER', branch),
+      },
+    };
   }
 
   @Get('floor')

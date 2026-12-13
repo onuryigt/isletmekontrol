@@ -43,6 +43,7 @@ export function posKit(app: () => INestApplication, owner: () => SignedUp) {
     return {
       get: (url: string) => wrap(request(server()).get(url)),
       post: (url: string) => wrap(request(server()).post(url)),
+      put: (url: string) => wrap(request(server()).put(url)),
     };
   }
 
