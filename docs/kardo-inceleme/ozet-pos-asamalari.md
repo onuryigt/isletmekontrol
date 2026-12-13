@@ -36,6 +36,18 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - **POS-4/8:** `pos_action_requests` + `pos_approval_settings` (uzaktan onay), `register_closing_banks`, `register_opening_logs`, `receipts/amount_mismatches`; raporlar: ikram, kuver, iptal edilen ürünler, fiyat değişiklikleri, masa özeti.
 - **POS-7:** paket platformları: Getir, Yemek Sepeti, Trendyol, Migros, Fuudy, Delivery Hero, Hesap Kurye, Maxi Jet; `delivery_requests`.
 
+## Kod incelemesinden (pos/14) aşamalara ekler
+- **POS-1:** iki kip (yerel SignalR sunucusu / bulut ActionCable, port ≥5000 kuralı); üç kabuk köprüsü (WebView2, CefSharp, React Native): zil, en üstte tutma, barkod, tartı; 8 dil.
+- **POS-2:** marş numarası her zaman açık gönderilir; atla geri alınamaz, fiyat kalır; ödeme/kapatma öncesi bekleyen marş sorusu.
+- **POS-3:** kalem `draft`→`approved`; kilit 4 sn kalp atışı, 500 ms bırakma, devralma, 423 sebepleri; açık adisyona itme yok; masa rengi son siparişe göre, hesap fişi sonrası 5 dk gri.
+- **POS-4:** onay kapısı (7 tür, 202 `pending_approval`, `reason_required`, yerinde PIN); taşıma yalnız boş masaya, birleştirme yalnız dolu masaya; indirimde doğrulama yok; 2500/25 sınır çelişkisi.
+- **POS-5:** üç ödeme biçimi (tam/kalem/tutar); 1/n 2–999, kuruş farkı son kişide; para üstü kaydedilmiyor, bahşiş yok; kart cihazı 10/90 sn; QR 500 ms sorgu; iade = ödeme silme (onaylı).
+- **POS-6:** yazdırma işi ana uygulamaya verilince onaylanıyor (fiziksel hata kayboluyor); KDS 8 sn sinyal, 6 sn sorgu, silmeden birleştirme, 5/10 dk aciliyet.
+- **POS-7:** sunucu durum makinesi + sonraki fiil; 5 normalize grup; sebepler sunucudan; hazırlama süresi yalnız dış kuryede; ödeme türü normalize değil; caller ID.
+- **POS-8:** küpürler 1–200; beklenen–sayılan yok; gün sınırı sunucuda; NL için 4 kartlı rapor.
+- **POS-9:** Pavo varsa fatura müşterisi (VKN/TCKN sağlaması yok); ÖKC KDV %1/%10/%20; Beko TSM gönder + kilit; geri çekme ve fiş kontrolü arayüzde yok; cihaz komutu tarayıcıda çözülmüyor.
+- **POS-10:** onaylarda süre aşımı yok; çevrimdışı kuyruk bilinçli olarak yok; yetki bayrakları tutarsız, bir rota korumasız; çıkış sunucuya gitmiyor.
+
 ## Görülemedi
 - **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.

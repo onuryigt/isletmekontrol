@@ -92,6 +92,8 @@ Kayıt: Kardo'da yeni kayıt açılmadı. Kod kopyalanmadı; kaynak haritası is
 
 ## Yapılmayanlar
 
+> Güncelleme (pos/14): 5. madde yapıldı (satış ekranının kaynak haritası işletme sahibinin izniyle okundu). 3. ve 4. madde yeniden denendi: panel kaynak haritası yayınlamıyor, büyük parça en yüksek REA sınırlarını da aşıyor. 6. madde: telefon paketleri Hermes bayt kodu, REA açamıyor. Ayrıntı ve güncel durum pos/14 "Yapılmayanlar".
+
 1. **Oturumlu panel sayfalarının REA ile incelenmesi** (yeni panelin POS'a bağlı sayfaları: cihazlar, yazıcılar, istasyonlar, onay ayarları, fiş şablonu, kasa kapanışları, raporlar)
    - Durum: yapılmadı.
    - Neden: giriş gerekiyor, ajan giriş yapmaz. İşletme sahibinin açık Chrome'una REA bağlanamıyor (hata ayıklama kapısı yok).
