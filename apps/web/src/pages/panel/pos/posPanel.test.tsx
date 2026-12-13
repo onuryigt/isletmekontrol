@@ -173,7 +173,7 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', "Terminaller ve PIN'ler", "PIN'im"]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
@@ -303,7 +303,9 @@ describe('satış kataloğu', () => {
       ...signedIn,
       routes: routes(posAccess(), { [`PUT /pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`]: { branchId: BRANCH_ID, price: 9000, available: true, effectivePrice: 9000 } }),
     });
-    await user.click(await screen.findByRole('button', { name: 'Latte şube fiyatları' }));
+    // Tabloda "Şube fiyatları" satırın "⋯" menüsündedir (sütun dar kalsın).
+    await user.click(await screen.findByRole('button', { name: 'Latte: diğer işlemler' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Latte şube fiyatları' }));
     const dialog = await screen.findByRole('dialog', { name: /Latte: şube fiyatları/ });
     const row = within(dialog).getByRole('form', { name: 'Kadıköy şubesi' });
     await user.type(within(row).getByLabelText('Kendi fiyatı'), '90');

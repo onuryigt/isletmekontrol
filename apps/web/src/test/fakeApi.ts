@@ -35,7 +35,8 @@ export function fakeApi(routes: Record<string, Route>) {
     let out: Reply;
     if (route === undefined) out = reply(404, { message: 'Not Found' });
     else {
-      const value = typeof route === 'function' ? (route as (r: FakeRequest) => unknown)(req) : route;
+      // Yol işlevi söz (Promise) dönebilir: yanıt gelene kadar "yükleniyor" durumunu sınamak için.
+      const value = await (typeof route === 'function' ? (route as (r: FakeRequest) => unknown)(req) : route);
       out = isReply(value) ? value : reply(200, value);
     }
     return new Response(out.body === undefined ? null : JSON.stringify(out.body), {

@@ -112,7 +112,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
       title="İndirim türleri"
       subtitle="Satış ekranında tek dokunuşla uygulanan hazır indirimler. Kapsamla bir indirimin yalnız kaleme ya da yalnız adisyonun tamamına uygulanmasını sağlayabilirsiniz."
       action={
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
           İndirim türü ekle
         </Button>
       }

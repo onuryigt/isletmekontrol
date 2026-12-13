@@ -8,6 +8,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
+import type { BranchRule, OpsBranch } from './posApprovals';
 import { fmtMoney } from './format';
 import { parseTl } from './posHub';
 import { useSession } from './session';
@@ -96,6 +97,12 @@ export interface OpsAdmin {
   rules: OpsRule[];
   limits: OpsRoleLimit[];
   mergeUndoMinutes: number;
+  /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */
+  branchRules?: BranchRule[];
+  /** POS-4b: şubeler ve her birinde onay verebilecek (PIN'i olan) kişi sayısı. */
+  branches?: OpsBranch[];
+  /** POS-4b: işletme genelinde onay verebilecek kişi sayısı. */
+  approverCount?: number;
 }
 
 export interface OpsLogFlag {

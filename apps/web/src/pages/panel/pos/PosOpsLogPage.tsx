@@ -4,7 +4,7 @@
  * yaptığı, kimin onayladığı, sebebi ve şüpheli işaretleri. Üstte personel
  * özeti. Süzgeçler adres çubuğunda kalır (tarih, şube, yalnız şüpheli, tür).
  */
-import { Alert, Box, Button, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, type Theme, Typography, useMediaQuery } from '@mui/material';
 import { useMemo } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -26,6 +26,8 @@ const sum = (staff: OpsStaffSummary[], pick: (s: OpsStaffSummary) => number) => 
 
 export function PosOpsLogPage() {
   const narrow = useNarrow();
+  // Tablette (lg altı) yedi sütunlu tablo sığmıyor ("Tutar", "Sebep" kesiliyordu): kart görünümü.
+  const compact = useMediaQuery((t: Theme) => t.breakpoints.down('lg'));
   const { units, businessId, setBusinessId } = usePosBusiness();
   const week = useMemo(() => presetRange('last7'), []);
   const { values, set, reset, active } = useUrlFilters({
@@ -116,12 +118,16 @@ export function PosOpsLogPage() {
                       title={suspicious ? 'Bu aralıkta şüpheli işlem yok' : 'Bu aralıkta işlem yok'}
                       text={suspicious ? 'İşaretli işlem bulunmadı. Bütün işlemleri görmek için "Yalnız şüpheli" seçimini kapatın.' : 'Seçilen tarih ve şubede ikram, iptal, indirim gibi bir işlem yapılmamış.'}
                     />
-                  ) : narrow ? (
-                    <Stack component="ul" spacing={1} aria-label="İşlem kayıtları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                  ) : compact ? (
+                    <Box
+                      component="ul"
+                      aria-label="İşlem kayıtları"
+                      sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}
+                    >
                       {rows.map((e) => (
                         <EventCard key={`${e.type}-${e.id}`} e={e} typeLabel={typeLabel} />
                       ))}
-                    </Stack>
+                    </Box>
                   ) : (
                     <EventTable rows={rows} typeLabel={typeLabel} />
                   )}
