@@ -1,0 +1,173 @@
+/**
+ * Hedef türleri (38. aşama): plan formunun hedef türü ve tarih aralığı
+ * alanları, plan listesinin durum sekmeleri ve silinen planı geri alma.
+ * Prim sayfası (BonusPage) bu parçaları kullanır.
+ */
+import { Box, Button, Card, CardContent, Chip, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+
+import type { BonusPlan } from '../../../api/types';
+import { ErrorAlert } from '../../../components/common';
+import { BONUS_PAYMENT_LABEL, METRIC_LABEL, type PlanForm, SCOPE_LABEL, SCOPE_METRICS, targetText } from '../../../lib/bonus';
+import { fmtDate } from '../../../lib/format';
+import { useAccountMutation } from '../../../lib/queries';
+
+export type PlanTab = 'active' | 'past' | 'deleted';
+const TABS: { value: PlanTab; label: string }[] = [
+  { value: 'active', label: 'Aktif' },
+  { value: 'past', label: 'Geçmiş' },
+  { value: 'deleted', label: 'Silinen' },
+];
+
+export function PlanStateTabs({ value, onChange }: { value: PlanTab; onChange(v: PlanTab): void }) {
+  return (
+    <Tabs value={value} onChange={(_, v: PlanTab) => onChange(v)} sx={{ mb: 2 }} aria-label="Plan durumu">
+      {TABS.map((t) => (
+        <Tab key={t.value} value={t.value} label={t.label} />
+      ))}
+    </Tabs>
+  );
+}
+
+export const PLAN_TAB_EMPTY: Record<Exclude<PlanTab, 'active'>, { title: string; text: string }> = {
+  past: { title: 'Geçmiş hedef yok', text: 'Tarih aralığı biten hedefler burada durur; sonuçlarına ve hakedişlerine buradan bakarsınız.' },
+  deleted: { title: 'Silinen plan yok', text: 'Kaldırdığınız planlar burada durur ve geri alınabilir.' },
+};
+
+/** Silinen plan: açılmaz, geri alınır. Ödeme kayıtları yerinde durur. */
+export function DeletedPlanCard({ plan, invalidate }: { plan: BonusPlan; invalidate: string[] }) {
+  const restore = useAccountMutation((api, _: void) => api.post(`/bonus/plans/${plan.id}/restore`), invalidate);
+  return (
+    <Card sx={{ height: '100%' }}>
+      <CardContent>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Chip size="small" label={plan.kindLabel} variant="outlined" />
+          <Chip size="small" label={plan.periodLabel} variant="outlined" />
+        </Stack>
+        <Typography variant="h6">{plan.name}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {plan.branchName ? `${plan.businessName} · ${plan.branchName}` : `${plan.businessName} · bütün şubeler`}
+          {plan.archivedAt ? ` · ${fmtDate(plan.archivedAt.slice(0, 10))} tarihinde kaldırıldı` : ''}
+        </Typography>
+        {plan.kind === 'TARGET' && (
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            {targetText(plan)}
+          </Typography>
+        )}
+        <ErrorAlert error={restore.error} />
+        <Button size="small" variant="outlined" sx={{ mt: 1.5 }} disabled={restore.isPending} onClick={() => restore.mutate()}>
+          Geri al
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Tarih aralıklı hedefin aralığı: "1 Ara 2026 – 15 Oca 2027". */
+export function planRangeText(p: Pick<BonusPlan, 'period' | 'startsOn' | 'endsOn'>): string | null {
+  if (p.period !== 'CUSTOM' || !p.startsOn || !p.endsOn) return null;
+  return `${fmtDate(p.startsOn)} – ${fmtDate(p.endsOn)}`;
+}
+
+/** Plan formunda tarih aralığı: dönem "Tarih aralığı" seçilince görünür. */
+export function RangeFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanForm>): void }) {
+  if (f.period !== 'CUSTOM') return null;
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+      <TextField type="date" label="Başlangıç günü" value={f.startsOn ?? ''} onChange={(e) => set({ startsOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} required fullWidth />
+      <TextField
+        type="date"
+        label="Bitiş günü"
+        value={f.endsOn ?? ''}
+        onChange={(e) => set({ endsOn: e.target.value })}
+        slotProps={{ inputLabel: { shrink: true } }}
+        helperText="Bitiş günü dahildir. Hedef bitince Geçmiş sekmesine düşer ve hakediş ödenir."
+        required
+        fullWidth
+      />
+    </Stack>
+  );
+}
+
+/** Plan formunda hedef türü, ölçü ve türe göre eşleşme alanı. */
+export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanForm>): void }) {
+  const scope = f.targetScope ?? 'ALL';
+  const metrics = SCOPE_METRICS[scope];
+  return (
+    <>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <TextField
+          select
+          label="Hedef türü"
+          value={scope}
+          onChange={(e) => {
+            const next = e.target.value as NonNullable<PlanForm['targetScope']>;
+            const allowed = next === 'ALL' ? (['REVENUE', 'RECEIPTS'] as const) : SCOPE_METRICS[next];
+            set({ targetScope: next, metric: (allowed as readonly string[]).includes(f.metric) ? f.metric : allowed[0] });
+          }}
+          fullWidth
+        >
+          {(Object.keys(SCOPE_LABEL) as (keyof typeof SCOPE_LABEL)[]).map((k) => (
+            <MenuItem key={k} value={k}>
+              {SCOPE_LABEL[k]}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          label="Ölçülen"
+          value={f.metric}
+          // Genel hedefte adet seçilirse hedef ürün hedefine döner.
+          onChange={(e) => set({ metric: e.target.value as PlanForm['metric'], ...(scope === 'ALL' && e.target.value === 'QUANTITY' ? { targetScope: 'PRODUCT' as const } : {}) })}
+          fullWidth
+        >
+          {metrics.map((k) => (
+            <MenuItem key={k} value={k}>
+              {METRIC_LABEL[k]}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+      {scope === 'PRODUCT' && (
+        <TextField
+          label="Sayılacak ürünler"
+          value={f.productMatch}
+          onChange={(e) => set({ productMatch: e.target.value })}
+          helperText="Virgülle ayırın; kasadaki ürün adı ya da ürün kodu (ör. latte, mocha). İkram edilen ürün sayılmaz."
+        />
+      )}
+      {scope === 'CATEGORY' && (
+        <TextField
+          label="Sayılacak kategoriler"
+          value={f.categoryMatch ?? ''}
+          onChange={(e) => set({ categoryMatch: e.target.value })}
+          helperText="Virgülle ayırın; kasadaki kategori adı ya da kendi kategoriniz (ör. İçecek, Tatlı)."
+        />
+      )}
+      {scope === 'PAYMENT' && (
+        <TextField
+          select
+          label="Sayılacak ödeme tipleri"
+          value={f.paymentMethods ?? []}
+          onChange={(e) => set({ paymentMethods: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
+          slotProps={{ select: { multiple: true, renderValue: (v) => (v as string[]).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ') } }}
+          helperText="Ciroda bu tiplerle ödenen tutar, fişte bu tiplerden ödemesi olan fiş sayılır."
+        >
+          {Object.entries(BONUS_PAYMENT_LABEL).map(([k, label]) => (
+            <MenuItem key={k} value={k}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
+      {scope !== 'ALL' && (
+        <Box>
+          <Typography variant="body2" color="text.secondary">
+            {scope === 'PAYMENT'
+              ? 'Ödeme tipi hedefi, kasa ödeme satırlarını gönderiyorsa hesaplanır.'
+              : 'Yalnızca eşleşen kalemler sayılır: ciroda kalem tutarı, adette miktar, fişte eşleşen kalemi olan fiş.'}
+          </Typography>
+        </Box>
+      )}
+    </>
+  );
+}

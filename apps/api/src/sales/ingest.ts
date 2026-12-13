@@ -21,12 +21,12 @@ import { isModuleEnabled } from '../modules/module-state';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { PrismaService } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { PushSaleDto, PushSalesDto, PushZReportsDto } from './dto';
+import { PushPriceChangesDto, PushSaleDto, PushSalesDto, PushZReportsDto } from './dto';
 import { addDays } from '../common/clock';
 import { upsertDayClose } from '../pos-hub/pos-hub.service';
-import { NormalizedSale, paymentMethodOf } from './normalized';
+import { NormalizedItem, NormalizedRemovedItem, NormalizedSale, orderTypeOf, paymentMethodOf } from './normalized';
 import { notifySuspicious } from './sale-alerts.service';
-import { upsert } from './sales-writer';
+import { insertPriceChanges, upsert } from './sales-writer';
 import { API_KEY_PREFIX, hashApiKey } from './sources.service';
 
 interface ResolvedKey {
@@ -42,11 +42,53 @@ const PUSH_TIMEOUT_MS = 60_000;
 /** TL → kuruş. */
 export const kurus = (tl: number) => Math.round(tl * 100);
 
+const trimmed = (v: string | undefined | null) => v?.trim() || null;
+const when = (v: string | undefined) => (v ? new Date(v) : null);
+
 /** Gönderilen fişi ortak biçime çevirir. Tutarlar pozitif saklanır; iade türüyle ayrılır. */
 export function normalizePush(s: PushSaleDto, branchId: string): NormalizedSale {
   const negative = s.total < 0;
   const type: SaleType = s.type ?? (negative ? 'RETURN' : 'SALE');
   const status: SaleStatus = s.status ?? 'COMPLETED';
+  const items: NormalizedItem[] = [];
+  const removedItems: NormalizedRemovedItem[] = [];
+  for (const i of s.items ?? []) {
+    const unitPrice = Math.abs(kurus(i.unitPrice));
+    const quantity = Math.abs(i.quantity);
+    const total = i.total === undefined ? Math.round(unitPrice * quantity) : Math.abs(kurus(i.total));
+    const base = { name: i.name.trim(), category: trimmed(i.category), productCode: trimmed(i.code), quantity, unitPrice, total };
+    if (i.removed || i.waste) {
+      // Silinen kalem satış sayılmaz: ayrı listeye gider.
+      removedItems.push({
+        ...base,
+        waste: !!i.waste,
+        sentToKitchen: i.sentToKitchen ?? null,
+        reason: trimmed(i.removeReason),
+        note: trimmed(i.note),
+        removedAt: when(i.removedAt),
+        removedById: trimmed(i.removedBy?.id),
+        removedByName: trimmed(i.removedBy?.name),
+        staffId: trimmed(i.staff?.id),
+        staffName: trimmed(i.staff?.name),
+      });
+      continue;
+    }
+    const discount = i.discount === undefined ? 0 : kurus(i.discount);
+    items.push({
+      ...base,
+      taxLabel: trimmed(i.taxLabel),
+      taxRateBp: i.taxRate === undefined ? null : Math.round(i.taxRate * 100),
+      staffId: trimmed(i.staff?.id),
+      staffName: trimmed(i.staff?.name),
+      treat: !!i.treat,
+      inBundle: !!i.inBundle,
+      grossTotal: discount > 0 ? total + discount : null,
+      discountTotal: discount,
+      discountName: trimmed(i.discountName),
+      discountReason: trimmed(i.discountReason),
+      note: trimmed(i.note),
+    });
+  }
   return {
     externalId: s.externalId.trim(),
     receiptNo: s.receiptNo?.trim() || null,
@@ -57,26 +99,45 @@ export function normalizePush(s: PushSaleDto, branchId: string): NormalizedSale 
     total: Math.abs(kurus(s.total)),
     discountTotal: kurus(s.discountTotal ?? 0),
     taxTotal: s.taxTotal === undefined ? null : kurus(s.taxTotal),
-    items: (s.items ?? []).map((i) => {
-      const unitPrice = Math.abs(kurus(i.unitPrice));
-      const quantity = Math.abs(i.quantity);
-      const total = i.total === undefined ? Math.round(unitPrice * quantity) : Math.abs(kurus(i.total));
-      return {
-        name: i.name.trim(),
-        category: i.category?.trim() || null,
-        productCode: i.code?.trim() || null,
-        quantity,
-        unitPrice,
-        total,
-        taxLabel: i.taxLabel?.trim() || null,
-        taxRateBp: i.taxRate === undefined ? null : Math.round(i.taxRate * 100),
-        staffId: i.staff?.id?.trim() || null,
-        staffName: i.staff?.name?.trim() || null,
-      };
-    }),
-    payments: (s.payments ?? []).map((p) => ({ method: paymentMethodOf(p.method), label: p.method.trim().slice(0, 60), amount: Math.abs(kurus(p.amount)) })),
+    items,
+    payments: (s.payments ?? []).map((p) => ({
+      method: paymentMethodOf(p.method),
+      label: p.method.trim().slice(0, 60),
+      amount: Math.abs(kurus(p.amount)),
+      bankName: trimmed(p.bank),
+      authCode: trimmed(p.authCode),
+      referenceNo: trimmed(p.reference),
+      terminalId: trimmed(p.terminalId),
+      batchNo: trimmed(p.batchNo),
+      cardLast4: trimmed(p.cardLast4),
+      origin: trimmed(p.origin),
+      paidAt: when(p.paidAt),
+      staffId: trimmed(p.staff?.id),
+      staffName: trimmed(p.staff?.name),
+      state: p.status ?? 'SUCCESS',
+      removed: !!p.removed,
+      removedByName: trimmed(p.removedBy?.name),
+    })),
     staffId: s.staff?.id?.trim() || null,
     staffName: s.staff?.name?.trim() || null,
+    tableName: trimmed(s.table),
+    tableSection: trimmed(s.tableSection),
+    guestCount: s.guestCount ?? null,
+    channel: trimmed(s.channel),
+    orderType: orderTypeOf(s.orderType) ?? orderTypeOf(s.channel),
+    tipTotal: kurus(s.tip ?? 0),
+    serviceCharge: kurus(s.serviceCharge ?? 0),
+    treatTotal: s.treatTotal === undefined ? null : kurus(s.treatTotal),
+    discountName: trimmed(s.discountName),
+    discountReason: trimmed(s.discountReason),
+    cancelNote: trimmed(s.cancelNote),
+    cancelledById: trimmed(s.cancelledBy?.id),
+    cancelledByName: trimmed(s.cancelledBy?.name),
+    deviceName: trimmed(s.device),
+    openedAt: when(s.openedAt),
+    closedAt: when(s.closedAt),
+    businessDate: s.businessDate ?? null,
+    removedItems,
   };
 }
 
@@ -143,6 +204,39 @@ export class SalesIngestService {
     );
   }
 
+  /** Ürün fiyatı değişiklikleri (38. aşama): aynı kayıt ikinci kez gelirse atlanır. */
+  async pushPriceChanges(rawKey: string | null, dto: PushPriceChangesDto) {
+    const key = await this.resolve(rawKey);
+    return this.db.run({ accountId: key.account_id }, async (tx) => {
+      const account = await tx.account.findUnique({ where: { id: key.account_id } });
+      if (!account) throw new UnauthorizedException('Geçersiz kasa anahtarı.');
+      const state = effectiveAccountState(account);
+      if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') {
+        throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: 'Hesap salt okunur; kayıt kabul edilmiyor.' });
+      }
+      if (!(await isModuleEnabled(tx, 'SALES'))) throw moduleDisabled('SALES');
+      const branch = await tx.branch.findUnique({ where: { id: key.branch_id }, select: { businessId: true, archivedAt: true } });
+      if (!branch || branch.archivedAt) throw new ForbiddenException('Şube kapatılmış; kayıt kabul edilmiyor.');
+      const saved = await insertPriceChanges(
+        tx,
+        { accountId: key.account_id, businessId: branch.businessId, branchId: key.branch_id, sourceId: key.source_id },
+        dto.priceChanges.map((c) => ({
+          externalId: c.externalId.trim(),
+          productName: c.product.trim(),
+          productCode: trimmed(c.code),
+          category: trimmed(c.category),
+          oldPrice: kurus(c.oldPrice),
+          newPrice: kurus(c.newPrice),
+          reason: trimmed(c.reason),
+          changedById: trimmed(c.changedBy?.id),
+          changedByName: trimmed(c.changedBy?.name),
+          changedAt: new Date(c.changedAt),
+        })),
+      );
+      return { received: dto.priceChanges.length, saved };
+    });
+  }
+
   /** Kasanın gün sonu (Z) raporları: aynı gün ve Z no tekrar gelirse güncellenir. */
   async pushZReports(rawKey: string | null, dto: PushZReportsDto) {
     const key = await this.resolve(rawKey);
@@ -200,6 +294,14 @@ export class SalesIngestController {
   @RateLimit(...LIMITS.salesPush)
   push(@Req() req: Request, @Body() dto: PushSalesDto) {
     return this.ingest.push(bearer(req), dto);
+  }
+
+  /** Ürün fiyatı değişiklikleri (38. aşama). */
+  @Post('price-changes')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.salesPush)
+  pushPriceChanges(@Req() req: Request, @Body() dto: PushPriceChangesDto) {
+    return this.ingest.pushPriceChanges(bearer(req), dto);
   }
 
   /** Gün sonu (Z) raporları — kasa bağlantı merkezi modülü açıksa. */

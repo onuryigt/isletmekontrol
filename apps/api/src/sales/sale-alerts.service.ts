@@ -98,7 +98,7 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     receiptNo: string | null;
     soldAt: Date;
     type: 'SALE' | 'RETURN';
-    status: 'COMPLETED' | 'CANCELLED';
+    status: 'COMPLETED' | 'CANCELLED' | 'OPEN';
     total: number;
     discountTotal: number;
     cancelledAfterClose: boolean;
@@ -175,7 +175,7 @@ interface AlertRow {
   branch_id: string;
   sold_at: Date;
   type: 'SALE' | 'RETURN';
-  status: 'COMPLETED' | 'CANCELLED';
+  status: 'COMPLETED' | 'CANCELLED' | 'OPEN';
   total: number;
   discount_total: number;
   cancelled_at: Date | null;
@@ -201,7 +201,7 @@ export class SaleAlertsService {
   }
 
   private base(scope: SalesScope, q: SaleAlertsSummaryQueryDto) {
-    return Prisma.sql`s.branch_id = ANY(${scope.branchIds}::uuid[]) AND s.sold_at >= ${scope.period.start} AND s.sold_at < ${scope.period.end}${
+    return Prisma.sql`s.branch_id = ANY(${scope.branchIds}::uuid[]) AND s.business_date >= ${scope.period.fromDay}::date AND s.business_date <= ${scope.period.toDay}::date${
       q.staffId ? Prisma.sql` AND s.staff_membership_id = ${q.staffId}::uuid` : Prisma.empty
     }`;
   }
@@ -354,7 +354,7 @@ export class SaleAlertsService {
       SELECT s.branch_id, COUNT(*)::int AS receipts, SUM(s.discount_total)::float8 AS discount, SUM(s.total)::float8 AS net
       FROM sales s WHERE ${where} GROUP BY s.branch_id`);
     const dayRows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-      SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS day, COUNT(*)::int AS receipts, SUM(s.discount_total)::float8 AS discount
+      SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, COUNT(*)::int AS receipts, SUM(s.discount_total)::float8 AS discount
       FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id
       WHERE ${where} GROUP BY 1`);
     const bandRows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`

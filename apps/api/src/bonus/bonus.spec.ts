@@ -134,3 +134,58 @@ describe('prim: ödül eşikleri', () => {
     expect(evaluateRewards(rewards, 75)).toEqual({ earned: [{ points: 50, label: 'Kahve' }], next: { points: 200, label: 'Yemek', remaining: 125 } });
   });
 });
+
+describe('prim: hedef türleri (38. aşama)', () => {
+  const s: SaleFact = {
+    branchId: 'b1',
+    soldAt: t('2027-01-05T10:00:00Z'),
+    type: 'SALE',
+    total: 100_000,
+    staffId: 'g1',
+    items: [
+      { name: 'Latte', code: 'L1', quantity: 3, total: 30_000, categories: ['İçecek'], staffId: 'g1' },
+      { name: 'Tost', code: null, quantity: 2, total: 70_000, categories: ['Yemek', 'Sıcak'], staffId: 'g2' },
+    ],
+    payments: [
+      { method: 'CASH', amount: 40_000 },
+      { method: 'CARD', amount: 60_000 },
+    ],
+  };
+  const back: SaleFact = { ...s, type: 'RETURN', total: 10_000, items: [{ name: 'Latte', code: 'L1', quantity: 1, total: 10_000, categories: ['İçecek'] }], payments: [{ method: 'CASH', amount: 10_000 }] };
+
+  it('ürün ve kategori: yalnızca eşleşen kalemler; iade eksi', () => {
+    expect(targetMeasure('QUANTITY', ['latte'], { scope: 'PRODUCT' })(s)).toBe(3);
+    expect(targetMeasure('REVENUE', ['l1'], { scope: 'PRODUCT' })(s)).toBe(30_000);
+    expect(targetMeasure('REVENUE', ['Latte'], { scope: 'PRODUCT' })(back)).toBe(-10_000);
+    expect(targetMeasure('RECEIPTS', ['Tost'], { scope: 'PRODUCT' })(s)).toBe(1);
+    expect(targetMeasure('RECEIPTS', ['Ayran'], { scope: 'PRODUCT' })(s)).toBe(0);
+    expect(targetMeasure('QUANTITY', [], { scope: 'CATEGORY', categoryMatch: ['içecek'] })(s)).toBe(3);
+    expect(targetMeasure('REVENUE', [], { scope: 'CATEGORY', categoryMatch: ['SICAK'] })(s)).toBe(70_000);
+    expect(targetMeasure('QUANTITY', [], { scope: 'CATEGORY', categoryMatch: ['Tatlı'] })(s)).toBe(0);
+    // Tür verilmezse eski davranış: ciroda fiş toplamı, adette ürün eşleşmesi.
+    expect(targetMeasure('REVENUE', ['Latte'])(s)).toBe(100_000);
+    expect(targetMeasure('QUANTITY', ['Latte'])(s)).toBe(3);
+  });
+
+  it('ödeme tipi: seçilen tiplerle ödenen tutar ve fiş; garsonlara bölünürken ödeme de bölünür', () => {
+    expect(targetMeasure('REVENUE', [], { scope: 'PAYMENT', paymentMethods: ['CASH'] })(s)).toBe(40_000);
+    expect(targetMeasure('REVENUE', [], { scope: 'PAYMENT', paymentMethods: ['CASH', 'CARD'] })(s)).toBe(100_000);
+    expect(targetMeasure('REVENUE', [], { scope: 'PAYMENT', paymentMethods: ['CASH'] })(back)).toBe(-10_000);
+    expect(targetMeasure('RECEIPTS', [], { scope: 'PAYMENT', paymentMethods: ['MEAL_CARD'] })(s)).toBe(0);
+    expect(targetMeasure('RECEIPTS', [], { scope: 'PAYMENT', paymentMethods: ['CARD'] })(s)).toBe(1);
+    const r = attribute([s], targetMeasure('REVENUE', [], { scope: 'PAYMENT', paymentMethods: ['CASH'] }), {
+      mode: 'SHIFT',
+      eligible: new Set(['g1', 'g2']),
+      shifts: [],
+      branchMembers: new Map(),
+    });
+    expect(r.byMember.get('g1')).toBeCloseTo(12_000);
+    expect(r.byMember.get('g2')).toBeCloseTo(28_000);
+    expect(r.unattributed).toBe(0);
+  });
+
+  it('tarih aralığı etiketi', () => {
+    expect(periodLabel({ start: '2026-12-20', end: '2027-01-15' }, 'CUSTOM')).toBe('20 Aralık 2026 – 15 Ocak 2027');
+    expect(periodLabel({ start: '2027-01-15', end: '2027-01-15' }, 'CUSTOM')).toBe('15 Ocak 2027');
+  });
+});

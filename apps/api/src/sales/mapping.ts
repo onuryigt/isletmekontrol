@@ -9,7 +9,7 @@
  *   toplanır.
  */
 import { isBlank, cellText, Cell, DateOrder, DecimalSeparator, normKey, parseAmount, parseDateTime, parseQuantity, parseTime, wallToUtc } from './parse';
-import { isCancelledText, isReturnText, NormalizedItem, NormalizedSale, paymentMethodOf } from './normalized';
+import { isCancelledText, isOpenText, isReturnText, isYesText, NormalizedItem, NormalizedRemovedItem, NormalizedSale, orderTypeOf, paymentMethodOf } from './normalized';
 
 export const MAPPING_FIELDS = [
   'externalId',
@@ -28,6 +28,30 @@ export const MAPPING_FIELDS = [
   'quantity',
   'unitPrice',
   'lineTotal',
+  // 38. aşama: isteğe bağlı ek alanlar.
+  'staff',
+  'table',
+  'tableSection',
+  'guestCount',
+  'channel',
+  'orderType',
+  'tip',
+  'serviceCharge',
+  'discountName',
+  'discountReason',
+  'cancelNote',
+  'cancelledBy',
+  'device',
+  'treat',
+  'removed',
+  'waste',
+  'removedBy',
+  'removeReason',
+  'itemDiscount',
+  'itemNote',
+  'bank',
+  'authCode',
+  'reference',
 ] as const;
 export type MappingField = (typeof MAPPING_FIELDS)[number];
 
@@ -48,6 +72,29 @@ export const FIELD_LABEL: Record<MappingField, string> = {
   quantity: 'Miktar',
   unitPrice: 'Birim fiyat',
   lineTotal: 'Satır tutarı',
+  staff: 'Garson / kasiyer',
+  table: 'Masa',
+  tableSection: 'Masa bölümü',
+  guestCount: 'Kişi sayısı (kuver)',
+  channel: 'Satış kanalı',
+  orderType: 'Satış türü (masa, gel-al, paket)',
+  tip: 'Bahşiş',
+  serviceCharge: 'Servis ücreti',
+  discountName: 'İndirim adı',
+  discountReason: 'İndirim sebebi',
+  cancelNote: 'İptal notu',
+  cancelledBy: 'İptal eden / silen kişi',
+  device: 'Cihaz',
+  treat: 'İkram (evet/hayır)',
+  removed: 'Silindi (evet/hayır)',
+  waste: 'Atık (evet/hayır)',
+  removedBy: 'Kalemi silen kişi',
+  removeReason: 'Silme sebebi',
+  itemDiscount: 'Satır indirimi',
+  itemNote: 'Satır notu',
+  bank: 'Banka',
+  authCode: 'Yetki (provizyon) kodu',
+  reference: 'Banka işlem no',
 };
 
 export interface SalesMapping {
@@ -131,6 +178,14 @@ interface ParsedRow {
   tax: number | null;
   paymentLabel: string | null;
   item: NormalizedItem | null;
+  /** Silinen kalem (38. aşama): satış satırı yerine bu dolar. */
+  removedItem: NormalizedRemovedItem | null;
+  open: boolean;
+  extra: Pick<
+    NormalizedSale,
+    'staffName' | 'tableName' | 'tableSection' | 'guestCount' | 'channel' | 'orderType' | 'tipTotal' | 'serviceCharge' | 'discountName' | 'discountReason' | 'cancelNote' | 'cancelledByName' | 'deviceName'
+  >;
+  bank: { bankName: string | null; authCode: string | null; referenceNo: string | null };
 }
 
 /**
@@ -205,8 +260,40 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
     const statusText = text(r, 'status');
     let isReturn = !!typeText && isReturnText(typeText);
     const cancelled = (!!statusText && isCancelledText(statusText)) || (!!typeText && isCancelledText(typeText));
+    const open = !cancelled && !!statusText && isOpenText(statusText);
+    const yes = (f: MappingField) => {
+      const t = text(r, f);
+      return !!t && isYesText(t);
+    };
+    const tip = amount('tip', 'bahşiş', false);
+    const serviceCharge = amount('serviceCharge', 'servis ücreti', false);
+    let guestCount: number | null = null;
+    if (idx.guestCount !== undefined && !isBlank(get(r, 'guestCount'))) {
+      const g = parseQuantity(get(r, 'guestCount'), m.decimalSeparator);
+      if (g === null || !Number.isInteger(g) || g < 0 || g > 10_000) problems.push(`kişi sayısı okunamadı (${cellText(get(r, 'guestCount'))})`);
+      else guestCount = g;
+    }
+    const channel = text(r, 'channel');
+    const orderTypeText = text(r, 'orderType');
+    const extra: ParsedRow['extra'] = {
+      staffName: text(r, 'staff'),
+      tableName: text(r, 'table'),
+      tableSection: text(r, 'tableSection'),
+      guestCount,
+      channel,
+      orderType: orderTypeOf(orderTypeText) ?? orderTypeOf(channel),
+      tipTotal: tip === null ? 0 : Math.abs(tip),
+      serviceCharge: serviceCharge === null ? 0 : Math.abs(serviceCharge),
+      discountName: text(r, 'discountName'),
+      discountReason: text(r, 'discountReason'),
+      cancelNote: text(r, 'cancelNote'),
+      cancelledByName: text(r, 'cancelledBy'),
+      deviceName: text(r, 'device'),
+    };
+    const bank = { bankName: text(r, 'bank'), authCode: text(r, 'authCode'), referenceNo: text(r, 'reference') };
 
     let item: NormalizedItem | null = null;
+    let removedItem: NormalizedRemovedItem | null = null;
     if (m.rowMode === 'ITEM') {
       const name = text(r, 'itemName');
       if (!name) problems.push('ürün adı boş');
@@ -229,14 +316,21 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
           lineTotal = Math.abs(lineTotal);
           unitPrice = Math.abs(unitPrice);
         }
-        item = { name, category: text(r, 'category'), productCode: text(r, 'productCode'), quantity: qty, unitPrice, total: lineTotal };
+        const lineDiscount = amount('itemDiscount', 'satır indirimi', false);
+        const base = { name, category: text(r, 'category'), productCode: text(r, 'productCode'), quantity: qty, unitPrice, total: lineTotal };
+        if (yes('removed') || yes('waste')) {
+          removedItem = { ...base, waste: yes('waste'), reason: text(r, 'removeReason'), note: text(r, 'itemNote'), removedByName: text(r, 'removedBy'), staffName: text(r, 'staff') };
+        } else {
+          const d = lineDiscount === null ? 0 : Math.abs(lineDiscount);
+          item = { ...base, treat: yes('treat'), discountTotal: d, grossTotal: d > 0 ? lineTotal + d : null, note: text(r, 'itemNote') };
+        }
       }
     }
     if (total !== null && total < 0) isReturn = true;
 
     if (problems.length) {
       addError(rowNo, problems.join('; '));
-      if (m.rowMode === 'ITEM' && externalId) parsed.push({ row: rowNo, externalId, branchId: '', soldAt: new Date(0), isReturn, cancelled, total: null, discount: null, tax: null, paymentLabel: null, item: null });
+      if (m.rowMode === 'ITEM' && externalId) parsed.push({ row: rowNo, externalId, branchId: '', soldAt: new Date(0), isReturn, cancelled, total: null, discount: null, tax: null, paymentLabel: null, item: null, removedItem: null, open, extra, bank });
       continue;
     }
     parsed.push({
@@ -251,13 +345,29 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
       tax: tax === null ? null : Math.abs(tax),
       paymentLabel: text(r, 'payment'),
       item,
+      removedItem,
+      open,
+      extra,
+      bank,
     });
   }
 
   const sales: NormalizedSale[] = [];
   const toSale = (first: ParsedRow, lines: ParsedRow[]): NormalizedSale => {
     const items = lines.map((l) => l.item).filter((x): x is NormalizedItem => !!x);
-    const total = first.total ?? items.reduce((s, it) => s + it.total, 0);
+    const removedItems = lines.map((l) => l.removedItem).filter((x): x is NormalizedRemovedItem => !!x);
+    // İkram satırı müşteriden alınmaz: fiş toplamına katılmaz.
+    const total = first.total ?? items.reduce((s, it) => s + (it.treat ? 0 : it.total), 0);
+    // Ek alanlar: fişin satırlarında ilk dolu değer geçerlidir.
+    const pick = <K extends keyof ParsedRow['extra']>(k: K): ParsedRow['extra'][K] => {
+      for (const l of lines) {
+        const v = l.extra[k];
+        if (v !== null && v !== undefined && v !== 0) return v;
+      }
+      return first.extra[k];
+    };
+    const bankLine = lines.find((l) => l.bank.bankName || l.bank.authCode || l.bank.referenceNo) ?? first;
+    const cancelledSale = lines.some((l) => l.cancelled);
     const isReturn = lines.some((l) => l.isReturn);
     const label = lines.find((l) => l.paymentLabel)?.paymentLabel ?? null;
     return {
@@ -266,13 +376,27 @@ export function mapRows(rows: Cell[][], m: SalesMapping, ctx: MapContext): MapRe
       branchId: first.branchId,
       soldAt: first.soldAt,
       type: isReturn ? 'RETURN' : 'SALE',
-      status: lines.some((l) => l.cancelled) ? 'CANCELLED' : 'COMPLETED',
+      status: cancelledSale ? 'CANCELLED' : lines.some((l) => l.open) ? 'OPEN' : 'COMPLETED',
       total,
       discountTotal: lines.find((l) => l.discount !== null)?.discount ?? 0,
       taxTotal: lines.find((l) => l.tax !== null)?.tax ?? null,
       items,
-      payments: label ? [{ method: paymentMethodOf(label), label, amount: total }] : [],
+      payments: label ? [{ method: paymentMethodOf(label), label, amount: total, ...bankLine.bank }] : [],
       row: first.row,
+      staffName: pick('staffName'),
+      tableName: pick('tableName'),
+      tableSection: pick('tableSection'),
+      guestCount: pick('guestCount'),
+      channel: pick('channel'),
+      orderType: pick('orderType'),
+      tipTotal: pick('tipTotal'),
+      serviceCharge: pick('serviceCharge'),
+      discountName: pick('discountName'),
+      discountReason: pick('discountReason'),
+      cancelNote: pick('cancelNote'),
+      cancelledByName: pick('cancelledByName'),
+      deviceName: pick('deviceName'),
+      removedItems,
     };
   };
 

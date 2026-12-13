@@ -138,3 +138,96 @@ describe('prim ekranı (derinlik)', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/m2'));
   });
 });
+
+describe('hedef türleri (38. aşama)', () => {
+  const custom: BonusPlan = {
+    ...plan, id: 'p2', name: 'Latte kampanyası', period: 'CUSTOM', periodLabel: 'Tarih aralığı', metric: 'QUANTITY', metricLabel: 'Satılan ürün adedi',
+    targetScope: 'PRODUCT', targetScopeLabel: 'Ürün satış hedefi', productMatch: ['latte'], categoryMatch: [], paymentMethods: [], startsOn: '2026-12-01', endsOn: '2026-12-20', state: 'ACTIVE', archivedAt: null,
+  };
+
+  it('form: tür, eşleşme ve tarih aralığı gövdeye yazılır; eksikler anlatılır', async () => {
+    const { emptyForm, formFromPlan, formToBody, targetText } = await import('../../lib/bonus');
+    const f = { ...emptyForm('TARGET', BUSINESS_ID), name: 'Nakit hedefi', tiers: [{ key: 'a', min: '0', max: '', rate: '1', fixed: '' }] };
+    expect(formToBody({ ...f, targetScope: 'PAYMENT' }, 'create').error).toMatch(/en az bir ödeme tipi/);
+    expect(formToBody({ ...f, targetScope: 'CATEGORY', metric: 'QUANTITY' }, 'create').error).toMatch(/hangi kategorilerin/);
+    expect(formToBody({ ...f, targetScope: 'PRODUCT' }, 'create').error).toMatch(/Ürün hedefinde/);
+    expect(formToBody({ ...f, period: 'CUSTOM' }, 'create').error).toMatch(/başlangıç ve bitiş/);
+    expect(formToBody({ ...f, period: 'CUSTOM', startsOn: '2026-12-10', endsOn: '2026-12-01' }, 'create').error).toMatch(/başlangıçtan önce/);
+    expect(formToBody({ ...f, targetScope: 'PAYMENT', paymentMethods: ['CASH', 'CARD'], period: 'CUSTOM', startsOn: '2026-12-01', endsOn: '2026-12-31' }, 'create').body).toMatchObject({
+      targetScope: 'PAYMENT', paymentMethods: ['CASH', 'CARD'], productMatch: [], categoryMatch: [], period: 'CUSTOM', startsOn: '2026-12-01', endsOn: '2026-12-31', metric: 'REVENUE',
+    });
+    expect(formToBody({ ...f, targetScope: 'CATEGORY', categoryMatch: 'İçecek, Tatlı' }, 'create').body).toMatchObject({ targetScope: 'CATEGORY', categoryMatch: ['İçecek', 'Tatlı'] });
+    // Tür seçilmeyen ciro hedefi geneldir; aralık gönderilmez.
+    const general = formToBody(f, 'create').body!;
+    expect(general).toMatchObject({ targetScope: 'ALL', productMatch: [] });
+    expect(general.startsOn).toBeUndefined();
+    expect(formFromPlan(custom)).toMatchObject({ targetScope: 'PRODUCT', productMatch: 'latte', period: 'CUSTOM', startsOn: '2026-12-01', endsOn: '2026-12-20' });
+    expect(targetText(custom)).toBe('Satılan ürün adedi · ürün: latte');
+    expect(targetText({ ...custom, metric: 'REVENUE', targetScope: 'PAYMENT', paymentMethods: ['CASH', 'MEAL_CARD'] })).toBe('Ciro (TL) · ödeme tipi: Nakit, Yemek kartı');
+    expect(targetText(plan)).toBe('Ciro (TL)');
+  });
+
+  it('sekmeler duruma göre ister; silinen plan geri alınır; aralıklı hedefte önceki dönem yok', async () => {
+    const user = userEvent.setup();
+    const deleted = { ...custom, id: 'p3', name: 'Eski hedef', state: 'DELETED' as const, archivedAt: '2026-12-05T10:00:00Z' };
+    const results: BonusResults = {
+      plan: custom, period: { start: '2026-12-01', end: '2026-12-20', label: '1 Aralık 2026 – 20 Aralık 2026', ended: false, current: true }, previous: null, next: null,
+      salesUnavailable: null, salesUnavailableText: null, unattributed: 0, totals: { people: 0, amount: 0, paid: 0, unpaid: 0 }, members: [],
+    };
+    const { api } = renderApp('/panel/prim', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /bonus/plans': (req: { query: URLSearchParams }) => (req.query.get('state') === 'deleted' ? [deleted] : req.query.get('state') === 'past' ? [] : [custom]),
+        'GET /bonus/plans/p2/results': results,
+        'POST /bonus/plans/p3/restore': { ...deleted, state: 'ACTIVE', archivedAt: null },
+      },
+    });
+    expect(await screen.findByText('Latte kampanyası')).toBeInTheDocument();
+    expect(api.find('GET', '/bonus/plans')[0]!.query.get('state')).toBe('active');
+    expect(screen.getByText('Ürün satış hedefi')).toBeInTheDocument();
+    expect(screen.getByText('1 Ara 2026 – 20 Ara 2026')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Geçmiş' }));
+    expect(await screen.findByText('Geçmiş hedef yok')).toBeInTheDocument();
+    expect(screen.getByTestId('location').getAttribute('data-search')).toContain('durum=gecmis');
+    await user.click(screen.getByRole('tab', { name: 'Silinen' }));
+    expect(await screen.findByText('Eski hedef')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(api.find('POST', '/bonus/plans/p3/restore')).toHaveLength(1));
+    await user.click(screen.getByRole('tab', { name: 'Aktif' }));
+    await user.click(await screen.findByText('Latte kampanyası'));
+    expect(await screen.findByText('1 Aralık 2026 – 20 Aralık 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Önceki dönem' })).toBeDisabled();
+    expect(screen.getByText(/Satılan ürün adedi · ürün: latte/)).toBeInTheDocument();
+  });
+
+  it('plan formunda hedef türü seçilince ilgili alan açılır ve gövdeye yazılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/prim', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /bonus/plans': [], 'POST /bonus/plans': custom, 'GET /bonus/plans/p2/results': reply404() } });
+    await user.click(await screen.findByRole('button', { name: 'Yeni plan' }));
+    await user.click(await screen.findByText('Kademeli hedef primi'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Plan adı/), 'Kategori hedefi');
+    expect(within(dialog).queryByLabelText('Sayılacak kategoriler')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('combobox', { name: 'Hedef türü' }));
+    await user.click(await screen.findByRole('option', { name: 'Kategori satış hedefi' }));
+    await user.type(within(dialog).getByLabelText('Sayılacak kategoriler'), 'İçecek');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Ölçülen' }));
+    await user.click(await screen.findByRole('option', { name: 'Satılan ürün adedi' }));
+    await user.click(within(dialog).getByRole('combobox', { name: 'Dönem' }));
+    await user.click(await screen.findByRole('option', { name: 'Tarih aralığı' }));
+    await user.type(within(dialog).getByLabelText(/Başlangıç günü/), '2026-12-01');
+    await user.type(within(dialog).getByLabelText(/Bitiş günü/), '2026-12-20');
+    await user.type(within(dialog).getByLabelText('adet başına TL'), '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/bonus/plans')).toHaveLength(1));
+    expect(api.find('POST', '/bonus/plans')[0]!.body).toMatchObject({
+      name: 'Kategori hedefi', targetScope: 'CATEGORY', categoryMatch: ['İçecek'], productMatch: [], metric: 'QUANTITY', period: 'CUSTOM', startsOn: '2026-12-01', endsOn: '2026-12-20',
+      tiers: [{ min: 0, max: null, rate: 2, fixed: 0 }],
+    });
+  });
+});
+
+function reply404() {
+  return { status: 404, body: { message: 'Prim planı bulunamadı.' } };
+}

@@ -1216,7 +1216,8 @@ export interface AuditPage {
 
 export type SalesSourceKind = 'FILE' | 'API' | 'PULL';
 export type SaleType = 'SALE' | 'RETURN';
-export type SaleStatus = 'COMPLETED' | 'CANCELLED';
+/** OPEN: kasada henüz kapanmamış adisyon (38. aşama); ciroya girmez. */
+export type SaleStatus = 'COMPLETED' | 'CANCELLED' | 'OPEN';
 
 export interface SalesMappingDto {
   rowMode: 'RECEIPT' | 'ITEM';
@@ -1367,6 +1368,8 @@ export interface SalePaymentLine {
   method: string;
   label: string;
   amount: number;
+  /** Banka künyesi; yalnızca kasa gönderdiyse gelir (38. aşama). */
+  bank?: { bankName: string | null; authCode: string | null; referenceNo: string | null; terminalId: string | null; cardLast4: string | null; paidAt: string | null };
 }
 export interface ReportPeriodInfo {
   from: string;
@@ -1428,8 +1431,35 @@ export interface SaleDetail {
     /** KDV oranı, baz puan (1000 = %10). */
     taxRateBp: number | null;
     staffName: string | null;
+    /** 38. aşama: ikram, menü içi, liste tutarı, kalem indirimi ve notu. */
+    treat?: boolean;
+    inBundle?: boolean;
+    grossTotal?: number | null;
+    discountTotal?: number | null;
+    discountName?: string | null;
+    note?: string | null;
   }[];
   payments: SalePaymentLine[];
+  // ---- 38. aşama: kasa gönderdiyse dolan ayrıntılar ----
+  businessDate?: string | null;
+  tableName?: string | null;
+  tableSection?: string | null;
+  guestCount?: number | null;
+  channel?: string | null;
+  orderType?: string | null;
+  /** Bahşiş fiş toplamına girmez. */
+  tipTotal?: number | null;
+  serviceCharge?: number | null;
+  treatTotal?: number | null;
+  discountName?: string | null;
+  discountReason?: string | null;
+  cancelNote?: string | null;
+  cancelledByName?: string | null;
+  deviceName?: string | null;
+  openedAt?: string | null;
+  closedAt?: string | null;
+  removedItems?: { name: string; quantity: number; total: number; waste: boolean; sentToKitchen: boolean | null; reason: string | null; note: string | null; removedAt: string | null; removedByName: string | null }[];
+  voidPayments?: { method: string; label: string; amount: number; state: string; removedByName: string | null }[];
 }
 
 export interface SaleAlertRow {
@@ -2100,7 +2130,11 @@ export interface CountReport {
 // ---- Prim ve hedef (35. aşama) ----
 
 export type BonusPlanKind = 'TARGET' | 'POINTS';
-export type BonusPeriod = 'WEEKLY' | 'MONTHLY';
+/** CUSTOM: serbest tarih aralığı (38. aşama). */
+export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
+/** Hedef türü (38. aşama): genel, ürün, kategori, ödeme tipi. */
+export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
+export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
 export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
 export type BonusAttribution = 'SHIFT' | 'BRANCH';
 
@@ -2138,6 +2172,15 @@ export interface BonusPlan {
   attribution: BonusAttribution;
   attributionLabel: string;
   productMatch: string[];
+  // ---- 38. aşama: hedef türü, tarih aralığı, durum ----
+  targetScope?: BonusTargetScope;
+  targetScopeLabel?: string | null;
+  categoryMatch?: string[];
+  paymentMethods?: string[];
+  startsOn?: string | null;
+  endsOn?: string | null;
+  state?: BonusPlanState;
+  archivedAt?: string | null;
   roleIds: string[];
   roleNames: string[];
   memberIds: string[];
@@ -2197,7 +2240,8 @@ export interface BonusMemberResult {
 export interface BonusResults {
   plan: BonusPlan;
   period: { start: string; end: string; label: string; ended: boolean; current: boolean };
-  previous: string;
+  /** Tarih aralıklı hedefte önceki dönem yoktur. */
+  previous: string | null;
   next: string | null;
   salesUnavailable: 'SALES_MODULE_OFF' | null;
   salesUnavailableText: string | null;
@@ -2253,6 +2297,10 @@ export interface MyBonusPlan {
   businessName: string;
   branchName: string | null;
   productMatch: string[];
+  targetScope?: BonusTargetScope | null;
+  targetScopeLabel?: string | null;
+  categoryMatch?: string[];
+  paymentMethods?: string[];
   tiers: BonusTier[];
   pointsPerTask: number;
   productPoints: BonusPointRule[];

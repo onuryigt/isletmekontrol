@@ -6,7 +6,7 @@ import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Ty
 
 import type { MyBonusPeriod, MyBonusPlan } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../../lib/bonus';
+import { targetText, fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../../lib/bonus';
 import { useMyBonus } from '../../lib/queries';
 import { historySummary, paceLines } from './myBonusInsights';
 import { StaffShell } from './StaffShell';
@@ -83,6 +83,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
               <Box>
                 <Typography variant="caption" color="text.secondary">
                   {plan.metricLabel}
+                  {plan.targetScope && plan.targetScope !== 'ALL' && plan.metric ? ` · ${targetText({ ...plan, metric: plan.metric }).split(' · ').slice(1).join(' · ')}` : ''}
                 </Typography>
                 <Typography variant="h5" fontWeight={700}>
                   {fmtMetric(metric, c.value)}

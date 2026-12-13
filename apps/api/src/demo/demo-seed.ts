@@ -575,6 +575,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
           })),
           payments: [{ method: PAYMENT_LABELS[pay], amount: sign * total }],
           ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
+          ...demoSaleDepth(i, hour, lines),
         });
         if (!cancelled) {
           stat.net += sign * total;
@@ -950,3 +951,22 @@ export async function removeDemo(db: PrismaService, log: (line: string) => void 
 
 export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail };
 export type { Member, Rng };
+
+/**
+ * 38. aşama: demo fişlerine isteğe bağlı derinlik alanları (kanal, masa,
+ * kişi sayısı, cihaz). Rastgele sayı üretecini tüketmez ve fiş toplamını
+ * değiştirmez; bu yüzden üretilen diğer demo verisi aynı kalır.
+ */
+function demoSaleDepth(i: number, hour: number, lines: number) {
+  if (i % 11 === 0) return { channel: 'Paket servis', orderType: 'DELIVERY', device: 'Kasa 1' };
+  if (i % 5 === 0) return { channel: 'Gel-al', orderType: 'TAKEAWAY', device: 'Kasa 1' };
+  const table = ((i * 7 + hour) % 18) + 1;
+  return {
+    channel: 'Salon',
+    orderType: 'DINE_IN',
+    table: `Masa ${table}`,
+    tableSection: table > 12 ? 'Bahçe' : 'Salon',
+    guestCount: Math.min(6, Math.max(1, lines)),
+    device: i % 3 === 0 ? 'El terminali' : 'Kasa 1',
+  };
+}

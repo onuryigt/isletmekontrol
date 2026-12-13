@@ -130,6 +130,15 @@ Yapılanlar:
   şube bazlı kurallarla listelenir, yöneticiye bildirilir ve "sorun yok" ya
   da "sorunlu" diye incelenir; indirim raporu oran, personel, şube ve güne
   göre kırılır (`docs/asama-37.md`).
+- **38. aşama:** satış verisini derinleştirme: fişte masa, kişi sayısı,
+  kanal, ikram, bahşiş, servis bedeli, indirim adı, iptal notu, cihaz, açık
+  adisyon ve iş günü (gönderim ucu, dosya ve çekme bağlantılarında aynı);
+  şube bazlı iş günü kuralı; Satış raporları sayfası (kalem dökümü,
+  ödemeler, gün defteri, şube ciroları, kasa özeti, satış sayıları, zaman
+  kırılımı, kategori ve gün karşılaştırma, kuver, masa, silinen ürünler,
+  fiyat değişiklikleri, ikram, indirim, personel satış tablosu; CSV, Excel,
+  yazdır); ürün rapor grupları; ürün, kategori ve ödeme tipi hedefleri
+  (`docs/asama-38.md`).
 - **45. aşama:** belge ve sözleşme onayı: yönetici sözleşme, yönetmelik ya da
   talimatı hedef kitleye yayınlar; personel web ve telefondan sonuna kadar
   okuyup parolasını yeniden girerek okundu onayı verir; sürüm, hatırlatma,

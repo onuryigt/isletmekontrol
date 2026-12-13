@@ -114,6 +114,13 @@ Content-Type: application/json
 - `method`: `CASH`, `CARD`, `MEAL_CARD`, `ONLINE`, `OTHER` ya da kasadaki ad
   ("Multinet", "Yemeksepeti"…); ad tanınırsa türe çevrilir.
 - Bir istekte en fazla 500 fiş, fişte en fazla 500 kalem ve 20 ödeme.
+- 38. aşamadan beri fiş, kalem ve ödeme isteğe bağlı ek alanlar da taşır:
+  açık adisyon (`status: "OPEN"`), masa, kişi sayısı, kanal, satış türü,
+  bahşiş, servis bedeli, ikram, indirim adı ve nedeni, iptal notu ve iptal
+  eden, cihaz, açılış ve kapanış zamanı, iş günü, silinen kalemler
+  (kalemde `removed: true`) ve ödemede banka künyesi. Fiyat değişiklikleri
+  `POST /api/integrations/sales/price-changes` ile gönderilir. Alanların
+  tam listesi ve anlamı: `docs/asama-38.md`, "Fişte alınan ek alanlar".
 - `GET /api/integrations/sales/me` bağlantı testidir: anahtarın şubesini ve
   işletmesini döner.
 - Hatalar: `401` geçersiz/iptal edilmiş anahtar, `400` doğrulama hatası

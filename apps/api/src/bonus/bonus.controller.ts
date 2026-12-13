@@ -42,6 +42,13 @@ export class BonusController {
     await this.bonus.archivePlan(access, id);
   }
 
+  /** Kaldırılan planı geri alır. */
+  @Post('plans/:id/restore')
+  @RequirePermission('BONUS_MANAGE')
+  restorePlan(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.bonus.restorePlan(access, id);
+  }
+
   /** Yönetici: bir dönemde herkesin değeri, primi/puanı ve ödeme durumu. */
   @Get('plans/:id/results')
   @RequirePermission('BONUS_MANAGE')
