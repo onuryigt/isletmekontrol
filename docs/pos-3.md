@@ -250,18 +250,98 @@ alınmadı: bizde cihaz eşleme kodu + personel PIN'i.
 
 ## Bilinen eksikler
 
-- Canlı yayın süreç içidir (tek API süreci). Birden çok süreçte PostgreSQL
-  LISTEN/NOTIFY köprüsü `PosEventsService.publish`'e bağlanmalı.
-- Tükendi işaretli ürünün adisyonda zaten olan kaleminin adedi artırılabilir
-  (engel yeni ekleme için).
 - Bölüm/profil adında eşzamanlı iki istek nadiren kodsuz 409 döner (veri
   tutarlı kalır).
-- Panelde tükendi listesi yok (satış ekranında var).
 - Kasa ajanı keşfiyle köprü önerisi yok (köprü elle seçilir); POS-6 yazıcı
   işiyle.
 - Ekran yerleşimi (`layout`), ürün görseli, zil ve garson çağrısı anahtarları
   saklanır ve terminale iner; davranışları ilgili aşamalarda (POS-1b görsel,
-  POS-6/7).
+  POS-6/7). Kiosk rolü seçilir ama kiosk ekranı yok (plan: POS-10 sonrası).
+- `hideSoftKeyboard` masa aramasında ve masa açılış penceresinin ad alanında
+  etkili; satış ekranının diğer alanları ekran klavyesiyle birlikte (satış
+  ekranı kabuğu işi).
+
+## Geriye dönük düzeltmeler (Kardo çizelgesi §2.5, D3-1…D3-13)
+
+Kapananlar (eski "bilinen eksikler" dahil):
+
+- **Masa listesi ve sırası (D3-1):** bölüm detayında "Masalar (n)" (ad, durum
+  Boş/Dolu/Temizlenecek, sandalye); tutamaktan sürükleyerek ya da Boşluk +
+  oklarla sıralanır (`PUT /pos/areas/:id/tables/order`, liste bölümün bütün
+  masalarını içermeli). Sıra satış ekranındaki listeye ve "Yerleşim sırası"na
+  yansır; kroki kaydı artık sırayı bozmaz (yeni masa sona eklenir).
+- **Masa arşivi (D3-1):** `GET /pos/floor-plan?archivedTables=true` bölümün
+  arşivli masalarını döner; `PATCH /pos/tables/:id {archived:false}` geri
+  alır: eski hücresi boşsa oraya, değilse ilk boş hücreye; şubede aynı adlı
+  etkin masa varsa **409 POS_TABLE_NAME_TAKEN**; bölüm arşivdeyse 400
+  `POS_AREA_ARCHIVED`. `{archived:true}` krokiden kaldırmakla aynıdır.
+- **Kroki (D3-2, C·P3-04):** aksesuarda Dikdörtgen/Daire görünümü
+  (`fixtures[].shape`), satış ekranında daire çizilir; seçili öğenin sağ alt
+  köşesinde boyut tutamağı (sürükledikçe hücreye yapışır; Shift+ok aynen
+  çalışır); boş ızgarada açıklamalı boş durum. **Aksesuar–masa çakışması:**
+  aksesuar masanın üstüne binemez (satış ekranında masa kartını örter);
+  tasarımcıda kırmızı işaret ve "Kaydedilemez: …" uyarısı, sunucuda 400
+  `POS_LAYOUT_FIXTURE_OVERLAP`. Yeni masa ve toplu masa aksesuarın altına
+  düşmez. Aksesuarın aksesuarla üst üste gelmesi serbest (ör. bar üstünde yazı).
+- **Özel renk (D3-3):** renk kuralında hazır renklerin yanında renk seçici ve
+  `#RRGGBB` alanı; geçersiz kod alanda reddedilir.
+- **Boş adisyon (D3-4):** hiç kalem eklenmemiş, kişi sayısı ve adı girilmemiş
+  masa adisyonu kira bırakılınca (masadan çıkış, Kaydet, kilit) ya da kira
+  süresi dolunca (terminal kapandı; masa planı okunurken) kendiliğinden iptal
+  olur (`DISCARD {auto: released | lease_expired}` olay günlüğünde). Kişi
+  sayısı ya da ad girilen masa bilerek açılmıştır (müşteri oturdu, sipariş
+  sonra) ve "Sipariş bekliyor" olarak kalır — Kardo'da bu durum gösterilemez.
+  Masasız (hızlı satış) adisyon bu kurala girmez. Kişi sayısı zorunluyken
+  açılış penceresi Esc ya da dışarı dokunmayla kapanmaz (Kardo K kod/A:29);
+  "Vazgeç" kalır çünkü pencere kapanınca henüz adisyon yoktur. Masa aç + 1
+  ürün + Kaydet, kişi sorusu kapalıyken 3 dokunuş (Kardo 3).
+- **Salon turu ve sayaç (D3-5):** "Bölümler (n)"; "Rehber · 3 adım"
+  (bölüm ekle → masa ekle → kroki kaydet).
+- **Yakında (D3-6):** "Ödeme tamamlanınca adisyonu kapat" (POS-5), "Sipariş
+  zil numarası" ve "Hesap yazdırılınca masa rengi" (POS-6) ayar sayfasında
+  pasif ve "Yakında" rozetli (`SETTING_SOON`).
+- **Ad ver (D3-7):** adisyon başlığında "Ad ver" çipi, "müşteri adı sor"
+  ayarından bağımsız.
+- **Tükendi (D3-8):** pencerede kim ve ne zaman işaretledi; tükendi ürünün
+  adisyonda var olan kaleminin adedi artırılamaz (**409**
+  `POS_ITEM_UNAVAILABLE`; azaltmak serbest; yeni ekleme 400 kalır); masa
+  planının üst çubuğunda da "Tükendi"; panelde **Tükenen ürünler** sayfası
+  (`GET /pos/branch-stock-outs`, `DELETE /pos/branch-stock-outs/:id`,
+  POS_MANAGE; kaldırma bütün terminallere `menu` olayıyla yansır).
+- **Dar ekran (D3-9):** masa planında 900 px altında yan panel yerine
+  "Açık adisyonlar · ₺toplam" düğmesi ve alttan çekmece.
+- **Çok süreç (D3-11):** `PosEventsService` her süreçte ayrı bir bağlantıyla
+  `LISTEN pos_events` eder; yayın yerelde hemen teslim edilir ve `NOTIFY` ile
+  öbür süreçlere gider. İletide süreç kimliği var: kendi yayını iki kez
+  teslim edilmez. NOTIFY yükü 8000 baytla sınırlı: olay yalnız kimlik/sürüm
+  taşır, çok şubeli olayda şube listesi parçalanır, tek şubede bile sığmazsa
+  metin alanları düşer. Bağlantı koparsa 0,5–30 sn artan beklemeyle yeniden
+  bağlanır; dönünce yerel dinleyicilere `floor`, `menu`, `settings` (tam
+  tazeleme) verir ve öbür süreçlere `resync` iletisi gönderir.
+  `POS_EVENTS_BRIDGE=off` köprüyü kapatır; bağlantı adresi
+  `POS_EVENTS_DATABASE_URL` → `APP_DATABASE_URL` → `DATABASE_URL`.
+- **Renk tabanı (D3-13):** `colorBase` işletme ayarı (`LAST_ORDER` varsayılan,
+  Kardo gibi son siparişten; `OPENED` açılıştan) ve bölüm ayarı
+  (`PosArea.colorBase`, boş: işletme). "Hesap istendi" ve "ödeme alınıyor"
+  masada zamanlayıcı nötr; hesap fişi basılınca 5 dk gri kuralı POS-6'da.
+
+Bilinçli farklar (Kardo'dan farklı, madde sayılmaz):
+
+- **Garson atama (C·P3-07, Kardo K kod/A:114):** Kardo'da adisyonun sahibi
+  personel, yetkisi olmasa da adisyonu başka personele atayabiliyor. Bizde
+  yetkisiz kişi masayı yalnız kendine alabilir; başkasına atamak
+  `POS_ASSIGN_WAITER` ister (403 `POS_ASSIGN_NOT_ALLOWED`). Bilinçli olarak
+  daha sıkı: atama masanın sorumluluğunu ve garson raporunu değiştirir.
+- **Boş adisyon:** Kardo adisyonu ilk üründe yaratır; biz açılışta yaratıp
+  boş kalırsa iptal ederiz (yukarıda). Fark: kişi sayısı girilmiş masa
+  ürünsüz de "dolu" görünür.
+
+Sonraki aşamalara kalanlar (Kardo'da var): masa taşı / birleştir / ürün taşı
+(POS-4), para çekmecesi (POS-6/8), ödeme tamamlanınca adisyonu kapat (POS-5),
+sipariş zil numarası ve hesap yazdırılınca renk (POS-6), müşteri ekranı, KDS,
+yazıcı köprüsü ve zil (POS-6), ÖKC köprüsü (POS-9), telefon düzeni (POS-10),
+kiosk (POS-10 sonrası). Ad alanı için ekran klavyesi satış ekranı kabuğu
+işiyle (ortak ekran klavyesi bileşeni).
 
 ## POS-4 için notlar
 

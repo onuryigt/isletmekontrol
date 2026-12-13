@@ -173,7 +173,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
-    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) 320px' : '1fr', gridTemplateRows: 'minmax(0,1fr)' }}>
+    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) 320px' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0, pb: 0.25 }}>
@@ -205,7 +205,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               /* depolama yok */
             }
           }} aria-label="Görünüm">
-            <ToggleButton value="plan" aria-label="Kroki" disabled={!!query || current === MINE}>
+            <ToggleButton value="plan" aria-label={query || current === MINE ? 'Kroki (aramada ve Benim masalarım sekmesinde liste gösterilir)' : 'Kroki'} title={query ? 'Aramada liste gösterilir' : current === MINE ? 'Benim masalarım bütün bölümlerden liste' : undefined} disabled={!!query || current === MINE}>
               <GridViewIcon fontSize="small" />
             </ToggleButton>
             <ToggleButton value="list" aria-label="Liste">

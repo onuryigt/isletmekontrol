@@ -25,6 +25,7 @@ export function GuestDialog({
   submitLabel = 'Masayı aç',
   onClose,
   onSubmit,
+  hideSoftKeyboard,
 }: {
   open: boolean;
   title: string;
@@ -37,6 +38,8 @@ export function GuestDialog({
   submitLabel?: string;
   onClose(): void;
   onSubmit(v: { guestCount: number | null; customerName: string | null }): void;
+  /** Terminal ayarı: dokunmatikte sistem klavyesi açılmasın (barkodlu kasa). */
+  hideSoftKeyboard?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -113,6 +116,7 @@ export function GuestDialog({
               autoFocus={!askGuests}
               fullWidth
               helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
+              slotProps={{ htmlInput: { inputMode: hideSoftKeyboard ? 'none' : 'text', autoComplete: 'off' } }}
             />
           )}
           {error && (

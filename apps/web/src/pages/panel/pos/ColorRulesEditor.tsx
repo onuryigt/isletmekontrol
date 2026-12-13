@@ -191,7 +191,7 @@ export function ColorRulesEditor({ value, onChange, disabled }: { value: ColorRu
               set(i, { minutes: digits ? Number(digits) : 0 });
             }}
             slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-describedby': problem ? problemId : undefined } }}
-            helperText="Açıldıktan sonra (dk)"
+            helperText="Geçen süre (dk)"
             sx={{ width: { sm: 150 } }}
           />
           <Box sx={{ flex: 1 }}>

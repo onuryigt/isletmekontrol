@@ -83,7 +83,7 @@ export function SettingsEditor({
         );
       }
       case 'colorBase':
-        return <EnumField label={label} value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
+        return <EnumField label="Sayım tabanı" value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       default: {

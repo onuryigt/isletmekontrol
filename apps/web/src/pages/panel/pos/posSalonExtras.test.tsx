@@ -247,7 +247,7 @@ describe('ayarlar: renk tabanı ve "yakında" anahtarları (D3-6, D3-13)', () =>
     expect(screen.getByText('Yakında · POS-5')).toBeInTheDocument();
     expect(screen.getAllByText('Yakında · POS-6')).toHaveLength(2);
 
-    await user.click(screen.getByLabelText('Renk zamanlayıcısı neye göre saysın'));
+    await user.click(screen.getByLabelText('Sayım tabanı'));
     await user.click(await screen.findByRole('option', { name: 'Masa açılışından' }));
     await user.click(screen.getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));

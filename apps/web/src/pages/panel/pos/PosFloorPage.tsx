@@ -68,7 +68,7 @@ export function PosFloorPage() {
         subtitle="Bölümler ve masa krokisi. Satış ekranında masalar burada çizdiğiniz yerde görünür."
         action={
           branch && (
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ flexShrink: 0, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
               {/* D3-5: üç adımlık salon turu (bölüm ekle → masa ekle → kroki kaydet). */}
               <Button color="inherit" startIcon={<TourIcon />} onClick={() => startTour('salon')}>
                 Rehber · 3 adım
@@ -248,7 +248,7 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
         }
       >
         <ErrorAlert error={patch.error} />
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
+        <Stack direction={{ xs: 'column', lg: 'row' }} spacing={3}>
           <Box sx={{ flex: 1 }}>
             <FormControlLabel
               control={<Switch checked={area.showPlan} disabled={patch.isPending} onChange={(e) => patch.mutate({ showPlan: e.target.checked })} />}

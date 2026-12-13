@@ -221,6 +221,7 @@ export function TerminalApp({
           askGuests={settings.askGuestCount}
           guestsRequired={settings.guestCountRequired}
           askName={settings.askCustomerName}
+          hideSoftKeyboard={settings.hideSoftKeyboard}
           busy={openBusy}
           error={openError}
           onClose={() => setOpening(null)}

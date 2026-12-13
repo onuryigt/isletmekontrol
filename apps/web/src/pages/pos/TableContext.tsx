@@ -65,7 +65,8 @@ export function TableContext({
   const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
   const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
   return (
-    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75 }} aria-label="Masa bilgisi">
+    // Çipler dokunmatikte en az 36 px (C·P3-09: küçük hedef).
+    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75, '& .MuiChip-root': { height: 36, borderRadius: '18px', fontSize: 14 } }} aria-label="Masa bilgisi">
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
         size="small"
