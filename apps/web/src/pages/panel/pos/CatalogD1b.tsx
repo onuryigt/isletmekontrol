@@ -4,6 +4,7 @@
  * seçili kategorinin başlığı (adresli kategori görünümü) ve toplu fiyatın
  * tek adımda geri alınması.
  */
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import UndoIcon from '@mui/icons-material/Undo';
@@ -182,12 +183,15 @@ export function CategoryHeader({
   count,
   canEdit,
   actions,
+  onClose,
 }: {
   category: MenuCategory;
   parent: MenuCategory | undefined;
   count: number;
   canEdit: boolean;
   actions: ReactNode;
+  /** Kategori görünümünden çıkış (bütün ürünler). */
+  onClose(): void;
 }) {
   const ds = useDs();
   return (
@@ -196,6 +200,9 @@ export function CategoryHeader({
       aria-label={`${category.name} kategorisi`}
       sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', p: 1.5, mb: 2, borderRadius: 2, border: `1px solid ${ds.line}`, bgcolor: ds.surface2 }}
     >
+      <IconButton aria-label="Bütün ürünlere dön" onClick={onClose} sx={{ width: 44, height: 44 }}>
+        <ArrowBackIcon />
+      </IconButton>
       {category.imageUrl ? (
         <Box component="img" src={imageSrc(category.imageUrl)} alt="" sx={{ width: 56, height: 56, borderRadius: 1.5, objectFit: 'cover', flex: 'none' }} />
       ) : (
@@ -299,5 +306,74 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
         </Dialog>
       )}
     </Box>
+  );
+}
+
+// ---- Rehber ----
+
+export interface GuideStep {
+  title: string;
+  text: string;
+  action?: { label: string; onClick(): void };
+}
+
+/**
+ * "Rehber · 2 dk" (A·P-54): kataloğu baştan kurmanın adımları; her adımda
+ * ilgili işi açan düğme. Klavyeyle İleri/Geri, Esc ile kapanır; ilerleme
+ * ekran okuyucuya "Adım 2 / 6" diye okunur.
+ */
+export function CatalogGuide({ steps, onClose }: { steps: GuideStep[]; onClose(): void }) {
+  const [i, setI] = useState(0);
+  const step = steps[i];
+  const last = i === steps.length - 1;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-guide-title" aria-describedby="pos-guide-text">
+      <DialogTitle id="pos-guide-title">Satış kataloğu rehberi</DialogTitle>
+      <DialogContent>
+        <Stack direction="row" spacing={0.75} sx={{ mb: 2 }} aria-hidden>
+          {steps.map((s, n) => (
+            <Box key={s.title} sx={{ flex: 1, height: 6, borderRadius: 3, bgcolor: n <= i ? 'primary.main' : 'action.hover' }} />
+          ))}
+        </Stack>
+        <Typography variant="overline" color="text.secondary" role="status">
+          Adım {i + 1} / {steps.length}
+        </Typography>
+        <Typography variant="h6" component="h3" sx={{ mb: 1 }}>
+          {step.title}
+        </Typography>
+        <Typography id="pos-guide-text" color="text.secondary">
+          {step.text}
+        </Typography>
+        {step.action && (
+          <Button
+            variant="outlined"
+            sx={{ mt: 2, minHeight: 44 }}
+            onClick={() => {
+              step.action!.onClick();
+              onClose();
+            }}
+          >
+            {step.action.label}
+          </Button>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} sx={{ mr: 'auto' }}>
+          Kapat
+        </Button>
+        <Button disabled={i === 0} onClick={() => setI(i - 1)}>
+          Geri
+        </Button>
+        {last ? (
+          <Button variant="contained" onClick={onClose}>
+            Bitir
+          </Button>
+        ) : (
+          <Button variant="contained" onClick={() => setI(i + 1)}>
+            İleri
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
   );
 }

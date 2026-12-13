@@ -1601,6 +1601,8 @@ export interface SalesTotals {
   cancelledCount: number;
   cancelledTotal: number;
   returnCount: number;
+  /** D1b: satış ekranının ciro dışı kategorilerinden satış (fişe dahil, ciroya girmez). */
+  nonRevenue?: number;
 }
 
 export interface SalesUnitRow extends SalesTotals {

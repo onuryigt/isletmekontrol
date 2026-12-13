@@ -519,8 +519,8 @@ describe('katalog: POS-2', () => {
     });
     await screen.findByRole('table', { name: 'Ürünler' });
     expect(screen.getByText('Ürünleri sıralamak için bir kategori seçin.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /sırasını değiştir/ })).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole('list', { name: 'Kategoriler' })).getAllByRole('button', { name: /Kahveler/ })[0]);
+    expect(screen.queryByRole('button', { name: /^(Latte|Filtre kahve|Ayran): sırasını değiştir/ })).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole('list', { name: 'Kategoriler' })).getByRole('button', { name: /^Kahveler, / }));
     const names = () => within(screen.getByRole('table', { name: 'Ürünler' })).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1].textContent);
     expect(names()[0]).toMatch(/^Latte/);
 

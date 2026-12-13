@@ -14,7 +14,13 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Box,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Grid,
+  Link,
   List,
   ListItem,
   ListItemText,
@@ -42,7 +48,9 @@ import { SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import { CATEGORY_KIND_LABEL, categoryPath, fillDays, itemPath, kindOf, useItemSales } from '../../../lib/posD1b';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
-import { STOCK2_INVALIDATE, useRecipe } from '../../../lib/stock2';
+import { useProductLookup } from '../../../lib/stock';
+import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
+import { ProductPicker } from '../stock/common';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { BarcodesField, barcodeTaken, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
@@ -396,6 +404,7 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
   const qc = useQueryClient();
   const recipe = useRecipe(item.recipe?.id ?? null);
   const [target, setTarget] = useState<RecipeTarget | null>(null);
+  const [stocking, setStocking] = useState(false);
   const stockOn = access?.modules?.STOCK !== false;
   const canWrite = canEdit && stockOn && can(access, 'STOCK_MANAGE');
   const close = () => {
@@ -424,10 +433,17 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
       }
     >
       {!item.recipe ? (
-        <Typography color="text.secondary">
-          Bu ürünün reçetesi yok; maliyet ve kâr marjı görünmez, satışta stok düşülmez.
-          {!canWrite && canEdit ? ' Reçete yazmak için stok yönetimi yetkisi gerekir.' : ''}
-        </Typography>
+        <>
+          <Typography color="text.secondary">
+            Bu ürünün reçetesi yok; maliyet ve kâr marjı görünmez, satışta stok düşülmez.
+            {!canWrite && canEdit ? ' Reçete yazmak için stok yönetimi yetkisi gerekir.' : ''}
+          </Typography>
+          {canWrite && !item.archived && (
+            <Button variant="outlined" onClick={() => setStocking(true)} sx={{ mt: 1.5, minHeight: 44 }}>
+              Stoğa ekle (hazır ürün)
+            </Button>
+          )}
+        </>
       ) : recipe.isPending ? (
         <Loading rows={2} label="Reçete yükleniyor" />
       ) : recipe.isError ? (
@@ -460,11 +476,63 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {recipe.data?.cost ? `Maliyet ${fmtMoney(recipe.data.cost.cost)}${recipe.data.cost.incomplete ? ' (eksik: bazı malzemelerin fiyatı yok)' : ''}` : 'Maliyet henüz hesaplanmadı.'}
             {recipe.data?.groups.length ? ` · ${recipe.data.groups.length} opsiyon grubu` : ''}
+            {' · '}
+            <Link component={RouterLink} to={`${STOCK2_PATHS.costs}?ara=${encodeURIComponent(item.recipe.name)}`}>
+              Birim maliyet ayrıntısı
+            </Link>
           </Typography>
         </>
       )}
       {target && <RecipeDialog target={target} businessId={businessId} onClose={close} />}
+      {stocking && <StockLinkDialog businessId={businessId} item={item} onClose={() => { setStocking(false); close(); }} />}
     </SectionCard>
+  );
+}
+
+/**
+ * "Stoğa ekle" (Kardo'nun ürün formundaki anahtarın karşılığı): hazır satılan
+ * ürün (şişe su, paketli kek) bir stok kartına 1'e 1 bağlanır; satışta o
+ * karttan 1 birim düşülür, maliyeti kartın son alış fiyatıdır. Arkada tek
+ * satırlı bir menü reçetesi açılır.
+ */
+function StockLinkDialog({ businessId, item, onClose }: { businessId: string; item: PosMenuItem; onClose(): void }) {
+  const lookup = useProductLookup(businessId);
+  const [productId, setProductId] = useState('');
+  const products = lookup.data?.items ?? [];
+  const picked = products.find((p) => p.id === productId);
+  const save = useAccountMutation(
+    (api) =>
+      api.post('/stock/recipes', {
+        businessId,
+        kind: 'MENU',
+        productKey: item.productKey,
+        name: item.name,
+        lines: [{ productId, quantity: 1, unitId: picked!.displayUnitId ?? picked!.unitId }],
+      }),
+    [...POS_MENU_INVALIDATE, ...STOCK2_INVALIDATE],
+  );
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-stock-link-title">
+      <DialogTitle id="pos-stock-link-title">Stoğa ekle</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 2 }}>
+          "{item.name}" her satışta seçtiğiniz stok kartından 1 birim düşsün. Maliyet ve kâr marjı kartın son alış fiyatından hesaplanır.
+        </DialogContentText>
+        {lookup.isPending ? <Loading rows={1} /> : <ProductPicker products={products} value={productId} onChange={(p) => setProductId(p?.id ?? '')} label="Stok kartı" fullWidth autoFocus />}
+        {!lookup.isPending && products.length === 0 && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            Bu işletmede stok kartı yok; önce Stok › Ürünler sayfasından ekleyin.
+          </Typography>
+        )}
+        <ErrorAlert error={lookup.error ?? save.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={!picked || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+          Stoğa ekle
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 

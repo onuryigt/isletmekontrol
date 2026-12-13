@@ -168,7 +168,7 @@ planda var ama ayrıntısı yanlış/eksikti: 26**. (a): KP-02, 03, 04, 06, 07,
   kilitlediği masayı devralma" ayrı yetki [K pos/02:22; K pos/07:39]. ÖKC'ye
   gönderilen adisyon sunucuda kilitli [K pos/09:15]. → POS-3, POS-9.
 - KP-13 Ürün ve KDV: KDV bir **grup** (%0/%1/%10/%20/özel; ÖKC departman
-  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama, etiket yazdır,
+  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama (etiket yazdırma yalnız KP-75, POS-6),
   kategori tipi (ana ürün/ekstra/dahil edilmeyecek), "POS ekranında göster"
   [K pos/01:22; KK 01:33-44, 64-67; KK 05:109-125]. → POS-1b, POS-9.
 - KP-14 Opsiyonlar: grup **tekli/çoklu**, zorunlu/opsiyonel, min/maks,

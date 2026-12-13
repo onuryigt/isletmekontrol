@@ -14,6 +14,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import TableViewIcon from '@mui/icons-material/TableView';
 import {
   Alert,
@@ -72,6 +73,7 @@ import {
   netPrice,
   POS_LINKS_INVALIDATE,
   POS_MENU_INVALIDATE,
+  POS_PATHS,
   sameConditions,
   TAX_CHOICES,
   taxBpOf,
@@ -87,7 +89,7 @@ import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { PosPreviewTab } from './PosPreviewTab';
 import { draggingSx, useSortable } from './Sortable';
-import { CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo } from './CatalogD1b';
+import { CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo } from './CatalogD1b';
 import { imageSrc } from '../../pos/CatalogPane';
 
 const NO_CATEGORY = '__none__';
@@ -113,7 +115,9 @@ export function PosCatalogPage() {
   const [excel, setExcel] = useState(false);
   const [editCategory, setEditCategory] = useState<MenuCategory | { parentId: string | null } | null>(null);
   const [copyCategory, setCopyCategory] = useState<MenuCategory | null>(null);
+  const [guide, setGuide] = useState(false);
   const canEdit = !!data?.canEditCatalog;
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   // D1b: kategori süzgeci (`?kategori=`) ve arşiv görünümü (`?arsiv=1`) adreste; yenilemede korunur.
   const rawCategory = params.get('kategori') ?? '';
@@ -176,6 +180,9 @@ export function PosCatalogPage() {
         action={
           canEdit && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Button startIcon={<SchoolOutlinedIcon />} onClick={() => setGuide(true)}>
+                Rehber · 2 dk
+              </Button>
               <Button startIcon={<TableViewIcon />} variant="outlined" onClick={() => setExcel(true)}>
                 Excel ile fiyat
               </Button>
@@ -226,6 +233,11 @@ export function PosCatalogPage() {
                     onAddItem={addItem}
                     onAddSubcategory={(parentId) => setEditCategory({ parentId })}
                     onReorder={(ids) => reorderItems.mutateAsync(mergeOrder(data.items.map((i) => i.id), ids))}
+                    onAddCategory={() => setEditCategory({ parentId: null })}
+                    onEditCategory={(id) => {
+                      const c = data.categories.find((x) => x.id === id);
+                      if (c) setEditCategory(c);
+                    }}
                   />
                 </Box>
               )}
@@ -263,6 +275,7 @@ export function PosCatalogPage() {
                             parent={data.categories.find((c) => c.id === selectedCategory.parentId)}
                             count={data.items.filter((i) => i.menuCategoryId === selectedCategory.id && !i.archived).length}
                             canEdit={canEdit}
+                            onClose={() => setCategoryFilter('')}
                             actions={
                               <>
                                 {!selectedCategory.archived && (
@@ -397,6 +410,19 @@ export function PosCatalogPage() {
             })
           }
           archiveError={archiveCategory.error}
+        />
+      )}
+      {guide && (
+        <CatalogGuide
+          onClose={() => setGuide(false)}
+          steps={[
+            { title: 'Kategorileri açın', text: 'Satış ekranının solundaki sırayla görünür. Ana kategorinin altına alt kategori açılabilir; depozito gibi ciroya girmeyecek kalemler için kategori tipini "Ciro dışı" seçin.', action: { label: 'Kategori ekle', onClick: () => setEditCategory({ parentId: null }) } },
+            { title: 'Ürünleri ekleyin', text: 'Ad, fiyat (KDV dahil) ve KDV yeter. Kasanızdan satış geliyorsa "Kasadan gelen ürünleri içe al" ile hepsini tek seferde alabilirsiniz.', action: { label: 'Ürün ekle', onClick: () => addItem(null) } },
+            { title: 'Seçenekleri bağlayın', text: 'Boy, süt, ekstra gibi seçim grupları Seçenekler sayfasında tanımlanır; ürünün ayrıntı sayfasından ya da penceresinden bağlanır.', action: { label: 'Seçenekler sayfası', onClick: () => navigate(POS_PATHS.options) } },
+            { title: 'Reçete ve maliyet', text: 'Ürünün ayrıntı sayfasında reçete yazın ya da hazır ürünü stok kartına bağlayın; maliyet ve kâr marjı listede görünür, satışta stok düşülür.' },
+            { title: 'Satış ekranında nasıl görünecek', text: 'Satış ekranı görünümünde kasiyerin göreceği düzene bakın; düzenleme kipinde kutucukları sürükleyerek sıralayın.', action: { label: 'Satış ekranı görünümü', onClick: () => setView('onizleme') } },
+            { title: 'Fiyatları toplu güncelleyin', text: 'Toplu fiyat sekmesinde yüzde ve yuvarlamayla, ya da Excel ile fiyat değiştirin; ileri tarihe planlayabilir, son değişikliği tek adımda geri alabilirsiniz.', action: { label: 'Toplu fiyat', onClick: () => setView('toplu') } },
+          ]}
         />
       )}
       {copyCategory && <CopyCategoryDialog category={copyCategory} onClose={() => setCopyCategory(null)} onCopied={(id) => setCategoryFilter(id)} />}

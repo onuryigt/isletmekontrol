@@ -9,7 +9,10 @@
  * "+ Alt kategori" kutucukları vardır. Kip tercihi hatırlanır.
  */
 import AddIcon from '@mui/icons-material/Add';
-import { Alert, Box, ButtonBase, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import { Alert, Box, Button, ButtonBase, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useMemo, useRef, useState } from 'react';
 
 import { SectionCard } from '../../../components/ui';
@@ -17,6 +20,10 @@ import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, SaleCategory, SaleItem } from '../../../lib/pos';
 import { readCatalogPref, writeCatalogPref } from '../../../lib/posD1b';
+import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { ErrorAlert } from '../../../components/common';
+import { RowMenu, useArchiveUndo } from './CatalogD1b';
 import { ALL, CatalogPane, catalogNav, CategoryRail, filterItems, imageSrc, SubcategoryChips } from '../../pos/CatalogPane';
 import { useFocusRing } from '../../pos/ui';
 import { draggingSx, useSortable } from './Sortable';
@@ -63,6 +70,8 @@ export function PosPreviewTab({
   onAddItem,
   onAddSubcategory,
   onReorder,
+  onAddCategory,
+  onEditCategory,
 }: {
   menu: MenuAdmin;
   canEdit?: boolean;
@@ -74,8 +83,14 @@ export function PosPreviewTab({
   onAddSubcategory?(parentId: string): void;
   /** Kutucuk sırası (yalnız görünen kategorinin ürünleri). */
   onReorder?(ids: string[]): Promise<unknown>;
+  /** "+ Kategori" ve seçili kategoriyi düzenleme/taşıma (üst kategori). */
+  onAddCategory?(): void;
+  onEditCategory?(id: string): void;
 }) {
   const ds = useDs();
+  const copy = useAccountMutation((api, id: string) => api.post(`/pos/menu/items/${id}/copy`, {}), POS_MENU_INVALIDATE);
+  const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
+  const undo = useArchiveUndo('item');
   const [branchId, setBranchId] = useState(menu.branches[0]?.id ?? '');
   const [category, setCategory] = useState(ALL);
   const [sub, setSub] = useState<string | null>(null);
@@ -117,6 +132,21 @@ export function PosPreviewTab({
         </Typography>
         {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label="Düzenleme kipi" />}
       </Stack>
+      {editing && (
+        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+          {onAddCategory && (
+            <Button variant="outlined" startIcon={<AddIcon />} onClick={onAddCategory} sx={{ minHeight: 40 }}>
+              Kategori
+            </Button>
+          )}
+          {onEditCategory && category !== ALL && (
+            <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => onEditCategory(sub ?? category)} sx={{ minHeight: 40 }}>
+              {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
+            </Button>
+          )}
+        </Stack>
+      )}
+      <ErrorAlert error={copy.error ?? archive.error} />
       {pkg.items.length === 0 && !editing ? (
         <Alert severity="info">Bu şubede satışta ürün yok.{canEdit ? ' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.' : ''}</Alert>
       ) : (
@@ -156,6 +186,11 @@ export function PosPreviewTab({
               onAdd={() => onAddItem?.(category === ALL ? null : (sub ?? category))}
               onAddSub={category !== ALL && onAddSubcategory ? () => onAddSubcategory(category) : undefined}
               onReorder={onReorder}
+              itemActions={(item) => [
+                { label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEditItem?.(item.id) },
+                { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(item.id) },
+                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) }) },
+              ]}
             />
           ) : (
             <CatalogPane
@@ -180,6 +215,7 @@ export function PosPreviewTab({
           )}
         </Box>
       )}
+      {undo.element}
     </SectionCard>
   );
 }
@@ -199,6 +235,7 @@ function EditGrid({
   onAdd,
   onAddSub,
   onReorder,
+  itemActions,
 }: {
   items: SaleItem[];
   nav: ReturnType<typeof catalogNav>;
@@ -209,6 +246,7 @@ function EditGrid({
   onAdd(): void;
   onAddSub?(): void;
   onReorder?(ids: string[]): Promise<unknown>;
+  itemActions?(item: SaleItem): Parameters<typeof RowMenu>[0]['actions'];
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -260,9 +298,14 @@ function EditGrid({
                     {item.imageUrl && <Box component="img" src={imageSrc(item.imageUrl)} alt="" sx={{ display: 'block', width: '100%', height: 56, objectFit: 'cover', borderRadius: '8px', mb: 0.75 }} />}
                     <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.name}</Typography>
                   </Box>
-                  <Typography sx={{ fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(item.price)}</Typography>
+                  <Typography sx={{ fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums', pr: itemActions ? 4 : 0 }}>{fmtMoney(item.price)}</Typography>
                 </ButtonBase>
                 {sortable && <Box sx={{ position: 'absolute', top: 4, right: 4 }}>{sort.handle(item)}</Box>}
+                {itemActions && (
+                  <Box sx={{ position: 'absolute', bottom: 2, right: 2 }}>
+                    <RowMenu label={`${item.name} kutucuğu işlemleri`} actions={itemActions(item)} />
+                  </Box>
+                )}
               </Box>
             );
           })}
