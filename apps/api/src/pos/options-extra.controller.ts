@@ -12,6 +12,13 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class PosOptionExtrasController {
   constructor(private readonly recipes: PosOptionRecipesService) {}
 
+  /** Detay sayfası adresinden işletmeyi bulmak için (grup ya da menü bölümü). */
+  @Get('option-owner/:id')
+  @RequirePermission('POS_MANAGE')
+  owner(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.recipes.owner(access, id);
+  }
+
   @Get('option-groups/:id/recipes')
   @RequirePermission('POS_MANAGE')
   optionRecipes(@CurrentAccess() access: Access, @Id() id: string) {

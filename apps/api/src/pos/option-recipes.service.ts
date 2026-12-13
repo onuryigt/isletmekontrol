@@ -40,6 +40,17 @@ export class PosOptionRecipesService {
     return links.map((l) => l.item);
   }
 
+  /** Detay sayfasının adresinden (yalnız kimlik) grubun ya da bölümün işletmesi. */
+  owner(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { businessId: true } });
+      const s = g ? null : await tx.posSetMenuSlot.findUnique({ where: { id }, select: { businessId: true } });
+      const businessId = g?.businessId ?? s?.businessId;
+      if (!businessId || !access.coversBusiness(PERM, businessId)) throw new NotFoundException('Seçim grubu ya da menü bölümü bulunamadı.');
+      return { kind: g ? 'group' : 'slot', businessId };
+    });
+  }
+
   /** Seçeneklerin malzemeleri (reçetelerdeki aynı anahtarlı opsiyonlardan). */
   recipes(access: Access, groupId: string) {
     return this.db.run(access, async (tx) => {

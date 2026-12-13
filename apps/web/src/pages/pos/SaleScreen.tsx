@@ -24,7 +24,7 @@ import {
   NEEDS_CHOICE_CODES,
   needsDialog,
   optionSelectionFromChildren,
-  readKeepOpen,
+  readKeepOpenPref,
   readLastChoice,
   type SelectionPayload,
   setSelectionFromChildren,
@@ -46,6 +46,8 @@ import { TopBar } from './TopBar';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
+import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
+import type { BarcodeCandidate } from '../../lib/pos';
 
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
@@ -177,12 +179,15 @@ export function SaleScreen({
   const [choice, setChoice] = useState<ChoiceDialog | null>(null);
   const [choiceBusy, setChoiceBusy] = useState(false);
   const [choiceError, setChoiceError] = useState<string | null>(null);
-  // POS-2b: "Eklemeden sonra açık kalsın" (bu terminalde hatırlanır).
-  const [keepOpen, setKeepOpenState] = useState(readKeepOpen);
+  // POS-2b: "Eklemeden sonra açık kalsın" (bu terminalde hatırlanır). d1c: kasiyer değiştirmediyse terminal profilinin varsayılanı.
+  const [keepPref, setKeepPref] = useState(readKeepOpenPref);
+  const keepOpen = keepPref ?? !!settings.keepChoiceOpen;
   const setKeepOpen = useCallback((on: boolean) => {
-    setKeepOpenState(on);
+    setKeepPref(on);
     writeKeepOpen(on);
   }, []);
+  // d1c: çoklu barkod eşleşmesinde seçim listesi.
+  const [barcodeChoice, setBarcodeChoice] = useState<BarcodeChoice | null>(null);
   const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -332,6 +337,9 @@ export function SaleScreen({
       send({ type: 'ADD_ITEM', barcode: code, ...(m && m !== 1 ? { quantity: m } : {}) }).then(
         (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
         (err) => {
+          // d1c: boy barkodu birden çok üründe → "Hangi ürün?" listesi.
+          const candidates = err instanceof ApiError && err.code === 'POS_BARCODE_AMBIGUOUS' ? barcodeCandidatesOf(err.details) : [];
+          if (candidates.length) return setBarcodeChoice({ code, candidates, quantity: m && m !== 1 ? m : undefined });
           const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
           const found = target ? items.find((i) => i.id === target) : undefined;
           if (found) openChoice(found);
@@ -340,6 +348,23 @@ export function SaleScreen({
       );
     },
     [items, addItem, send, fail, openChoice, takeMultiplier],
+  );
+
+  const pickBarcode = useCallback(
+    (c: BarcodeCandidate) => {
+      const bc = barcodeChoice;
+      if (!bc) return;
+      setBarcodeChoice(null);
+      send({ type: 'ADD_ITEM', menuItemId: c.menuItemId, barcode: bc.code, ...(bc.quantity ? { quantity: bc.quantity } : {}) }).then(
+        (t) => setSelectedLineId([...t.lines].reverse().find((l) => l.menuItemId === c.menuItemId)?.id ?? null),
+        (err) => {
+          const found = items.find((i) => i.id === c.menuItemId);
+          if (found && err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code)) openChoice(found, bc.quantity);
+          else fail(err);
+        },
+      );
+    },
+    [barcodeChoice, send, items, openChoice, fail],
   );
 
   const closeChoice = useCallback(() => {
@@ -673,7 +698,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen;
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || !!barcodeChoice;
   useBarcode(scan, !dialogOpen && !!pkg);
 
   const clearMultiplier = useCallback(() => {
@@ -877,6 +902,7 @@ export function SaleScreen({
         />
       </Box>
 
+      {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       {choice &&
         (choice.item.kind === 'SET' ? (
           <SetMenuDialog
@@ -898,7 +924,7 @@ export function SaleScreen({
         ) : (
           <OptionDialog
             key={choice.seq}
-            item={choice.item}
+            item={settings.splitOptionsPerUnit && !choice.item.splitOptionsPerUnit ? { ...choice.item, splitOptionsPerUnit: true } : choice.item}
             groups={groupMap}
             notePresets={notePresets}
             mode={choice.mode}

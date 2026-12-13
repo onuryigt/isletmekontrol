@@ -113,6 +113,11 @@ describe('POS-2 geriye dönük (d1c)', () => {
       const gc = (await api(A).post(`/pos/option-groups/${g}/copy`).send({ name: 'Pişme (burger)' }).expect(201)).body.id;
       expect((await groups()).find((x: any) => x.id === gc)).toMatchObject({ name: 'Pişme (burger)', options: [expect.objectContaining({ name: 'Az' }), expect.objectContaining({ name: 'İyi' })] });
       await api(A).post(`/pos/set-slots/${ids.icecek}/copy`).send({ name: '' }).expect(400);
+      // Detay adresinden işletme: grup ya da bölüm; başka hesapta bulunamaz.
+      expect((await api(A).get(`/pos/option-owner/${g}`).expect(200)).body).toEqual({ kind: 'group', businessId: A.businessId });
+      expect((await api(A).get(`/pos/option-owner/${ids.icecek}`).expect(200)).body).toEqual({ kind: 'slot', businessId: A.businessId });
+      await api(B, B).get(`/pos/option-owner/${ids.icecek}`).expect(404);
+      await api(A).get(`/pos/option-owner/${randomUUID()}`).expect(404);
       // Başka hesap kopyalayamaz.
       await api(B, B).post(`/pos/set-slots/${ids.icecek}/copy`).send({ name: 'Sızma' }).expect(404);
     });

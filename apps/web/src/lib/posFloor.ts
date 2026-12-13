@@ -57,6 +57,10 @@ export interface PosSettingsValues {
   hideSoftKeyboard: boolean;
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  /** POS-2b → profil varsayılanı (d1c): seçenek penceresi eklemeden sonra açık kalsın. */
+  keepChoiceOpen: boolean;
+  /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt. */
+  splitOptionsPerUnit: boolean;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -86,6 +90,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  keepChoiceOpen: false,
+  splitOptionsPerUnit: false,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
@@ -110,6 +116,8 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+  { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
+  { key: 'splitOptionsPerUnit', label: 'Seçenekleri adet boyunca dağıt (bütün ürünlerde)', hint: 'Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.', group: 'Akış' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
