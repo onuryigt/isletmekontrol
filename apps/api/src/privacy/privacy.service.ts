@@ -26,6 +26,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { accountSettingsExport, ownAccountSettingsExport } from '../account/account-export';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
@@ -67,7 +68,7 @@ export class PrivacyService {
 
   /** Kişinin bütün hesaplardaki kendi verisi. */
   async exportMe(userId: string, now = new Date()) {
-    const { user, memberships } = await this.db.run({ userId }, async (tx) => ({
+    const { user, memberships, security } = await this.db.run({ userId }, async (tx) => ({
       user: await tx.user.findUnique({
         where: { id: userId },
         select: {
@@ -83,6 +84,7 @@ export class PrivacyService {
         },
       }),
       memberships: await tx.membership.findMany({ where: { userId }, select: { accountId: true } }),
+      security: await ownAccountSettingsExport(tx, userId),
     }));
     if (!user) throw new UnauthorizedException();
     const accounts = [];
@@ -301,6 +303,7 @@ export class PrivacyService {
       version: EXPORT_FORMAT_VERSION,
       exportedAt: now,
       user,
+      security,
       accounts: accounts.filter((a) => a !== null),
     };
   }
@@ -439,12 +442,15 @@ export class PrivacyService {
       const taskPoolItems = await tx.taskPoolItem.findMany({ orderBy: { createdAt: 'asc' } });
       // Personel dosyası (39. aşama): kimlik numarası, IBAN ve hesap numarası yalnızca maskeli.
       const personnel = await accountPersonnelExport(tx, access.accountId);
+      // Hesap ve ayarlar (54. aşama).
+      const settings = await accountSettingsExport(tx);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
         version: EXPORT_FORMAT_VERSION,
         exportedAt: now,
         account,
+        settings,
         modules,
         finance,
         stock,
@@ -712,6 +718,10 @@ export class PrivacyService {
     await this.db.run({ userId }, async (tx) => {
       await tx.passwordResetToken.deleteMany({ where: { userId } });
       await tx.phoneVerification.deleteMany({ where: { userId } });
+      // Oturumlar, e-posta değişiklikleri ve güvenlik olayları (54. aşama) IP ve eski adres taşır: silinir.
+      await tx.userSession.deleteMany({ where: { userId } });
+      await tx.emailChangeRequest.deleteMany({ where: { userId } });
+      await tx.userSecurityEvent.deleteMany({ where: { userId } });
       await tx.user.update({
         where: { id: userId },
         data: {

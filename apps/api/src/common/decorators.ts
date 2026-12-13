@@ -46,3 +46,8 @@ export const CurrentAccess = createParamDecorator((_: unknown, ctx: ExecutionCon
 export const CurrentUserId = createParamDecorator((_: unknown, ctx: ExecutionContext) => {
   return ctx.switchToHttp().getRequest().userId;
 });
+
+/** Jetondaki oturum kimliği (54. aşama). Eski jetonlarda yok. */
+export const CurrentSessionId = createParamDecorator((_: unknown, ctx: ExecutionContext): string | undefined => {
+  return ctx.switchToHttp().getRequest().sessionId;
+});

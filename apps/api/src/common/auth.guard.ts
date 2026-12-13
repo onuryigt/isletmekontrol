@@ -50,8 +50,9 @@ export class AuthGuard implements CanActivate {
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
     if (view) return this.viewRequest(req, view, targets);
 
-    const { userId, emailVerified } = await this.tokens.verify(req.headers['authorization']);
+    const { userId, emailVerified, sessionId } = await this.tokens.verify(req.headers['authorization']);
     req.userId = userId;
+    req.sessionId = sessionId;
     req.emailVerified = emailVerified;
 
     if (!emailVerified && this.reflector.getAllAndOverride<boolean>(VERIFIED_EMAIL_KEY, targets)) {

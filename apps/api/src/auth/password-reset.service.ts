@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common'
 
 import { PrismaService } from '../db/prisma.service';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
+import { recordSecurityEvent } from '../account/sessions.service';
 import { passwordResetMail } from '../mail/templates';
 import { markEmailVerified } from './email-verification.service';
 import { hashPassword } from './password';
@@ -59,7 +60,7 @@ export class PasswordResetService {
       if (!row || row.usedAt || row.expiresAt.getTime() < Date.now() || !secretMatches(parsed.secret, row.secretHash)) {
         return false;
       }
-      const now = new Date();
+      const now = new Date(Math.floor(Date.now() / 1000) * 1000);
       // Aynı bağlantı iki kez kullanılamasın: yalnızca hâlâ kullanılmamışsa işaretlenir.
       const claimed = await tx.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });
       if (claimed.count !== 1) return false;
@@ -67,9 +68,14 @@ export class PasswordResetService {
       await tx.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: now } });
       // Sıfırlama bağlantısı e-postaya gitti: adresin sahibi olduğu bellidir.
       await markEmailVerified(tx, row.userId, now);
-      return true;
+      return row.userId;
     });
     if (!ok) throw new BadRequestException(INVALID);
+    // 54. aşama: açık bütün oturumlar kapanır (kişi düzeyinde işlem).
+    await this.db.run({ userId: ok }, async (tx) => {
+      const r = await tx.userSession.updateMany({ where: { userId: ok, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'RESET' } });
+      await recordSecurityEvent(tx, ok, 'PASSWORD_RESET', { closedSessions: r.count });
+    });
     return { ok: true };
   }
 }
