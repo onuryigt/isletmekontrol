@@ -74,6 +74,52 @@ yapıldı (aşağıda).
 - **Demo.** Kahvelere boy, süt ve ekstralar; köfteye pişme derecesi; "Öğle
   Menüsü" (ana yemek + içecek ya da tatlı); beş hazır not.
 
+## Ekranlar
+
+- **Satış ekranı (`/satis`).** Seçenekli ürün dokununca seçim penceresi açılır:
+  gruplar sırayla, porsiyon üstte büyük düğmelerle, tekli seçim radyo gibi,
+  çoklu seçim aç/kapa, tekrarlı seçenekte −/adet/+; her seçenekte fiyat
+  farkı; başlıkta "Zorunlu · 1 seçin" / "İsteğe bağlı · en çok 3"; hazır not
+  çipleri ve serbest not (140 karakter); adet; altta güncel tutarla "Ekle"
+  düğmesi zorunlu grup tamamlanana kadar kapalı ve eksik grubu söyler.
+  Varsayılanlar seçili gelir: eksik yoksa iki dokunuş (ürün → Ekle) ya da
+  ürün + Enter. Klavye: 1–9 seçer, Enter ekler, Esc kapatır; zorunlu tekli
+  seçim yapılınca odak sıradaki eksik gruba geçer. "Son seçim" ürün başına bu
+  terminalde hatırlanır. Set menü adım adım: alternatif bölümler tek adımda
+  ("İçecek ya da Tatlı"), tekli bölüm dolunca sonraki eksik adıma geçer,
+  bileşenin kendi seçenekleri aynı adımda sorulur, özet ve "Ekle".
+  Adisyonda alt satırlar girintili ("+ Yulaf sütü", "+ 2× Ekstra shot",
+  "Ana yemek: Burger"), not italik; seçimli kaleme dokununca aynı pencere
+  dolu açılır (UPDATE_LINE), not düğmesi (SET_NOTE), "+" aynı seçimi
+  tekrarlar. Katalogda "Seçenekli" ve "Menü" rozeti. Barkodla okutulan
+  seçenekli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
+- **Panel › Satış ekranı › Seçenekler (`/panel/satis-ekrani/secenekler`).**
+  Sekmeler: Seçim grupları (Tümü/Zorunlu/İsteğe bağlı/Porsiyon, arama,
+  arşiv, sürükleyerek ve klavyeyle sıralama, kopyala/arşivle; düzenleyicide
+  tür kartları, tekli/çoklu, en az/en çok/sınırsız, tekrar, seçenek satırları,
+  stok bağı ve maliyet/marj ipucu, kullanan ürünler), Menü bölümleri (elle
+  ürünler ya da kaynak kategori), Hazır notlar (Enter ile ekle, yerinde
+  düzenle, sırala, arşivle).
+- **Panel › Satış kataloğu.** Ürün kartında "Menü ürünü" anahtarı; ürüne
+  sıralı seçim grupları, menü ürününe alternatif gruplu bölümler; menü
+  ürününde maliyet ve marj aralığı, eksik reçete uyarısı; listede rozetler.
+  POS-1'den kalan eksik tamamlandı: kategori içinde ürünler sürükleyerek
+  (fare, dokunmatik) ve klavyeyle (Boşluk, oklar) sıralanır; kayıt
+  başarısızsa sıra geri alınır.
+- **Satış raporları.** "Seçenek ve menü" grubunda dört rapor; tür süzgeci.
+
+## Testler
+
+- API birim: `pos/selection.spec.ts` (seçim kuralları, paylaştırma özellik
+  testi), `pos/mirror.spec.ts` (seçimli kalem ve set menünün satış kaydı).
+- API e2e: `test/pos-options.e2e-spec.ts` (yönetim kuralları, paket, seçimli
+  kalem, birleştirme, düzenleme, not, ödeme, satış kaydı, stok düşümü, dört
+  rapor ve yalıtımı). `test/sales-depth.e2e-spec.ts` genel yalıtım döngüsü
+  satış ekranı verisi isteyen dört raporu POS-2 testine bırakır.
+- Web: `lib/posOptions.test.ts`, `pages/pos/PosScreen.test.tsx`,
+  `pages/panel/pos/posOptions.test.tsx`, `posPanel.test.tsx`,
+  `sales-reports/salesReports.test.tsx`.
+
 ## API
 
 | Uç | Kim | Ne |
