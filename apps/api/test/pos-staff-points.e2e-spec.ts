@@ -83,7 +83,7 @@ describe('POS-5 personel puanı', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM pos_menu_items WHERE staff_allowed AND menu_category_id = $1`, [categoryId])).rows[0].n).toBe(0);
     expect((await api(A).post('/pos-admin/staff-points/apply-category').send({ businessId: A.businessId, categoryId, staffAllowed: true, staffPoints: 10 }).expect(200)).body.updated).toBe(2);
     const list = (await api(A).get('/pos-admin/staff-points/items').query({ businessId: A.businessId, categoryId }).expect(200)).body;
-    expect(list.items.map((i: any) => [i.name, i.staffAllowed, i.staffPoints])).toEqual([['Çay', true, 10], ['Su', true, 10]]);
+    expect(list.items.map((i: any) => [i.name, i.staffAllowed, i.staffPoints]).sort()).toEqual([['Su', true, 10], ['Çay', true, 10]].sort());
     const logs = (await api(A).get('/pos-admin/staff-points/logs').query({ businessId: A.businessId }).expect(200)).body.items;
     expect(logs).toHaveLength(3);
     expect(logs.find((l: any) => l.itemName === 'Tost')).toMatchObject({ fromPoints: null, toPoints: 30, fromAllowed: false, toAllowed: true, byName: expect.any(String) });
@@ -153,7 +153,8 @@ describe('POS-5 personel puanı', () => {
     // Telefon ekranı: kalan puan, alınabilir ürünler ve eksik puan, son hareketler.
     const mine = (await me.get('/me/staff-points').expect(200)).body;
     expect(mine.available).toBe(70 - 30 - 20);
-    expect(mine.items.find((i: any) => i.name === 'Tost')).toMatchObject({ points: 30, affordable: true, missing: 0 });
+    expect(mine.items.find((i: any) => i.name === 'Tost')).toMatchObject({ points: 30, affordable: false, missing: 10 });
+    expect(mine.items.find((i: any) => i.name === 'Çay')).toMatchObject({ points: 10, affordable: true, missing: 0 });
     expect(mine.transactions[0]).toMatchObject({ kind: 'SPEND', ticketNumber: t.number });
     // Personel tüketimi ve puan ile satışlar raporları; ciroda 0, maliyet notu.
     const rep = (await api(A).get('/pos-admin/reports/staff-consumption').query({ businessId: A.businessId }).expect(200)).body;

@@ -59,7 +59,7 @@ describe('POS-5 sadakatle ödeme', () => {
     kebapId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kebap', price: 10_000, taxRateBp: 1000 }).expect(201)).body.id;
     ayranId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Ayran', price: 3_000, taxRateBp: 1000 }).expect(201)).body.id;
     loyaltyMethod = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'LOYALTY', name: 'Sadakat' }).expect(201)).body.id;
-    mealMethod = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'MEAL_CARD', name: 'Yemek kartı', terminalType: 'NONE', loyaltyAllowed: false }).expect(201)).body.id;
+    mealMethod = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Hediye çeki', loyaltyAllowed: false }).expect(201)).body.id;
     cashMethod = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH').id;
     await program({ type: 'POINTS', earnRateBp: 1000 });
     const m = (await api(A).post('/loyalty/members').send({ businessId: A.businessId, name: 'Ayşe Üye', phone: PHONE, consent: true }).expect(201)).body;

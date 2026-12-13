@@ -118,8 +118,8 @@ describe('POS-5 cari hesap ve limit', () => {
     const t2 = await ticketWith(C(), [[kebapId, 2]]);
     const r = await cmd(C(), t2, { type: 'PAY', paymentMethodId: accountMethod, partyId }, 422);
     expect(r).toMatchObject({ code: 'ACCOUNT_LIMIT', remainingLimit: 10_000 });
-    // Onay yetkisi olmayan kişinin PIN'i aşamaz.
-    expect((await cmd(C(), t2, { type: 'PAY', paymentMethodId: accountMethod, partyId, approval: { membershipId: cashier.membershipId, pin: '1357' } }, 403)).code).toMatch(/POS_APPROVER/);
+    // Kendi PIN'iyle limit aşılamaz.
+    expect((await cmd(C(), t2, { type: 'PAY', paymentMethodId: accountMethod, partyId, approval: { membershipId: cashier.membershipId, pin: '1357' } }, 400)).code).toBe('POS_APPROVER_SELF');
   });
 
   it('ödeme silinince cari harcaması geri alınır; bakiye eski haline döner', async () => {
@@ -164,6 +164,9 @@ describe('POS-5 cari hesap ve limit', () => {
     expect(sale).toHaveLength(1);
     const rep = (await api(A).get('/pos-admin/reports/accounts').query({ businessId: A.businessId }).expect(200)).body;
     expect(rep.rows).toEqual([expect.objectContaining({ partyId, name: 'Ahmet Veresiye', balance: det.pos.balance })]);
+    const csv = await api(A).get('/pos-admin/reports/accounts').query({ businessId: A.businessId, format: 'csv' }).expect(200);
+    expect(csv.headers['content-type']).toMatch(/csv/);
+    expect(csv.text).toContain('Ahmet Veresiye');
     // Satış raporu yetkisi olmayan personel göremez.
     await kit.api(cashier).get('/pos-admin/reports/accounts').query({ businessId: A.businessId }).expect(403);
   });
