@@ -1,0 +1,365 @@
+/**
+ * POS-4b: elle kampanya ve kupon.
+ *
+ * - `PromoDialog` (adisyon menüsü › Kampanya / kupon): şubede elle seçilen
+ *   kampanyalar (`GET /pos/terminal/promotions?ticketId=`); uygun olanlar
+ *   seçilir (`APPLY_PROMOTION {promotionId}`), uygun olmayanlarda neden yazar;
+ *   seçili olan kaldırılır (`REMOVE_PROMOTION`); kupon kodu girilir
+ *   (`APPLY_PROMOTION {couponCode}`, hata nedenleri Türkçe).
+ * - `CampaignChoiceDialog` (Kardo "Kampanya seçiniz"): ürün eklenince onu
+ *   kapsayan elle kampanyalar; seçilen uygulanır, "Kampanyasız ekle" hiçbir
+ *   komut göndermez.
+ */
+import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
+import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
+import type { ManualPromotion, Ticket, TicketCommand } from '../../lib/pos';
+import { opsErrorText } from '../../lib/posTicketOps';
+import { Kbd, srOnly, useFocusRing } from './ui';
+
+const endText = (iso: string | null) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} tarihine kadar`;
+};
+
+/** Kampanya satırı: ad, açıklama, indirim ya da neden. */
+function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: ManualPromotion; action: string; disabled?: boolean; busy?: boolean; onAction(): void; autoFocus?: boolean }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const ok = p.eligible !== false;
+  const effect = p.eligible && p.amount > 0 ? `−${fmtMoney(p.amount)}` : null;
+  const why = !ok ? (p.reason ?? 'Koşul sağlanmadı.') : null;
+  return (
+    <Box component="li" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.25, borderRadius: '12px', border: `1px solid ${ds.line2}`, bgcolor: p.selected ? ds.goodSoft : ds.surface, opacity: disabled && !p.selected ? 0.6 : 1 }}>
+      <SellOutlinedIcon sx={{ color: p.selected ? ds.good : ok ? ds.accent : ds.ink3 }} aria-hidden />
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography fontWeight={700} sx={{ lineHeight: 1.25 }}>
+          {p.name}
+          {effect && (
+            <Box component="span" sx={{ ml: 1, color: ds.good, fontVariantNumeric: 'tabular-nums' }}>
+              {effect}
+            </Box>
+          )}
+        </Typography>
+        {p.description && (
+          <Typography variant="body2" color="text.secondary">
+            {p.description}
+          </Typography>
+        )}
+        {why && (
+          <Typography variant="body2" sx={{ color: ds.warn }}>
+            {p.selected ? 'Şu an uygulanmıyor: ' : 'Uygun değil: '}
+            {why}
+          </Typography>
+        )}
+        {endText(p.endsAt) && (
+          <Typography variant="caption" color="text.secondary">
+            {endText(p.endsAt)}
+          </Typography>
+        )}
+      </Box>
+      <Button
+        variant={p.selected ? 'outlined' : 'contained'}
+        color={p.selected ? 'inherit' : 'primary'}
+        disabled={disabled || busy}
+        onClick={onAction}
+        autoFocus={autoFocus}
+        aria-label={`${p.name}: ${action}${why && !p.selected ? ` (uygun değil: ${why})` : ''}`}
+        sx={{ minHeight: 48, minWidth: 96, flex: 'none', fontWeight: 700, borderColor: ds.line2, ...ring }}
+      >
+        {busy ? <CircularProgress size={20} color="inherit" aria-label="Gönderiliyor" /> : action}
+      </Button>
+    </Box>
+  );
+}
+
+export function PromoDialog({
+  ticket,
+  load,
+  run,
+  blocked,
+  onClose,
+}: {
+  ticket: Ticket;
+  load(): Promise<ManualPromotion[]>;
+  /** Komutu gönderir (onay gerekirse onay penceresi); hata fırlatırsa pencere gösterir. */
+  run(cmd: TicketCommand, done: string): Promise<boolean>;
+  blocked?: string | null;
+  onClose(): void;
+}) {
+  const ds = useDs();
+  const titleId = useId();
+  const [list, setList] = useState<ManualPromotion[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState('');
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setList(await loadRef.current());
+    } catch (err) {
+      setLoadError(opsErrorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const act = async (key: string, cmd: TicketCommand, done: string, onError: (t: string) => void) => {
+    if (busyId || blocked) return;
+    setBusyId(key);
+    setError(null);
+    setCodeError(null);
+    try {
+      if (await run(cmd, done)) {
+        setSaid(done);
+        if (cmd.type === 'APPLY_PROMOTION' && cmd.couponCode) setCode('');
+        await reload();
+      }
+    } catch (err) {
+      onError(opsErrorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const manual = list ?? [];
+  const selected = manual.filter((p) => p.selected);
+  const others = manual.filter((p) => !p.selected);
+  // Kuponla seçilenler elle kampanya listesinde yok: adisyonun promosyon notlarından.
+  const coupons = (ticket.promotions ?? []).filter((n) => n.selected && n.mode === 'COUPON');
+  const submitCode = () => {
+    const c = code.trim();
+    if (!c) return setCodeError('Kupon kodunu yazın.');
+    void act('coupon', { type: 'APPLY_PROMOTION', couponCode: c }, `Kupon uygulandı: ${c.toLocaleUpperCase('tr-TR')}.`, setCodeError);
+  };
+
+  return (
+    <Dialog open onClose={busyId ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+        <LocalOfferOutlinedIcon sx={{ color: ds.accent }} aria-hidden />
+        Kampanya / kupon
+      </DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {ticket.tableName ? `${ticket.tableName} · ` : ''}#{ticket.number} · {fmtMoney(ticket.total)}. Otomatik kampanyalar kendiliğinden uygulanır; burada elle seçilenler ve kuponlar var.
+        </Typography>
+        <Box role="status" aria-live="polite" sx={srOnly}>
+          {said}
+        </Box>
+        {blocked && (
+          <Alert severity="warning" sx={{ mb: 1.5 }}>
+            {blocked}
+          </Alert>
+        )}
+        {error && (
+          <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
+            {error}
+          </Alert>
+        )}
+
+        <Box component="form" onSubmit={(e) => { e.preventDefault(); submitCode(); }} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 2 }}>
+          <TextField
+            label="Kupon kodu"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value.toLocaleUpperCase('tr-TR').slice(0, 32));
+              setCodeError(null);
+            }}
+            fullWidth
+            autoComplete="off"
+            error={!!codeError}
+            helperText={codeError ?? ' '}
+            slotProps={{ htmlInput: { autoCapitalize: 'characters', spellCheck: false }, formHelperText: { role: codeError ? 'alert' : undefined } as object }}
+          />
+          <Button type="submit" variant="contained" disabled={!!busyId || !!blocked} sx={{ minHeight: 56, minWidth: 110, fontWeight: 700 }}>
+            {busyId === 'coupon' ? <CircularProgress size={20} color="inherit" aria-label="Gönderiliyor" /> : 'Kuponu uygula'}
+          </Button>
+        </Box>
+
+        {coupons.length > 0 && (
+          <Box component="ul" aria-label="Uygulanan kuponlar" sx={{ listStyle: 'none', m: 0, p: 0, mb: 2, display: 'grid', gap: 1 }}>
+            {coupons.map((n) => (
+              <PromoRow
+                key={n.promotionId}
+                p={{ id: n.promotionId, name: `Kupon: ${n.name}`, description: null, selected: true, eligible: n.applied, amount: n.amount, reason: n.applied ? null : n.text, itemIds: [], categoryIds: [], endsAt: null }}
+                action="Kaldır"
+                busy={busyId === n.promotionId}
+                disabled={!!blocked || (!!busyId && busyId !== n.promotionId)}
+                onAction={() => void act(n.promotionId, { type: 'REMOVE_PROMOTION', promotionId: n.promotionId }, `${n.name} kaldırıldı.`, setError)}
+              />
+            ))}
+          </Box>
+        )}
+
+        {loading && !list ? (
+          <Box sx={{ display: 'grid', placeItems: 'center', py: 3 }}>
+            <CircularProgress aria-label="Kampanyalar yükleniyor" />
+          </Box>
+        ) : loadError && !list ? (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => void reload()} sx={{ minHeight: 44 }}>
+                Yeniden dene
+              </Button>
+            }
+          >
+            Kampanyalar alınamadı. {loadError}
+          </Alert>
+        ) : !manual.length ? (
+          <Typography color="text.secondary" sx={{ py: 1 }}>
+            Bu şubede elle seçilen kampanya yok. Kampanyalar Panel › Satış ekranı › Promosyonlar'dan tanımlanır.
+          </Typography>
+        ) : (
+          <Stack spacing={2}>
+            {selected.length > 0 && (
+              <Box component="section" aria-label="Seçili kampanyalar">
+                <Typography fontWeight={700} sx={{ mb: 1, color: ds.ink2 }}>
+                  Seçili
+                </Typography>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+                  {selected.map((p) => (
+                    <PromoRow key={p.id} p={p} action="Kaldır" busy={busyId === p.id} disabled={!!blocked || (!!busyId && busyId !== p.id)} onAction={() => void act(p.id, { type: 'REMOVE_PROMOTION', promotionId: p.id }, `${p.name} kaldırıldı.`, setError)} />
+                  ))}
+                </Box>
+              </Box>
+            )}
+            {others.length > 0 && (
+              <Box component="section" aria-label="Kampanyalar">
+                <Typography fontWeight={700} sx={{ mb: 1, color: ds.ink2 }}>
+                  Kampanyalar
+                </Typography>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+                  {others.map((p) => (
+                    <PromoRow
+                      key={p.id}
+                      p={p}
+                      action="Seç"
+                      busy={busyId === p.id}
+                      disabled={!!blocked || p.eligible === false || (!!busyId && busyId !== p.id)}
+                      onAction={() => void act(p.id, { type: 'APPLY_PROMOTION', promotionId: p.id }, `${p.name} uygulandı.`, setError)}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            )}
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${ds.line}` }}>
+        <Button onClick={onClose} disabled={!!busyId} sx={{ minHeight: 48, minWidth: 140 }} aria-keyshortcuts="Escape">
+          Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Ürün eklenince "Kampanya seçiniz": seçilen kampanya uygulanır; "Kampanyasız ekle" komut göndermez. */
+export function CampaignChoiceDialog({
+  itemName,
+  choices,
+  onPick,
+  onSkip,
+}: {
+  itemName: string;
+  choices: ManualPromotion[];
+  /** Hata fırlatırsa pencere gösterir. */
+  onPick(p: ManualPromotion): Promise<void>;
+  onSkip(): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pick = async (p: ManualPromotion) => {
+    if (busy) return;
+    setBusy(p.id);
+    setError(null);
+    try {
+      await onPick(p);
+    } catch (err) {
+      setError(opsErrorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Dialog open onClose={busy ? undefined : onSkip} aria-labelledby={titleId} aria-describedby={`${titleId}-d`} fullWidth maxWidth="sm">
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
+        Kampanya seçiniz
+      </DialogTitle>
+      <DialogContent>
+        <Typography id={`${titleId}-d`} variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {itemName} eklendi. Bu ürün için geçerli bir kampanya seçin ya da kampanyasız devam edin.
+        </Typography>
+        {error && (
+          <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
+            {error}
+          </Alert>
+        )}
+        <Box component="ul" aria-label="Kampanyalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+          {choices.map((p, i) => {
+            const ok = p.eligible !== false;
+            return (
+              <li key={p.id}>
+                <ButtonBase
+                  autoFocus={i === 0}
+                  disabled={!!busy}
+                  onClick={() => void pick(p)}
+                  aria-label={`${p.name}${p.eligible && p.amount > 0 ? `, −${fmtMoney(p.amount)}` : ''}${!ok ? `, şimdilik uygulanmıyor: ${p.reason ?? 'koşul sağlanmadı'}` : ''}`}
+                  sx={{ width: '100%', display: 'flex', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, p: 1.5, minHeight: 64, borderRadius: '12px', border: `2px solid ${ok ? ds.accent : ds.line2}`, bgcolor: ok ? ds.accentSoft : ds.surface, ...ring }}
+                >
+                  <SellOutlinedIcon sx={{ color: ok ? ds.accent : ds.ink3 }} aria-hidden />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography fontWeight={700}>{p.name}</Typography>
+                    {p.description && (
+                      <Typography variant="body2" color="text.secondary">
+                        {p.description}
+                      </Typography>
+                    )}
+                    {!ok && (
+                      <Typography variant="body2" sx={{ color: ds.warn }}>
+                        Şimdilik uygulanmıyor: {p.reason ?? 'koşul sağlanmadı'}. Seçilirse koşul sağlanınca uygulanır.
+                      </Typography>
+                    )}
+                  </Box>
+                  {busy === p.id ? (
+                    <CircularProgress size={20} aria-label="Gönderiliyor" />
+                  ) : p.eligible && p.amount > 0 ? (
+                    <Typography fontWeight={700} sx={{ color: ds.good, fontVariantNumeric: 'tabular-nums' }}>
+                      −{fmtMoney(p.amount)}
+                    </Typography>
+                  ) : null}
+                </ButtonBase>
+              </li>
+            );
+          })}
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${ds.line}` }}>
+        <Button onClick={onSkip} disabled={!!busy} variant="outlined" color="inherit" sx={{ minHeight: 52, flex: 1, borderColor: ds.line2, fontWeight: 700 }} aria-keyshortcuts="Escape">
+          Kampanyasız ekle <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

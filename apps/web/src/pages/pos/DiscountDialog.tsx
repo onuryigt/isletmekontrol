@@ -6,7 +6,7 @@
  * oranlar tanımlıysa yüzde yalnız o oranlardan seçilir.
  */
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -36,6 +36,11 @@ import { displayNumberSx, Kbd, useFocusRing } from './ui';
 type DiscountTab = 'PERCENT' | 'AMOUNT' | 'DEFINED';
 const TAB_LABEL: Record<DiscountTab, string> = { PERCENT: 'Yüzde', AMOUNT: 'Tutar', DEFINED: 'Tanımlı' };
 const QUICK_PERCENTS = [5, 10, 15, 20, 25, 50];
+
+/** Kısa ekran (tablet yatay): giriş + tuş takımı solda, önizleme + sebep sağda; eylemler hep görünür. */
+export const SHORT = '@media (min-width: 700px) and (max-height: 820px)';
+const twoCol = { display: 'grid', gap: 2, [SHORT]: { gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', alignItems: 'start', columnGap: 3 } } as const;
+const widePaper = { sx: { [SHORT]: { maxWidth: 860 } } } as const;
 
 export type DiscountChoice = { discountId: string } | { discountType: DiscountType; discountValue: number };
 
@@ -183,6 +188,7 @@ export function DiscountDialog({
       aria-labelledby={titleId}
       fullWidth
       maxWidth="sm"
+      PaperProps={widePaper}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
@@ -212,7 +218,8 @@ export function DiscountDialog({
           </Tabs>
         )}
 
-        <Stack spacing={2}>
+        <Box sx={twoCol}>
+          <Stack spacing={2} sx={{ minWidth: 0 }}>
           {tab === 'PERCENT' &&
             (rates.length ? (
               <Box>
@@ -294,13 +301,15 @@ export function DiscountDialog({
               <Alert severity="info">Tanımlı indirim yok. Panel › Satış ekranı › İşlemler'den tanımlanır.</Alert>
             ))}
 
+          </Stack>
+          <Stack spacing={2} sx={{ minWidth: 0 }}>
           {percentNotAllowed && (
             <Typography role="alert" variant="body2" sx={{ color: ds.crit }}>
               İzinli oranlar: {rates.map((r) => `%${r}`).join(', ')}.
             </Typography>
           )}
 
-          <Box aria-live="polite" sx={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
+          <Box aria-live="polite" sx={{ display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'baseline', columnGap: 2, rowGap: 0.25, px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
             <Typography color="text.secondary">İndirim</Typography>
             <Typography aria-label="İndirim tutarı" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'right', color: preview?.amount ? ds.good : ds.ink3 }}>
               {preview?.amount ? `−${fmtMoney(preview.amount)}` : '—'}
@@ -340,16 +349,17 @@ export function DiscountDialog({
               {error}
             </Alert>
           )}
-          <Stack direction="row" spacing={1}>
-            <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-              Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
-            </Button>
-            <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}>
-              {preview?.amount && !invalid ? `İndirim uygula · −${fmtMoney(preview.amount)}` : 'İndirim uygula'}
-            </Button>
           </Stack>
-        </Stack>
+        </Box>
       </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5, gap: 1, borderTop: `1px solid ${ds.line}` }}>
+        <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
+          Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
+          {preview?.amount && !invalid ? `İndirim uygula · −${fmtMoney(preview.amount)}` : 'İndirim uygula'}
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }
@@ -371,10 +381,13 @@ function KeypadEntry({ label, value, onChange, onKey, suffix, error, quick }: { 
         slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>{suffix}</Box> } }}
       />
       {quick && <Box sx={{ mb: 1.5 }}>{quick}</Box>}
-      <Numpad label={`${label} tuş takımı`} onKey={onKey} />
+      <Numpad label={`${label} tuş takımı`} onKey={onKey} compact={SHORT} />
     </Box>
   );
 }
+
+/** Fiyat değiştirme sebepleri: "Açık fiyatlı ürün" (sistem sebebi) elle değişimde gösterilmez. */
+export const priceReasons = (list: OpsReason[]) => list.filter((r) => !/^açık fiyat/i.test(r.name.toLocaleLowerCase('tr-TR')));
 
 /**
  * Fiyat penceresi: kalemin fiyatını değiştirme (sebep ister; düşüş onay
@@ -414,7 +427,8 @@ export function PriceDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
-  const [options, setOptions] = useState<OpsReason[]>(ops?.reasons.PRICE ?? []);
+  // "Açık fiyatlı ürün" sebebi yalnız açık fiyatlı ürünün fiyatı içindir; elle fiyat değişiminde anlamsız.
+  const [options, setOptions] = useState<OpsReason[]>(() => priceReasons(ops?.reasons.PRICE ?? []));
   const [forceNote, setForceNote] = useState(false);
   const price = parseMoneyInput(text);
   const override = mode === 'override';
@@ -439,7 +453,7 @@ export function PriceDialog({
       await onSubmit(price!, reason, note.trim() || null);
     } catch (err) {
       const re = reasonError(err);
-      if (re?.options.length) setOptions(re.options);
+      if (re?.options.length) setOptions(priceReasons(re.options));
       if (re) setReason(null);
       if (errorCode(err) === 'NOTE_REQUIRED') {
         setForceNote(true);
@@ -458,6 +472,7 @@ export function PriceDialog({
       aria-labelledby={titleId}
       fullWidth
       maxWidth="xs"
+      PaperProps={{ sx: { [SHORT]: { maxWidth: override ? 760 : 444 } } }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
@@ -480,8 +495,8 @@ export function PriceDialog({
             <>Açık fiyatlı ürün: satış fiyatını girin{current > 0 ? ` (önerilen ${fmtMoney(current)})` : ''}.</>
           )}
         </Typography>
-        <Stack spacing={2}>
-          <Box>
+        <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
+          <Box sx={{ minWidth: 0 }}>
             <TextField
               label={override ? 'Yeni birim fiyat' : 'Birim fiyat'}
               value={text}
@@ -494,8 +509,9 @@ export function PriceDialog({
               onFocus={(e) => e.target.select()}
               slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>₺</Box> } }}
             />
-            <Numpad label="Fiyat tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+            <Numpad label="Fiyat tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} compact={SHORT} />
           </Box>
+          <Stack spacing={2} sx={{ minWidth: 0 }}>
           {override && options.length > 0 && <ReasonChips id={`${titleId}-reason`} label="Sebep" options={options} value={reason} onChange={setReason} />}
           {tried && missingReason && (
             <Typography role="alert" variant="body2" sx={{ color: ds.crit, mt: -1 }}>
@@ -533,16 +549,17 @@ export function PriceDialog({
               {error}
             </Alert>
           )}
-          <Stack direction="row" spacing={1}>
-            <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-              Vazgeç
-            </Button>
-            <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}>
-              {override ? 'Fiyatı değiştir' : 'Adisyona ekle'}
-            </Button>
           </Stack>
-        </Stack>
+        </Box>
       </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5, gap: 1, borderTop: `1px solid ${ds.line}` }}>
+        <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
+          Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
+          {override ? 'Fiyatı değiştir' : 'Adisyona ekle'}
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }

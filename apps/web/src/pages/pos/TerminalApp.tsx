@@ -14,7 +14,9 @@ import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
+import { useFloorMoves } from './FloorMoves';
 import { FloorScreen } from './FloorScreen';
+import { useTerminalOps } from './opsHooks';
 import { useIdleLock, useOnline } from './hooks';
 import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
@@ -72,7 +74,7 @@ export function TerminalApp({
     });
   }, [cfg.version, tableSales, settings.quickSales]);
 
-  const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'info'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'info' | 'success'; text: string } | null>(null);
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -158,6 +160,25 @@ export function TerminalApp({
     [api, floor, onFatal],
   );
 
+  // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
+  const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
+  const opsState = useTerminalOps(api, live, opsFatal, tableSales && view.kind === 'floor');
+  const floorMoves = useFloorMoves({
+    api,
+    ops: opsState.ops,
+    floor: floor.floor,
+    floorLoading: floor.loading,
+    floorError: floor.error,
+    now: floor.now,
+    membershipId,
+    online,
+    onFatal,
+    notify: setNotice,
+    refresh: () => void floor.refresh(),
+    onOpen: (t, a) => onTable(t, a),
+    onClean: (t) => void clean(t),
+  });
+
   const openCount = useMemo(() => (floor.floor ? floor.floor.areas.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.tickets.length, 0), 0) + floor.floor.quickTickets.length : 0), [floor.floor]);
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
@@ -192,7 +213,10 @@ export function TerminalApp({
             onTicket={(t: FloorTicket) => void openTicket(t)}
             onClean={(t) => void clean(t)}
             onQuick={settings.quickSales ? goQuick : undefined}
+            onTableMenu={floorMoves.openMenu}
+            moves={floorMoves.moves}
           />
+          {floorMoves.layer}
         </Box>
       ) : (
         <SaleScreen

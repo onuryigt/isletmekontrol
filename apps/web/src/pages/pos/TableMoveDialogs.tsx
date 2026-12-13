@@ -5,8 +5,9 @@
  */
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import MergeTypeOutlinedIcon from '@mui/icons-material/MergeTypeOutlined';
 import { Alert, Box, Button, ButtonBase, Checkbox, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { useId, useMemo, useState } from 'react';
+import { type KeyboardEvent, useId, useMemo, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -32,6 +33,23 @@ const MODE_TITLE: Record<MoveMode, string> = {
   MOVE_LINES: 'Ürünler nereye taşınsın?',
 };
 
+/**
+ * Izgarada ok tuşlarıyla gezinme (masa kartları arasında): sağ/sol bir,
+ * yukarı/aşağı bir satır (aynı satırdaki kart sayısı kadar).
+ */
+export function gridArrows(e: KeyboardEvent<HTMLElement>) {
+  if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-grid-item]:not([disabled])')];
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  if (i < 0 || !items.length) return;
+  const top = items[0].offsetTop;
+  const cols = Math.max(1, items.filter((x) => x.offsetTop === top).length);
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' ? cols : e.key === 'ArrowUp' ? -cols : 0;
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.min(items.length - 1, Math.max(0, i + step));
+  e.preventDefault();
+  items[next]?.focus();
+}
+
 /** Hedef seçimi. */
 export function TablePickerDialog({
   mode,
@@ -44,6 +62,7 @@ export function TablePickerDialog({
   onRetry,
   onPick,
   onClose,
+  startTable,
 }: {
   mode: MoveMode;
   floor: FloorView | null;
@@ -55,12 +74,16 @@ export function TablePickerDialog({
   onRetry(): void;
   onPick(t: MoveTarget): void;
   onClose(): void;
+  /** POS-4b: sürükle-bırakta birden çok adisyonlu masa: doğrudan adisyon seçimiyle aç. */
+  startTable?: { table: FloorTable; area: FloorArea } | null;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
   const [q, setQ] = useState('');
-  const [multi, setMulti] = useState<{ table: FloorTable; area: FloorArea; tickets: FloorTicket[] } | null>(null);
+  const [multi, setMulti] = useState<{ table: FloorTable; area: FloorArea; tickets: FloorTicket[] } | null>(() =>
+    startTable ? { ...startTable, tickets: startTable.table.tickets.filter((x) => x.id !== current.id) } : null,
+  );
 
   const candidates = (t: FloorTable) => t.tickets.filter((x) => x.id !== current.id);
   const areas = useMemo(
@@ -130,7 +153,7 @@ export function TablePickerDialog({
           </Box>
         ) : (
           <>
-            <TextField label="Masa ara" value={q} onChange={(e) => setQ(e.target.value)} size="small" fullWidth autoComplete="off" sx={{ mb: 1.5 }} slotProps={{ htmlInput: { 'aria-label': 'Masa ara' } }} />
+            <TextField label="Masa ara" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" sx={{ mb: 1.5 }} slotProps={{ htmlInput: { 'aria-label': 'Masa ara' } }} />
             {loading && !floor ? (
               <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
                 <CircularProgress aria-label="Masa planı yükleniyor" />
@@ -153,28 +176,32 @@ export function TablePickerDialog({
                     <Typography fontWeight={700} sx={{ mb: 1, color: ds.ink2 }}>
                       {area.name}
                     </Typography>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 1 }}>
+                    <Box onKeyDown={gridArrows} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 1 }}>
                       {tables.map((t) => {
                         const why = disabledWhy(t);
                         const busy = t.tickets.length > 0;
+                        // Masa taşımada dolu masa = birleştirme önerisi: ayrı ton ve simge (seçili gibi görünmesin).
+                        const mergeHint = busy && mode === 'MOVE_TABLE' && !why;
                         const total = t.tickets.reduce((a, x) => a + x.total, 0);
                         const guests = t.tickets.reduce((a, x) => a + (x.guestCount ?? 0), 0);
                         const locked = t.tickets.some((x) => x.id !== current.id && lockedByOther(x.lock, membershipId, now));
                         return (
                           <ButtonBase
                             key={t.id}
+                            data-grid-item
                             disabled={!!why}
                             onClick={() => pickTable(t, area)}
-                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy ? `, ${fmtMoney(total)}` : ''}${guests ? `, ${guests} kişi` : ''}${why ? ` (${why})` : ''}`}
+                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy ? `, ${fmtMoney(total)}` : ''}${guests ? `, ${guests} kişi` : ''}${mergeHint ? ', birleştirme önerilir' : ''}${why ? ` (${why})` : ''}`}
                             sx={{
                               display: 'block',
                               textAlign: 'left',
                               p: 1.25,
                               minHeight: 72,
                               borderRadius: '12px',
-                              border: `2px solid ${busy ? ds.accent : ds.line2}`,
-                              bgcolor: busy ? ds.accentSoft : ds.surface,
+                              border: `2px ${busy ? 'dashed' : 'solid'} ${busy ? ds.ink3 : ds.line2}`,
+                              bgcolor: busy ? ds.surface2 : ds.surface,
                               opacity: why ? 0.45 : 1,
+                              '&:hover': { borderColor: ds.accent },
                               ...ring,
                             }}
                           >
@@ -182,10 +209,11 @@ export function TablePickerDialog({
                               <Typography fontWeight={700} noWrap sx={{ flex: 1 }}>
                                 {t.name}
                               </Typography>
+                              {busy && !why && <MergeTypeOutlinedIcon sx={{ fontSize: 16, color: ds.ink2 }} aria-hidden />}
                               {locked && <LockOutlinedIcon sx={{ fontSize: 15, color: ds.warn }} aria-hidden />}
                             </Stack>
                             <Typography variant="caption" sx={{ display: 'block', color: ds.ink3 }}>
-                              {why ?? TABLE_STATE_LABEL[t.state]}
+                              {why ?? (mergeHint ? 'Dolu · birleştirilir' : TABLE_STATE_LABEL[t.state])}
                             </Typography>
                             {busy && (
                               <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -204,12 +232,13 @@ export function TablePickerDialog({
                     <Typography fontWeight={700} sx={{ mb: 1, color: ds.ink2 }}>
                       Masasız adisyonlar
                     </Typography>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }}>
+                    <Box onKeyDown={gridArrows} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }}>
                       {quick.map((t) => {
                         const other = lockedByOther(t.lock, membershipId, now);
                         return (
                           <ButtonBase
                             key={t.id}
+                            data-grid-item
                             disabled={other}
                             onClick={() => onPick({ table: null, area: null, ticket: t })}
                             aria-label={`Adisyon #${t.number}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
@@ -302,6 +331,8 @@ export function MoveConfirmDialog({
     return a + (l ? lineShare({ ...l, displayTotal: l.netTotal ?? l.displayTotal }, p.quantity) : 0);
   }, 0);
   const itemCount = source.lines.reduce((a, l) => a + l.quantity, 0);
+  const pieces = (qty: number, n: number) => `${qtyText(qty)} adet · ${n} kalem`;
+  const chosenQty = chosen.reduce((a, p) => a + p.quantity, 0);
   const to = target.table ? `${target.area ? `${target.area.name} · ` : ''}${target.table.name}` : 'Masasız';
   const toTicket = target.ticket ? `#${target.ticket.number}` : mode === 'MOVE_LINES' ? 'yeni adisyon' : '';
 
@@ -350,7 +381,7 @@ export function MoveConfirmDialog({
               {placeOf(source)} · #{source.number}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {qtyText(itemCount)} ürün · {fmtMoney(source.total)}
+              {pieces(itemCount, source.lines.length)} · {fmtMoney(source.total)}
               {source.guestCount ? ` · ${source.guestCount} kişi` : ''}
             </Typography>
           </Box>
@@ -365,7 +396,7 @@ export function MoveConfirmDialog({
             </Typography>
             {target.ticket && (
               <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                {target.ticket.itemCount !== undefined ? `${qtyText(target.ticket.itemCount)} ürün · ` : ''}
+                {target.ticket.itemCount !== undefined ? `${qtyText(target.ticket.itemCount)} adet · ` : ''}
                 {fmtMoney(target.ticket.total)}
                 {target.ticket.guestCount ? ` · ${target.ticket.guestCount} kişi` : ''}
               </Typography>
@@ -402,7 +433,8 @@ export function MoveConfirmDialog({
                       {qtyText(l.quantity)} adet · {fmtMoney(l.netTotal ?? l.displayTotal)}
                     </Typography>
                   </Box>
-                  {on && whole && <QtyStepper label={`${l.name} taşınacak adet`} value={q} min={1} max={l.quantity} onChange={(n) => setPicks((p) => ({ ...p, [l.id]: n }))} size={44} />}
+                  {/* Çok adetli kalemde adet seçici hep görünür (0 = taşınmaz). */}
+                  {whole && <QtyStepper label={`${l.name} taşınacak adet`} value={q} min={0} max={l.quantity} onChange={(n) => setPicks((p) => ({ ...p, [l.id]: n }))} size={44} />}
                 </Box>
               );
             })}
@@ -410,7 +442,8 @@ export function MoveConfirmDialog({
         )}
         {mode === 'MOVE_LINES' && (
           <Typography sx={{ mb: 1.5, fontVariantNumeric: 'tabular-nums' }}>
-            Taşınacak: <b>{chosen.length} kalem</b> · {fmtMoney(movedTotal)}
+            Taşınacak: <b>{chosen.length ? pieces(chosenQty, chosen.length) : 'seçilmedi'}</b>
+            {chosen.length ? ` · ${fmtMoney(movedTotal)}` : ''}
             {chosen.length && chosen.every((p) => lines.find((l) => l.id === p.lineId)?.quantity === p.quantity) && chosen.length === lines.length ? ' · bu adisyon boşalır ve hedefe karışır' : ''}
           </Typography>
         )}

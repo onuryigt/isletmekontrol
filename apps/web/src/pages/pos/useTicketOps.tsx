@@ -15,7 +15,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../api/client';
 import { fmtMoney } from '../../lib/format';
-import type { SaleItem, Ticket, TicketCommand } from '../../lib/pos';
+import type { ManualPromotion, SaleItem, Ticket, TicketCommand } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import {
   approvalHint,
@@ -38,7 +38,9 @@ import { useTerminalOps } from './opsHooks';
 import type { PosApi } from './posApi';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
+import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
 import { qtyText, type ViewLine } from './ticketModel';
+import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 
@@ -65,7 +67,10 @@ type Flow =
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
   | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
-  | { kind: 'note' };
+  | { kind: 'note' }
+  // ---- POS-4b ----
+  | { kind: 'promo' }
+  | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] };
 
 interface Pending {
   req: ApprovalRequest;
@@ -75,9 +80,15 @@ interface Pending {
   reject(err: unknown): void;
 }
 
-type Undo =
-  | { kind: 'merge'; sourceId: string; sourceNumber: number; targetId: string; targetNumber: number; expiresAt: number }
-  | { kind: 'move'; ticketId: string; tableId: string; tableName: string; toName: string; expiresAt: number };
+/** "M5 (#4)" ya da masasızsa "#4". */
+export const ticketPlace = (name: string | null | undefined, number: number) => (name ? `${name} (#${number})` : `#${number}`);
+
+/** Geri alma bildirimi ve menü metni. */
+export function undoTexts(u: UndoEntry): { done: string; menu: string } {
+  if (u.kind === 'merge') return { done: `${ticketPlace(u.sourceTable, u.sourceNumber)} → ${ticketPlace(u.targetTable, u.targetNumber)} birleştirildi.`, menu: `Birleştirmeyi geri al (#${u.sourceNumber})` };
+  if (u.kind === 'move') return { done: `Adisyon #${u.number} ${u.toName} masasına taşındı.`, menu: u.tableName ? `Masa taşımayı geri al (${u.tableName})` : 'Masaya aktarmayı geri al' };
+  return { done: `${u.count} kalem ${u.toName} hedefine taşındı.`, menu: `Ürün taşımayı geri al (${u.count} kalem)` };
+}
 
 /** Onay penceresinde kalan (PIN, kişi) hatalar; diğerleri pencereyi kapatıp işleme döner. */
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
@@ -123,9 +134,27 @@ export function useTicketOps(d: TicketOpsDeps) {
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-  const [undo, setUndo] = useState<Undo | null>(null);
-  const [undoSnack, setUndoSnack] = useState(false);
+  // POS-4b: geri alınabilir işlemler terminalde kalıcı (undoStore); menü güncel adisyona göre okur.
+  const [, setUndoTick] = useState(0);
+  const refreshUndo = useCallback(() => setUndoTick((n) => n + 1), []);
+  const [snackUndo, setSnackUndo] = useState<UndoEntry | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const remember = useCallback(
+    (e: UndoEntry) => {
+      rememberUndo(e);
+      setSnackUndo(e);
+      refreshUndo();
+    },
+    [refreshUndo],
+  );
+  const forget = useCallback(
+    (e: UndoEntry) => {
+      forgetUndo(e);
+      setSnackUndo((s) => (s === e ? null : s));
+      refreshUndo();
+    },
+    [refreshUndo],
+  );
 
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
   const floor = useFloor(d.api, d.live, fatal, floorOn);
@@ -310,39 +339,43 @@ export function useTicketOps(d: TicketOpsDeps) {
   );
 
   // ---- Geri alma ----
-  const runUndo = useCallback(async () => {
-    const u = undo;
-    const dd = depsRef.current;
-    if (!u || undoBusy) return;
-    if (Date.now() > u.expiresAt) {
-      setUndo(null);
-      return dd.notify({ severity: 'warning', text: 'Geri alma süresi doldu.' });
-    }
-    setUndoBusy(true);
-    setUndoSnack(false);
-    try {
-      if (u.kind === 'merge') {
-        if (dd.server?.id !== u.targetId) dd.switchTo(await dd.api.getTicket(u.targetId));
-        const t = await exec({ type: 'UNDO_MERGE', targetTicketId: u.sourceId }, `#${u.sourceNumber} ← #${u.targetNumber}`);
-        if (!t) return;
-        setUndo(null);
-        const back = await dd.api.getTicket(u.sourceId).catch(() => null);
-        if (back) depsRef.current.switchTo(back);
-        depsRef.current.notify({ severity: 'success', text: `Birleştirme geri alındı: adisyon #${u.sourceNumber} yeniden açık.` });
-      } else {
-        if (dd.server?.id !== u.ticketId) return dd.notify({ severity: 'warning', text: 'Geri almak için taşınan adisyonu açın.' });
-        const t = await exec({ type: 'MOVE_TABLE', tableId: u.tableId }, `${u.toName} → ${u.tableName}`);
-        if (!t) return;
-        setUndo(null);
-        depsRef.current.notify({ severity: 'success', text: `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` });
+  const runUndo = useCallback(
+    async (u: UndoEntry | null) => {
+      const dd = depsRef.current;
+      if (!u || undoBusy) return;
+      if (Date.now() > u.expiresAt) {
+        forget(u);
+        return dd.notify({ severity: 'warning', text: 'Geri alma süresi doldu.' });
       }
-    } catch (err) {
-      if (errorCode(err) === 'POS_UNDO_EXPIRED' || errorCode(err) === 'POS_UNDO_STALE' || errorCode(err) === 'POS_UNDO_INVALID') setUndo(null);
-      report(err);
-    } finally {
-      setUndoBusy(false);
-    }
-  }, [undo, undoBusy, exec, report]);
+      setUndoBusy(true);
+      setSnackUndo(null);
+      try {
+        if (u.kind === 'merge') {
+          if (dd.server?.id !== u.targetId) dd.switchTo(await dd.api.getTicket(u.targetId));
+          const t = await exec({ type: 'UNDO_MERGE', targetTicketId: u.sourceId }, `#${u.sourceNumber} ← #${u.targetNumber}`);
+          if (!t) return;
+          forget(u);
+          const back = await dd.api.getTicket(u.sourceId).catch(() => null);
+          if (back) depsRef.current.switchTo(back);
+          depsRef.current.notify({ severity: 'success', text: `Birleştirme geri alındı: adisyon #${u.sourceNumber} yeniden açık.` });
+        } else if (u.kind === 'move' && u.tableId) {
+          if (dd.server?.id !== u.ticketId) dd.switchTo(await dd.api.getTicket(u.ticketId));
+          const t = await exec({ type: 'MOVE_TABLE', tableId: u.tableId }, `${u.toName} → ${u.tableName}`);
+          if (!t) return;
+          forget(u);
+          depsRef.current.notify({ severity: 'success', text: `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` });
+        } else {
+          forget(u);
+        }
+      } catch (err) {
+        if (errorCode(err) === 'POS_UNDO_EXPIRED' || errorCode(err) === 'POS_UNDO_STALE' || errorCode(err) === 'POS_UNDO_INVALID') forget(u);
+        report(err);
+      } finally {
+        setUndoBusy(false);
+      }
+    },
+    [undoBusy, exec, report, forget],
+  );
 
   const pickTicket = useCallback(
     (a: TicketAction) => {
@@ -376,7 +409,9 @@ export function useTicketOps(d: TicketOpsDeps) {
           return cancelTicket();
         case 'UNDO':
           setFlow(null);
-          return void runUndo();
+          return void runUndo(undoFor(t.id));
+        case 'PROMO':
+          return setFlow({ kind: 'promo' });
       }
     },
     [direct, removeServiceCharge, cancelTicket, runUndo],
@@ -395,8 +430,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         setFlow(null);
         dd.notify({ severity: 'success', text: `Adisyon #${t.number} ${to} masasına taşındı.` });
         if (src.tableId && src.tableName) {
-          setUndo({ kind: 'move', ticketId: t.id, tableId: src.tableId, tableName: src.tableName, toName: to, expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000 });
-          setUndoSnack(true);
+          remember({ kind: 'move', ticketId: t.id, number: t.number, tableId: src.tableId, tableName: src.tableName, toName: to, expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000 });
         }
         return;
       }
@@ -408,8 +442,16 @@ export function useTicketOps(d: TicketOpsDeps) {
         const into = t.mergedIntoId ?? intoId;
         const fresh = await dd.api.getTicket(into).catch(() => null);
         if (fresh) depsRef.current.switchTo(fresh);
-        setUndo({ kind: 'merge', sourceId: t.id, sourceNumber: t.number, targetId: into, targetNumber: fresh?.number ?? target.ticket!.number, expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000 });
-        setUndoSnack(true);
+        remember({
+          kind: 'merge',
+          sourceId: t.id,
+          sourceNumber: t.number,
+          sourceTable: src.tableName ?? null,
+          targetId: into,
+          targetNumber: fresh?.number ?? target.ticket!.number,
+          targetTable: fresh?.tableName ?? target.table?.name ?? null,
+          expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000,
+        });
         return;
       }
       const picks = lines ?? [];
@@ -423,7 +465,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         if (fresh) depsRef.current.switchTo(fresh);
       }
     },
-    [exec, ops],
+    [exec, ops, remember],
   );
 
   /** Açık fiyatlı ürün: eklemeden önce fiyat sorulur (vazgeçilirse null). */
@@ -436,9 +478,9 @@ export function useTicketOps(d: TicketOpsDeps) {
   if (flow?.kind === 'line') {
     layer = <LineActionsDialog line={flow.line} ops={ops} draft={isDraft(flow.line)} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {
-    const u = undo && Date.now() < undo.expiresAt ? undo : null;
-    const label = u ? (u.kind === 'merge' ? `Birleştirmeyi geri al (#${u.sourceNumber})` : `Masa taşımayı geri al (${u.tableName})`) + ` · ${minutesLeft(u.expiresAt, Date.now())} dk` : null;
-    layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} undo={label ? { label } : null} blocked={blocked} onPick={pickTicket} onClose={close} />;
+    const u = undoFor(server.id);
+    const undoItem = u && (u.kind !== 'move' || u.tableId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
+    layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'reason') {
     const sp = flow.spec;
     layer = (
@@ -537,6 +579,35 @@ export function useTicketOps(d: TicketOpsDeps) {
         }}
       />
     );
+  } else if (flow?.kind === 'promo' && server) {
+    layer = (
+      <PromoDialog
+        ticket={server}
+        load={async () => (await d.api.promotions(server.id)).promotions ?? []}
+        blocked={blocked}
+        onClose={close}
+        run={async (cmd, done) => {
+          const t = await exec(cmd, done);
+          if (t) depsRef.current.notify({ severity: 'success', text: done });
+          return !!t;
+        }}
+      />
+    );
+  } else if (flow?.kind === 'campaign' && server) {
+    const f = flow;
+    layer = (
+      <CampaignChoiceDialog
+        itemName={f.itemName}
+        choices={f.choices}
+        onSkip={close}
+        onPick={async (p) => {
+          const t = await exec({ type: 'APPLY_PROMOTION', promotionId: p.id }, `${p.name} kampanyası`);
+          if (!t) return;
+          setFlow(null);
+          depsRef.current.notify({ severity: 'success', text: `${p.name} seçildi.` });
+        }}
+      />
+    );
   } else if (flow?.kind === 'pick' && server) {
     const f = flow;
     layer = (
@@ -589,8 +660,8 @@ export function useTicketOps(d: TicketOpsDeps) {
         const p = pendingRef.current;
         if (!p) return;
         try {
-          // Yeni clientOpId ile aynı komut + onay.
-          const t = await depsRef.current.run({ ...p.cmd, approval: a } as TicketCommand);
+          // Yeni clientOpId ile aynı komut + onay; isteğin zamanı karar süresi için geri gider.
+          const t = await depsRef.current.run({ ...p.cmd, approval: { ...a, ...(p.req.requestedAt ? { requestedAt: p.req.requestedAt } : {}) } } as TicketCommand);
           setPending(null);
           p.resolve(t);
         } catch (err) {
@@ -602,22 +673,22 @@ export function useTicketOps(d: TicketOpsDeps) {
     />
   ) : null;
 
-  const u = undo && Date.now() < undo.expiresAt ? undo : null;
+  const su = snackUndo && Date.now() < snackUndo.expiresAt ? snackUndo : null;
   const snack = (
-    <Snackbar open={undoSnack && !!u} autoHideDuration={15_000} onClose={(_, r) => r !== 'clickaway' && setUndoSnack(false)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
-      {u ? (
+    <Snackbar open={!!su} autoHideDuration={15_000} onClose={(_, r) => r !== 'clickaway' && setSnackUndo(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+      {su ? (
         <Alert
           severity="success"
           variant="filled"
-          onClose={() => setUndoSnack(false)}
+          onClose={() => setSnackUndo(null)}
           sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
           action={
-            <Button color="inherit" size="small" variant="outlined" onClick={() => void runUndo()} disabled={undoBusy} sx={{ minHeight: 40, fontWeight: 700 }}>
+            <Button color="inherit" size="small" variant="outlined" onClick={() => void runUndo(su)} disabled={undoBusy} sx={{ minHeight: 44, minWidth: 88, fontWeight: 700 }}>
               Geri al
             </Button>
           }
         >
-          {u.kind === 'merge' ? `Adisyon #${u.sourceNumber}, #${u.targetNumber} ile birleştirildi.` : `Adisyon ${u.toName} masasına taşındı.`}
+          {undoTexts(su).done}
         </Alert>
       ) : undefined}
     </Snackbar>
@@ -634,6 +705,11 @@ export function useTicketOps(d: TicketOpsDeps) {
     openRemove,
     cancelTicket,
     askPrice,
+    /** POS-4b: ADD_ITEM yanıtındaki kampanya seçenekleri ("Kampanya seçiniz"). */
+    offerCampaigns: (itemName: string, choices: ManualPromotion[]) => {
+      if (choices.length) setFlow((f) => f ?? { kind: 'campaign', itemName, choices });
+    },
+    openPromotions: () => setFlow({ kind: 'promo' }),
     layer: (
       <>
         {layer}

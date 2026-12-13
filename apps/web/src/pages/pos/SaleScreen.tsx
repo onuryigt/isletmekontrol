@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type UnitSelection, usesChangeCalculator } from '../../lib/pos';
+import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection, usesChangeCalculator } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
@@ -113,7 +113,10 @@ export function SaleScreen({
   const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
 
-  const ticket = useTicket(api, itemMap, retryDelays ? { retryDelays } : undefined, groupMap, initialTicket);
+  // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
+  const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
+  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res) }), [retryDelays]);
+  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
   const view = ticket.view;
   const lines = view?.lines ?? [];
 
@@ -268,6 +271,11 @@ export function SaleScreen({
     },
   });
   opsRef.current = opsCtl;
+  onResultRef.current = (cmd, res) => {
+    if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
+    const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || 'Ürün';
+    opsRef.current.offerCampaigns(name, res.campaignChoices);
+  };
 
   /** Açık fiyatlı ürün: sunucu fiyat isterse (barkod, eski paket) fiyat sorulur ve aynı ekleme fiyatla yeniden gönderilir. */
   const failOrPrice = useCallback(
@@ -885,7 +893,8 @@ export function SaleScreen({
   }, []);
 
   return (
-    <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+    // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
+    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden', overflowX: 'hidden' }}>
       <TopBar
         branchName={terminal.branchName}
         terminalName={terminal.name}
@@ -967,6 +976,7 @@ export function SaleScreen({
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? 'Masa'} · #${ticket.server.number}` : undefined}
           onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
+          onPromotions={opsOn ? opsCtl.openPromotions : undefined}
           headerAction={
             opsOn ? (
               <Tooltip title="Adisyon işlemleri (F6)">

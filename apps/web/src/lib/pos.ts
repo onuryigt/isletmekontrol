@@ -549,6 +549,31 @@ export interface TicketPromotion {
   amount: number;
   /** Neden uygulandı / uygulanmadı. */
   text: string;
+  // ---- POS-4b ----
+  /** AUTO, MANUAL (elle seçilen kampanya) ya da COUPON. */
+  mode?: 'AUTO' | 'MANUAL' | 'COUPON';
+  /** Adisyonda elle/kuponla seçili. */
+  selected?: boolean;
+  /** Uygulandıysa indirim alan adet. */
+  quantity?: number;
+}
+
+/** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */
+export interface ManualPromotion {
+  id: string;
+  name: string;
+  description: string | null;
+  /** Adisyonda seçili mi. */
+  selected: boolean;
+  /** Seçilirse uygulanır mı (adisyon yoksa null). */
+  eligible: boolean | null;
+  /** Uygulanırsa indirim (kuruş). */
+  amount: number;
+  /** Uygulanmazsa neden. */
+  reason: string | null;
+  itemIds: string[];
+  categoryIds: string[];
+  endsAt: string | null;
 }
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
@@ -678,12 +703,16 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  /** POS-4b: elle/kuponla seçilen promosyonlar. */
+  selectedPromotionIds?: string[];
 }
 
 /** POST /pos/tickets ve POST /pos/tickets/:id/commands yanıtı. */
 export interface TicketResult {
   ticket: Ticket;
   duplicate: boolean;
+  /** POS-4b: ADD_ITEM sonrası eklenen ürünü kapsayan elle kampanyalar ("Kampanya seçiniz"). */
+  campaignChoices?: ManualPromotion[];
 }
 
 /**
@@ -717,7 +746,10 @@ export type TicketCommand =
   | ({ type: 'MERGE'; targetTicketId: string } & Approval)
   | ({ type: 'UNDO_MERGE'; targetTicketId: string } & Approval)
   | { type: 'SET_TICKET_NOTE'; ticketNote: string | null }
-  | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval);
+  | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval)
+  // ---- POS-4b ----
+  | { type: 'APPLY_PROMOTION'; promotionId?: string; couponCode?: string }
+  | { type: 'REMOVE_PROMOTION'; promotionId: string };
 
 /** POS-4: sebep (listeden) ve açıklama. */
 export interface ReasonFields {
@@ -726,7 +758,7 @@ export interface ReasonFields {
 }
 /** POS-4: yerinde onay — yöneticinin kimliği ve PIN'i. */
 export interface Approval {
-  approval?: { membershipId: string; pin: string };
+  approval?: { membershipId: string; pin: string; /** POS-4b: 403'teki `requestedAt` (karar süresi). */ requestedAt?: string };
 }
 
 // ---- Ortak hesaplar (sunucudaki pos/money.ts ile aynı kurallar) ----

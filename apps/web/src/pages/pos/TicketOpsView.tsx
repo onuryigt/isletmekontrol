@@ -18,6 +18,7 @@ import { fmtMoney } from '../../lib/format';
 import type { Ticket, TicketLine } from '../../lib/pos';
 import { discountLabel, serviceChargeText } from '../../lib/posTicketOps';
 import { qtyText, shownTotal } from './ticketModel';
+import { srOnly, useFocusRing } from './ui';
 
 /** Kalemin müşteriden alınan tutarı (ikram ve kalem indirimi sonrası). */
 export const lineNet = (l: TicketLine) => (l.treat ? 0 : (l.netTotal ?? shownTotal(l)));
@@ -109,6 +110,9 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
   const disc = ticket.discountTotal ?? 0;
   const svc = ticket.serviceChargeTotal ?? 0;
   const promo = ticket.promoTotal ?? 0;
+  // `discountTotal` kalem ve adisyon indirimlerinin toplamıdır: ayrı satırlarda gösterilir.
+  const ticketDisc = ticket.discount ? Math.min(disc, ticket.discount.amount ?? 0) : 0;
+  const lineDisc = Math.max(0, disc - ticketDisc);
   if (ticket.subtotal === undefined || (!treat && !disc && !svc && !promo && !ticket.promotions?.length)) return null;
   const row = (label: string, value: string, opts: { tone?: string; hint?: string | null; aria?: string } = {}) => (
     <>
@@ -127,10 +131,11 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
   );
   return (
     <Box component="dl" aria-label="Toplam dökümü" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
-      {row('Ara toplam', fmtMoney(ticket.subtotal))}
+      {row('Ara toplam (KDV dahil)', fmtMoney(ticket.subtotal), { aria: 'Ara toplam' })}
       {treat > 0 && row('İkram', `−${fmtMoney(treat)}`, { tone: ds.good })}
       {promo > 0 && row('Promosyon', `−${fmtMoney(promo)}`, { tone: ds.good })}
-      {disc > 0 && row(ticket.discount ? `İndirim (adisyon ${discountLabel(ticket.discount).replace(/^-/, '')})` : 'İndirim', `−${fmtMoney(disc)}`, { tone: ds.good, aria: 'İndirim' })}
+      {lineDisc > 0 && row('Kalem indirimleri', `−${fmtMoney(lineDisc)}`, { tone: ds.good })}
+      {ticketDisc > 0 && row(`Adisyon indirimi (${discountLabel(ticket.discount!).replace(/^-/, '')})`, `−${fmtMoney(ticketDisc)}`, { tone: ds.good, aria: 'Adisyon indirimi' })}
       {svc > 0 &&
         row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge)})` : ''}`, `+${fmtMoney(svc)}`, {
           aria: 'Servis ücreti',
@@ -149,19 +154,22 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
 /** "Neden bu indirim?": uygulanan promosyonlar tutarıyla, uygulanmayanlar nedeniyle (soluk). */
 export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']> }) {
   const ds = useDs();
+  const ring = useFocusRing();
   const id = useId();
   const [open, setOpen] = useState(false);
   if (!notes.length) return null;
+  // Uygulanan promosyon yoksa "Neden bu indirim?" yanıltıcı: yalnız açıklamalar.
+  const anyApplied = notes.some((n) => n.applied && n.amount > 0);
   return (
     <Box>
       <ButtonBase
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={id}
-        sx={{ minHeight: 36, gap: 0.5, color: ds.accent, fontSize: 13, fontWeight: 600, borderRadius: '6px', px: 0.5, ml: -0.5 }}
+        sx={{ minHeight: 44, gap: 0.5, color: ds.accent, fontSize: 13, fontWeight: 600, borderRadius: '6px', px: 0.5, ml: -0.5, ...ring }}
       >
         <HelpOutlineIcon sx={{ fontSize: 16 }} aria-hidden />
-        Neden bu indirim?
+        {anyApplied ? 'Neden bu indirim?' : 'Promosyonlar'}
         {open ? <ExpandLessIcon sx={{ fontSize: 18 }} aria-hidden /> : <ExpandMoreIcon sx={{ fontSize: 18 }} aria-hidden />}
       </ButtonBase>
       <Collapse in={open} id={id}>
@@ -174,7 +182,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
                 </Box>
                 {n.text ? ` · ${n.text}` : ''}
                 {!n.applied && (
-                  <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                  <Box component="span" sx={srOnly}>
                     {' '}(uygulanmadı)
                   </Box>
                 )}
@@ -186,6 +194,36 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
           ))}
         </Box>
       </Collapse>
+    </Box>
+  );
+}
+
+/** POS-4b: elle/kuponla seçilen kampanyalar (adisyon başında rozet); dokununca Kampanya / kupon penceresi. */
+export function SelectedPromotions({ notes, onOpen }: { notes: NonNullable<Ticket['promotions']>; onOpen?(): void }) {
+  const ds = useDs();
+  const picked = notes.filter((n) => n.selected);
+  if (!picked.length) return null;
+  return (
+    <Box component="ul" aria-label="Seçili kampanyalar" sx={{ listStyle: 'none', m: 0, px: 1.5, pb: 1, display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+      {picked.map((n) => {
+        const on = n.applied && n.amount > 0;
+        const kind = n.mode === 'COUPON' ? 'Kupon' : 'Kampanya';
+        const text = `${kind}: ${n.name}${on ? ` −${fmtMoney(n.amount)}` : ' (uygulanmadı)'}`;
+        return (
+          <li key={n.promotionId}>
+            <Tooltip title={n.text || text}>
+              <Chip
+                icon={<SellOutlinedIcon sx={{ fontSize: 16 }} />}
+                label={text}
+                onClick={onOpen}
+                aria-label={`${text}${!on && n.text ? `: ${n.text}` : ''}${onOpen ? ', değiştir' : ''}`}
+                variant={on ? 'filled' : 'outlined'}
+                sx={{ height: 36, fontWeight: 700, maxWidth: '100%', bgcolor: on ? ds.goodSoft : undefined, color: on ? ds.good : ds.ink2, borderColor: on ? undefined : ds.line2, '& .MuiChip-icon': { color: 'inherit' }, ...(onOpen ? { '&::after': { content: '""', position: 'absolute', inset: -4 } , position: 'relative' } : {}) }}
+              />
+            </Tooltip>
+          </li>
+        );
+      })}
     </Box>
   );
 }

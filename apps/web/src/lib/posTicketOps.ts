@@ -100,6 +100,8 @@ export interface ApprovalRequest {
   reasons: ('PERMISSION' | 'LIMIT' | 'RULE')[];
   details: string[];
   approvers: Approver[] | null;
+  /** POS-4b: isteğin zamanı (ISO); onaylı yeniden gönderimde `approval.requestedAt` olarak geri gider. */
+  requestedAt?: string;
 }
 
 export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], string> = {
@@ -268,6 +270,7 @@ export function approvalRequest(err: unknown): ApprovalRequest | null {
     reasons: Array.isArray(d.reasons) ? (d.reasons as ApprovalRequest['reasons']) : [],
     details: Array.isArray(d.details) ? (d.details as string[]).filter((x) => typeof x === 'string') : [],
     approvers: Array.isArray(d.approvers) ? (d.approvers as Approver[]) : null,
+    ...(typeof d.requestedAt === 'string' ? { requestedAt: d.requestedAt } : {}),
   };
 }
 
@@ -321,6 +324,24 @@ const FIXED: Record<string, string> = {
   POS_QUANTITY_INVALID: 'Adet geçersiz.',
   POS_LINE_NOT_FOUND: 'Kalem bulunamadı; adisyon güncellendi.',
   POS_LINE_CHILD: 'Seçenek satırı ayrıca değiştirilemez; kalemi seçin.',
+  // ---- POS-4b ----
+  POS_NO_APPROVER: 'Bu işlem yönetici onayı istiyor, ancak bu şubede onay verebilecek kimse yok (satış ekranı PIN\'i ve onay yetkisi olan). Yöneticinize başvurun.',
+  POS_PROMO_NOT_FOUND: 'Promosyon bulunamadı; liste güncellendi.',
+  POS_PROMO_NOT_MANUAL: 'Bu promosyon otomatik uygulanır; seçmeye gerek yok.',
+  POS_PROMO_ALREADY_SELECTED: 'Bu promosyon adisyonda zaten seçili.',
+  POS_PROMO_NOT_SELECTED: 'Bu promosyon adisyonda seçili değil.',
+};
+
+/** POS-4b: 400 POS_COUPON_INVALID / POS_PROMO_UNAVAILABLE `reason` → Türkçe. */
+export const COUPON_REASON_TEXT: Record<string, string> = {
+  NOT_FOUND: 'Bu kodla bir kupon yok. Kodu kontrol edin.',
+  CODE_REQUIRED: 'Bu kampanya kupon koduyla uygulanır; kodu girin.',
+  ARCHIVED: 'Kupon artık geçerli değil.',
+  INACTIVE: 'Kupon şu an kapalı.',
+  EXPIRED: 'Kuponun süresi dolmuş.',
+  NOT_STARTED: 'Kupon henüz başlamadı.',
+  WRONG_BRANCH: 'Kupon bu şubede geçerli değil.',
+  LIMIT_REACHED: 'Kuponun kullanım sınırı doldu.',
 };
 
 /** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). */
@@ -342,6 +363,14 @@ export function opsErrorText(err: unknown): string {
       return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Bu işlemde açıklama zorunlu.';
     case 'POS_UNDO_EXPIRED':
       return err.message || 'Geri alma süresi doldu.';
+    case 'POS_NO_APPROVER':
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : FIXED.POS_NO_APPROVER;
+    case 'POS_COUPON_INVALID':
+    case 'POS_PROMO_UNAVAILABLE': {
+      // Sunucu metni tarih/sayı ayrıntısı taşır ("… 14 Haziran'da bitti"); yoksa nedene göre.
+      const r = typeof d.reason === 'string' ? COUPON_REASON_TEXT[d.reason] : undefined;
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? 'Kupon uygulanamadı.');
+    }
     case 'TABLE_OCCUPIED':
     case 'TICKET_LOCKED':
     case 'POS_DISCOUNT_RATE_NOT_ALLOWED':
@@ -366,7 +395,7 @@ export const REASON_ACTION: Record<ReasonKind, keyof typeof ACTION_CAN> = {
 };
 
 /** Sunucu kararı isteyen (kuyruğa alınmayan, çevrimiçi gönderilen) POS-4 komutları. */
-export const ONLINE_COMMANDS = new Set<TicketCommand['type']>(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES']);
+export const ONLINE_COMMANDS = new Set<TicketCommand['type']>(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
 
 /** Kalemin adedi tam sayı mı (kısmi adet seçilebilir mi). */
 export const wholeQuantity = (q: number) => Number.isInteger(q) && q > 1;
