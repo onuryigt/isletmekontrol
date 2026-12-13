@@ -121,6 +121,7 @@ const isApiNotFoundRoute = (err: unknown) => err instanceof ApiError && err.stat
 export class SyncEngine {
   private known = new Map<string, Ticket>();
   private aliases = new Map<string, string>();
+  private ticketAliases = new Map<string, string>();
   private waiters = new Map<string, Waiter>();
   private running: Promise<void> | null = null;
   private again = false;
@@ -149,6 +150,11 @@ export class SyncEngine {
     return this.aliases.get(lineId) ?? lineId;
   }
 
+  /** İstemci kimlikli adisyonun sunucudaki kimliği (sunucu kimliği kabul etmediyse). */
+  ticketAlias(id: string): string {
+    return this.ticketAliases.get(id) ?? id;
+  }
+
   aliasCmd(cmd: TicketCommand): TicketCommand {
     const id = cmdLineId(cmd);
     return id && this.aliases.has(id) ? ({ ...cmd, lineId: this.aliases.get(id)! } as TicketCommand) : cmd;
@@ -165,7 +171,7 @@ export class SyncEngine {
 
   /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
-    const stored = await this.d.outbox.add(entry);
+    const stored = await this.d.outbox.add({ ...entry, ticketId: this.ticketAlias(entry.ticketId) });
     const outcome = new Promise<SendOutcome>((resolve, reject) => this.waiters.set(stored.opId, { resolve, reject }));
     this.d.outbox.touch();
     if (this.d.isOffline()) this.settle(stored.opId, { status: 'queued', entry: stored });
@@ -175,7 +181,7 @@ export class SyncEngine {
 
   /** Beklemeden kuyruğa yazar. */
   async enqueue(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    const stored = await this.d.outbox.add(entry);
+    const stored = await this.d.outbox.add({ ...entry, ticketId: this.ticketAlias(entry.ticketId) });
     if (!this.d.isOffline()) this.kick();
     return stored;
   }
@@ -267,6 +273,11 @@ export class SyncEngine {
     const needFetch = new Map<string, { token: string; entry: OutboxEntry }>();
     let token: string | null = null;
     let progressed = false;
+
+    // Açılışı eşitlenmiş adisyona sonradan yazılan kayıtlar sunucu kimliğine.
+    for (const [from, to] of this.ticketAliases) {
+      if (this.d.outbox.entries().some((e) => e.ticketId === from)) await this.d.outbox.rewriteTicketId(from, to);
+    }
 
     for (const e of this.d.outbox.entries()) {
       if (batch.length >= REPLAY_MAX) break;
@@ -428,6 +439,7 @@ export class SyncEngine {
     const prev = this.known.get(e.ticketId);
     if (e.kind === 'OPEN') {
       if (t.id !== e.ticketId) {
+        this.ticketAliases.set(e.ticketId, t.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, t.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: t.id });
       }
@@ -610,6 +622,7 @@ export class SyncEngine {
         this.noteTicket(target);
         this.d.onTicket(target);
         await this.d.outbox.remove(seq);
+        this.ticketAliases.set(e.ticketId, target.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, target.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: target.id });
         this.d.onEvent({ type: 'resolved', entry: e, option });

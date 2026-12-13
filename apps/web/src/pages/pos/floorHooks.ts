@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_SETTINGS, type FloorView, serverClock, type TerminalSettings } from '../../lib/posFloor';
 import { connectLive, type LiveEvent, type LiveStatus } from './liveStream';
-import type { PosApi } from './posApi';
+import { useOfflineOptional } from './offline/OfflineContext';
+import { classifyPosError, type PosApi } from './posApi';
 
 export interface LiveHub {
   status: LiveStatus;
@@ -62,14 +63,18 @@ export function useTerminalSettings(api: PosApi, initial: TerminalSettings | und
   useEffect(() => setCfg(fallback), [fallback]);
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
+  const rt = useOfflineOptional()?.rt;
   const refresh = useCallback(async () => {
     try {
       const next = await api.settings();
-      if (next && typeof next === 'object' && next.settings) setCfg(next);
+      if (next && typeof next === 'object' && next.settings) {
+        setCfg(next);
+        void rt?.snapshots.save('settings', next); // POS-10a: çevrimdışı açılış için
+      }
     } catch (err) {
       fatalRef.current(err);
     }
-  }, [api]);
+  }, [api, rt]);
   useEffect(() => {
     if (!enabled) return;
     void refresh();
@@ -102,6 +107,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   fatalRef.current = onFatal;
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
+  const rt = useOfflineOptional()?.rt;
 
   const refresh = useCallback(async () => {
     if (inflight.current) {
@@ -110,13 +116,20 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     }
     const run = (async () => {
       try {
+        // POS-10a: kesikken sunucu yoklanmaz; son bilinen masa planı.
+        if (rt?.offline) throw new TypeError('Çevrimdışı');
         const f = await api.floor();
         clockRef.current = serverClock(f.serverNow, Date.now());
         setFloor(f);
         setError(null);
+        void rt?.snapshots.save('floor', f);
       } catch (err) {
         fatalRef.current(err);
-        setError(err);
+        const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
+        if (snap) {
+          setFloor((cur) => cur ?? snap);
+          setError(null);
+        } else setError(err);
       } finally {
         setLoading(false);
       }

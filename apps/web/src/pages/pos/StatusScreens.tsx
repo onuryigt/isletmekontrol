@@ -63,7 +63,7 @@ export function ModuleDisabledScreen({ error, onRetry }: { error: unknown; onRet
 }
 
 /** Terminal açılırken alınan diğer hatalar (şube kapalı, salt okunur, bağlantı). */
-export function ErrorScreen({ error, onRetry, onUnpair }: { error: unknown; onRetry(): void; onUnpair?(): void }) {
+export function ErrorScreen({ error, onRetry, onUnpair, note }: { error: unknown; onRetry(): void; onUnpair?(): void; /** POS-10a: ek açıklama (ör. kesikken eşleme kaldırılamaz). */ note?: string | null }) {
   const ds = useDs();
   return (
     <FullScreen label="Satış ekranı açılamadı">
@@ -77,6 +77,7 @@ export function ErrorScreen({ error, onRetry, onUnpair }: { error: unknown; onRe
         <Typography role="alert" color="text.secondary">
           {errorText(error)}
         </Typography>
+        {note && <Typography color="text.secondary">{note}</Typography>}
         <Stack direction="row" spacing={1.5}>
           <Button variant="contained" size="large" onClick={onRetry}>
             Tekrar dene

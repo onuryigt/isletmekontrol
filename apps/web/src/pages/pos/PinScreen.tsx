@@ -2,6 +2,8 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import LockIcon from '@mui/icons-material/Lock';
+import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { Alert, Box, Button, ButtonBase, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -12,6 +14,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
+import { NO_RECORD_TEXT, type OfflineAvailability } from './offline/offlinePin';
 import { displayNumberSx, Initials, useFocusRing } from './ui';
 
 export const PIN_MIN = 4;
@@ -19,9 +22,19 @@ export const PIN_MAX = 6;
 
 type Staff = TerminalHome['staff'][number];
 
+/** POS-10a: çevrimdışı giriş bilgisi. */
+export interface PinOfflineInfo {
+  /** Sunucuya ulaşılamıyor: giriş cihazdaki kayıtla yapılır. */
+  active: boolean;
+  /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
+  available: Record<string, OfflineAvailability>;
+}
+
 /** PIN hatasını ekranda gösterilecek metne çevirir. */
 export function pinErrorText(err: unknown): string {
   if (err instanceof ApiError) {
+    // POS-10a: cihazdaki çevrimdışı giriş kaydının hataları kendi metnini taşır.
+    if (err.code?.startsWith('POS_OFFLINE_')) return err.message;
     const d = (err.details ?? {}) as { attemptsLeft?: number; lockedUntil?: string };
     if (err.code === 'POS_PIN_INVALID') {
       if (typeof d.attemptsLeft === 'number') return `PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`;
@@ -40,12 +53,15 @@ export function PinScreen({
   login,
   onSession,
   onFatal,
+  offline,
 }: {
   home: TerminalHome;
   login(membershipId: string, pin: string): Promise<StaffSession>;
   onSession(s: StaffSession): void;
   /** Genel hatalar (eşleme düştü, modül kapalı): true dönerse ele alındı. */
   onFatal(err: unknown): boolean;
+  /** POS-10a: çevrimdışı giriş. */
+  offline?: PinOfflineInfo;
 }) {
   const ds = useDs();
   const now = useClock();
@@ -71,18 +87,23 @@ export function PinScreen({
           </Typography>
         </Box>
       </Box>
+      {offline?.active && (
+        <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
+          <b>Çevrimdışı giriş.</b> Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. Satış sürer, işlemler kuyruğa yazılır.
+        </Alert>
+      )}
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 4 } }}>
         {selected ? (
-          <PinPad staff={selected} onBack={home.staff.length > 1 ? () => setSelected(null) : undefined} login={login} onSession={onSession} onFatal={onFatal} />
+          <PinPad staff={selected} onBack={home.staff.length > 1 ? () => setSelected(null) : undefined} login={login} onSession={onSession} onFatal={onFatal} offline={offline} />
         ) : (
-          <StaffPicker staff={home.staff} onPick={setSelected} />
+          <StaffPicker staff={home.staff} onPick={setSelected} offline={offline} />
         )}
       </Box>
     </Box>
   );
 }
 
-function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void }) {
+function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Staff): void; offline?: PinOfflineInfo }) {
   const ds = useDs();
   const ring = useFocusRing();
   if (!staff.length) {
@@ -98,11 +119,13 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
         Kim satış yapıyor?
       </Typography>
       <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
-        {staff.map((s) => (
+        {staff.map((s) => {
+          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: 'Bu cihazda çevrimdışı kaydı yok' }) : null;
+          return (
           <li key={s.membershipId}>
             <ButtonBase
               onClick={() => onPick(s)}
-              aria-label={s.locked ? `${s.name} (PIN kilitli)` : s.name}
+              aria-label={`${s.locked ? `${s.name} (PIN kilitli)` : s.name}${avail ? (avail.ok ? ', çevrimdışı girebilir' : `, çevrimdışı giremez: ${avail.reason}`) : ''}`}
               sx={{
                 width: '100%',
                 minHeight: 132,
@@ -130,9 +153,18 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
                   </Typography>
                 </Stack>
               )}
+              {avail && (
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: avail.ok ? ds.good : ds.ink3 }}>
+                  {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14 }} />}
+                  <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center' }}>
+                    {avail.ok ? 'Çevrimdışı girebilir' : avail.reason}
+                  </Typography>
+                </Stack>
+              )}
             </ButtonBase>
           </li>
-        ))}
+          );
+        })}
       </Box>
     </Box>
   );
@@ -146,12 +178,14 @@ function PinPad({
   login,
   onSession,
   onFatal,
+  offline,
 }: {
   staff: Staff;
   onBack?(): void;
   login(membershipId: string, pin: string): Promise<StaffSession>;
   onSession(s: StaffSession): void;
   onFatal(err: unknown): boolean;
+  offline?: PinOfflineInfo;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -236,6 +270,11 @@ function PinPad({
         ))}
       </Box>
       <Box sx={{ minHeight: 48, width: '100%' }}>
+        {!error && offline?.active && !offline.available[staff.membershipId] && (
+          <Alert severity="info" role="note">
+            {NO_RECORD_TEXT}
+          </Alert>
+        )}
         {error && (
           <Alert severity="error" role="alert">
             {error}

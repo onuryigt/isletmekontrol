@@ -200,16 +200,22 @@ export function useTicket(
         // Hızlı satış: adisyon ilk komutla açılır (istemci kimliğiyle); art arda dokunuşta tek açılış.
         openingRef.current ??= (async () => {
           const open = await rt.newOpenEntry({}, offline);
-          const { stored, outcome } = await rt.submit(open);
-          outcome.catch(() => undefined); // hata komutun sonucuyla da gelir
           setTicketId(open.ticketId);
-          setServer(rt.localTicket(stored));
+          try {
+            const { stored, outcome } = await rt.submit(open);
+            outcome.catch(() => undefined); // hata komutun sonucuyla da gelir
+            if (idRef.current === open.ticketId) setServer((prev) => (prev && !prev.localOnly ? prev : rt.localTicket(stored)));
+          } catch (err) {
+            if (idRef.current === open.ticketId) setTicketId(null);
+            throw err;
+          }
           return open.ticketId;
         })().finally(() => {
           openingRef.current = null;
         });
         tid = await openingRef.current;
       }
+      tid = rt.engine.ticketAlias(tid);
       const line = lineId ? optimisticNow().lines.find((l) => l.id === lineId) : undefined;
       const { outcome } = await rt.submit({
         opId: newOpId(),

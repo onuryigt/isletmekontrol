@@ -10,6 +10,7 @@ import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './con
 import { createPosDb, type PosDb } from './idb';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
+import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
 import { type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
@@ -34,13 +35,6 @@ export function offlinePolicyOf(raw: unknown): OfflinePolicy {
 
 /** Yerel (sunucuya henüz ulaşmamış) adisyon. */
 export type LocalTicket = Ticket & { localOnly?: true; tempNumber?: number };
-
-/** Ekranda adisyon numarası: "#12" ya da çevrimdışı geçici "Ç-2". */
-export function ticketLabel(t: { number: number; tempNumber?: number } | null | undefined): string {
-  if (!t) return '';
-  if (t.number) return `#${t.number}`;
-  return t.tempNumber ? `Ç-${t.tempNumber}` : 'yeni';
-}
 
 export type UiEvent =
   | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string }
@@ -141,6 +135,8 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
   }
 }
 
+export { ticketLabel };
+
 export class OfflineRuntime {
   readonly db: PosDb;
   readonly outbox: Outbox;
@@ -230,8 +226,8 @@ export class OfflineRuntime {
         window.removeEventListener('offline', off);
       });
     }
-    // Sayfa yenilendiyse bekleyen kuyruk hemen denenir.
-    void this.outbox.ready.then(() => {
+    // Sayfa yenilendiyse: açık adisyonların son hali eşitleyiciye, bekleyen kuyruk hemen denenir.
+    void Promise.all([this.outbox.ready, this.snapshots.openTickets().then((list) => list.forEach((t) => this.engine.noteTicket(t)))]).then(() => {
       if (this.outbox.size && !this.conn.offline) this.engine.kick();
     });
   }
@@ -347,6 +343,15 @@ export class OfflineRuntime {
       lastOrderAt: null,
       lock: null,
     };
+  }
+
+  /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */
+  ticketName(id: string): string {
+    const k = this.engine.knownTicket(id);
+    if (k) return `${k.tableName ? `${k.tableName} · ` : ''}#${k.number}`;
+    const open = this.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
+    if (open) return `${open.open?.tableName ? `${open.open.tableName} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
+    return 'Adisyon';
   }
 
   /** Sunucuya ulaşmamış açılışlar (yerel adisyonlar). */

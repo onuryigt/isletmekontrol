@@ -7,6 +7,7 @@ import SyncProblemIcon from '@mui/icons-material/SyncProblem';
 import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import { Badge, Box, Button, Stack, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -29,6 +30,7 @@ export function TopBar({
   onFloor,
   onStockOut,
   hideTicketButtons,
+  connection,
 }: {
   branchName: string;
   terminalName: string;
@@ -49,6 +51,8 @@ export function TopBar({
   onStockOut?(): void;
   /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
   hideTicketButtons?: boolean;
+  /** POS-10a: bağlantı göstergesi (verilirse eski "Çevrimdışı / Yeniden bağlanıyor" rozetlerinin yerine). */
+  connection?: ReactNode;
 }) {
   const ds = useDs();
   const now = useClock();
@@ -75,7 +79,8 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
-      {!online && (
+      {connection}
+      {!connection && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -83,7 +88,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      {online && liveStatus === 'polling' && (
+      {!connection && online && liveStatus === 'polling' && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>

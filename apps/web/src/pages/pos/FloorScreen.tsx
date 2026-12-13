@@ -51,6 +51,7 @@ import {
 } from '../../lib/posFloor';
 import { useClock } from './hooks';
 import { Kbd, useFocusRing } from './ui';
+import { ticketLabel } from './offline/labels';
 
 const MINE = '__mine__';
 const VIEW_KEY = 'ik.pos.floorView';
@@ -547,7 +548,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen }: { ticket: F
   const warnings = ticketWarnings(ticket, now);
   return (
     <li>
-      <ButtonBase onClick={onOpen} aria-label={`Adisyon #${ticket.number}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
+      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
         <Typography fontWeight={700} noWrap>
           {label}
         </Typography>
@@ -555,7 +556,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen }: { ticket: F
           {fmtMoney(ticket.total)}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          <ReceiptLongOutlinedIcon sx={{ fontSize: 13 }} />#{ticket.number} · {durationText(minutes)}
+          <ReceiptLongOutlinedIcon sx={{ fontSize: 13 }} />{ticketLabel(ticket)} · {durationText(minutes)}
           {ticket.waiterName ? ` · ${ticket.waiterName}` : ''}
         </Typography>
         <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'right' }}>
