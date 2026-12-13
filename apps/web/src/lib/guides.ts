@@ -1,0 +1,305 @@
+/**
+ * Rehber turları (51. aşama). Her tur bir sayfaya bağlıdır ve yalnızca o
+ * sayfayı görebilen kişiye önerilir. Adımlar sayfadaki bir öğeyi işaret
+ * eder (`target` CSS seçicisi); öğe bulunamazsa balon ekranın ortasında
+ * çıkar, tur bozulmaz. İlerleme kişiye özeldir ve sunucuda tutulur
+ * (GET/PUT/DELETE /guides/progress).
+ */
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+
+import type { MyAccess } from '../api/types';
+import { INSPECTION_ANY } from './inspections';
+import { LEDGER_READERS } from './ledger';
+import { can, canAny, isOwner, type PermissionKey } from './permissions';
+import { useAccountQuery } from './queries';
+import { useSession } from './session';
+
+export type GuideStatus = 'STARTED' | 'DONE' | 'SKIPPED' | 'SNOOZED' | 'DISMISSED';
+
+export interface GuideProgress {
+  guideKey: string;
+  status: GuideStatus;
+  step: number;
+  remindAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  suggest: boolean;
+}
+
+export interface GuideProgressList {
+  suggestionsOff: boolean;
+  items: GuideProgress[];
+  done: number;
+}
+
+export interface TourStep {
+  /** İşaret edilecek öğe (CSS seçicisi). Yoksa balon ortada çıkar. */
+  target?: string;
+  title: string;
+  text: string;
+}
+
+export interface TourDef {
+  key: string;
+  title: string;
+  /** Turun açıldığı sayfa. */
+  path: string;
+  section: 'Başlarken' | 'Personel' | 'Satış ve kasa' | 'Cari ve stok' | 'Yönetim';
+  summary: string;
+  permission?: PermissionKey;
+  anyOf?: readonly PermissionKey[];
+  ownerOnly?: boolean;
+  steps: TourStep[];
+}
+
+const TITLE = 'main h1';
+const PRIMARY = 'main .MuiButton-containedPrimary';
+const TABLE = 'main table';
+const MENU = 'nav[aria-label="Ana menü"]';
+
+/** Rehberler sayfasındaki sıra da budur. */
+export const TOURS: TourDef[] = [
+  {
+    key: 'kabuk',
+    title: 'Panelde gezinme',
+    path: '/panel',
+    section: 'Başlarken',
+    summary: 'Menü, komut paleti, bildirimler ve yardım düğmesi.',
+    steps: [
+      { title: 'Hoş geldiniz', text: 'Bu kısa tur panelin nasıl kullanıldığını gösterir. İstediğiniz an kapatabilir, sonra Rehberler sayfasından yeniden başlatabilirsiniz.' },
+      { target: MENU, title: 'Ana menü', text: 'Ekranlar iş alanına göre gruplanır. Yalnızca yetkiniz olan ekranları görürsünüz.' },
+      { target: '[data-tour="search"]', title: 'Her şeyi arayın', text: 'Ctrl+K (Mac\'te Cmd+K) ile sayfa, ayar, kişi, fiş, fatura ya da ürün arayın; Enter ile açın.' },
+      { target: '[data-tour="notifications"]', title: 'Bildirimler', text: 'Onay bekleyen işler ve hatırlatmalar burada toplanır.' },
+      { target: '[data-tour="help"]', title: 'Yardım', text: 'Bu sayfanın turu, rehberler, yenilikler ve kısayollar bu düğmenin altındadır.' },
+    ],
+  },
+  {
+    key: 'genel-bakis',
+    title: 'Genel bakış',
+    path: '/panel',
+    section: 'Başlarken',
+    summary: 'Dönem seçimi, kartlar ve dikkat listesi.',
+    steps: [
+      { target: TITLE, title: 'Genel bakış', text: 'Günün özeti ve dikkat isteyen işler burada. Kartlar yalnızca yetkinizin yettiği şubeleri sayar.' },
+      { target: '[data-tour="pano-period"]', title: 'Dönem seçimi', text: 'Bugün, dün, bu hafta, geçen hafta, bu ay ya da özel bir aralık seçin. Bütün kartlar seçilen döneme ve bir önceki eş döneme göre hesaplanır.' },
+      { target: '[data-tour="pano-trend"]', title: 'Haftalık eğilim', text: 'Son haftaların satışı ve tek cümlelik özet: bu hafta nasıl gidiyor, hangi şube ayrışıyor.' },
+      { target: '[data-tour="pano-shortcuts"]', title: 'Kısayollar', text: 'Sık kullanılan ekranlar yetkinize göre burada listelenir.' },
+    ],
+  },
+  {
+    key: 'kisiler',
+    title: 'Kişiler ve davet',
+    path: '/panel/kisiler',
+    section: 'Personel',
+    summary: 'Ekibi davet etme, rol ve şube atama.',
+    permission: 'MEMBER_VIEW',
+    steps: [
+      { target: TITLE, title: 'Kişiler', text: 'Hesaptaki herkes burada: rolü, şubesi ve davet durumu.' },
+      { target: PRIMARY, title: 'Davet edin', text: 'Telefon ya da e-postayla bağlantı gönderin; kişi kendi telefonundan katılır.' },
+      { target: TABLE, title: 'Liste', text: 'Bir satıra tıklayarak kişinin kartını açın: vardiyaları, izinleri, belgeleri ve ücret geçmişi orada.' },
+    ],
+  },
+  {
+    key: 'vardiya',
+    title: 'Vardiya planı',
+    path: '/panel/vardiya',
+    section: 'Personel',
+    summary: 'Haftalık plan, şablonlar ve yayınlama.',
+    permission: 'SHIFT_MANAGE',
+    steps: [
+      { target: TITLE, title: 'Vardiya planı', text: 'Haftayı şube şube planlayın. Çakışmalar ve izinler hücrede uyarı olarak görünür.' },
+      { target: 'main table', title: 'Hücreye tıklayın', text: 'Boş hücreye tıklayıp vardiya ekleyin; dolu hücreden düzenleyin ya da taşıyın.' },
+      { title: 'Yayınlayın', text: 'Plan hazır olunca yayınlayın; ekip bildirim alır. Şablonlarla haftayı tek seferde doldurabilirsiniz.' },
+    ],
+  },
+  {
+    key: 'giris-cikis',
+    title: 'Giriş-çıkış ve düzeltme',
+    path: '/panel/giris-cikis',
+    section: 'Personel',
+    summary: 'Kim içeride, eksik çıkışlar ve düzeltmeler.',
+    permission: 'ATTENDANCE_MANAGE',
+    steps: [
+      { target: TITLE, title: 'Giriş-çıkış', text: 'Günün kayıtları: geç kalan, çıkış yapmayan ve plan dışı gelen burada işaretlenir.' },
+      { target: TABLE, title: 'Düzeltme', text: 'Yanlış saatli kaydı satırdan düzeltin; eski ve yeni saat geçmişte kalır.' },
+    ],
+  },
+  {
+    key: 'izinler',
+    title: 'İzinler',
+    path: '/panel/izinler',
+    section: 'Personel',
+    summary: 'İzin onayı, bakiye ve takvim.',
+    permission: 'LEAVE_APPROVE',
+    steps: [
+      { target: TITLE, title: 'İzinler', text: 'Bekleyen talepleri onaylayın ya da gerekçe yazarak reddedin.' },
+      { title: 'Bakiye', text: 'Yıllık izin bakiyesi onayla birlikte güncellenir; kişinin kartında geçmişi görünür.' },
+    ],
+  },
+  {
+    key: 'gorevler',
+    title: 'Görevler',
+    path: '/panel/gorevler',
+    section: 'Personel',
+    summary: 'Tekrarlı görevler, günün listesi ve değerlendirme.',
+    permission: 'TASK_MANAGE',
+    steps: [
+      { target: TITLE, title: 'Görevler', text: 'Şubeye, role ya da kişiye görev verin; tekrarlı görevler her gün kendiliğinden oluşur.' },
+      { target: PRIMARY, title: 'Yeni görev', text: 'Fotoğraf, not ya da onay isteyen görevler oluşturabilirsiniz.' },
+    ],
+  },
+  {
+    key: 'puantaj',
+    title: 'Puantaj',
+    path: '/panel/puantaj',
+    section: 'Personel',
+    summary: 'Ay sonu çalışma çizelgesi ve dışa aktarma.',
+    permission: 'REPORT_VIEW',
+    steps: [
+      { target: TITLE, title: 'Puantaj', text: 'Kişi kişi, gün gün çalışma süresi, izin ve devamsızlık.' },
+      { title: 'Dışa aktarın', text: 'Muhasebeye Excel olarak gönderin; hücredeki kısaltmaların anlamı sayfanın altında yazar.' },
+    ],
+  },
+  {
+    key: 'onaylar',
+    title: 'Onay kutusu',
+    path: '/panel/onaylar',
+    section: 'Personel',
+    summary: 'İzin, mesai, düzeltme ve vardiya taleplerini tek yerden onaylama.',
+    anyOf: ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE'],
+    steps: [
+      { target: TITLE, title: 'Onay kutusu', text: 'Onayınızı bekleyen her şey türüne göre sekmelerde toplanır.' },
+      { target: 'main [role="tablist"]', title: 'Sekmeler', text: 'Sayılar menüdeki rozetle aynıdır; toplu onay destekleyen sekmelerde birden çok satırı seçebilirsiniz.' },
+    ],
+  },
+  {
+    key: 'satislar',
+    title: 'Satışlar',
+    path: '/panel/satislar',
+    section: 'Satış ve kasa',
+    summary: 'Ciro, fiş sayısı, sepet ortalaması ve hedefler.',
+    permission: 'SALES_VIEW',
+    steps: [
+      { target: TITLE, title: 'Satışlar', text: 'Kasadan gelen satışlar şube ve gün bazında. Önceki döneme göre fark her rakamın altında.' },
+      { title: 'Veri tazeliği', text: 'Bir kasadan uzun süre veri gelmezse genel bakışta ve dikkat listesinde uyarı çıkar.' },
+    ],
+  },
+  {
+    key: 'fisler',
+    title: 'Fişler',
+    path: '/panel/fisler',
+    section: 'Satış ve kasa',
+    summary: 'Fiş arama, iptal ve indirim incelemesi.',
+    permission: 'SALES_VIEW',
+    steps: [
+      { target: TITLE, title: 'Fişler', text: 'Tarih, şube, tutar ya da fiş numarasıyla arayın; satıra tıklayınca fişin dökümü açılır.' },
+      { title: 'Komut paletinden', text: 'Fiş numarasını Ctrl+K ile de arayabilirsiniz.' },
+    ],
+  },
+  {
+    key: 'faturalar',
+    title: 'Faturalar',
+    path: '/panel/finans/faturalar',
+    section: 'Cari ve stok',
+    summary: 'Alış ve satış faturaları, vade ve ödeme.',
+    anyOf: LEDGER_READERS,
+    steps: [
+      { target: TITLE, title: 'Faturalar', text: 'Vadesi geçen ve onay bekleyen faturalar üstte süzülebilir.' },
+      { target: PRIMARY, title: 'Yeni fatura', text: 'Kalemleri girin; KDV ve toplam kendiliğinden hesaplanır.' },
+    ],
+  },
+  {
+    key: 'stok-durumu',
+    title: 'Stok durumu',
+    path: '/panel/stok/durum',
+    section: 'Cari ve stok',
+    summary: 'Depo depo miktar, kritik seviye ve hareketler.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Stok durumu', text: 'Her ürünün depolardaki miktarı. Kritik seviyenin altına düşenler işaretlenir.' },
+      { title: 'Genel bakışta', text: 'Kritik ürün sayısı genel bakıştaki stok kartında ve dikkat listesinde de görünür.' },
+    ],
+  },
+  {
+    key: 'denetimler',
+    title: 'Operasyon denetimi',
+    path: '/panel/denetimler',
+    section: 'Yönetim',
+    summary: 'Denetim formu, plan ve rapor.',
+    anyOf: INSPECTION_ANY,
+    steps: [
+      { target: TITLE, title: 'Denetimler', text: 'Şube denetimlerini başlatın, puanları ve bulguları takip edin.' },
+      { title: 'Plan ve form', text: 'Soru bankasından form oluşturun, denetim planıyla düzenli tekrarlayın.' },
+    ],
+  },
+  {
+    key: 'roller',
+    title: 'Roller ve izinler',
+    path: '/panel/roller',
+    section: 'Yönetim',
+    summary: 'Kim neyi görür, neyi değiştirir.',
+    permission: 'ROLE_VIEW',
+    steps: [
+      { target: TITLE, title: 'Roller', text: 'Hazır roller çoğu işletmeye uyar. Bir rolü açıp izinleri ve kapsamı (hesap, işletme, şube, kendi) değiştirin.' },
+      { title: 'Kapsam', text: 'Şube kapsamlı bir yönetici yalnız atandığı şubeleri görür; menü ve kartlar buna göre süzülür.' },
+    ],
+  },
+];
+
+export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {
+  if (!access) return false;
+  if (t.ownerOnly) return isOwner(access);
+  if (t.anyOf) return canAny(access, t.anyOf);
+  return !t.permission || can(access, t.permission);
+}
+
+export const toursFor = (access: MyAccess | undefined | null) => TOURS.filter((t) => canSeeTour(access, t));
+
+/** Sayfanın turu (aynı sayfada birden çok varsa ilki). */
+export function tourForPath(access: MyAccess | undefined | null, pathname: string): TourDef | undefined {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  return toursFor(access).find((t) => t.path === clean && t.key !== 'kabuk') ?? toursFor(access).find((t) => t.path === clean);
+}
+
+/**
+ * Sayfa açılınca önerilecek tur: daha önce hiç görülmemiş ya da ertelemesi
+ * dolmuş olan. Bütün öneriler kapatıldıysa hiçbiri.
+ */
+export function suggestedTour(access: MyAccess | undefined | null, pathname: string, progress: GuideProgressList | undefined): TourDef | undefined {
+  if (!progress || progress.suggestionsOff) return undefined;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  return toursFor(access).find((t) => {
+    if (t.path !== clean) return false;
+    const row = progress.items.find((i) => i.guideKey === t.key);
+    return !row || row.suggest;
+  });
+}
+
+export const GUIDE_STATUS_TEXT: Record<GuideStatus, string> = {
+  STARTED: 'Yarıda kaldı',
+  DONE: 'Tamamlandı',
+  SKIPPED: 'Atlandı',
+  SNOOZED: 'Ertelendi',
+  DISMISSED: 'Gösterilmiyor',
+};
+
+export const useGuideProgress = (enabled = true) => useAccountQuery<GuideProgressList>('guides', '/guides/progress', enabled);
+
+export function useGuideMutations() {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const done = (data: GuideProgressList | { removed: number }) => {
+    if ('items' in data) qc.setQueriesData({ queryKey: ['guides'] }, data);
+    else qc.invalidateQueries({ queryKey: ['guides'] });
+  };
+  const set = useMutation({
+    mutationFn: (v: { key: string; status: GuideStatus; step?: number; remindDays?: number }) =>
+      api.put<GuideProgressList>(`/guides/progress/${encodeURIComponent(v.key)}`, { status: v.status, step: v.step, remindDays: v.remindDays }),
+    onSuccess: done,
+  });
+  const reset = useMutation({
+    mutationFn: (key?: string) => api.delete<{ removed: number }>(key ? `/guides/progress/${encodeURIComponent(key)}` : '/guides/progress'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['guides'] }),
+  });
+  return { set, reset };
+}

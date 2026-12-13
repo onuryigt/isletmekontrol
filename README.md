@@ -217,6 +217,13 @@ Yapılanlar:
   envanter sayımı ve sayım düzeltmesi, depolar, şubeler ve işletmeler arası
   transfer (irsaliye ve fatura), tüketim raporu, alış faturasından stoğa
   giriş (`docs/asama-50.md`).
+- **51. aşama:** pano dönem görünümü (hazır dönemler, en fazla 92 günlük
+  özel aralık, önceki dönem farkı, haftalık eğilim, kasa verisi tazeliği,
+  stok ve fatura kartları, durum akışı, kısayollar), komut paleti ve kayıt
+  araması, konum satırı, canlı durum şeridi, yardım sayfası, kabuk içinde 404,
+  sayfa turları ve rehberler, yönetim panelinden yazılan yenilikler (uyumsuz
+  API değişikliği duyurusu dahil), ortak dışa aktarma, tarih aralığı, adreste
+  süzgeç ve arşiv desenleri (`docs/asama-51.md`, `docs/ortak-desenler.md`).
 
 ## Yapı
 

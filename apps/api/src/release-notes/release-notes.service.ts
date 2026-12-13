@@ -297,7 +297,10 @@ export class ReleaseNotesService {
       await platformAudit(tx, actor.userId, { action: 'release_note.published', targetType: 'release_note', targetId: id, meta: { slug: n.slug, publishedAt: when.toISOString() } });
       return n;
     });
-    const sent = note.notifiedAt ? 0 : await this.notifyAccounts(actor, note);
+    // Uyumsuz API değişikliği önceden duyurulur (yayın ileri tarihli olsa da hemen). Diğer
+    // notların bildirimi, ileri tarihli yayında not görünür olmadan gitmesin diye gönderilmez;
+    // menüdeki "yeni" rozeti yayın anında kendiliğinden çıkar.
+    const sent = note.notifiedAt || (!note.breaking && when > now) ? 0 : await this.notifyAccounts(actor, note);
     return { ...this.platformView(note, now), notifiedAccounts: sent };
   }
 

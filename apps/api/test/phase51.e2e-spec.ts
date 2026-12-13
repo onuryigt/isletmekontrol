@@ -260,6 +260,8 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       await api(A).put('/guides/progress/genel-bakis').send({ status: 'DONE' }).expect(200);
       await api(B, B).put('/guides/progress/genel-bakis').send({ status: 'STARTED' }).expect(200);
       await api(B, B).delete('/guides/progress/genel-bakis').expect(200);
+      // B'de artık satır yok: aynı anahtarla tekrar silmek 404 döner, A'nın satırına dokunmaz.
+      await api(B, B).delete('/guides/progress/genel-bakis').expect(404);
       const mine = await api(A).get('/guides/progress').expect(200);
       expect(mine.body.items).toEqual([expect.objectContaining({ guideKey: 'genel-bakis', status: 'DONE' })]);
       // Uygulama rolüyle B bağlamında A'nın satırı okunamaz.
@@ -396,6 +398,23 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       await pf(admin, adminSession).post(`/platform/release-notes/${note.body.id}/publish`).send({}).expect(200);
       const again = await owner.query(`SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND entity_id = $2`, [A.accountId, note.body.id]);
       expect(again.rows[0].n).toBe(1);
+    });
+
+    it('ileri tarihli yayın: not o ana kadar görünmez, bildirim de gönderilmez', async () => {
+      const note = await pf(admin, adminSession)
+        .post('/platform/release-notes')
+        .send({ title: 'Haftaya gelecek özellik', summary: 'Kısa özet', body: 'Ayrıntılar', kind: 'NEW', notify: true })
+        .expect(201);
+      const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
+      const scheduled = await pf(admin, adminSession).post(`/platform/release-notes/${note.body.id}/publish`).send({ at: later }).expect(200);
+      expect(scheduled.body.notifiedAccounts).toBe(0);
+      await api(A).get(`/release-notes/${note.body.slug}`).expect(404);
+      const none = await owner.query(`SELECT count(*)::int AS n FROM notifications WHERE entity_id = $1`, [note.body.id]);
+      expect(none.rows[0].n).toBe(0);
+      // Hemen yayımlanınca bildirim bir kez gider.
+      const now = await pf(admin, adminSession).post(`/platform/release-notes/${note.body.id}/publish`).send({}).expect(200);
+      expect(now.body.notifiedAccounts).toBeGreaterThanOrEqual(1);
+      await api(A).get(`/release-notes/${note.body.slug}`).expect(200);
     });
 
     it('uygulama rolü yeniliği değiştiremez; taslak doğrudan okunamaz (RLS)', async () => {

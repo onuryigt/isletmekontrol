@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
@@ -74,6 +74,8 @@ export class GuidesService {
     const res = await this.db.run(access, (tx) =>
       tx.guideProgress.deleteMany({ where: { userId: access.userId, ...(guideKey ? { guideKey } : {}) } }),
     );
+    // Tek tur için silinecek kayıt yoksa 404: başka birinin anahtarıyla deneme "başarılı" görünmesin.
+    if (guideKey && res.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Bu rehber için kayıtlı ilerleme yok.' });
     return { removed: res.count };
   }
 }

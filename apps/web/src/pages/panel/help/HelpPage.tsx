@@ -1,0 +1,176 @@
+/**
+ * Yardım sayfası (51. aşama): hızlı başlangıç bağlantıları, sık sorulanlar
+ * (aramalı), turlar, yenilikler ve kısayollar. Metinler bu ürün için
+ * yazıldı; yalnızca kişinin açabildiği ekranlara bağlantı verilir.
+ */
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import SearchIcon from '@mui/icons-material/Search';
+import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Grid, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
+import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import { PageHeader } from '../../../components/common';
+import { modKey, openPalette } from '../../../components/shell/events';
+import { SectionCard } from '../../../components/ui';
+import { toursFor } from '../../../lib/guides';
+import { can, canAny, isOwner, type PermissionKey } from '../../../lib/permissions';
+import { useReleaseUnread } from '../../../lib/releaseNotes';
+import { useAccess } from '../../../lib/session';
+import { fold } from '../../../lib/shellIndex';
+
+interface Faq {
+  q: string;
+  a: string;
+  link?: { to: string; label: string; permission?: PermissionKey; anyOf?: PermissionKey[]; ownerOnly?: boolean };
+}
+
+/** Destek talebi sayfası (54. aşama) inince buraya bağlanır. */
+export const SUPPORT_PATH: string | null = null;
+
+export const FAQS: Faq[] = [
+  {
+    q: 'Ekip arkadaşımı nasıl eklerim?',
+    a: 'Kişiler sayfasında "Davet et" ile telefon numarası ya da e-posta girin. Kişi gelen bağlantıyla kendi telefonundan katılır; rolünü ve şubesini davette seçersiniz.',
+    link: { to: '/panel/kisiler', label: 'Kişiler', permission: 'MEMBER_VIEW' },
+  },
+  {
+    q: 'Bir yönetici neden bazı şubeleri göremiyor?',
+    a: 'Rollerde her iznin bir kapsamı vardır: hesap, işletme, şube ya da yalnızca kendi kayıtları. Şube kapsamlı yönetici yalnız atandığı şubeleri görür; menü, kartlar ve arama buna göre süzülür.',
+    link: { to: '/panel/roller', label: 'Roller ve izinler', permission: 'ROLE_VIEW' },
+  },
+  {
+    q: 'Giriş-çıkış saati yanlış girilmiş, nasıl düzeltirim?',
+    a: 'Giriş-çıkış sayfasında kaydı açıp saati düzeltin ve kısa bir gerekçe yazın. Eski ve yeni saat kayıt geçmişinde kalır; puantaj kendiliğinden güncellenir.',
+    link: { to: '/panel/giris-cikis', label: 'Giriş-çıkış', permission: 'ATTENDANCE_MANAGE' },
+  },
+  {
+    q: 'Genel bakıştaki "önceki döneme göre" farkı nasıl hesaplanıyor?',
+    a: 'Seçtiğiniz dönem aynı uzunluktaki bir önceki dönemle karşılaştırılır (bu hafta için geçen hafta, bu ay için geçen ayın aynı günleri). Dönem bugünü içeriyorsa önceki dönemin son günü de aynı saate kadar sayılır, böylece yarım gün tam günle karşılaştırılmaz.',
+    link: { to: '/panel', label: 'Genel bakış' },
+  },
+  {
+    q: 'Kasadan veri gelmiyor uyarısı ne demek?',
+    a: 'Satış kaynağından beklenen sürede yeni satış gelmediğinde ya da bağlantı hata verdiğinde çıkar. Uyarı süresi Kasa bağlantı merkezinde kaynak kaynak ayarlanır; süre girilmemişse bir gün kabul edilir.',
+    link: { to: '/panel/kasa-merkezi', label: 'Kasa bağlantı merkezi', permission: 'POS_HUB_MANAGE' },
+  },
+  {
+    q: 'Listeyi Excel ya da PDF olarak nasıl alırım?',
+    a: 'Dışa aktarma düğmesi olan listelerde Excel, CSV, PDF ve yazdır seçenekleri vardır. Liste ekranda nasıl süzüldüyse dosya da öyle çıkar. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.',
+  },
+  {
+    q: 'Bir kaydı sildim, geri alabilir miyim?',
+    a: 'Çoğu kayıt silinmez, arşivlenir. Listenin üstündeki "Arşiv" görünümünden kaydı bulup geri alabilirsiniz. Kalıcı silme yalnızca hiç kullanılmamış kayıtlarda ve onayla yapılır.',
+  },
+  {
+    q: 'Bir modülü (satış, stok, cari) nasıl açarım?',
+    a: 'Modüller sayfasından açıp kapatabilirsiniz. Kapalı modülün ekranları menüde "Paketinizde yok" altında görünür ve verileriniz silinmez.',
+    link: { to: '/panel/ayarlar/moduller', label: 'Modüller', permission: 'ACCOUNT_MANAGE' },
+  },
+  {
+    q: 'Verilerimi nasıl dışa aktarırım ya da hesabı nasıl kapatırım?',
+    a: 'Verilerim ve gizlilik sayfasında hesabın bütün verilerini indirebilir, hesap sahibiyseniz kapatma talebi verebilirsiniz. Kapatma bir süre geri alınabilir.',
+    link: { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik' },
+  },
+  {
+    q: 'Bildirimleri nasıl azaltırım?',
+    a: 'Bildirim zilindeki ayarlar düğmesinden türlere göre uygulama içi, e-posta ve telefon bildirimlerini açıp kapatabilir, sessiz saat belirleyebilirsiniz. Hesapla ilgili zorunlu bildirimler kapatılamaz.',
+  },
+];
+
+function linkAllowed(access: Parameters<typeof can>[0], l: NonNullable<Faq['link']>) {
+  if (l.ownerOnly) return isOwner(access);
+  if (l.anyOf) return canAny(access, l.anyOf);
+  return !l.permission || can(access, l.permission);
+}
+
+export function HelpPage() {
+  const { data: access } = useAccess();
+  const [q, setQ] = useState('');
+  const unread = useReleaseUnread(true).data?.unread ?? 0;
+  const tours = toursFor(access);
+  const faqs = useMemo(() => {
+    const term = fold(q);
+    return term ? FAQS.filter((f) => fold(`${f.q} ${f.a}`).includes(term)) : FAQS;
+  }, [q]);
+
+  return (
+    <>
+      <PageHeader
+        title="Yardım"
+        subtitle="Sık sorulanlar, ekran turları ve yenilikler."
+        action={
+          <Button variant="contained" startIcon={<SearchIcon />} onClick={openPalette}>
+            Panelde ara ({modKey()}+K)
+          </Button>
+        }
+      />
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <SectionCard title="Rehberler" subtitle={`${tours.length} ekran turu ve kurulum adımları`}>
+            <Button component={RouterLink} to="/panel/rehberler" variant="outlined" size="small">
+              Rehberleri aç
+            </Button>
+          </SectionCard>
+        </Grid>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <SectionCard title="Yenilikler" subtitle={unread > 0 ? `${unread} okunmamış yenilik var` : 'Son eklenen özellikler ve düzeltmeler'}>
+            <Button component={RouterLink} to="/panel/yenilikler" variant="outlined" size="small">
+              Yenilikleri gör
+            </Button>
+          </SectionCard>
+        </Grid>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <SectionCard title="Destek" subtitle={SUPPORT_PATH ? 'Sorunuzu yazın, yanıtı bildirim olarak alın.' : 'Sorunuz burada yoksa hesap sahibinize ya da yöneticinize yazın.'}>
+            {SUPPORT_PATH ? (
+              <Button component={RouterLink} to={SUPPORT_PATH} variant="outlined" size="small">
+                Destek talebi aç
+              </Button>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Hesap ve ödeme konuları için Abonelik sayfasındaki bilgileri kullanın.
+              </Typography>
+            )}
+          </SectionCard>
+        </Grid>
+      </Grid>
+      <SectionCard
+        title="Sık sorulanlar"
+        action={
+          <TextField
+            size="small"
+            placeholder="Sorularda ara"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            slotProps={{ htmlInput: { 'aria-label': 'Sık sorulanlarda ara' }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+          />
+        }
+      >
+        {faqs.length === 0 ? (
+          <Typography color="text.secondary">Bu sözcükle eşleşen soru yok. {modKey()}+K ile panelin tamamında arayabilirsiniz.</Typography>
+        ) : (
+          <Box>
+            {faqs.map((f) => (
+              <Accordion key={f.q} disableGutters elevation={0} sx={{ '&:before': { display: 'none' }, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <Typography sx={{ fontWeight: 500 }}>{f.q}</Typography>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Typography variant="body2" color="text.secondary">
+                    {f.a}
+                  </Typography>
+                  {f.link && linkAllowed(access, f.link) && (
+                    <Stack direction="row" sx={{ mt: 1 }}>
+                      <Link component={RouterLink} to={f.link.to}>
+                        {f.link.label} sayfasına git
+                      </Link>
+                    </Stack>
+                  )}
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Box>
+        )}
+      </SectionCard>
+    </>
+  );
+}

@@ -1955,7 +1955,12 @@ export type AttentionKind =
   | 'MISSING_CLOCK_OUT'
   | 'BREAK_OVER'
   | 'SHIFT_REQUESTS'
-  | 'LEAVE_REQUESTS';
+  | 'LEAVE_REQUESTS'
+  // 51. aşama: stok, cari ve kasa verisi tazeliği.
+  | 'STOCK_CRITICAL'
+  | 'INVOICE_OVERDUE'
+  | 'INVOICE_AWAITING'
+  | 'POS_STALE';
 
 /** "Dikkat isteyenler" satırı. Para alanları türüne göre: COUNT_DIFF TL, SALES_BEHIND kuruş. */
 export interface AttentionItem {
