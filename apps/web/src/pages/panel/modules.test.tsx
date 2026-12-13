@@ -138,3 +138,37 @@ describe('genel bakış önerisi', () => {
     expect(screen.queryByText(/Satış ve kasa modülünü açın/)).not.toBeInTheDocument();
   });
 });
+
+describe('modül kategorileri (57. aşama)', () => {
+  const mod = (key: string, label: string, category: string, categoryLabel: string): AccountModule => ({ key, label, category, categoryLabel, description: `${label} açıklaması.`, enabled: false, defaultEnabled: false, updatedAt: null });
+  const list = [
+    mod('SALES', 'Satış ve kasa', 'sales', 'Satış ve müşteri'),
+    mod('POS_HUB', 'Kasa bağlantı merkezi', 'sales', 'Satış ve müşteri'),
+    mod('BONUS', 'Prim ve hedef', 'staff', 'Personel'),
+    mod('FINANCE', 'Gider ve kasa', 'finance', 'Finans ve stok'),
+    mod('STOCK', 'Stok', 'finance', 'Finans ve stok'),
+  ];
+
+  it('kategori düğmeleri sayılarıyla gelir; seçilen kategori adrese yazılır ve kartları süzer', async () => {
+    renderApp('/panel/ayarlar/moduller', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /modules': list } });
+    const group = await screen.findByRole('group', { name: 'Kategoriler' });
+    expect(within(group).getByRole('button', { name: 'Hepsi (5)' })).toHaveAttribute('aria-pressed', 'true');
+    // Modülü olmayan kategori gösterilmez.
+    expect(within(group).queryByRole('button', { name: /Bağlantılar/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(5);
+    await userEvent.click(within(group).getByRole('button', { name: 'Finans ve stok (2)' }));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Gider ve kasa', 'Stok']));
+    expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('kategori')).toBe('finans');
+    expect(screen.getAllByText('Finans ve stok').length).toBeGreaterThanOrEqual(2);
+    await userEvent.click(within(group).getByRole('button', { name: 'Hepsi (5)' }));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(5));
+  });
+
+  it('adresteki kategoriyle açılır; tanınmayan kategori hepsini gösterir', async () => {
+    const first = renderApp('/panel/ayarlar/moduller?kategori=personel', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /modules': list } });
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Prim ve hedef']));
+    first.unmount();
+    renderApp('/panel/ayarlar/moduller?kategori=yok', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /modules': list } });
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(5));
+  });
+});

@@ -126,6 +126,9 @@ export interface MyAccess {
 export interface AccountModule {
   key: string;
   label: string;
+  /** Ek paketler sayfasındaki kategori (57. aşama): sales, staff, finance, connections. */
+  category?: string;
+  categoryLabel?: string;
   description: string;
   /** Çalışıyor mu (açık ve hesabın hakkı var). */
   enabled: boolean;
