@@ -26,6 +26,8 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { draftsToEntries, emptyDraft, EntryDraft } from '../../lib/counts';
 import { fmtDate, timeOf } from '../../lib/format';
 import { useAccountMutation, useMyCounts } from '../../lib/queries';
+import { Meter } from '../../components/ui';
+import { cashOutTotal, countProgress, missingText, recentCounts } from './myCountInsights';
 import { StaffShell } from './StaffShell';
 
 type Branch = MyCounts['branches'][number];
@@ -59,7 +61,8 @@ export function MyCountPage() {
   const setDraft = (itemId: string, patch: Partial<EntryDraft>) =>
     setDrafts((d) => ({ ...d, [itemId]: { ...(d[itemId] ?? emptyDraft()), ...patch } }));
 
-  const filled = useMemo(() => (template?.items ?? []).filter((i) => (drafts[i.id]?.counted ?? '').trim() !== '').length, [template, drafts]);
+  const progress = useMemo(() => countProgress(template?.items ?? [], drafts), [template, drafts]);
+  const filled = progress.filled;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -173,6 +176,11 @@ export function MyCountPage() {
                           <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => setDraft(item.id, { cashOuts: [...d.cashOuts, { amount: '', note: '' }] })}>
                             Kasadan çıkan para ekle
                           </Button>
+                          {cashOutTotal(d) > 0 && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                              Kasadan çıkan toplam: {cashOutTotal(d).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
+                            </Typography>
+                          )}
                         </Box>
                       );
                     }
@@ -203,6 +211,12 @@ export function MyCountPage() {
                   </Alert>
                 )}
                 <Box sx={{ mt: 2 }}>
+                  <Meter value={progress.filled} max={Math.max(1, progress.total)} label="Sayım ilerlemesi" height={6} />
+                  <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                    {progress.total} kalemden {progress.filled} tanesi girildi.{missingText(progress.missing) ? ` ${missingText(progress.missing)}.` : ''}
+                  </Typography>
+                </Box>
+                <Box sx={{ mt: 1 }}>
                   <ErrorAlert error={submit.error} />
                 </Box>
                 <Button type="submit" fullWidth variant="contained" size="large" sx={{ mt: 1 }} disabled={submit.isPending}>
@@ -211,8 +225,32 @@ export function MyCountPage() {
               </CardContent>
             </Card>
           )}
+          <RecentCounts template={template} />
         </>
       )}
     </StaffShell>
+  );
+}
+
+/** Bu sayım listesinde son girilen sayımlar: gün, kim, saat. Sonuç (fark) gösterilmez. */
+function RecentCounts({ template }: { template: Branch['templates'][number] }) {
+  const list = recentCounts(template);
+  if (list.length === 0) return null;
+  return (
+    <Box component="section" aria-label="Son sayımlar" sx={{ mt: 3 }}>
+      <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
+        Son sayımlar
+      </Typography>
+      <Stack spacing={0.5}>
+        {list.map((c) => (
+          <Stack key={c.id} direction="row" justifyContent="space-between">
+            <Typography variant="body2">{fmtDate(c.businessDate)}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {c.mine ? 'Siz' : c.countedByName} · {timeOf(c.submittedAt)}
+            </Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
   );
 }
