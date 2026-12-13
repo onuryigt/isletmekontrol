@@ -1,0 +1,394 @@
+/**
+ * Masasız hızlı satış ekranı: üst çubuk, kategoriler, ürün ızgarası, adisyon.
+ * Sunucu her zaman esastır; ekran bekleyen komutları iyimser gösterir.
+ */
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar } from '@mui/material';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { ApiError } from '../../api/client';
+import { errorText } from '../../components/common';
+import { useDs } from '../../design/ds';
+import type { SaleItem, SalePackage, StaffSession, Ticket, TicketCommand } from '../../lib/pos';
+import { ALL, bestMatch, CatalogPane, CategoryRail, filterItems } from './CatalogPane';
+import { CustomerDialog } from './CustomerDialog';
+import { useClock, useOnline, useSalePackage } from './hooks';
+import { PaidScreen, PaymentDialog } from './PaymentDialog';
+import { conflictTicket, type PosApi } from './posApi';
+import { shortcutMethods, TicketPanel } from './TicketPanel';
+import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
+import { TopBar } from './TopBar';
+import type { ViewLine } from './ticketModel';
+import { categoryColor } from './ui';
+import { isEditableTarget, useBarcode } from './useBarcode';
+import { useTicket } from './useTicket';
+
+type Method = SalePackage['paymentMethods'][number];
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
+
+const OPEN_POLL_MS = 30_000;
+
+export function SaleScreen({
+  api,
+  session,
+  terminal,
+  onFatal,
+  onLock,
+  retryDelays,
+}: {
+  api: PosApi;
+  session: StaffSession;
+  terminal: { id: string; name: string; branchName: string };
+  /** Eşleme düştü / oturum düştü / modül kapalı: true dönerse üst katman ele aldı. */
+  onFatal(err: unknown): boolean;
+  onLock(): void;
+  retryDelays?: number[];
+}) {
+  const ds = useDs();
+  const online = useOnline();
+  const now = useClock(30_000);
+  const { pkg, error: pkgError, loading: pkgLoading } = useSalePackage(api.menu, terminal.id, onFatal);
+
+  const items = useMemo(() => pkg?.items ?? [], [pkg]);
+  const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const categories = useMemo(() => [...(pkg?.categories ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [pkg]);
+  const colors = useMemo(() => new Map(categories.map((c, i) => [c.id, categoryColor(c.color, i)])), [categories]);
+  const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
+
+  const ticket = useTicket(api, itemMap, retryDelays ? { retryDelays } : undefined);
+  const view = ticket.view;
+  const lines = view?.lines ?? [];
+
+  const [category, setCategory] = useState<string>(ALL);
+  const [query, setQuery] = useState('');
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState<Method | null>(null);
+  const [paid, setPaid] = useState<Ticket | null>(null);
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerMode | null>(null);
+  const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerError, setDrawerError] = useState<unknown>(null);
+  const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const visible = useMemo(() => filterItems(items, category, query), [items, category, query]);
+  const inTicket = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
+    return m;
+  }, [lines]);
+
+  // Seçili kalem silinince seçim düşer.
+  useEffect(() => {
+    if (selectedLineId && !lines.some((l) => l.id === selectedLineId)) setSelectedLineId(null);
+  }, [lines, selectedLineId]);
+
+  const fail = useCallback(
+    (err: unknown) => {
+      if (onFatal(err)) return;
+      if (conflictTicket(err)) setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : 'Adisyon güncellendi.' });
+      else setNotice({ severity: 'error', text: errorText(err) });
+    },
+    [onFatal],
+  );
+
+  const send = useCallback((cmd: TicketCommand) => ticket.run(cmd), [ticket]);
+
+  // ---- Bekleyen adisyon sayısı ----
+  const loadOpen = useCallback(async () => {
+    try {
+      setOpenTickets(await api.listTickets('OPEN'));
+    } catch (err) {
+      onFatal(err);
+    }
+  }, [api, onFatal]);
+  useEffect(() => {
+    void loadOpen();
+    const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
+    return () => clearInterval(t);
+  }, [loadOpen]);
+  const activeId = ticket.server?.id ?? null;
+  const openCount = openTickets.filter((t) => t.id !== activeId).length;
+
+  // ---- Eylemler ----
+  const addItem = useCallback(
+    (item: SaleItem) => {
+      send({ type: 'ADD_ITEM', menuItemId: item.id }).then((t) => {
+        const line = t.lines.find((l) => l.menuItemId === item.id);
+        if (line) setSelectedLineId(line.id);
+      }, fail);
+    },
+    [send, fail],
+  );
+
+  const scan = useCallback(
+    (code: string) => {
+      const item = items.find((i) => i.barcode === code);
+      if (item) return addItem(item);
+      send({ type: 'ADD_ITEM', barcode: code }).then((t) => {
+        setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null);
+      }, fail);
+    },
+    [items, addItem, send, fail],
+  );
+
+  const searchEnter = useCallback(() => {
+    const raw = query.trim();
+    if (!raw) return;
+    const hit = bestMatch(items, raw);
+    if (hit) addItem(hit);
+    else if (/^\d{4,}$/.test(raw)) scan(raw);
+    else {
+      setNotice({ severity: 'warning', text: `"${raw}" ile eşleşen ürün yok.` });
+      return;
+    }
+    setQuery('');
+  }, [query, items, addItem, scan]);
+
+  const changeQty = useCallback(
+    (line: ViewLine, delta: number) => {
+      if (line.pending) return;
+      const next = line.quantity + delta;
+      void (next <= 0 ? send({ type: 'REMOVE_LINE', lineId: line.id }) : send({ type: 'SET_QUANTITY', lineId: line.id, quantity: next })).catch(fail);
+    },
+    [send, fail],
+  );
+  const removeLine = useCallback((line: ViewLine) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail), [send, fail]);
+
+  const openPay = useCallback(
+    (m: Method | undefined) => {
+      if (!m || ticket.busy || !lines.length || !ticket.server || ticket.server.status !== 'OPEN') return;
+      setPayMethod(m);
+    },
+    [ticket.busy, ticket.server, lines.length],
+  );
+
+  const confirmPay = useCallback(
+    async (tendered: number | undefined) => {
+      const t = ticket.server;
+      if (!payMethod || !t) return;
+      try {
+        const res = await send({ type: 'PAY', paymentMethodId: payMethod.id, amount: t.total, ...(tendered !== undefined ? { tendered } : {}) });
+        setPayMethod(null);
+        if (res.status === 'PAID') {
+          setPaid(res);
+          ticket.switchTo(null);
+          setSelectedLineId(null);
+          void loadOpen();
+        }
+      } catch (err) {
+        if (onFatal(err)) return;
+        // Adisyon başka cihazda değişti ya da kapandı: pencere kapanır, güncel hal ekranda.
+        if (conflictTicket(err)) {
+          setPayMethod(null);
+          fail(err);
+          return;
+        }
+        throw err;
+      }
+    },
+    [payMethod, ticket, send, onFatal, fail, loadOpen],
+  );
+
+  const newSale = useCallback(() => {
+    setPaid(null);
+    setTimeout(() => searchRef.current?.focus(), 0);
+  }, []);
+
+  const hold = useCallback(() => {
+    const t = ticket.server;
+    if (!t || !lines.length || ticket.busy) return;
+    ticket.switchTo(null);
+    setSelectedLineId(null);
+    setNotice({ severity: 'info', text: `Adisyon #${t.number} bekletildi. Bekleyenler'den devam edebilirsiniz.` });
+    void loadOpen();
+  }, [ticket, lines.length, loadOpen]);
+
+  const clear = useCallback(async () => {
+    setConfirmClear(false);
+    const current = ticket.server;
+    if (!current) {
+      ticket.switchTo(null);
+      return;
+    }
+    try {
+      for (const l of current.lines) await send({ type: 'REMOVE_LINE', lineId: l.id });
+      await send({ type: 'DISCARD' });
+      ticket.switchTo(null);
+      setSelectedLineId(null);
+      void loadOpen();
+    } catch (err) {
+      fail(err);
+    }
+  }, [ticket, send, fail, loadOpen]);
+
+  const showDrawer = useCallback(
+    async (mode: DrawerMode) => {
+      setDrawer(mode);
+      setDrawerTickets(null);
+      setDrawerError(null);
+      setDrawerLoading(true);
+      try {
+        const rows = await api.listTickets(mode);
+        setDrawerTickets(rows);
+        if (mode === 'OPEN') setOpenTickets(rows);
+      } catch (err) {
+        if (!onFatal(err)) setDrawerError(err);
+      } finally {
+        setDrawerLoading(false);
+      }
+    },
+    [api, onFatal],
+  );
+
+  const resume = useCallback(
+    async (t: Ticket) => {
+      setDrawer(null);
+      try {
+        const fresh = await api.getTicket(t.id);
+        if (fresh.status !== 'OPEN') {
+          setNotice({ severity: 'warning', text: `Adisyon #${fresh.number} artık açık değil.` });
+          void loadOpen();
+          return;
+        }
+        ticket.switchTo(fresh);
+        setSelectedLineId(null);
+      } catch (err) {
+        fail(err);
+      }
+    },
+    [api, ticket, fail, loadOpen],
+  );
+
+  const saveCustomer = useCallback(async (customer: string | null) => {
+    await send({ type: 'SET_CUSTOMER', customer }).catch((err) => {
+      if (onFatal(err)) return;
+      throw err;
+    });
+  }, [send, onFatal]);
+
+  // ---- Klavye ----
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer;
+  useBarcode(scan, !dialogOpen && !!pkg);
+
+  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine });
+  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = keyState.current;
+      if (s.dialogOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'F2') {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (e.key === 'F8' || e.key === 'F9') {
+        e.preventDefault();
+        const { cash, card } = shortcutMethods(s.methods);
+        s.openPay(e.key === 'F8' ? cash : card);
+        return;
+      }
+      if (isEditableTarget(e.target) || !s.selectedLineId) return;
+      const line = s.lines.find((l) => l.id === s.selectedLineId);
+      if (!line) return;
+      if (e.key === '+' || e.key === 'Add') s.changeQty(line, 1);
+      else if (e.key === '-' || e.key === 'Subtract') s.changeQty(line, -1);
+      else if (e.key === 'Delete') s.removeLine(line);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+      <TopBar
+        branchName={terminal.branchName}
+        terminalName={terminal.name}
+        staffName={session.staff.name}
+        staffInitials={session.staff.initials}
+        openCount={openCount}
+        online={online}
+        onOpenTickets={() => void showDrawer('OPEN')}
+        onRecent={() => void showDrawer('RECENT')}
+        onLock={onLock}
+      />
+      <Box
+        component="main"
+        sx={{
+          minHeight: 0,
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', md: '176px minmax(0,1fr) 360px', lg: '208px minmax(0,1fr) 420px' },
+          gridTemplateRows: { xs: 'auto minmax(0,1fr) auto', md: 'minmax(0,1fr)' },
+        }}
+      >
+        <CategoryRail categories={categories} colors={colors} value={query ? ALL : category} onChange={(id) => { setCategory(id); setQuery(''); }} />
+        <CatalogPane
+          items={visible}
+          allItems={items}
+          colors={colors}
+          categoryNames={categoryNames}
+          query={query}
+          onQuery={setQuery}
+          onAdd={addItem}
+          onSearchEnter={searchEnter}
+          searchRef={searchRef}
+          inTicket={inTicket}
+          loading={pkgLoading}
+          error={pkgError}
+        />
+        <TicketPanel
+          ticket={view}
+          methods={methods}
+          selectedLineId={selectedLineId}
+          onSelectLine={setSelectedLineId}
+          onQuantity={changeQty}
+          onRemove={removeLine}
+          onPay={openPay}
+          onCustomer={() => setCustomerOpen(true)}
+          onHold={hold}
+          onClear={() => (lines.length ? setConfirmClear(true) : void clear())}
+          busy={ticket.busy}
+        />
+      </Box>
+
+      <PaymentDialog method={payMethod} total={ticket.server?.total ?? 0} onClose={() => setPayMethod(null)} onConfirm={confirmPay} />
+      <PaidScreen ticket={paid} onNew={newSale} />
+      <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
+      <TicketsDrawer
+        mode={drawer}
+        tickets={drawerTickets}
+        loading={drawerLoading}
+        error={drawerError}
+        activeId={activeId}
+        now={now}
+        onClose={() => setDrawer(null)}
+        onResume={(t) => void resume(t)}
+      />
+      <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="pos-clear-title">
+        <DialogTitle id="pos-clear-title" fontWeight={700}>
+          Adisyon temizlensin mi?
+        </DialogTitle>
+        <DialogContent>Tüm kalemler çıkarılır ve adisyon iptal edilir. Bu işlem kayda geçer.</DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmClear(false)}>Vazgeç</Button>
+          <Button color="error" variant="contained" onClick={() => void clear()} autoFocus>
+            Temizle
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Snackbar open={!!notice} autoHideDuration={notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+        {notice ? (
+          <Alert severity={notice.severity} variant="filled" onClose={() => setNotice(null)} sx={{ minWidth: 320, fontSize: 15 }}>
+            {notice.text}
+          </Alert>
+        ) : undefined}
+      </Snackbar>
+    </Box>
+  );
+}

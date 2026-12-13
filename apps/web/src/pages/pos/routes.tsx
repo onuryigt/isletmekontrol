@@ -1,0 +1,43 @@
+/**
+ * Satış ekranı (POS-1) rotaları: kök `routes.tsx` bunları tek yerden ekler.
+ * Panel ayarları `/panel/satis-ekrani/*` (panel kabuğunun içinde), tam ekran
+ * satış ekranı `/satis` (panel kabuğunun dışında; terminal cihaz anahtarıyla
+ * çalışır, kişi oturumu istemez — /kiosk gibi).
+ */
+import { type ComponentType, lazy, type ReactNode } from 'react';
+import { Route } from 'react-router-dom';
+
+import type { PermissionKey } from '../../lib/permissions';
+
+const PosCatalogPage = lazy(() => import('../panel/pos/PosCatalogPage').then((m) => ({ default: m.PosCatalogPage })));
+const PosPaymentMethodsPage = lazy(() => import('../panel/pos/PosPaymentMethodsPage').then((m) => ({ default: m.PosPaymentMethodsPage })));
+const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then((m) => ({ default: m.PosTerminalsPage })));
+const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
+const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
+
+type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
+
+const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
+  { path: 'satis-ekrani/katalog', permission: 'POS_MANAGE', Page: PosCatalogPage },
+  { path: 'satis-ekrani/odeme-yontemleri', permission: 'POS_MANAGE', Page: PosPaymentMethodsPage },
+  { path: 'satis-ekrani/terminaller', permission: 'POS_MANAGE', Page: PosTerminalsPage },
+  { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
+];
+
+/** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */
+export function posPanelRoutes(Guard: Guard) {
+  return PANEL.map(({ path, permission, Page }) => (
+    <Route
+      key={path}
+      path={path}
+      element={
+        <Guard permission={permission}>
+          <Page />
+        </Guard>
+      }
+    />
+  ));
+}
+
+/** Tam ekran satış ekranı. */
+export const posAppRoute = <Route key="/satis" path="/satis" element={<PosScreenPage />} />;

@@ -1,0 +1,420 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { contrastRatio, POS_TILE_COLORS } from '../../../design/tokens';
+import { moduleBlocking } from '../../../lib/modules';
+import { isManager } from '../../../lib/permissions';
+import type { MenuAdmin, MenuItem as PosMenuItem, PosPaymentMethodsResponse, PosStaffRow, PosTerminal } from '../../../lib/pos';
+import { countdownText, netPrice, pinProblem, POS_TERMINAL_STORAGE_KEY, taxBpOf } from '../../../lib/posPanel';
+import { SOURCE_KIND_LABEL } from '../../../lib/receipts';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { navFor } from '../PanelLayout';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const BRANCH2 = '66666666-6666-4666-8666-666666666666';
+const ITEM_ID = '77777777-7777-4777-8777-777777777777';
+const CAT_ID = '88888888-8888-4888-8888-888888888888';
+const CAT2_ID = '99999999-9999-4999-8999-999999999999';
+const TERMINAL_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const MEMBER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+function posAccess(on = true): MyAccess {
+  const a = ownerAccess();
+  return { ...a, permissions: { ...a.permissions, ...(on ? { POS_MANAGE: 'ACCOUNT', POS_SELL: 'ACCOUNT' } : {}) }, modules: { POS: on } } as MyAccess;
+}
+
+const item = (over: Partial<PosMenuItem> = {}): PosMenuItem => ({
+  id: ITEM_ID,
+  name: 'Latte',
+  code: 'LT',
+  barcode: null,
+  productKey: 'latte',
+  menuCategoryId: CAT_ID,
+  productCategoryId: null,
+  price: 8500,
+  taxRateBp: 1000,
+  color: null,
+  sortOrder: 0,
+  active: true,
+  archived: false,
+  updatedByName: 'Ayşe Yılmaz',
+  updatedAt: '2026-12-10T09:00:00.000Z',
+  recipe: { id: 'r1', name: 'Latte reçetesi', cost: 2000, incomplete: false },
+  marginBp: 7412,
+  branchPrices: [],
+  ...over,
+});
+
+const menu = (over: Partial<MenuAdmin> = {}): MenuAdmin => ({
+  business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', currency: 'TRY' },
+  canEditCatalog: true,
+  branches: [
+    { id: BRANCH_ID, name: 'Kadıköy', editable: true },
+    { id: BRANCH2, name: 'Moda', editable: false },
+  ],
+  productCategories: [{ id: 'pc1', name: 'Sıcak içecek' }],
+  categories: [
+    { id: CAT_ID, name: 'Kahveler', color: '#1F5FBF', sortOrder: 0, productCategoryId: null, archived: false, itemCount: 1 },
+    { id: CAT2_ID, name: 'Tatlılar', color: null, sortOrder: 1, productCategoryId: null, archived: false, itemCount: 0 },
+  ],
+  items: [item(), item({ id: 'i2', name: 'Filtre kahve', code: null, productKey: 'filtre', recipe: null, marginBp: null })],
+  ...over,
+});
+
+const linkOptions = {
+  recipes: [{ id: 'r9', name: 'Cheesecake', productKey: 'cheesecake', salePrice: 12000, category: 'Tatlı' }],
+  soldProducts: [
+    { productKey: 'su', name: 'Su', category: 'İçecek', lastPrice: 1500, quantity: 320, lastSoldAt: '2026-12-10T09:00:00.000Z' },
+    { productKey: 'simit', name: 'Simit', category: null, lastPrice: 2000, quantity: 90, lastSoldAt: '2026-12-10T09:00:00.000Z' },
+  ],
+};
+
+const terminal = (over: Partial<PosTerminal> = {}): PosTerminal => ({
+  id: TERMINAL_ID,
+  name: 'Bar kasası',
+  branchId: BRANCH_ID,
+  branchName: 'Kadıköy',
+  businessId: BUSINESS_ID,
+  businessName: 'Yılmaz Kafe',
+  status: 'PAIRED',
+  tokenPrefix: 'ipt_abc123',
+  pairingExpiresAt: null,
+  pairedAt: '2026-12-01T09:00:00.000Z',
+  lastSeenAt: '2026-12-12T09:00:00.000Z',
+  lastStaffName: 'Deniz Kaya',
+  createdAt: '2026-12-01T09:00:00.000Z',
+  ...over,
+});
+
+const staffRow = (over: Partial<PosStaffRow> = {}): PosStaffRow => ({
+  membershipId: MEMBER,
+  name: 'Deniz Kaya',
+  initials: 'DK',
+  hasPin: false,
+  locked: false,
+  lockedUntil: null,
+  setByName: null,
+  pinSetAt: null,
+  lastUsedAt: null,
+  ...over,
+});
+
+const methods: PosPaymentMethodsResponse = {
+  methods: [
+    { id: 'pm1', kind: 'CASH', kindLabel: 'Nakit', name: 'Nakit', sortOrder: 0, archived: false, closingLine: { id: 'cl1', name: 'Nakit', kind: 'CASH' } },
+    { id: 'pm2', kind: 'CARD', kindLabel: 'Kredi/banka kartı', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null },
+  ],
+  closingLines: [
+    { id: 'cl1', name: 'Nakit', kind: 'CASH', matchesAll: true },
+    { id: 'cl2', name: 'Yemek kartları', kind: 'MEAL_CARD', matchesAll: false },
+  ],
+};
+
+const routes = (a: MyAccess, extra: Record<string, unknown> = {}) => ({
+  ...signedInRoutes(a),
+  'GET /me/branches': [
+    { id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' },
+    { id: BRANCH2, name: 'Moda', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' },
+  ],
+  'GET /pos/menu': menu(),
+  'GET /pos/menu/link-options': linkOptions,
+  'GET /pos/payment-methods': methods,
+  'GET /pos/terminals': [terminal()],
+  'GET /pos/staff': [staffRow(), staffRow({ membershipId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Ece Demir', hasPin: true, locked: true, lockedUntil: '2026-12-13T10:00:00.000Z', pinSetAt: '2026-12-01T09:00:00.000Z' })],
+  'GET /pos/me/pin': { hasPin: false, pinSetAt: null, lastUsedAt: null, locked: false },
+  ...extra,
+});
+
+describe('satış ekranı yardımcıları', () => {
+  it('PIN kuralı sunucuyla aynı: tekrar ve ardışık rakam reddedilir', () => {
+    expect(pinProblem('2580')).toBeNull();
+    expect(pinProblem('139713')).toBeNull();
+    expect(pinProblem('123')).toMatch(/4 ile 6/);
+    expect(pinProblem('12a4')).toMatch(/4 ile 6/);
+    expect(pinProblem('1111')).toMatch(/aynı rakam/);
+    expect(pinProblem('1234')).toMatch(/ardışık/);
+    expect(pinProblem('9876')).toMatch(/ardışık/);
+    expect(pinProblem('7890')).toMatch(/ardışık/);
+    expect(pinProblem('210987')).toMatch(/ardışık/);
+  });
+
+  it('geri sayım, net fiyat, KDV girişi ve kaynak türü', () => {
+    const now = Date.parse('2026-12-13T10:00:00.000Z');
+    expect(countdownText('2026-12-13T10:14:05.000Z', now)).toBe('14:05');
+    expect(countdownText('2026-12-13T09:00:00.000Z', now)).toBe('0:00');
+    expect(netPrice(11000, 1000)).toBe(10000);
+    expect(taxBpOf('%8')).toBe(800);
+    expect(taxBpOf('2,5')).toBe(250);
+    expect(taxBpOf('abc')).toBeNull();
+    expect(SOURCE_KIND_LABEL.POS).toBe('Satış ekranı');
+    // Palet renkleri beyaz yazıyla okunur.
+    for (const c of POS_TILE_COLORS) expect(contrastRatio(c, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('menü izne ve modüle göre görünür', () => {
+    const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Ödeme yöntemleri', "Terminaller ve PIN'ler", "PIN'im"]);
+    // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
+    expect(group(posAccess(false))).toBeUndefined();
+    expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
+    expect(moduleBlocking(posAccess(false), 'POS_MANAGE')).toBe('POS');
+    // Yalnız satış yapan personel panele girmez; yöneten girer.
+    const seller = { ...staffAccess(), permissions: { ...staffAccess().permissions, POS_SELL: 'BRANCH' } } as MyAccess;
+    expect(isManager(seller)).toBe(false);
+    expect(isManager({ ...seller, permissions: { ...seller.permissions, POS_MANAGE: 'BRANCH' } } as MyAccess)).toBe(true);
+  });
+});
+
+describe('satış kataloğu', () => {
+  it('kataloğu yükler; ürün eklerken fiyatı kuruşa çevirip gönderir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), { 'POST /pos/menu/items': (r: FakeRequest) => reply(201, item({ id: 'new', name: r.body.name })) }),
+    });
+    const table = await screen.findByRole('table', { name: 'Ürünler' });
+    expect(within(table).getByText('Latte')).toBeInTheDocument();
+    expect(within(table).getByText('Marj %74')).toBeInTheDocument();
+    expect(within(table).getByText('Reçete yok')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Reçete bağla' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Kategoriler' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ürün ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
+    await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Mocha');
+    await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '95,50');
+    await user.click(within(dialog).getByRole('button', { name: '%20' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Mor' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
+    expect(api.find('POST', '/pos/menu/items')[0].body).toEqual({
+      businessId: BUSINESS_ID,
+      name: 'Mocha',
+      menuCategoryId: null,
+      code: null,
+      barcode: null,
+      price: 9550,
+      taxRateBp: 2000,
+      color: '#6D28D9',
+      active: true,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ürün ekle' })).not.toBeInTheDocument());
+  });
+
+  it('arşivdeki aynı ürün için "Arşivden geri al" sunar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), {
+        'POST /pos/menu/items': reply(400, { statusCode: 400, code: 'POS_ITEM_ARCHIVED_EXISTS', itemId: 'old-item', message: '"Mocha" arşivde duruyor. Yeni ürün açmak yerine arşivden geri alın (satış geçmişi korunur).' }),
+        'PATCH /pos/menu/items/old-item': { ok: true },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ürün ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
+    await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Mocha');
+    await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '90');
+    await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
+    expect(await within(dialog).findByText(/arşivde duruyor/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Arşivden geri al' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/menu/items/old-item')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/menu/items/old-item')[0].body).toEqual({ archived: false });
+  });
+
+  it('fiyat değişince nedeni sorar ve gönderir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { [`PATCH /pos/menu/items/${ITEM_ID}`]: item() }) });
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    expect(within(dialog).getByText(/Maliyet ₺20,00|Maliyet 20,00/)).toBeInTheDocument();
+    const price = within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/);
+    await user.clear(price);
+    await user.type(price, '90');
+    await user.type(within(dialog).getByLabelText('Fiyat değişikliğinin nedeni'), 'Süt zammı');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)[0].body).toMatchObject({ price: 9000, priceReason: 'Süt zammı', taxRateBp: 1000, productCategoryId: null });
+  });
+
+  it('kategorileri sıralar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'PUT /pos/menu/categories/order': { ok: true } }) });
+    await user.click(await screen.findByRole('button', { name: 'Tatlılar yukarı taşı' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/menu/categories/order')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/menu/categories/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [CAT2_ID, CAT_ID] });
+  });
+
+  it('şube fiyatını kaydeder; yetkisiz şube salt okunur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), { [`PUT /pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`]: { branchId: BRANCH_ID, price: 9000, available: true, effectivePrice: 9000 } }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Latte şube fiyatları' }));
+    const dialog = await screen.findByRole('dialog', { name: /Latte: şube fiyatları/ });
+    const row = within(dialog).getByRole('form', { name: 'Kadıköy şubesi' });
+    await user.type(within(row).getByLabelText('Kendi fiyatı'), '90');
+    await user.type(within(row).getByLabelText('Neden'), 'AVM kirası');
+    await user.click(within(row).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`)[0].body).toEqual({ price: 9000, available: true, priceReason: 'AVM kirası' });
+    const moda = within(dialog).getByRole('form', { name: 'Moda şubesi' });
+    expect(within(moda).getByText(/değiştirme yetkiniz yok/)).toBeInTheDocument();
+    expect(within(moda).queryByRole('button', { name: 'Kaydet' })).not.toBeInTheDocument();
+  });
+
+  it('kasadan gelen ürünleri seçilen kategoriye son fiyatla içe alır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'POST /pos/menu/import': { created: 1, skipped: 0 } }) });
+    await user.click(await screen.findByRole('button', { name: 'Kasadan gelen ürünleri içe al' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kasadan gelen ürünleri içe al' });
+    await user.click(await within(dialog).findByRole('checkbox', { name: /^Su/ }));
+    await user.click(within(dialog).getByLabelText('Eklenecek kategori'));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
+    await user.click(within(dialog).getByRole('button', { name: '1 ürünü içe al' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/import')).toHaveLength(1));
+    expect(api.find('POST', '/pos/menu/import')[0].body).toEqual({ businessId: BUSINESS_ID, items: [{ productKey: 'su', name: 'Su', price: 1500, menuCategoryId: CAT_ID }] });
+    expect(await within(dialog).findByText(/1 ürün kataloğa eklendi/)).toBeInTheDocument();
+  });
+
+  it('katalog yetkisi yoksa yalnız şube fiyatları düzenlenir', async () => {
+    renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'GET /pos/menu': menu({ canEditCatalog: false }) }) });
+    expect(await screen.findByText(/Kataloğu işletme düzeyinde yetkili kişiler düzenler/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ürün ekle' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Latte ürününü düzenle' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Latte şube fiyatları' })).toBeInTheDocument();
+  });
+
+  it('modül kapalıyken sayfa modülün kapalı olduğunu söyler', async () => {
+    renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: signedInRoutes(posAccess(false)) });
+    expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
+  });
+});
+
+describe('ödeme yöntemleri', () => {
+  it('yöntemleri ve kasadaki karşılığı gösterir; yeni yöntemi kapanış kalemiyle ekler', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes(posAccess(), { 'POST /pos/payment-methods': reply(201, { id: 'pm3' }) }) });
+    const table = await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
+    expect(within(table).getByText('Kredi kartı')).toBeInTheDocument();
+    expect(within(table).getByText('Bağlı değil')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ödeme yöntemi ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemi ekle' });
+    await user.click(within(dialog).getByLabelText('Tür'));
+    await user.click(await screen.findByRole('option', { name: 'Yemek kartı' }));
+    await user.type(within(dialog).getByLabelText(/^Ad/), 'Multinet');
+    await user.click(within(dialog).getByLabelText('Kasa kapanış kalemi'));
+    await user.click(await screen.findByRole('option', { name: 'Yemek kartları' }));
+    expect(within(dialog).getByText(/"Multinet" adı bu kalemin eşleşen adlarına eklenir/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/payment-methods')).toHaveLength(1));
+    expect(api.find('POST', '/pos/payment-methods')[0].body).toEqual({ businessId: BUSINESS_ID, kind: 'MEAL_CARD', name: 'Multinet', closingLineId: 'cl2' });
+  });
+});
+
+describe('terminaller ve PIN', () => {
+  it('terminal ekleyince büyük eşleme kodunu ve geri sayımı gösterir', async () => {
+    const user = userEvent.setup();
+    const expires = new Date(Date.now() + 15 * 60_000).toISOString();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn,
+      routes: routes(posAccess(), {
+        'POST /pos/terminals': (r: FakeRequest) => reply(201, { terminal: terminal({ id: 't2', name: r.body.name, status: 'PAIRING', pairingExpiresAt: expires }), pairingCode: 'ABCD-EFGH', pairingExpiresAt: expires }),
+      }),
+    });
+    const list = await screen.findByRole('list', { name: 'Terminaller' });
+    expect(within(list).getByText('Bar kasası')).toBeInTheDocument();
+    expect(within(list).getByText(/Son kasiyer: Deniz Kaya/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Terminal ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Terminal ekle' });
+    const name = within(dialog).getByLabelText(/Terminal adı/);
+    await user.clear(name);
+    await user.type(name, 'Bahçe tableti');
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle ve kod al' }));
+    await waitFor(() => expect(api.find('POST', '/pos/terminals')).toHaveLength(1));
+    expect(api.find('POST', '/pos/terminals')[0].body).toEqual({ branchId: BRANCH_ID, name: 'Bahçe tableti' });
+    const pairing = await screen.findByRole('dialog', { name: 'Eşleme kodu' });
+    expect(within(pairing).getByLabelText('Eşleme kodu')).toHaveTextContent('ABCD-EFGH');
+    expect(within(pairing).getByRole('timer')).toHaveTextContent(/Kalan süre 1[45]:\d\d/);
+    expect(within(pairing).getByText(/\/satis/)).toBeInTheDocument();
+  });
+
+  it('"Bu cihazı terminal yap" cihaz anahtarını saklar ve satış ekranını açar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn,
+      routes: routes(posAccess(), { 'POST /pos/terminals/pair-here': reply(201, { terminal: terminal({ id: 't3', name: 'Kasa bilgisayarı' }), deviceToken: 'ipt_secret_token' }) }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bu cihazı terminal yap' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bu cihazı terminal yap' });
+    await user.click(within(dialog).getByRole('button', { name: 'Terminal yap ve satış ekranını aç' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/satis'));
+    expect(api.find('POST', '/pos/terminals/pair-here')[0].body).toEqual({ branchId: BRANCH_ID, name: 'Kasa bilgisayarı' });
+    expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBe('ipt_secret_token');
+  });
+
+  it('terminali onayla kaldırır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), { [`DELETE /pos/terminals/${TERMINAL_ID}`]: { ok: true } }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası terminalini kaldır' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Terminali kaldır' });
+    await user.click(within(dialog).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(api.find('DELETE', `/pos/terminals/${TERMINAL_ID}`)).toHaveLength(1));
+  });
+
+  it('PIN kuralını istemcide uygular, sunucunun zayıf PIN yanıtını gösterir, uygun PIN\'i kaydeder', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn,
+      routes: routes(posAccess(), {
+        [`PUT /pos/staff/${MEMBER}/pin`]: () => (++calls === 1 ? reply(400, { statusCode: 400, code: 'POS_PIN_WEAK', message: 'PIN aynı rakamın tekrarı olamaz.' }) : { ok: true }),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: "Personel PIN'leri" });
+    expect(within(table).getByText(/Kilitli/)).toBeInTheDocument();
+    expect(within(table).getByText("PIN'i yenileyince kilit açılır.")).toBeInTheDocument();
+
+    await user.click(within(table).getByRole('button', { name: 'Deniz Kaya için PIN belirle' }));
+    const dialog = await screen.findByRole('dialog', { name: /Deniz Kaya: PIN belirle/ });
+    await user.type(within(dialog).getByLabelText('Yeni PIN'), '1234');
+    await user.type(within(dialog).getByLabelText("PIN'i tekrar yazın"), '1234');
+    await user.click(within(dialog).getByRole('button', { name: "PIN'i kaydet" }));
+    expect(await within(dialog).findByText(/ardışık rakamlardan oluşamaz/)).toBeInTheDocument();
+    expect(api.find('PUT', `/pos/staff/${MEMBER}/pin`)).toHaveLength(0);
+
+    const first = within(dialog).getByLabelText('Yeni PIN');
+    const second = within(dialog).getByLabelText("PIN'i tekrar yazın");
+    await user.clear(first);
+    await user.clear(second);
+    await user.type(first, '2580');
+    await user.type(second, '2580');
+    await user.click(within(dialog).getByRole('button', { name: "PIN'i kaydet" }));
+    expect(await within(dialog).findByText('PIN aynı rakamın tekrarı olamaz.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: "PIN'i kaydet" }));
+    await waitFor(() => expect(api.find('PUT', `/pos/staff/${MEMBER}/pin`)).toHaveLength(2));
+    expect(api.find('PUT', `/pos/staff/${MEMBER}/pin`)[1].body).toEqual({ pin: '2580' });
+    expect(await screen.findByText('Deniz Kaya için PIN kaydedildi.')).toBeInTheDocument();
+  });
+});
+
+describe("PIN'im", () => {
+  it('kişi kendi PIN\'ini belirler', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/pinim', { ...signedIn, routes: routes(posAccess(), { 'PUT /pos/me/pin': { ok: true } }) });
+    expect(await screen.findByText(/Henüz PIN belirlemediniz/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'PIN belirle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'PIN belirle' });
+    await user.type(within(dialog).getByLabelText('Yeni PIN'), '4071');
+    await user.type(within(dialog).getByLabelText("PIN'i tekrar yazın"), '4071');
+    await user.click(within(dialog).getByRole('button', { name: "PIN'i kaydet" }));
+    await waitFor(() => expect(api.find('PUT', '/pos/me/pin')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/me/pin')[0].body).toEqual({ pin: '4071' });
+    expect(await screen.findByText(/PIN'iniz kaydedildi/)).toBeInTheDocument();
+  });
+});

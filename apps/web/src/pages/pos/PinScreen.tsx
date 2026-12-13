@@ -1,0 +1,281 @@
+/** Personel seçimi ve PIN girişi (4–6 hane, dokunmatik tuş takımı ve fiziksel klavye). */
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
+import LockIcon from '@mui/icons-material/Lock';
+import { Alert, Box, Button, ButtonBase, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { ApiError } from '../../api/client';
+import { errorText } from '../../components/common';
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtLongDay, timeOf } from '../../lib/format';
+import type { StaffSession, TerminalHome } from '../../lib/pos';
+import { useClock } from './hooks';
+import { displayNumberSx, Initials, useFocusRing } from './ui';
+
+export const PIN_MIN = 4;
+export const PIN_MAX = 6;
+
+type Staff = TerminalHome['staff'][number];
+
+/** PIN hatasını ekranda gösterilecek metne çevirir. */
+export function pinErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    const d = (err.details ?? {}) as { attemptsLeft?: number; lockedUntil?: string };
+    if (err.code === 'POS_PIN_INVALID') {
+      if (typeof d.attemptsLeft === 'number') return `PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`;
+      return 'Bu kişi bu terminalde satış yapamaz.';
+    }
+    if (err.code === 'POS_PIN_LOCKED' || err.status === 423) {
+      const until = d.lockedUntil ? ` ${timeOf(d.lockedUntil)}'e kadar` : '';
+      return `Çok fazla hatalı deneme: PIN${until} kilitli. Yöneticiniz panelden PIN'i yenileyerek kilidi açabilir.`;
+    }
+  }
+  return errorText(err);
+}
+
+export function PinScreen({
+  home,
+  login,
+  onSession,
+  onFatal,
+}: {
+  home: TerminalHome;
+  login(membershipId: string, pin: string): Promise<StaffSession>;
+  onSession(s: StaffSession): void;
+  /** Genel hatalar (eşleme düştü, modül kapalı): true dönerse ele alındı. */
+  onFatal(err: unknown): boolean;
+}) {
+  const ds = useDs();
+  const now = useClock();
+  const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+
+  return (
+    <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
+      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: { xs: 2, sm: 4 }, py: 2, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
+            {home.terminal.businessName}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" noWrap>
+            {home.terminal.branchName} · {home.terminal.name}
+          </Typography>
+        </Box>
+        <Box sx={{ textAlign: 'right' }}>
+          <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label="Saat">
+            {timeOf(now)}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {fmtLongDay(now)}
+          </Typography>
+        </Box>
+      </Box>
+      <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 4 } }}>
+        {selected ? (
+          <PinPad staff={selected} onBack={home.staff.length > 1 ? () => setSelected(null) : undefined} login={login} onSession={onSession} onFatal={onFatal} />
+        ) : (
+          <StaffPicker staff={home.staff} onPick={setSelected} />
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  if (!staff.length) {
+    return (
+      <Alert severity="info" sx={{ maxWidth: 520 }}>
+        Bu şubede PIN'i tanımlı satış personeli yok. <b>Panel › Satış ekranı › Personel PIN'leri</b> sayfasından PIN tanımlayın.
+      </Alert>
+    );
+  }
+  return (
+    <Box sx={{ width: '100%', maxWidth: 880 }}>
+      <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
+        Kim satış yapıyor?
+      </Typography>
+      <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
+        {staff.map((s) => (
+          <li key={s.membershipId}>
+            <ButtonBase
+              onClick={() => onPick(s)}
+              aria-label={s.locked ? `${s.name} (PIN kilitli)` : s.name}
+              sx={{
+                width: '100%',
+                minHeight: 132,
+                flexDirection: 'column',
+                gap: 1.25,
+                p: 2,
+                borderRadius: '14px',
+                bgcolor: ds.surface,
+                border: `1px solid ${ds.line}`,
+                transition: 'border-color .15s, transform .1s',
+                '&:hover': { borderColor: ds.line2 },
+                '&:active': { transform: 'scale(0.98)' },
+                ...ring,
+              }}
+            >
+              <Initials text={s.initials} size={52} muted={s.locked} />
+              <Typography fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.25 }}>
+                {s.name}
+              </Typography>
+              {s.locked && (
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: ds.warn }}>
+                  <LockIcon sx={{ fontSize: 14 }} />
+                  <Typography variant="caption" fontWeight={600}>
+                    PIN kilitli
+                  </Typography>
+                </Stack>
+              )}
+            </ButtonBase>
+          </li>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
+
+function PinPad({
+  staff,
+  onBack,
+  login,
+  onSession,
+  onFatal,
+}: {
+  staff: Staff;
+  onBack?(): void;
+  login(membershipId: string, pin: string): Promise<StaffSession>;
+  onSession(s: StaffSession): void;
+  onFatal(err: unknown): boolean;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pinRef = useRef(pin);
+  pinRef.current = pin;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  const submit = useCallback(
+    async (value: string) => {
+      if (busyRef.current || value.length < PIN_MIN) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const s = await login(staff.membershipId, value);
+        onSession(s);
+      } catch (err) {
+        setPin('');
+        setBusy(false);
+        if (!onFatal(err)) setError(pinErrorText(err));
+      }
+    },
+    [login, onFatal, onSession, staff.membershipId],
+  );
+
+  const press = useCallback(
+    (k: string) => {
+      if (busyRef.current) return;
+      if (k === 'back') return setPin((p) => p.slice(0, -1));
+      if (k === 'ok') return void submit(pinRef.current);
+      const next = (pinRef.current + k).slice(0, PIN_MAX);
+      setPin(next);
+      setError(null);
+      if (next.length === PIN_MAX) void submit(next);
+    },
+    [submit],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') press('back');
+      else if (e.key === 'Enter') press('ok');
+      else if (e.key === 'Escape' && onBack) onBack();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [press, onBack]);
+
+  return (
+    <Stack alignItems="center" spacing={2.5} sx={{ width: '100%', maxWidth: 380 }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
+        {onBack && (
+          <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label="Personel seçimine dön" sx={{ minHeight: 44 }}>
+            Geri
+          </Button>
+        )}
+      </Stack>
+      <Initials text={staff.initials} size={64} />
+      <Typography variant="h5" component="h2" fontWeight={700} textAlign="center">
+        {staff.name}
+      </Typography>
+      <Box role="status" aria-live="polite" aria-label={`PIN: ${pin.length} hane girildi`} sx={{ display: 'flex', gap: 1.5, height: 20, alignItems: 'center' }}>
+        {Array.from({ length: PIN_MAX }, (_, i) => (
+          <Box
+            key={i}
+            sx={{
+              width: 14,
+              height: 14,
+              borderRadius: '50%',
+              border: `2px solid ${i < pin.length ? ds.ink : i < PIN_MIN ? ds.line2 : ds.line}`,
+              bgcolor: i < pin.length ? ds.ink : 'transparent',
+              transition: 'background-color .1s',
+            }}
+          />
+        ))}
+      </Box>
+      <Box sx={{ minHeight: 48, width: '100%' }}>
+        {error && (
+          <Alert severity="error" role="alert">
+            {error}
+          </Alert>
+        )}
+      </Box>
+      <Box role="group" aria-label="PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%' }}>
+        {KEYS.map((k) => {
+          const isOk = k === 'ok';
+          const isBack = k === 'back';
+          const disabled = busy || (isOk && pin.length < PIN_MIN) || (isBack && !pin.length);
+          return (
+            <ButtonBase
+              key={k}
+              onClick={() => press(k)}
+              disabled={disabled}
+              aria-label={isOk ? 'Giriş' : isBack ? 'Son haneyi sil' : k}
+              sx={{
+                height: 72,
+                borderRadius: '14px',
+                fontFamily: FONT_DISPLAY,
+                fontSize: isOk ? 18 : 28,
+                fontWeight: isOk ? 700 : 600,
+                bgcolor: isOk ? ds.button : ds.surface,
+                color: isOk ? ds.buttonText : ds.ink,
+                border: `1px solid ${isOk ? ds.button : ds.line}`,
+                transition: 'background-color .1s, transform .08s',
+                '&:active': { transform: 'scale(0.97)' },
+                '&.Mui-disabled': { opacity: isOk || isBack ? 0.45 : 1 },
+                ...ring,
+              }}
+            >
+              {isBack ? <BackspaceOutlinedIcon /> : isOk ? (busy ? '…' : 'Giriş') : k}
+            </ButtonBase>
+          );
+        })}
+      </Box>
+      <Typography variant="caption" color="text.secondary" textAlign="center">
+        PIN {PIN_MIN}–{PIN_MAX} hanedir. Klavyeden de yazabilirsiniz; Enter ile girin.
+      </Typography>
+    </Stack>
+  );
+}

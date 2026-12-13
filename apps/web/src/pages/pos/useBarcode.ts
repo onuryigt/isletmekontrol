@@ -1,0 +1,80 @@
+/**
+ * Barkod okuyucu: okuyucular klavye gibi davranır, karakterleri çok hızlı
+ * (genelde <35 ms arayla) yazıp Enter'la bitirir. Global tuş tamponu bu
+ * hızdaki diziyi yakalar; insan yazısı tampona birikmez.
+ */
+import { useEffect, useRef } from 'react';
+
+export interface BarcodeBufferOptions {
+  onScan(code: string): void;
+  /** İki karakter arasındaki en uzun süre (ms). */
+  maxGapMs?: number;
+  /** En kısa barkod. */
+  minLength?: number;
+}
+
+export interface BarcodeBuffer {
+  /** Tuşu işler; Enter bir okuma bitirdiyse true döner (varsayılan davranış engellenmeli). */
+  key(key: string, time: number): boolean;
+  reset(): void;
+}
+
+export function createBarcodeBuffer({ onScan, maxGapMs = 35, minLength = 4 }: BarcodeBufferOptions): BarcodeBuffer {
+  let buf = '';
+  let last = 0;
+  return {
+    key(key, time) {
+      if (key === 'Enter') {
+        const code = buf;
+        const fast = time - last <= maxGapMs * 3;
+        buf = '';
+        if (code.length >= minLength && fast) {
+          onScan(code);
+          return true;
+        }
+        return false;
+      }
+      if (key.length !== 1) return false; // Shift, Alt vb. tamponu bozmaz
+      if (!buf || time - last > maxGapMs) buf = key;
+      else buf += key;
+      last = time;
+      return false;
+    },
+    reset() {
+      buf = '';
+      last = 0;
+    },
+  };
+}
+
+/** Odak bir yazı alanındaysa okuyucu oraya yazar; global tampon karışmaz. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target as HTMLInputElement).type;
+    return !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(type);
+  }
+  return false;
+}
+
+/** Pencere düzeyinde barkod dinleyicisi. `enabled` false iken (pencere açık, kilitli) çalışmaz. */
+export function useBarcode(onScan: (code: string) => void, enabled = true) {
+  const scanRef = useRef(onScan);
+  scanRef.current = onScan;
+  useEffect(() => {
+    if (!enabled) return;
+    const buffer = createBarcodeBuffer({ onScan: (c) => scanRef.current(c) });
+    const handler = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+      if (buffer.key(e.key, e.timeStamp || performance.now())) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [enabled]);
+}

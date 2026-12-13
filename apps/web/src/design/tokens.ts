@@ -109,3 +109,10 @@ export function contrastRatio(a: string, b: string): number {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 }
+
+/**
+ * Satış ekranı (POS-1) kategori ve ürün düğmesi renkleri: koyu yazıyla değil,
+ * beyaz yazıyla okunacak orta tonlar (her biri beyaza karşı 4.5:1 üstü).
+ * Seçilen renk sunucuda #RRGGBB olarak saklanır.
+ */
+export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490', '#BE185D', '#5C5A55'] as const;

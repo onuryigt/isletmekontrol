@@ -38,6 +38,7 @@ export interface SourceHealth {
 
 export function sourceHealth(s: Pick<SalesSource, 'kind' | 'lastImport' | 'apiKeys'>, now: Date): SourceHealth {
   if (s.kind === 'PULL') return { status: 'info', label: 'Kasa merkezinden izleniyor', stale: false };
+  if (s.kind === 'POS') return { status: 'info', label: 'Satış ekranından geliyor', stale: false };
   const last = lastActivity(s);
   if (s.kind === 'API' && s.apiKeys.length === 0) return { status: 'info', label: 'Anahtar bekleniyor', stale: false };
   if (!last) return { status: 'info', label: s.kind === 'FILE' ? 'İlk dosya bekleniyor' : 'İlk satış bekleniyor', stale: false };

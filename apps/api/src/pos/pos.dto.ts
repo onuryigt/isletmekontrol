@@ -1,0 +1,168 @@
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+const nullable = (_: unknown, v: unknown) => v !== null;
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
+const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+// ---- Terminal ----
+
+export class TerminalQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class CreateTerminalDto {
+  @IsUUID() branchId!: string;
+  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+}
+
+export class UpdateTerminalDto {
+  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+}
+
+export class PairTerminalDto {
+  @IsString() @Length(4, 20) code!: string;
+}
+
+// ---- Personel ----
+
+export class StaffQueryDto {
+  @IsUUID() branchId!: string;
+}
+
+export class SetPinDto {
+  @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin!: string;
+}
+
+export class PinLoginDto {
+  @IsUUID() membershipId!: string;
+  @IsString() @Length(1, 12) pin!: string;
+}
+
+// ---- Katalog ----
+
+export class MenuQueryDto {
+  @IsUUID() businessId!: string;
+}
+
+export class CreateCategoryDto {
+  @IsUUID() businessId!: string;
+  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
+}
+
+export class UpdateCategoryDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
+  @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+export class ReorderDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+export class CreateItemDto {
+  @IsUUID() businessId!: string;
+  @Transform(trim) @IsString() @Length(1, 120) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() menuCategoryId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) code?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
+  /** Kuruş, KDV dahil. */
+  @IsInt() @Min(0) @Max(100_000_000) price!: number;
+  /** On binde: 1000 = %10. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) taxRateBp?: number;
+  @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
+  @IsOptional() @IsBoolean() active?: boolean;
+  /** Var olan bir satış ürününe ya da reçeteye bağlamak için ürün anahtarı (raporlar ve stok bu anahtarla eşleşir). */
+  @IsOptional() @IsString() @Length(1, 200) productKey?: string;
+}
+
+export class UpdateItemDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) name?: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() menuCategoryId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) code?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) price?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) taxRateBp?: number;
+  @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
+  @IsOptional() @IsBoolean() active?: boolean;
+  @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @IsString() @Length(1, 200) productKey?: string;
+  /** Fiyat değişikliğinin nedeni (fiyat değişikliği raporunda görünür). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
+}
+
+export class BranchPriceDto {
+  /** Boş: işletmenin varsayılan fiyatı geçer. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) price?: number | null;
+  @IsOptional() @IsBoolean() available?: boolean;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
+}
+
+export class ImportItemDto {
+  @IsString() @Length(1, 200) productKey!: string;
+  @Transform(trim) @IsString() @Length(1, 120) name!: string;
+  @IsInt() @Min(0) @Max(100_000_000) price!: number;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() menuCategoryId?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) taxRateBp?: number;
+}
+
+export class ImportItemsDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => ImportItemDto) items!: ImportItemDto[];
+}
+
+// ---- Ödeme yöntemleri ----
+
+export class CreatePaymentMethodDto {
+  @IsUUID() businessId!: string;
+  @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
+  @Transform(trim) @IsString() @Length(1, 40) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() closingLineId?: string | null;
+}
+
+export class UpdatePaymentMethodDto {
+  @IsOptional() @IsIn(PAYMENT_KINDS) kind?: PaymentKind;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() closingLineId?: string | null;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+// ---- Adisyon ----
+
+export class OpenTicketDto {
+  @IsUUID() clientOpId!: string;
+}
+
+export class TicketListQueryDto {
+  @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
+}
+
+export const COMMAND_TYPES = ['ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD'] as const;
+export type CommandType = (typeof COMMAND_TYPES)[number];
+
+/** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
+export class TicketCommandDto {
+  @IsUUID() clientOpId!: string;
+  /** İstemcinin bildiği sürüm. Tutmazsa 409 TICKET_VERSION ve güncel adisyon döner. */
+  @IsInt() @Min(1) version!: number;
+  @IsIn(COMMAND_TYPES) type!: CommandType;
+  @IsOptional() @IsUUID() menuItemId?: string;
+  @IsOptional() @IsString() @Length(1, 40) barcode?: string;
+  @IsOptional() @IsUUID() lineId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) quantity?: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 40) customer?: string | null;
+  @IsOptional() @IsUUID() paymentMethodId?: string;
+  /** Kuruş: ödenen tutar (POS-1'de adisyon toplamına eşit olmalı). */
+  @IsOptional() @IsInt() @Min(0) amount?: number;
+  /** Kuruş: nakitte müşterinin verdiği. */
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) tendered?: number;
+}

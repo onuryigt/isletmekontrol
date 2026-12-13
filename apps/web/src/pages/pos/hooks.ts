@@ -1,0 +1,102 @@
+/** Satış ekranının küçük kancaları: saat, çevrimiçi durumu, hareketsizlik kilidi, satış paketi. */
+import { useEffect, useRef, useState } from 'react';
+
+import type { SalePackage } from '../../lib/pos';
+import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
+
+export function useClock(stepMs = 1000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), stepMs);
+    return () => clearInterval(t);
+  }, [stepMs]);
+  return now;
+}
+
+export function useOnline() {
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
+/** Varsayılan hareketsizlik süresi: 5 dakika. */
+export const IDLE_LOCK_MS = 5 * 60_000;
+
+/** `ms` boyunca dokunma/tuş/fare yoksa `onIdle` çağrılır. */
+export function useIdleLock(onIdle: () => void, ms = IDLE_LOCK_MS, enabled = true) {
+  const cb = useRef(onIdle);
+  cb.current = onIdle;
+  useEffect(() => {
+    if (!enabled || ms <= 0) return;
+    let timer = setTimeout(() => cb.current(), ms);
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => cb.current(), ms);
+    };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    for (const e of events) window.addEventListener(e, bump, { passive: true, capture: true });
+    return () => {
+      clearTimeout(timer);
+      for (const e of events) window.removeEventListener(e, bump, { capture: true });
+    };
+  }, [ms, enabled]);
+}
+
+export const PACKAGE_REFRESH_MS = 60_000;
+
+/**
+ * Satış paketi: cihazdaki son paketle anında başlar, arka planda tazeler;
+ * 60 sn'de bir ve pencere odağa gelince yeniden yükler.
+ */
+export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void) {
+  const [pkg, setPkg] = useState<SalePackage | null>(() => readCachedPackage(terminalId));
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const errRef = useRef(onError);
+  errRef.current = onError;
+  const versionRef = useRef(pkg?.version);
+
+  useEffect(() => {
+    let stopped = false;
+    async function refresh() {
+      try {
+        const next = await loadRef.current();
+        if (stopped || !next) return;
+        setError(null);
+        if (next.version !== versionRef.current) {
+          versionRef.current = next.version;
+          setPkg(next);
+          writeCachedPackage(next);
+        }
+      } catch (err) {
+        if (stopped) return;
+        setError(err);
+        errRef.current(err);
+      } finally {
+        if (!stopped) setLoading(false);
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), PACKAGE_REFRESH_MS);
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  return { pkg, error, loading: loading && !pkg };
+}

@@ -1,0 +1,119 @@
+# POS-1: Satış ekranı temeli, katalog, hızlı satış
+
+Plan: `docs/pos-plan.md` (POS-1). Bu belge yapılanı, kararları ve sonraki
+aşamaların (POS-2 …) dayanacağı parçaları anlatır.
+
+## Ne yapıldı
+
+- **Modül ve yetki.** Yeni ücretli modül `POS` ("Satış ekranı", `SALES`
+  ister, varsayılan kapalı, öneri fiyat şube başına ₺490/ay). Yetkiler
+  `POS_SELL` (terminalde satış) ve `POS_MANAGE` (katalog, şube fiyatı, ödeme
+  yöntemi, terminal, PIN); kapsam ABR. Hazır roller: sahip ve işletme
+  yöneticisi ikisi (işletme), şube müdürü ikisi (şube), vardiya sorumlusu ve
+  personel `POS_SELL` (şube). Göç mevcut hesapların hazır rollerine de ekler.
+- **Terminal.** `PosTerminal`, kiosk deseniyle: 15 dk'lık 8 karakterlik
+  eşleme kodu → `ipt_...` cihaz anahtarı (yalnız SHA-256 özeti saklanır).
+  Panelden "Bu cihazı terminal yap" kod yazmadan eşler. Kaldırılan
+  terminalin anahtarı anında düşer. Cihaz uçları oturumsuzdur; anahtar dar
+  `SECURITY DEFINER` fonksiyonlarıyla (`pos_terminal_resolve`,
+  `pos_terminal_pairing_resolve`) hesaba çözülür, gerisi RLS altında.
+- **Personel PIN'i.** `PosStaffPin` (4–6 rakam, scrypt; aynı rakam tekrarı ve
+  ardışık PIN reddedilir). Yönetici ya da kişinin kendisi belirler. Terminalde
+  şubede `POS_SELL`'i olan ve PIN'i bulunan kişiler listelenir; ad + PIN ile
+  giriş, `pss_...` imzalı 12 saatlik personel oturumu (`X-Pos-Session`).
+  5 hatalı denemede 15 dk kilit (423 `POS_PIN_LOCKED`, işlem kaydına yazılır);
+  yöneticinin PIN'i yenilemesi kilidi açar. Oturum PIN'in özetinden türeyen
+  sürüm taşır: PIN değişince eski oturumlar düşer. Yetki her istekte yeniden
+  okunur (kişiye özel istisna dahil).
+- **Satış kataloğu.** `PosMenuCategory` (renk, sıra, varsayılan rapor
+  kategorisi), `PosMenuItem` (kod, barkod, fiyat, KDV on binde, renk, sıra,
+  satışta mı, rapor kategorisi, `productKey`), `PosMenuItemPrice` (şube
+  fiyatı ve "bu şubede satışa kapalı"). `productKey` satış satırının ürün
+  anahtarıdır ve ad değişse de sabit kalır: reçete (stok düşümü), raporlar
+  ve eşlemeler ürünü kaybetmez. Ürün kartında reçete maliyeti ve net fiyata
+  göre kâr marjı görünür. Her fiyat değişikliği (varsayılan ya da şube)
+  38. aşamanın `sale_price_changes` tablosuna eski/yeni, kim, neden ile
+  yazılır ve "Fiyat değişiklikleri" raporunda görünür. "Kasadan gelen
+  ürünleri içe al" eski kasanın ürünlerini aynı anahtarla kataloğa taşır.
+- **Ödeme yöntemleri.** `PosPaymentMethod` (tür, ad, gün sonu kasa kapanış
+  kalemi). İlk açılışta Nakit, Kredi kartı, Yemek kartı gelir. Kalem yalnız
+  belirli adları sayıyorsa yöntemin adı o kalemin `label_match` listesine
+  eklenir; tür uyuşmazlığı reddedilir. Son açık yöntem arşivlenemez.
+- **Adisyon ve hızlı satış.** `PosTicket` (OPEN/PAID/CANCELLED, `version`,
+  şubede artan `number`, iş günü), `PosTicketLine`, `PosTicketPayment`,
+  `PosTicketEvent` (yalnız eklenir). Komutlar `POST /pos/tickets/:id/commands`:
+  `ADD_ITEM` (ürün ya da barkod; aynı ürün adedi artırır), `SET_QUANTITY`,
+  `REMOVE_LINE`, `SET_CUSTOMER` (telefon ya da sadakat kart kodu; ham telefon
+  saklanmaz, maskeli etiket ve üye adı gösterilir), `PAY` (tek ödeme,
+  adisyonu kapatır; nakitte verilen ve para üstü), `DISCARD` (boş adisyon).
+  Aynı `clientOpId` ikinci kez uygulanmaz (`duplicate: true`); sürüm
+  tutmazsa 409 `TICKET_VERSION` ve güncel adisyon; kapanmış adisyonda 409
+  `TICKET_CLOSED`. Eşzamanlı komutlar satır kilidiyle sıralanır.
+- **Tek yazma yolu.** Her komut aynı işlemde adisyonu var olan
+  `sales-writer.upsert` ile şubenin "Satış ekranı" kaynağına (yeni tür
+  `SalesSourceKind.POS`, şube başına bir tane, ilk satışta açılır) yazar:
+  açıkken `OPEN`, ödenince `COMPLETED`. Kalemi kalmayan açık adisyonun
+  kaydı silinir (stok kancası geri alır). Yazmadan önce kaynağın eşlemeleri
+  katalogdan doldurulur (ürün → rapor kategorisi, ödeme adı → tür, personel
+  → üyelik); POS'ta elle eşleme gerekmez. Sonuç: Satışlar, Fişler, 38. aşama
+  raporları, şüpheli işlem bildirimi, stoktan düşüm, sadakat puanı ve prim
+  değişmeden çalışır. `sales-writer`'a iki isteğe bağlı alan eklendi
+  (`NormalizedItem.productKey`, `NormalizedSale.customerRef`); verilmezse
+  davranış aynıdır.
+- **Para.** `pos/money.ts`: kuruş, KDV dahil, kalem tutarı adet × fiyat
+  (yarım kuruş yukarı), KDV kalem başına ayrıştırılır; para üstü ve hızlı
+  nakit önerileri. Web tarafında aynı kurallar `lib/pos.ts`.
+- **Web.** Tam ekran `/satis` (eşleme → PIN → satış ekranı: kategori,
+  ürün ızgarası, arama, barkod tamponu, adisyon paneli, nakit/kart ödeme ve
+  para üstü, bekletme ve bekleyenler, müşteri, son satışlar, F2/F8/F9
+  kısayolları, 5 dk hareketsizlikte kilit). Panel: `/panel/satis-ekrani/katalog`,
+  `/odeme-yontemleri`, `/terminaller` (terminaller ve personel PIN'leri),
+  `/pinim`. Satış kaynakları sayfası POS kaynağını "Satış ekranı" olarak
+  gösterir, anahtar ve kapatma düğmesi çıkmaz.
+- **Demo.** `demo/demo-pos.ts`: modülü açar, demo satışlarındaki ürünleri
+  kategori kategori kataloğa alır, her şubeye bir terminal ekler.
+
+## API
+
+| Uç | Kim | Ne |
+| --- | --- | --- |
+| `GET/POST /pos/terminals`, `POST /pos/terminals/pair-here`, `PATCH/DELETE /pos/terminals/:id`, `POST /pos/terminals/:id/pairing-code` | POS_MANAGE (şube) | Terminaller |
+| `GET /pos/staff?branchId`, `PUT/DELETE /pos/staff/:membershipId/pin` | POS_MANAGE (şube) | Personel PIN'leri |
+| `GET/PUT /pos/me/pin` | POS_SELL | Kendi PIN'i |
+| `GET /pos/menu`, `GET /pos/menu/link-options`, `POST /pos/menu/categories`, `PATCH /pos/menu/categories/:id`, `PUT /pos/menu/categories/order`, `POST /pos/menu/items`, `PATCH /pos/menu/items/:id`, `PUT /pos/menu/items/order`, `POST /pos/menu/import` | POS_MANAGE (işletme) | Katalog |
+| `PUT /pos/menu/items/:id/branches/:branchId` | POS_MANAGE (şube) | Şube fiyatı ve satış durumu |
+| `GET/POST /pos/payment-methods`, `PATCH /pos/payment-methods/:id` | POS_MANAGE (işletme) | Ödeme yöntemleri |
+| `POST /pos/terminal/pair`, `GET /pos/terminal`, `POST /pos/session` | Cihaz anahtarı | Eşleme, terminal ve personel listesi, PIN girişi |
+| `GET /pos/session`, `GET /pos/menu/terminal` (ETag), `POST/GET /pos/tickets`, `GET /pos/tickets/:id`, `POST /pos/tickets/:id/commands` | Cihaz + personel oturumu | Satış |
+
+Terminal hataları: 401 `POS_TERMINAL_NOT_PAIRED`, 401 `POS_SESSION_REQUIRED`,
+403 `MODULE_DISABLED` (`POS` ya da `SALES`), 403 `ACCOUNT_READ_ONLY` (yazma),
+403 `POS_BRANCH_CLOSED`, 403 `POS_NOT_ALLOWED`.
+
+## Varsayımlar
+
+- "Şube fiyatı (geçerlilik)" şube başına geçerli fiyat ve satış durumu
+  olarak yapıldı; ileri tarihli fiyat planlama yok (fiyat geçmişi fiyat
+  değişikliği kaydında).
+- POS-1'de açık adisyondan kalem çıkarmak gerekçe istemez (ödemeden önceki
+  sepet düzeltmesi); her çıkarma olay günlüğünde kişi ve zamanla durur.
+  Gerekçeli kalem silme, ikram, indirim ve iptal POS-4'te.
+- Kişi terminalde adına dokunup PIN girer (PIN-yalnız giriş yok); PIN'ler
+  hesapta tekil olmak zorunda değildir.
+- Modül fiyatı öneridir (₺490/şube/ay).
+
+## Sahte sağlayıcı ve gerçek entegrasyona kalanlar
+
+POS-1 gerçek cihaz gerektirmez: kart ödemesi "kart" yöntemiyle kaydedilir,
+terminal sorgusu yoktur (POS-5'te `CARD_TERMINAL_DRIVER`). ÖKC/yazarkasa,
+fiş yazdırma ve satış e-belgesi bu aşamada yoktur (POS-6, POS-9).
+
+## POS-2 için notlar
+
+- Seçimli kalem: `PosTicketLine`'a `parentLineId` eklenip `ADD_ITEM`
+  seçimlerle genişletilir; `ticketToSale` (`pos/mirror.ts`) alt satırları
+  `inBundle` ile yazar. Toplam ve KDV `pos/money.ts` `totalsOf`'tan.
+- Komut eklemek: `pos.dto.ts` `COMMAND_TYPES` + `tickets.service.ts`
+  `apply` içinde yeni `case`; olay günlüğü ve satış yansıtması ortaktır.
+- Opsiyonun reçete eşi `StockRecipeOption.saleKey` ile, ürününki
+  `PosMenuItem.productKey` ile.

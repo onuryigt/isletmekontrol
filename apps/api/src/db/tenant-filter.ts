@@ -200,6 +200,17 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AiConnectionCall: 'accountId',
   PlanningLimit: 'accountId',
   ShiftSuggestionRun: 'accountId',
+  // POS-1: satış ekranı (docs/pos-1.md).
+  PosTerminal: 'accountId',
+  PosStaffPin: 'accountId',
+  PosMenuCategory: 'accountId',
+  PosMenuItem: 'accountId',
+  PosMenuItemPrice: 'accountId',
+  PosPaymentMethod: 'accountId',
+  PosTicket: 'accountId',
+  PosTicketLine: 'accountId',
+  PosTicketPayment: 'accountId',
+  PosTicketEvent: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

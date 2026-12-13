@@ -1,0 +1,203 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { ApiError } from '../../api/client';
+import type { SaleItem, Ticket } from '../../lib/pos';
+import { CommandQueue } from './commandQueue';
+import { classifyPosError, newOpId } from './posApi';
+import { applyOptimistic, parseMoneyInput, vatOf } from './ticketModel';
+import { createBarcodeBuffer } from './useBarcode';
+
+const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+  id: 't1', number: 7, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: '2026-12-13T09:00:00Z', openedByName: 'Ayşe', closedAt: null, closedByName: null,
+  terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [], ...over,
+});
+
+const noSleep = () => Promise.resolve();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+describe('komut kuyruğu', () => {
+  it('adisyon yoksa önce açar, komutları sırayla ve sunucunun sürümüyle gönderir', async () => {
+    const log: string[] = [];
+    let version = 1;
+    const q = new CommandQueue(null, {
+      open: async (id) => {
+        log.push(`open ${id}`);
+        return { ticket: ticket({ version: 1 }), duplicate: false };
+      },
+      send: async (_tid, body) => {
+        log.push(`${body.type} v${body.version}`);
+        await new Promise((r) => setTimeout(r, 5));
+        version++;
+        return { ticket: ticket({ version }), duplicate: false };
+      },
+      sleep: noSleep,
+    });
+    const a = q.run({ type: 'ADD_ITEM', menuItemId: 'i1' });
+    const b = q.run({ type: 'ADD_ITEM', menuItemId: 'i2' });
+    expect(q.pending).toBe(2);
+    await Promise.all([a, b]);
+    expect(log[0]).toMatch(/^open [0-9a-f-]{36}$/);
+    expect(log.slice(1)).toEqual(['ADD_ITEM v1', 'ADD_ITEM v2']);
+    expect(q.ticket?.version).toBe(3);
+    expect(q.pending).toBe(0);
+  });
+
+  it('ağ hatasında aynı clientOpId ile yeniden dener', async () => {
+    const ids: string[] = [];
+    let fails = 2;
+    const sleep = vi.fn(noSleep);
+    const q = new CommandQueue(ticket(), {
+      open: async () => {
+        throw new Error('çağrılmamalı');
+      },
+      send: async (_tid, body) => {
+        ids.push(body.clientOpId);
+        if (fails-- > 0) throw new ApiError(0, 'Sunucuya ulaşılamadı.');
+        return { ticket: ticket({ version: 2 }), duplicate: true };
+      },
+      sleep,
+    });
+    const t = await q.run({ type: 'DISCARD' });
+    expect(t.version).toBe(2);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(1);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('4xx hatası yeniden denenmez; kuyruk sonraki komutla sürer', async () => {
+    const send = vi.fn(async (_tid: string, body: { type: string; version: number }) => {
+      if (body.type === 'ADD_ITEM') throw new ApiError(400, 'Barkod bulunamadı: 123', 'POS_ITEM_NOT_FOUND');
+      return { ticket: ticket({ version: body.version + 1 }), duplicate: false };
+    });
+    const q = new CommandQueue(ticket(), { open: vi.fn(), send, sleep: noSleep });
+    await expect(q.run({ type: 'ADD_ITEM', barcode: '123' })).rejects.toThrow('Barkod bulunamadı');
+    await expect(q.run({ type: 'SET_CUSTOMER', customer: null })).resolves.toMatchObject({ version: 2 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('409 sürüm çatışmasında gövdedeki adisyonu alır', async () => {
+    const fresh = ticket({ version: 5, total: 4000 });
+    const onTicket = vi.fn();
+    const q = new CommandQueue(ticket(), {
+      open: vi.fn(),
+      send: async () => {
+        throw new ApiError(409, 'Adisyon başka bir işlemle değişti; güncel hali yüklendi.', 'TICKET_VERSION', { ticket: fresh });
+      },
+      onTicket,
+      sleep: noSleep,
+    });
+    await expect(q.run({ type: 'ADD_ITEM', menuItemId: 'i1' })).rejects.toMatchObject({ code: 'TICKET_VERSION' });
+    expect(q.ticket).toEqual(fresh);
+    expect(onTicket).toHaveBeenCalledWith(fresh);
+  });
+
+  it('açılış ağ hatasıyla düşerse sonraki denemede aynı açılış kimliği kullanılır', async () => {
+    const openIds: string[] = [];
+    let fail = true;
+    const q = new CommandQueue(null, {
+      open: async (id) => {
+        openIds.push(id);
+        if (fail) throw new ApiError(0, 'Sunucuya ulaşılamadı.');
+        return { ticket: ticket(), duplicate: false };
+      },
+      send: async (_t, b) => ({ ticket: ticket({ version: b.version + 1 }), duplicate: false }),
+      retryDelays: [],
+      sleep: noSleep,
+    });
+    await expect(q.run({ type: 'ADD_ITEM', menuItemId: 'x' })).rejects.toThrow();
+    fail = false;
+    await q.run({ type: 'ADD_ITEM', menuItemId: 'x' });
+    expect(openIds).toHaveLength(2);
+    expect(openIds[0]).toBe(openIds[1]);
+  });
+});
+
+describe('barkod tamponu', () => {
+  it('hızlı dizi + Enter okuma sayılır', () => {
+    const onScan = vi.fn();
+    const b = createBarcodeBuffer({ onScan });
+    let t = 1000;
+    for (const ch of '8690000000017') b.key(ch, (t += 10));
+    expect(b.key('Enter', (t += 10))).toBe(true);
+    expect(onScan).toHaveBeenCalledWith('8690000000017');
+  });
+
+  it('insan hızında yazı okuma sayılmaz; yavaş karakter tamponu baştan başlatır', () => {
+    const onScan = vi.fn();
+    const b = createBarcodeBuffer({ onScan });
+    let t = 0;
+    for (const ch of '12345') b.key(ch, (t += 150));
+    expect(b.key('Enter', (t += 150))).toBe(false);
+    expect(onScan).not.toHaveBeenCalled();
+    // Yavaş "x" sonra hızlı dizi: yalnız hızlı kısım okunur.
+    const onScan2 = vi.fn();
+    const c = createBarcodeBuffer({ onScan: onScan2 });
+    c.key('x', 0);
+    for (const [i, ch] of [...'40063'].entries()) c.key(ch, 500 + i * 8);
+    c.key('Enter', 545);
+    expect(onScan2).toHaveBeenCalledWith('40063');
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('kısa dizi ve Shift gibi tuşlar okuma bitirmez', () => {
+    const onScan = vi.fn();
+    const b = createBarcodeBuffer({ onScan, minLength: 4 });
+    b.key('A', 0);
+    b.key('Shift', 5);
+    b.key('B', 10);
+    expect(b.key('Enter', 15)).toBe(false);
+    b.key('Shift', 20);
+    for (const [i, ch] of [...'AB12'].entries()) b.key(ch, 30 + i * 5);
+    expect(b.key('Enter', 55)).toBe(true);
+    expect(onScan).toHaveBeenCalledWith('AB12');
+  });
+});
+
+describe('iyimser adisyon ve yardımcılar', () => {
+  const items = new Map<string, SaleItem>([
+    ['cay', { id: 'cay', categoryId: null, name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0 }],
+  ]);
+
+  it('bekleyen ürün ekleme satır ekler ya da adedi artırır; toplam ve KDV yeniden hesaplanır', () => {
+    const a = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }], items)!;
+    expect(a.lines).toHaveLength(1);
+    expect(a.lines[0].pending).toBe(true);
+    expect(a.total).toBe(1500);
+    const b = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, { opId: 'o2', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }], items)!;
+    expect(b.lines).toHaveLength(1);
+    expect(b.lines[0].quantity).toBe(2);
+    expect(b.total).toBe(3000);
+    expect(b.taxTotal).toBe(vatOf(3000, 1000));
+  });
+
+  it('vatOf sunucuyla aynı: 110 TL %10 → 10 TL', () => {
+    expect(vatOf(11_000, 1000)).toBe(1000);
+    expect(vatOf(1500, 0)).toBe(0);
+  });
+
+  it('para girişi Türkçe yazımı anlar', () => {
+    expect(parseMoneyInput('200')).toBe(20_000);
+    expect(parseMoneyInput('12,5')).toBe(1250);
+    expect(parseMoneyInput('1.250,50')).toBe(125_050);
+    expect(parseMoneyInput('₺ 20')).toBe(2000);
+    expect(parseMoneyInput('abc')).toBeNull();
+    expect(parseMoneyInput('')).toBeNull();
+  });
+
+  it('clientOpId UUID biçiminde; hata türleri sınıflanır', () => {
+    expect(newOpId()).toMatch(UUID);
+    const orig = globalThis.crypto.randomUUID;
+    try {
+      (globalThis.crypto as { randomUUID?: unknown }).randomUUID = undefined;
+      expect(newOpId()).toMatch(UUID);
+    } finally {
+      (globalThis.crypto as { randomUUID?: unknown }).randomUUID = orig;
+    }
+    expect(classifyPosError(new ApiError(401, 'x', 'POS_TERMINAL_NOT_PAIRED'))).toBe('unpaired');
+    expect(classifyPosError(new ApiError(401, 'x', 'POS_SESSION_REQUIRED'))).toBe('session');
+    expect(classifyPosError(new ApiError(403, 'x', 'MODULE_DISABLED'))).toBe('module');
+    expect(classifyPosError(new ApiError(403, 'x', 'POS_BRANCH_CLOSED'))).toBe('blocked');
+    expect(classifyPosError(new ApiError(0, 'x'))).toBe('network');
+    expect(classifyPosError(new ApiError(400, 'x', 'POS_ITEM_NOT_FOUND'))).toBe('other');
+  });
+});

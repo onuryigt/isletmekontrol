@@ -117,6 +117,9 @@ export const PERMISSIONS = [
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },
+  // Satış ekranı (POS-1, POS modülü). Katalogu işletme düzeyinde düzenlemek için POS_MANAGE işletmeyi kapsamalıdır.
+  { key: 'POS_SELL', label: 'Satış ekranında satış yap (terminalde PIN ile)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_MANAGE', label: 'Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

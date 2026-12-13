@@ -1,0 +1,113 @@
+/**
+ * Adisyon komut kuyruğu (çerçeveden bağımsız, test edilebilir).
+ *
+ * - Komutlar adisyon başına SIRAYLA gider; her biri bir öncekinin sunucudan
+ *   dönen sürümüyle (`version`) gönderilir.
+ * - Her komutun `clientOpId`'si kuyruğa girerken bir kez üretilir. Ağ hatası
+ *   ya da geçici sunucu hatasında AYNI kimlikle yeniden denenir; sunucu
+ *   tekrarı tek uygular.
+ * - 409'da (TICKET_VERSION / TICKET_CLOSED) gövdedeki güncel adisyon alınır
+ *   ve hata çağırana iletilir; komut kendiliğinden yeniden uygulanmaz.
+ * - Adisyon yoksa ilk komuttan önce açılır (POST /pos/tickets).
+ */
+import type { Ticket, TicketCommand, TicketResult } from '../../lib/pos';
+import { type CommandBody, conflictTicket, isRetryable, newOpId } from './posApi';
+
+export interface CommandQueueOptions {
+  open(clientOpId: string): Promise<TicketResult>;
+  send(ticketId: string, body: CommandBody): Promise<TicketResult>;
+  /** Sunucudan gelen her güncel adisyon (başarı ya da çatışma). */
+  onTicket?(ticket: Ticket): void;
+  /** Yeniden deneme bekleme süreleri (ms); uzunluğu deneme sayısıdır. */
+  retryDelays?: number[];
+  sleep?(ms: number): Promise<void>;
+  newId?(): string;
+}
+
+export const DEFAULT_RETRY_DELAYS = [400, 1200, 3000];
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export class CommandQueue {
+  private current: Ticket | null;
+  private tail: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
+  /** Açılış isteğinin kimliği: başarısız olursa sonraki denemede aynısı kullanılır. */
+  private openOpId: string | null = null;
+
+  constructor(
+    ticket: Ticket | null,
+    private readonly opts: CommandQueueOptions,
+  ) {
+    this.current = ticket;
+  }
+
+  get ticket(): Ticket | null {
+    return this.current;
+  }
+
+  /** Kuyrukta bekleyen ya da gönderilmekte olan komut sayısı. */
+  get pending(): number {
+    return this.waiting;
+  }
+
+  /** Dışarıdan gelen güncel hal (ör. yeniden yükleme); yalnız daha yeni sürüm alınır. */
+  adopt(ticket: Ticket) {
+    if (this.current && ticket.id !== this.current.id) return;
+    if (!this.current || ticket.version >= this.current.version) {
+      this.current = ticket;
+      this.opts.onTicket?.(ticket);
+    }
+  }
+
+  /** Komutu kuyruğa ekler; sunucunun uyguladığı adisyonla çözülür. */
+  run(cmd: TicketCommand, clientOpId: string = (this.opts.newId ?? newOpId)()): Promise<Ticket> {
+    this.waiting++;
+    const job = this.tail.then(() => this.execute(cmd, clientOpId));
+    this.tail = job.catch(() => undefined);
+    return job.finally(() => {
+      this.waiting--;
+    });
+  }
+
+  private async withRetry<T>(fn: () => Promise<T>): Promise<T> {
+    const delays = this.opts.retryDelays ?? DEFAULT_RETRY_DELAYS;
+    const sleep = this.opts.sleep ?? defaultSleep;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        if (attempt < delays.length && isRetryable(err)) {
+          await sleep(delays[attempt]);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private async execute(cmd: TicketCommand, clientOpId: string): Promise<Ticket> {
+    if (!this.current) {
+      const openId = (this.openOpId ??= (this.opts.newId ?? newOpId)());
+      const opened = await this.withRetry(() => this.opts.open(openId));
+      this.openOpId = null;
+      this.current = opened.ticket;
+      this.opts.onTicket?.(opened.ticket);
+    }
+    const ticket = this.current;
+    const body: CommandBody = { ...cmd, clientOpId, version: ticket.version };
+    try {
+      const res = await this.withRetry(() => this.opts.send(ticket.id, body));
+      this.current = res.ticket;
+      this.opts.onTicket?.(res.ticket);
+      return res.ticket;
+    } catch (err) {
+      const fresh = conflictTicket(err);
+      if (fresh && fresh.id === ticket.id) {
+        this.current = fresh;
+        this.opts.onTicket?.(fresh);
+      }
+      throw err;
+    }
+  }
+}

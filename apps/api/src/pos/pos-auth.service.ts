@@ -1,0 +1,136 @@
+/**
+ * Satış terminalinin kimliği (POS-1). Terminal uçlarında kişi oturumu yoktur:
+ *
+ *  - `Authorization: Bearer ipt_...` cihaz anahtarı terminali (hesap, şube) bulur;
+ *  - `X-Pos-Session: pss_...` personel oturumu, PIN ile alınır.
+ *
+ * Her istekte denetlenir: hesap salt okunur değil (yazma isteğinde), POS ve
+ * Satış modülleri açık, şube kapatılmamış, personel etkin ve şubeyi kapsayan
+ * POS_SELL yetkisi var, PIN değişmemiş. Çözümden sonra her şey o hesabın
+ * bağlamında, satır düzeyi güvenlik altında çalışır.
+ */
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { AccessService } from '../access/access.service';
+import { effectiveAccountState } from '../billing/account-state';
+import { PrismaService } from '../db/prisma.service';
+import { moduleDisabled } from '../modules/errors';
+import { loadModuleState } from '../modules/module-state';
+import { pinVersion, verifyStaffSession } from './pin';
+
+export const TERMINAL_TOKEN_PREFIX = 'ipt_';
+const LAST_SEEN_EVERY_MS = 2 * 60_000;
+
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export interface TerminalCtx {
+  accountId: string;
+  businessId: string;
+  branchId: string;
+  terminalId: string;
+  terminalName: string;
+  branchName: string;
+  businessName: string;
+  timezone: string;
+  currency: string;
+}
+
+export interface StaffCtx extends TerminalCtx {
+  membershipId: string;
+  userId: string;
+  staffName: string;
+  access: Access;
+}
+
+function bearer(header: unknown): string | null {
+  if (typeof header !== 'string') return null;
+  const m = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return m ? m[1] : null;
+}
+
+const notPaired = (message = 'Bu cihaz satış terminali olarak eşlenmemiş.') =>
+  new UnauthorizedException({ statusCode: 401, code: 'POS_TERMINAL_NOT_PAIRED', message });
+const noSession = (message = 'Personel girişi gerekli. PIN ile giriş yapın.') =>
+  new UnauthorizedException({ statusCode: 401, code: 'POS_SESSION_REQUIRED', message });
+
+@Injectable()
+export class PosAuthService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly accessService: AccessService,
+  ) {}
+
+  /** Cihaz anahtarı → terminal; hesap, modül ve şube durumu denetlenir. */
+  async terminal(authorization: unknown, opts: { write?: boolean; now?: number } = {}): Promise<TerminalCtx> {
+    const now = opts.now ?? Date.now();
+    const raw = bearer(authorization);
+    if (!raw || !raw.startsWith(TERMINAL_TOKEN_PREFIX) || raw.length > 200) throw notPaired();
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ terminal_id: string; account_id: string; branch_id: string }[]>(
+        Prisma.sql`SELECT terminal_id, account_id, branch_id FROM pos_terminal_resolve(${sha256(raw)})`,
+      ),
+    );
+    const hit = rows[0];
+    if (!hit) throw notPaired('Bu terminalin eşlemesi kaldırılmış. Panelden yeni kod alıp yeniden eşleyin.');
+    return this.db.run({ accountId: hit.account_id }, async (tx) => {
+      const [account, t, modules] = await Promise.all([
+        tx.account.findUnique({ where: { id: hit.account_id } }),
+        tx.posTerminal.findUnique({
+          where: { id: hit.terminal_id },
+          include: { branch: { select: { name: true, archivedAt: true, timezone: true, businessId: true, business: { select: { name: true, archivedAt: true, timezone: true, currency: true } } } } },
+        }),
+        loadModuleState(tx, hit.account_id, new Date(now)),
+      ]);
+      if (!account || !t) throw notPaired();
+      const state = effectiveAccountState(account, new Date(now));
+      if (state.status === 'SUSPENDED') throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_SUSPENDED', message: 'Hesap askıya alınmış; satış yapılamıyor.' });
+      if (opts.write && state.status !== 'TRIAL' && state.status !== 'ACTIVE') {
+        throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: 'Hesap şu an salt okunur; satış yapılamıyor. Hesap sahibine haber verin.' });
+      }
+      if (!modules.active.includes('POS')) throw moduleDisabled('POS');
+      if (!modules.active.includes('SALES')) throw moduleDisabled('SALES');
+      if (t.branch.archivedAt || t.branch.business.archivedAt) {
+        throw new ForbiddenException({ statusCode: 403, code: 'POS_BRANCH_CLOSED', message: 'Şube kapatılmış; bu terminal kullanılamıyor.' });
+      }
+      if (!t.lastSeenAt || now - t.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) {
+        await tx.posTerminal.update({ where: { id: t.id }, data: { lastSeenAt: new Date(now) } });
+      }
+      return {
+        accountId: hit.account_id,
+        businessId: t.branch.businessId,
+        branchId: t.branchId,
+        terminalId: t.id,
+        terminalName: t.name,
+        branchName: t.branch.name,
+        businessName: t.branch.business.name,
+        timezone: t.branch.timezone ?? t.branch.business.timezone,
+        currency: t.branch.business.currency,
+      };
+    });
+  }
+
+  /** Terminal + personel oturumu. */
+  async staff(authorization: unknown, session: unknown, opts: { write?: boolean; now?: number } = {}): Promise<StaffCtx> {
+    const now = opts.now ?? Date.now();
+    const term = await this.terminal(authorization, opts);
+    const claims = verifyStaffSession(session, now);
+    if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) throw noSession();
+    const member = await this.db.run({ accountId: term.accountId }, async (tx) =>
+      tx.membership.findUnique({
+        where: { id: claims.m },
+        select: { id: true, status: true, userId: true, user: { select: { fullName: true } }, posStaffPin: { select: { pinHash: true } } },
+      }),
+    );
+    if (!member || member.status !== 'ACTIVE' || !member.posStaffPin || pinVersion(member.posStaffPin.pinHash) !== claims.v) {
+      throw noSession('Oturum geçersiz (PIN değişti ya da kişi pasif). Yeniden giriş yapın.');
+    }
+    const loaded = await this.accessService.load(member.userId, term.accountId);
+    if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: term.branchId, businessId: term.businessId })) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_NOT_ALLOWED', message: 'Bu şubede satış yapma yetkiniz yok.' });
+    }
+    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access };
+  }
+}

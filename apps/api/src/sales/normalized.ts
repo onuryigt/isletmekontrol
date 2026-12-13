@@ -33,6 +33,8 @@ export interface NormalizedItem {
   discountName?: string | null;
   discountReason?: string | null;
   note?: string | null;
+  /** POS-1: satış ekranının sabit ürün anahtarı (ad değişse de aynı kalır). Verilmezse ad ve koddan türetilir. */
+  productKey?: string | null;
 }
 
 /** Fişten silinen kalem (38. aşama): satış sayılmaz, ayrı saklanır. */
@@ -129,6 +131,8 @@ export interface NormalizedSale {
   guestCount?: number | null;
   /** 55. aşama: müşteri (telefon ya da sadakat kart kodu); yazılırken özetlenir. */
   customer?: string | null;
+  /** POS-1: önceden özetlenmiş müşteri (ham telefon saklanmaz). Verilirse `customer`ın yerine geçer. */
+  customerRef?: string | null;
   /** Satış kanalı: kasadaki adı. */
   channel?: string | null;
   orderType?: OrderType | null;
