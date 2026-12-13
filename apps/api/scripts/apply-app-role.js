@@ -72,6 +72,9 @@ async function applyAppRole(databaseUrl, role) {
       // Platform işlem kaydı da yalnızca eklenir.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "platform_audit_logs" FROM ${r}`,
       `REVOKE DELETE, TRUNCATE ON TABLE "platform_view_sessions" FROM ${r}`,
+      // POS-1: satış terminali çözümü; adisyon olay günlüğü yalnızca eklenir ve okunur.
+      `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text) TO ${r}`,
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

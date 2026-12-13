@@ -133,6 +133,16 @@ export const MODULES = [
     permissions: ['AI_USE', 'AI_MANAGE'],
     requires: [],
   },
+  {
+    key: 'POS',
+    label: 'Satış ekranı',
+    category: 'sales',
+    description:
+      'Kendi satış ekranınız: dokunmatik ve klavyeyle hızlı satış, şubeye göre fiyatlı satış kataloğu (kategori, ürün, KDV, barkod, renk ve sıra), nakit, kart ve yemek kartı ödemesi, para üstü; terminal eşleme ve personel PIN girişi. Her satış Satışlar, Fişler ve satış raporlarına anında düşer; reçete bağlıysa stoktan, müşteri girildiyse sadakatten işlenir. Satış ve kasa modülü de açık olmalı. Kapatınca terminaller satış yapamaz, kayıtlar silinmez.',
+    defaultEnabled: false,
+    permissions: ['POS_SELL', 'POS_MANAGE'],
+    requires: ['SALES'],
+  },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]['key'];

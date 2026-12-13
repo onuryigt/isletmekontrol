@@ -385,6 +385,28 @@ export const AUDIT_ACTIONS = {
   'support.ticket_reopened': 'Destek talebi yeniden açıldı',
   'hr_score.settings_updated': 'İK karnesi ağırlıkları değişti',
   'audit.exported': 'İşlem geçmişi dışa aktarıldı',
+  // POS-1: satış ekranı.
+  'pos.terminal_created': 'Satış terminali eklendi',
+  'pos.terminal_updated': 'Satış terminalinin adı değişti',
+  'pos.terminal_pairing_code': 'Satış terminali için eşleme kodu alındı',
+  'pos.terminal_paired': 'Satış terminali eşlendi',
+  'pos.terminal_revoked': 'Satış terminali kaldırıldı',
+  'pos.pin_set': 'Satış ekranı PIN\'i belirlendi',
+  'pos.pin_cleared': 'Satış ekranı PIN\'i kaldırıldı',
+  'pos.pin_locked': 'Satış ekranı PIN\'i hatalı denemeyle kilitlendi',
+  'pos.menu_category_created': 'Satış ekranına kategori eklendi',
+  'pos.menu_category_updated': 'Satış ekranı kategorisi değişti',
+  'pos.menu_category_archived': 'Satış ekranı kategorisi arşivlendi',
+  'pos.item_created': 'Satış kataloğuna ürün eklendi',
+  'pos.item_updated': 'Satış kataloğundaki ürün değişti',
+  'pos.item_archived': 'Satış kataloğundaki ürün arşivlendi',
+  'pos.item_restored': 'Satış kataloğundaki ürün arşivden geri alındı',
+  'pos.item_relinked': 'Katalog ürününün reçete / ürün bağı değişti',
+  'pos.items_imported': 'Kasadan gelen ürünler kataloğa eklendi',
+  'pos.branch_price_set': 'Ürünün şube fiyatı ya da satış durumu değişti',
+  'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
+  'pos.payment_method_updated': 'Satış ekranı ödeme yöntemi değişti',
+  'pos.payment_method_archived': 'Satış ekranı ödeme yöntemi arşivlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
