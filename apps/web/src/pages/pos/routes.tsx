@@ -12,7 +12,6 @@ import type { PermissionKey } from '../../lib/permissions';
 const PosCatalogPage = lazy(() => import('../panel/pos/PosCatalogPage').then((m) => ({ default: m.PosCatalogPage })));
 const PosPaymentMethodsPage = lazy(() => import('../panel/pos/PosPaymentMethodsPage').then((m) => ({ default: m.PosPaymentMethodsPage })));
 const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then((m) => ({ default: m.PosTerminalsPage })));
-const PosOptionsPage = lazy(() => import('../panel/pos/PosOptionsPage').then((m) => ({ default: m.PosOptionsPage })));
 const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
 const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
 
@@ -20,7 +19,6 @@ type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/katalog', permission: 'POS_MANAGE', Page: PosCatalogPage },
-  { path: 'satis-ekrani/secenekler', permission: 'POS_MANAGE', Page: PosOptionsPage },
   { path: 'satis-ekrani/odeme-yontemleri', permission: 'POS_MANAGE', Page: PosPaymentMethodsPage },
   { path: 'satis-ekrani/terminaller', permission: 'POS_MANAGE', Page: PosTerminalsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
