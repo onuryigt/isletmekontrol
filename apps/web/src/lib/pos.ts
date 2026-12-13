@@ -214,6 +214,13 @@ export interface MenuItem {
   barcodes: string[];
   nameI18n: Record<string, string>;
   scheduledPrices: ScheduledPrice[];
+  // ---- POS-2b ----
+  /** Koşullu gruplar: grup → bu seçeneklerden biri seçilince sorulur (koşulsuz grup yazılmaz). */
+  optionGroupConditions?: Record<string, string[]>;
+  /** "Seçenekleri adet boyunca dağıt": birden çok adet eklenirken her adedin seçimi ayrı sorulur (yalnız ITEM). */
+  splitOptionsPerUnit?: boolean;
+  /** Menü ürünü fişte tek satır basılır (yalnız SET; basım POS-6). */
+  printAsSingleLine?: boolean;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -234,6 +241,8 @@ export interface OptionAdmin {
   barcode: string | null;
   /** Bağlı stok reçetesi opsiyonu ve maliyeti (kuruş). */
   stock: { optionId: string; label: string; cost: number | null } | null;
+  /** POS-2b: dil → ad (yalnız dolu diller). Eski yanıtta yok. */
+  nameI18n?: Record<string, string>;
 }
 
 /** GET /pos/option-groups?businessId= → { groups } */
@@ -254,6 +263,8 @@ export interface OptionGroupAdmin {
   options: OptionAdmin[];
   /** Bu grubu kullanan ürünler. */
   items: { id: string; name: string }[];
+  /** POS-2b: dil → ad. */
+  nameI18n?: Record<string, string>;
 }
 
 /** POST /pos/option-groups ve PATCH /pos/option-groups/:id gövdesindeki seçenek. `id` yoksa yeni; listede olmayan eski seçenek arşivlenir. */
@@ -267,6 +278,8 @@ export interface OptionInput {
   barcode?: string | null;
   /** Stok reçetesi opsiyonuna bağla; null bağı kaldırır; verilmezse değişmez. */
   stockOptionId?: string | null;
+  /** POS-2b: dil → ad; boş metin o dili siler. */
+  nameI18n?: Record<string, string>;
 }
 
 /** GET /pos/option-groups/stock-options?businessId= → { options } */
@@ -293,6 +306,27 @@ export interface SetSlotAdmin {
   updatedByName: string | null;
   items: { menuItemId: string; name: string; listPrice: number; archived: boolean; priceDelta: number; isDefault: boolean; active: boolean }[];
   usedBy: { id: string; name: string; alternativeGroup: string | null }[];
+  /** POS-2b: dil → ad. */
+  nameI18n?: Record<string, string>;
+}
+
+/** POST /pos/option-groups/from-stock yanıtı (POS-2b: stok kartından ürünlere seçenek). */
+export interface StockOptionResult {
+  groupId: string;
+  optionId: string;
+  saleKey: string;
+  /** Seçilen ürün sayısı. */
+  items: number;
+  /** Gruba yeni bağlanan ürün sayısı (önceden bağlı olanlar sayılmaz). */
+  linked: number;
+  /** Reçetesi olmadığı için açılan menü reçetesi sayısı. */
+  recipesCreated: number;
+}
+
+/** PUT /pos/menu/items/:id/option-groups gövdesindeki koşul. */
+export interface GroupCondition {
+  groupId: string;
+  showWhenOptionIds: string[];
 }
 
 /** GET /pos/note-presets?businessId= → { notes } */
@@ -394,6 +428,13 @@ export interface SaleItem {
   imageUrl?: string | null;
   /** Ek barkodlar; okutulunca aynı ürün eklenir. */
   barcodes?: string[];
+  // ---- POS-2b (eski önbellekteki pakette yok) ----
+  /** Koşullu gruplar: grup → bu seçeneklerden biri seçiliyken sorulur. */
+  conditions?: Record<string, string[]>;
+  /** Birden çok adet eklenirken her adedin seçimi ayrı sorulur. */
+  splitOptionsPerUnit?: boolean;
+  /** Menü ürünü fişte tek satır (basım POS-6). */
+  printAsSingleLine?: boolean;
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
@@ -409,6 +450,12 @@ export interface SaleOptionGroup {
   maxSelect: number | null;
   allowRepeat: boolean;
   options: { id: string; name: string; priceDelta: number; isDefault: boolean }[];
+  /**
+   * POS-2b: bu üründe grup yalnız bu seçeneklerden biri seçiliyken sorulur.
+   * Pakette gelmez (koşul ürünün bağına aittir); `resolveGroups` ürünün
+   * `conditions` alanından doldurur.
+   */
+  showWhen?: string[];
 }
 
 export interface SaleSlot {
@@ -419,7 +466,7 @@ export interface SaleSlot {
   maxSelect: number;
   allowRepeat: boolean;
   alternativeGroup: string | null;
-  components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[] }[];
+  components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]> }[];
 }
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
@@ -491,6 +538,13 @@ export interface ComponentPick {
   options?: OptionPick[];
 }
 
+/** POS-2b: "adet boyunca dağıt" eklemesinde bir adedin seçimi. */
+export interface UnitSelection {
+  options?: OptionPick[];
+  components?: ComponentPick[];
+  note?: string | null;
+}
+
 export interface TicketPayment {
   id: string;
   kind: PaymentKind;
@@ -537,7 +591,7 @@ export interface TicketResult {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
-  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
+  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[] }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
   | { type: 'SET_QUANTITY'; lineId: string; quantity: number }

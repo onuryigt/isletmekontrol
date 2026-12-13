@@ -55,9 +55,10 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
-import { type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
+import { type GroupCondition, type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
 import { categoryTree, i18nPayload, type Lang, SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import {
+  conditionList,
   lonelyAlternatives,
   marginRangeText,
   marginStatus,
@@ -65,6 +66,7 @@ import {
   netPrice,
   POS_LINKS_INVALIDATE,
   POS_MENU_INVALIDATE,
+  sameConditions,
   TAX_CHOICES,
   taxBpOf,
   usePosLinkOptions,
@@ -720,6 +722,10 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   const [problem, setProblem] = useState<string | null>(null);
   const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'ITEM');
   const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
+  // ---- POS-2b ----
+  const [conditions, setConditions] = useState<Record<string, string[]>>(item?.optionGroupConditions ?? {});
+  const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
+  const [singleLine, setSingleLine] = useState(item?.printAsSingleLine ?? false);
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
   // ---- POS-1b ----
@@ -731,13 +737,15 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   const isSet = kind === 'SET';
   const initialGroups = item?.kind === 'ITEM' ? item.optionGroupIds : [];
   const initialSlots = item?.kind === 'SET' ? item.setSlots : [];
-  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]));
+  const initialConditions = item?.kind === 'ITEM' ? (item.optionGroupConditions ?? {}) : {};
+  // Koşul değişse de bağlar yeniden gönderilir (PUT her zaman tam koşul listesiyle).
+  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions));
   const slotsChanged =
     isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
   // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
   const createdId = useRef<string | null>(null);
   const links = usePosLinkOptions(businessId, !isSet);
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: string[] | null; slots: SlotLink[] | null }) => {
+  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[] } | null; slots: SlotLink[] | null }) => {
     const id = item?.id ?? createdId.current;
     let savedId = id;
     if (id) {
@@ -747,7 +755,8 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
       const created = await api.post<PosMenuItem>('/pos/menu/items', v.body);
       savedId = createdId.current = created.id;
     }
-    if (v.groups) await api.put(`/pos/menu/items/${savedId}/option-groups`, { groupIds: v.groups });
+    // POS-2b: koşullar her seferinde tam liste (verilmezse sunucu bütün koşulları kaldırır).
+    if (v.groups) await api.put(`/pos/menu/items/${savedId}/option-groups`, v.groups);
     if (v.slots) await api.put(`/pos/menu/items/${savedId}/set-slots`, { slots: v.slots });
     // Yeni üründe seçilen görsel ürün açıldıktan sonra yüklenir.
     if (!id && pendingImage.current) {
@@ -803,6 +812,9 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
     if (cleanBarcodes.length !== beforeBarcodes.length || cleanBarcodes.some((b, i) => b !== beforeBarcodes[i])) body.barcodes = cleanBarcodes;
     const names = i18nPayload(i18n, item?.nameI18n ?? {});
     if (names) body.nameI18n = names;
+    // POS-2b: adet boyunca dağıt (ürün), fişte tek satır (menü ürünü).
+    if (!isSet && splitUnits !== (item?.splitOptionsPerUnit ?? false)) body.splitOptionsPerUnit = splitUnits;
+    if (isSet && singleLine !== (item?.printAsSingleLine ?? false)) body.printAsSingleLine = singleLine;
     if (item) {
       body.productCategoryId = productCategoryId || null;
       if (priceChanged) body.priceReason = priceReason.trim() || null;
@@ -813,7 +825,7 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
     save.mutate(
       {
         body,
-        groups: groupsChanged ? groupIds : null,
+        groups: groupsChanged ? { groupIds, conditions: conditionList(groupIds, conditions) } : null,
         slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
       },
       { onSuccess: onClose },
@@ -956,10 +968,25 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
             {isSet ? (
               <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
             ) : (
-              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} />
+              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} />
             )}
             {isSet && slots.length === 0 && (
               <Alert severity="warning">Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.</Alert>
+            )}
+            {!isSet ? (
+              <Box>
+                <FormControlLabel control={<Switch checked={splitUnits} onChange={(e) => setSplitUnits(e.target.checked)} />} label="Seçenekleri adet boyunca dağıt" />
+                <Typography variant="body2" color="text.secondary">
+                  Birden çok adet eklenirken her adedin seçimi ayrı sorulur (ör. 3 kahve: biri yulaf sütlü, ikisi laktozsuz). Aynı seçimli adetler adisyonda tek kalem olur.
+                </Typography>
+              </Box>
+            ) : (
+              <Box>
+                <FormControlLabel control={<Switch checked={singleLine} onChange={(e) => setSingleLine(e.target.checked)} />} label="Fişte tek satır yazdır" />
+                <Typography variant="body2" color="text.secondary">
+                  Menü fişte bileşenleriyle değil tek satır olarak yazılır. Fiş basımı sonraki aşamada gelecek; şimdilik yalnız ayar kaydedilir.
+                </Typography>
+              </Box>
             )}
             {!isSet && (
               <TextField

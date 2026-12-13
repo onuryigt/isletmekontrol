@@ -280,22 +280,49 @@ export const barcodeTaken = (err: unknown) => (err instanceof ApiError && err.co
 
 // ---- Diller ----
 
-export function I18nFields({ value, onChange, idPrefix }: { value: Partial<Record<Lang, string>>; onChange(v: Partial<Record<Lang, string>>): void; idPrefix: string }) {
+/**
+ * Diğer dillerdeki adlar (POS-1b; POS-2b'de seçim grubu, seçenek ve menü
+ * bölümünde de). `label` verilirse başlığın erişilebilir adı "<label>: diğer
+ * diller" olur (aynı pencerede birden çok alan varken ayırt etmek için).
+ */
+export function I18nFields({
+  value,
+  onChange,
+  idPrefix,
+  label,
+  maxLength = 120,
+  compact,
+}: {
+  value: Partial<Record<Lang, string>>;
+  onChange(v: Partial<Record<Lang, string>>): void;
+  idPrefix: string;
+  label?: string;
+  maxLength?: number;
+  /** Satır içinde (seçenek satırı): ince başlık, açıklamasız. */
+  compact?: boolean;
+}) {
   const filled = LANGS.filter((l) => (value[l] ?? '').trim()).length;
+  const count = filled ? ` (${filled})` : '';
   return (
     <Accordion disableGutters variant="outlined" sx={{ borderRadius: 2, '&:before': { display: 'none' } }}>
-      <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls={`${idPrefix}-langs`} id={`${idPrefix}-langs-h`} sx={{ minHeight: 48 }}>
-        <Typography>
-          Diğer diller{filled ? ` (${filled})` : ''}
-        </Typography>
+      <AccordionSummary
+        expandIcon={<ExpandMoreIcon />}
+        aria-controls={`${idPrefix}-langs`}
+        id={`${idPrefix}-langs-h`}
+        aria-label={label ? `${label}: diğer diller${count}` : undefined}
+        sx={{ minHeight: compact ? 40 : 48, '& .MuiAccordionSummary-content': compact ? { my: 0.5 } : {} }}
+      >
+        <Typography variant={compact ? 'body2' : 'body1'}>Diğer diller{count}</Typography>
       </AccordionSummary>
       <AccordionDetails id={`${idPrefix}-langs`}>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Menü ve fiş ileride bu dillerde gösterilebilir. Boş bırakılan dilde Türkçe ad kullanılır.
-        </Typography>
+        {!compact && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Menü ve fiş ileride bu dillerde gösterilebilir. Boş bırakılan dilde Türkçe ad kullanılır.
+          </Typography>
+        )}
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ad`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength: 120, lang: l } }} />
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ad`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength, lang: l } }} />
           ))}
         </Stack>
       </AccordionDetails>

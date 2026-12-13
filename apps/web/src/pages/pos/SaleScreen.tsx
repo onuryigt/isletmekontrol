@@ -8,16 +8,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { type SaleItem, type SalePackage, type StaffSession, type Ticket, type TicketCommand, usesChangeCalculator } from '../../lib/pos';
+import { type SaleItem, type SalePackage, type StaffSession, type Ticket, type TicketCommand, type UnitSelection, usesChangeCalculator } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import {
+  itemGroups,
   NEEDS_CHOICE_CODES,
   needsDialog,
   optionSelectionFromChildren,
+  readKeepOpen,
   readLastChoice,
-  resolveGroups,
   type SelectionPayload,
   setSelectionFromChildren,
+  writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
 import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, matchesBarcode } from './CatalogPane';
@@ -39,10 +41,10 @@ import { useTicket } from './useTicket';
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
 type KgState = { mode: 'add'; item: SaleItem } | { mode: 'edit'; item: SaleItem; line: ViewLine };
-type ChoiceResult = SelectionPayload & { note: string | null; quantity: number };
+type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; units?: UnitSelection[] };
 
 let dialogSeq = 0;
 
@@ -119,6 +121,12 @@ export function SaleScreen({
   const [choice, setChoice] = useState<ChoiceDialog | null>(null);
   const [choiceBusy, setChoiceBusy] = useState(false);
   const [choiceError, setChoiceError] = useState<string | null>(null);
+  // POS-2b: "Eklemeden sonra açık kalsın" (bu terminalde hatırlanır).
+  const [keepOpen, setKeepOpenState] = useState(readKeepOpen);
+  const setKeepOpen = useCallback((on: boolean) => {
+    setKeepOpenState(on);
+    writeKeepOpen(on);
+  }, []);
   const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -287,14 +295,25 @@ export function SaleScreen({
       try {
         if (d.mode === 'add') {
           const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
-          const t = await send({ type: 'ADD_ITEM', menuItemId: d.item.id, ...(r.quantity !== 1 ? { quantity: r.quantity } : {}), ...selection, ...(r.note ? { note: r.note } : {}) });
+          // POS-2b: adet boyunca dağıtılmış seçim tek komutta (`units`); aynı seçimli adetleri sunucu birleştirir.
+          const cmd: TicketCommand = r.units?.length
+            ? { type: 'ADD_ITEM', menuItemId: d.item.id, units: r.units }
+            : { type: 'ADD_ITEM', menuItemId: d.item.id, ...(r.quantity !== 1 ? { quantity: r.quantity } : {}), ...selection, ...(r.note ? { note: r.note } : {}) };
+          const t = await send(cmd);
           const line = t.lines.find((l) => !before.has(l.id)) ?? [...t.lines].reverse().find((l) => l.menuItemId === d.item.id);
           if (line) setSelectedLineId(line.id);
         } else {
-          await send({ type: 'UPDATE_LINE', lineId: d.line.id, ...selection, note: r.note });
+          const quantity = r.quantity !== d.line.quantity ? { quantity: r.quantity } : {};
+          await send({ type: 'UPDATE_LINE', lineId: d.line.id, ...selection, ...quantity, note: r.note });
           setSelectedLineId(d.line.id);
         }
         writeLastChoice(d.item.id, selection);
+        // Açık kalsın: aynı ürün varsayılanlarla yeniden (yeni anahtar pencereyi sıfırlar).
+        if (d.mode === 'add' && keepOpen) {
+          const added = r.units?.length ?? r.quantity;
+          setChoice({ mode: 'add', item: d.item, seq: ++dialogSeq, flash: `${added > 1 ? `${added} × ` : ''}${d.item.name} eklendi. Yeni seçim yapabilirsiniz.` });
+          return;
+        }
         setChoice(null);
       } catch (err) {
         if (onFatal(err)) {
@@ -307,7 +326,7 @@ export function SaleScreen({
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, ticket.server, send, onFatal],
+    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -318,7 +337,7 @@ export function SaleScreen({
     const base = { note: line.note, quantity: line.quantity };
     return item.kind === 'SET'
       ? { ...base, set: setSelectionFromChildren(item, line.children ?? [], groupMap), options: undefined }
-      : { ...base, set: undefined, options: optionSelectionFromChildren(resolveGroups(item.groupIds, groupMap), line.children ?? []) };
+      : { ...base, set: undefined, options: optionSelectionFromChildren(itemGroups(item, groupMap), line.children ?? []) };
     // Kalem değişse de açık pencerenin başlangıcı değişmez.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice]);
@@ -684,6 +703,9 @@ export function SaleScreen({
             lastChoice={lastChoice}
             busy={choiceBusy}
             error={choiceError}
+            keepOpen={keepOpen}
+            onKeepOpen={setKeepOpen}
+            flash={choice.mode === 'add' ? choice.flash : null}
             onClose={closeChoice}
             onSubmit={(r) => void submitChoice(r)}
           />
@@ -698,6 +720,9 @@ export function SaleScreen({
             lastChoice={lastChoice}
             busy={choiceBusy}
             error={choiceError}
+            keepOpen={keepOpen}
+            onKeepOpen={setKeepOpen}
+            flash={choice.mode === 'add' ? choice.flash : null}
             onClose={closeChoice}
             onSubmit={(r) => void submitChoice(r)}
           />

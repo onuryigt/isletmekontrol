@@ -3,15 +3,19 @@
  * ekranda uygulanmış gösterilir. Sunucu yanıtı her zaman esastır; bu yalnızca
  * görüntüdür. Para kuralları sunucudaki pos/money.ts ile aynıdır.
  */
-import { lineTotal, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../lib/pos';
+import { type ComponentPick, lineTotal, type OptionPick, type SaleItem, type SaleOptionGroup, type Ticket, type TicketChildLine, type TicketCommand, type TicketLine } from '../../lib/pos';
 import {
+  activeGroupIds,
+  componentGroupsOf,
   defaultOptionSelection,
   defaultSetSelection,
   itemDisplayName,
+  itemGroups,
   itemUnitPrice,
+  mergeUnits,
   needsDialog,
+  type OptionSelection,
   optionSelectionFromPicks,
-  resolveGroups,
   setSelectionFromPicks,
   setUnitPrice,
 } from '../../lib/posOptions';
@@ -74,17 +78,82 @@ export const shownUnitPrice = (l: Pick<TicketLine, 'unitPrice' | 'displayUnitPri
 
 const NO_GROUPS: ReadonlyMap<string, SaleOptionGroup> = new Map();
 
-/** Seçimli eklemenin iyimser adı ve bir adet fiyatı (yalnız görüntü; doğrusu sunucu yanıtında). */
-function configuredPrice(item: SaleItem, cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, groups: ReadonlyMap<string, SaleOptionGroup>) {
-  if (item.kind === 'SET') {
-    const sel = cmd.components ? setSelectionFromPicks(item, cmd.components, groups) : defaultSetSelection(item, groups);
-    return { name: item.name, unitPrice: 0, unit: setUnitPrice(item, sel, groups) };
+let tmpSeq = 0;
+
+/** Seçimin iyimser alt satırları (bir adet için; adet `qty` ile çarpılır). Sunucunun alt satırlarıyla aynı biçim. */
+function optionChildren(gs: readonly SaleOptionGroup[], sel: OptionSelection, qty: number): TicketChildLine[] {
+  const out: TicketChildLine[] = [];
+  const active = activeGroupIds(gs, sel);
+  for (const g of gs) {
+    if (!active.has(g.id)) continue;
+    for (const o of g.options) {
+      const uq = sel[g.id]?.[o.id] ?? 0;
+      if (uq <= 0) continue;
+      const portion = g.kind === 'PORTION';
+      const unitPrice = portion ? 0 : o.priceDelta;
+      out.push({
+        id: `tmp-c${++tmpSeq}`,
+        kind: portion ? 'PORTION' : 'OPTION',
+        name: o.name,
+        groupName: g.name,
+        slotName: null,
+        optionId: o.id,
+        menuItemId: null,
+        unitPrice,
+        priceDelta: o.priceDelta,
+        quantity: uq * qty,
+        unitQuantity: uq,
+        total: unitPrice * uq * qty,
+        children: [],
+      });
+    }
   }
-  const gs = resolveGroups(item.groupIds, groups);
-  const sel = cmd.options ? optionSelectionFromPicks(gs, cmd.options) : defaultOptionSelection(gs);
+  return out;
+}
+
+/** Seçimli eklemenin iyimser adı, bir adet fiyatı ve alt satırları (yalnız görüntü; doğrusu sunucu yanıtında). */
+function configuredLine(item: SaleItem, picks: { options?: OptionPick[]; components?: ComponentPick[] }, groups: ReadonlyMap<string, SaleOptionGroup>, qty: number) {
+  if (item.kind === 'SET') {
+    const sel = picks.components ? setSelectionFromPicks(item, picks.components, groups) : defaultSetSelection(item, groups);
+    const children: TicketChildLine[] = [];
+    for (const s of item.slots) {
+      if (s.alternativeGroup && sel.alt[s.alternativeGroup] !== s.id) continue;
+      for (const c of sel.slots[s.id] ?? []) {
+        const comp = s.components.find((x) => x.menuItemId === c.menuItemId);
+        if (!comp) continue;
+        const gs = componentGroupsOf(comp, groups);
+        const portions = gs.filter((g) => g.kind === 'PORTION').flatMap((g) => g.options.filter((o) => (c.options[g.id]?.[o.id] ?? 0) > 0).map((o) => o.name));
+        // Tekrar seçilen bileşen her adet için ayrı alt satırdır (sunucu gibi).
+        for (let i = 0; i < c.quantity; i++)
+          children.push({
+            id: `tmp-c${++tmpSeq}`,
+            kind: 'COMPONENT',
+            name: portions.length ? `${comp.name} (${portions.join(', ')})` : comp.name,
+            groupName: null,
+            slotName: s.name,
+            optionId: null,
+            menuItemId: comp.menuItemId,
+            unitPrice: 0,
+            priceDelta: comp.priceDelta,
+            quantity: qty,
+            unitQuantity: 1,
+            total: 0,
+            children: optionChildren(gs, c.options, qty),
+          });
+      }
+    }
+    return { name: item.name, unitPrice: 0, unit: setUnitPrice(item, sel, groups), children };
+  }
+  const gs = itemGroups(item, groups);
+  const sel = picks.options ? optionSelectionFromPicks(gs, picks.options) : defaultOptionSelection(gs);
   const unit = itemUnitPrice(item, gs, sel);
   const portion = gs.filter((g) => g.kind === 'PORTION');
-  return { name: itemDisplayName(item.name, gs, sel), unitPrice: itemUnitPrice(item, portion, sel), unit };
+  return { name: itemDisplayName(item.name, gs, sel), unitPrice: itemUnitPrice(item, portion, sel), unit, children: optionChildren(gs, sel, qty) };
+}
+
+/** Alt satırların adedi üst satırın adediyle değişir. */
+function scaleChildren(children: readonly TicketChildLine[], qty: number): TicketChildLine[] {
+  return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: c.unitPrice * c.unitQuantity * qty, children: scaleChildren(c.children, qty) }));
 }
 
 /** Sunucu adisyonu + bekleyen komutlar → ekranda gösterilecek adisyon. */
@@ -98,7 +167,16 @@ export function applyOptimistic(
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
   for (const { opId, cmd } of pending) {
-    if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
+    if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
+      // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
+      const item = items.get(cmd.menuItemId);
+      if (!item) continue;
+      mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
+        const p = configuredLine(item, unit, groups, quantity);
+        lines.push(pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note));
+      });
+      touched = true;
+    } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
       const item = items.get(cmd.menuItemId);
       if (!item) continue;
       const qty = cmd.quantity ?? 1;
@@ -111,30 +189,23 @@ export function applyOptimistic(
         const quantity = l.quantity + qty;
         lines[same] = { ...l, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity) };
       } else {
-        const p = configured ? configuredPrice(item, cmd, groups) : { name: item.name, unitPrice: item.price, unit: item.price };
-        lines.push({
-          id: `tmp-${opId}`,
-          menuItemId: item.id,
-          kind: item.kind ?? 'ITEM',
-          name: p.name,
-          code: item.code,
-          categoryName: null,
-          unitPrice: p.unitPrice,
-          quantity: qty,
-          total: lineTotal(p.unitPrice, qty),
-          taxRateBp: item.taxRateBp,
-          addedByName: '',
-          note: cmd.note?.trim() || null,
-          configKey: null,
-          children: [],
-          displayUnitPrice: p.unit,
-          displayTotal: lineTotal(p.unit, qty),
-          pending: true,
-        });
+        const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: item.price, unit: item.price, children: [] };
+        lines.push(pendingLine(item, `tmp-${opId}`, p, qty, cmd.note));
       }
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
-      lines = lines.map((l) => (l.id === cmd.lineId ? { ...l, pending: true, ...(cmd.note !== undefined ? { note: cmd.note?.trim() || null } : {}) } : l));
+      lines = lines.map((l) => {
+        if (l.id !== cmd.lineId) return l;
+        const quantity = cmd.quantity ?? l.quantity;
+        const item = l.menuItemId ? items.get(l.menuItemId) : undefined;
+        const note = cmd.note !== undefined ? { note: cmd.note?.trim() || null } : {};
+        // Seçim değiştiyse ad, fiyat ve alt satırlar yeniden; yalnız adet değiştiyse ölçeklenir.
+        if (item && (cmd.options || cmd.components)) {
+          const p = configuredLine(item, cmd, groups, quantity);
+          return { ...l, ...note, pending: true, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity) };
+        }
+        return { ...l, ...note, pending: true, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), children: scaleChildren(l.children ?? [], quantity) };
+      });
       touched = true;
     } else if (cmd.type === 'SET_NOTE') {
       lines = lines.map((l) => (l.id === cmd.lineId ? { ...l, note: cmd.note?.trim() || null } : l));
@@ -144,7 +215,9 @@ export function applyOptimistic(
         cmd.quantity <= 0
           ? lines.filter((l) => l.id !== cmd.lineId)
           : lines.map((l) =>
-              l.id === cmd.lineId ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity) } : l,
+              l.id === cmd.lineId
+                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity) }
+                : l,
             );
       touched = true;
     } else if (cmd.type === 'REMOVE_LINE') {
@@ -155,6 +228,28 @@ export function applyOptimistic(
   const base = ticket ?? EMPTY;
   if (!touched) return base;
   return { ...base, lines, ...retotal(lines) };
+}
+
+function pendingLine(item: SaleItem, id: string, p: { name: string; unitPrice: number; unit: number; children: TicketChildLine[] }, qty: number, note: string | null | undefined): ViewLine {
+  return {
+    id,
+    menuItemId: item.id,
+    kind: item.kind ?? 'ITEM',
+    name: p.name,
+    code: item.code,
+    categoryName: null,
+    unitPrice: p.unitPrice,
+    quantity: qty,
+    total: lineTotal(p.unitPrice, qty),
+    taxRateBp: item.taxRateBp,
+    addedByName: '',
+    note: note?.trim() || null,
+    configKey: null,
+    children: p.children,
+    displayUnitPrice: p.unit,
+    displayTotal: lineTotal(p.unit, qty),
+    pending: true,
+  };
 }
 
 /** Adet metni: "2", "0,5". */
