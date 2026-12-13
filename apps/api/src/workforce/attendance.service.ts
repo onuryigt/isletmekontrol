@@ -49,7 +49,7 @@ function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message
 }
 
 const RECORD_INCLUDE = {
-  membership: { select: { user: { select: { fullName: true } } } },
+  membership: { select: { roleId: true, role: { select: { name: true } }, user: { select: { fullName: true } } } },
   branch: { select: { name: true } },
   breaks: { include: BREAK_VIEW_INCLUDE, orderBy: { startedAt: 'asc' } },
 } as const;
@@ -70,7 +70,7 @@ type RecordRow = {
   clockOutConfirm?: string | null;
   note: string | null;
   editedById: string | null;
-  membership: { user: { fullName: string } };
+  membership: { roleId?: string; role?: { name: string } | null; user: { fullName: string } };
   branch: { name: string };
   breaks: Parameters<typeof breakView>[0][];
 };
@@ -84,6 +84,9 @@ function recordView(r: RecordRow) {
     branchName: r.branch.name,
     membershipId: r.membershipId,
     personName: r.membership.user.fullName,
+    // 41. aşama: listede role göre süzmek için.
+    roleId: r.membership.roleId ?? null,
+    roleName: r.membership.role?.name ?? null,
     clockInAt: r.clockInAt,
     clockOutAt: r.clockOutAt,
     clockInDistanceM: r.clockInDistanceM,

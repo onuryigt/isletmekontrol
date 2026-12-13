@@ -213,3 +213,24 @@ export class BulkApprovalDto {
   @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
 }
+
+// ---- 41. aşama: çalışma saatleri raporu ve vardiya listesi ----
+
+export const LIST_FORMATS = ['json', 'csv', 'xlsx'] as const;
+
+export class WorkingHoursQueryDto {
+  @IsOptional() @Matches(DAY) from?: string;
+  @IsOptional() @Matches(DAY) to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() roleId?: string;
+  @IsOptional() @IsUUID() membershipId?: string;
+  @IsOptional() @IsIn(LIST_FORMATS) format?: (typeof LIST_FORMATS)[number];
+}
+
+export class ShiftListQueryDto {
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() roleId?: string;
+  @IsOptional() @IsIn(LIST_FORMATS) format?: (typeof LIST_FORMATS)[number];
+}
