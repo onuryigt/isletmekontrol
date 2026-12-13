@@ -46,6 +46,22 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
 
+/**
+ * Modül kategorileri (57. aşama); sunucudaki MODULE_CATEGORIES ile aynı.
+ * Adres çubuğunda ?kategori=<slug> olarak durur.
+ */
+export const MODULE_CATEGORIES = [
+  { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
+  { key: 'staff', slug: 'personel', label: 'Personel' },
+  { key: 'finance', slug: 'finans', label: 'Finans ve stok' },
+  { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
+] as const;
+
+export type ModuleCategoryKey = (typeof MODULE_CATEGORIES)[number]['key'];
+
+/** Adresteki kategori adından kategori; tanınmayan ad hepsini gösterir. */
+export const categoryOfSlug = (slug: string | null) => MODULE_CATEGORIES.find((c) => c.slug === slug);
+
 /** Modül açık mı? Sunucu modül bilgisi göndermiyorsa açık sayılır. */
 export function moduleOn(access: MyAccess | undefined | null, module: ModuleKey): boolean {
   return access?.modules?.[module] !== false;

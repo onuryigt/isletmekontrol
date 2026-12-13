@@ -373,3 +373,89 @@ describe('iş günü kuralı', () => {
     expect(await screen.findByRole('combobox', { name: 'Kadıköy kesim saati' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+describe('57. aşama: günler yan yana satırları, masasız sekmesi, ürün süzgeci', () => {
+  const more: CatalogEntry[] = [
+    ...catalog.filter((c) => c.slug !== 'days-side'),
+    { slug: 'days-side', title: 'Günleri yan yana koy', group: 'Karşılaştırma', description: 'Seçtiğiniz en çok 10 gün.', filters: ['days', 'until', 'groupBy', 'measure', 'category', 'products'] },
+    { slug: 'tables', title: 'Masa raporu', group: 'Salon', description: 'Masa başına ciro.', filters: ['range'] },
+    { slug: 'tables-none', title: 'Masasız satışlar', group: 'Salon', description: 'Masası olmayan fişler.', filters: ['range', 'orderType', 'channel', 'q'], paged: true, hidden: true },
+    { slug: 'staff-matrix', title: 'Personel satış tablosu', group: 'Personel', description: 'Garson ve ürün.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
+  ];
+  const products = [
+    { key: 'latte|', name: 'Latte', code: null, category: 'Kahve', quantity: 12 },
+    { key: 'su, 0,5 lt|S1', name: 'Su, 0,5 lt', code: 'S1', category: 'İçecek', quantity: 30 },
+  ];
+  const base57 = (slug: string, over: Partial<SalesReport> = {}): SalesReport => ({ ...base('ledger', over), slug, title: more.find((c) => c.slug === slug)!.title });
+  const routes57 = (extra: Record<string, Route> = {}) => routes({ 'GET /sales-reports': more, 'GET /sales-report-groups/products': products, ...extra });
+
+  it('Günler yan yana: kategori satırları seçilir, hazır gün kümesi ve adet ölçüsü sorguya gider', async () => {
+    const side = base57('days-side', {
+      columns: [{ key: 'section', label: 'Bölüm', kind: 'text' }, { key: 'label', label: 'Kalem', kind: 'text' }, { key: 'd_2026-12-12', label: '2026-12-12 Cumartesi', kind: 'rowkind' }],
+      rows: [{ section: 'Toplam', label: 'Net ciro', 'd_2026-12-12': 10_000, _kind: 'money' }, { section: 'Kategori', label: 'Kahve', 'd_2026-12-12': 4_000, _kind: 'money' }],
+    });
+    const { api } = renderApp('/panel/satis-raporlari/days-side', { ...signedIn, routes: routes57({ 'GET /sales-reports/days-side': side }) });
+    const table = await screen.findByRole('table', { name: 'Günleri yan yana koy' });
+    expect(within(table).getByText('Kahve')).toBeInTheDocument();
+    const last = () => api.find('GET', '/sales-reports/days-side').at(-1)!.query;
+
+    await userEvent.click(screen.getByLabelText('Kırılım'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Kategori satırları' }));
+    await waitFor(() => expect(last().get('groupBy')).toBe('category'));
+    await userEvent.click(screen.getByLabelText('Ölçü'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Adet' }));
+    await waitFor(() => expect(last().get('measure')).toBe('quantity'));
+
+    const picker = screen.getByRole('group', { name: 'Karşılaştırılacak günler' });
+    await userEvent.click(within(picker).getByRole('button', { name: 'Son 4 aynı gün' }));
+    await waitFor(() => expect(last().get('days')?.split(',')).toHaveLength(4));
+    const days = last().get('days')!.split(',');
+    expect(new Date(days[3]).getTime() - new Date(days[0]).getTime()).toBe(21 * 86_400_000);
+    await userEvent.click(within(picker).getByRole('button', { name: 'Son 7 gün' }));
+    await waitFor(() => expect(last().get('days')).toBeNull());
+
+    // "Yalnızca toplamlar" seçilince kırılım adresten kalkar.
+    await userEvent.click(screen.getByLabelText('Kırılım'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Yalnızca toplamlar' }));
+    await waitFor(() => expect(last().get('groupBy')).toBeNull());
+  });
+
+  it('ürün süzgeci birden çok ürün seçer; anahtarlar ayrı ayrı kodlanıp virgülle gider', async () => {
+    const matrix = base57('staff-matrix', { columns: [{ key: 'staff', label: 'Garson', kind: 'text' }, { key: 'total', label: 'Toplam', kind: 'money' }], rows: [{ staff: 'Can Demir', total: 5_000 }] });
+    const { api } = renderApp('/panel/satis-raporlari/staff-matrix?from=2026-12-01&to=2026-12-13', { ...signedIn, routes: routes57({ 'GET /sales-reports/staff-matrix': matrix }) });
+    await screen.findByRole('table', { name: 'Personel satış tablosu' });
+    const input = screen.getByRole('combobox', { name: 'Ürünler' });
+    await userEvent.click(input);
+    await userEvent.click(await screen.findByRole('option', { name: 'Latte' }));
+    await userEvent.click(input);
+    await userEvent.click(await screen.findByRole('option', { name: 'Su, 0,5 lt (S1)' }));
+    const last = () => api.find('GET', '/sales-reports/staff-matrix').at(-1)!.query;
+    await waitFor(() => expect(last().get('products')).toBe(`${encodeURIComponent('latte|')},${encodeURIComponent('su, 0,5 lt|S1')}`));
+    expect(screen.getByRole('button', { name: 'Su, 0,5 lt (S1)' })).toBeInTheDocument();
+    // Adresten açılınca seçim geri gelir.
+    const q = last().get('products')!;
+    expect(q.split(',').map(decodeURIComponent)).toEqual(['latte|', 'su, 0,5 lt|S1']);
+  });
+
+  it('masa raporunda Masalar ve Masasız sekmeleri; masasız sekmesinde satış türü süzgeci', async () => {
+    const tables = base57('tables', { columns: [{ key: 'table', label: 'Masa', kind: 'text' }], rows: [{ table: 'B4' }] });
+    const none = base57('tables-none', {
+      paged: true, count: 1,
+      columns: [{ key: 'receipt', label: 'Fiş no', kind: 'text' }, { key: 'orderType', label: 'Satış türü', kind: 'text' }],
+      rows: [{ receipt: '3003', orderType: 'Gel-al', _saleId: SALE_ID }],
+      sections: [{ title: 'Satış türüne göre', columns: [{ key: 'label', label: 'Satış türü', kind: 'text' }], rows: [{ label: 'Gel-al' }] }],
+    });
+    const { api } = renderApp('/panel/satis-raporlari/tables?from=2026-12-01&to=2026-12-13', { ...signedIn, routes: routes57({ 'GET /sales-reports/tables': tables, 'GET /sales-reports/tables-none': none }) });
+    await screen.findByRole('table', { name: 'Masa raporu' });
+    expect(screen.queryByLabelText('Satış türü')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Masasız' }));
+    await screen.findByRole('table', { name: 'Masasız satışlar' });
+    expect(screen.getByRole('tab', { name: 'Masasız' })).toHaveAttribute('aria-selected', 'true');
+    const first = api.find('GET', '/sales-reports/tables-none').at(-1)!.query;
+    expect([first.get('from'), first.get('to')]).toEqual(['2026-12-01', '2026-12-13']);
+    await userEvent.click(screen.getByLabelText('Satış türü'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Gel-al' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/tables-none').at(-1)!.query.get('orderType')).toBe('TAKEAWAY'));
+    expect(screen.getByRole('region', { name: 'Satış türüne göre' })).toBeInTheDocument();
+  });
+});

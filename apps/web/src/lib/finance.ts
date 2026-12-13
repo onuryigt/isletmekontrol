@@ -140,6 +140,30 @@ export interface RecurringCost {
   canManage: boolean;
 }
 
+/** Sabit gider ayrıntısı (57. aşama): tanım, ödeme planı, toplamlar, bağlı cari ve geçmiş. */
+export interface RecurringCostDetail {
+  cost: RecurringCost;
+  today: string;
+  monthlyEstimate: number;
+  supplier: { id: string; name: string; archived: boolean } | null;
+  totals: {
+    paid: number;
+    paidCount: number;
+    pending: number;
+    pendingCount: number;
+    overdue: number;
+    overdueCount: number;
+    skippedCount: number;
+    upcoming30: number;
+    lastPaidDate: string | null;
+    lastPaidAmount: number | null;
+  };
+  occurrences: (Occurrence & {
+    expense: { id: string; amount: number; businessDate: string; paymentMethodLabel: string; deleted: boolean; documents: number } | null;
+  })[];
+  history: { id: string; action: string; label?: string; at: string; actorName: string | null; meta: Record<string, unknown> | null }[];
+}
+
 export interface RecurringCostList {
   items: RecurringCost[];
   monthlyEstimate: number;
@@ -413,6 +437,9 @@ export interface DailyReport {
     net: number;
     diff: number | null;
     closingsEntered: number;
+    /** Onaylı zayi kayıtlarının maliyeti; stok modülü kapalıysa null (57. aşama). */
+    wasteCost: number | null;
+    wasteCount: number;
     branches: {
       branchId: string;
       /** Ciro verisi olmayan günde null. */
@@ -427,6 +454,9 @@ export interface DailyReport {
       closingId: string | null;
       diff: number | null;
       verdict: ClosingVerdict | null;
+      wasteCost: number | null;
+      wasteCount: number;
+      wasteUnpriced: number;
     }[];
   }[];
   byBranch: {
@@ -441,9 +471,24 @@ export interface DailyReport {
     daysWithRevenue: number;
     manualDays: number;
     closingsEntered: number;
+    wasteCost: number | null;
+    wasteRatioPct: number | null;
+    wasteCount: number;
   }[];
-  total: { revenue: number; expenses: number; net: number; expenseRatioPct: number | null; diff: number | null };
+  total: {
+    revenue: number;
+    expenses: number;
+    net: number;
+    expenseRatioPct: number | null;
+    diff: number | null;
+    wasteCost: number | null;
+    wasteRatioPct: number | null;
+    wasteCount: number;
+    /** Maliyeti bilinmeyen (alış fiyatı girilmemiş) zayi kaydı. */
+    wasteUnpriced: number;
+  };
   sourceLabels: Record<string, string>;
+  /** Stok modülü açıksa fire maliyeti özete girer. */
   wasteIncluded: boolean;
 }
 
@@ -487,6 +532,23 @@ export interface DailyDayReport {
     sourceLabel: string;
     createdByName: string | null;
   }[];
+  /** Günün zayi kayıtları; stok modülü kapalıysa null (57. aşama). */
+  waste?: {
+    total: number;
+    unpriced: number;
+    items: {
+      id: string;
+      productName: string;
+      productCode: string | null;
+      quantity: number;
+      unit: string;
+      reasonName: string;
+      warehouseName: string;
+      costAmount: number | null;
+      note: string | null;
+      createdByName: string | null;
+    }[];
+  } | null;
 }
 
 export type FinanceBucket = 'day' | 'week' | 'month' | 'year';
@@ -726,6 +788,8 @@ export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMetho
   useFinanceQuery<ExpenseList>('finance-expenses', `/finance/expenses${financeQs(f)}`);
 export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean; tagId?: string; supplierId?: string }) =>
   useFinanceQuery<RecurringCostList>('finance-recurring', `/finance/recurring-costs${financeQs(f)}`);
+export const useRecurringCostDetail = (id: string | undefined) =>
+  useFinanceQuery<RecurringCostDetail>('finance-recurring', `/finance/recurring-costs/${id}`, !!id);
 export const useOccurrences = (f: RangeFilter & { status?: string }) =>
   useFinanceQuery<OccurrenceList>('finance-occurrences', `/finance/recurring-costs/occurrences${financeQs(f)}`);
 export const useOtherPayments = (f: RangeFilter & { direction?: string; status?: string }) =>

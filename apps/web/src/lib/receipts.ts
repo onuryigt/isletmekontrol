@@ -14,6 +14,9 @@ export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED'
 export type PaymentFilter = '' | 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
 export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT';
 export type ReviewFilter = 'ALL' | 'PENDING' | 'OK' | 'ISSUE';
+/** Fiş listesinin sıralanabilir sütunları (57. aşama). */
+export type ReceiptSort = 'soldAt' | 'total' | 'discount' | 'table' | 'guests' | 'openedAt' | 'closedAt' | 'receipt';
+export type SortDir = 'asc' | 'desc';
 
 interface Option<T extends string> {
   value: T;
@@ -61,6 +64,18 @@ export const REVIEW_FILTERS: Option<ReviewFilter>[] = [
   { value: 'ISSUE', slug: 'sorunlu', label: 'Sorunlu' },
 ];
 
+/** Sıralama sütunlarının adresteki adları; satış zamanı varsayılandır. */
+export const RECEIPT_SORTS: Option<ReceiptSort>[] = [
+  { value: 'soldAt', slug: '', label: 'Satış zamanı' },
+  { value: 'total', slug: 'tutar', label: 'Toplam' },
+  { value: 'discount', slug: 'indirim', label: 'İndirim' },
+  { value: 'table', slug: 'masa', label: 'Masa' },
+  { value: 'guests', slug: 'kisi', label: 'Kişi' },
+  { value: 'openedAt', slug: 'acilis', label: 'Açılış' },
+  { value: 'closedAt', slug: 'kapanis', label: 'Kapanış' },
+  { value: 'receipt', slug: 'fisno', label: 'Fiş no' },
+];
+
 export const PAGE_SIZE = 50;
 
 export interface ReceiptFilters {
@@ -78,6 +93,9 @@ export interface ReceiptFilters {
   // Şüpheli işlemler sekmesi
   alertKind: AlertKindFilter;
   review: ReviewFilter;
+  /** Fişler sekmesinin sıralaması (57. aşama); varsayılan yeniden eskiye satış zamanı. */
+  sort: ReceiptSort;
+  dir: SortDir;
   /** Sıfırdan başlayan sayfa. */
   page: number;
   /** Ayrıntısı açık fiş. */
@@ -135,6 +153,8 @@ export function parseReceiptFilters(p: URLSearchParams, now = new Date()): Recei
     q: (p.get('ara') ?? '').slice(0, 60),
     alertKind: fromSlug(ALERT_KINDS, p.get('islem')),
     review: fromSlug(REVIEW_FILTERS, p.get('inceleme')),
+    sort: fromSlug(RECEIPT_SORTS, p.get('sirala')),
+    dir: p.get('yon') === 'artan' ? 'asc' : 'desc',
     page: Number.isInteger(page) && page > 1 && page <= 2000 ? page - 1 : 0,
     saleId: uuid(p.get('fis')),
   };
@@ -159,6 +179,8 @@ export function receiptSearch(f: ReceiptFilters, now = new Date()): URLSearchPar
     put('tur', slugOf(RECEIPT_KINDS, f.kind));
     put('odeme', slugOf(PAYMENT_FILTERS, f.method));
     put('ara', f.q.trim());
+    put('sirala', slugOf(RECEIPT_SORTS, f.sort));
+    put('yon', f.dir === 'asc' ? 'artan' : '');
   }
   if (f.tab === 'supheli') {
     put('islem', slugOf(ALERT_KINDS, f.alertKind));
@@ -186,13 +208,24 @@ function paged(p: URLSearchParams, f: ReceiptFilters) {
   return p;
 }
 
-/** Fiş listesi isteği. */
-export function salesListPath(f: ReceiptFilters): string {
+function listQuery(f: ReceiptFilters): URLSearchParams {
   const p = scope(f);
   if (f.kind !== 'ALL') p.set('kind', f.kind);
   if (f.method) p.set('method', f.method);
   if (f.q.trim()) p.set('q', f.q.trim());
-  return `/sales?${paged(p, f)}`;
+  if (f.sort !== 'soldAt') p.set('sort', f.sort);
+  if (f.dir === 'asc') p.set('dir', 'asc');
+  return p;
+}
+
+/** Fiş listesi isteği. */
+export function salesListPath(f: ReceiptFilters): string {
+  return `/sales?${paged(listQuery(f), f)}`;
+}
+
+/** Fiş listesinin Excel / CSV dışa aktarımı: aynı süzgeç ve sıralama, sayfasız (57. aşama). */
+export function salesListExportPath(f: ReceiptFilters): string {
+  return `/sales/receipts/export?${listQuery(f)}`;
 }
 
 function alertFilters(p: URLSearchParams, f: ReceiptFilters) {
@@ -216,6 +249,15 @@ export function alertExportPath(f: ReceiptFilters, table: AlertExportTable): str
 }
 
 // ---- Yazılar ve rozetler ----
+
+/** Satış türü (kasanın gönderdiği): masada, gel-al, paket servis. */
+export const ORDER_TYPE_LABEL: Record<string, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
+
+/** Fiş satırının masa hücresi: "Bahçe / B4"; masa yoksa satış türü ya da boş. */
+export function receiptTableText(r: { tableName?: string | null; tableSection?: string | null; orderType?: string | null }): string | null {
+  if (r.tableName) return [r.tableSection, r.tableName].filter(Boolean).join(' / ');
+  return r.orderType ? (ORDER_TYPE_LABEL[r.orderType] ?? null) : null;
+}
 
 export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
   CANCELLED_AFTER_CLOSE: 'Kapandıktan sonra iptal',

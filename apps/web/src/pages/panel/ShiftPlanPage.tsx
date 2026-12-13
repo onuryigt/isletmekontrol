@@ -69,7 +69,7 @@ import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu,
 import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
-type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
+export type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
 type AvailabilityLookup = (membershipId: string, day: string) => AvailabilityDay | undefined;
 
@@ -514,7 +514,8 @@ export function ShiftPlanPage() {
   );
 }
 
-function ShiftDialog({
+/** Vardiya yazma ve düzenleme penceresi; personel kartının vardiya sekmesi de kullanır (57. aşama). */
+export function ShiftDialog({
   editing,
   branchId,
   businessId,
