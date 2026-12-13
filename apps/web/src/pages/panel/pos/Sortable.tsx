@@ -1,0 +1,211 @@
+/**
+ * Sürükleyerek sıralama (POS-2): fare ve dokunmatikte tutamaçtan çekilir
+ * (pointer olayları; ek kütüphane yok), klavyede tutamaca odaklanıp Boşluk
+ * ile alınır, oklarla taşınır, Boşluk ile bırakılır, Escape ile vazgeçilir.
+ *
+ * Bırakınca `onReorder` yeni sırayla çağrılır. Söz (Promise) dönerse sonuç
+ * gelene kadar yeni sıra gösterilir (iyimser); hata olursa eski sıraya döner.
+ */
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import { Box, IconButton } from '@mui/material';
+import { type KeyboardEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+
+const srOnly = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
+
+export function SrOnly({ children, id }: { children: string; id?: string }) {
+  return (
+    <Box component="span" id={id} sx={srOnly}>
+      {children}
+    </Box>
+  );
+}
+
+function move<T>(arr: T[], from: number, to: number): T[] {
+  const out = arr.slice();
+  const [x] = out.splice(from, 1);
+  out.splice(to, 0, x);
+  return out;
+}
+
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export interface SortableOptions<T> {
+  items: T[];
+  getId(item: T): string;
+  getLabel(item: T): string;
+  onReorder(ids: string[]): void | Promise<unknown>;
+  disabled?: boolean;
+}
+
+export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: SortableOptions<T>) {
+  const listId = useId();
+  const helpId = useId();
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [active, setActive] = useState<{ id: string; mode: 'key' | 'pointer' } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const handles = useRef(new Map<string, HTMLElement>());
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const ids = useMemo(() => items.map(getId), [items, getId]);
+  const byId = useMemo(() => new Map(items.map((i) => [getId(i), i])), [items, getId]);
+
+  const order = draft ? [...draft.filter((id) => byId.has(id)), ...ids.filter((id) => !draft.includes(id))] : ids;
+  const ordered = order.map((id) => byId.get(id)!);
+  const label = (id: string) => (byId.has(id) ? getLabel(byId.get(id)!) : '');
+
+  // Klavyeyle taşırken satır yer değiştirince odak tutamakta kalsın.
+  useEffect(() => {
+    if (active?.mode === 'key') handles.current.get(active.id)?.focus();
+  }, [draft, active]);
+
+  const commit = (next: string[]) => {
+    setActive(null);
+    if (same(next, ids)) {
+      setDraft(null);
+      return;
+    }
+    setDraft(next);
+    setPending(true);
+    Promise.resolve()
+      .then(() => onReorder(next))
+      .catch(() => setMessage('Sıralama kaydedilemedi; eski sıraya dönüldü.'))
+      .finally(() => {
+        setPending(false);
+        setDraft(null);
+      });
+  };
+
+  const shift = (id: string, to: number) => {
+    const cur = draft ?? ids;
+    const from = cur.indexOf(id);
+    if (from < 0 || to < 0 || to >= cur.length || from === to) return;
+    setDraft(move(cur, from, to));
+    setMessage(`${label(id)}: ${to + 1}. sıra, toplam ${cur.length}.`);
+  };
+
+  const onKeyDown = (id: string) => (e: KeyboardEvent) => {
+    if (disabled || pending) return;
+    const picked = active?.id === id && active.mode === 'key';
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!picked) {
+        setDraft(ids);
+        setActive({ id, mode: 'key' });
+        setMessage(`${label(id)} alındı, ${ids.indexOf(id) + 1}. sırada. Yukarı ve aşağı oklarla taşıyın; bırakmak için Boşluk, vazgeçmek için Escape.`);
+      } else {
+        const next = draft ?? ids;
+        setMessage(`${label(id)} ${next.indexOf(id) + 1}. sıraya bırakıldı.`);
+        commit(next);
+      }
+      return;
+    }
+    if (!picked) return;
+    const cur = draft ?? ids;
+    const at = cur.indexOf(id);
+    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      shift(id, at - 1);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      shift(id, at + 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      shift(id, 0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      shift(id, cur.length - 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setDraft(null);
+      setActive(null);
+      setMessage(`Vazgeçildi; ${label(id)} yerinde kaldı.`);
+    }
+  };
+
+  const onPointerDown = (id: string) => (e: PointerEvent<HTMLElement>) => {
+    if (disabled || pending || e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDraft(ids);
+    setActive({ id, mode: 'pointer' });
+  };
+  const onPointerMove = (id: string) => (e: PointerEvent<HTMLElement>) => {
+    if (active?.id !== id || active.mode !== 'pointer') return;
+    const hit = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-sort-id]');
+    const target = hit?.dataset.sortList === listId ? hit.dataset.sortId : undefined;
+    if (!target || target === id) return;
+    const cur = draft ?? ids;
+    shift(id, cur.indexOf(target));
+  };
+  const onPointerUp = (id: string) => () => {
+    if (active?.id !== id || active.mode !== 'pointer') return;
+    commit(draft ?? ids);
+  };
+  const onPointerCancel = () => {
+    if (active?.mode !== 'pointer') return;
+    setDraft(null);
+    setActive(null);
+  };
+
+  return {
+    ordered,
+    pending,
+    /** Sıralanan satıra (tr, li, div) verilir. */
+    rowProps: (item: T) => {
+      const id = getId(item);
+      return { 'data-sort-list': listId, 'data-sort-id': id, 'data-dragging': active?.id === id ? 'true' : undefined } as Record<string, string | undefined>;
+    },
+    isActive: (item: T) => active?.id === getId(item),
+    handle: (item: T) => {
+      const id = getId(item);
+      const picked = active?.id === id;
+      return (
+        <IconButton
+          size="small"
+          ref={(el: HTMLButtonElement | null) => {
+            if (el) handles.current.set(id, el);
+            else handles.current.delete(id);
+          }}
+          aria-label={`${getLabel(item)}: sırasını değiştir`}
+          aria-describedby={helpId}
+          aria-pressed={picked}
+          disabled={disabled || (pending && !picked)}
+          onKeyDown={onKeyDown(id)}
+          onPointerDown={onPointerDown(id)}
+          onPointerMove={onPointerMove(id)}
+          onPointerUp={onPointerUp(id)}
+          onPointerCancel={onPointerCancel}
+          onBlur={() => {
+            if (active?.id !== id || active.mode !== 'key') return;
+            // Satır yer değiştirirken odak bir an düşer; gerçekten ayrıldıysa vazgeçilir.
+            window.setTimeout(() => {
+              const still = activeRef.current?.id === id && activeRef.current.mode === 'key';
+              if (still && document.activeElement !== handles.current.get(id)) {
+                setDraft(null);
+                setActive(null);
+              }
+            }, 150);
+          }}
+          sx={{ touchAction: 'none', cursor: picked ? 'grabbing' : 'grab', color: picked ? 'primary.main' : 'text.secondary', minWidth: 36, minHeight: 36 }}
+        >
+          <DragIndicatorIcon fontSize="small" />
+        </IconButton>
+      );
+    },
+    /** Ekran okuyucu yönergesi ve duyurular; listenin yanında bir kez çizilir. */
+    live: (
+      <>
+        <SrOnly id={helpId}>Sıralamak için sürükleyin ya da Boşluk ile alıp oklarla taşıyın.</SrOnly>
+        <Box role="status" aria-live="assertive" sx={srOnly}>
+          {message}
+        </Box>
+      </>
+    ),
+  };
+}
+
+/** Sürüklenen satırın görünümü (sx'e eklenir). */
+export const draggingSx = {
+  '&[data-dragging="true"]': { bgcolor: 'action.selected', outline: '2px dashed', outlineColor: 'primary.main', outlineOffset: -2 },
+} as const;

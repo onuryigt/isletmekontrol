@@ -1,0 +1,763 @@
+/**
+ * Seçenekler (POS-2): seçim grupları (seçenek ve porsiyon), set menü
+ * bölümleri ve hazır notlar. Hepsi işletmenin kataloğudur; işletme
+ * düzeyinde satış ekranını yöneten düzenler. Sekme adreste (`?sekme=`).
+ */
+import AddIcon from '@mui/icons-material/Add';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  FormControlLabel,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { SectionCard, StatusBadge } from '../../../components/ui';
+import type { MenuAdmin, NotePresetAdmin, OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
+import {
+  deltaText,
+  GROUP_TAB_LABEL,
+  groupTab,
+  type GroupTab,
+  mergeOrder,
+  POS_GROUPS_INVALIDATE,
+  POS_NOTES_INVALIDATE,
+  POS_SLOTS_INVALIDATE,
+  selectionText,
+  usePosMenu,
+  usePosNotePresets,
+  usePosOptionGroups,
+  usePosSetSlots,
+} from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
+import { draggingSx, useSortable } from './Sortable';
+
+const TABS = [
+  { value: 'gruplar', label: 'Seçim grupları' },
+  { value: 'bolumler', label: 'Menü bölümleri' },
+  { value: 'notlar', label: 'Hazır notlar' },
+] as const;
+type TabValue = (typeof TABS)[number]['value'];
+
+const fold = (s: string) => s.toLocaleLowerCase('tr').trim();
+
+export function PosOptionsPage() {
+  const { units, businessId, setBusinessId } = usePosBusiness();
+  const menu = usePosMenu(businessId);
+  const [params, setParams] = useSearchParams();
+  const raw = params.get('sekme');
+  const tab: TabValue = TABS.some((t) => t.value === raw) ? (raw as TabValue) : 'gruplar';
+  const setTab = (v: TabValue) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === 'gruplar') next.delete('sekme');
+        else next.set('sekme', v);
+        return next;
+      },
+      { replace: true },
+    );
+
+  if (units.query.isPending) return <Loading />;
+  if (units.query.isError) return <ErrorAlert error={units.query.error} />;
+  const data = menu.data;
+
+  return (
+    <>
+      <PageHeader
+        title="Seçenekler"
+        subtitle="Ürünlerde sorulan seçimler (boy, süt, pişme, ekstralar), set menülerin bölümleri ve adisyona tek dokunuşla eklenen notlar."
+      />
+      {units.businesses.length === 0 ? (
+        <NoUnits />
+      ) : (
+        <>
+          <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+            <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+          </Stack>
+          <ErrorAlert error={menu.error} />
+          {menu.isPending ? (
+            <Loading />
+          ) : !data ? null : !data.canEditCatalog ? (
+            <Alert severity="info">Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.</Alert>
+          ) : (
+            <>
+              <Tabs value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label="Seçenek türleri" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+                {TABS.map((t) => (
+                  <Tab key={t.value} value={t.value} label={t.label} id={`pos-opt-tab-${t.value}`} aria-controls={`pos-opt-panel-${t.value}`} />
+                ))}
+              </Tabs>
+              <Box role="tabpanel" id={`pos-opt-panel-${tab}`} aria-labelledby={`pos-opt-tab-${tab}`}>
+                {tab === 'gruplar' && <GroupsTab menu={data} />}
+                {tab === 'bolumler' && <SlotsTab menu={data} />}
+                {tab === 'notlar' && <NotesTab businessId={data.business.id} />}
+              </Box>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---- Ortak parçalar ----
+
+/** "3 ürün" yazısı; üstüne gelince ya da odaklanınca adlar görünür. */
+function UsedBy({ names, empty, unit }: { names: string[]; empty: string; unit: string }) {
+  if (names.length === 0)
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {empty}
+      </Typography>
+    );
+  const list = names.slice(0, 12).join(', ') + (names.length > 12 ? ` ve ${names.length - 12} tane daha` : '');
+  return (
+    <Tooltip title={list}>
+      <Box component="span" tabIndex={0} aria-label={`${names.length} ${unit}: ${list}`} sx={{ textDecoration: 'underline dotted', cursor: 'help', borderRadius: 0.5, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+        {names.length} {unit}
+      </Box>
+    </Tooltip>
+  );
+}
+
+function ListToolbar({ search, onSearch, placeholder, showArchived, onShowArchived, children }: { search: string; onSearch(v: string): void; placeholder: string; showArchived: boolean; onShowArchived(v: boolean): void; children?: ReactNode }) {
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
+      <TextField size="small" label="Ara" placeholder={placeholder} value={search} onChange={(e) => onSearch(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { type: 'search' } }} />
+      <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onShowArchived(e.target.checked)} />} label="Arşivdekileri göster" />
+      {children}
+    </Stack>
+  );
+}
+
+const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } as const;
+
+// ---- Seçim grupları ----
+
+const GROUP_TABS: { value: 'all' | GroupTab; label: string }[] = [
+  { value: 'all', label: 'Tümü' },
+  { value: 'required', label: 'Zorunlu' },
+  { value: 'optional', label: 'İsteğe bağlı' },
+  { value: 'portion', label: 'Porsiyon' },
+];
+
+const BOY_TEMPLATE: GroupTemplate = {
+  kind: 'PORTION',
+  name: 'Boy',
+  prompt: 'Hangi boy olsun?',
+  options: [
+    { name: 'Küçük', priceDelta: -1000, isDefault: false },
+    { name: 'Orta', priceDelta: 0, isDefault: true },
+    { name: 'Büyük', priceDelta: 1500, isDefault: false },
+  ],
+};
+
+function KindChip({ g }: { g: OptionGroupAdmin }) {
+  const t = groupTab(g);
+  return <StatusBadge status={t === 'portion' ? 'info' : t === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[t]} />;
+}
+
+function OptionPreview({ g }: { g: OptionGroupAdmin }) {
+  const shown = g.options.slice(0, 5);
+  return (
+    <Box>
+      <Typography variant="body2" fontWeight={600}>
+        {g.options.length} seçenek
+      </Typography>
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+        {shown.map((o, i) => (
+          <Box component="span" key={o.id} sx={{ textDecoration: o.active ? 'none' : 'line-through' }}>
+            {i > 0 ? ', ' : ''}
+            {o.name}
+            {o.priceDelta ? ` ${deltaText(o.priceDelta)}` : ''}
+            {o.isDefault ? ' (varsayılan)' : ''}
+            {!o.active ? ' (tükendi)' : ''}
+          </Box>
+        ))}
+        {g.options.length > shown.length ? ` ve ${g.options.length - shown.length} tane daha` : ''}
+      </Typography>
+    </Box>
+  );
+}
+
+function GroupsTab({ menu }: { menu: MenuAdmin }) {
+  const businessId = menu.business.id;
+  const narrow = useNarrow();
+  const q = usePosOptionGroups(businessId);
+  const [filter, setFilter] = useState<'all' | GroupTab>('all');
+  const [search, setSearch] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [editing, setEditing] = useState<OptionGroupAdmin | 'new' | GroupTemplate | null>(null);
+  const [archiving, setArchiving] = useState<OptionGroupAdmin | null>(null);
+  const [notice, setNotice] = useState('');
+  const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/option-groups/order', { businessId, ids }), POS_GROUPS_INVALIDATE);
+  const copy = useAccountMutation((api, g: OptionGroupAdmin) => api.post<{ id: string }>(`/pos/option-groups/${g.id}/copy`, {}), POS_GROUPS_INVALIDATE);
+  const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/option-groups/${v.id}`, { archived: v.archived }), POS_GROUPS_INVALIDATE);
+
+  const all = q.data?.groups ?? [];
+  const pool = all.filter((g) => g.archived === showArchived);
+  const term = fold(search);
+  const matches = (g: OptionGroupAdmin) => !term || [g.name, g.prompt ?? '', ...g.options.map((o) => o.name)].some((s) => fold(s).includes(term));
+  const visible = pool.filter((g) => (filter === 'all' || groupTab(g) === filter) && matches(g));
+  const count = (t: 'all' | GroupTab) => pool.filter((g) => t === 'all' || groupTab(g) === t).length;
+  const sort = useSortable<OptionGroupAdmin>({
+    items: visible,
+    getId: groupId,
+    getLabel: groupName,
+    onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((g) => g.id), ids)),
+    disabled: showArchived,
+  });
+
+  const doArchive = (g: OptionGroupAdmin, archived: boolean) =>
+    archive.mutate({ id: g.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${g.name}" arşivlendi.` : `"${g.name}" arşivden geri alındı.`); } });
+  const actions = (g: OptionGroupAdmin) => (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
+      {!g.archived && (
+        <Button size="small" onClick={() => setEditing(g)} aria-label={`${g.name} grubunu düzenle`}>
+          Düzenle
+        </Button>
+      )}
+      <Button size="small" disabled={copy.isPending} onClick={() => copy.mutate(g, { onSuccess: () => setNotice(`"${g.name}" kopyalandı; kopyası listenin sonunda.`) })} aria-label={`${g.name} grubunu kopyala`}>
+        Kopyala
+      </Button>
+      {g.archived ? (
+        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(g, false)} aria-label={`${g.name} grubunu arşivden geri al`}>
+          Geri al
+        </Button>
+      ) : (
+        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (g.items.length ? setArchiving(g) : doArchive(g, true))} aria-label={`${g.name} grubunu arşivle`}>
+          Arşivle
+        </Button>
+      )}
+    </Stack>
+  );
+  const nameCell = (g: OptionGroupAdmin) => (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="body2" fontWeight={600}>
+        {g.name}
+      </Typography>
+      {g.prompt && (
+        <Typography variant="caption" color="text.secondary">
+          {g.prompt}
+        </Typography>
+      )}
+    </Box>
+  );
+
+  return (
+    <SectionCard
+      title="Seçim grupları"
+      subtitle="Ürün dokununca satış ekranında sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez; sıra, ürünün sorulma sırası için varsayılandır."
+      action={
+        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+          Seçim grubu ekle
+        </Button>
+      }
+    >
+      <ErrorAlert error={q.error ?? reorder.error ?? copy.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }} role="status">
+          {notice}
+        </Alert>
+      )}
+      {q.isPending ? (
+        <Loading rows={3} />
+      ) : all.length === 0 && !q.isError ? (
+        <EmptyState
+          title="Henüz seçim grubu yok"
+          text="Seçim grubu, ürün satılırken sorulan sorudur: Boy (küçük, orta, büyük), Pişme derecesi, Süt (tam yağlı, laktozsuz, yulaf), Ekstralar (ekstra peynir +15 ₺). Bir kez kurun, istediğiniz ürünlere bağlayın."
+          action={
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                İlk grubu ekle
+              </Button>
+              <Button variant="outlined" onClick={() => setEditing(BOY_TEMPLATE)}>
+                Örnek "Boy" grubuyla başla
+              </Button>
+            </Stack>
+          }
+        />
+      ) : (
+        <>
+          <Tabs value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label="Grup türü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 40, '& .MuiTab-root': { minHeight: 40 } }}>
+            {GROUP_TABS.map((t) => (
+              <Tab key={t.value} value={t.value} label={`${t.label} (${count(t.value)})`} />
+            ))}
+          </Tabs>
+          <ListToolbar search={search} onSearch={setSearch} placeholder="Grup ya da seçenek adı" showArchived={showArchived} onShowArchived={setShowArchived} />
+          {sort.live}
+          {visible.length === 0 ? (
+            <Typography color="text.secondary" sx={{ py: 2 }}>
+              {showArchived ? 'Arşivde bu süzgece uyan grup yok.' : 'Bu süzgece uyan grup yok.'}
+            </Typography>
+          ) : narrow ? (
+            <Stack spacing={1} component="ul" aria-label="Seçim grupları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              {sort.ordered.map((g) => (
+                <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ p: 1.5, ...draggingSx }}>
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                    {!showArchived && sort.handle(g)}
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                        {nameCell(g)}
+                        <KindChip g={g} />
+                      </Stack>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {selectionText(g)}
+                      </Typography>
+                      <Box sx={{ mt: 0.5 }}>
+                        <OptionPreview g={g} />
+                      </Box>
+                      <Box sx={{ mt: 0.5 }}>
+                        <UsedBy names={g.items.map((i) => i.name)} empty="Hiçbir üründe kullanılmıyor" unit="ürün" />
+                      </Box>
+                      <Box sx={{ mt: 1 }}>{actions(g)}</Box>
+                    </Box>
+                  </Stack>
+                </Card>
+              ))}
+            </Stack>
+          ) : (
+            <TableContainer>
+              <Table size="small" aria-label="Seçim grupları">
+                <TableHead>
+                  <TableRow>
+                    {!showArchived && (
+                      <TableCell padding="checkbox">
+                        <Box component="span" sx={visuallyHidden}>
+                          Sıra
+                        </Box>
+                      </TableCell>
+                    )}
+                    <TableCell>Ad</TableCell>
+                    <TableCell>Tür</TableCell>
+                    <TableCell>Seçim</TableCell>
+                    <TableCell>Seçenekler</TableCell>
+                    <TableCell>Kullanan ürünler</TableCell>
+                    <TableCell align="right">
+                      <Box component="span" sx={visuallyHidden}>
+                        İşlemler
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {sort.ordered.map((g) => (
+                    <TableRow key={g.id} hover {...sort.rowProps(g)} sx={draggingSx}>
+                      {!showArchived && <TableCell padding="checkbox">{sort.handle(g)}</TableCell>}
+                      <TableCell>{nameCell(g)}</TableCell>
+                      <TableCell>
+                        <KindChip g={g} />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{selectionText(g)}</Typography>
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 320 }}>
+                        <OptionPreview g={g} />
+                      </TableCell>
+                      <TableCell>
+                        <UsedBy names={g.items.map((i) => i.name)} empty="Kullanılmıyor" unit="ürün" />
+                      </TableCell>
+                      <TableCell align="right">{actions(g)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+      {editing && <OptionGroupDialog menu={menu} group={typeof editing === 'object' && 'id' in editing ? editing : null} template={typeof editing === 'object' && !('id' in editing) ? editing : undefined} onClose={() => setEditing(null)} />}
+      <ConfirmDialog
+        open={!!archiving}
+        title="Grubu arşivle"
+        text={archiving ? `"${archiving.name}" ${archiving.items.length} üründe kullanılıyor (${archiving.items.map((i) => i.name).slice(0, 5).join(', ')}${archiving.items.length > 5 ? '…' : ''}). Arşivlenince satış ekranında sorulmaz; geçmiş satışlar ve raporlar etkilenmez. Arşivden geri alınabilir.` : ''}
+        confirmLabel="Arşivle"
+        danger
+        busy={archive.isPending}
+        error={archive.error}
+        onConfirm={() => archiving && doArchive(archiving, true)}
+        onClose={() => setArchiving(null)}
+      />
+    </SectionCard>
+  );
+}
+
+const groupId = (g: { id: string }) => g.id;
+const groupName = (g: { name: string }) => g.name;
+
+// ---- Menü bölümleri ----
+
+function slotComponents(s: SetSlotAdmin, menu: MenuAdmin) {
+  if (s.sourceCategoryId) return `Kategori: ${menu.categories.find((c) => c.id === s.sourceCategoryId)?.name ?? 'bulunamadı'}`;
+  return `${s.items.length} ürün`;
+}
+
+function slotSelection(s: SetSlotAdmin) {
+  if (s.minSelect === s.maxSelect) return s.minSelect === 0 ? 'İsteğe bağlı' : `${s.minSelect} seçim`;
+  return s.minSelect === 0 ? `İsteğe bağlı, en çok ${s.maxSelect}` : `en az ${s.minSelect}, en çok ${s.maxSelect}`;
+}
+
+function SlotState({ s }: { s: SetSlotAdmin }) {
+  if (s.archived) return <StatusBadge status="locked" label="Arşivde" />;
+  if (!s.sourceCategoryId && s.items.filter((i) => i.active && !i.archived).length === 0) return <StatusBadge status="critical" label="Seçilecek ürün yok" />;
+  if (s.items.some((i) => i.archived)) return <StatusBadge status="behind" label="Arşivde ürün var" />;
+  return <StatusBadge status="ontrack" label="Hazır" />;
+}
+
+function SlotsTab({ menu }: { menu: MenuAdmin }) {
+  const businessId = menu.business.id;
+  const narrow = useNarrow();
+  const q = usePosSetSlots(businessId);
+  const [search, setSearch] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [editing, setEditing] = useState<SetSlotAdmin | 'new' | null>(null);
+  const [archiving, setArchiving] = useState<SetSlotAdmin | null>(null);
+  const [notice, setNotice] = useState('');
+  const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/set-slots/order', { businessId, ids }), POS_SLOTS_INVALIDATE);
+  const copy = useAccountMutation((api, s: SetSlotAdmin) => api.post<{ id: string }>(`/pos/set-slots/${s.id}/copy`, {}), POS_SLOTS_INVALIDATE);
+  const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/set-slots/${v.id}`, { archived: v.archived }), POS_SLOTS_INVALIDATE);
+
+  const all = q.data?.slots ?? [];
+  const term = fold(search);
+  const visible = all.filter((s) => s.archived === showArchived && (!term || [s.name, s.prompt ?? '', ...s.items.map((i) => i.name)].some((x) => fold(x).includes(term))));
+  const sort = useSortable<SetSlotAdmin>({ items: visible, getId: groupId, getLabel: groupName, onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((s) => s.id), ids)), disabled: showArchived });
+  const doArchive = (s: SetSlotAdmin, archived: boolean) =>
+    archive.mutate({ id: s.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${s.name}" arşivlendi.` : `"${s.name}" arşivden geri alındı.`); } });
+  const actions = (s: SetSlotAdmin) => (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
+      {!s.archived && (
+        <Button size="small" onClick={() => setEditing(s)} aria-label={`${s.name} bölümünü düzenle`}>
+          Düzenle
+        </Button>
+      )}
+      <Button size="small" disabled={copy.isPending} onClick={() => copy.mutate(s, { onSuccess: () => setNotice(`"${s.name}" kopyalandı; kopyası listenin sonunda.`) })} aria-label={`${s.name} bölümünü kopyala`}>
+        Kopyala
+      </Button>
+      {s.archived ? (
+        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(s, false)} aria-label={`${s.name} bölümünü arşivden geri al`}>
+          Geri al
+        </Button>
+      ) : (
+        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (s.usedBy.length ? setArchiving(s) : doArchive(s, true))} aria-label={`${s.name} bölümünü arşivle`}>
+          Arşivle
+        </Button>
+      )}
+    </Stack>
+  );
+  const nameCell = (s: SetSlotAdmin) => (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="body2" fontWeight={600}>
+        {s.name}
+      </Typography>
+      {s.prompt && (
+        <Typography variant="caption" color="text.secondary">
+          {s.prompt}
+        </Typography>
+      )}
+    </Box>
+  );
+  const used = (s: SetSlotAdmin) => s.usedBy.map((u) => (u.alternativeGroup ? `${u.name} (alternatif: ${u.alternativeGroup})` : u.name));
+
+  return (
+    <SectionCard
+      title="Menü bölümleri"
+      subtitle="Set menüde müşterinin seçim yaptığı adımlar. Bir bölümü birden çok menüde kullanabilirsiniz; menüye bağlamak için katalogda ürünü düzenleyin."
+      action={
+        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+          Bölüm ekle
+        </Button>
+      }
+    >
+      <ErrorAlert error={q.error ?? reorder.error ?? copy.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }} role="status">
+          {notice}
+        </Alert>
+      )}
+      {q.isPending ? (
+        <Loading rows={3} />
+      ) : all.length === 0 && !q.isError ? (
+        <EmptyState
+          title="Henüz menü bölümü yok"
+          text="Menü bölümü, set menünün bir adımıdır: Ana yemek (hamburger, tavuk burger), Yan ürün (patates, soğan halkası), İçecek (bir kategorinin bütün ürünleri). Bölümleri kurup katalogda bir ürünü “menü ürünü” yaparak bağlayın."
+          action={
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+              İlk bölümü ekle
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <ListToolbar search={search} onSearch={setSearch} placeholder="Bölüm ya da ürün adı" showArchived={showArchived} onShowArchived={setShowArchived} />
+          {sort.live}
+          {visible.length === 0 ? (
+            <Typography color="text.secondary" sx={{ py: 2 }}>
+              {showArchived ? 'Arşivde bu süzgece uyan bölüm yok.' : 'Bu süzgece uyan bölüm yok.'}
+            </Typography>
+          ) : narrow ? (
+            <Stack spacing={1} component="ul" aria-label="Menü bölümleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              {sort.ordered.map((s) => (
+                <Card key={s.id} component="li" variant="outlined" {...sort.rowProps(s)} aria-label={s.name} sx={{ p: 1.5, ...draggingSx }}>
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                    {!showArchived && sort.handle(s)}
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                        {nameCell(s)}
+                        <SlotState s={s} />
+                      </Stack>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {slotComponents(s, menu)} · {slotSelection(s)}
+                        {s.allowRepeat ? ' · tekrar' : ''}
+                      </Typography>
+                      <Box sx={{ mt: 0.5 }}>
+                        <UsedBy names={used(s)} empty="Hiçbir menüde kullanılmıyor" unit="menü" />
+                      </Box>
+                      <Box sx={{ mt: 1 }}>{actions(s)}</Box>
+                    </Box>
+                  </Stack>
+                </Card>
+              ))}
+            </Stack>
+          ) : (
+            <TableContainer>
+              <Table size="small" aria-label="Menü bölümleri">
+                <TableHead>
+                  <TableRow>
+                    {!showArchived && (
+                      <TableCell padding="checkbox">
+                        <Box component="span" sx={visuallyHidden}>
+                          Sıra
+                        </Box>
+                      </TableCell>
+                    )}
+                    <TableCell>Ad</TableCell>
+                    <TableCell>Bileşenler</TableCell>
+                    <TableCell>Seçim</TableCell>
+                    <TableCell>Tekrar</TableCell>
+                    <TableCell>Durum</TableCell>
+                    <TableCell>Kullanan menüler</TableCell>
+                    <TableCell align="right">
+                      <Box component="span" sx={visuallyHidden}>
+                        İşlemler
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {sort.ordered.map((s) => (
+                    <TableRow key={s.id} hover {...sort.rowProps(s)} sx={draggingSx}>
+                      {!showArchived && <TableCell padding="checkbox">{sort.handle(s)}</TableCell>}
+                      <TableCell>{nameCell(s)}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{slotComponents(s, menu)}</Typography>
+                        {!s.sourceCategoryId && s.items.length > 0 && (
+                          <Typography variant="caption" color="text.secondary">
+                            {s.items
+                              .slice(0, 4)
+                              .map((i) => i.name + (i.priceDelta ? ` ${deltaText(i.priceDelta)}` : ''))
+                              .join(', ')}
+                            {s.items.length > 4 ? '…' : ''}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>{slotSelection(s)}</TableCell>
+                      <TableCell>{s.allowRepeat ? 'Evet' : 'Hayır'}</TableCell>
+                      <TableCell>
+                        <SlotState s={s} />
+                      </TableCell>
+                      <TableCell>
+                        <UsedBy names={used(s)} empty="Kullanılmıyor" unit="menü" />
+                      </TableCell>
+                      <TableCell align="right">{actions(s)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </>
+      )}
+      {editing && <SetSlotDialog menu={menu} slot={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <ConfirmDialog
+        open={!!archiving}
+        title="Bölümü arşivle"
+        text={archiving ? `"${archiving.name}" ${archiving.usedBy.length} menüde kullanılıyor (${archiving.usedBy.map((u) => u.name).slice(0, 5).join(', ')}). Arşivlenince bu menülerde sorulmaz. Arşivden geri alınabilir.` : ''}
+        confirmLabel="Arşivle"
+        danger
+        busy={archive.isPending}
+        error={archive.error}
+        onConfirm={() => archiving && doArchive(archiving, true)}
+        onClose={() => setArchiving(null)}
+      />
+    </SectionCard>
+  );
+}
+
+// ---- Hazır notlar ----
+
+function NotesTab({ businessId }: { businessId: string }) {
+  const q = usePosNotePresets(businessId);
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = useAccountMutation((api, t: string) => api.post<NotePresetAdmin>('/pos/note-presets', { businessId, text: t }), POS_NOTES_INVALIDATE);
+  const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/note-presets/order', { businessId, ids }), POS_NOTES_INVALIDATE);
+  const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/note-presets/${v.id}`, { archived: v.archived }), POS_NOTES_INVALIDATE);
+  const all = q.data?.notes ?? [];
+  const active = all.filter((n) => !n.archived);
+  const archived = all.filter((n) => n.archived);
+  const sort = useSortable<NotePresetAdmin>({ items: active, getId: groupId, getLabel: (n: NotePresetAdmin) => n.text, onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((n) => n.id), ids)) });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return setProblem('Notu yazın.');
+    setProblem(null);
+    add.mutate(t, { onSuccess: () => setText('') });
+  };
+
+  return (
+    <SectionCard title="Hazır notlar" subtitle="Satış ekranında kalem notu yazarken tek dokunuşla eklenir. Sık yazılanları buraya koyun; sırası satış ekranındaki sıradır.">
+      <Box component="form" onSubmit={submit} noValidate aria-label="Not ekle" sx={{ mb: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
+          <TextField
+            size="small"
+            label="Yeni not"
+            placeholder="Örn. Az pişmiş, Soğansız, Bol buzlu"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setProblem(null);
+            }}
+            error={!!problem}
+            helperText={problem ?? 'Enter ile ekleyin. En çok 60 karakter.'}
+            slotProps={{ htmlInput: { maxLength: 60 } }}
+            sx={{ flex: 1, maxWidth: 420 }}
+          />
+          <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={add.isPending}>
+            Ekle
+          </Button>
+        </Stack>
+        <Box sx={{ mt: add.error ? 1 : 0 }}>
+          <ErrorAlert error={add.error} />
+        </Box>
+      </Box>
+      <ErrorAlert error={q.error ?? reorder.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
+      {q.isPending ? (
+        <Loading rows={3} />
+      ) : active.length === 0 && !q.isError ? (
+        <EmptyState title="Hazır not yok" text="Az pişmiş, Soğansız, Acısız, Bol buzlu gibi sık yazılan notları ekleyin; satış ekranında kalem notuna tek dokunuşla eklenir." />
+      ) : (
+        <>
+          {sort.live}
+          <Stack component="ul" aria-label="Hazır notlar" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            {sort.ordered.map((n) => (
+              <NoteRow key={n.id} note={n} handle={sort.handle(n)} rowProps={sort.rowProps(n)} onArchive={() => archive.mutate({ id: n.id, archived: true })} busy={archive.isPending} />
+            ))}
+          </Stack>
+        </>
+      )}
+      {archived.length > 0 && (
+        <Box sx={{ mt: 2.5 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>Arşivdeki notlar</Typography>
+          <Stack component="ul" aria-label="Arşivdeki notlar" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            {archived.map((n) => (
+              <Stack key={n.id} component="li" direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ py: 0.5 }}>
+                <Typography variant="body2" color="text.secondary">
+                  {n.text}
+                </Typography>
+                <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: n.id, archived: false })} aria-label={`"${n.text}" notunu arşivden geri al`}>
+                  Geri al
+                </Button>
+              </Stack>
+            ))}
+          </Stack>
+        </Box>
+      )}
+    </SectionCard>
+  );
+}
+
+function NoteRow({ note, handle, rowProps, onArchive, busy }: { note: NotePresetAdmin; handle: ReactNode; rowProps: Record<string, string | undefined>; onArchive(): void; busy: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(note.text);
+  const save = useAccountMutation((api, t: string) => api.patch(`/pos/note-presets/${note.id}`, { text: t }), POS_NOTES_INVALIDATE);
+  const cancel = () => {
+    setEditing(false);
+    setText(note.text);
+    save.reset();
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    if (t === note.text) return cancel();
+    save.mutate(t, { onSuccess: () => setEditing(false) });
+  };
+  return (
+    <Card component="li" variant="outlined" {...rowProps} sx={{ px: 1, py: 0.5, ...draggingSx }}>
+      {editing ? (
+        <Box component="form" onSubmit={submit} noValidate aria-label={`"${note.text}" notunu düzenle`} sx={{ py: 0.5 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+            <TextField
+              size="small"
+              label="Not"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  cancel();
+                }
+              }}
+              autoFocus
+              slotProps={{ htmlInput: { maxLength: 60 } }}
+              sx={{ flex: 1 }}
+            />
+            <Stack direction="row" spacing={0.5}>
+              <Button type="submit" size="small" variant="contained" disabled={save.isPending || !text.trim()}>
+                Kaydet
+              </Button>
+              <Button size="small" onClick={cancel}>
+                Vazgeç
+              </Button>
+            </Stack>
+          </Stack>
+          <Box sx={{ mt: save.error ? 1 : 0 }}>
+            <ErrorAlert error={save.error} />
+          </Box>
+        </Box>
+      ) : (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          {handle}
+          <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+            {note.text}
+          </Typography>
+          <Button size="small" onClick={() => setEditing(true)} aria-label={`"${note.text}" notunu düzenle`}>
+            Düzenle
+          </Button>
+          <Button size="small" color="error" disabled={busy} onClick={onArchive} aria-label={`"${note.text}" notunu arşivle`}>
+            Arşivle
+          </Button>
+        </Stack>
+      )}
+    </Card>
+  );
+}

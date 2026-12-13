@@ -50,6 +50,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/panel/ayarlar/moduller': 'paket özellik aç kapat',
   '/panel/yapay-zeka': 'asistan ai yapay zeka kredi chatgpt claude mcp',
   '/panel/satis-ekrani/katalog': 'pos menü ürün fiyat şube fiyatı reçete kâr marjı',
+  '/panel/satis-ekrani/secenekler': 'pos seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not',
   '/panel/satis-ekrani/odeme-yontemleri': 'pos ödeme tipi kasa kapanışı',
   '/panel/satis-ekrani/terminaller': 'pos tablet eşleme kodu personel pin kilidi',
   '/satis': 'pos satış ekranı hızlı satış',
@@ -69,6 +70,7 @@ export const SETTING_PATHS = new Set([
   '/panel/vardiya-sablonlari',
   '/panel/denetimler/formlar',
   '/panel/satis-ekrani/katalog',
+  '/panel/satis-ekrani/secenekler',
   '/panel/satis-ekrani/odeme-yontemleri',
   '/panel/satis-ekrani/terminaller',
 ]);
