@@ -1,0 +1,621 @@
+/**
+ * POS-10a: eşitleyici (docs/pos-cevrimdisi.md §1–3). Kuyruğu adisyon
+ * adisyon, SIRAYLA gönderir:
+ *
+ * - Birden çok hazır işlem varsa toplu uç `POST /pos/replay` (en çok 100);
+ *   sunucu bu ucu bilmiyorsa (404) işlemler tek tek eski uçlarla gider.
+ * - Her işlem AYNI clientOpId ile gider; sunucu tekrarı tek uygular.
+ * - Ağ hatası / 5xx: kayıt silinmez, artan beklemeyle (1, 2, 4 … 30 sn) ve
+ *   bağlantı gelince hemen yeniden denenir.
+ * - Kuyruktaki eklemenin geçici kalem kimliği (`tmp-…`) sunucunun kalem
+ *   kimliğiyle eşlenir ve sonraki komutlar yeniden yazılır.
+ * - 409'da `rebase` kuralına göre yeniden uygulanır; uygulanamayan kayıt
+ *   çakışma olur ve o adisyonun sonraki işlemleri bekler (diğerleri sürer).
+ * - 401: kayıtlar `auth` durumuna geçer; o personelin PIN'i istenir.
+ *
+ * Ekrandaki etkileşimli komutlar (`submit`) çevrimiçiyken eskisi gibi
+ * sunucunun yanıtını bekler; ağ hatasında kuyrukta kalır ve hemen "kuyrukta"
+ * diye çözülür (kasiyer beklemez).
+ */
+import { ApiError } from '../../../api/client';
+import type { Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
+import { mergeUnits } from '../../../lib/posOptions';
+import { cmdLineId, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, tmpOwner } from './outbox';
+import { type ConflictInfo, type ConflictOption, type OpError, rebase, toOpError } from './rebase';
+
+export const REPLAY_MAX = 100;
+export const BACKOFF_MAX_MS = 30_000;
+const MAX_REBASES = 3;
+
+export interface OpenBody {
+  clientOpId: string;
+  id?: string;
+  tableId?: string;
+  guestCount?: number;
+  customerName?: string;
+  offline?: true;
+  clientAt?: string;
+  tempNumber?: number;
+}
+
+export type ReplayCommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
+
+export type ReplayOp = { kind: 'OPEN'; body: OpenBody } | { kind: 'COMMAND'; ticketId: string; body: ReplayCommandBody };
+
+export interface ReplayResult {
+  opId: string;
+  status: 'ok' | 'duplicate' | 'error' | 'skipped';
+  ticket?: Ticket;
+  error?: OpError;
+}
+
+export interface SyncTransport {
+  open(body: OpenBody, token: string): Promise<TicketResult>;
+  command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult>;
+  replay(ops: ReplayOp[], token: string): Promise<{ results: ReplayResult[] }>;
+  getTicket(id: string, token: string): Promise<Ticket>;
+  /** Devral. */
+  takeover(id: string, token: string): Promise<{ ticket: Ticket }>;
+  /** Masadaki açık adisyon (masa dolu çakışmasında). */
+  tableTicket(tableId: string, token: string): Promise<Ticket | null>;
+}
+
+export type SyncEvent =
+  | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean }
+  | { type: 'remap'; from: string; to: string }
+  | { type: 'opened'; from: string; ticketId: string; tempNumber?: number; number: number }
+  | { type: 'lines'; ticketId: string; map: Record<string, string> }
+  | { type: 'retry'; entry: OutboxEntry; error: OpError }
+  | { type: 'conflict'; entry: OutboxEntry; conflict: ConflictInfo }
+  | { type: 'auth'; membershipId: string; staffName: string; count: number }
+  | { type: 'resolved'; entry: OutboxEntry; option: ConflictOption }
+  | { type: 'discarded'; entries: OutboxEntry[]; reason: ConflictOption | 'auth' }
+  | { type: 'moved'; from: string; to: string; tempNumber: number; count: number }
+  | { type: 'drained'; remaining: number };
+
+export type SendOutcome = { status: 'ok'; ticket: Ticket } | { status: 'queued'; entry: OutboxEntry | undefined };
+
+export interface SyncDeps {
+  outbox: Outbox;
+  transport: SyncTransport;
+  /** Kaydı oluşturan personelin oturum jetonu (yoksa `auth`). */
+  tokenFor(membershipId: string): string | null;
+  isOffline(): boolean;
+  canTakeover(): boolean;
+  /** Sunucudan gelen her güncel adisyon. */
+  onTicket(t: Ticket): void;
+  onEvent(e: SyncEvent): void;
+  newId(): string;
+  assignTempNumber(): Promise<number>;
+  backoffBaseMs?: number;
+  backoffMaxMs?: number;
+  now?(): number;
+}
+
+interface Waiter {
+  resolve(o: SendOutcome): void;
+  reject(err: unknown): void;
+}
+
+/** Ekleme sonrası geçici kalem kimliklerinin sunucudaki karşılıkları. */
+export function mapAddedLines(prev: Ticket | null | undefined, next: Ticket, cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, opId: string): Record<string, string> {
+  const tmpIds = cmd.units?.length ? mergeUnits(cmd.units).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
+  const prevQty = new Map((prev?.lines ?? []).map((l) => [l.id, l.quantity]));
+  const sameItem = (l: { menuItemId: string | null }) => !cmd.menuItemId || l.menuItemId === cmd.menuItemId;
+  const fresh = next.lines.filter((l) => !prevQty.has(l.id) && sameItem(l));
+  const grown = next.lines.filter((l) => prevQty.has(l.id) && sameItem(l) && l.quantity > (prevQty.get(l.id) ?? 0));
+  const map: Record<string, string> = {};
+  tmpIds.forEach((tmp, k) => {
+    const target = fresh[k] ?? grown[0] ?? fresh[fresh.length - 1];
+    if (target) map[tmp] = target.id;
+  });
+  return map;
+}
+
+export function backoffMs(attempts: number, base = 1000, max = BACKOFF_MAX_MS): number {
+  return Math.min(max, base * 2 ** Math.max(0, attempts - 1));
+}
+
+const isApiNotFoundRoute = (err: unknown) => err instanceof ApiError && err.status === 404 && !err.code;
+
+export class SyncEngine {
+  private known = new Map<string, Ticket>();
+  private aliases = new Map<string, string>();
+  private waiters = new Map<string, Waiter>();
+  private running: Promise<void> | null = null;
+  private again = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private replaySupported = true;
+  private stopped = false;
+
+  constructor(private readonly d: SyncDeps) {}
+
+  private now() {
+    return this.d.now?.() ?? Date.now();
+  }
+
+  /** Bilinen son sunucu hali (yalnız daha yeni sürüm alınır). */
+  noteTicket(t: Ticket) {
+    const prev = this.known.get(t.id);
+    if (!prev || t.version >= prev.version) this.known.set(t.id, t);
+  }
+
+  knownTicket(id: string): Ticket | undefined {
+    return this.known.get(id);
+  }
+
+  /** Eşitlenmiş geçici kalemin sunucudaki kimliği. */
+  alias(lineId: string): string {
+    return this.aliases.get(lineId) ?? lineId;
+  }
+
+  aliasCmd(cmd: TicketCommand): TicketCommand {
+    const id = cmdLineId(cmd);
+    return id && this.aliases.has(id) ? ({ ...cmd, lineId: this.aliases.get(id)! } as TicketCommand) : cmd;
+  }
+
+  /** Ekran bu işlemin sonucunu bekliyor mu. */
+  isAwaited(opId: string): boolean {
+    return this.waiters.has(opId);
+  }
+
+  get busy(): boolean {
+    return !!this.running;
+  }
+
+  /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
+  async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
+    const stored = await this.d.outbox.add(entry);
+    const outcome = new Promise<SendOutcome>((resolve, reject) => this.waiters.set(stored.opId, { resolve, reject }));
+    this.d.outbox.touch();
+    if (this.d.isOffline()) this.settle(stored.opId, { status: 'queued', entry: stored });
+    else this.kick();
+    return { stored, outcome };
+  }
+
+  /** Beklemeden kuyruğa yazar. */
+  async enqueue(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    const stored = await this.d.outbox.add(entry);
+    if (!this.d.isOffline()) this.kick();
+    return stored;
+  }
+
+  private settle(opId: string, outcome: SendOutcome | { error: unknown }) {
+    const w = this.waiters.get(opId);
+    if (!w) return;
+    this.waiters.delete(opId);
+    if ('error' in outcome) w.reject(outcome.error);
+    else w.resolve(outcome);
+    this.d.outbox.touch();
+  }
+
+  kick() {
+    if (this.stopped) return;
+    void Promise.resolve().then(() => this.drain());
+  }
+
+  /** Bağlantı geldi: beklemeler sıfırlanır, hemen gönderilir. */
+  async wake() {
+    const waiting = this.d.outbox.entries().filter((e) => e.state === 'queued' && e.nextAt);
+    if (waiting.length) await this.d.outbox.updateMany(waiting.map((e) => e.seq), () => ({ nextAt: undefined }));
+    this.kick();
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  start() {
+    this.stopped = false;
+  }
+
+  /** Kuyruğu gönderir (tek uçuş: çalışıyorsa bitince bir tur daha). */
+  drain(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.running = (async () => {
+      try {
+        await this.d.outbox.ready;
+        do {
+          this.again = false;
+          for (let guard = 0; guard < 200 && !this.stopped && !this.d.isOffline(); guard++) {
+            if (!(await this.round())) break;
+          }
+        } while (this.again && !this.stopped && !this.d.isOffline());
+      } finally {
+        this.running = null;
+        // Gönderilemeyen etkileşimli işlemler: kuyrukta.
+        for (const opId of [...this.waiters.keys()]) {
+          const e = this.d.outbox.byOp(opId);
+          this.settle(opId, { status: 'queued', entry: e });
+        }
+        this.d.onEvent({ type: 'drained', remaining: this.d.outbox.size });
+        this.schedule();
+      }
+    })();
+    return this.running;
+  }
+
+  private schedule() {
+    if (this.stopped || this.d.isOffline()) return;
+    const next = this.d.outbox
+      .entries()
+      .filter((e) => e.state === 'queued' && e.nextAt)
+      .reduce((m, e) => Math.min(m, e.nextAt!), Infinity);
+    if (next === Infinity) return;
+    const delay = Math.max(0, next - this.now());
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.drain();
+    }, delay);
+  }
+
+  /** Bir gönderim turu; ilerleme olduysa true. */
+  private async round(): Promise<boolean> {
+    const now = this.now();
+    const blocked = new Set<string>();
+    const batch: OutboxEntry[] = [];
+    const versioned = new Set<string>();
+    const needFetch = new Map<string, { token: string; entry: OutboxEntry }>();
+    let token: string | null = null;
+    let progressed = false;
+
+    for (const e of this.d.outbox.entries()) {
+      if (batch.length >= REPLAY_MAX) break;
+      if (blocked.has(e.ticketId)) continue;
+      if (e.state !== 'queued') {
+        blocked.add(e.ticketId);
+        continue;
+      }
+      if (e.nextAt && e.nextAt > now) {
+        blocked.add(e.ticketId);
+        continue;
+      }
+      const tok = this.d.tokenFor(e.membershipId);
+      if (!tok) {
+        await this.markAuth(e.membershipId, e.staffName);
+        blocked.add(e.ticketId);
+        continue;
+      }
+      if (token && tok !== token) {
+        blocked.add(e.ticketId);
+        continue;
+      }
+      const lid = cmdLineId(e.cmd);
+      if (e.kind === 'COMMAND' && isTmpLine(lid)) {
+        // Geçici kalem: onu üreten ekleme gönderilip eşlenene kadar bekler.
+        const owner = tmpOwner(lid);
+        if (!owner || !this.d.outbox.byOp(owner)) {
+          await this.toConflict(e, { status: 400, message: 'Bu işlemin kalemi artık kuyrukta değil (ekleme vazgeçildi).' }, { kind: 'rejected', options: ['discard'] });
+          progressed = true;
+        }
+        blocked.add(e.ticketId);
+        continue;
+      }
+      if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
+        if (!this.known.has(e.ticketId)) {
+          needFetch.set(e.ticketId, { token: tok, entry: e });
+          blocked.add(e.ticketId);
+          continue;
+        }
+      }
+      versioned.add(e.ticketId);
+      batch.push(e);
+      token = tok;
+    }
+
+    // Sürümü bilinmeyen adisyonlar (ör. sayfa yenilendi): güncel hal okunur.
+    for (const [id, { token: tok, entry }] of needFetch) {
+      try {
+        const t = await this.d.transport.getTicket(id, tok);
+        this.noteTicket(t);
+        this.d.onTicket(t);
+        progressed = true;
+      } catch (err) {
+        const oe = toOpError(err);
+        if (oe.status <= 0 || oe.status >= 500) return progressed;
+        await this.applyError(entry, oe, err);
+        progressed = true;
+      }
+    }
+
+    if (!batch.length) return progressed;
+    const seqs = batch.map((e) => e.seq);
+    this.d.outbox.markSending(seqs, true);
+    try {
+      if (batch.length > 1 && this.replaySupported) {
+        let results: ReplayResult[] | null = null;
+        try {
+          results = (await this.d.transport.replay(this.replayOps(batch), token!)).results;
+        } catch (err) {
+          const oe = toOpError(err);
+          if (oe.status <= 0 || oe.status >= 500 || oe.status === 401) throw err;
+          // Uç yok (eski sunucu) ya da toplu gövde reddedildi: tek tek.
+          if (isApiNotFoundRoute(err)) this.replaySupported = false;
+        }
+        if (results) {
+          let changed = false;
+          for (const e of batch) {
+            const r = results.find((x) => x.opId === e.opId);
+            const cur = this.d.outbox.find(e.seq);
+            if (!r || !cur) continue;
+            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate');
+            else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
+            else continue;
+            changed = true;
+          }
+          return changed;
+        }
+      }
+      await this.sequential(batch, token!);
+      return true;
+    } catch (err) {
+      // Bütün çağrı başarısız (ağ, 5xx, oturum).
+      const oe = toOpError(err);
+      const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
+      if (oe.status === 401 && left[0]) await this.markAuth(left[0].membershipId, left[0].staffName, err);
+      else for (const e of left) await this.retryLater(e, oe);
+      return false;
+    } finally {
+      this.d.outbox.markSending(seqs, false);
+    }
+  }
+
+  private openBody(e: OutboxEntry): OpenBody {
+    const o = e.open!;
+    return {
+      clientOpId: e.opId,
+      id: o.id,
+      ...(o.tableId ? { tableId: o.tableId } : {}),
+      ...(o.guestCount ? { guestCount: o.guestCount } : {}),
+      ...(o.customerName ? { customerName: o.customerName } : {}),
+      ...(e.offline ? { offline: true as const, clientAt: e.createdAt, ...(o.tempNumber ? { tempNumber: o.tempNumber } : {}) } : {}),
+    };
+  }
+
+  private commandBody(e: OutboxEntry, version: number): ReplayCommandBody {
+    return { ...(e.cmd as TicketCommand), clientOpId: e.opId, version, ...(e.offline ? { offline: true as const, clientAt: e.createdAt } : {}) } as ReplayCommandBody;
+  }
+
+  private replayOps(batch: OutboxEntry[]): ReplayOp[] {
+    const version = new Map<string, number>();
+    return batch.map((e) => {
+      if (e.kind === 'OPEN') {
+        version.set(e.ticketId, 1);
+        return { kind: 'OPEN', body: this.openBody(e) };
+      }
+      const v = version.get(e.ticketId) ?? this.known.get(e.ticketId)!.version;
+      version.set(e.ticketId, v + 1);
+      return { kind: 'COMMAND', ticketId: e.ticketId, body: this.commandBody(e, v) };
+    });
+  }
+
+  private async sequential(batch: OutboxEntry[], token: string) {
+    const failed = new Set<string>();
+    for (const b of batch) {
+      const e = this.d.outbox.find(b.seq);
+      if (!e || failed.has(e.ticketId)) continue;
+      try {
+        let res: TicketResult;
+        if (e.kind === 'OPEN') res = await this.d.transport.open(this.openBody(e), token);
+        else {
+          const k = this.known.get(e.ticketId);
+          if (!k) {
+            failed.add(e.ticketId);
+            continue;
+          }
+          res = await this.d.transport.command(e.ticketId, this.commandBody(e, k.version), token);
+        }
+        await this.applyOk(e, res.ticket, !!res.duplicate);
+      } catch (err) {
+        const oe = toOpError(err);
+        if (oe.status <= 0 || oe.status === 401) throw err;
+        failed.add(e.ticketId);
+        await this.applyError(e, oe, err);
+      }
+    }
+  }
+
+  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean) {
+    const prev = this.known.get(e.ticketId);
+    if (e.kind === 'OPEN') {
+      if (t.id !== e.ticketId) {
+        await this.d.outbox.rewriteTicketId(e.ticketId, t.id);
+        this.d.onEvent({ type: 'remap', from: e.ticketId, to: t.id });
+      }
+      if (e.offline) this.d.onEvent({ type: 'opened', from: e.ticketId, ticketId: t.id, tempNumber: e.open?.tempNumber, number: t.number });
+    }
+    if (e.cmd?.type === 'ADD_ITEM') {
+      const map = mapAddedLines(prev, t, e.cmd, e.opId);
+      if (Object.keys(map).length) {
+        for (const [tmp, real] of Object.entries(map)) this.aliases.set(tmp, real);
+        await this.d.outbox.rewriteLineIds(t.id, map);
+        this.d.onEvent({ type: 'lines', ticketId: t.id, map });
+      }
+    }
+    this.noteTicket(t);
+    this.d.onTicket(t);
+    await this.d.outbox.remove(e.seq);
+    this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate });
+    this.settle(e.opId, { status: 'ok', ticket: t });
+  }
+
+  private async retryLater(e: OutboxEntry, error: OpError) {
+    const attempts = e.attempts + 1;
+    let open = e.open;
+    if (e.kind === 'OPEN' && open && !open.tempNumber) open = { ...open, tempNumber: await this.d.assignTempNumber() };
+    const next = await this.d.outbox.update(e.seq, {
+      attempts,
+      nextAt: this.now() + backoffMs(attempts, this.d.backoffBaseMs, this.d.backoffMaxMs),
+      offline: true,
+      open,
+      lastError: { status: error.status, code: error.code, message: error.message },
+    });
+    this.d.onEvent({ type: 'retry', entry: next ?? e, error });
+    this.settle(e.opId, { status: 'queued', entry: next ?? e });
+  }
+
+  private async markAuth(membershipId: string, staffName: string, err?: unknown) {
+    const targets = this.d.outbox.entries().filter((x) => x.membershipId === membershipId && x.state === 'queued');
+    if (!targets.length) return;
+    await this.d.outbox.updateMany(targets.map((x) => x.seq), () => ({ state: 'auth' }));
+    this.d.onEvent({ type: 'auth', membershipId, staffName, count: targets.length });
+    const error = err ?? new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
+    for (const x of targets) this.settle(x.opId, { error });
+  }
+
+  /** Personel yeniden PIN girdi: `auth` kayıtları kuyruğa döner. */
+  async reauth(membershipId: string) {
+    const targets = this.d.outbox.entries().filter((x) => x.membershipId === membershipId && x.state === 'auth');
+    if (!targets.length) return;
+    await this.d.outbox.updateMany(targets.map((x) => x.seq), () => ({ state: 'queued', attempts: 0, nextAt: undefined }));
+    this.kick();
+  }
+
+  private async toConflict(e: OutboxEntry, err: OpError, c: Pick<ConflictInfo, 'kind' | 'options'> & Partial<ConflictInfo>) {
+    const conflict: ConflictInfo = { status: err.status, code: err.code, message: err.message, at: new Date(this.now()).toISOString(), ...c };
+    const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
+    this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
+  }
+
+  private async applyError(e: OutboxEntry, err: OpError, raw?: unknown) {
+    const d = rebase(e, err, { canTakeover: this.d.canTakeover(), now: () => new Date(this.now()) });
+    const asError = () => (raw instanceof ApiError ? raw : new ApiError(err.status, err.message, err.code, err.details));
+    switch (d.action) {
+      case 'retry':
+        return this.retryLater(e, err);
+      case 'auth':
+        return this.markAuth(e.membershipId, e.staffName, asError());
+      case 'resend': {
+        if (d.ticket) {
+          this.noteTicket(d.ticket);
+          this.d.onTicket(d.ticket);
+        } else this.known.delete(e.ticketId);
+        const rebases = (e.rebases ?? 0) + 1;
+        if (rebases > MAX_REBASES) {
+          if (this.waiters.has(e.opId)) return this.dropInteractive(e, asError());
+          return this.toConflict(e, { ...err, message: 'Adisyon başka cihazlarda art arda değişiyor; işlem uygulanamadı.' }, { kind: 'rejected', options: ['discard'] });
+        }
+        await this.d.outbox.update(e.seq, { rebases });
+        return;
+      }
+      case 'conflict':
+        if (d.ticket) {
+          this.noteTicket(d.ticket);
+          this.d.onTicket(d.ticket);
+        }
+        // Ekran bekliyorsa (çevrimiçi, ilk gönderim) hata eskisi gibi hemen gösterilir; kuyruğa çakışma yazılmaz.
+        if (this.waiters.has(e.opId)) return this.dropInteractive(e, asError());
+        return this.toConflict(e, err, d.conflict);
+    }
+  }
+
+  private async dropInteractive(e: OutboxEntry, error: unknown) {
+    // Açılış reddedildiyse o adisyonun bütün işlemleri düşer (gönderilemezler).
+    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId) : [e];
+    await this.d.outbox.remove(victims.map((x) => x.seq));
+    for (const v of victims) this.settle(v.opId, { error });
+  }
+
+  // ---- Çakışma çözümü ----
+
+  /** Çakışmayı kişinin seçtiği yolla çözer. */
+  async resolve(seq: number, option: ConflictOption): Promise<void> {
+    const e = this.d.outbox.find(seq);
+    if (!e || e.state !== 'conflict' || !e.conflict) return;
+    const c = e.conflict;
+    const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || e.kind === 'OPEN' || (c.kind === 'rejected' && c.status === 404);
+    switch (option) {
+      case 'keep_server':
+      case 'discard': {
+        const victims = option === 'discard' && ticketLevel ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId) : [e];
+        await this.d.outbox.remove(victims.map((x) => x.seq));
+        this.d.onEvent({ type: 'discarded', entries: victims, reason: option });
+        break;
+      }
+      case 'apply_mine': {
+        const line = this.known.get(e.ticketId)?.lines.find((l) => l.id === cmdLineId(e.cmd));
+        await this.d.outbox.update(seq, {
+          state: 'queued',
+          conflict: undefined,
+          rebases: 0,
+          attempts: 0,
+          nextAt: undefined,
+          base: line ? { ...e.base, lineId: line.id, quantity: line.quantity, note: line.note, sent: line.sent, fromTmp: false } : e.base,
+        });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
+        break;
+      }
+      case 'takeover': {
+        const tok = this.d.tokenFor(e.membershipId);
+        if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
+        const res = await this.d.transport.takeover(e.ticketId, tok);
+        this.noteTicket(res.ticket);
+        this.d.onTicket(res.ticket);
+        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
+        break;
+      }
+      case 'to_new_ticket': {
+        const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId);
+        const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || isTmpLine(cmdLineId(x.cmd))));
+        const drop = all.filter((x) => !keep.includes(x));
+        await this.d.outbox.remove(all.map((x) => x.seq));
+        const id = this.d.newId();
+        const tempNumber = await this.d.assignTempNumber();
+        await this.d.outbox.add({
+          opId: this.d.newId(),
+          terminalId: e.terminalId,
+          ticketId: id,
+          kind: 'OPEN',
+          open: { id, tempNumber },
+          membershipId: e.membershipId,
+          staffName: e.staffName,
+          createdAt: new Date(this.now()).toISOString(),
+          offline: true,
+        });
+        for (const k of keep) {
+          await this.d.outbox.add({
+            opId: k.opId,
+            terminalId: k.terminalId,
+            ticketId: id,
+            kind: 'COMMAND',
+            cmd: k.cmd,
+            base: k.base,
+            membershipId: k.membershipId,
+            staffName: k.staffName,
+            createdAt: k.createdAt,
+            offline: true,
+          });
+        }
+        if (drop.filter((x) => x.kind === 'COMMAND').length) this.d.onEvent({ type: 'discarded', entries: drop.filter((x) => x.kind === 'COMMAND'), reason: 'to_new_ticket' });
+        this.d.onEvent({ type: 'moved', from: e.ticketId, to: id, tempNumber, count: keep.length });
+        break;
+      }
+      case 'add_to_table_ticket': {
+        const tok = this.d.tokenFor(e.membershipId);
+        if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
+        let target: Ticket | null = null;
+        if (c.tableTicketId) target = await this.d.transport.getTicket(c.tableTicketId, tok);
+        else if (e.open?.tableId) target = await this.d.transport.tableTicket(e.open.tableId, tok);
+        if (!target) throw new ApiError(404, 'Masadaki adisyon bulunamadı; masa planını yenileyip yeniden deneyin.');
+        this.noteTicket(target);
+        this.d.onTicket(target);
+        await this.d.outbox.remove(seq);
+        await this.d.outbox.rewriteTicketId(e.ticketId, target.id);
+        this.d.onEvent({ type: 'remap', from: e.ticketId, to: target.id });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
+        break;
+      }
+    }
+    this.kick();
+  }
+}

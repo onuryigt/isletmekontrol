@@ -1,0 +1,142 @@
+/**
+ * POS-10a: son bilinen haller (docs/pos-cevrimdisi.md §5). Bağlantı varken
+ * gelen her veri burada tazelenir; ağ yokken ekran bunlarla açılır:
+ * terminal bilgisi ve personel listesi (`home`), terminal ayarı, işlem ayarı,
+ * masa planı ve açık adisyonların son hali. Satış paketi eski uyum için
+ * localStorage'da da (`ik.pos.package`) kalır.
+ */
+import type { SalePackage, TerminalHome, Ticket } from '../../../lib/pos';
+import type { FloorView, TerminalSettings } from '../../../lib/posFloor';
+import type { TerminalOps } from '../../../lib/posTicketOps';
+import type { PosDb } from './idb';
+
+export interface SnapshotMap {
+  home: TerminalHome;
+  settings: TerminalSettings;
+  ops: TerminalOps;
+  floor: FloorView;
+  package: SalePackage;
+}
+export type SnapshotKey = keyof SnapshotMap;
+
+interface Stored<T> {
+  value: T;
+  savedAt: string;
+}
+
+const TICKETS = 'tickets';
+
+export class Snapshots {
+  private cache = new Map<string, Stored<unknown>>();
+  private tickets: Record<string, Ticket> | null = null;
+  private ticketChain: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly db: PosDb) {}
+
+  async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K]): Promise<void> {
+    const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString() };
+    this.cache.set(key, s);
+    try {
+      await this.db.put('snapshots', s, key);
+    } catch {
+      /* depo dolu ya da kapalı: bellekte kalır */
+    }
+  }
+
+  async load<K extends SnapshotKey>(key: K): Promise<SnapshotMap[K] | null> {
+    return (await this.loadStored(key))?.value ?? null;
+  }
+
+  async savedAt(key: SnapshotKey): Promise<string | null> {
+    return (await this.loadStored(key))?.savedAt ?? null;
+  }
+
+  private async loadStored<K extends SnapshotKey>(key: K): Promise<Stored<SnapshotMap[K]> | null> {
+    const hit = this.cache.get(key) as Stored<SnapshotMap[K]> | undefined;
+    if (hit) return hit;
+    try {
+      const s = await this.db.get<Stored<SnapshotMap[K]>>('snapshots', key);
+      if (s) this.cache.set(key, s);
+      return s ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async ticketMap(): Promise<Record<string, Ticket>> {
+    if (this.tickets) return this.tickets;
+    try {
+      this.tickets = (await this.db.get<Record<string, Ticket>>('snapshots', TICKETS)) ?? {};
+    } catch {
+      this.tickets = {};
+    }
+    return this.tickets;
+  }
+
+  private writeTickets(mutate: (m: Record<string, Ticket>) => void): Promise<void> {
+    const run = this.ticketChain.then(async () => {
+      const m = { ...(await this.ticketMap()) };
+      mutate(m);
+      this.tickets = m;
+      try {
+        await this.db.put('snapshots', m, TICKETS);
+      } catch {
+        /* bellekte kalır */
+      }
+    });
+    this.ticketChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Adisyonun son hali (açık değilse silinir). Yalnız daha yeni sürüm yazılır. */
+  saveTicket(t: Ticket): Promise<void> {
+    return this.writeTickets((m) => {
+      if (t.status !== 'OPEN') {
+        delete m[t.id];
+        return;
+      }
+      const prev = m[t.id];
+      if (!prev || t.version >= prev.version) m[t.id] = t;
+    });
+  }
+
+  /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
+  saveOpenTickets(list: Ticket[]): Promise<void> {
+    return this.writeTickets((m) => {
+      const ids = new Set(list.map((t) => t.id));
+      for (const id of Object.keys(m)) if (!ids.has(id)) delete m[id];
+      for (const t of list) {
+        if (t.status !== 'OPEN') continue;
+        const prev = m[t.id];
+        // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
+        if (!prev || (t.version > prev.version && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
+      }
+    });
+  }
+
+  removeTicket(id: string): Promise<void> {
+    return this.writeTickets((m) => {
+      delete m[id];
+    });
+  }
+
+  async ticket(id: string): Promise<Ticket | null> {
+    await this.ticketChain;
+    return (await this.ticketMap())[id] ?? null;
+  }
+
+  async openTickets(): Promise<Ticket[]> {
+    await this.ticketChain;
+    return Object.values(await this.ticketMap()).filter((t) => t.status === 'OPEN');
+  }
+
+  async clear(): Promise<void> {
+    this.cache.clear();
+    this.tickets = {};
+    try {
+      await this.db.clear('snapshots');
+    } catch {
+      /* yok */
+    }
+  }
+}

@@ -5,6 +5,23 @@ import { sel, TEXT } from './selectors.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * E2E_LENIENT=1: ön koşul denetimleri (bağlantı göstergesi, IndexedDB,
+ * "Kuyrukta" rozeti) uyarıya döner, senaryo asıl iddiaya (sunucuda tam bir
+ * kez, hata ekranı yok, çakışma ekranı) kadar ilerler. Özellik yokken
+ * "önce" davranışını belgelemek içindir; normal koşu katıdır.
+ */
+export const LENIENT = process.env.E2E_LENIENT === '1';
+export async function soft(p, what) {
+  if (!LENIENT) return p;
+  try {
+    return await p;
+  } catch (e) {
+    console.log(`    ! gevşek kip, atlandı: ${what ?? e.message.split('\n')[0]}`);
+    return false;
+  }
+}
+
 /** Koşul doğru olana dek yoklar; olmazsa son değer/hata ile düşer. */
 export async function until(fn, { timeoutMs = 15_000, intervalMs = 250, message = 'koşul sağlanmadı' } = {}) {
   const end = Date.now() + timeoutMs;
@@ -20,7 +37,7 @@ export async function until(fn, { timeoutMs = 15_000, intervalMs = 250, message 
     }
     await sleep(intervalMs);
   }
-  throw new Error(`${message} (${timeoutMs / 1000} sn)${lastErr ? `: ${lastErr.message}` : last !== undefined ? `; son değer: ${JSON.stringify(last)}` : ''}`);
+  throw new Error(`${typeof message === 'function' ? await message() : message} (${timeoutMs / 1000} sn)${lastErr ? `: ${lastErr.message}` : last !== undefined ? `; son değer: ${JSON.stringify(last)}` : ''}`);
 }
 
 export async function visible(locator, timeoutMs = 10_000, what) {
@@ -124,7 +141,7 @@ export async function connState(page) {
 }
 
 export async function waitConn(page, state, timeoutMs = 10_000) {
-  return until(async () => (await connState(page)) === state, { timeoutMs, intervalMs: 100, message: `bağlantı göstergesi "${state}" olmadı (şu an: ${await connState(page)})` });
+  return soft(until(async () => (await connState(page)) === state, { timeoutMs, intervalMs: 100, message: async () => `bağlantı göstergesi "${state}" olmadı (şu an: ${await connState(page)})` }), `gösterge "${state}"`);
 }
 
 /** Cihaz anahtarı (localStorage). */
@@ -142,12 +159,18 @@ export async function waitOfflineReady(page, { requireIdb = true } = {}) {
     await until(() => page.evaluate(() => !!navigator.serviceWorker?.controller), { timeoutMs: 15_000, message: 'hizmet çalışanı sayfayı denetlemiyor' });
   }
   if (requireIdb) {
-    await until(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'ik-pos')), {
+    await soft(until(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'ik-pos')), {
       timeoutMs: 15_000,
       message: "IndexedDB 'ik-pos' oluşmadı (çevrimdışı anlık görüntü yok)",
-    });
+    }), "IndexedDB 'ik-pos'");
   }
   await sleep(1_000); // anlık görüntü yazımları bitsin
+}
+
+/** Kesikte eklenen işlem kuyrukta görünüyor: "Kuyrukta" rozeti ve "Kuyrukta N işlem" sayacı. */
+export async function expectQueued(page, who = '') {
+  await soft(visible(sel.queuedBadge(page), 5_000, `${who}"Kuyrukta" rozeti`), `${who}"Kuyrukta" rozeti`);
+  await soft(visible(sel.queuedCounter(page), 5_000, `${who}"Kuyrukta N işlem" sayacı`), `${who}"Kuyrukta N işlem" sayacı`);
 }
 
 /** Kuyruk boşaldı mı: rozet ve sayaç yok, bekleyen kalem yok. */

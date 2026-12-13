@@ -7,6 +7,8 @@ import { ApiError, createApi } from '../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
+import type { OpenBody, ReplayOp, ReplayResult } from './offline/sync';
+import type { SyncReport } from './offline/syncLog';
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -16,7 +18,7 @@ export interface PosApiDeps {
   getSessionToken(): string | null;
 }
 
-export type CommandBody = TicketCommand & { clientOpId: string; version: number };
+export type CommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
 
 export function createPosApi(deps: PosApiDeps) {
   const api = createApi({ getToken: deps.getDeviceToken, getAccountId: () => null, fetchImpl: deps.fetchImpl });
@@ -35,6 +37,13 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    // ---- POS-10a: çevrimdışı ----
+    /** İstemci kimlikli açılış (`id`, `offline`, `clientAt`, `tempNumber`). */
+    openTicketRaw: (body: OpenBody) => api.post<TicketResult>('/pos/tickets', body, staff()),
+    /** Kuyruğun toplu yeniden oynatılması (en çok 100 işlem, sırayla). */
+    replay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/replay', { ops }, staff()),
+    /** Kesinti / deneme kipi sonrası eşitleme raporu. */
+    syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-3 ----
     settings: () => api.get<TerminalSettings>('/pos/terminal/settings', staff()),
     floor: () => api.get<FloorView>('/pos/floor', staff()),
