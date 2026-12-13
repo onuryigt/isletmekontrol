@@ -1,0 +1,142 @@
+/**
+ * Personel kartının ortak parçaları: kişiyi yükleme, yetkilinin o kişi
+ * üzerindeki yetkileri ve listede/kartta görünen biçim.
+ */
+import { NotFoundException } from '@nestjs/common';
+import { DepartureReason } from '@prisma/client';
+
+import { Access, BranchRef } from '../access/access';
+import type { Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
+import { isoDay, seniority, seniorityText } from './validators';
+
+export const DEFAULT_TZ = 'Europe/Istanbul';
+
+/** Bugünün günü (hesapların ortak saat diliminde). */
+export const todayDay = (now = new Date()) => dayIn(now, DEFAULT_TZ);
+
+export const PERSON_INCLUDE = {
+  user: { select: { id: true, fullName: true, email: true, phone: true } },
+  role: { select: { id: true, name: true, isOwner: true } },
+  units: { select: { businessId: true, branchId: true } },
+} as const;
+
+export interface PersonRow {
+  id: string;
+  accountId: string;
+  userId: string;
+  roleId: string;
+  status: 'ACTIVE' | 'DISABLED';
+  hiredOn: Date | null;
+  shiftEnabled: boolean;
+  leftOn: Date | null;
+  leaveReason: DepartureReason | null;
+  leaveNote: string | null;
+  departedAt: Date | null;
+  departedById: string | null;
+  createdAt: Date;
+  user: { id: string; fullName: string; email: string; phone: string | null };
+  role: { id: string; name: string; isOwner: boolean };
+  units: { businessId: string | null; branchId: string | null }[];
+}
+
+export interface PersonCtx {
+  member: PersonRow;
+  wp: { all: boolean; branches: WorkBranch[] };
+  self: boolean;
+}
+
+export type PersonState = 'ACTIVE' | 'PASSIVE' | 'DEPARTED';
+
+export function personState(m: { status: string; leftOn: Date | null }): PersonState {
+  if (m.leftOn) return 'DEPARTED';
+  return m.status === 'ACTIVE' ? 'ACTIVE' : 'PASSIVE';
+}
+
+export function personCtx(access: Access, member: PersonRow, branches: WorkBranch[]): PersonCtx {
+  return { member, wp: expandUnits(member.units, branches), self: member.id === access.membershipId };
+}
+
+/** Kişiyi getirir; yoksa 404. Yetki ayrıca `covers` ile denetlenir. */
+export async function loadPerson(tx: Tx, access: Access, membershipId: string, branches?: WorkBranch[]): Promise<PersonCtx> {
+  const member = await tx.membership.findUnique({ where: { id: membershipId }, include: PERSON_INCLUDE });
+  if (!member) throw new NotFoundException('Kişi bulunamadı.');
+  return personCtx(access, member as PersonRow, branches ?? (await activeBranches(tx)));
+}
+
+/** Yetkili bu kişiyi verilen izinle kapsıyor mu? (Kişinin çalıştığı şubelerden biri kapsamdaysa.) */
+export function covers(access: Access, permission: string, ctx: { wp: { all: boolean; branches: BranchRef[] } }): boolean {
+  return coversPerson(access, permission, ctx.wp);
+}
+
+/**
+ * Yetkilinin bu kişinin kartında yapabildikleri.
+ *
+ *  - Kimse kendi özlük dosyasını yönetici olarak değiştiremez, kendisi
+ *    hakkındaki uyarı/ikaz kayıtlarını yönetici gözüyle göremez (hesap
+ *    sahibi hariç); bunun yerine kendi dosyasından düzeltme gönderir.
+ *  - Hesap sahibinin hesap bölümünü yalnızca hesap sahibi değiştirir.
+ */
+export function personRights(access: Access, ctx: PersonCtx) {
+  const selfBlocked = ctx.self && !access.isOwner;
+  const ownerBlocked = ctx.member.role.isOwner && !access.isOwner;
+  const view = ctx.self || covers(access, 'MEMBER_VIEW', ctx);
+  const manageAccount = covers(access, 'MEMBER_MANAGE', ctx) && !selfBlocked && !ownerBlocked;
+  const fileView = covers(access, 'PERSONNEL_VIEW', ctx);
+  const fileManage = covers(access, 'PERSONNEL_MANAGE', ctx) && !selfBlocked;
+  return {
+    view,
+    manageAccount,
+    /** İşten çıkış: kendisi için asla. */
+    depart: manageAccount && !ctx.self,
+    fileView,
+    fileManage,
+    /** Uyarı, ikaz, teşekkür ve notlar. */
+    recordsView: fileView && !selfBlocked,
+    sensitive: fileView && covers(access, 'PERSONNEL_SENSITIVE', ctx),
+    sensitiveManage: fileManage && covers(access, 'PERSONNEL_SENSITIVE', ctx),
+    transferOwnership: access.isOwner && !ctx.self && !ctx.member.role.isOwner && ctx.member.status === 'ACTIVE',
+  };
+}
+
+export function seniorityOf(m: { hiredOn: Date | null; leftOn: Date | null }, today: string) {
+  if (!m.hiredOn) return null;
+  const until = m.leftOn ? isoDay(m.leftOn) : today;
+  const s = seniority(isoDay(m.hiredOn), until);
+  return s ? { ...s, text: seniorityText(s)! } : null;
+}
+
+export function personView(ctx: PersonCtx, today: string) {
+  const m = ctx.member;
+  return {
+    id: m.id,
+    status: m.status,
+    state: personState(m),
+    user: m.user,
+    role: m.role,
+    units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
+    /** Çalıştığı şubeler; birimi olmayan kişi hesabın tamamında çalışır. */
+    allBranches: ctx.wp.all,
+    branches: ctx.wp.all ? [] : ctx.wp.branches.map((b) => ({ id: b.id, name: b.name, businessName: b.businessName })),
+    joinedAt: m.createdAt,
+    hiredOn: m.hiredOn ? isoDay(m.hiredOn) : null,
+    seniority: seniorityOf(m, today),
+    shiftEnabled: m.shiftEnabled,
+    leftOn: m.leftOn ? isoDay(m.leftOn) : null,
+    leaveReason: m.leaveReason,
+    leaveNote: m.leaveNote,
+  };
+}
+
+/** Arama: ad, e-posta ve telefon içinde, Türkçe büyük/küçük harf duyarsız. */
+export function matchesQuery(m: { user: { fullName: string; email: string; phone: string | null } }, q: string): boolean {
+  const needle = q.trim().toLocaleLowerCase('tr');
+  if (!needle) return true;
+  const digits = needle.replace(/\D+/g, '');
+  return (
+    m.user.fullName.toLocaleLowerCase('tr').includes(needle) ||
+    m.user.email.toLocaleLowerCase('tr').includes(needle) ||
+    (digits.length >= 3 && !!m.user.phone && m.user.phone.replace(/\D+/g, '').includes(digits))
+  );
+}

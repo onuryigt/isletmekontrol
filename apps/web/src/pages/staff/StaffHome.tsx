@@ -1,3 +1,4 @@
+import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
 import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
@@ -204,6 +205,21 @@ export function StaffHome() {
               </Card>
             ))}
           </Box>
+          <Card component="section" aria-label="Dosyam">
+            <CardActionArea onClick={() => navigate('/m/dosyam')} sx={{ p: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <IconBox>
+                  <FolderSharedIcon />
+                </IconBox>
+                <Box>
+                  <Typography fontWeight={600}>Dosyam</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Özlük bilgileriniz, belgeleriniz ve dosyanızdaki kayıtlar.
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardActionArea>
+          </Card>
           {cards.length === 0 && docCount === 0 && !isManager(access) && (
             <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
           )}

@@ -9,6 +9,10 @@
 - Veri: `GET /members/overview?month=YYYY-AA` (ATTENDANCE_VIEW kapsamındaki kişiler; yetki yoksa boş liste).
 
 ## Personel kartı (`/panel/kisiler/:id`)
+39. aşamadan beri kart sekmelidir (`docs/asama-39.md`): künye ve sekmeler personel dosyasından gelir, aşağıdaki ay
+görünümü "Genel görünüm" sekmesinde çizilir. Liste de aynı aşamada ayrılanlar arşivi, onay bekleyenler ve dosya
+rozetleriyle genişledi.
+
 `GET /members/:id/profile?month=YYYY-AA` tek istekte döner:
 - Kişi: rol, şubeler, katılma tarihi (kıdem yazısı), şu anki durum.
 - Ay rakamları: çalışılan / planlı saat, dakiklik yüzdesi (zamanında ÷ zamanında+geç+gelmedi), ortalama gecikme,

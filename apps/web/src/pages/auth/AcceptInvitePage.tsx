@@ -1,10 +1,12 @@
-import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Collapse, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { InvitationPreview } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
+import { ProfileFields } from '../../components/personnel/ProfileFields';
+import { formFromProfile, profileFormError, profilePatch, type ProfileForm } from '../../lib/personnel';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
@@ -38,6 +40,35 @@ export function AcceptInvitePage() {
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Özlük bilgileri isteğe bağlı: doldurulursa yöneticinin onayına gider (39. aşama).
+  const [withProfile, setWithProfile] = useState(false);
+  const [profile, setProfile] = useState<ProfileForm>(() => formFromProfile(null));
+  const profileBody = () => {
+    if (!withProfile) return {};
+    const body = profilePatch(profile, formFromProfile(null));
+    return Object.keys(body).length ? { profile: body } : {};
+  };
+  const profileError = withProfile ? profileFormError(profile) : null;
+  const profileSection = (
+    <Box>
+      <FormControlLabel
+        control={<Switch checked={withProfile} onChange={(e) => setWithProfile(e.target.checked)} />}
+        label="Özlük bilgilerimi şimdi gireyim (isteğe bağlı)"
+      />
+      <Collapse in={withProfile} unmountOnExit>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Doldurduğunuz bilgiler yöneticinizin onayından sonra personel dosyanıza işlenir. Hepsi isteğe bağlıdır; sonradan uygulamadaki Dosyam ekranından da gönderebilirsiniz. Kimlik numarası
+          ve banka bilgileri şifreli saklanır.
+        </Typography>
+        <ProfileFields form={profile} onChange={(field, value) => setProfile((f) => ({ ...f, [field]: value }))} sensitive dense />
+        {profileError && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {profileError}
+          </Alert>
+        )}
+      </Collapse>
+    </Box>
+  );
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -53,7 +84,7 @@ export function AcceptInvitePage() {
   const acceptAsNew = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password, ...consentBody(consent) }, { account: false });
+      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password, ...consentBody(consent), ...profileBody() }, { account: false });
       await adoptToken(res.accessToken, accountId);
       navigate('/', { replace: true });
     });
@@ -61,7 +92,7 @@ export function AcceptInvitePage() {
 
   const acceptAsMe = () =>
     void run(async () => {
-      await api.post('/invitations/accept', { token: inviteToken }, { account: false });
+      await api.post('/invitations/accept', { token: inviteToken, ...profileBody() }, { account: false });
       await refreshMe();
       selectAccount(accountId);
       navigate('/', { replace: true });
@@ -103,13 +134,16 @@ export function AcceptInvitePage() {
   if (session && user) {
     const sameEmail = user.email.toLowerCase() === p.email.toLowerCase();
     return (
-      <AuthShell title="Daveti kabul edin">
+      <AuthShell title="Daveti kabul edin" wide={withProfile}>
         {intro}
         <ErrorAlert error={error} />
         {sameEmail ? (
-          <Button variant="contained" size="large" fullWidth onClick={acceptAsMe} disabled={busy}>
-            Daveti kabul et
-          </Button>
+          <Stack spacing={2}>
+            {profileSection}
+            <Button variant="contained" size="large" fullWidth onClick={acceptAsMe} disabled={busy || !!profileError}>
+              Daveti kabul et
+            </Button>
+          </Stack>
         ) : (
           <Stack spacing={2}>
             <Alert severity="warning">
@@ -143,7 +177,7 @@ export function AcceptInvitePage() {
   }
 
   return (
-    <AuthShell title="Ekibe katılın">
+    <AuthShell title="Ekibe katılın" wide={withProfile}>
       {intro}
       <form onSubmit={acceptAsNew} noValidate>
         <ErrorAlert error={error} />
@@ -157,8 +191,9 @@ export function AcceptInvitePage() {
             onChange={(e) => setPassword(e.target.value)}
             helperText="En az 8 karakter."
           />
+          {profileSection}
           <LegalConsent value={consent} onChange={setConsent} />
-          <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8 || !consentGiven(consent)}>
+          <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8 || !consentGiven(consent) || !!profileError}>
             Katıl
           </Button>
         </Stack>

@@ -1,27 +1,27 @@
 /**
- * Personel kartı: bir kişinin seçilen aydaki mesaisi, dakikliği, izinleri,
- * ücreti ve maliyeti, satışı ve görevleri tek sayfada. Her bölüm yetkiye
- * göre gelir; görülemeyen bölüm hiç çizilmez.
+ * Personel kartının ay görünümü: bir kişinin seçilen aydaki mesaisi,
+ * dakikliği, izinleri, ücreti ve maliyeti, satışı ve görevleri. Her bölüm
+ * yetkiye göre gelir; görülemeyen bölüm hiç çizilmez.
+ *
+ * Kartın kabuğu (künye ve sekmeler) `person/PersonDetailPage.tsx` içindedir;
+ * bu görünüm kartın "Genel görünüm" sekmesinde çizilir.
  */
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import EditIcon from '@mui/icons-material/EditOutlined';
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined';
-import { Avatar, Box, Button, Card, Chip, Grid, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Chip, Grid, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { type ReactNode, useState } from 'react';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink } from 'react-router-dom';
 
 import type { LeaveType, MemberProfile, ProfileDay, ProfileDayStatus, ProfileRate } from '../../api/types';
-import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtPct, LEAVE_STATUS, LEAVE_TYPE_LABEL, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { useMemberProfile, useMembers, useRoles } from '../../lib/queries';
+import { useMemberProfile } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
-import { MemberDialog } from './PeoplePage';
-import { hoursText, NowBadge } from './personShared';
+import { hoursText } from './personShared';
 import { Row, SimpleTable } from './SalesInsights';
 import { WageDialog } from './WageDialog';
 
@@ -35,15 +35,6 @@ export const monthLabel = (month: string) => monthFmt.format(new Date(`${month}-
 export function shiftMonth(month: string, n: number): string {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-}
-
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]!.toLocaleUpperCase('tr'))
-    .join('');
 }
 
 /** Ekipte geçen süre: "3 aydır", "1 yıl 2 aydır", "bu ay katıldı". */
@@ -210,38 +201,21 @@ export function TrendBars({ trend, current }: { trend: { month: string; workedMi
 // Sayfa
 // ---------------------------------------------------------------------------
 
-export function PersonProfilePage() {
-  const { id } = useParams<{ id: string }>();
+/** Ay seçimi, ay rakamları ve bölümler. `id`: üyelik kimliği. */
+export function PersonMonthPanel({ id }: { id: string }) {
   const { data: access } = useAccess();
   const [month, setMonth] = useState<string | undefined>(undefined);
   const profile = useMemberProfile(id, month);
-  const members = useMembers();
-  const roles = useRoles(can(access, 'ROLE_VIEW'));
-  const [editing, setEditing] = useState(false);
   const [wage, setWage] = useState(false);
 
   if (profile.isPending) return <Loading />;
-  if (profile.error || !profile.data) {
-    return (
-      <>
-        <BackLink />
-        <ErrorAlert error={profile.error} />
-        {!profile.error && <EmptyState title="Kişi bulunamadı" text="Kişi hesaptan çıkarılmış ya da bu kişiyi görme yetkiniz yok." />}
-      </>
-    );
-  }
+  if (profile.error || !profile.data) return <ErrorAlert error={profile.error} onRetry={() => void profile.refetch()} />;
   const p = profile.data;
-  const member = members.data?.find((m) => m.id === p.person.id);
-  const canManage = can(access, 'MEMBER_MANAGE');
-  const editable = !!member && canManage && (!p.person.self || !!access?.role.isOwner) && (!p.person.role.isOwner || !!access?.role.isOwner);
   const currentMonth = p.today.slice(0, 7);
 
   return (
-    <>
-      <BackLink />
-      <Header p={p} editable={editable} onEdit={() => setEditing(true)} onWage={() => setWage(true)} />
-
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ my: 2.5 }}>
+    <Box>
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ mb: 2, flexWrap: 'wrap' }}>
         <IconButton aria-label="Önceki ay" onClick={() => setMonth(shiftMonth(p.month, -1))}>
           <ChevronLeftIcon />
         </IconButton>
@@ -254,6 +228,17 @@ export function PersonProfilePage() {
         {p.month !== currentMonth && (
           <Button size="small" onClick={() => setMonth(undefined)}>
             Bu aya dön
+          </Button>
+        )}
+        <Box sx={{ flex: 1 }} />
+        {can(access, 'REPORT_VIEW') && (
+          <Button component={RouterLink} to="/panel/puantaj" variant="outlined" size="small">
+            Puantaj
+          </Button>
+        )}
+        {p.visible.pay && (
+          <Button variant="outlined" size="small" startIcon={<PaymentsIcon />} onClick={() => setWage(true)}>
+            Ücret
           </Button>
         )}
       </Stack>
@@ -290,7 +275,6 @@ export function PersonProfilePage() {
         </Grid>
       </Grid>
 
-      {editing && member && <MemberDialog member={member} roles={roles.data ?? []} onClose={() => setEditing(false)} />}
       {wage && (
         <WageDialog
           membershipId={p.person.id}
@@ -301,65 +285,7 @@ export function PersonProfilePage() {
           }}
         />
       )}
-    </>
-  );
-}
-
-function BackLink() {
-  return (
-    <Button component={RouterLink} to="/panel/kisiler" startIcon={<ArrowBackIcon />} size="small" sx={{ mb: 1.5 }}>
-      Kişiler
-    </Button>
-  );
-}
-
-function Header({ p, editable, onEdit, onWage }: { p: MemberProfile; editable: boolean; onEdit(): void; onWage(): void }) {
-  const ds = useDs();
-  const { data: access } = useAccess();
-  const person = p.person;
-  return (
-    <Card sx={{ p: { xs: 2, sm: 3 } }}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2.5} alignItems={{ xs: 'flex-start', sm: 'center' }}>
-        <Avatar sx={{ width: 64, height: 64, fontSize: 22, fontWeight: 600, bgcolor: person.status === 'ACTIVE' ? ds.accentSoft : ds.surface2, color: person.status === 'ACTIVE' ? ds.accent : ds.ink3 }}>
-          {initials(person.fullName)}
-        </Avatar>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
-            <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
-              {person.fullName}
-            </Typography>
-            {person.self && <Chip size="small" label="Siz" />}
-            {person.status === 'DISABLED' && <StatusBadge status="locked" label="Pasif" />}
-            <NowBadge now={p.now} />
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            <strong>{person.role.name}</strong>
-            {' · '}
-            {person.allBranches ? 'Bütün şubeler' : person.units.map((u) => u.label).join(', ') || 'Şube atanmamış'}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {[person.email, person.phone, tenureText(person.memberSince, p.today)].filter(Boolean).join(' · ')}
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          {can(access, 'REPORT_VIEW') && (
-            <Button component={RouterLink} to="/panel/puantaj" variant="outlined" size="small">
-              Puantaj
-            </Button>
-          )}
-          {p.visible.pay && (
-            <Button variant="outlined" size="small" startIcon={<PaymentsIcon />} onClick={onWage}>
-              Ücret
-            </Button>
-          )}
-          {editable && (
-            <Button variant="contained" size="small" startIcon={<EditIcon />} onClick={onEdit}>
-              Düzenle
-            </Button>
-          )}
-        </Stack>
-      </Stack>
-    </Card>
+    </Box>
   );
 }
 

@@ -147,9 +147,9 @@ export class TasksService {
             : { OR: [branchFilter(vis)!, { assigneeId: access.membershipId }] };
       const status = q.status
         ? { status: q.status }
-        : { OR: [{ status: 'OPEN' as const }, { status: 'DONE' as const, completedAt: { gte: new Date(Date.now() - 7 * DAY) } }] };
+        : { OR: [{ status: 'OPEN' as const }, { status: 'DONE' as const, completedAt: { gte: new Date(Date.now() - (q.assigneeId ? 90 : 7) * DAY) } }] };
       const rows = await tx.task.findMany({
-        where: { AND: [scope, status, q.branchId ? { branchId: q.branchId } : {}] },
+        where: { AND: [scope, status, q.branchId ? { branchId: q.branchId } : {}, q.assigneeId ? { assigneeId: q.assigneeId } : {}] },
         include: TASK_INCLUDE,
         orderBy: [{ status: 'asc' }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
         take: 500,

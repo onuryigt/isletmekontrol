@@ -83,6 +83,10 @@ services:
       # Belge onayı: yeni katılanlara ve süresi geçenlere bildirim; ek dosya sınırı (docs/asama-45.md).
       ACK_DOCUMENT_INTERVAL_MINUTES: ${ACK_DOCUMENT_INTERVAL_MINUTES:-30}
       ACK_FILE_MAX_MB: ${ACK_FILE_MAX_MB:-10}
+      # Personel dosyası: belge bitiş bildirimi, hassas alan anahtarı, dosya sınırı (docs/asama-39.md).
+      PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES: ${PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
+      PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:-}
+      PERSONNEL_FILE_MAX_MB: ${PERSONNEL_FILE_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-log}

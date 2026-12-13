@@ -11,7 +11,7 @@ import { DAY } from './dates';
 import { CreateShiftRequestDto, DecideShiftRequestDto, ShiftRequestQueryDto } from './dto';
 import { expiryConfig, expiryOf, expiryReasonText, isExpired } from './shift-request-expiry';
 import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
-import { activeBranches, branchTimeZone, expandUnits, loadActiveMember, visibility, workplacesOf, worksAt } from './workplace';
+import { activeBranches, branchTimeZone, expandUnits, loadActiveMember, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
 /** Takas için iş arkadaşlarının vardiyaları bu kadar gün ileriye kadar listelenir. */
 const OPTIONS_DAYS = 31;
@@ -203,7 +203,7 @@ export class ShiftRequestsService {
       if (!home) throw new NotFoundException('Vardiya bulunamadı.');
       const siblings = branches.filter((b) => b.businessId === home.businessId);
       const members = await tx.membership.findMany({
-        where: { status: 'ACTIVE', id: { not: access.membershipId } },
+        where: { status: 'ACTIVE', shiftEnabled: true, id: { not: access.membershipId } },
         include: { user: { select: { fullName: true } }, units: { select: { businessId: true, branchId: true } } },
       });
       // Birimi olmayan (bütün hesapta çalışan) kişiler vardiya personeli sayılmaz.
@@ -285,7 +285,7 @@ export class ShiftRequestsService {
       } else if (dto.type === 'HANDOVER') {
         if (!dto.targetMembershipId) throw new BadRequestException('Vardiyayı devralacak kişiyi seçin.');
         if (dto.targetMembershipId === access.membershipId) throw new BadRequestException('Vardiyayı kendinize devredemezsiniz.');
-        await loadActiveMember(tx, dto.targetMembershipId);
+        await loadShiftMember(tx, dto.targetMembershipId);
         const wp = await workplacesOf(tx, dto.targetMembershipId);
         let targetBranchId: string | null = null;
         if (!worksAt(wp, shift.branchId)) {

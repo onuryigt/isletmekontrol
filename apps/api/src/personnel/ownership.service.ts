@@ -1,0 +1,123 @@
+/**
+ * Hesap sahipliğini devretme (39. aşama).
+ *
+ * Yalnızca hesap sahibi başlatır ve parolasını yeniden girer. Devralan kişi
+ * Hesap Sahibi rolüne geçer; devreden kişi seçtiği (sahip olmayan) role
+ * iner. İşlem tek adımda ve hesap satırı kilitlenerek yapılır: hesap hiçbir
+ * an sahipsiz kalmaz. İşlem kaydına yazılır, iki tarafa bildirim gider.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { verifyPassword } from '../auth/password';
+import { PrismaService } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { TransferOwnershipDto } from './personnel.dto';
+
+@Injectable()
+export class OwnershipService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  /** Devir ekranı için: devralabilecek kişiler ve devreden kişinin geçebileceği roller. */
+  async options(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const [members, roles] = await Promise.all([
+        tx.membership.findMany({
+          where: { status: 'ACTIVE', id: { not: access.membershipId }, role: { isOwner: false } },
+          select: { id: true, user: { select: { fullName: true, email: true } }, role: { select: { name: true } } },
+          orderBy: { createdAt: 'asc' },
+        }),
+        tx.role.findMany({ where: { isOwner: false }, select: { id: true, name: true }, orderBy: { createdAt: 'asc' } }),
+      ]);
+      return {
+        candidates: members.map((m) => ({ membershipId: m.id, fullName: m.user.fullName, email: m.user.email, roleName: m.role.name })),
+        roles,
+      };
+    });
+  }
+
+  async transfer(access: Access, dto: TransferOwnershipDto) {
+    if (!access.isOwner) throw new ForbiddenException('Bu işlemi yalnızca hesap sahibi yapabilir.');
+    if (dto.membershipId === access.membershipId) throw new BadRequestException('Sahipliği kendinize devredemezsiniz.');
+    const user = await this.db.run({ userId: access.userId }, (tx) => tx.user.findUnique({ where: { id: access.userId }, select: { passwordHash: true } }));
+    if (!user) throw new NotFoundException('Kullanıcı bulunamadı.');
+    if (!(await verifyPassword(dto.password, user.passwordHash))) throw new BadRequestException('Parola yanlış.');
+
+    return this.db.run(access, async (tx) => {
+      // Aynı anda iki devir ya da sahip değişikliği yarışmasın.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`);
+      const [me, target, ownerRole, newRole, account] = await Promise.all([
+        tx.membership.findUnique({ where: { id: access.membershipId }, include: { role: true, user: { select: { fullName: true, email: true } }, units: true } }),
+        tx.membership.findUnique({ where: { id: dto.membershipId }, include: { role: true, user: { select: { fullName: true, email: true } } } }),
+        tx.role.findFirst({ where: { isOwner: true }, orderBy: { createdAt: 'asc' } }),
+        tx.role.findUnique({ where: { id: dto.newRoleId } }),
+        tx.account.findUniqueOrThrow({ where: { id: access.accountId }, select: { name: true, deletionScheduledFor: true } }),
+      ]);
+      if (!me || me.status !== 'ACTIVE' || !me.role.isOwner) throw new ForbiddenException('Bu işlemi yalnızca hesap sahibi yapabilir.');
+      if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      if (target.status !== 'ACTIVE') throw new BadRequestException('Sahiplik yalnızca etkin bir kişiye devredilebilir.');
+      if (target.role.isOwner) throw new ConflictException('Bu kişi zaten hesap sahibi.');
+      if (!ownerRole) throw new ConflictException('Hesap Sahibi rolü bulunamadı.');
+      if (!newRole) throw new BadRequestException('Rol bulunamadı.');
+      if (newRole.isOwner) throw new BadRequestException('Devirden sonraki rolünüz Hesap Sahibi olamaz. Başka bir rol seçin.');
+      if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılmak üzere. Önce kapatma talebini geri alın.');
+
+      await tx.membership.update({ where: { id: target.id }, data: { roleId: ownerRole.id } });
+      await tx.membership.update({ where: { id: me.id }, data: { roleId: newRole.id } });
+      // Birimi olmayan eski sahip, yeni rolünde hiçbir işletmeyi kapsamazdı:
+      // bütün işletmelere atanır; yeni sahip sonradan daraltabilir.
+      let unitsAssigned = 0;
+      if (!me.units.length) {
+        const businesses = await tx.business.findMany({ where: { archivedAt: null }, select: { id: true } });
+        if (businesses.length) {
+          await tx.membershipUnit.createMany({
+            data: businesses.map((b) => ({ accountId: access.accountId, membershipId: me.id, businessId: b.id, branchId: null })),
+          });
+          unitsAssigned = businesses.length;
+        }
+      }
+      await audit(tx, access, {
+        action: 'account.ownership_transferred',
+        entityType: 'Account',
+        entityId: access.accountId,
+        meta: {
+          from: me.user.email,
+          to: target.user.email,
+          toMembershipId: target.id,
+          previousOwnerRole: newRole.name,
+          newOwnerPreviousRole: target.role.name,
+          unitsAssigned,
+        },
+      });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'OWNERSHIP_TRANSFERRED',
+        title: `${account.name} hesabının sahibi oldunuz`,
+        body: `${me.user.fullName} hesap sahipliğini size devretti. Abonelik, roller ve hesap ayarları artık sizin yetkinizde.`,
+        entityType: 'ACCOUNT',
+        entityId: access.accountId,
+        link: '/panel',
+        recipients: [target.id],
+      });
+      await this.notifications.notify(tx, access.accountId, {
+        kind: 'OWNERSHIP_TRANSFERRED',
+        title: 'Hesap sahipliğini devrettiniz',
+        body: `${account.name} hesabının yeni sahibi ${target.user.fullName}. Yeni rolünüz: ${newRole.name}.`,
+        entityType: 'ACCOUNT',
+        entityId: access.accountId,
+        link: '/panel',
+        recipients: [me.id],
+      });
+      return {
+        transferred: true,
+        newOwner: { membershipId: target.id, fullName: target.user.fullName },
+        previousOwner: { membershipId: me.id, roleId: newRole.id, roleName: newRole.name },
+        unitsAssigned,
+      };
+    });
+  }
+}

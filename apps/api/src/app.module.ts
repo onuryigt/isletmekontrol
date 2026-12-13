@@ -37,6 +37,7 @@ import { MembersService } from './members/members.service';
 import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { MAIL_SENDER, mailSenderFromEnv } from './mail/mail';
+import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personnel.providers';
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
 import { AuditService } from './audit/audit.service';
 import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
@@ -106,7 +107,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -121,6 +122,7 @@ function jwtSecret() {
     BillingService,
     RenewalScheduler,
     ...WORKFORCE_PROVIDERS,
+    ...PERSONNEL_PROVIDERS,
     NotificationsService,
     NotificationOutboxScheduler,
     AuditService,

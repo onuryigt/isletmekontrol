@@ -10,7 +10,7 @@ import { DAY, parseRange } from './dates';
 import { blockingIssues, loadShiftIssues, PersonIssues, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
-import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
+import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
 const MAX_RANGE_DAYS = 62;
 
@@ -117,7 +117,7 @@ export class ShiftsService {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
-      const member = await loadActiveMember(tx, dto.membershipId);
+      const member = await loadShiftMember(tx, dto.membershipId);
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
@@ -160,7 +160,7 @@ export class ShiftsService {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
-      const member = await loadActiveMember(tx, dto.membershipId);
+      const member = await loadShiftMember(tx, dto.membershipId);
       const branches = await activeBranches(tx);
       if (!worksAt(await workplacesOf(tx, dto.membershipId, branches), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
@@ -173,7 +173,7 @@ export class ShiftsService {
       let alternatives: { membershipId: string; personName: string; roleName: string; weekMinutes: number; warnings: ShiftIssue[] }[] = [];
       if (found.issues.length) {
         const members = await tx.membership.findMany({
-          where: { status: 'ACTIVE', id: { not: member.id } },
+          where: { status: 'ACTIVE', shiftEnabled: true, id: { not: member.id } },
           include: { user: { select: { fullName: true } }, role: { select: { name: true } }, units: { select: { businessId: true, branchId: true } } },
           take: MAX_CANDIDATES,
         });
@@ -218,7 +218,7 @@ export class ShiftsService {
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
       const membershipId = dto.membershipId ?? current.membershipId;
       if (membershipId !== current.membershipId) {
-        await loadActiveMember(tx, membershipId);
+        await loadShiftMember(tx, membershipId);
         if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) {
           throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
         }

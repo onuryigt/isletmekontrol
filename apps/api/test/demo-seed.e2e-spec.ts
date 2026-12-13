@@ -82,6 +82,16 @@ describe('Demo verisi', () => {
     expect(closes.body.groups.length).toBeGreaterThan(10);
     // Her şubede tutmayan birer gün (kasada eksik fiş) var.
     expect(closes.body.groups.filter((g: any) => g.status !== 'OK').length).toBeGreaterThanOrEqual(3);
+
+    // Personel dosyası (39. aşama): kıdem, belge takibi ve onay bekleyen düzeltme dolu.
+    const people = await api.get('/personnel/people').expect(200);
+    expect(people.body.people.filter((p: any) => p.hiredOn && p.seniority).length).toBeGreaterThanOrEqual(19);
+    const tracking = await api.get('/personnel/documents/tracking?status=ALL').expect(200);
+    expect(tracking.body.summary).toMatchObject({ expired: 1, expiring: 1 });
+    expect(tracking.body.summary.missing).toBeGreaterThanOrEqual(1);
+    expect(tracking.body.summary.valid).toBeGreaterThan(15);
+    const pending = await api.get('/personnel/change-requests?status=PENDING').expect(200);
+    expect(pending.body.changes).toHaveLength(1);
   }, 600_000);
 
   it('ikinci çalıştırma hesaba dokunmaz', async () => {

@@ -182,6 +182,7 @@ export class OpenShiftsService {
       const member = await loadActiveMember(tx, app.membershipId).catch(() => {
         throw new ConflictException('Bu kişi artık hesapta etkin değil.');
       });
+      if (!member.shiftEnabled) throw new ConflictException(`${member.user.fullName} için mesai kapalı; vardiyaya yazılamaz.`);
       if (!worksAt(await workplacesOf(tx, app.membershipId), r.branchId)) throw new ConflictException('Bu kişi artık bu şubede çalışmıyor.');
       const tz = branchTimeZone(r.branch);
       const conflict = await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName);
