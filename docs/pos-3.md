@@ -72,6 +72,14 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   varsayılan seçili gelmez, menü bileşeni seçilemez. Sunucu `ADD_ITEM`'ı 400
   `POS_ITEM_UNAVAILABLE` (`soldOut: true`) ya da `POS_OPTION_UNAVAILABLE` ile
   reddeder. İşaret kaldırılana kadar kalır (kim, ne zaman listede).
+  **Kalan adet sayacı** (yalnız ürün): "5 kaldı" yazılır; her satışta koşullu
+  düşer (son adedi iki terminal aynı anda satamaz), yetmezse 400 "yalnız N
+  adet kaldı", sıfırda ürün tükendi olur; kalem çıkarılınca ya da adet
+  azaltılınca geri artar. Ürün kartında "N kaldı" (3 ve altı sarı).
+- **Anomali uyarısı.** 12 saatten uzun açık, toplamı eksi ya da kalemli ama
+  sıfır toplamlı adisyon masa kartında ve açık adisyonlar listesinde uyarı
+  rozetiyle görünür; listede "Uyarılı" süzgeci (Kardo'da 19 saatlik eksi
+  toplamlı adisyon uyarısız duruyordu, `K pos/11`).
 - **Satış kaydı ve masa raporu.** Masa satışı `sales` tablosuna gerçek masa
   kimliğiyle (`table_key = pos:<masaId>`), masa adı, bölüm adı, kişi sayısı,
   DINE_IN ile yazılır; garson satışın personelidir. Masa raporu satış
@@ -91,7 +99,9 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   satış; satış yapmayan rolde rol ekranı. Masa planı: bölüm sekmeleri (dolu
   masa sayısıyla), "Benim masalarım", kroki (ızgara konumunda masalar,
   daire masalar, silik aksesuarlar) ya da liste, masa ara (numara yazıp
-  Enter; harf/rakam yazınca arama kutusuna odaklanır), F4 hızlı satış,
+  Enter; harf/rakam yazınca arama kutusuna odaklanır), liste görünümünde
+  sıralama (yerleşim, durum, son sipariş, en uzun açık, tutar) ve süzgeç
+  (tümü, dolu, boş, hesap istendi, uyarılı), F4 hızlı satış,
   durum göstergesi. Masa kartında durum, tutar, kişi, açık kalma süresi,
   son siparişten beri süre, garson, kalıcı rozetler (başkası düzenliyor,
   çoklu adisyon, benim). Sağda açık adisyonlar ve açık toplam. Boş masa →
@@ -104,10 +114,27 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   (kim, hangi terminal), her şey kapalı; "Yenile" ve yetkiliyse "Devral".
   Esc masa planına döner. Üst çubukta Masalar, Tükendi (yetkiliyse) ve
   bağlantı durumu.
-- **Panel › Satış ekranı › Salon ve masalar (`/panel/satis-ekrani/salon`)**
-  ve **Ayarlar ve profiller (`/panel/satis-ekrani/ayarlar`)**; terminaller
-  sayfasında profil, köprü ve terminale özel ayar (ayrıntı aşağıda,
-  "Panel").
+- **Panel › Satış ekranı › Salon ve masalar (`/panel/satis-ekrani/salon`).**
+  Şube seçimi; bölüm listesi (sürükleyerek ve klavyeyle sıralama, ekle,
+  yeniden adlandır, arşivle / arşivi göster ve geri al), bölümün kroki/liste
+  anahtarı ve renk zamanlayıcısı ("işletme kuralını kullan", önizleme).
+  **Kroki tasarımcısı:** ızgaraya yapışan sürükle-bırak (fare ve dokunmatik),
+  seçili masada ad, şekil, genişlik/yükseklik, döndürme, sandalye; aksesuar
+  paleti; klavye: oklar taşır, Shift+ok boyutlandırır, R döndürür, Delete
+  siler, Ctrl+D çoğaltır, Esc seçimi bırakır, Ctrl+Z / Ctrl+Shift+Z geri al /
+  yinele; canlı çakışma denetimi (kaydet kapalı ve nedeni yazılı), kaydet
+  değişiklik yokken pasif, kaydedilmemiş değişiklikte çıkış uyarısı, 409
+  yerleşim sürümünde "başkası değiştirdi, yeniden yükle" penceresi. Izgara
+  boyutu (Kardo'nun hazır boyutları + 3–30) ve toplu masa. Açık adisyonlu
+  masada rozet. Izgara erişilebilir (`role="grid"`, konumlu etiketler).
+- **Panel › Satış ekranı › Ayarlar ve profiller (`/panel/satis-ekrani/ayarlar`).**
+  İşletme geneli ayar formu (Akış / Masa / Cihaz grupları, varsayılan
+  göstergesi, sıfırla); profil listesi (ad, rol ve açıklaması, terminal
+  sayısı); profil düzenleyicide yalnız değiştirilen anahtar saklanır
+  ("İşletmeden: Açık", "İşletmeye bırak"); hazır profiller tek tıkla (Kasa,
+  Salon el terminali, Bar, Mutfak ekranı); arşiv (kullanılıyorsa 409 mesajı).
+- **Panel › Terminaller.** Rol rozeti, profil ve köprü terminal seçimi,
+  "Özel ayarlar" (profilin üstüne) ve geçerli ayar özeti.
 
 ## API
 
@@ -177,6 +204,18 @@ köprü; yetkilerin hazır rollere eklenmesi).
 | Yetkiler: tükendi yönetimi, kilitli masayı devralma, masayı başka personele atama [KK 04:69] | `POS_STOCK_OUT`, `POS_TABLE_TAKEOVER`, `POS_ASSIGN_WAITER` |
 | Masa raporu yalnız adisyonu olan masalar [KK 08:126-148] | Açılmayan masalar da sıfırla |
 
+İç ekranların canlı incelemesi (`kardo-canli-inceleme` dalı,
+`docs/kardo-inceleme/pos/11-satis-ekrani-ic-ekranlar.md`, dddcffb) sonrası:
+
+| Kardo (`K pos/11`) | Bizde |
+| --- | --- |
+| Masa kartı: tutar, son sipariş, açılış süresi; bölüm sekmeleri; bölümler arası masa arama | Aynısı + durum, kişi, garson, kilit, uyarı rozetleri; yazarak arama |
+| Sıralama yalnız Varsayılan ↔ Son sipariş | Beş sıralama + beş süzgeç, "Benim masalarım" |
+| 19 saat açık, eksi toplamlı adisyon uyarısız | 12 sa üstü / eksi / kalemli sıfır toplam rozeti ve "Uyarılı" süzgeci |
+| Ürün satış durumu: Ürünler/Opsiyonlar, Tükenenler sayacı, ikili "Satışta" | Aynısı + kalan adet sayacı, sıfırda otomatik tükendi, canlı yayılım |
+| Boş durumlar sessiz | Masa planı, liste, süzgeç, Benim masalarım, açık adisyonlar ve tükendi penceresinde açıklamalı boş durum |
+| Self Servis düğmesi tanımlı self servis masasını açar | Bizde "Hızlı satış" (F4) masasız adisyon; ayrı self servis masası gerekmez (paket/gel-al POS-7) |
+
 Kayıtlarda olup POS-3 dışına bırakılanlar: masa taşıma/birleştirme/ürün
 taşıma (POS-4), "hesap yazdırılınca renk değiştir" (yazdırma POS-6; bizde
 "Hesap iste" aynı durumu verir), "ödeme tamamlanınca adisyonu kapat" (parçalı
@@ -201,6 +240,9 @@ alınmadı: bizde cihaz eşleme kodu + personel PIN'i.
   eklenebilir.
 - Hareketsizlik kilidi Kardo'nun 10–180 sn aralığını kapsar; POS-1'in 5 dk
   varsayılanı korunsun diye üst sınır 3600 sn, 0 = kapalı.
+- Anomali eşiği 12 saat sabit (ayar değil); gerekirse POS-8 gün sonu
+  ayarlarıyla ayarlanabilir yapılır. Sayaç yalnız ürün için (seçenek ikili);
+  set menü bileşeni sayacı düşürmez, yalnız tükendi işaretine bakar.
 - Satış yapmayan roller (müşteri ekranı, mutfak ekranı, kiosk, köprü) bu
   aşamada yalnız rol ekranı gösterir; ekranları POS-6/POS-7/POS-10'da.
 - Ayar gelmeyen (POS-3 öncesi) sunucuda satış ekranı POS-1 gibi hızlı
