@@ -576,6 +576,24 @@ Sale → rapor" zinciri.
   üç ayrı ekran ve çakışma kuralı yok; bizde tek motor, öncelik ve "neden bu
   indirim" açıklaması. Kardo yetkileri ikili; bizde rol başına tutar/adet
   limiti.
+- **Canlı inceleme ekleri (POS-4 uygulaması, `K pos/10-12`, `KK` POS onayları
+  ve indirim türleri):**
+  - *Kapsam:* kalem menüsü Kardo'daki beş işlemin (İkram, İptal, Atık,
+    İndirim, Ürünleri Taşı) karşılığı + fiyat değiştir. Adet bazlı işlem
+    (Kardo gruplu satırı tek tek açıyor; bizde kısmi adet). Boş masaya ürün
+    taşıyınca yeni adisyon açılır. Taslak (kayda geçmemiş) kalem onaydan ve
+    sebepten muaf, kayda geçmiş kalem `REMOVE_LINE` ile değil iptal/zayi ile
+    çıkar. Ödemesi alınmış adisyon iptal edilemez ve birleştirilemez (Kardo'da
+    tek onayla silme yolu açık). İndirim kaldırılabilir (Kardo'da
+    kaldırılamıyor) ve izi kalır. Taşıma/birleştirmede onay özeti ve 30 dk
+    geri alma. Sebep her işlemde listeden (Kardo'da isteğe bağlı not); hatalı
+    onay PIN'i kaydı ve kilidi. Değiştirilemez olay günlüğü ve "İşlem
+    günlüğü" (şüpheli işaretleri). Zayi stokta reçeteyle zayi hareketi.
+  - *Aşamaya bırakılanlar:* tek promosyon motoru POS-4b (ayrı PR); ödeme
+    silme ve iade kuralları POS-5 (kural kaydı hazır); uzaktan onay POS-10;
+    taşıma/birleştirme/iptal yazdırma ve "ikramlar ortalamaya katılmasın"
+    POS-6.
+  - *Ayrıntı:* `docs/pos-4.md`.
 
 ### POS-5: Ödeme, hesap bölme, iade
 - **Kapsam:** parçalı ödeme (karışık yöntem), hesap bölme (eşit, kişiye,
