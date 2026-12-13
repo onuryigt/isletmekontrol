@@ -1,0 +1,606 @@
+/**
+ * POS-5 ödeme akışlarının denetçisi (satış ekranı bu kancayı kullanır ve
+ * dönen `layer`ı çizer): hızlı ödeme (tek dokunuş / Nakit → Enter), ödeme
+ * ekranı, nakit adımı, onay, terminal bekleme, ödenmez, cari, sadakat,
+ * personel puanı, ödeme silme/düzeltme, kapatma, iade ve yeniden açma,
+ * bekleyen ödemeler ve cari ekranı.
+ *
+ * Bütün PAY komutları adisyonun komut kuyruğundan gider (aynı clientOpId ile
+ * yeniden deneme, 409'da güncel adisyon). Yetki gerektiren işlemler 403
+ * POS_APPROVAL_REQUIRED'de yerinde onayla yeniden gönderilir.
+ */
+import { ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+
+import { fmtMoney } from '../../../lib/format';
+import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
+import type { PosSettingsValues } from '../../../lib/posFloor';
+import type { ApprovalAction, ApprovalRequest, TerminalOps } from '../../../lib/posTicketOps';
+import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
+import { conflictTicket, type PosApi } from '../posApi';
+import { AccountPicker } from './AccountPicker';
+import { AccountsScreen } from './AccountsScreen';
+import { sendDirect } from './directCommand';
+import { LoyaltyPay } from './LoyaltyPay';
+import { PaymentScreen } from './PaymentScreen';
+import {
+  amountsOf,
+  fastMethods,
+  fKeyMap,
+  isTerminalMethod,
+  type Method,
+  methodStates,
+  paidNoticeText,
+  payCan,
+  type PayIntent,
+  paySettings,
+  paymentStatus,
+  payErrorText,
+  selectionTotal,
+  SPECIAL_KINDS,
+  usesCashStep,
+} from './paymentModel';
+import { PendingPayments } from './PendingPayments';
+import { ReasonPrompt, reasonsFor } from './ReasonPrompt';
+import { RefundDialog, type RefundInput } from './RefundDialog';
+import { StaffPurchase } from './StaffPurchase';
+import { TerminalWait } from './TerminalWait';
+import { UnpaidDialog } from './UnpaidDialog';
+import { useApproval } from './useApproval';
+
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
+
+export interface PaymentDeps {
+  api: PosApi;
+  server: Ticket | null;
+  methods: Method[];
+  settings: Partial<PosSettingsValues> | null | undefined;
+  ops: TerminalOps | null;
+  /** Terminal ayarındaki ek yetki bayrakları (`cfg.can`). */
+  can?: Record<string, unknown> | null;
+  staff: TerminalHome['staff'];
+  online: boolean;
+  busy: boolean;
+  readOnly: boolean;
+  payAllowed: boolean;
+  /** Gönderilmemiş (taslak) kalem mi. */
+  isDraft(l: TicketLine): boolean;
+  run(cmd: TicketCommand): Promise<Ticket>;
+  adopt(t: Ticket): void;
+  onFatal(err: unknown): boolean;
+  notify(n: Notice): void;
+  /** Adisyon ödenip kapandı. */
+  onPaid(t: Ticket): void;
+  /** Adisyon yeniden açıldı: ekrana alınır. */
+  onReopened(t: Ticket): void;
+  /** Bekleyen ödemenin adisyonunu aç. */
+  onOpenTicket?(ticketId: string): void;
+  retryDelays?: number[];
+}
+
+type Special =
+  | { kind: 'unpaid'; method: Method; intent: PayIntent }
+  | { kind: 'account'; method: Method; intent: PayIntent }
+  | { kind: 'loyalty'; method: Method; intent: PayIntent }
+  | { kind: 'staff'; method: Method }
+  | { kind: 'void'; payment: TicketPayment }
+  | { kind: 'edit'; payment: TicketPayment }
+  | { kind: 'refund'; ticket: Ticket }
+  | { kind: 'reopen'; ticket: Ticket };
+
+interface Wait {
+  paymentId: string;
+  retry: { method: Method; intent: PayIntent; tip: number };
+}
+
+const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
+
+export function usePayments(d: PaymentDeps) {
+  const ref = useRef(d);
+  ref.current = d;
+  const approval = useApproval(d.api);
+  const s = useMemo(() => paySettings(d.settings), [d.settings]);
+  const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
+  const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
+  const fast = useMemo(() => fastMethods(d.methods, s), [d.methods, s]);
+
+  const [screen, setScreen] = useState(false);
+  const [step, setStep] = useState<PayStep | null>(null);
+  const [special, setSpecial] = useState<Special | null>(null);
+  const [wait, setWait] = useState<Wait | null>(null);
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+
+  const t = d.server;
+  const amounts = amountsOf(t);
+  const hasCustomer = !!t?.customerLabel;
+  const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
+  const states = useMemo(() => methodStates(d.methods, { can, hasCustomer, loyaltyTicket }), [d.methods, can, hasCustomer, loyaltyTicket]);
+
+  /** Ödemeye geçilemiyorsa nedeni. */
+  const blocked = useMemo((): string | null => {
+    if (!d.payAllowed) return 'Bu terminal ödeme almaz.';
+    if (!t) return 'Adisyon yükleniyor.';
+    if (t.status !== 'OPEN') return 'Adisyon açık değil.';
+    if (d.readOnly) return 'Adisyon salt okunur; önce devralın.';
+    if (!t.lines.length) return 'Adisyon boş.';
+    if (s.payRequiresSaved) {
+      const drafts = t.lines.filter((l) => d.isDraft(l)).map((l) => l.name);
+      if (drafts.length) return `Önce siparişi kaydedin: ${drafts.join(', ')} henüz kayda geçmedi.`;
+    }
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft]);
+
+  const closeAll = useCallback(() => {
+    setStep(null);
+    setSpecial(null);
+    setWait(null);
+    setScreen(false);
+  }, []);
+
+  /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
+  const after = useCallback(
+    (res: Ticket, before: Set<string>, retry: Wait['retry'] | null, amount: number) => {
+      const dd = ref.current;
+      const fresh = res.payments.find((p) => !before.has(p.id));
+      const st = fresh ? paymentStatus(fresh) : 'SUCCESS';
+      setStep(null);
+      setSpecial(null);
+      if (fresh && retry && (st === 'PENDING' || st === 'FAILED')) {
+        setWait({ paymentId: fresh.id, retry });
+        return;
+      }
+      if (res.status === 'PAID') {
+        closeAll();
+        dd.onPaid(res);
+        return;
+      }
+      const left = amountsOf(res).remaining;
+      if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
+      else dd.notify({ severity: 'success', text: paidNoticeText(amount, left) });
+    },
+    [closeAll],
+  );
+
+  /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
+  const pay = useCallback(
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}): Promise<Ticket | null> => {
+      const dd = ref.current;
+      const cur = dd.server;
+      if (!cur) return null;
+      const before = new Set(cur.payments.map((p) => p.id));
+      const cmd = {
+        type: 'PAY' as const,
+        paymentMethodId: method.id,
+        amount: intent.amount,
+        ...(intent.mode !== 'FULL' ? { mode: intent.mode } : {}),
+        ...(intent.lines?.length ? { lines: intent.lines } : {}),
+        ...extra,
+        ...(extra.tip ? { tip: extra.tip } : {}),
+      };
+      if (!extra.tip) delete (cmd as { tip?: number }).tip;
+      setPaying(true);
+      try {
+        const res = await approval.run((a) => dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand), `${method.name} · ${fmtMoney(intent.amount)}`);
+        if (!res) return null;
+        after(res, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount);
+        return res;
+      } catch (err) {
+        if (dd.onFatal(err)) {
+          closeAll();
+          return null;
+        }
+        // Adisyon başka cihazda değişti ya da kapandı: pencereler kapanır, güncel hal ekranda.
+        if (conflictTicket(err) && (err as { code?: string }).code !== 'TICKET_UNBALANCED' && (err as { code?: string }).code !== 'PAYMENT_PENDING') {
+          setStep(null);
+          setSpecial(null);
+          dd.notify({ severity: 'warning', text: payErrorText(err) });
+          return null;
+        }
+        throw err;
+      } finally {
+        setPaying(false);
+      }
+    },
+    [approval, after, closeAll],
+  );
+
+  /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
+  const choose = useCallback(
+    (m: Method, intent: PayIntent, tip = 0, opts: { oneTouch?: boolean } = {}) => {
+      // İstemci engeli: tutar kalandan fazla olamaz (sunucu da 422 verir).
+      if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining)}).` });
+      if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', method: m, intent });
+      if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
+      if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
+      if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
+      const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, remaining: amounts.remaining, tip };
+      if (usesCashStep(m)) return setStep(base);
+      if (s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
+      void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+    },
+    [amounts.remaining, s.confirmPayment, pay],
+  );
+
+  const fullIntent = (): PayIntent => ({ mode: 'FULL', amount: amountsOf(ref.current.server).remaining });
+
+  /** Hızlı ödeme: kalanın tamamı. Adisyon yüklenmeden ya da kalan 0 iken tetiklenmez. */
+  const quick = useCallback(
+    (m: Method | undefined, viaKey = false) => {
+      const dd = ref.current;
+      if (!m || dd.busy || paying) return;
+      if (blocked) {
+        if (dd.server && dd.server.lines.length && dd.payAllowed) dd.notify({ severity: 'warning', text: blocked });
+        return;
+      }
+      if (amountsOf(dd.server).remaining <= 0) return;
+      const st = states.find((x) => x.method.id === m.id);
+      if (!st) return;
+      if (st.disabled) return dd.notify({ severity: 'warning', text: st.disabled });
+      // İşaretli yöntem ve F-kısayolu tek dokunuş; eski pakette (bayrak yok) kart onay penceresiyle.
+      choose(m, fullIntent(), 0, { oneTouch: m.fastPayment === true || (viaKey && m.fastPayment !== undefined) || (m.kind === 'CASH' && !usesCashStep(m)) });
+      if (dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+    },
+    [paying, blocked, states, choose],
+  );
+
+  const openScreen = useCallback(() => {
+    const dd = ref.current;
+    if (!dd.server || !dd.payAllowed) return;
+    if (blocked && dd.server.status === 'OPEN' && dd.server.lines.length) dd.notify({ severity: 'warning', text: blocked });
+    setScreen(true);
+    if (dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+  }, [blocked]);
+
+  const closeScreen = useCallback(() => {
+    setScreen(false);
+    const dd = ref.current;
+    const cur = dd.server;
+    if (cur?.tableId && cur.status === 'OPEN' && cur.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
+  }, []);
+
+  const cancelStep = useCallback(() => {
+    setStep(null);
+    if (!screen) {
+      const dd = ref.current;
+      const cur = dd.server;
+      if (cur?.tableId && cur.status === 'OPEN' && cur.payingAt) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
+    }
+  }, [screen]);
+
+  const confirmStep = useCallback(
+    async (r: PayConfirm) => {
+      if (!step) return;
+      await pay(step.method, { mode: r.mode, amount: r.amount, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}) });
+    },
+    [step, pay],
+  );
+
+  // ---- Bölme, kapatma ----
+  const runCmd = useCallback(async (cmd: TicketCommand) => {
+    const dd = ref.current;
+    try {
+      return await dd.run(cmd);
+    } catch (err) {
+      if (dd.onFatal(err)) return null;
+      throw new Error(payErrorText(err));
+    }
+  }, []);
+
+  const setSplit = useCallback(
+    async (parts: number | null) => {
+      const cur = ref.current.server;
+      if (!cur) return;
+      if (parts === null && !cur.split) return;
+      await runCmd({ type: 'SET_SPLIT', split: parts === null ? null : { mode: 'EQUAL', parts } });
+    },
+    [runCmd],
+  );
+  const setGroups = useCallback(
+    async (groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null) => {
+      await runCmd({ type: 'SET_SPLIT', split: groups ? { mode: 'ITEMS', groups } : null });
+    },
+    [runCmd],
+  );
+  const closeTicket = useCallback(async () => {
+    const res = await runCmd({ type: 'CLOSE' });
+    if (res?.status === 'PAID') {
+      closeAll();
+      ref.current.onPaid(res);
+    }
+  }, [runCmd, closeAll]);
+
+  // ---- Kapanmış adisyon: iade, yeniden açma ----
+  const direct = useCallback(
+    async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
+      const dd = ref.current;
+      // Listedeki sürüm eski olabilir: güncel hal okunur.
+      ticket = await dd.api.getTicket(ticket.id).catch(() => ticket);
+      return approval.run((a) => sendDirect(dd.api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays: dd.retryDelays }), `${label} · #${ticket.number}`).catch((err) => {
+        // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
+        if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(dd.api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays: dd.retryDelays }), label, APPROVAL(action, label, amount));
+        throw err;
+      });
+    },
+    [approval],
+  );
+
+  const reasonsOps = d.ops as unknown as { reasons?: Record<string, { name: string }[] | undefined> } | null;
+  const hint = (has: boolean) => (has ? null : 'Yetkiniz yok: yönetici onayı gerekir.');
+
+  // ---- Katman ----
+  const waitPayment = t && wait ? t.payments.find((p) => p.id === wait.paymentId) : null;
+  // Adisyon değiştiyse (başka adisyona geçildi) bekleme penceresi kendiliğinden düşer.
+  const waitOn = !!waitPayment;
+
+  let specialLayer: ReactNode = null;
+  const sp = special;
+  if (sp?.kind === 'unpaid') {
+    specialLayer = (
+      <UnpaidDialog
+        amount={sp.intent.amount}
+        name={sp.method.name}
+        reasons={reasonsFor(reasonsOps, 'UNPAID')}
+        onClose={() => setSpecial(null)}
+        onPay={async (v) => {
+          await pay(sp.method, sp.intent, { reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) });
+        }}
+      />
+    );
+  } else if (sp?.kind === 'account') {
+    specialLayer = (
+      <AccountPicker
+        api={d.api}
+        amount={sp.intent.amount}
+        onClose={() => setSpecial(null)}
+        onPick={async (acc, override) => {
+          const dd = ref.current;
+          if (!override) {
+            await pay(sp.method, sp.intent, { partyId: acc.id });
+            return;
+          }
+          // Limit aşımı: POS_ACCOUNT_MANAGE yetkilisinin PIN'iyle.
+          const cur = dd.server;
+          if (!cur) return;
+          const before = new Set(cur.payments.map((p) => p.id));
+          const res = await approval.run(
+            (a) => dd.run({ type: 'PAY', paymentMethodId: sp.method.id, amount: sp.intent.amount, ...(sp.intent.mode !== 'FULL' ? { mode: sp.intent.mode } : {}), ...(sp.intent.lines?.length ? { lines: sp.intent.lines } : {}), partyId: acc.id, ...(a ? { approval: a } : {}) }),
+            `${acc.name} · ${fmtMoney(sp.intent.amount)}`,
+            APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
+          );
+          if (res) after(res, before, null, sp.intent.amount);
+        }}
+      />
+    );
+  } else if (sp?.kind === 'loyalty') {
+    const lp = (t as unknown as { loyalty?: { available?: number } } | null)?.loyalty;
+    specialLayer = (
+      <LoyaltyPay
+        customer={t?.customerLabel ?? null}
+        amount={sp.intent.amount}
+        available={typeof lp?.available === 'number' ? lp.available : null}
+        loadQuote={t ? () => d.api.loyaltyQuote(t.id) : undefined}
+        onClose={() => setSpecial(null)}
+        onPay={async (v) => {
+          const mode: PayMode = v.amount === amounts.remaining ? 'FULL' : sp.intent.mode === 'ITEMS' && v.amount === sp.intent.amount ? 'ITEMS' : 'AMOUNT';
+          await pay(sp.method, { mode, amount: v.amount, lines: mode === 'ITEMS' ? sp.intent.lines : undefined }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
+        }}
+      />
+    );
+  } else if (sp?.kind === 'staff' && t) {
+    specialLayer = (
+      <StaffPurchase
+        api={d.api}
+        ticket={t}
+        staff={d.staff}
+        onClose={() => setSpecial(null)}
+        onTicket={(res) => {
+          ref.current.adopt(res);
+          setSpecial(null);
+          if (res.status === 'PAID') {
+            closeAll();
+            ref.current.onPaid(res);
+          } else ref.current.notify({ severity: 'success', text: 'Personel puanıyla ödendi.' });
+        }}
+        onPayPin={async (v) => {
+          const amount = selectionTotal(t.lines, new Map(v.lines.map((x) => [x.lineId, x.quantity])));
+          await pay(sp.method, { mode: 'ITEMS', amount, lines: v.lines }, { staffMembershipId: v.staffMembershipId, staffPin: v.staffPin });
+        }}
+      />
+    );
+  } else if (sp?.kind === 'void') {
+    const p = sp.payment;
+    specialLayer = (
+      <ReasonPrompt
+        title={`Ödemeyi sil: ${p.name} · ${fmtMoney(p.amount)}`}
+        subtitle={p.cardLast4 || p.authCode ? 'Kart ödemesi cihazda iptal edilir; iptal onaylanınca silinir.' : 'Silinen ödeme kayıtta "silindi" olarak kalır, toplamlara girmez.'}
+        reasons={reasonsFor(reasonsOps, 'PAYMENT_VOID')}
+        effect={{ label: 'Silinecek tutar', amount: p.amount + (p.tip ?? 0) }}
+        confirmLabel="Ödemeyi sil"
+        danger
+        hint={hint(can.paymentVoid)}
+        onClose={() => setSpecial(null)}
+        onSubmit={async (v) => {
+          const dd = ref.current;
+          const res = await approval.run((a) => dd.run({ type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`);
+          if (!res) return;
+          setSpecial(null);
+          const now = res.payments.find((x) => x.id === p.id);
+          dd.notify({ severity: 'success', text: now && paymentStatus(now) === 'PENDING_DEVICE_VOID' ? 'Ödeme silindi; cihazda iptal bekleniyor.' : `${p.name} ${fmtMoney(p.amount)} silindi.` });
+        }}
+      />
+    );
+  } else if (sp?.kind === 'edit') {
+    const p = sp.payment;
+    specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
+      const dd = ref.current;
+      const res = await approval.run((a) => dd.run({ type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`);
+      if (!res) return;
+      setSpecial(null);
+      dd.notify({ severity: 'success', text: 'Ödeme yöntemi düzeltildi.' });
+    }} />;
+  } else if (sp?.kind === 'refund') {
+    const tk = sp.ticket;
+    specialLayer = (
+      <RefundDialog
+        ticket={tk}
+        reasons={reasonsFor(reasonsOps, 'REFUND')}
+        hint={hint(can.refund)}
+        onClose={() => setSpecial(null)}
+        onSubmit={async (v: RefundInput) => {
+          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
+          if (!res) return;
+          setSpecial(null);
+          ref.current.notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${res.refundedTotal ? ` (${fmtMoney(res.refundedTotal)})` : ''}.` });
+        }}
+      />
+    );
+  } else if (sp?.kind === 'reopen') {
+    const tk = sp.ticket;
+    specialLayer = (
+      <ReasonPrompt
+        title={`Adisyon #${tk.number}: yeniden aç`}
+        subtitle="Adisyon açılır; ödemeler kalır, satış kaydı açık duruma döner."
+        reasons={reasonsFor(reasonsOps, 'REOPEN')}
+        confirmLabel="Yeniden aç"
+        hint={hint(can.reopen)}
+        onClose={() => setSpecial(null)}
+        onSubmit={async (v) => {
+          const res = await direct(tk, { type: 'REOPEN', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) }, 'REOPEN', 'Yeniden açma', tk.total);
+          if (!res) return;
+          setSpecial(null);
+          ref.current.onReopened(res);
+          ref.current.notify({ severity: 'success', text: `Adisyon #${res.number} yeniden açıldı.` });
+        }}
+      />
+    );
+  }
+
+
+  const layer = (
+    <>
+      <PaymentScreen
+        open={screen}
+        ticket={t}
+        methods={states}
+        settings={s}
+        fKeys={fKeys}
+        busy={d.busy || paying}
+        online={d.online}
+        suspended={!!step || !!special || waitOn || approval.open || pendingOpen}
+        blocked={blocked}
+        onChoose={(m, intent, tip) => choose(m, intent, tip)}
+        onSplit={setSplit}
+        onSplitGroups={setGroups}
+        onCloseTicket={closeTicket}
+        onVoid={(p) => setSpecial({ kind: 'void', payment: p })}
+        onEdit={(p) => setSpecial({ kind: 'edit', payment: p })}
+        onWait={(p) => setWait({ paymentId: p.id, retry: { method: d.methods.find((m) => m.name === p.name) ?? d.methods[0], intent: { mode: 'AMOUNT', amount: p.amount }, tip: p.tip ?? 0 } })}
+        onPending={() => setPendingOpen(true)}
+        onClose={closeScreen}
+      />
+      <PaymentDialog step={step} onClose={cancelStep} onConfirm={confirmStep} />
+      {specialLayer}
+      {wait && t && waitPayment && (
+        <TerminalWait
+          key={wait.paymentId}
+          api={d.api}
+          ticket={t}
+          paymentId={wait.paymentId}
+          onTicket={(x) => ref.current.adopt(x)}
+          onDone={(x) => {
+            setWait(null);
+            if (x.status === 'PAID') {
+              closeAll();
+              ref.current.onPaid(x);
+            } else ref.current.notify({ severity: 'success', text: paidNoticeText(waitPayment.amount, amountsOf(x).remaining) });
+          }}
+          onClose={() => {
+            setWait(null);
+            ref.current.notify({ severity: 'warning', text: 'Ödeme terminalde bekliyor. ⋮ › Bekleyen ödemeler\'den izleyebilirsiniz.' });
+          }}
+          onRetry={() => {
+            const r = wait.retry;
+            setWait(null);
+            void pay(r.method, { ...r.intent, amount: Math.min(r.intent.amount, amountsOf(ref.current.server).remaining) }, r.tip ? { tip: r.tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+          }}
+          onOther={() => {
+            setWait(null);
+            setScreen(true);
+          }}
+        />
+      )}
+      {approval.layer}
+      <PendingPayments api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
+      <AccountsScreen api={d.api} open={accountsOpen} onClose={() => setAccountsOpen(false)} />
+    </>
+  );
+
+  return {
+    settings: s,
+    can,
+    fKeys,
+    fast,
+    blocked,
+    amounts,
+    /** Hızlı ödeme (düğme, F-tuşu). */
+    quick,
+    openScreen,
+    screenOpen: screen,
+    dialogOpen: screen || !!step || !!special || waitOn || approval.open || pendingOpen || accountsOpen,
+    closeTicket: () => void closeTicket().catch((err) => ref.current.notify({ severity: 'error', text: err instanceof Error ? err.message : payErrorText(err) })),
+    refund: (tk: Ticket) => setSpecial({ kind: 'refund', ticket: tk }),
+    reopen: (tk: Ticket) => setSpecial({ kind: 'reopen', ticket: tk }),
+    openPending: () => setPendingOpen(true),
+    openAccounts: () => setAccountsOpen(true),
+    layer,
+  };
+}
+
+/** Yöntemi düzelt: aynı tutar, başka yöntem (özel türler hariç) + sebep. */
+function EditPaymentDialog({
+  payment,
+  methods,
+  reasons,
+  hint,
+  onSubmit,
+  onClose,
+}: {
+  payment: TicketPayment;
+  methods: Method[];
+  reasons: string[];
+  hint: string | null;
+  onSubmit(methodId: string, v: { reason: string; note: string | null }): Promise<void>;
+  onClose(): void;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const options = methods.filter((m) => !SPECIAL_KINDS.has(m.kind) && m.name !== payment.name);
+  return (
+    <ReasonPrompt
+      title={`Yöntemi düzelt: ${payment.name} · ${fmtMoney(payment.amount)}`}
+      subtitle="Tutar aynı kalır. Kart ödemesini nakde çevirmek için önce ödemeyi silin."
+      reasons={reasons}
+      confirmLabel="Yöntemi düzelt"
+      hint={hint}
+      canSubmit={!!target}
+      onClose={onClose}
+      onSubmit={(v) => onSubmit(target!, v)}
+    >
+      <EditMethodPicker options={options} value={target} onChange={setTarget} />
+    </ReasonPrompt>
+  );
+}
+
+function EditMethodPicker({ options, value, onChange }: { options: Method[]; value: string | null; onChange(id: string): void }) {
+  return (
+    <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} aria-label="Yeni yöntem" sx={{ flexWrap: 'wrap', mb: 1 }}>
+      {options.map((m) => (
+        <ToggleButton key={m.id} value={m.id} sx={{ minHeight: 48, px: 2, fontWeight: 600 }}>
+          {m.name}
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
+  );
+}

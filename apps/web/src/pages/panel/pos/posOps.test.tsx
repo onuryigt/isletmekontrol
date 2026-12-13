@@ -307,7 +307,8 @@ describe('işlem kuralları sayfası', () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'PUT /pos/ops/rules': { ok: true } }) });
     const list = await screen.findByRole('list', { name: 'Onay kuralları' });
-    expect(within(list).getAllByText('Ödeme aşamasıyla (POS-5) etkin olur')).toHaveLength(2);
+    // POS-5 ile ödeme silme ve iade kuralları etkin: "sonraki aşama" notu çıkmaz.
+    expect(within(list).queryAllByText('Ödeme aşamasıyla (POS-5) etkin olur')).toHaveLength(0);
     expect(screen.getByText(/yerindeki|yanındaki yönetici kendi PIN'ini/)).toBeInTheDocument();
     expect(screen.getByText(/POS-10/)).toBeInTheDocument();
     const treat = within(list).getByRole('listitem', { name: 'İkram' });

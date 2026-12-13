@@ -18,9 +18,23 @@ import { payErrorText } from './paymentModel';
 interface Eligible {
   lineId: string;
   name: string;
+  /** Ödenmemiş adet. */
   quantity: number;
+  /** Bu adet için gereken toplam puan. */
   points: number;
+  eligible: boolean;
+  blockedReason: string | null;
 }
+
+/** GET /pos/staff-points/eligible satırı: `unpaidQuantity`, `points` (toplam), `eligible`, `blockedReason`. */
+function eligibleOf(r: Record<string, unknown>): Eligible {
+  const quantity = typeof r.unpaidQuantity === 'number' ? r.unpaidQuantity : Number(r.quantity ?? 0);
+  const each = typeof r.pointsEach === 'number' ? r.pointsEach : null;
+  const points = typeof r.points === 'number' ? r.points : each !== null ? Math.ceil(each * quantity) : 0;
+  return { lineId: String(r.lineId), name: String(r.name ?? ''), quantity, points, eligible: r.eligible !== false && quantity > 0, blockedReason: typeof r.blockedReason === 'string' ? r.blockedReason : null };
+}
+
+const BLOCKED: Record<string, string> = { NOT_ALLOWED: 'puanla alınmaz', EXTRAS: 'ek ücretli seçenekli', PAID: 'ödendi' };
 
 interface Purchase {
   id: string;
@@ -67,9 +81,9 @@ export function StaffPurchase({
   useEffect(() => {
     api.staffEligible(ticket.id).then(
       (r) => {
-        const list = listOf<Eligible>(r, 'lines', 'items');
+        const list = listOf<Record<string, unknown>>(r, 'lines', 'items').map(eligibleOf);
         setRows(list);
-        setPicked(new Set(list.map((x) => x.lineId)));
+        setPicked(new Set(list.filter((x) => x.eligible).map((x) => x.lineId)));
       },
       (err) => {
         setRows([]);
@@ -79,7 +93,7 @@ export function StaffPurchase({
   }, [api, ticket.id]);
 
   const lines = useMemo(() => (rows ?? []).filter((r) => picked.has(r.lineId)).map((r) => ({ lineId: r.lineId, quantity: r.quantity })), [rows, picked]);
-  const points = (rows ?? []).filter((r) => picked.has(r.lineId)).reduce((a, r) => a + r.points * r.quantity, 0);
+  const points = (rows ?? []).filter((r) => picked.has(r.lineId)).reduce((a, r) => a + r.points, 0);
 
   // QR: personel onaylayınca tamamlanır.
   useEffect(() => {
@@ -162,7 +176,7 @@ export function StaffPurchase({
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
             <CircularProgress aria-label="Yükleniyor" />
           </Box>
-        ) : !rows.length ? (
+        ) : !rows.some((r) => r.eligible) ? (
           <Typography color="text.secondary" sx={{ py: 2 }}>
             Bu adisyonda personel puanıyla alınabilen ürün yok.
           </Typography>
@@ -176,14 +190,15 @@ export function StaffPurchase({
                     <ButtonBase
                       role="checkbox"
                       aria-checked={on}
-                      disabled={!!purchase}
+                      disabled={!!purchase || !r.eligible}
                       onClick={() => setPicked((s) => { const n = new Set(s); if (n.has(r.lineId)) n.delete(r.lineId); else n.add(r.lineId); return n; })}
                       sx={{ width: '100%', minHeight: 48, px: 1.5, justifyContent: 'space-between', borderBottom: `1px solid ${ds.line}`, bgcolor: on ? ds.accentSoft : 'transparent', ...ring }}
                     >
                       <span>
                         {qtyText(r.quantity)} × {r.name}
+                        {!r.eligible && r.blockedReason ? ` (${BLOCKED[r.blockedReason] ?? r.blockedReason})` : ''}
                       </span>
-                      <Chip size="small" label={`${(r.points * r.quantity).toLocaleString('tr-TR')} puan`} />
+                      {r.eligible && <Chip size="small" label={`${r.points.toLocaleString('tr-TR')} puan`} />}
                     </ButtonBase>
                   </Box>
                 );
@@ -224,13 +239,9 @@ export function StaffPurchase({
                 {purchase.svg ? (
                   <Box component="img" alt="Personel onay QR kodu" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(purchase.svg)}`} sx={{ width: 240, height: 240, bgcolor: '#fff', p: 1, borderRadius: '12px' }} />
                 ) : (
-                  <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
-                    {purchase.url}
-                  </Typography>
-                )}
-                {purchase.token && (
-                  <Typography aria-label="Onay kodu" sx={{ fontFamily: 'monospace', fontSize: 32, fontWeight: 700, letterSpacing: 6 }}>
-                    {purchase.token}
+                  // Web paketinde QR üreticisi yok; sunucu `svg` verirse QR, yoksa bağlantı.
+                  <Typography aria-label="Onay bağlantısı" sx={{ fontFamily: 'monospace', fontSize: 15, wordBreak: 'break-all', textAlign: 'center' }}>
+                    {purchase.url ? `${typeof window !== 'undefined' ? window.location.origin : ''}${purchase.url}` : purchase.token}
                   </Typography>
                 )}
                 <Typography role="status" aria-live="polite" color="text.secondary">

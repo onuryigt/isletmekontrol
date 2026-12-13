@@ -122,6 +122,25 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { noteOnTreat: true } });
   });
 
+  it('"Ödeme" grubu (POS-5): kendiliğinden kapanma, tutar başlangıcı ve bahşiş yüzdeleri kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }) }) });
+    const section = await screen.findByRole('region', { name: 'İşletme geneli' });
+    const group = within(section).getByRole('group', { name: 'Ödeme' });
+    await user.click(within(group).getByRole('switch', { name: 'Ödeme tamamlanınca adisyonu kapat' }));
+    await user.click(within(group).getByLabelText('Ödeme tutarının başlangıcı'));
+    await user.click(await screen.findByRole('option', { name: 'Boş' }));
+    const tips = within(group).getByLabelText('Bahşiş yüzdeleri');
+    await user.clear(tips);
+    await user.type(tips, '5, 300');
+    expect(within(group).getByText(/1 ile 100 arasında/)).toBeInTheDocument();
+    await user.clear(tips);
+    await user.type(tips, '10, 5, 20');
+    await user.click(within(section).getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { autoCloseOnPaid: false, defaultPaymentAmount: 'EMPTY', tipPresets: [5, 10, 20] } });
+  });
+
   it('profilde yalnız değişen anahtar gönderilir ve kalıtım gösterilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ [`PATCH /pos/terminal-profiles/${P1}`]: profile() }) });

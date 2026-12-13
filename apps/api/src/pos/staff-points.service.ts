@@ -322,7 +322,6 @@ export class PosStaffPointsService {
       }
       const name = await actorName(tx, access);
       const updated = await tx.posStaffPurchase.update({ where: { id: p.id }, data: { status: 'CONFIRMED', membershipId: access.membershipId, staffName: name, decidedAt: new Date() } });
-      await audit(tx, access, { action: 'pos.staff_purchase_confirmed', entityType: 'PosTicket', entityId: p.ticketId, meta: { purchaseId: p.id, points: p.points, amount: p.amount } });
       return this.purchaseForMe(tx, access, updated);
     });
   }
@@ -408,7 +407,7 @@ export class PosStaffPointsService {
       if (toAllowed && toPoints === null) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_REQUIRED', message: 'Personelin alabildiği ürüne puan girin.' });
       await tx.posMenuItem.update({ where: { id }, data: { staffAllowed: toAllowed, staffPoints: toPoints, updatedByName: by } });
       await this.log(tx, access, by, { businessId: item.businessId, menuItemId: id, itemName: item.name, fromPoints: item.staffPoints, toPoints, fromAllowed: item.staffAllowed, toAllowed });
-      await audit(tx, access, { action: 'pos.staff_points_updated', entityType: 'PosMenuItem', entityId: id, meta: { name: item.name, staffAllowed: toAllowed, staffPoints: toPoints } });
+      await audit(tx, access, { action: 'pos.item_updated', entityType: 'PosMenuItem', entityId: id, meta: { staffPointsChanged: true, name: item.name, staffAllowed: toAllowed, staffPoints: toPoints } });
       return { id, staffAllowed: toAllowed, staffPoints: toPoints };
     });
   }
@@ -433,7 +432,7 @@ export class PosStaffPointsService {
         await tx.posMenuItem.update({ where: { id: c.i.id }, data: { staffAllowed: c.toAllowed, staffPoints: c.toPoints, updatedByName: by } });
         await this.log(tx, access, by, { businessId: dto.businessId, menuItemId: c.i.id, itemName: c.i.name, fromPoints: c.i.staffPoints, toPoints: c.toPoints, fromAllowed: c.i.staffAllowed, toAllowed: c.toAllowed });
       }
-      await audit(tx, access, { action: 'pos.staff_points_category_applied', entityType: 'PosMenuCategory', entityId: cat.id, meta: { name: cat.name, count: list.length, staffAllowed: dto.staffAllowed ?? null, staffPoints: dto.staffPoints ?? null } });
+      await audit(tx, access, { action: 'pos.menu_category_updated', entityType: 'PosMenuCategory', entityId: cat.id, meta: { staffPointsApplied: true, name: cat.name, count: list.length, staffAllowed: dto.staffAllowed ?? null, staffPoints: dto.staffPoints ?? null } });
       return { categoryName: cat.name, count: list.length, total: items.length, items: list, updated: list.length };
     });
   }
@@ -490,7 +489,6 @@ export class PosStaffPointsService {
         create: { accountId: access.accountId, businessId: dto.businessId, membershipId, dailyPoints: dto.dailyPoints, updatedByName: by },
         update: { dailyPoints: dto.dailyPoints, updatedByName: by },
       });
-      await audit(tx, access, { action: 'pos.staff_wallet_updated', entityType: 'Membership', entityId: membershipId, meta: { name: m.fullName, dailyPoints: dto.dailyPoints } });
       const s = walletToday(w, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };
     });
@@ -508,7 +506,6 @@ export class PosStaffPointsService {
       if (w.balance + dto.points < 0) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_NEGATIVE', message: `Bakiye eksiye düşemez (mevcut ${w.balance}).` });
       const updated = await tx.posStaffPoints.update({ where: { id: w.id }, data: { balance: { increment: dto.points }, updatedByName: by } });
       await tx.posStaffPointTx.create({ data: { accountId: access.accountId, businessId: dto.businessId, membershipId, staffName: m.fullName, kind: dto.points > 0 ? 'GRANT' : 'ADJUST', points: dto.points, note: dto.note, byName: by } });
-      await audit(tx, access, { action: 'pos.staff_points_granted', entityType: 'Membership', entityId: membershipId, meta: { name: m.fullName, points: dto.points, note: dto.note } });
       const s = walletToday(updated, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };
     });

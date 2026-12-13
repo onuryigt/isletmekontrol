@@ -137,6 +137,12 @@ const LoyaltyProgramPage = lazy(() => import('./pages/panel/loyalty/LoyaltyProgr
 const LoyaltyTransactionsPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyTransactionsPage })));
 const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyReportPage })));
 const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
+// POS-5: ödeme raporları, personel puanı (panel) ve personel telefonundaki "Puanım".
+const PosPaymentReportsPage = lazy(() => import('./pages/panel/pos/PosPaymentReportsPage').then((m) => ({ default: m.PosPaymentReportsPage })));
+const PosStaffPointsPage = lazy(() => import('./pages/panel/pos/PosStaffPointsPage').then((m) => ({ default: m.PosStaffPointsPage })));
+const PosStaffWalletsPage = lazy(() => import('./pages/panel/pos/PosStaffWalletsPage').then((m) => ({ default: m.PosStaffWalletsPage })));
+const MyStaffPointsPage = lazy(() => import('./pages/staff/MyStaffPointsPage').then((m) => ({ default: m.MyStaffPointsPage })));
+const MyStaffPurchasePage = lazy(() => import('./pages/staff/MyStaffPurchasePage').then((m) => ({ default: m.MyStaffPurchasePage })));
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
@@ -386,6 +392,9 @@ export function AppRoutes() {
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
           {posPanelRoutes(RequirePermission)}
+          <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW"><PosPaymentReportsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/personel-indirimleri" element={<RequirePermission permission="POS_MANAGE"><PosStaffWalletsPage /></RequirePermission>} />
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -509,6 +518,8 @@ export function AppRoutes() {
         />
         <Route path="/m/denetimler" element={<Staff><MyInspectionsPage /></Staff>} />
         <Route path="/m/sadakat" element={<Staff><LoyaltyStaffPage /></Staff>} />
+        <Route path="/m/puanim" element={<Staff><MyStaffPointsPage /></Staff>} />
+        <Route path="/m/puanim/onay/:token" element={<Staff><MyStaffPurchasePage /></Staff>} />
         <Route path="/m/denetimler/:id" element={<Staff><MyInspectionPage /></Staff>} />
         <Route
           path="/denetim-raporu/:id"

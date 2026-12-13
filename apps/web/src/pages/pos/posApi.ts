@@ -59,6 +59,7 @@ export function createPosApi(deps: PosApiDeps) {
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),
     createAccount: (body: { name: string; phone?: string }) => api.post<unknown>('/pos/accounts', body, staff()),
     collect: (id: string, body: { amount: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
     staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),
     staffPurchaseStatus: (id: string) => api.get<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}`, staff()),

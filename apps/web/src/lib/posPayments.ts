@@ -364,75 +364,94 @@ export interface StaffPointItem {
   categoryId: string | null;
   categoryName: string | null;
   price: number;
+  active?: boolean;
   staffAllowed: boolean;
   staffPoints: number | null;
-  archived?: boolean;
-  branchPoints?: { branchId: string; branchName: string; staffPoints: number | null }[];
+  /** Şube verilirse şubenin puanı. */
+  branchPoints?: number | null;
+  effectivePoints?: number | null;
 }
 
+/** GET /pos-admin/staff-points/items */
 export interface StaffPointItems {
   items: StaffPointItem[];
   categories?: { id: string; name: string }[];
   branchStaffPoints?: boolean;
+  staffNoFreeExtras?: boolean;
 }
 
+/** GET /pos-admin/staff-points/logs → `items` */
 export interface StaffPointLog {
   id: string;
-  at: string;
+  createdAt: string;
   byName: string | null;
   itemName: string | null;
-  categoryName?: string | null;
   branchName?: string | null;
-  before?: { staffAllowed?: boolean; staffPoints?: number | null } | null;
-  after?: { staffAllowed?: boolean; staffPoints?: number | null } | null;
-  count?: number | null;
+  fromPoints: number | null;
+  toPoints: number | null;
+  fromAllowed: boolean | null;
+  toAllowed: boolean | null;
 }
 
+/** GET /pos-admin/staff-points/wallets → `items` */
 export interface StaffWallet {
   membershipId: string;
   name: string;
-  roleName?: string | null;
-  branchName?: string | null;
   /** Biriken (yüklenen) puan. */
   balance: number;
   dailyPoints: number;
-  dailyUsed: number;
-  lastUsedAt?: string | null;
+  usedToday: number;
+  dailyLeft?: number;
+  available?: number;
+  updatedByName?: string | null;
+  updatedAt?: string | null;
 }
 
+/** POST apply-category (önizleme ya da uygulama) yanıtı. */
 export interface ApplyPreview {
+  categoryName?: string;
   count: number;
-  items?: { id: string; name: string; staffAllowed?: boolean; staffPoints?: number | null }[];
+  total?: number;
+  items?: { id: string; name: string; fromAllowed?: boolean; toAllowed?: boolean; fromPoints?: number | null; toPoints?: number | null }[];
+  updated?: number;
 }
 
 /** Personel telefonu: GET /me/staff-points */
 export interface MyStaffPoints {
-  businessName?: string | null;
+  business: { id: string; name: string } | null;
+  businesses?: { id: string; name: string }[];
   balance: number;
   dailyPoints: number;
   dailyUsed: number;
-  items: { id: string; name: string; categoryName?: string | null; points: number }[];
-  history: { id: string; at: string; kind: string; points: number; note?: string | null; itemName?: string | null; branchName?: string | null }[];
+  dailyLeft: number;
+  available: number;
+  items: { menuItemId: string; name: string; categoryName?: string | null; price?: number; points: number; affordable?: boolean; missing?: number }[];
+  transactions: { id: string; kind: string; points: number; dailyPoints?: number; ticketNumber?: number | null; items?: unknown; amount?: number | null; note?: string | null; byName?: string | null; reversed?: boolean; createdAt: string }[];
 }
 
 /** GET /me/staff-points/purchases/:token */
 export interface StaffPurchase {
-  token: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED';
+  id: string;
+  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED' | string;
+  businessName?: string;
   branchName?: string | null;
   ticketNumber?: number | null;
-  lines: { name: string; quantity: number; points: number }[];
+  items: { name: string; quantity: number; pointsEach?: number; points: number }[];
   required: number;
-  available: number;
+  short: number;
+  wallet: { balance: number; dailyLeft: number; available: number };
   expiresAt?: string | null;
+  mine?: boolean;
 }
 
-export const dailyLeft = (w: { dailyPoints: number; dailyUsed: number }) => Math.max(0, w.dailyPoints - w.dailyUsed);
+/** Bugün kalan günlük puan (sunucu verdiyse o). */
+export const dailyLeft = (w: { dailyPoints: number; usedToday?: number; dailyUsed?: number; dailyLeft?: number }) => w.dailyLeft ?? Math.max(0, w.dailyPoints - (w.usedToday ?? w.dailyUsed ?? 0));
 /** Harcanabilir puan: günlük kalan + biriken. */
-export const spendable = (w: { balance: number; dailyPoints: number; dailyUsed: number }) => dailyLeft(w) + Math.max(0, w.balance);
+export const spendable = (w: { balance: number; dailyPoints: number; usedToday?: number; dailyUsed?: number; dailyLeft?: number; available?: number }) => w.available ?? dailyLeft(w) + Math.max(0, w.balance);
 
 export const STAFF_TX_TEXT: Record<string, string> = {
-  GRANT: 'Yükleme',
+  GRANT: 'Puan yüklendi',
+  USE: 'Ürün alımı',
   DAILY: 'Günlük puan',
   SPEND: 'Harcama',
   PURCHASE: 'Ürün alımı',
@@ -477,9 +496,11 @@ export interface ReportFilters {
   bank: string;
   source: string;
   removed: string;
-  kind: string;
+  /** Personel tüketimi kırılımı: STAFF (kişi), ITEM (ürün), DAY (gün). */
+  groupBy: string;
   categoryId: string;
-  q: string;
+  /** Cari bakiyeleri: yalnız vadesi geçmiş. */
+  overdue: boolean;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -503,18 +524,18 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     from,
     to,
     page,
-    state: pick('durum', ['SUCCESS', 'PENDING', 'FAILED']),
+    state: pick('durum', ['SUCCESS', 'PENDING', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID']),
     method: pick('yontem'),
     bank: pick('banka'),
     source: pick('kaynak'),
     removed: pick('silinen', ['only', 'include']),
-    kind: pick('tur', ['STAFF', 'LOYALTY']),
+    groupBy: pick('kirilim', ['STAFF', 'ITEM', 'DAY']),
     categoryId: pick('kategori'),
-    q: pick('ara').slice(0, 80),
+    overdue: p.get('vade') === 'gecmis',
   };
 }
 
-const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page'>, string> = {
+const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>, string> = {
   branchId: 'sube',
   from: 'bas',
   to: 'bit',
@@ -523,9 +544,8 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page'>, string> = {
   bank: 'banka',
   source: 'kaynak',
   removed: 'silinen',
-  kind: 'tur',
+  groupBy: 'kirilim',
   categoryId: 'kategori',
-  q: 'ara',
 };
 
 export function reportSearch(f: ReportFilters): URLSearchParams {
@@ -533,32 +553,77 @@ export function reportSearch(f: ReportFilters): URLSearchParams {
   const slug = REPORT_TABS.find((t) => t.value === f.tab)!.slug;
   if (slug !== 'odemeler') out.set('sekme', slug);
   for (const [k, param] of Object.entries(PARAM_OF) as [keyof typeof PARAM_OF, string][]) if (f[k]) out.set(param, String(f[k]));
+  if (f.overdue) out.set('vade', 'gecmis');
   if (f.page > 1) out.set('sayfa', String(f.page));
   return out;
 }
 
 export const REPORT_PAGE_SIZE = 50;
 
-/** Sunucu yolu: `/pos-admin/reports/<tab>?businessId&branchId&from&to&page&pageSize&…` */
-export function reportPath(f: ReportFilters, businessId: string | undefined, extra: Record<string, string> = {}): string {
-  const tabFilters: Record<string, string | undefined> =
+/** Sayfalı ve sunucuda CSV veren raporlar (`payment-reports`); ötekiler tek seferde döner, CSV tarayıcıda. */
+export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending'];
+export const isPaged = (t: ReportTab) => PAGED_REPORTS.includes(t);
+
+/**
+ * Sunucu yolu: `/pos-admin/reports/<tab>?businessId&branchId&from&to&…`.
+ * Sunucu bilinmeyen sorgu alanını reddeder: her rapora yalnız kendi alanları gider.
+ */
+export function reportPath(f: ReportFilters, businessId: string | undefined, extra: Record<string, string> = {}, paged = true): string {
+  const tabFilters: Record<string, string | boolean | undefined> =
     f.tab === 'payments'
-      ? { state: f.state, paymentMethodId: f.method, bank: f.bank, source: f.source, removed: f.removed === 'only' ? 'only' : f.removed === 'include' ? 'true' : undefined }
-      : f.tab === 'point-sales'
-        ? { kind: f.kind }
-        : f.tab === 'loyalty-products'
-          ? { categoryId: f.categoryId }
-          : f.tab === 'accounts'
-            ? { q: f.q }
-            : {};
-  return `/pos-admin/reports/${f.tab}${financeQs({ businessId, branchId: f.branchId, from: f.from, to: f.to, page: f.page, pageSize: REPORT_PAGE_SIZE, ...tabFilters, ...extra })}`;
+      ? { status: f.state, methodId: f.method, bank: f.bank, source: f.source, deleted: f.removed === 'only' ? 'only' : f.removed === 'include' ? 'include' : 'exclude' }
+      : f.tab === 'tips'
+        ? { methodId: f.method }
+        : f.tab === 'staff-consumption'
+          ? { groupBy: f.groupBy || undefined }
+          : f.tab === 'loyalty-products'
+            ? { categoryId: f.categoryId }
+            : f.tab === 'accounts'
+              ? { overdue: f.overdue ? 'true' : undefined }
+              : {};
+  const dated = f.tab !== 'pending' && f.tab !== 'accounts';
+  return `/pos-admin/reports/${f.tab}${financeQs({
+    businessId,
+    branchId: f.tab === 'accounts' ? undefined : f.branchId,
+    ...(dated ? { from: f.from, to: f.to } : {}),
+    ...(paged && isPaged(f.tab) ? { limit: REPORT_PAGE_SIZE, offset: (f.page - 1) * REPORT_PAGE_SIZE } : {}),
+    ...tabFilters,
+    ...extra,
+  })}`;
+}
+
+/** Sunucu CSV'si (sayfalı raporlar): aynı süzgeçler, sayfasız. */
+export function reportCsvPath(f: ReportFilters, businessId: string | undefined): string {
+  return reportPath(f, businessId, { format: 'csv' }, false);
+}
+
+/** Tarayıcıda CSV (Türkçe Excel uyumlu: noktalı virgül, BOM). */
+export function toCsv(header: string[], rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: string | number | null | undefined) => {
+    const t = v === null || v === undefined ? '' : String(v);
+    return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return `\uFEFF${[header, ...rows].map((r) => r.map(cell).join(';')).join('\r\n')}`;
 }
 
 export interface ReportPage {
   rows?: Record<string, unknown>[];
   items?: Record<string, unknown>[];
+  count?: number;
   total?: number;
-  sums?: Record<string, number>;
+  totals?: Record<string, unknown>;
+  /** Ödemeler: süzgeç seçenekleri. */
+  options?: {
+    statuses?: { key: string; label: string }[];
+    methods?: { id: string | null; name: string; kind: string }[];
+    banks?: string[];
+    sources?: { key: string; label: string }[];
+  };
+  /** Bahşiş: kişi toplamları ve dağıtım kuralı. */
+  byStaff?: { staffName: string; tip: number; cashPayout: number }[];
+  rules?: { businessId: string; rule: string; label: string }[];
+  /** Açıklama (ör. maliyet hesaplanamadı). */
+  note?: string | null;
 }
 
 export const reportRows = (d: ReportPage | undefined) => d?.rows ?? d?.items ?? [];
@@ -611,9 +676,9 @@ function useSimple<T>(name: string, path: string, enabled: boolean) {
 export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string) =>
   useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim() })}`, !!businessId);
 export const useStaffPointLogs = (businessId: string | undefined, enabled: boolean) =>
-  useSimple<{ rows?: StaffPointLog[]; items?: StaffPointLog[] }>('pos-staff-points-log', `/pos-admin/staff-points/logs${financeQs({ businessId })}`, !!businessId && enabled);
+  useSimple<{ items: StaffPointLog[] }>('pos-staff-points-log', `/pos-admin/staff-points/logs${financeQs({ businessId })}`, !!businessId && enabled);
 export const useStaffWallets = (businessId: string | undefined) =>
-  useSimple<{ rows?: StaffWallet[]; items?: StaffWallet[] }>('pos-staff-wallets', `/pos-admin/staff-points/wallets${financeQs({ businessId })}`, !!businessId);
+  useSimple<{ today?: string; items: StaffWallet[] }>('pos-staff-wallets', `/pos-admin/staff-points/wallets${financeQs({ businessId })}`, !!businessId);
 export const useMyStaffPoints = () => useSimple<MyStaffPoints>('my-staff-points', '/me/staff-points', true);
 export const useStaffPurchase = (token: string) => useSimple<StaffPurchase>('my-staff-purchase', `/me/staff-points/purchases/${encodeURIComponent(token)}`, !!token);
 

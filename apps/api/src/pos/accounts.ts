@@ -249,3 +249,57 @@ export async function recordApproval(
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: ticket?.id ?? row.id, meta: { action: i.action, amount: i.amount, approver: i.approver.fullName, number: ticket?.number ?? null } });
   return row.id;
 }
+
+/** Panel cari kartı: satış ekranı cari özeti (bakiye eksi: borç). */
+export async function posAccountSummary(tx: Tx, p: { id: string; posAccount: boolean; allowNegative: boolean; creditLimit: number | null; paymentTermDays: number | null }) {
+  const s = (await accountSummaries(tx, [p])).get(p.id)!;
+  const count = await tx.posAccountEntry.count({ where: { partyId: p.id } });
+  return { enabled: p.posAccount, balance: s.balance, remainingLimit: s.remainingLimit, overdue: s.overdue, overdueAmount: s.overdueAmount, lastEntryAt: s.lastEntryAt, entryCount: count };
+}
+
+/**
+ * Panel ekstresi: satış ekranı cari hareketleri (fişe bağlı). Açılış bakiyesi
+ * aralık öncesinin toplamıdır; satırlar eskiden yeniye, yürüyen bakiyeyle.
+ * `saleId` fişin satış kaydı (`/panel/fisler?saleId=`).
+ */
+export async function posStatementRows(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
+  const scope: Prisma.PosAccountEntryWhereInput = { partyId, OR: [{ branchId: { in: branchIds } }, { branchId: null }] };
+  const start = range.from ? new Date(`${range.from}T00:00:00.000Z`) : null;
+  const end = range.to ? new Date(new Date(`${range.to}T00:00:00.000Z`).getTime() + DAY_MS) : null;
+  const opening = start ? ((await tx.posAccountEntry.aggregate({ where: { ...scope, reversedAt: null, createdAt: { lt: start } }, _sum: { amount: true } }))._sum.amount ?? 0) : 0;
+  const entries = await tx.posAccountEntry.findMany({
+    where: { ...scope, ...(start || end ? { createdAt: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}) },
+    orderBy: { createdAt: 'asc' },
+    take: 5000,
+  });
+  const ticketIds = [...new Set(entries.map((e) => e.ticketId).filter((x): x is string => !!x))];
+  const tickets = ticketIds.length ? await tx.posTicket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, saleId: true } }) : [];
+  const saleOf = new Map(tickets.map((t) => [t.id, t.saleId]));
+  const branches = await tx.branch.findMany({ where: { id: { in: [...new Set(entries.map((e) => e.branchId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } });
+  const branchName = new Map(branches.map((b) => [b.id, b.name]));
+  let running = opening;
+  const rows = entries.map((e) => {
+    if (!e.reversedAt) running += e.amount;
+    return {
+      id: e.id,
+      date: e.createdAt.toISOString().slice(0, 10),
+      createdAt: e.createdAt,
+      kind: e.kind,
+      kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,
+      method: e.method,
+      methodLabel: e.method ? (COLLECT_METHOD_LABEL[e.method as CollectMethod] ?? e.method) : null,
+      ticketId: e.ticketId,
+      ticketNumber: e.ticketNumber,
+      saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
+      branchName: e.branchId ? (branchName.get(e.branchId) ?? null) : null,
+      note: e.note,
+      byName: e.byName,
+      /** Borç (harcama) ve alacak (tahsilat) — müşterinin bize borcu açısından. */
+      debit: e.amount < 0 ? -e.amount : 0,
+      credit: e.amount > 0 ? e.amount : 0,
+      reversed: !!e.reversedAt,
+      balance: running,
+    };
+  });
+  return { opening, closing: running, rows, truncated: entries.length >= 5000 };
+}

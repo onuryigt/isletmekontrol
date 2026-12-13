@@ -92,7 +92,7 @@ export class PosOpsService {
       const policyRow = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { updatedByName: true, updatedAt: true } });
       return {
         business: { id: b.id, name: b.name },
-        policy: { ...policy, updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
+        policy: { ...policy, ...(await pos5Policy(tx, businessId)), updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
         reasonKinds: REASON_KINDS.map((k) => ({ key: k, label: REASON_KIND_LABEL[k] })),
         reasons: reasons.map((r) => ({ id: r.id, kind: r.kind, name: r.name, needsNote: r.needsNote, sortOrder: r.sortOrder, archived: !!r.archivedAt })),
         /** Kendi listesi olmayan türde terminalde geçen hazır liste. */
@@ -225,6 +225,13 @@ export class PosOpsService {
         serviceChargeOrderTypes: [...new Set(dto.serviceChargeOrderTypes)],
         allowedDiscountRates: [...new Set(dto.allowedDiscountRates)].sort((a, b) => a - b),
         onlyDefinedDiscounts: dto.onlyDefinedDiscounts,
+        // POS-5: ödeme ayarları (verilmeyen alan değişmez).
+        ...(dto.accountsEnabled !== undefined ? { accountsEnabled: dto.accountsEnabled } : {}),
+        ...(dto.excludeAccountFromAvg !== undefined ? { excludeAccountFromAvg: dto.excludeAccountFromAvg } : {}),
+        ...(dto.excludeTreatFromAvg !== undefined ? { excludeTreatFromAvg: dto.excludeTreatFromAvg } : {}),
+        ...(dto.tipDistribution !== undefined ? { tipDistribution: dto.tipDistribution } : {}),
+        ...(dto.branchStaffPoints !== undefined ? { branchStaffPoints: dto.branchStaffPoints } : {}),
+        ...(dto.staffNoFreeExtras !== undefined ? { staffNoFreeExtras: dto.staffNoFreeExtras } : {}),
         updatedByName: await actorName(tx, access),
       };
       await tx.posOpsPolicy.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
@@ -478,7 +485,8 @@ export class PosOpsService {
       return {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope })),
-        policy,
+        // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
+        policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
         rules: rules.map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
         limit: limit
           ? {
@@ -512,4 +520,17 @@ export class PosOpsService {
     if (!permission) throw bad('POS_COMMAND_INVALID', 'Bilinmeyen işlem.');
     return this.db.run({ accountId: ctx.accountId }, (tx) => approversFor(tx, ctx, permission));
   }
+}
+
+/** POS-5: işletmenin ödeme ayarları (cari, ortalamalar, bahşiş dağıtımı, personel puanı). */
+async function pos5Policy(tx: Tx, businessId: string) {
+  const p = await tx.posOpsPolicy.findUnique({ where: { businessId } });
+  return {
+    accountsEnabled: p?.accountsEnabled ?? false,
+    excludeAccountFromAvg: p?.excludeAccountFromAvg ?? false,
+    excludeTreatFromAvg: p?.excludeTreatFromAvg ?? false,
+    tipDistribution: p?.tipDistribution ?? 'TAKER',
+    branchStaffPoints: p?.branchStaffPoints ?? false,
+    staffNoFreeExtras: p?.staffNoFreeExtras ?? false,
+  };
 }

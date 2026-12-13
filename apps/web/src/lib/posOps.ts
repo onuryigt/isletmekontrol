@@ -68,7 +68,7 @@ export interface OpsRule {
   /** Kuruş; bu tutar ve üstü onay ister. 0 = her zaman. */
   threshold: number;
   permission: string;
-  laterStage: 'POS-5' | null;
+  laterStage: string | null;
 }
 
 export interface RoleLimitValues {

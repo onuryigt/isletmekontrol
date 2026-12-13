@@ -496,6 +496,31 @@ export class PosTerminalController {
     return this.tickets.command(ctx, id, dto);
   }
 
+  // ---- POS-5: bekleyen terminal ödemeleri ----
+
+  /** Bekleyen ödemeyi yokla ("Kontrol et"; banka QR'da 60 sn zaman aşımı). */
+  @Post('tickets/:id/payments/:paymentId/check')
+  @HttpCode(200)
+  async checkPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.tickets.checkPayment(ctx, id, paymentId);
+  }
+
+  /** Bekleyen ödemeyi iptal et (ödeme başarısız olur). */
+  @Post('tickets/:id/payments/:paymentId/cancel')
+  @HttpCode(200)
+  async cancelPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.tickets.cancelPayment(ctx, id, paymentId);
+  }
+
+  /** Şubenin bekleyen ödemeleri. */
+  @Get('payments/pending')
+  async pendingPayments(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.pendingPayments(ctx);
+  }
+
   // ---- POS-3: salon, kilit, tükendi, ayar, canlı akış ----
 
   /** Terminalin geçerli rolü ve ayarı (işletme → profil → terminal). */

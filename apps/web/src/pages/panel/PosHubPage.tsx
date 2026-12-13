@@ -939,6 +939,13 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
     queryFn: () => api.get<{ items: PosFlaggedReceipt[]; truncated: boolean }>(`/pos-hub/flagged?${qs}`),
     enabled: !!accountId && rangeOk,
   });
+  // POS-5 (D·S4): satış ekranı adisyonları tutar eşitliği olmadan kapanmaz; sayaç önlemenin kanıtı.
+  const posMismatch = useQuery({
+    queryKey: ['pos-report', accountId, 'mismatch-count', qs],
+    queryFn: () => api.get<{ count: number; checked?: number }>(`/pos-admin/reports/mismatch-count?${qs}&limit=1`),
+    enabled: !!accountId && rangeOk,
+    retry: false,
+  });
   const remove = useAccountMutation<string>((a, id) => a.delete(`/pos-hub/day-closes/${id}`), ['pos-day-closes']);
   const groups = closes.data?.groups ?? [];
   const mismatched = groups.filter((g) => g.status === 'MISMATCH');
@@ -1060,7 +1067,18 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         )}
       </SectionCard>
 
-      <SectionCard title="Tutarı hatalı fişler" subtitle="Ödemelerin ya da kalemlerin toplamı fiş toplamını tutmayan fişler.">
+      <SectionCard
+        title="Tutarı hatalı fişler"
+        subtitle="Ödemelerin ya da kalemlerin toplamı fiş toplamını tutmayan fişler."
+        action={
+          posMismatch.data ? (
+            <StatusBadge
+              status={posMismatch.data.count ? 'critical' : 'ahead'}
+              label={`POS fişleri: ${posMismatch.data.count} hatalı${posMismatch.data.checked !== undefined ? ` / ${posMismatch.data.checked}` : ''}`}
+            />
+          ) : undefined
+        }
+      >
         <ErrorAlert error={flagged.error} />
         {flagged.isPending && rangeOk && <Loading />}
         {flagged.data && flagged.data.items.length === 0 && (

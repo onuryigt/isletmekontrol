@@ -13,7 +13,7 @@ import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
-import { type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, isMoneyKind, type PartyDetail, useInvoices, useParty, useStatement } from '../../../lib/ledger';
+import { type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, isMoneyKind, type PartyDetail, type Statement, useInvoices, useParty, useStatement } from '../../../lib/ledger';
 import { DayField, ExportButtons } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
@@ -84,6 +84,23 @@ function Summary({ p }: { p: PartyDetail }) {
             <Info k="İşletme" v={p.businessName} />
           </SectionCard>
         </Grid>
+        {(p.posAccount || p.pos?.enabled || (p.pos?.entryCount ?? 0) > 0) && (
+          <Grid size={{ xs: 12 }}>
+            <SectionCard title="Satış ekranı cari hesabı" subtitle="Satış ekranında cariye (veresiye) yazılan adisyonlar ve tahsilatlar. Hareketler Cari ekstre sekmesinde, fişe bağlı.">
+              {p.pos ? (
+                <>
+                  <Info k="POS bakiyesi" v={`${fmtMoney(p.pos.balance)}${p.pos.balance < 0 ? ' (müşterinin borcu)' : ''}`} />
+                  <Info k="Limit" v={p.allowNegative === false ? 'Eksi bakiyeye izin yok' : p.creditLimit !== null && p.creditLimit !== undefined ? `${fmtMoney(p.creditLimit)}${p.pos.remainingLimit !== null ? ` · kalan ${fmtMoney(p.pos.remainingLimit)}` : ''}` : 'Limitsiz'} />
+                  <Info k="Vade" v={p.pos.overdue ? `Vadesi geçen: ${fmtMoney(p.pos.overdueAmount)}` : 'Vadesi geçen yok'} />
+                  <Info k="Son hareket" v={p.pos.lastEntryAt ? fmtDate(p.pos.lastEntryAt.slice(0, 10)) : null} />
+                  {!p.pos.enabled && <Alert severity="info" sx={{ mt: 1 }}>Kartta POS cari hesabı kapalı: satış ekranında yeni veresiye yazılamaz.</Alert>}
+                </>
+              ) : (
+                <Info k="Durum" v="POS cari hesabı açık" />
+              )}
+            </SectionCard>
+          </Grid>
+        )}
         {(p.recurringCosts.length > 0 || p.directExpenses.count > 0) && (
           <Grid size={{ xs: 12 }}>
             <SectionCard title="Gider ve sabit maliyet bağlantıları" subtitle="Faturasız girilen giderler bilgi içindir; cari bakiyeyi değiştirmez.">
@@ -263,7 +280,72 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
           </TableContainer>
         </>
       )}
+      {s?.pos && s.pos.rows.length > 0 && <PosStatement pos={s.pos} />}
     </>
+  );
+}
+
+/** POS-5: satış ekranı cari hareketleri; fiş no fiş ayrıntısını açar. */
+function PosStatement({ pos }: { pos: NonNullable<Statement['pos']> }) {
+  return (
+    <Box component="section" aria-label="Satış ekranı cari hareketleri" sx={{ mt: 3 }}>
+      <Typography component="h3" sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>
+        Satış ekranı cari hareketleri
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        Devreden {fmtMoney(pos.opening)} · kapanış {fmtMoney(pos.closing)} (eksi: müşterinin borcu){pos.truncated ? ' · Liste çok uzun; aralığı daraltın.' : ''}
+      </Typography>
+      <TableContainer component={Card}>
+        <Table size="small" aria-label="Satış ekranı cari hareketleri">
+          <TableHead>
+            <TableRow>
+              <TableCell>Tarih</TableCell>
+              <TableCell>Hareket</TableCell>
+              <TableCell>Fiş</TableCell>
+              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Şube</TableCell>
+              <TableCell align="right">Borç</TableCell>
+              <TableCell align="right">Alacak</TableCell>
+              <TableCell align="right">Bakiye</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {pos.rows.map((r) => (
+              <TableRow key={r.id} sx={r.reversed ? { opacity: 0.55 } : undefined}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.date)}</TableCell>
+                <TableCell>
+                  {r.kindLabel}
+                  {r.reversed ? ' (geri alındı)' : ''}
+                  <Typography variant="caption" color="text.secondary" component="div">
+                    {[r.methodLabel, r.note, r.byName].filter(Boolean).join(' · ')}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  {r.saleId ? (
+                    <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`} underline="hover" aria-label={`Fiş ${r.ticketNumber ?? ''} ayrıntısı`}>
+                      #{r.ticketNumber ?? '–'}
+                    </Link>
+                  ) : r.ticketNumber ? (
+                    `#${r.ticketNumber}`
+                  ) : (
+                    '–'
+                  )}
+                </TableCell>
+                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{r.branchName ?? '–'}</TableCell>
+                <TableCell align="right" sx={NUM}>
+                  {r.debit ? fmtMoney(r.debit) : ''}
+                </TableCell>
+                <TableCell align="right" sx={NUM}>
+                  {r.credit ? fmtMoney(r.credit) : ''}
+                </TableCell>
+                <TableCell align="right" sx={NUM}>
+                  {fmtMoney(r.balance)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   );
 }
 

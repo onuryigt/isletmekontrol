@@ -20,6 +20,8 @@ export function TicketsDrawer({
   now,
   onClose,
   onResume,
+  onRefund,
+  onReopen,
 }: {
   mode: DrawerMode | null;
   tickets: Ticket[] | null;
@@ -29,6 +31,9 @@ export function TicketsDrawer({
   now: Date;
   onClose(): void;
   onResume(t: Ticket): void;
+  /** POS-5: kapanmış (ödenmiş) adisyonda iade ve yeniden açma. */
+  onRefund?(t: Ticket): void;
+  onReopen?(t: Ticket): void;
 }) {
   const ds = useDs();
   const open = mode === 'OPEN';
@@ -89,6 +94,20 @@ export function TicketsDrawer({
                     <Button variant="contained" onClick={() => onResume(t)} aria-label={`Adisyon #${t.number} devam et`}>
                       Devam et
                     </Button>
+                  )}
+                  {!open && t.status === 'PAID' && (onRefund || onReopen) && (
+                    <Stack spacing={0.5}>
+                      {onRefund && (
+                        <Button size="small" variant="outlined" color="inherit" onClick={() => onRefund(t)} aria-label={`Adisyon #${t.number} iade`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                          İade
+                        </Button>
+                      )}
+                      {onReopen && (
+                        <Button size="small" variant="outlined" color="inherit" onClick={() => onReopen(t)} aria-label={`Adisyon #${t.number} yeniden aç`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                          Yeniden aç
+                        </Button>
+                      )}
+                    </Stack>
                   )}
                 </Box>
               );

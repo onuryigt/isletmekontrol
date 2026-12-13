@@ -25,13 +25,15 @@ export interface PosAccount {
   allowNegative?: boolean;
   /** Kuruş; null: limitsiz. */
   creditLimit?: number | null;
+  /** Sunucunun hesapladığı kalan limit (kuruş). */
+  remainingLimit?: number | null;
 }
 
 /** "Limit ₺500 · kalan ₺320", "Veresiye kapalı", "Limitsiz". */
 export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 'crit' } {
   if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
   if (typeof a.creditLimit === 'number') {
-    const left = a.balance + a.creditLimit;
+    const left = typeof a.remainingLimit === 'number' ? a.remainingLimit : a.balance + a.creditLimit;
     return { text: `Limit ${fmtMoney(a.creditLimit)} · kalan ${fmtMoney(Math.max(0, left))}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
   }
   return { text: 'Limitsiz', tone: 'ok' };

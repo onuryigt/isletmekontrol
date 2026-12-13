@@ -517,7 +517,8 @@ function RulesTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: bo
                       {d.enabled ? (t === null ? 'Eşik geçersiz' : thresholdText(t)) : 'Kural kapalı'}
                       {OPS_PERMISSION_TEXT[r.permission] ? ` · ${OPS_PERMISSION_TEXT[r.permission]} olmayan her zaman onay ister` : ''}
                     </Typography>
-                    {r.laterStage && <StatusBadge status="info" label={`Ödeme aşamasıyla (${r.laterStage}) etkin olur`} />}
+                    {/* POS-5 geldi: ödeme silme ve iade kuralları artık etkin; eski sunucunun "POS-5" notu gösterilmez. */}
+                    {r.laterStage && r.laterStage !== 'POS-5' && <StatusBadge status="info" label={`Ödeme aşamasıyla (${r.laterStage}) etkin olur`} />}
                   </Stack>
                 </Box>
                 <TextField

@@ -26,3 +26,13 @@ import { PosPaymentReportsService } from './payment-reports.service';
 export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, PosPanelTicketsController];
 export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosPanelTicketsService, PosPaymentReportsService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
+
+// POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
+import { PosAccountsService } from './accounts.service';
+import { MyStaffPointsController, PosPaymentExtrasTerminalController, PosStaffAccountReportsController, PosStaffPointsAdminController } from './staff-points.controller';
+import { PosStaffAccountReportsService } from './pos5-reports.service';
+import { PosStaffPointsService } from './staff-points.service';
+// Rapor uçları genel `pos-admin/reports/:report` ucundan önce eşleşsin diye başa.
+(POS_CONTROLLERS as unknown[]).unshift(PosStaffAccountReportsController);
+(POS_CONTROLLERS as unknown[]).push(PosPaymentExtrasTerminalController, MyStaffPointsController, PosStaffPointsAdminController);
+(POS_PROVIDERS as unknown[]).push(PosAccountsService, PosStaffPointsService, PosStaffAccountReportsService);

@@ -6,7 +6,9 @@ import WifiOffIcon from '@mui/icons-material/WifiOff';
 import SyncProblemIcon from '@mui/icons-material/SyncProblem';
 import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
-import { Badge, Box, Button, Stack, Typography } from '@mui/material';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import { Badge, Box, Button, IconButton, Menu, MenuItem, Stack, Typography } from '@mui/material';
+import { useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -29,6 +31,7 @@ export function TopBar({
   onFloor,
   onStockOut,
   hideTicketButtons,
+  menu,
 }: {
   branchName: string;
   terminalName: string;
@@ -49,9 +52,12 @@ export function TopBar({
   onStockOut?(): void;
   /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
   hideTicketButtons?: boolean;
+  /** POS-5: ⋮ menüsü (Bekleyen ödemeler, Cari hesaplar…; yetkiye göre). */
+  menu?: { label: string; onClick(): void }[];
 }) {
   const ds = useDs();
   const now = useClock();
+  const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
   return (
     <Box
       component="header"
@@ -135,6 +141,27 @@ export function TopBar({
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
+      {!!menu?.length && (
+        <>
+          <IconButton aria-label="Diğer işlemler" aria-haspopup="menu" onClick={(e) => setMenuEl(e.currentTarget)} sx={{ width: 44, height: 44 }}>
+            <MoreVertIcon />
+          </IconButton>
+          <Menu anchorEl={menuEl} open={!!menuEl} onClose={() => setMenuEl(null)}>
+            {menu.map((m) => (
+              <MenuItem
+                key={m.label}
+                onClick={() => {
+                  setMenuEl(null);
+                  m.onClick();
+                }}
+                sx={{ minHeight: 48 }}
+              >
+                {m.label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </>
+      )}
       <Button variant="contained" onClick={onLock} startIcon={<LockIcon />} aria-label="Ekranı kilitle">
         Kilitle
       </Button>

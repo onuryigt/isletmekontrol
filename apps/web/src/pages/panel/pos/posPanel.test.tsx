@@ -372,6 +372,12 @@ describe('ödeme yöntemleri', () => {
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: true,
+      // POS-5
+      provider: null,
+      fastPayment: false,
+      shortcutKey: null,
+      loyaltyAllowed: true,
+      allowTip: false,
     });
   });
 
@@ -408,6 +414,12 @@ describe('ödeme yöntemleri', () => {
       openDrawer: true,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: false,
+      // POS-5: eski sunucudan gelmeyen alanlar varsayılanla gider
+      provider: null,
+      fastPayment: false,
+      shortcutKey: null,
+      loyaltyAllowed: true,
+      allowTip: false,
     });
   });
 });

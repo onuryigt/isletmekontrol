@@ -469,6 +469,7 @@ export class PosPanelTicketsService {
     const label = what.kind === 'REMOVE_LINE' ? `kalem kaldırma: ${what.name}` : `kalem geri alma: ${what.name}`;
     const ops: string[] = [];
     const chain: string[] = [];
+    const originalClosedAt = (await this.db.run({ accountId: ctx.accountId }, (tx) => this.head(tx, id))).closedAt;
     try {
       // İç yeniden açmanın sebebi: işletmenin listesinde "Diğer" varsa o (açıklamayla), yoksa ilk sebep.
       const options = await this.db.run({ accountId: ctx.accountId }, (tx) => reasonOptions(tx, ctx.businessId, 'REOPEN'));
@@ -485,6 +486,7 @@ export class PosPanelTicketsService {
           const back = await this.run(inner, id, reopened.ticket.version, { type: 'CLOSE' } as TicketCommandDto);
           ops.push(back.clientOpId);
           chain.push('CLOSE');
+          if (originalClosedAt) await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.update({ where: { id }, data: { closedAt: originalClosedAt } }));
           await this.logEvent(ctx, id, 'PANEL_CORRECTION', { ...what, failed: true, chain, ops });
         } catch {
           /* kapatılamadıysa açık kalır; olay günlüğünde görünür */
@@ -499,6 +501,8 @@ export class PosPanelTicketsService {
         const closed = await this.run(inner, id, v.version, { type: 'CLOSE' } as TicketCommandDto);
         ops.push(closed.clientOpId);
         chain.push('CLOSE');
+        // 14 günlük düzeltme süresi ilk kapanıştan sayılır: düzeltme süreyi uzatmaz.
+        if (originalClosedAt) await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.update({ where: { id }, data: { closedAt: originalClosedAt } }));
       }
       await this.logEvent(ctx, id, 'PANEL_CORRECTION', { ...what, chain, ops });
       return { ticket: await this.fresh(ctx, id), chain };

@@ -1,0 +1,519 @@
+/**
+ * Ödeme raporları (POS-5): ödemeler (durum, yöntem, banka, kaynak, silinmiş
+ * süzgeçleri — Kardo /accounting/transactions), bahşiş, iadeler, ödenmez,
+ * bekleyen kart ödemeleri, puan ile satışlar (Kardo /reports/point-sales),
+ * personel tüketimi (Kardo İkram ve Personel › Personel), Loyalty ürünleri
+ * (Kardo /loyalty/products) ve cari bakiyeleri. Süzgeçler adreste; her
+ * sekme CSV indirilir. Fiş numarası fiş ayrıntısını açar.
+ */
+import DownloadIcon from '@mui/icons-material/Download';
+import { Alert, Box, Button, FormControlLabel, Link, MenuItem, Pagination, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { SectionCard, StatusBadge } from '../../../components/ui';
+import { saveBlob } from '../../../lib/download';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { usePosMenu } from '../../../lib/posPanel';
+import {
+  isPaged,
+  PAYMENT_STATUS_TEXT,
+  parseReportFilters,
+  payKindText,
+  providerText,
+  REPORT_PAGE_SIZE,
+  REPORT_TABS,
+  reportCsvPath,
+  type ReportFilters,
+  type ReportPage,
+  reportPath,
+  reportRows,
+  reportSearch,
+  type ReportTab,
+  toCsv,
+  useReport,
+} from '../../../lib/posPayments';
+import { useSession } from '../../../lib/session';
+
+type Row = Record<string, unknown>;
+const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
+const str = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v));
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
+const pick = (r: Row, ...keys: string[]) => {
+  for (const k of keys) if (r[k] !== null && r[k] !== undefined && r[k] !== '') return r[k];
+  return null;
+};
+const money = (v: unknown) => (num(v) === null ? '–' : fmtMoney(num(v)!));
+const when = (v: unknown) => (str(v) ? fmtDateTime(String(v)) : '–');
+const day = (v: unknown) => (str(v) ? fmtDate(String(v).slice(0, 10)) : '–');
+
+interface Col {
+  key: string;
+  label: string;
+  align?: 'right';
+  cell(r: Row): ReactNode;
+  /** Tarayıcıda CSV (sayfasız raporlar). */
+  csv?(r: Row): string | number | null;
+}
+
+/** Kuruş → CSV'de TL ("12,50"). */
+const tlOf = (v: unknown) => (num(v) === null ? null : (num(v)! / 100).toFixed(2).replace('.', ','));
+
+/** Fiş numarası: satış kaydı varsa fiş ayrıntısını açar. */
+function TicketLink({ r }: { r: Row }) {
+  const n = pick(r, 'ticketNumber', 'number');
+  const saleId = str(pick(r, 'saleId', 'ticketSaleId'));
+  if (n === null) return <>–</>;
+  return saleId ? (
+    <Link component={RouterLink} to={`/panel/fisler?fis=${saleId}`} aria-label={`Fiş ${String(n)} ayrıntısı`}>
+      #{String(n)}
+    </Link>
+  ) : (
+    <>#{String(n)}</>
+  );
+}
+
+const sub = (main: ReactNode, extra: string | null) => (
+  <>
+    {main}
+    {extra && (
+      <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+        {extra}
+      </Box>
+    )}
+  </>
+);
+
+const COLUMNS: Record<ReportTab, Col[]> = {
+  payments: [
+    { key: 'at', label: 'Zaman', cell: (r) => when(pick(r, 'createdAt', 'at')) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
+    { key: 'branch', label: 'Şube', cell: (r) => str(r.branchName) ?? '–' },
+    { key: 'method', label: 'Yöntem', cell: (r) => sub(str(r.methodName) ?? payKindText(String(r.kind ?? '')), [providerText(str(r.provider)), str(r.cardLast4) ? `•••• ${r.cardLast4}` : null].filter(Boolean).join(' · ') || null) },
+    {
+      key: 'status',
+      label: 'Durum',
+      cell: (r) => {
+        const s = String(r.status ?? 'SUCCESS') as keyof typeof PAYMENT_STATUS_TEXT;
+        const b = PAYMENT_STATUS_TEXT[s] ?? { label: str(r.statusLabel) ?? s, status: 'locked' as const };
+        return sub(<StatusBadge status={b.status} label={str(r.statusLabel) ?? b.label} />, [str(r.failureMessage), str(r.voidedByName) ? `Silen: ${r.voidedByName}` : null, str(r.voidReason)].filter(Boolean).join(' · ') || null);
+      },
+    },
+    { key: 'source', label: 'Kaynak', cell: (r) => sub(str(r.sourceLabel) ?? str(r.source) ?? '–', str(r.terminalName)) },
+    { key: 'bank', label: 'Banka', cell: (r) => sub(str(r.bankName) ?? '–', str(r.authCode) ? `Onay ${r.authCode}` : null) },
+    { key: 'by', label: 'Alan', cell: (r) => str(r.takenByName) ?? '–' },
+    { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => sub(money(r.amount), num(r.tip) ? `+ ${fmtMoney(num(r.tip)!)} bahşiş` : null) },
+  ],
+  tips: [
+    { key: 'day', label: 'İş günü', cell: (r) => day(r.businessDate) },
+    { key: 'branch', label: 'Şube', cell: (r) => str(r.branchName) ?? '–' },
+    { key: 'staff', label: 'Personel', cell: (r) => str(r.staffName) ?? '–' },
+    { key: 'method', label: 'Yöntem', cell: (r) => str(r.methodName) ?? '–' },
+    { key: 'count', label: 'Ödeme', align: 'right', cell: (r) => String(num(r.count) ?? '–') },
+    { key: 'payout', label: 'Kasadan nakit ödenecek', align: 'right', cell: (r) => money(r.cashPayout) },
+    { key: 'tip', label: 'Bahşiş', align: 'right', cell: (r) => money(r.tip) },
+  ],
+  refunds: [
+    { key: 'at', label: 'Zaman', cell: (r) => when(r.createdAt) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
+    { key: 'kind', label: 'Tür', cell: (r) => str(r.kindLabel) ?? (r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade') },
+    { key: 'lines', label: 'Kalemler', cell: (r) => (Array.isArray(r.lines) ? (r.lines as { name: string; quantity: number }[]).map((l) => `${l.quantity} × ${l.name}`).join(', ') || '–' : '–') },
+    { key: 'methods', label: 'Geri ödeme', cell: (r) => (Array.isArray(r.methods) ? (r.methods as { name: string; amount: number }[]).map((m) => `${m.name} ${fmtMoney(m.amount)}`).join(', ') || '–' : '–') },
+    { key: 'reason', label: 'Sebep', cell: (r) => sub(str(r.reason) ?? '–', [str(r.byName), str(r.approverName) ? `onay: ${r.approverName}` : null].filter(Boolean).join(' · ') || null) },
+    { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
+  ],
+  unpaid: [
+    { key: 'at', label: 'Zaman', cell: (r) => when(r.createdAt) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
+    { key: 'table', label: 'Masa', cell: (r) => str(r.tableName) ?? '–' },
+    { key: 'items', label: 'Kalemler', cell: (r) => (Array.isArray(r.items) ? (r.items as { name: string }[]).map((i) => i.name).join(', ') || '–' : '–') },
+    { key: 'reason', label: 'Sebep', cell: (r) => sub(str(r.reason) ?? '–', str(r.note)) },
+    { key: 'by', label: 'Yapan', cell: (r) => sub(str(r.takenByName) ?? '–', str(r.approverName) ? `onay: ${r.approverName}` : null) },
+    { key: 'amount', label: 'Liste değeri', align: 'right', cell: (r) => money(r.amount) },
+  ],
+  pending: [
+    { key: 'at', label: 'İstek', cell: (r) => when(pick(r, 'requestedAt', 'createdAt')) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
+    { key: 'branch', label: 'Şube', cell: (r) => sub(str(r.branchName) ?? '–', str(r.tableName)) },
+    { key: 'method', label: 'Yöntem', cell: (r) => str(r.methodName) ?? '–' },
+    { key: 'status', label: 'Durum', cell: (r) => <StatusBadge status="behind" label={str(r.statusLabel) ?? 'Bekliyor'} /> },
+    { key: 'terminal', label: 'Terminal', cell: (r) => sub(str(r.terminalName) ?? '–', str(r.takenByName)) },
+    { key: 'age', label: 'Bekleme', align: 'right', cell: (r) => (num(r.ageSeconds) === null ? '–' : ageText(num(r.ageSeconds)!)) },
+    { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
+  ],
+  'point-sales': [
+    { key: 'at', label: 'Zaman', cell: (r) => when(pick(r, 'createdAt', 'date')), csv: (r) => str(pick(r, 'createdAt', 'date')) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} />, csv: (r) => str(r.ticketNumber) },
+    { key: 'staff', label: 'Personel', cell: (r) => sub(str(r.staffName) ?? '–', str(r.branchName)), csv: (r) => str(r.staffName) },
+    { key: 'item', label: 'Ürün', cell: (r) => sub(str(r.name) ?? '–', str(r.categoryName)), csv: (r) => str(r.name) },
+    { key: 'qty', label: 'Adet', align: 'right', cell: (r) => (num(r.quantity) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.quantity) },
+    { key: 'points', label: 'Puan', align: 'right', cell: (r) => (num(r.points) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.points) },
+    { key: 'value', label: 'Liste değeri', align: 'right', cell: (r) => money(pick(r, 'listValue', 'amount')), csv: (r) => tlOf(pick(r, 'listValue', 'amount')) },
+  ],
+  'staff-consumption': [
+    { key: 'label', label: 'Kırılım', cell: (r) => str(r.label) ?? '–', csv: (r) => str(r.label) },
+    { key: 'tickets', label: 'Adisyon', align: 'right', cell: (r) => String(num(r.ticketCount) ?? '–'), csv: (r) => num(r.ticketCount) },
+    { key: 'qty', label: 'Adet', align: 'right', cell: (r) => (num(r.quantity) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.quantity) },
+    { key: 'points', label: 'Puan', align: 'right', cell: (r) => (num(r.points) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.points) },
+    { key: 'value', label: 'Liste değeri', align: 'right', cell: (r) => money(r.listValue), csv: (r) => tlOf(r.listValue) },
+    { key: 'cost', label: 'Maliyet', align: 'right', cell: (r) => sub(money(r.cost), r.costIncomplete ? 'eksik reçete' : null), csv: (r) => tlOf(r.cost) },
+  ],
+  'loyalty-products': [
+    { key: 'item', label: 'Ürün', cell: (r) => str(r.name) ?? '–', csv: (r) => str(r.name) },
+    { key: 'cat', label: 'Kategori', cell: (r) => str(r.categoryName) ?? '–', csv: (r) => str(r.categoryName) },
+    { key: 'qty', label: 'Adet', align: 'right', cell: (r) => (num(r.quantity) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.quantity) },
+    { key: 'tickets', label: 'Adisyon', align: 'right', cell: (r) => String(num(r.ticketCount) ?? '–'), csv: (r) => num(r.ticketCount) },
+    { key: 'rev', label: 'Ürün cirosu', align: 'right', cell: (r) => money(r.productRevenue), csv: (r) => tlOf(r.productRevenue) },
+    { key: 'ratio', label: 'İndirim / ciro', align: 'right', cell: (r) => (num(r.ratio) === null ? '–' : `%${num(r.ratio)!.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`), csv: (r) => num(r.ratio) },
+    { key: 'discount', label: 'Toplam indirim', align: 'right', cell: (r) => money(r.discount), csv: (r) => tlOf(r.discount) },
+  ],
+  accounts: [
+    {
+      key: 'party',
+      label: 'Müşteri',
+      cell: (r) => {
+        const id = str(r.partyId);
+        const name = str(r.name) ?? '–';
+        return sub(id ? <Link component={RouterLink} to={`/panel/finans/cariler/${id}`}>{name}</Link> : name, str(r.phone));
+      },
+      csv: (r) => str(r.name),
+    },
+    {
+      key: 'limit',
+      label: 'Limit',
+      cell: (r) => sub(r.allowNegative === false ? 'Eksi bakiye yok' : num(r.creditLimit) !== null ? fmtMoney(num(r.creditLimit)!) : 'Sınırsız', num(r.remainingLimit) !== null ? `Kalan ${fmtMoney(num(r.remainingLimit)!)}` : null),
+      csv: (r) => (r.allowNegative === false ? 0 : tlOf(r.creditLimit)),
+    },
+    { key: 'last', label: 'Son hareket', cell: (r) => when(r.lastEntryAt), csv: (r) => str(r.lastEntryAt) },
+    { key: 'overdue', label: 'Vade', cell: (r) => (r.overdue ? <StatusBadge status="critical" label={num(r.overdueAmount) ? `Geçti: ${fmtMoney(num(r.overdueAmount)!)}` : 'Vadesi geçti'} /> : '–'), csv: (r) => tlOf(r.overdueAmount) },
+    { key: 'balance', label: 'Bakiye', align: 'right', cell: (r) => money(r.balance), csv: (r) => tlOf(r.balance) },
+  ],
+};
+
+function ageText(sec: number) {
+  if (sec < 60) return `${sec} sn`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} dk`;
+  return `${Math.floor(sec / 3600)} sa ${Math.floor((sec % 3600) / 60)} dk`;
+}
+
+const EMPTY_TEXT: Record<ReportTab, string> = {
+  payments: 'Bu aralıkta süzgece uyan ödeme yok.',
+  tips: 'Bu aralıkta bahşiş alınmadı.',
+  refunds: 'Bu aralıkta iade yok.',
+  unpaid: 'Bu aralıkta ödenmez ile kapanan adisyon yok.',
+  pending: 'Bekleyen kart ödemesi yok.',
+  'point-sales': 'Bu aralıkta puanla satış yok.',
+  'staff-consumption': 'Bu aralıkta personel tüketimi yok.',
+  'loyalty-products': 'Bu aralıkta sadakat indirimi alan ürün yok.',
+  accounts: 'Cari hesabı açık müşteri yok.',
+};
+
+interface ReportBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+}
+
+export function PosPaymentReportsPage() {
+  const { api, accountId } = useSession();
+  const [params, setParams] = useSearchParams();
+  const f = useMemo(() => parseReportFilters(params), [params]);
+  const branches = useQuery({ queryKey: ['pos-report-branches', accountId], queryFn: () => api.get<ReportBranch[]>('/me/branches?permission=SALES_VIEW'), enabled: !!accountId });
+  const businesses = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const b of branches.data ?? []) if (!m.has(b.businessId)) m.set(b.businessId, b.businessName);
+    return [...m].map(([id, name]) => ({ id, name }));
+  }, [branches.data]);
+  const branch = branches.data?.find((b) => b.id === f.branchId);
+  const [pickedBusiness, setPickedBusiness] = useState('');
+  const businessId = branch?.businessId ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
+  const rangeOk = f.from <= f.to;
+  const path = reportPath(f, businessId);
+  const report = useReport(path, !!businessId && rangeOk);
+  const menu = usePosMenu(f.tab === 'loyalty-products' ? businessId : undefined);
+
+  const update = (patch: Partial<ReportFilters>) => {
+    const next = { ...f, ...patch };
+    if (!('page' in patch)) next.page = 1;
+    setParams(reportSearch(next), { replace: true });
+  };
+
+  if (branches.isPending) return <Loading />;
+  if (branches.isError) return <ErrorAlert error={branches.error} />;
+
+  const rows = reportRows(report.data);
+  const count = report.data?.count ?? report.data?.total ?? rows.length;
+  const pages = Math.max(1, Math.ceil(count / REPORT_PAGE_SIZE));
+  const cols = COLUMNS[f.tab];
+  const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
+
+  return (
+    <>
+      <PageHeader title="Ödeme raporları" subtitle="Satış ekranı ödemeleri: durum, bahşiş, iade, ödenmez, bekleyen kart ödemeleri, puanla satışlar, personel tüketimi, sadakat indirimi ve cari bakiyeler." />
+      {businesses.length === 0 ? (
+        <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
+      ) : (
+        <>
+          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+            {REPORT_TABS.map((t) => (
+              <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
+            ))}
+          </Tabs>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} role="group" aria-label="Süzgeçler">
+            {businesses.length > 1 && !f.branchId && (
+              <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => setPickedBusiness(e.target.value)} sx={{ minWidth: 200 }}>
+                {businesses.map((b) => (
+                  <MenuItem key={b.id} value={b.id}>
+                    {b.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            <TextField select size="small" label="Şube" value={f.branchId} onChange={(e) => update({ branchId: e.target.value })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">Bütün şubeler</MenuItem>
+              {(branches.data ?? []).map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {businesses.length > 1 ? `${b.businessName} · ${b.name}` : b.name}
+                </MenuItem>
+              ))}
+            </TextField>
+            {f.tab !== 'pending' && f.tab !== 'accounts' && (
+              <>
+                <TextField size="small" type="date" label="Başlangıç" value={f.from} onChange={(e) => e.target.value && update({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField size="small" type="date" label="Bitiş" value={f.to} onChange={(e) => e.target.value && update({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} error={!rangeOk} />
+              </>
+            )}
+            <TabFilters f={f} data={report.data} categories={(menu.data?.categories ?? []).filter((c) => !c.archived)} update={update} />
+            <Box sx={{ flex: 1 }} />
+            {isPaged(f.tab) ? (
+              <CsvButton path={reportCsvPath(f, businessId)} name={`pos-${f.tab}`} disabled={!businessId || !rangeOk} />
+            ) : (
+              <LocalCsvButton name={`pos-${f.tab}${f.tab === 'accounts' ? '' : `-${f.from}_${f.to}`}`} cols={COLUMNS[f.tab]} rows={reportRows(report.data)} />
+            )}
+          </Stack>
+          {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>Başlangıç bitişten sonra olamaz.</Alert>}
+          <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`}>
+            <Totals tab={f.tab} data={report.data} />
+            <ErrorAlert error={report.error} />
+            {report.isPending && rangeOk ? (
+              <Loading label="Rapor yükleniyor" />
+            ) : !report.error && rows.length === 0 ? (
+              <EmptyState title={`${label}: kayıt yok`} text={EMPTY_TEXT[f.tab]} />
+            ) : rows.length > 0 ? (
+              <SectionCard padding={0}>
+                <TableContainer>
+                  <Table size="small" aria-label={label}>
+                    <TableHead>
+                      <TableRow>
+                        {cols.map((c) => (
+                          <TableCell key={c.key} align={c.align}>
+                            {c.label}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {rows.map((r, i) => (
+                        <TableRow key={String(r.id ?? i)} sx={r.deleted ? { opacity: 0.65 } : undefined}>
+                          {cols.map((c) => (
+                            <TableCell key={c.key} align={c.align} sx={c.align === 'right' ? numeric : undefined}>
+                              {c.cell(r)}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </SectionCard>
+            ) : null}
+            {pages > 1 && (
+              <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
+                <Pagination count={pages} page={Math.min(f.page, pages)} onChange={(_, p) => update({ page: p })} aria-label="Sayfalar" />
+              </Stack>
+            )}
+          </Box>
+        </>
+      )}
+    </>
+  );
+}
+
+function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: ReportPage | undefined; categories: { id: string; name: string }[]; update(p: Partial<ReportFilters>): void }) {
+  const o = data?.options;
+  if (f.tab === 'payments') {
+    const statuses = o?.statuses ?? (Object.keys(PAYMENT_STATUS_TEXT) as (keyof typeof PAYMENT_STATUS_TEXT)[]).map((k) => ({ key: k, label: PAYMENT_STATUS_TEXT[k].label }));
+    return (
+      <>
+        <TextField select size="small" label="Durum" value={f.state} onChange={(e) => update({ state: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {statuses.map((s) => (
+            <MenuItem key={s.key} value={s.key}>
+              {s.label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Ödeme yöntemi" value={f.method} onChange={(e) => update({ method: e.target.value })} sx={{ minWidth: 180 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {f.method && !o?.methods?.some((m) => m.id === f.method) && <MenuItem value={f.method}>Seçili yöntem</MenuItem>}
+          {(o?.methods ?? [])
+            .filter((m) => m.id)
+            .map((m) => (
+              <MenuItem key={m.id!} value={m.id!}>
+                {m.name}
+              </MenuItem>
+            ))}
+        </TextField>
+        <TextField select size="small" label="Banka" value={f.bank} onChange={(e) => update({ bank: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {f.bank && !o?.banks?.includes(f.bank) && <MenuItem value={f.bank}>{f.bank}</MenuItem>}
+          {(o?.banks ?? []).map((b) => (
+            <MenuItem key={b} value={b}>
+              {b}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Kaynak" value={f.source} onChange={(e) => update({ source: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {f.source && !o?.sources?.some((s) => s.key === f.source) && <MenuItem value={f.source}>{f.source}</MenuItem>}
+          {(o?.sources ?? []).map((s) => (
+            <MenuItem key={s.key} value={s.key}>
+              {s.label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Silinmiş" value={f.removed} onChange={(e) => update({ removed: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Gösterme</MenuItem>
+          <MenuItem value="include">Silinenler dahil</MenuItem>
+          <MenuItem value="only">Yalnız silinenler</MenuItem>
+        </TextField>
+      </>
+    );
+  }
+  if (f.tab === 'staff-consumption')
+    return (
+      <TextField select size="small" label="Kırılım" value={f.groupBy || 'STAFF'} onChange={(e) => update({ groupBy: e.target.value === 'STAFF' ? '' : e.target.value })} sx={{ minWidth: 160 }}>
+        <MenuItem value="STAFF">Personel</MenuItem>
+        <MenuItem value="ITEM">Ürün</MenuItem>
+        <MenuItem value="DAY">Gün</MenuItem>
+      </TextField>
+    );
+  if (f.tab === 'loyalty-products')
+    return (
+      <TextField select size="small" label="Kategori" value={f.categoryId} onChange={(e) => update({ categoryId: e.target.value })} sx={{ minWidth: 180 }}>
+        <MenuItem value="">Hepsi</MenuItem>
+        {categories.map((c) => (
+          <MenuItem key={c.id} value={c.id}>
+            {c.name}
+          </MenuItem>
+        ))}
+      </TextField>
+    );
+  if (f.tab === 'accounts') return <FormControlLabel control={<Switch checked={f.overdue} onChange={(e) => update({ overdue: e.target.checked })} />} label="Yalnız vadesi geçenler" />;
+  return null;
+}
+
+/** Sekmenin özet satırı (sunucunun `totals` alanından). */
+function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined }) {
+  const t = data?.totals as Record<string, unknown> | undefined;
+  if (!t) return null;
+  const items: [string, string][] = [];
+  if (tab === 'payments') {
+    for (const [k, v] of Object.entries(t)) {
+      const x = v as { count?: number; amount?: number; tip?: number };
+      if (x && typeof x === 'object') items.push([PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k, `${x.count ?? 0} ödeme · ${fmtMoney(x.amount ?? 0)}${x.tip ? ` + ${fmtMoney(x.tip)} bahşiş` : ''}`]);
+    }
+  } else {
+    const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
+    if (tab !== 'point-sales' && tab !== 'staff-consumption') m('amount', 'Toplam');
+    m('tip', 'Toplam bahşiş');
+    m('cashPayout', 'Kasadan nakit ödenecek');
+    if (num(t.points) !== null) items.push(['Toplam puan', num(t.points)!.toLocaleString('tr-TR')]);
+    m('listValue', 'Liste değeri');
+    m('cost', 'Maliyet');
+    m('discount', 'Toplam indirim');
+    m('productRevenue', 'Ürün cirosu');
+    m('debt', 'Toplam borç');
+    m('credit', 'Toplam alacak');
+    if (num(t.overdueCount)) items.push(['Vadesi geçen', `${num(t.overdueCount)} müşteri · ${fmtMoney(num(t.overdueAmount) ?? 0)}`]);
+  }
+  const rule = tab === 'tips' ? data?.rules?.map((r) => r.label).join(', ') : null;
+  const note = typeof data?.note === 'string' ? data.note : null;
+  if (!items.length && !rule && !note) return null;
+  return (
+    <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }} aria-label="Özet" role="group">
+      {items.map(([k, v]) => (
+        <Typography key={k} variant="body2">
+          <Box component="span" sx={{ color: 'text.secondary' }}>
+            {k}:
+          </Box>{' '}
+          <b style={numeric}>{v}</b>
+        </Typography>
+      ))}
+      {rule && (
+        <Typography variant="body2" color="text.secondary">
+          Bahşiş dağıtımı: {rule}
+        </Typography>
+      )}
+      {note && (
+        <Typography variant="body2" color="text.secondary">
+          {note}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+function CsvButton({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  return (
+    <Box>
+      <Button
+        size="small"
+        variant="outlined"
+        startIcon={<DownloadIcon />}
+        disabled={busy || disabled}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const file = await api.download(path, `${name}.csv`);
+            saveBlob(file.blob, file.filename);
+          } catch (e) {
+            setError(e);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        CSV indir
+      </Button>
+      {!!error && (
+        <Box sx={{ mt: 1 }}>
+          <ErrorAlert error={error} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** Sayfasız raporların CSV'si: ekrandaki satırlardan. */
+function LocalCsvButton({ name, cols, rows }: { name: string; cols: Col[]; rows: Row[] }) {
+  const usable = cols.filter((c) => c.csv);
+  return (
+    <Button
+      size="small"
+      variant="outlined"
+      startIcon={<DownloadIcon />}
+      disabled={!rows.length}
+      onClick={() => saveBlob(new Blob([toCsv(usable.map((c) => c.label), rows.map((r) => usable.map((c) => c.csv!(r))))], { type: 'text/csv;charset=utf-8' }), `${name}.csv`)}
+    >
+      CSV indir
+    </Button>
+  );
+}

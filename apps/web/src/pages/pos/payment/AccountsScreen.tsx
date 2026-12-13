@@ -29,6 +29,9 @@ interface Entry {
   id: string;
   amount: number;
   kind?: string;
+  kindLabel?: string;
+  methodLabel?: string | null;
+  reversed?: boolean;
   type?: string;
   note?: string | null;
   createdAt: string;
@@ -232,8 +235,11 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
               <Stack component="li" key={e.id} direction="row" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography sx={{ fontWeight: 600 }}>
-                    {e.ticketNumber ? `Adisyon #${e.ticketNumber}` : e.amount >= 0 ? 'Tahsilat' : 'Harcama'}
+                    {e.kindLabel ?? (e.amount >= 0 ? 'Tahsilat' : 'Harcama')}
+                    {e.ticketNumber ? ` · Adisyon #${e.ticketNumber}` : ''}
+                    {e.methodLabel ? ` · ${e.methodLabel}` : ''}
                     {e.note ? ` · ${e.note}` : ''}
+                    {e.reversed ? ' · geri alındı' : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}

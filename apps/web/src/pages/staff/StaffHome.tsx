@@ -24,6 +24,7 @@ import PrivacyIcon from '@mui/icons-material/PrivacyTip';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccountsOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
+import StarsIcon from '@mui/icons-material/Stars';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -76,6 +77,8 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'stockCount', title: 'Envanter sayımı', text: 'Depodaki ürünleri sayıp girin.', icon: <InventoryIcon />, permission: 'STOCK_COUNT', to: '/panel/stok/sayim' },
   { key: 'loyalty', title: 'Sadakat', text: 'Müşteriye puan verin, ödülünü kullandırın.', icon: <LoyaltyIcon />, permission: 'LOYALTY_OPERATE', anyOf: ['LOYALTY_OPERATE', 'LOYALTY_MANAGE'], to: '/m/sadakat' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
+  // POS-5: personel puanıyla ücretsiz ürün (satış ekranı kullanan personel).
+  { key: 'staffPoints', title: 'Puanım', text: 'Kalan puanınız ve puanla alabileceğiniz ürünler.', icon: <StarsIcon />, permission: 'POS_SELL', to: '/m/puanim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {

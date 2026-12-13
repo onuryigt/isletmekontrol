@@ -223,7 +223,7 @@ export class PosAccountsService {
           businessDate: new Date(`${day}T00:00:00.000Z`),
         },
       });
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.account_collected', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { name: p.name, amount: dto.amount, method: dto.method, terminalId: ctx.terminalId } });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: dto.amount, method: dto.method, terminalId: ctx.terminalId } });
       const [view] = await this.views(tx, [p]);
       return { account: view, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
     });
