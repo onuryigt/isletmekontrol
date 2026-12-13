@@ -110,6 +110,7 @@ import { OnboardingService } from './onboarding/onboarding.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
 import { HealthController } from './health/health.controller';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
+import { PHASE51_CONTROLLERS, PHASE51_PROVIDERS } from './phase51.providers';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -129,7 +130,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE51_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -195,6 +196,7 @@ function jwtSecret() {
     ...FINANCE_PROVIDERS,
     ...STOCK_PROVIDERS,
     ...INSPECTION_PROVIDERS,
+    ...PHASE51_PROVIDERS,
     ...PHASE56_PLANNING_PROVIDERS,
     ...AI_PROVIDERS,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },

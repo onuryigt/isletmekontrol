@@ -1,0 +1,197 @@
+/**
+ * 51. aşama pano sorguları: dönem görünümü, kasa verisi tazeliği, canlı
+ * şerit, durum akışı ve kayıt araması. Tipler burada (ortak api/types.ts
+ * dosyasıyla çakışmasın).
+ */
+import { ApiError } from '../api/client';
+import { useAccountQuery } from './queries';
+
+export type PanoPreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'custom';
+export const PANO_PRESETS: PanoPreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom'];
+export const PANO_MAX_DAYS = 92;
+
+export interface PanoPeriodInfo {
+  preset: PanoPreset;
+  label: string;
+  from: string;
+  to: string;
+  days: number;
+  previous: { from: string; to: string; days: number };
+  includesToday: boolean;
+}
+
+export interface PanoBranchSales {
+  id: string;
+  name: string;
+  businessId: string;
+  businessName: string;
+  net: number;
+  receipts: number;
+  avgBasket: number;
+  previousNet: number;
+  changePct: number | null;
+}
+
+export interface PanoLaborBranch {
+  id: string;
+  name: string;
+  businessName: string;
+  cost: number;
+  minutes: number;
+  plannedCost: number;
+  previousCost: number;
+  changePct: number | null;
+  ratio: number | null;
+  previousRatio: number | null;
+}
+
+export interface PanoWeek {
+  week: string;
+  net: number;
+  partial: boolean;
+}
+
+export interface PanoPeriod {
+  period: PanoPeriodInfo;
+  timeZone: string;
+  asOf: string;
+  sameTimeCompared: boolean;
+  sales: {
+    total: { net: number; previousNet: number; changePct: number | null; receipts: number; avgBasket: number };
+    branches: PanoBranchSales[];
+    daily: { day: string; net: number; previousDay: string | null; previousNet: number | null }[];
+  } | null;
+  labor: {
+    total: { cost: number; previousCost: number; minutes: number; changePct: number | null; ratio: number | null; previousRatio: number | null };
+    branches: PanoLaborBranch[];
+    missingRates: { membershipId: string; personName: string }[];
+  } | null;
+  trend: {
+    weeks: PanoWeek[];
+    weekChangePct: number | null;
+    lastWeekRank: number | null;
+    best: PanoWeek | null;
+    worst: PanoWeek | null;
+    fourWeekChangePct: number | null;
+    sentence: string;
+    topRiser: { id: string; name: string; changePct: number } | null;
+    topFaller: { id: string; name: string; changePct: number } | null;
+  } | null;
+}
+
+export type FreshnessState = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
+
+export interface PanoFreshness {
+  asOf: string;
+  sources: {
+    id: string;
+    name: string;
+    kind: string;
+    branchName: string | null;
+    lastDataAt: string | null;
+    minutesSince: number | null;
+    staleAfterMinutes: number | null;
+    state: FreshnessState;
+    error: string | null;
+  }[];
+  counts: Record<FreshnessState, number>;
+}
+
+export interface PanoPulse {
+  asOf: string;
+  inside: number | null;
+  todayNet: number | null;
+  lastSaleAt: string | null;
+}
+
+export interface ActivityItem {
+  id: string;
+  at: string;
+  action: string;
+  label: string;
+  category: string;
+  categoryLabel: string;
+  actorName: string;
+  actorUserId: string | null;
+  mine: boolean;
+  branchName: string | null;
+  subject: string | null;
+  entityType: string;
+}
+
+export interface ActivityList {
+  items: ActivityItem[];
+  nextBefore: string | null;
+  categories: { key: string; label: string }[];
+  scanned: number;
+}
+
+export type SearchType = 'person' | 'business' | 'branch' | 'task' | 'receipt' | 'party' | 'invoice' | 'product';
+
+export interface SearchHit {
+  type: SearchType;
+  id: string;
+  title: string;
+  subtitle: string | null;
+  link: string;
+}
+
+export interface SearchResult {
+  q: string;
+  groups: { type: SearchType; label: string; items: SearchHit[] }[];
+  total: number;
+}
+
+export function qs(params: Record<string, string | number | undefined | null>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Kart yalnız uç yoksa (eski sunucu ya da test) sessizce gizlenir; diğer hatalar gösterilir. */
+export const isMissing = (err: unknown) => err instanceof ApiError && (err.status === 404 || err.status === 403);
+
+export interface PanoFilter {
+  preset: PanoPreset;
+  from?: string;
+  to?: string;
+  branchId?: string;
+}
+
+const periodQs = (f: PanoFilter) => qs({ preset: f.preset, from: f.preset === 'custom' ? f.from : undefined, to: f.preset === 'custom' ? f.to : undefined, branchId: f.branchId });
+
+export const usePanoPeriod = (f: PanoFilter, enabled = true) => useAccountQuery<PanoPeriod>('pano-period', `/overview/period${periodQs(f)}`, enabled, [f.preset, f.from, f.to, f.branchId]);
+export const usePanoFreshness = (branchId: string | undefined, enabled = true) =>
+  useAccountQuery<PanoFreshness>('pano-freshness', `/overview/freshness${qs({ branchId })}`, enabled, [branchId]);
+export const usePanoPulse = (enabled = true) => useAccountQuery<PanoPulse>('pano-pulse', '/overview/pulse', enabled);
+
+export interface ActivityFilter {
+  category?: string;
+  from?: string;
+  to?: string;
+  branchId?: string;
+  before?: string;
+  limit?: number;
+}
+export const useActivity = (f: ActivityFilter, enabled = true) =>
+  useAccountQuery<ActivityList>('activity', `/overview/activity${qs({ ...f })}`, enabled, [f.category, f.from, f.to, f.branchId, f.before, f.limit]);
+
+export const useRecordSearch = (q: string, enabled = true) => useAccountQuery<SearchResult>('search', `/search${qs({ q })}`, enabled && q.trim().length >= 2, [q.trim()]);
+
+export const FRESHNESS_LABEL: Record<FreshnessState, string> = {
+  FRESH: 'Güncel',
+  LATE: 'Gecikmeli',
+  STALE: 'Veri gelmiyor',
+  NEVER: 'Hiç veri gelmedi',
+  ERROR: 'Bağlantı hatası',
+};
+
+/** "12 dk önce", "3 sa önce", "2 gün önce". */
+export function agoText(minutes: number | null): string {
+  if (minutes === null) return 'hiç';
+  if (minutes < 1) return 'az önce';
+  if (minutes < 60) return `${minutes} dk önce`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} sa önce`;
+  return `${Math.floor(minutes / 1440)} gün önce`;
+}

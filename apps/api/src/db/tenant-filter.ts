@@ -171,6 +171,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  // 51. aşama: rehber ilerlemesi ve sürüm notu okundu işareti (sürüm notunun kendisi platformundur).
+  GuideProgress: 'accountId',
+  ReleaseNoteRead: 'accountId',
   // 56. aşama: yapay zekâ asistanı, dış asistan bağlantısı, planlama sınırı, vardiya önerisi.
   AiSettings: 'accountId',
   AiCreditEntry: 'accountId',

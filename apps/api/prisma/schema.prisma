@@ -6334,3 +6334,110 @@ model ApiRequestLog {
   @@index([keyId, createdAt])
   @@map("api_request_logs")
 }
+
+// ---------------------------------------------------------------------------
+// 51. aşama: rehber turları ve yenilikler (sürüm notları).
+// Hesap ve kullanıcı yabancı anahtarları göçtedir; `Account` ve `User`
+// modellerine ilişki eklenmedi (paralel paketlerle çakışmasın diye).
+// ---------------------------------------------------------------------------
+
+enum GuideStatus {
+  /// Tur başladı, yarıda kaldı.
+  STARTED
+  /// Tur bitirildi.
+  DONE
+  /// "Atla" ile geçildi.
+  SKIPPED
+  /// "Sonra hatırlat": `remindAt` gelince öneri yeniden çıkar.
+  SNOOZED
+  /// "Bir daha gösterme": öneri kendiliğinden çıkmaz; düğmeyle yine başlatılır.
+  DISMISSED
+}
+
+/// Kişinin bir rehber turundaki durumu (kişi + hesap başına).
+model GuideProgress {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountId   String      @map("account_id") @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  /// Arayüzdeki rehber anahtarı (ör. `pano`, `kisiler`); `*` bütün önerileri kapatır.
+  guideKey    String      @map("guide_key")
+  status      GuideStatus
+  /// Kaldığı adım (0'dan).
+  step        Int         @default(0)
+  remindAt    DateTime?   @map("remind_at")
+  completedAt DateTime?   @map("completed_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([accountId, userId, guideKey])
+  @@index([accountId])
+  @@map("guide_progress")
+}
+
+enum ReleaseNoteKind {
+  NEW
+  IMPROVEMENT
+  FIX
+}
+
+enum ReleaseNoteScope {
+  /// Yönetim paneli ve personel ekranı.
+  PANEL
+  /// Veri API'si ve dış bağlantılar.
+  API
+}
+
+/// Sürüm notu: platform ekibi girer, bütün hesaplar okur (hesaba ait değil;
+/// satır düzeyi güvenlik yayımlanmamış notu yalnız platform yöneticisine gösterir).
+model ReleaseNote {
+  id            String           @id @default(uuid()) @db.Uuid
+  slug          String           @unique
+  title         String
+  summary       String
+  /// Düz metin; "- " ile başlayan satırlar madde, boş satır paragraf ayırır.
+  body          String
+  kind          ReleaseNoteKind
+  scope         ReleaseNoteScope @default(PANEL)
+  /// "Dene" bağlantısının gideceği panel sayfası (ör. `/panel/akis`).
+  relatedPath   String?          @map("related_path")
+  /// İlgili modül (ör. `STOCK`); hesapta açıksa not öne çıkar.
+  moduleKey     String?          @map("module_key")
+  /// İlgili izin (ör. `STOCK_VIEW`); kişide yoksa "dene" bağlantısı gösterilmez.
+  permission    String?
+  /// Kırıcı değişiklik: hesap sahiplerine önceden bildirim ve e-posta gider.
+  breaking      Boolean          @default(false)
+  /// Kırıcı değişikliğin yürürlüğe gireceği gün.
+  effectiveAt   DateTime?        @map("effective_at")
+  /// Yayın anı; boşsa taslak. Gelecekteki an: o ana kadar hesaplara görünmez.
+  publishedAt   DateTime?        @map("published_at")
+  /// Bildirimlerin gönderildiği an (bir kez gider).
+  notifiedAt    DateTime?        @map("notified_at")
+  /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
+  notify        Boolean          @default(false)
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String?          @map("created_by_name")
+  archivedAt    DateTime?        @map("archived_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  reads ReleaseNoteRead[]
+
+  @@index([publishedAt])
+  @@map("release_notes")
+}
+
+/// Kişinin bir sürüm notunu okuduğu an (kişi + hesap başına; menü rozeti buradan).
+model ReleaseNoteRead {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  noteId    String   @map("note_id") @db.Uuid
+  readAt    DateTime @default(now()) @map("read_at")
+
+  note ReleaseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, userId, noteId])
+  @@index([accountId])
+  @@index([noteId])
+  @@map("release_note_reads")
+}

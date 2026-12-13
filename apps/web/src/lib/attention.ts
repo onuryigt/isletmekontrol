@@ -95,6 +95,36 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
         action: 'İzinleri aç',
       };
     }
+    case 'STOCK_CRITICAL': {
+      const count = num(d.count);
+      const name = str(d.productName);
+      return {
+        text: count === 1 && name ? `${name} kritik seviyenin altında` : `${count} ürün kritik seviyenin altında${name ? `, ilki ${name}` : ''}`,
+        action: 'Stok durumuna bak',
+      };
+    }
+    case 'INVOICE_OVERDUE': {
+      const pay = num(d.payableCount);
+      const rec = num(d.receivableCount);
+      const parts = [
+        pay ? `${pay} ödenecek faturanın vadesi geçti (${fmtMoneyWhole(num(d.payableAmount))})` : null,
+        rec ? `${rec} alacak faturasının vadesi geçti (${fmtMoneyWhole(num(d.receivableAmount))})` : null,
+      ].filter(Boolean);
+      return { text: parts.join('; ') || 'Vadesi geçen fatura var', action: 'Faturaları aç' };
+    }
+    case 'INVOICE_AWAITING': {
+      const count = num(d.count);
+      return { text: count === 1 ? '1 fatura onay bekliyor' : `${count} fatura onay bekliyor`, action: 'Onaya git' };
+    }
+    case 'POS_STALE': {
+      const name = str(d.sourceName) ?? 'Bir kasa kaynağı';
+      const mins = typeof d.minutesSince === 'number' ? d.minutesSince : null;
+      if (d.state === 'ERROR') return { text: `${name} bağlantısı hata veriyor`, action: 'Kaynağı kontrol et' };
+      return {
+        text: mins === null ? `${name} kaynağından hiç veri gelmedi` : `${name} kaynağından ${fmtDuration(mins)} veri gelmiyor`,
+        action: 'Kaynağı kontrol et',
+      };
+    }
     default:
       return { text: 'Kontrol edilmesi gereken bir kayıt var', action: 'Aç' };
   }
