@@ -7,11 +7,14 @@ import { useMemo } from 'react';
 
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
-import type { MenuAdmin, MenuLinkOptions, MyPinStatus, PosPaymentMethodsResponse, PosStaffRow, PosTerminal } from './pos';
+import type { MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
+import { parseTl } from './posHub';
 import { useSession } from './session';
 
 export const POS_PATHS = {
   catalog: '/panel/satis-ekrani/katalog',
+  /** POS-2: seçim grupları, menü bölümleri, hazır notlar (`?sekme=bolumler|notlar`). */
+  options: '/panel/satis-ekrani/secenekler',
   paymentMethods: '/panel/satis-ekrani/odeme-yontemleri',
   terminals: '/panel/satis-ekrani/terminaller',
   myPin: '/panel/satis-ekrani/pinim',
@@ -38,6 +41,12 @@ export const POS_MENU_INVALIDATE = ['pos-menu', 'pos-link-options'];
 export const POS_METHODS_INVALIDATE = ['pos-payment-methods'];
 export const POS_TERMINALS_INVALIDATE = ['pos-terminals'];
 export const POS_STAFF_INVALIDATE = ['pos-staff'];
+/** Seçim grubu değişince ürün bağları da değişebilir (katalog yeniden okunur). */
+export const POS_GROUPS_INVALIDATE = ['pos-option-groups', 'pos-menu'];
+export const POS_SLOTS_INVALIDATE = ['pos-set-slots', 'pos-menu'];
+export const POS_NOTES_INVALIDATE = ['pos-note-presets'];
+/** Ürünün grup ya da bölüm bağları: katalog, grup ve bölüm listelerindeki "kullanan" sayıları. */
+export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-slots'];
 
 /** Satış kataloğunda seçilebilen KDV oranları (on binde). */
 export const TAX_CHOICES = [0, 100, 1000, 2000] as const;
@@ -118,3 +127,125 @@ export const usePosPaymentMethods = (businessId: string | undefined) =>
 export const usePosTerminals = (branchId: string | undefined) => usePosQuery<PosTerminal[]>('pos-terminals', `/pos/terminals${financeQs({ branchId })}`);
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
 export const useMyPin = () => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin');
+export const usePosOptionGroups = (businessId: string | undefined, enabled = true) =>
+  usePosQuery<{ groups: OptionGroupAdmin[] }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePosStockOptions = (businessId: string | undefined, enabled = true) =>
+  usePosQuery<{ options: StockOptionChoice[] }>('pos-stock-options', `/pos/option-groups/stock-options${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>
+  usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
+  usePosQuery<{ notes: NotePresetAdmin[] }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+
+// ---- POS-2: seçim grupları ve menü bölümleri ----
+
+/** Liste sekmesi: porsiyon, zorunlu (en az 1) ya da isteğe bağlı. */
+export type GroupTab = 'portion' | 'required' | 'optional';
+
+export function groupTab(g: Pick<OptionGroupAdmin, 'kind' | 'minSelect'>): GroupTab {
+  if (g.kind === 'PORTION') return 'portion';
+  return g.minSelect > 0 ? 'required' : 'optional';
+}
+
+export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: 'Porsiyon', required: 'Zorunlu', optional: 'İsteğe bağlı' };
+
+/** "Tekli", "Çoklu · en az 1, en çok 3", "Çoklu · sınırsız · tekrar". */
+export function selectionText(g: { minSelect: number; maxSelect: number | null; allowRepeat: boolean }): string {
+  if (g.maxSelect === 1) return 'Tekli';
+  const parts = ['Çoklu'];
+  if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? `tam ${g.maxSelect}` : `en az ${g.minSelect}, en çok ${g.maxSelect}`);
+  else if (g.minSelect > 0) parts.push(`en az ${g.minSelect}, sınırsız`);
+  else parts.push(g.maxSelect === null ? 'sınırsız' : `en çok ${g.maxSelect}`);
+  if (g.allowRepeat) parts.push('tekrar');
+  return parts.join(' · ');
+}
+
+/** Ek fiyat: "+5,00 ₺", "−2,50 ₺"; sıfırsa boş. */
+export function deltaText(kurus: number): string {
+  if (!kurus) return '';
+  const abs = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(kurus) / 100);
+  return `${kurus < 0 ? '−' : '+'}${abs} ₺`;
+}
+
+/** İşaretli kuruş → giriş metni: -250 → "-2,50", 500 → "5", 0 → "". */
+export function signedTlInput(kurus: number): string {
+  if (!kurus) return '';
+  const abs = Math.abs(kurus);
+  const whole = Math.trunc(abs / 100);
+  const rest = abs % 100;
+  return `${kurus < 0 ? '-' : ''}${whole}${rest ? `,${String(rest).padStart(2, '0')}` : ''}`;
+}
+
+/** Ek fiyat girişi → kuruş (eksi olabilir, boş 0); geçersizse null. */
+export function signedKurusOf(text: string): number | null {
+  const t = text.trim().replace(/[−–]/g, '-').replace(/^\+/, '');
+  if (!t) return 0;
+  const tl = parseTl(t);
+  return tl === null ? null : Math.round(tl * 100);
+}
+
+export interface GroupDraft {
+  kind: 'OPTION' | 'PORTION';
+  name: string;
+  minSelect: number;
+  maxSelect: number | null;
+  allowRepeat: boolean;
+  options: { name: string; priceDelta: number | null; isDefault: boolean; active: boolean }[];
+}
+
+/** Seçeneğin satırdaki sorunu (ad boş, ad tekrarı, tutar geçersiz, eksi fiyat). */
+export function optionRowProblems(d: GroupDraft): (string | null)[] {
+  const seen = new Map<string, number>();
+  d.options.forEach((o, i) => {
+    const k = o.name.trim().toLocaleLowerCase('tr');
+    if (k && !seen.has(k)) seen.set(k, i);
+  });
+  return d.options.map((o, i) => {
+    const k = o.name.trim().toLocaleLowerCase('tr');
+    if (!k) return 'Seçeneğin adını yazın.';
+    if (seen.get(k) !== i) return `"${o.name.trim()}" grupta iki kez var.`;
+    if (o.priceDelta === null) return 'Ek fiyatı TL olarak yazın (ör. 5 ya da 7,50).';
+    if (o.priceDelta < 0 && d.kind !== 'PORTION') return 'Eksi fiyat yalnız porsiyonda girilir (ör. küçük boy).';
+    return null;
+  });
+}
+
+/** Grubun genel sorunu (sunucudaki checkGroup ile aynı kurallar); uygunsa null. */
+export function groupProblem(d: GroupDraft): string | null {
+  if (!d.name.trim()) return 'Grubun adını yazın.';
+  if (d.options.length === 0) return 'En az bir seçenek ekleyin.';
+  if (d.kind === 'PORTION' && (d.minSelect !== 1 || d.maxSelect !== 1 || d.allowRepeat)) return 'Porsiyon grubunda tam bir seçim yapılır.';
+  if (d.maxSelect !== null && d.minSelect > d.maxSelect) return 'En az seçim en çok seçimden büyük olamaz.';
+  const live = d.options.filter((o) => o.active);
+  if (d.minSelect > 0 && (d.allowRepeat ? live.length === 0 : live.length < d.minSelect))
+    return d.minSelect === 1 ? 'Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.' : `Bu grupta en az ${d.minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.`;
+  const defaults = live.filter((o) => o.isDefault).length;
+  if (d.maxSelect !== null && defaults > d.maxSelect) return d.maxSelect === 1 ? 'Tekli seçimde yalnız bir seçenek varsayılan olabilir.' : `Varsayılan seçenek sayısı en çok seçimi (${d.maxSelect}) aşıyor.`;
+  return null;
+}
+
+/** Menü ürününün alternatif grup adlarında tek kalanlar (en az iki bölüm aynı adı taşımalı). */
+export function lonelyAlternatives(slots: { alternativeGroup: string | null }[]): string[] {
+  const count = new Map<string, number>();
+  for (const s of slots) {
+    const k = s.alternativeGroup?.trim();
+    if (k) count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  return [...count].filter(([, n]) => n < 2).map(([k]) => k);
+}
+
+/** Alt kümenin yeni sırası tam listeye: alt kümenin tuttuğu yerler yeni sırayla doldurulur. */
+export function mergeOrder(full: string[], subset: string[]): string[] {
+  const inSubset = new Set(subset);
+  const out = full.slice();
+  let k = 0;
+  for (let i = 0; i < out.length; i++) if (inSubset.has(out[i])) out[i] = subset[k++];
+  return out;
+}
+
+/** Marj aralığı metni: "%20–%45" ya da "%32". */
+export function marginRangeText(lowBp: number | null, highBp: number | null): string {
+  if (lowBp === null || highBp === null) return '—';
+  const a = Math.round(lowBp / 100);
+  const b = Math.round(highBp / 100);
+  return a === b ? `%${a}` : `%${a}–%${b}`;
+}
