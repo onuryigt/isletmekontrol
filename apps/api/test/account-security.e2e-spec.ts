@@ -152,6 +152,26 @@ describe('Hesabım: profil ve güvenlik', () => {
     await request(app.getHttpServer()).post('/auth/email-change/confirm').send({ token }).expect(400);
   });
 
+  it('yeniden doğrulama sınırı: 15 dakikada 5 hatalı parola denemesinden sonra doğru parola da beklemeye alınır', async () => {
+    const owner = await signup(app);
+    for (let i = 0; i < 3; i++) {
+      await as(app, owner.token).post('/me/password').send({ currentPassword: `yanlis-${i}`, newPassword: 'yeni-parola-123' }).expect(403);
+    }
+    for (let i = 0; i < 2; i++) {
+      await as(app, owner.token).post('/me/email-change').send({ newEmail: uniqueEmail('sinir'), currentPassword: `yanlis-${i}` }).expect(403);
+    }
+    const blocked = await as(app, owner.token).post('/me/password').send({ currentPassword: 'parola-12345', newPassword: 'yeni-parola-123' });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.code).toBe('TOO_MANY_REQUESTS');
+    const blockedEmail = await as(app, owner.token).post('/me/email-change').send({ newEmail: uniqueEmail('sinir'), currentPassword: 'parola-12345' });
+    expect(blockedEmail.body.code).toBe('TOO_MANY_REQUESTS');
+    // Parola değişmedi, oturum açık kaldı.
+    await as(app, owner.token).get('/me').expect(200);
+    expect((await login(owner.email, 'parola-12345')).status).toBe(200);
+    const kinds = (await as(app, owner.token).get('/me/security-events').expect(200)).body.items.map((e: any) => e.kind);
+    expect(kinds.filter((k: string) => k === 'EMAIL_CHANGE_FAILED')).toHaveLength(2);
+  });
+
   it('profil adı değişir; boş ad reddedilir', async () => {
     const owner = await signup(app);
     await as(app, owner.token).put('/me/profile').send({ fullName: ' ' }).expect(400);

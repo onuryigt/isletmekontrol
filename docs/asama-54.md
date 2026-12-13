@@ -115,6 +115,11 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
   önceden açması bir şey değiştirmesin).
 - Çıkış yapınca sunucudaki oturum da kapatılır; ağ yoksa yerel çıkış yine
   olur. Sunucu 401 dediğinde yalnız yerel oturum silinir.
+- Parola ve e-posta değişikliğindeki yeniden doğrulama 15 dakikada en çok 5
+  hatalı mevcut parola denemesine izin verir (iki işlem birlikte sayılır);
+  sınır aşılınca doğru parola da 15 dakika beklenir. Ele geçirilmiş bir
+  jetonla parola tahmin edilmesin diye. Hatalı denemeler güvenlik olaylarında
+  görünür.
 - Profil fotoğrafı 53. aşamanın ucuna bağlıdır; 53 bu aşama inerken ana dalda
   yoktu, bu yüzden Hesabım'da fotoğraf alanı yok. 53 indiğinde fotoğraf
   Hesabım'a eklenir.
@@ -185,6 +190,22 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
   dakika; çalışanın kendi karnesini görmesi varsayılan kapalı.
 - "Dönemin en iyisi" için en az 3 vardiya gerekir.
 
+## 51. aşamayla bağlar (ikinci inen)
+
+51. aşama (kabuk) bu aşamadan önce indi; plandaki iki bağ burada kuruldu:
+
+- **Ayar dizini:** komut paleti (Ctrl+K) "Ayarlar" sonuçlarını
+  `settingsIndex.ts` dizininden kurar (`settingsPaletteEntries`): başlık,
+  açıklama ve anahtar sözcüklerde arar, grup adı "Ayarlar › sekme" olur,
+  kişi yalnız görebildiği ayarları bulur. Dizinin kapsamadığı menü ayar
+  sayfaları da sonuçlarda kalır.
+- **Destek bağlantısı:** yardım sayfasındaki Destek kartı "Destek talebi aç"
+  ve "Taleplerim" düğmelerini gösterir; üst çubuktaki yardım menüsüne
+  "Destek talebi aç" eklendi (açık olan sayfa talebe yazılır). İzni olmayan
+  kişi kartta kimin talep açabileceğini okur.
+- `AUDIT_VIEW` yönetim izinleri arasına alındı: yalnız bu izni (istisnayla)
+  alan kişi de paneli açar.
+
 ## Ortam değişkenleri
 
 `apps/api/.env.example` içinde:
@@ -205,7 +226,7 @@ Hesaba bağlı bütün yeni tablolar `account_id`, ENABLE ve FORCE RLS ve
 
 ## Testler
 
-- API: hesap güvenliği (yeniden kimlik doğrulama, oturum kapatma, jetonun
+- API: hesap güvenliği (yeniden kimlik doğrulama ve deneme sınırı, oturum kapatma, jetonun
   kapanan oturumla reddedilmesi, e-posta değişikliği, başka kişinin oturumuna
   erişememe), ayarlar merkezi, logo ve çalışma saatleri, izin istisnaları
   (hassas onay, kapsam sınırı, modül kapalı, süresi geçen, ikinci hesaptan
@@ -213,4 +234,5 @@ Hesaba bağlı bütün yeni tablolar `account_id`, ENABLE ve FORCE RLS ve
   platform kutusu), İK karnesi (birim ve uçtan uca).
 - Web: Hesabım, e-posta onay sayfası, ayarlar dizini ve merkezi, çalışma
   saatleri, logo, izin istisnaları ve roller sayfası, işlem geçmişi, destek ve
-  yönetici destek kutusu, İK karnesi.
+  yönetici destek kutusu, İK karnesi, komut paletinde ayar araması, yardım
+  menüsü ve yardım sayfasından destek talebi.

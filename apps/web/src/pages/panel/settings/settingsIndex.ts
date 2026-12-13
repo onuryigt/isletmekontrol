@@ -136,3 +136,30 @@ export function levelText(level: SettingsLevel, branchCount: number, businessCou
   if (level === 'business') return businessCount ? `İşletme başına (${businessCount} işletme)` : 'İşletme başına';
   return branchCount === 1 ? 'Şube başına (1 şube)' : `Şube başına (${branchCount} şube)`;
 }
+
+/** Komut paleti (51. aşama) için ayar girişi: kişinin görebildiği her ayar kartı. */
+export interface SettingsPaletteEntry {
+  id: string;
+  to: string;
+  label: string;
+  group: string;
+  keywords: string;
+  setting: true;
+}
+
+/**
+ * Ayar dizinini komut paletinin arama biçimine çevirir. Grup adı ayarlar
+ * merkezindeki sekmedir ("Ayarlar › Şubeler"); açıklama ve anahtar sözcükler
+ * aramada tutar.
+ */
+export function settingsPaletteEntries(access: MyAccess | undefined | null): SettingsPaletteEntry[] {
+  const tabLabel = new Map(SETTINGS_TABS.map((t) => [t.key, t.label]));
+  return visibleSettings(access).map((e) => ({
+    id: e.id,
+    to: e.to,
+    label: e.title,
+    group: `Ayarlar › ${tabLabel.get(e.tab) ?? ''}`,
+    keywords: [e.description, ...e.keywords].join(' '),
+    setting: true,
+  }));
+}

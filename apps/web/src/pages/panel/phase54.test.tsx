@@ -242,3 +242,47 @@ describe('platform destek kutusu', () => {
     expect(localStorage.getItem('ik.token')).toBe('tok');
   });
 });
+
+describe('51. aşamanın kabuğuyla bağlar', () => {
+  it('komut paleti ayar dizinindeki kartları da bulur ve açar', async () => {
+    const u = userEvent.setup();
+    renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(owner()) });
+    await screen.findByRole('heading', { name: 'Kişiler', level: 1 });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Komut paleti' });
+    await u.type(within(dialog).getByRole('combobox', { name: 'Komut paletinde ara' }), 'kesim saati');
+    expect(within(dialog).getByText('Ayarlar')).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: /Çalışma saatleri/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: /İş günü kuralı/ })).toBeInTheDocument();
+
+    await u.clear(within(dialog).getByRole('combobox'));
+    await u.type(within(dialog).getByRole('combobox'), 'parola');
+    expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('Hesabım');
+    await u.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/hesabim'));
+  });
+
+  it('yardım menüsünden açılan sayfayla destek talebi açılır', async () => {
+    const u = userEvent.setup();
+    renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(owner()) });
+    await screen.findByRole('heading', { name: 'Kişiler', level: 1 });
+    await u.click(screen.getByRole('button', { name: 'Yardım menüsü' }));
+    await u.click(await screen.findByRole('menuitem', { name: /Destek talebi aç/ }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/destek'));
+    expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?yeni=1&sayfa=${encodeURIComponent('/panel/kisiler')}`);
+  });
+
+  it('yardım sayfasındaki destek kartı talep açar; izni olmayana yönlendirme yazar', async () => {
+    const view = renderApp('/panel/yardim', { ...signedIn, routes: signedInRoutes(owner()) });
+    expect(await screen.findByRole('heading', { name: 'Yardım', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Destek talebi aç' })).toHaveAttribute('href', `/panel/destek?yeni=1&sayfa=${encodeURIComponent('/panel/yardim')}`);
+    expect(screen.getByRole('link', { name: 'Taleplerim' })).toHaveAttribute('href', '/panel/destek');
+    view.unmount();
+
+    const noSupport: MyAccess = { ...ownerAccess(), role: { id: 'r-acc', name: 'Muhasebe', isOwner: false }, permissions: { BUSINESS_VIEW: 'ACCOUNT', BRANCH_VIEW: 'ACCOUNT', MEMBER_VIEW: 'ACCOUNT', REPORT_VIEW: 'ACCOUNT' } };
+    renderApp('/panel/yardim', { ...signedIn, routes: signedInRoutes(noSupport) });
+    expect(await screen.findByRole('heading', { name: 'Yardım', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Destek talebi aç' })).not.toBeInTheDocument();
+    expect(screen.getByText('Destek talebini hesap sahibi ya da yöneticiler açabilir.')).toBeInTheDocument();
+  });
+});

@@ -128,10 +128,9 @@ Uçlar: `GET /overview/period?preset=&from=&to=&branchId=`,
   arşivde olmayan, süresi dolmamış) en az bir API anahtarı olan hesapların
   sahiplerine gider. Panel kapsamlı uyumsuz değişiklik bütün hesap
   sahiplerine gider.
-- **54 ile (bekliyor):** komut paleti `settingsIndex.ts` gelince ayar
-  sonuçlarını oradan okur; yardım sayfasındaki destek kartı `SUPPORT_PATH`
-  ile destek talebi sayfasına bağlanır. 54 bu aşamadan sonra inerse bu iki
-  bağ onun işidir.
+- **54 ile (bağlandı, 54. aşamada):** komut paleti ayar sonuçlarını
+  `settingsIndex.ts` dizininden okur; yardım sayfasındaki destek kartı ve
+  yardım menüsü destek talebi açar (`docs/asama-54.md`).
 - **56 ile (bekliyor):** asistan düğmesi üst çubukta arama ve yardım
   düğmelerinin yanına oturur (`PanelLayout.tsx` araç çubuğu).
 

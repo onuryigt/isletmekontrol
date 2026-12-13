@@ -31,6 +31,7 @@ export const SECURITY_EVENT_LABEL: Record<string, string> = {
   PASSWORD_CHANGED: 'Parola değişti',
   PASSWORD_RESET: 'Parola e-postadaki bağlantıyla sıfırlandı',
   PASSWORD_CHANGE_FAILED: 'Parola değiştirme denemesi: mevcut parola hatalı',
+  EMAIL_CHANGE_FAILED: 'E-posta değiştirme denemesi: mevcut parola hatalı',
   EMAIL_CHANGE_REQUESTED: 'E-posta değişikliği istendi',
   EMAIL_CHANGE_CANCELLED: 'E-posta değişikliği iptal edildi',
   EMAIL_CHANGED: 'E-posta adresi değişti',

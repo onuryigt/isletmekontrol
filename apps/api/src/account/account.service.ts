@@ -26,6 +26,13 @@ export const EMAIL_CHANGE_TTL_HOURS = 24;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
 /** Saatte en çok bu kadar e-posta değişikliği isteği (yeni adreslere posta yağdırılmasın). */
 const EMAIL_CHANGE_PER_HOUR = 3;
+/**
+ * Mevcut parolayla yeniden doğrulama: ele geçirilmiş bir jetonla parola
+ * tahmin edilmesin diye 15 dakikada en çok 5 hatalı deneme.
+ */
+export const REAUTH_MAX_FAILURES = 5;
+const REAUTH_WINDOW_MS = 15 * 60_000;
+const REAUTH_FAILED_KINDS = ['PASSWORD_CHANGE_FAILED', 'EMAIL_CHANGE_FAILED'];
 
 const INVALID_LINK = 'Bağlantı geçersiz ya da süresi dolmuş. Hesabım sayfasından yeniden isteyin.';
 
@@ -93,16 +100,30 @@ export class AccountService {
   }
 
   /**
+   * Mevcut parolayı denetler. Son 15 dakikadaki hatalı denemeler sınırı
+   * aştıysa parola hiç denenmez; hatalı deneme güvenlik olayı olarak yazılır.
+   */
+  private async reauthenticate(userId: string, passwordHash: string, password: string, failedKind: 'PASSWORD_CHANGE_FAILED' | 'EMAIL_CHANGE_FAILED', now = new Date()) {
+    const failures = await this.db.run({ userId }, (tx) =>
+      tx.userSecurityEvent.count({ where: { userId, kind: { in: REAUTH_FAILED_KINDS }, createdAt: { gte: new Date(now.getTime() - REAUTH_WINDOW_MS) } } }),
+    );
+    if (failures >= REAUTH_MAX_FAILURES) {
+      throw new BadRequestException({ statusCode: 400, code: 'TOO_MANY_REQUESTS', message: 'Çok fazla hatalı parola denemesi. 15 dakika sonra yeniden deneyin.' });
+    }
+    if (!(await verifyPassword(password, passwordHash))) {
+      await this.db.run({ userId }, (tx) => recordSecurityEvent(tx, userId, failedKind));
+      throw new ForbiddenException({ statusCode: 403, code: 'WRONG_PASSWORD', message: 'Mevcut parola hatalı.' });
+    }
+  }
+
+  /**
    * Parola değiştirme: mevcut parola doğru olmalı. Diğer oturumlar kapanır,
    * bu cihaz için yeni bir oturum ve jeton döner (eski jeton geçersizleşir).
    */
   async changePassword(userId: string, sessionId: string | undefined, current: string, next: string) {
     const user = await this.db.run({ userId }, (tx) => tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, fullName: true, email: true } }));
     if (!user) throw new UnauthorizedException();
-    if (!(await verifyPassword(current, user.passwordHash))) {
-      await this.db.run({ userId }, (tx) => recordSecurityEvent(tx, userId, 'PASSWORD_CHANGE_FAILED'));
-      throw new ForbiddenException({ statusCode: 403, code: 'WRONG_PASSWORD', message: 'Mevcut parola hatalı.' });
-    }
+    await this.reauthenticate(userId, user.passwordHash, current, 'PASSWORD_CHANGE_FAILED');
     if (current === next) throw new BadRequestException('Yeni parola eskisiyle aynı olamaz.');
     const passwordHash = await hashPassword(next);
     // Saniye sınırı: jetonların `iat` değeri saniyedir. Değişiklik anı bir
@@ -123,9 +144,7 @@ export class AccountService {
   async requestEmailChange(userId: string, newEmail: string, currentPassword: string, now = new Date()) {
     const user = await this.db.run({ userId }, (tx) => tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, fullName: true, email: true } }));
     if (!user) throw new UnauthorizedException();
-    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
-      throw new ForbiddenException({ statusCode: 403, code: 'WRONG_PASSWORD', message: 'Mevcut parola hatalı.' });
-    }
+    await this.reauthenticate(userId, user.passwordHash, currentPassword, 'EMAIL_CHANGE_FAILED', now);
     if (newEmail === user.email) throw new BadRequestException('Yeni adres şu anki adresinizle aynı.');
     const issued = await this.db.run({ userId }, async (tx) => {
       const taken = await tx.user.findUnique({ where: { email: newEmail }, select: { id: true } });

@@ -132,6 +132,7 @@ const MANAGEMENT: PermissionKey[] = [
   'STOCK_COUNT',
   'STOCK_TRANSFER',
   'API_MANAGE',
+  'AUDIT_VIEW',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {
