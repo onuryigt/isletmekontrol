@@ -119,6 +119,10 @@ export function notificationTarget(
     const annId = n.entityType === 'ANNOUNCEMENT' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
     return annId ? `/m/duyurular/${annId}` : '/m/duyurular';
   }
+  // Haftalık özet (53. aşama): sunucu haftayı bağlantıya yazar; personel ekranında açılır.
+  if (n.kind === 'WEEKLY_SUMMARY_READY') {
+    return n.link && /^\/m\/haftalik-ozet\?hafta=\d{4}-\d{2}-\d{2}$/.test(n.link) ? n.link : '/m/haftalik-ozet';
+  }
   const personal: Record<string, string> = {
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',

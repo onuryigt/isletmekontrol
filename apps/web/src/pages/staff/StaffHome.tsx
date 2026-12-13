@@ -1,5 +1,7 @@
 import InboxIcon from '@mui/icons-material/InboxOutlined';
 import FolderSharedIcon from '@mui/icons-material/FolderSharedOutlined';
+import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
+import InsightsIcon from '@mui/icons-material/InsightsOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
@@ -255,6 +257,36 @@ export function StaffHome() {
                   <Typography fontWeight={600}>Dosyam</Typography>
                   <Typography variant="body2" color="text.secondary">
                     Özlük bilgileriniz, belgeleriniz ve dosyanızdaki kayıtlar.
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardActionArea>
+          </Card>
+          <Card component="section" aria-label="Haftalık özetim">
+            <CardActionArea onClick={() => navigate('/m/haftalik-ozet')} sx={{ p: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <IconBox>
+                  <InsightsIcon />
+                </IconBox>
+                <Box>
+                  <Typography fontWeight={600}>Haftalık özetim</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Geçen hafta çalıştığınız saatler, vardiyalar ve görevler.
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardActionArea>
+          </Card>
+          <Card component="section" aria-label="Profilim">
+            <CardActionArea onClick={() => navigate('/m/profil')} sx={{ p: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <IconBox>
+                  <AccountCircleIcon />
+                </IconBox>
+                <Box>
+                  <Typography fontWeight={600}>Profilim</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Profil fotoğrafınızı yükleyin ya da değiştirin.
                   </Typography>
                 </Box>
               </Stack>
