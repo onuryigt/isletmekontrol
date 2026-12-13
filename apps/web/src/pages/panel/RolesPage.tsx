@@ -11,19 +11,32 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
+  Link,
   MenuItem,
   Stack,
+  Switch,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import type { MyAccess, PermissionDef, Role, Scope } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can, SCOPE_LABEL, SCOPE_ORDER } from '../../lib/permissions';
-import { useAccountMutation, usePermissionCatalog, useRoles } from '../../lib/queries';
+import { useAccountMutation, useMembers, usePermissionCatalog, useRoles } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { copyPermissions, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf } from './roleInsights';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -51,6 +64,10 @@ export function RolesPage() {
   const roles = useRoles();
   const catalog = usePermissionCatalog();
   const [editing, setEditing] = useState<Role | 'new' | null>(null);
+  const [copyFrom, setCopyFrom] = useState<Role | null>(null);
+  const [view, setView] = useState<'cards' | 'matrix'>('cards');
+  const members = useMembers(can(access, 'MEMBER_VIEW'));
+  const navigate = useNavigate();
   const [deleting, setDeleting] = useState<Role | null>(null);
   const remove = useAccountMutation<string>((api, id) => api.delete(`/roles/${id}`), ['roles']);
   const labelOf = useMemo(() => new Map((catalog.data ?? []).map((d) => [d.key, d.label])), [catalog.data]);
@@ -69,8 +86,16 @@ export function RolesPage() {
         }
       />
       <ErrorAlert error={roles.error ?? catalog.error ?? remove.error} />
+      {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
+        <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label="Görünüm" sx={{ mb: 2 }}>
+          <Tab value="cards" label="Roller" />
+          <Tab value="matrix" label="Karşılaştır" />
+        </Tabs>
+      )}
       {roles.isPending ? (
         <Loading />
+      ) : view === 'matrix' && catalog.data ? (
+        <RoleMatrix roles={roles.data!} catalog={catalog.data} />
       ) : (
         <Grid container spacing={2}>
           {roles.data!.map((role) => {
@@ -105,13 +130,26 @@ export function RolesPage() {
                         {role.permissions.length > 4 && ` ve ${role.permissions.length - 4} izin daha`}
                       </Typography>
                     )}
+                    {sensitiveOf(role).length > 0 && (
+                      <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
+                        Dikkat: {sensitiveOf(role).join(', ')}.
+                      </Typography>
+                    )}
+                    {members.data && count > 0 && (
+                      <RolePeople people={membersOfRole(members.data, role.id)} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} roleName={role.name} />
+                    )}
                   </CardContent>
-                  {editable && (
+                  {(editable || (canManage && !role.isOwner)) && (
                     <CardActions>
-                      <Button onClick={() => setEditing(role)} disabled={!catalog.data}>
-                        Düzenle
+                      {editable && (
+                        <Button onClick={() => setEditing(role)} disabled={!catalog.data}>
+                          Düzenle
+                        </Button>
+                      )}
+                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={`${role.name} rolünü kopyala`}>
+                        Kopyala
                       </Button>
-                      {count === 0 && (
+                      {editable && count === 0 && (
                         <Button color="error" onClick={() => setDeleting(role)}>
                           Sil
                         </Button>
@@ -124,7 +162,10 @@ export function RolesPage() {
           })}
         </Grid>
       )}
-      {editing && catalog.data && <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} onClose={() => setEditing(null)} />}
+      {editing && catalog.data && (
+        <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onClose={() => setEditing(null)} />
+      )}
+      {copyFrom && catalog.data && <RoleDialog role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
       <ConfirmDialog
         open={!!deleting}
         title="Rol silinsin mi?"
@@ -143,11 +184,42 @@ export function RolesPage() {
   );
 }
 
-export function RoleDialog({ role, catalog, onClose }: { role: Role | null; catalog: PermissionDef[]; onClose(): void }) {
+export function RoleDialog({
+  role,
+  catalog,
+  roles = [],
+  startFrom,
+  onClose,
+}: {
+  role: Role | null;
+  catalog: PermissionDef[];
+  /** Yeni rolde "Şu rolden başla" seçeneği için. */
+  roles?: Role[];
+  startFrom?: Role;
+  onClose(): void;
+}) {
   const { data: access } = useAccess();
-  const [name, setName] = useState(role?.name ?? '');
-  const [description, setDescription] = useState(role?.description ?? '');
-  const [perms, setPerms] = useState<Record<string, Scope | ''>>(() => Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])));
+  const copyOf = (source: Role) => copyPermissions(source, catalog, (def) => scopeOptions(def, access));
+  const [name, setName] = useState(role?.name ?? (startFrom ? `${startFrom.name} (kopya)` : ''));
+  const [description, setDescription] = useState(role?.description ?? startFrom?.description ?? '');
+  const [perms, setPerms] = useState<Record<string, Scope | ''>>(() =>
+    startFrom ? copyOf(startFrom).perms : Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])),
+  );
+  const [base, setBase] = useState(startFrom?.id ?? '');
+  const [copyNote, setCopyNote] = useState<string | null>(() => (startFrom ? copyNoteOf(copyOf(startFrom)) : null));
+  const bases = roles.filter((r) => !r.isOwner);
+  function startWith(id: string) {
+    setBase(id);
+    const source = bases.find((r) => r.id === id);
+    if (!source) {
+      setPerms({});
+      setCopyNote(null);
+      return;
+    }
+    const c = copyOf(source);
+    setPerms(c.perms);
+    setCopyNote(copyNoteOf(c));
+  }
   const payload = () => ({
     name: name.trim(),
     description: description.trim() || undefined,
@@ -165,6 +237,21 @@ export function RoleDialog({ role, catalog, onClose }: { role: Role | null; cata
       <DialogContent dividers>
         <ErrorAlert error={save.error} />
         <Stack spacing={2}>
+          {!role && bases.length > 0 && (
+            <TextField select label="Şu rolden başla" value={base} onChange={(e) => startWith(e.target.value)} helperText="İzinleri bir rolden kopyalayıp değiştirin.">
+              <MenuItem value="">Boş başla</MenuItem>
+              {bases.map((r) => (
+                <MenuItem key={r.id} value={r.id}>
+                  {r.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          {copyNote && (
+            <Typography variant="body2" color="warning.main">
+              {copyNote}
+            </Typography>
+          )}
           <TextField label="Rol adı" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!role} error={save.isError && !nameOk} />
           <TextField label="Açıklama (isteğe bağlı)" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
           <Typography variant="body2" color="text.secondary">
@@ -217,5 +304,83 @@ export function RoleDialog({ role, catalog, onClose }: { role: Role | null; cata
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+function copyNoteOf(c: { dropped: number; narrowed: number }): string | null {
+  const parts: string[] = [];
+  if (c.narrowed) parts.push(`${c.narrowed} izin sizin kapsamınıza daraltıldı`);
+  if (c.dropped) parts.push(`${c.dropped} izin sizde olmadığı için alınmadı`);
+  return parts.length ? `${parts.join('; ')}.` : null;
+}
+
+/** Roldeki kişiler: ilk dördü bağlantılı, kalanı sayı. */
+function RolePeople({ people, onOpen, roleName }: { people: { id: string; name: string }[]; onOpen(id: string): void; roleName: string }) {
+  if (!people.length) return null;
+  const shown = people.slice(0, 4);
+  return (
+    <Box component="p" aria-label={`${roleName} rolündeki kişiler`} sx={{ m: 0, mt: 1, fontSize: 14 }}>
+      {shown.map((p, i) => (
+        <Fragment key={p.id}>
+          {i > 0 && ', '}
+          <Link component="button" type="button" onClick={() => onOpen(p.id)} sx={{ verticalAlign: 'baseline' }}>
+            {p.name}
+          </Link>
+        </Fragment>
+      ))}
+      {people.length > shown.length && ` ve ${people.length - shown.length} kişi daha`}
+    </Box>
+  );
+}
+
+/** İzin × rol karşılaştırma tablosu; istenirse yalnız rollere göre değişen izinler. */
+function RoleMatrix({ roles, catalog }: { roles: Role[]; catalog: PermissionDef[] }) {
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const rows = permissionMatrix(roles, catalog).filter((r) => !onlyDiff || r.differs);
+  const groups = [...new Set(rows.map((r) => r.group))];
+  return (
+    <>
+      <FormControlLabel control={<Switch checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label="Yalnız rollere göre değişenler" sx={{ mb: 1 }} />
+      <TableContainer component={Card}>
+        <Table size="small" aria-label="İzin karşılaştırması">
+          <TableHead>
+            <TableRow>
+              <TableCell>İzin</TableCell>
+              {roles.map((r) => (
+                <TableCell key={r.id} align="center">
+                  {r.name}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {groups.map((g) => (
+              <Fragment key={g}>
+                <TableRow>
+                  <TableCell colSpan={roles.length + 1} sx={{ fontWeight: 600, bgcolor: 'action.hover' }}>
+                    {g}
+                  </TableCell>
+                </TableRow>
+                {rows
+                  .filter((r) => r.group === g)
+                  .map((r) => (
+                    <TableRow key={r.key}>
+                      <TableCell>{r.label}</TableCell>
+                      {r.cells.map((c, i) => (
+                        <TableCell key={roles[i].id} align="center" sx={{ color: c ? 'text.primary' : 'text.disabled' }}>
+                          {c ? SCOPE_SHORT[c] : '—'}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Hesap: bütün hesap · İşletme: bağlı işletmeleri · Şube: bağlı şubeleri · Kendisi: yalnız kendi kaydı.
+      </Typography>
+    </>
   );
 }
