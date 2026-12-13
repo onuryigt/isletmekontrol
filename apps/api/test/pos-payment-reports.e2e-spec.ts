@@ -28,6 +28,7 @@ describe('POS-5 ödeme raporları', () => {
   let cash: { id: string };
   let card: { id: string };
   let unpaid: { id: string };
+  let transfer: { id: string };
   const kit = posKit(() => app, () => A);
   const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
   const W = () => terminal(deviceToken, sW);
@@ -61,6 +62,7 @@ describe('POS-5 ödeme raporları', () => {
     card = { id: card.id ?? (card as any).method?.id };
     unpaid = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'UNPAID', name: 'Ödenmez' }).expect(201)).body;
     unpaid = { id: unpaid.id ?? (unpaid as any).method?.id };
+    transfer = { id: (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', terminalType: 'NONE' }).expect(201)).body.id };
     deviceToken = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
     sW = await login(deviceToken, waiter.membershipId, '1357');
     sM = await login(deviceToken, manager.membershipId, '8642');
@@ -75,7 +77,7 @@ describe('POS-5 ödeme raporları', () => {
     let t3 = await ticketWith(M(), [[cayId, 3]]);
     t3 = (await cmd(M(), t3, { type: 'PAY', mode: 'AMOUNT', amount: 2_000, paymentMethodId: cash.id })).ticket;
     t3 = (await cmd(M(), t3, { type: 'PAYMENT_VOID', paymentId: t3.payments[0].id, reason: 'Yanlış tutar' })).ticket;
-    t3 = (await cmd(M(), t3, { type: 'PAY', mode: 'FULL', paymentMethodId: cash.id })).ticket;
+    t3 = (await cmd(M(), t3, { type: 'PAY', mode: 'FULL', paymentMethodId: transfer.id })).ticket;
     // 4) Ödenmez (müdür).
     let t4 = await ticketWith(M(), [[cayId, 1]]);
     t4 = (await cmd(M(), t4, { type: 'PAY', mode: 'FULL', paymentMethodId: unpaid.id, reason: 'İşletme hesabı' })).ticket;
@@ -107,7 +109,7 @@ describe('POS-5 ödeme raporları', () => {
     expect(page.rows).toHaveLength(2);
     expect(page.count).toBe(5);
     expect(all.totals.SUCCESS.count).toBe(4);
-    expect(all.options.methods.map((m: any) => m.name).sort()).toEqual(['Kart (elle)', 'Nakit', 'Ödenmez'].sort());
+    expect(all.options.methods.map((m: any) => m.name).sort()).toEqual(['Havale', 'Kart (elle)', 'Nakit', 'Ödenmez'].sort());
     // Tarih aralığı dışı boş.
     expect((await report('payments', { from: '2020-01-01', to: '2020-01-31' }).expect(200)).body.count).toBe(0);
   });

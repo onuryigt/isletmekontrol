@@ -30,6 +30,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
   let cayId: string;
   let kebapId: string;
   let cash: { id: string };
+  let card: { id: string };
   const kit = posKit(() => app, () => A);
   const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
   const W = () => terminal(deviceToken, sW);
@@ -64,6 +65,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     cayId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Çay', price: 2_000, taxRateBp: 1000 }).expect(201)).body.id;
     kebapId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kebap', price: 30_000, taxRateBp: 1000 }).expect(201)).body.id;
     cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH');
+    card = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'CARD', name: 'Kart (elle)', terminalType: 'NONE' }).expect(201)).body;
     deviceToken = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
     sW = await login(deviceToken, waiter.membershipId, '1357');
     sM = await login(deviceToken, manager.membershipId, '8642');
@@ -80,6 +82,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     expect(d.events.map((e: any) => e.type)).toEqual(['OPEN', 'ADD_ITEM', 'ADD_ITEM']);
     expect(d.events[0]).toMatchObject({ actorName: 'Ali Garson', terminalName: 'Kasa', panel: false, label: 'Adisyon açıldı' });
     expect(d.refunds).toEqual([]);
+    expect(d.paymentMethods).toEqual(expect.arrayContaining([expect.objectContaining({ id: cash.id, kind: 'CASH', terminalType: expect.any(String) })]));
     expect(d.panel).toMatchObject({ closingLocked: false, editable: true, printable: false, can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } });
     // Raporcu görür ama düzeltemez.
     const v = await panelGet(t.id, viewer);
@@ -96,7 +99,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
       const p1 = await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: cash.id, amount: 12_000, note: 'Telefonla ödendi' }).expect(200);
       expect(p1.body.ticket).toMatchObject({ paidTotal: 12_000, status: 'OPEN' });
       expect((await post(`/pos-admin/tickets/${t.id}/close`).expect(409)).body.code).toBe('TICKET_UNBALANCED');
-      const p2 = await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: cash.id }).expect(200);
+      const p2 = await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: card.id }).expect(200);
       expect(p2.body.ticket).toMatchObject({ paidTotal: 32_000, status: 'OPEN' });
       const closed = await post(`/pos-admin/tickets/${t.id}/close`).expect(200);
       expect(closed.body.ticket.status).toBe('PAID');
@@ -219,7 +222,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
 
   it('ödeme sil ve yeniden aç: onay kuralı açıkken POS_APPROVE olmayan 403 POS_APPROVAL_REQUIRED, yönetici muaf', async () => {
     let t = await ticketWith(W(), [[kebapId, 1]]);
-    const p = await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: cash.id, amount: 10_000 }).expect(200);
+    const p = await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: card.id, amount: 10_000 }).expect(200);
     const payId = p.body.ticket.payments[0].id;
     const v = await post(`/pos-admin/tickets/${t.id}/payments/${payId}/void`, { reason: 'Yanlış tutar' }).expect(200);
     expect(v.body.ticket.paidTotal).toBe(0);

@@ -253,11 +253,16 @@ export class PosPanelTicketsService {
       throw new ForbiddenException('Bu şubenin satışlarını göremezsiniz.');
     }
     const ctx = await this.ctxFor(tx, access, head);
-    const [ticket, events, refunds, locked] = await Promise.all([
+    const [ticket, events, refunds, locked, methods] = await Promise.all([
       this.tickets.get(ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
       tx.posRefund.findMany({ where: { ticketId: id }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),
+      tx.posPaymentMethod.findMany({
+        where: { businessId: head.businessId, archivedAt: null },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: { id: true, kind: true, name: true, provider: true, terminalType: true },
+      }),
     ]);
     const terminalIds = [...new Set(events.map((e) => e.terminalId).filter((x): x is string => !!x))];
     const approvalIds = [...new Set([...events.map((e) => e.approvalId), ...refunds.map((r) => r.approvalId)].filter((x): x is string => !!x))];
@@ -310,6 +315,8 @@ export class PosPanelTicketsService {
         saleId: r.saleId,
         createdAt: r.createdAt,
       })),
+      /** İşletmenin etkin ödeme yöntemleri ("Ödeme ekle" çekmecesi). */
+      paymentMethods: methods,
       panel: {
         closingLocked: !!locked,
         closingApprovedByName: locked?.approvedByName ?? null,
