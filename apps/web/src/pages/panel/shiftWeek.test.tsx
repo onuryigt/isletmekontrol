@@ -111,6 +111,38 @@ describe('vardiya planı: haftalık özet', () => {
     expect(within(screen.getByRole('table', { name: 'Haftalık vardiya planı' })).queryByText('Planlanan maliyet')).not.toBeInTheDocument();
   });
 
+  it('40. aşama: hücre menüsünden hafta tatili işaretlenir, işaretli gün rozetle görünür, onaylı izin iptal edilir', async () => {
+    const tuesday = dayKey(addDays(new Date(`${monday}T00:00:00`), 1));
+    const sunday = dayKey(addDays(new Date(`${monday}T00:00:00`), 6));
+    const posted: unknown[] = [];
+    const sum = summary({
+      offDays: [
+        { membershipId: 'm-1', day: sunday, reason: 'REST', weeklyOffId: null },
+        { membershipId: 'm-2', day: tuesday, reason: 'WEEKLY_OFF', weeklyOffId: 'w1' },
+      ],
+    });
+    const r = {
+      ...routes(sum),
+      'POST /weekly-offs': (req: { body: unknown }) => {
+        posted.push(req.body);
+        return { id: 'w2', membershipId: 'm-1', personName: 'Ayşe Yılmaz', day: tuesday, note: null, replaced: [], warnings: [] };
+      },
+    };
+    renderApp('/panel/vardiya', { ...signedIn, routes: r });
+    const plan = await screen.findByRole('table', { name: 'Haftalık vardiya planı' });
+    expect(await within(plan).findAllByText('Hafta tatili')).toHaveLength(2);
+    const menus = within(plan).getAllByRole('button', { name: /Ayşe Yılmaz .* izin ve hafta tatili/ });
+    await userEvent.click(menus[1]);
+    expect(screen.getByRole('menuitem', { name: /İzin ata/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('menuitem', { name: /Hafta tatilini bu güne al/ }));
+    await waitFor(() => expect(posted).toEqual([{ membershipId: 'm-1', day: tuesday }]));
+    expect(await screen.findByText(/hafta tatili olarak işaretlendi/)).toBeInTheDocument();
+    // Can'ın onaylı izni olan günde iptal seçeneği çıkar.
+    const canMenus = within(plan).getAllByRole('button', { name: /Can Demir .* izin ve hafta tatili/ });
+    await userEvent.click(canMenus[0]);
+    expect(screen.getByRole('menuitem', { name: 'İzni iptal et' })).toBeInTheDocument();
+  });
+
   it('özet gelmezse plan yine görünür', async () => {
     const r = routes(summary());
     delete (r as Record<string, unknown>)['GET /shifts/week-summary'];

@@ -34,7 +34,11 @@ import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, usePersonOverview } from '../../../lib/personnel';
 import { useAttendance, useBonusPlans, useShifts } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
+import { leaveLength, paidLabel } from '../../../lib/leaveTerms';
+import { AssignLeaveDialog } from '../leave/AssignLeaveDialog';
+import { RevokeLeaveDialog } from '../leave/RevokeLeaveDialog';
 import { PersonMonthPanel } from '../PersonProfilePage';
+import { LeaveBalanceSection } from './LeaveTermsTab';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
 
 const WEEKDAY = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
@@ -322,9 +326,14 @@ function usePersonList<T>(name: string, path: string) {
   })[0];
 }
 
-export function LeavesTab({ id }: PersonTabProps) {
+export function LeavesTab({ id, card }: PersonTabProps) {
   const leaves = usePersonList<Leave>('leaves', `/leaves?membershipId=${id}`);
   const [status, setStatus] = useState('');
+  const { data: access } = useAccess();
+  const canManage = can(access, 'LEAVE_MANAGE') && (!card.person.self || !!access?.role.isOwner);
+  const showBalance = card.person.self || can(access, 'LEAVE_APPROVE') || can(access, 'LEAVE_MANAGE');
+  const [assigning, setAssigning] = useState(false);
+  const [revoking, setRevoking] = useState<Leave | null>(null);
   const all = leaves.data ?? [];
   const list = status ? all.filter((l) => l.status === status) : all;
   const year = new Date().getFullYear();
@@ -332,6 +341,7 @@ export function LeavesTab({ id }: PersonTabProps) {
   const pending = all.filter((l) => l.status === 'PENDING').length;
   return (
     <>
+      {showBalance && <LeaveBalanceSection id={id} />}
       <TabToolbar summary={leaves.data ? `${year} yılında onaylanan ${approvedDays} gün${pending ? ` · ${pending} talep bekliyor` : ''}` : undefined}>
         <TextField select label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
           <MenuItem value="">Tümü</MenuItem>
@@ -346,7 +356,14 @@ export function LeavesTab({ id }: PersonTabProps) {
             Talepleri karara bağla
           </Button>
         )}
+        {canManage && card.person.state !== 'DEPARTED' && (
+          <Button variant="contained" onClick={() => setAssigning(true)}>
+            İzin ata
+          </Button>
+        )}
       </TabToolbar>
+      <AssignLeaveDialog open={assigning} onClose={() => setAssigning(false)} membershipId={id} personName={card.person.user.fullName} />
+      <RevokeLeaveDialog leave={revoking} onClose={() => setRevoking(null)} />
       <ErrorAlert error={leaves.error} onRetry={() => void leaves.refetch()} />
       {leaves.isPending ? (
         <Loading />
@@ -362,9 +379,10 @@ export function LeavesTab({ id }: PersonTabProps) {
                 <TableRow>
                   <TableCell>Tür</TableCell>
                   <TableCell>Tarihler</TableCell>
-                  <TableCell align="right">Gün</TableCell>
+                  <TableCell align="right">Süre</TableCell>
                   <TableCell>Durum</TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Not</TableCell>
+                  {canManage && <TableCell />}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -375,11 +393,25 @@ export function LeavesTab({ id }: PersonTabProps) {
                       {fmtDate(l.startDate)}
                       {l.endDate !== l.startDate ? ` - ${fmtDate(l.endDate)}` : ''}
                     </TableCell>
-                    <TableCell align="right">{l.days}</TableCell>
+                    <TableCell align="right">
+                      {leaveLength(l)}
+                      {l.paid !== null && l.paid !== undefined ? ` · ${paidLabel(l.paid)}` : ''}
+                    </TableCell>
                     <TableCell>
                       <StatusBadge status={LEAVE_BADGE[l.status]} label={LEAVE_STATUS[l.status].label} />
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{[l.note, l.decisionNote ? `Karar notu: ${l.decisionNote}` : ''].filter(Boolean).join(' · ')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      {[l.assigned ? 'Yönetici atadı' : '', l.note, l.decisionNote ? `Karar notu: ${l.decisionNote}` : '', l.cancelNote ? `İptal nedeni: ${l.cancelNote}` : ''].filter(Boolean).join(' · ')}
+                    </TableCell>
+                    {canManage && (
+                      <TableCell align="right">
+                        {l.status === 'APPROVED' && (
+                          <Button size="small" color="error" onClick={() => setRevoking(l)}>
+                            İptal et
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

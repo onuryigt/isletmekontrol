@@ -25,6 +25,7 @@ const BonusTab = lazy(() => work().then((m) => ({ default: m.BonusTab })));
 const RecordsTab = lazy(() => import('./RecordsTab').then((m) => ({ default: m.RecordsTab })));
 const DocumentsTab = lazy(() => import('./DocumentsTab').then((m) => ({ default: m.DocumentsTab })));
 const ProfileTab = lazy(() => import('./ProfileTab').then((m) => ({ default: m.ProfileTab })));
+const WorkConditionsTab = lazy(() => import('./LeaveTermsTab').then((m) => ({ default: m.WorkConditionsTab })));
 const AccountTab = lazy(() => import('./AccountTab').then((m) => ({ default: m.AccountTab })));
 
 export interface PersonTabDef {
@@ -45,6 +46,15 @@ export const PERSON_TABS: PersonTabDef[] = [
   { key: 'shifts', slug: 'vardiyalar', label: 'Vardiyalar', Component: ShiftsTab },
   { key: 'attendance', slug: 'giris-cikis', label: 'Giriş-çıkış', Component: AttendanceTab },
   { key: 'leaves', slug: 'izinler', label: 'İzinler', Component: LeavesTab },
+  {
+    key: 'workConditions',
+    slug: 'calisma-kosullari',
+    label: 'Çalışma koşulları',
+    Component: WorkConditionsTab,
+    // 40. aşama: sunucunun sekme listesinde yok; görme yetkisine göre açılır.
+    visible: (card, access) =>
+      card.person.self || ['PAYROLL_VIEW', 'PAYROLL_MANAGE', 'LEAVE_MANAGE', 'LEAVE_APPROVE'].some((k) => !!access?.permissions[k]) ? 'open' : false,
+  },
   { key: 'tasks', slug: 'gorevler', label: 'Görevler', Component: TasksTab },
   { key: 'bonus', slug: 'prim', label: 'Prim ve hedef', Component: BonusTab },
   { key: 'records', slug: 'notlar', label: 'Notlar ve uyarılar', Component: RecordsTab },

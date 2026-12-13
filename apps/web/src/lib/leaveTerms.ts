@@ -1,0 +1,190 @@
+/** 40. aşama: izin bakiyesi, izin atama, izin ayarları, çalışma koşulları (sorgular ve saf yardımcılar). */
+import { ApiError } from '../api/client';
+import type {
+  LeaveBalanceList,
+  LeaveBalanceRow,
+  LeavePreview,
+  LeaveSettings,
+  LeaveShiftConflict,
+  OffReason,
+  PersonLeaveBalance,
+  WeeklyOff,
+  WorkConditions,
+  WorkConditionValue,
+} from '../api/leaveTerms';
+import type { Leave, LeaveType } from '../api/types';
+import { addDays, dayKey, fmtDate, LEAVE_TYPE_LABEL } from './format';
+import { useAccountQuery } from './queries';
+
+function qs(params: Record<string, string | undefined | null>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+export const useLeaveSettings = (enabled = true) => useAccountQuery<LeaveSettings>('leave-settings', '/leave-settings', enabled);
+export type LeavePreviewParams = { membershipId?: string; type?: LeaveType; startDate?: string; endDate?: string; startTime?: string; endTime?: string; exceptId?: string };
+export const useLeavePreview = (p: LeavePreviewParams, enabled = true) =>
+  useAccountQuery<LeavePreview>(
+    'leave-preview',
+    `/leaves/preview${qs(p)}`,
+    enabled && !!p.startDate && !!p.endDate && p.startDate <= p.endDate && (!p.startTime === !p.endTime),
+    [p],
+  );
+export const useLeaveBalances = (enabled = true) => useAccountQuery<LeaveBalanceList>('leave-balances', '/leave-balances', enabled);
+/** Kişinin bakiyesi; `membershipId` verilmezse kendisininki. */
+export const usePersonLeaveBalance = (membershipId?: string, enabled = true) =>
+  useAccountQuery<PersonLeaveBalance>('leave-balances', membershipId ? `/leave-balances/${membershipId}` : '/leave-balances/me', enabled, ['person', membershipId ?? 'me']);
+export const useWorkConditions = (membershipId?: string, enabled = true) =>
+  useAccountQuery<WorkConditions>('work-conditions', `/work-conditions/${membershipId}`, !!membershipId && enabled, [membershipId]);
+export const useWeeklyOffs = (p: { from: string; to: string; membershipId?: string }, enabled = true) =>
+  useAccountQuery<WeeklyOff[]>('weekly-offs', `/weekly-offs${qs(p)}`, enabled, [p]);
+export type LeaveRangeParams = { status?: string; type?: string; from?: string; to?: string };
+/** Tarih aralığı verilince 60 günlük varsayılan pencere kalkar. */
+export const useLeavesRange = (p: LeaveRangeParams, enabled = true) => useAccountQuery<Leave[]>('leaves', `/leaves${qs(p)}`, enabled, ['range', p]);
+
+/** İzin ve bakiye değişince yenilenecek sorgular. */
+export const LEAVE_KEYS = [
+  'leaves',
+  'leaves-mine',
+  'leave-balances',
+  'leave-preview',
+  'weekly-offs',
+  'shifts',
+  'timesheet',
+  'approvals',
+  'members',
+  'notifications',
+  'notifications-count',
+];
+
+/** Atama vardiyayla çakışınca dönen 409 gövdesi. */
+export function leaveShiftConflict(err: unknown): LeaveShiftConflict | null {
+  if (err instanceof ApiError && err.code === 'LEAVE_SHIFT_CONFLICT' && err.details && typeof err.details === 'object') return err.details as LeaveShiftConflict;
+  return null;
+}
+
+const numFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+/** 1.5 → "1,5". */
+export const fmtNum = (n: number) => numFmt.format(n);
+/** 1.5 → "1,5 gün"; boş değer "–". */
+export const fmtDays = (n: number | null | undefined) => (n === null || n === undefined ? '–' : `${fmtNum(n)} gün`);
+/** 450 → "7,5 sa". */
+export const fmtHours = (minutes: number) => `${fmtNum(Math.round((minutes / 60) * 100) / 100)} sa`;
+
+/** İznin süresi: saatlik izinde saatler, diğerinde iş günü (eski kayıtta takvim günü). */
+export function leaveLength(l: Pick<Leave, 'days' | 'workDays' | 'startTime' | 'endTime'>): string {
+  if (l.startTime && l.endTime) return `${l.startTime}–${l.endTime}`;
+  if (l.workDays !== null && l.workDays !== undefined) return l.workDays === l.days ? `${fmtNum(l.workDays)} gün` : `${fmtNum(l.workDays)} iş günü (${l.days} takvim günü)`;
+  return `${l.days} gün`;
+}
+
+export const paidLabel = (paid: boolean | null | undefined) => (paid === null || paid === undefined ? '' : paid ? 'Ücretli' : 'Ücretsiz');
+
+export const OFF_REASON_LABEL: Record<OffReason, string> = { REST: 'Hafta tatili', WEEKLY_OFF: 'Hafta tatili (işaretli)', HOLIDAY: 'Resmi tatil' };
+
+export const ADJUSTMENT_KIND_LABEL: Record<'OPENING' | 'CORRECTION' | 'PAID_OUT', string> = {
+  OPENING: 'Açılış bakiyesi',
+  CORRECTION: 'Düzeltme',
+  PAID_OUT: 'Ücreti ödenen gün',
+};
+
+const WEEKDAY_LONG = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+export const weekdayName = (isoWeekday: number) => WEEKDAY_LONG[isoWeekday] ?? '';
+
+/** "Haftada 6 gün · günde 7,5 sa · hafta tatili ücretli". */
+export function conditionText(c: Pick<WorkConditionValue, 'weeklyDays' | 'dailyMinutes' | 'paidWeeklyOff'>): string {
+  return `Haftada ${c.weeklyDays} gün · günde ${fmtHours(c.dailyMinutes)} · hafta tatili ${c.paidWeeklyOff ? 'ücretli' : 'ücretsiz'}`;
+}
+
+/** Bakiye durumu: boş (işe giriş yok), eksi, az, yüksek ya da olağan. */
+export type BalanceTone = 'unknown' | 'negative' | 'low' | 'high' | 'ok';
+export function balanceTone(r: Pick<LeaveBalanceRow, 'status' | 'remaining' | 'entitled'>): BalanceTone {
+  if (r.status !== 'OK' || r.remaining === null) return 'unknown';
+  if (r.remaining < 0) return 'negative';
+  if (r.remaining <= 2) return 'low';
+  if ((r.entitled ?? 0) > 0 && r.remaining > (r.entitled ?? 0) * 1.5) return 'high';
+  return 'ok';
+}
+
+export type BalanceFilter = { q: string; branchId: string; only: '' | 'negative' | 'noHire' | 'high' | 'onLeave' };
+export function filterBalances(rows: LeaveBalanceRow[], f: BalanceFilter): LeaveBalanceRow[] {
+  const q = f.q.trim().toLocaleLowerCase('tr');
+  return rows.filter((r) => {
+    if (q && !r.personName.toLocaleLowerCase('tr').includes(q)) return false;
+    if (f.branchId && !(r.branchIds.length === 0 || r.branchIds.includes(f.branchId))) return false;
+    const tone = balanceTone(r);
+    if (f.only === 'negative' && tone !== 'negative') return false;
+    if (f.only === 'noHire' && tone !== 'unknown') return false;
+    if (f.only === 'high' && tone !== 'high') return false;
+    if (f.only === 'onLeave' && !r.onLeaveToday) return false;
+    return true;
+  });
+}
+
+const csvCell = (v: string | number | null) => {
+  const s = v === null ? '' : typeof v === 'number' ? fmtNum(v) : v;
+  return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+/** Ekip bakiyesini Excel'in açtığı noktalı virgüllü CSV'ye çevirir. */
+export function balancesCsv(rows: LeaveBalanceRow[]): string {
+  const head = ['Kişi', 'Şube', 'İşe giriş', 'Kıdem (yıl)', 'İzin yılı', 'Hak', 'Devreden', 'Düzeltme', 'Kullanılan', 'Bekleyen', 'Kalan', 'Sonraki hak'];
+  const lines = rows.map((r) =>
+    [
+      r.personName,
+      r.branchNames.join(', ') || 'Bütün şubeler',
+      r.hiredOn ? fmtDate(r.hiredOn) : 'Girilmemiş',
+      r.serviceYears,
+      r.yearFrom && r.yearTo ? `${fmtDate(r.yearFrom)} – ${fmtDate(r.yearTo)}` : '',
+      r.entitled,
+      r.carriedIn,
+      r.adjustments,
+      r.used,
+      r.pending,
+      r.remaining,
+      r.nextAccrual ? `${fmtDate(r.nextAccrual.date)} (${fmtNum(r.nextAccrual.days)} gün)` : '',
+    ]
+      .map(csvCell)
+      .join(';'),
+  );
+  return `﻿${[head.join(';'), ...lines].join('\n')}`;
+}
+
+/** Tarih kısayolları (yerel takvim). */
+export type RangePreset = 'thisMonth' | 'lastMonth' | 'next30' | 'thisYear';
+export const RANGE_PRESET_LABEL: Record<RangePreset, string> = { thisMonth: 'Bu ay', lastMonth: 'Geçen ay', next30: 'Önümüzdeki 30 gün', thisYear: 'Bu yıl' };
+export function presetRange(p: RangePreset, now = new Date()): { from: string; to: string } {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  if (p === 'thisMonth') return { from: dayKey(new Date(y, m, 1)), to: dayKey(new Date(y, m + 1, 0)) };
+  if (p === 'lastMonth') return { from: dayKey(new Date(y, m - 1, 1)), to: dayKey(new Date(y, m, 0)) };
+  if (p === 'thisYear') return { from: dayKey(new Date(y, 0, 1)), to: dayKey(new Date(y, 11, 31)) };
+  return { from: dayKey(now), to: dayKey(addDays(now, 30)) };
+}
+
+/** İzin formunda tarih kısayolları: yarın, gelecek hafta (pazartesi–pazar). */
+export function nextWeekRange(now = new Date()): { from: string; to: string } {
+  const dow = (now.getDay() + 6) % 7;
+  const monday = addDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), 7 - dow);
+  return { from: dayKey(monday), to: dayKey(addDays(monday, 6)) };
+}
+
+/** "Yıllık izin · Ücretli · bakiyeden düşer". */
+export function typeTags(t: { paid: boolean; deductsBalance: boolean; requestable?: boolean }): string[] {
+  return [t.paid ? 'Ücretli' : 'Ücretsiz', ...(t.deductsBalance ? ['Bakiyeden düşer'] : []), ...(t.requestable === false ? ['Yalnız yönetici atar'] : [])];
+}
+
+export const leaveTypeOption = (t: LeaveType, settings?: LeaveSettings) => {
+  const s = settings?.types.find((x) => x.type === t);
+  return s ? `${LEAVE_TYPE_LABEL[t]} · ${s.paid ? 'Ücretli' : 'Ücretsiz'}` : LEAVE_TYPE_LABEL[t];
+};
+
+/** Bakiye kartındaki kısa cümle. */
+export function balanceSentence(b: Pick<PersonLeaveBalance, 'status' | 'current' | 'pendingTotal' | 'nextAccrual'>): string {
+  if (b.status !== 'OK' || !b.current) return 'İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.';
+  const parts = [`Kalan ${fmtDays(b.current.remaining)}`];
+  if (b.pendingTotal) parts.push(`${fmtDays(b.pendingTotal)} onay bekliyor`);
+  if (b.nextAccrual) parts.push(`${fmtDate(b.nextAccrual.date)} tarihinde ${fmtDays(b.nextAccrual.days)} eklenecek`);
+  return parts.join(' · ');
+}
