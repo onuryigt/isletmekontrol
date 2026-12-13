@@ -146,3 +146,18 @@ Kaynak yollar `pos_react` kaynak haritasındaki uygulama yollarıdır (ör. `sto
 | `skip_pos_validation` ödeme yöntemi ayarından | `pages/Payment/Payment.js` 378, 570 |
 | Ürün fiyatı istemcide `product.price`/paket slotlarından | `components/Pos/Product/ProductModal/receiptItemParams.js` |
 | Panel 30 sayfa → uç eşlemesi, ortak çağrılar, `sessions/ws_ticket`, Clarity/Sentry/Cloudflare | REA `ev_8a75bc7d…`, `ev_45c60f44…`, `ev_2623b5b3…`, `ev_adf277a1…`, `ev_df467c4c…` (salt okunur adres gezintisi; gövde ve başlık değeri alınmadı; ham paket silindi) |
+
+## pos/17 (çevrimdışı davranış)
+| Alıntı / bulgu | Kaynak |
+|---|---|
+| "No offline queue … (2026-11-06 decision)" (çeviriyle), `apiRequest` hata dönüşü, `target: 'cloud'` | POS kaynak haritası `helpers/http.js` 30-69; REA `ev_7f951d8f…`, iz `ev_1f1c199f…` |
+| `isOfflineMode` / `DomainResolver` / `CloudDomainResolver` / `CableUrl` koşulları | `helpers/utils.js` 96-135 |
+| SignalR bağlantısı, `OFFLINE_EVENTS`, `print_job` kalıcı kuyruk + onay + bekleyeni çekme, `pos_device_command` kabuğa iletim | `socket/connection.js` 1-145 |
+| İnternet göstergesi koşulu (`navigator.onLine && network_status`) | `components/Footer/StatusPanel.js` 19-27, 85-106 |
+| `connectivity_changed`, `transaction_result`, `new-order-print` | `socket/SocketConnection.js` 70-180 |
+| Masa kilidi kalp atışı 4 sn, ağ hatasında sessiz | `operations/TableLockOperations.js` |
+| Ödeme hata penceresi, durum sorgusu | `operations/ReceiptItemOperations.js` 1238-1297; `pages/Payment/Payment.js` 350-357 |
+| redux-persist beyaz listesi `shop`, `app` | `store/store.js` 23-27 |
+| "İnternet bağlantısı yok…" metinleri | `i18n/locales/tr.js` 714-716, 872-875 |
+| Çevrimdışı yeniden açılış: önbellekten 200, API'ler `ERR_INTERNET_DISCONNECTED`, worker 0, PIN ekranı | REA `ev_3141c5cd…` (capture_browser_scenario), `ev_c589e821…`, `ev_79809160…` (inspect_web_page) |
+| Hermes çıktısı ayrıştırılamadı; APK envanteri; JADX yok | REA `ev_c8333296…`, `ev_75b6b035…`; search_android_classes hata yanıtı |

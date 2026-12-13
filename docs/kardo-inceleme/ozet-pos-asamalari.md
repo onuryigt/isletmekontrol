@@ -74,6 +74,15 @@ Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…
 - **Anlık kanal:** panel ve satış ekranı her açılışta kısa ömürlü bir bağlantı bileti alsın (Kardo panelinde böyle).
 - **Gizlilik:** yönetici panelinde oturum kaydı aracı (Clarity benzeri) olmasın.
 
+## Çevrimdışı davranıştan (pos/17) aşamalara ekler
+- **Yeni öncelik, çevrimdışı satış:** Adisyon, kalem ve ödeme işlemleri cihazda kalıcı kuyruğa (IndexedDB) yazılsın. Kimlik anahtarıyla gönderilsin, bağlantı gelince sırayla gitsin. Kardo bulut kipinde bunu bilerek yapmıyor.
+- **POS-5 (ödeme):** cevabı kaybolan ödeme aynı anahtarla sorgulanabilsin; çift tahsilat olmasın.
+- **Gösterge:** gerçek internet durumu (sunucu yoklaması ve anlık kanal) ekranda görünsün.
+- **Kabuk:** service worker ile ekran ve son menü çevrimdışında açılsın; PIN yerelde doğrulansın.
+- **Masa kilidi:** kesintide yerelde tutulsun, dönüşte çakışma gösterilsin.
+- **Yazdırma:** kalıcı kuyruk, onay ve bağlanınca bekleyenleri çekme modeli kullanılsın (Kardo'nun yerel kipindeki gibi).
+- **Yerel ağ sunucusu:** ikinci adım olarak değerlendirilsin.
+
 ## Görülemedi
 - **Kapsam dışı bırakıldı ya da demo veride yok:** opsiyon/varyant penceresi (demo menüde seçenekli ürün yok), kart ödemesi, bahşiş, cariye yazma, ÖKC'ye gönderme, Self Servis masası, kasa kapanışı sonrası rapor (PIN gerekti), yazdırma çıktıları.
 - **Veri olmadığı için:** paket sipariş kartı ve detay paneli, KDS sipariş kartı ve süre renkleri, görev kartı, mesai satırı, müşteri ekranı içeriği.
