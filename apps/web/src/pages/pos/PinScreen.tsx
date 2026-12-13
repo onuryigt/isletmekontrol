@@ -2,7 +2,7 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import LockIcon from '@mui/icons-material/Lock';
-import { Alert, Box, Button, ButtonBase, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Link, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -12,6 +12,8 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
+import { MoreMenu, PANEL_HELP, shellNav } from './PosShell';
+import { SUPPORT_PHONE } from '../../config';
 import { displayNumberSx, Initials, useFocusRing } from './ui';
 
 export const PIN_MIN = 4;
@@ -27,6 +29,10 @@ export function pinErrorText(err: unknown): string {
       if (typeof d.attemptsLeft === 'number') return `PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`;
       return 'Bu kişi bu terminalde satış yapamaz.';
     }
+    if (err.code === 'POS_DIRECT_PIN_LOCKED') {
+      const until = d.lockedUntil ? ` ${timeOf(d.lockedUntil)}'e kadar` : '';
+      return `Çok fazla hatalı PIN: doğrudan giriş${until} kapalı. Adınızı seçerek girin.`;
+    }
     if (err.code === 'POS_PIN_LOCKED' || err.status === 423) {
       const until = d.lockedUntil ? ` ${timeOf(d.lockedUntil)}'e kadar` : '';
       return `Çok fazla hatalı deneme: PIN${until} kilitli. Yöneticiniz panelden PIN'i yenileyerek kilidi açabilir.`;
@@ -35,14 +41,25 @@ export function pinErrorText(err: unknown): string {
   return errorText(err);
 }
 
+/** D1-11: bütün personelin PIN hane sayısı biliniyor ve aynıysa o sayı (doğrudan girişte son hanede kendiliğinden girer). */
+export function commonPinLength(staff: { pinLength?: number | null }[]): number | null {
+  const lens = new Set(staff.map((s) => s.pinLength ?? null));
+  if (lens.size !== 1) return null;
+  const [len] = [...lens];
+  return typeof len === 'number' && len >= PIN_MIN && len <= PIN_MAX ? len : null;
+}
+
 export function PinScreen({
   home,
   login,
+  directLogin,
   onSession,
   onFatal,
 }: {
   home: TerminalHome;
   login(membershipId: string, pin: string): Promise<StaffSession>;
+  /** D1-11: ad seçmeden PIN'le giriş (verilmezse yalnız adla giriş). */
+  directLogin?(pin: string): Promise<StaffSession>;
   onSession(s: StaffSession): void;
   /** Genel hatalar (eşleme düştü, modül kapalı): true dönerse ele alındı. */
   onFatal(err: unknown): boolean;
@@ -50,6 +67,7 @@ export function PinScreen({
   const ds = useDs();
   const now = useClock();
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const direct = !!directLogin && home.staff.length > 1;
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
@@ -70,15 +88,56 @@ export function PinScreen({
             {fmtLongDay(now)}
           </Typography>
         </Box>
+        <MoreMenu locked />
       </Box>
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 4 } }}>
         {selected ? (
-          <PinPad staff={selected} onBack={home.staff.length > 1 ? () => setSelected(null) : undefined} login={login} onSession={onSession} onFatal={onFatal} />
+          <PinPad
+            staff={selected}
+            onBack={home.staff.length > 1 ? () => setSelected(null) : undefined}
+            submitPin={(pin) => login(selected.membershipId, pin)}
+            autoLength={selected.pinLength ?? null}
+            onSession={onSession}
+            onFatal={onFatal}
+          />
+        ) : direct ? (
+          <Box sx={{ width: '100%', maxWidth: 1180, display: 'grid', gap: { xs: 4, md: 5 }, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 360px' }, alignItems: 'start' }}>
+            <Box sx={{ order: { xs: 2, md: 1 } }}>
+              <StaffPicker staff={home.staff} onPick={setSelected} />
+            </Box>
+            <Box component="section" aria-label="PIN ile doğrudan giriş" sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
+              <PinPad title="PIN'inizi girin" subtitle="Adınızı seçmeden girebilirsiniz." submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={onSession} onFatal={onFatal} />
+            </Box>
+          </Box>
         ) : (
           <StaffPicker staff={home.staff} onPick={setSelected} />
         )}
       </Box>
+      <HelpFooter />
     </Box>
+  );
+}
+
+/** D1-11: PIN ekranında yardım ve destek. */
+function HelpFooter() {
+  const ds = useDs();
+  return (
+    <Stack component="footer" direction="row" spacing={2} justifyContent="center" alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2, py: 1.25, borderTop: `1px solid ${ds.line}`, color: ds.ink2 }}>
+      <Typography variant="body2">PIN'inizi mi unuttunuz? Yöneticiniz panelden yeniler.</Typography>
+      <Link
+        component="button"
+        variant="body2"
+        onClick={() => shellNav.go(PANEL_HELP)}
+        sx={{ minHeight: 44, fontWeight: 600 }}
+      >
+        Yardım ve destek
+      </Link>
+      {SUPPORT_PHONE && (
+        <Link href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`} variant="body2" sx={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', fontWeight: 600 }}>
+          Destek: {SUPPORT_PHONE}
+        </Link>
+      )}
+    </Stack>
   );
 }
 
@@ -88,7 +147,7 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
   if (!staff.length) {
     return (
       <Alert severity="info" sx={{ maxWidth: 520 }}>
-        Bu şubede PIN'i tanımlı satış personeli yok. <b>Panel › Satış ekranı › Personel PIN'leri</b> sayfasından PIN tanımlayın.
+        Bu şubede PIN'i tanımlı satış personeli yok. <b>Panel › Satış ekranı › Terminaller ve PIN'ler</b> sayfasından PIN tanımlayın.
       </Alert>
     );
   }
@@ -142,17 +201,26 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as
 
 function PinPad({
   staff,
+  title,
+  subtitle,
   onBack,
-  login,
+  submitPin,
+  autoLength,
   onSession,
   onFatal,
 }: {
-  staff: Staff;
+  /** Adla giriş: kişi; doğrudan girişte yok. */
+  staff?: Staff;
+  title?: string;
+  subtitle?: string;
   onBack?(): void;
-  login(membershipId: string, pin: string): Promise<StaffSession>;
+  submitPin(pin: string): Promise<StaffSession>;
+  /** D1-11: bu haneye gelince kendiliğinden girer (bilinmiyorsa 6). */
+  autoLength?: number | null;
   onSession(s: StaffSession): void;
   onFatal(err: unknown): boolean;
 }) {
+  const auto = autoLength ?? PIN_MAX;
   const ds = useDs();
   const ring = useFocusRing();
   const [pin, setPin] = useState('');
@@ -169,7 +237,7 @@ function PinPad({
       setBusy(true);
       setError(null);
       try {
-        const s = await login(staff.membershipId, value);
+        const s = await submitPin(value);
         onSession(s);
       } catch (err) {
         setPin('');
@@ -177,7 +245,7 @@ function PinPad({
         if (!onFatal(err)) setError(pinErrorText(err));
       }
     },
-    [login, onFatal, onSession, staff.membershipId],
+    [submitPin, onFatal, onSession],
   );
 
   const press = useCallback(
@@ -188,9 +256,9 @@ function PinPad({
       const next = (pinRef.current + k).slice(0, PIN_MAX);
       setPin(next);
       setError(null);
-      if (next.length === PIN_MAX) void submit(next);
+      if (next.length === auto) void submit(next);
     },
-    [submit],
+    [submit, auto],
   );
 
   useEffect(() => {
@@ -209,17 +277,32 @@ function PinPad({
 
   return (
     <Stack alignItems="center" spacing={2.5} sx={{ width: '100%', maxWidth: 380 }}>
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
-        {onBack && (
+      {onBack && (
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
           <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label="Personel seçimine dön" sx={{ minHeight: 44 }}>
             Geri
           </Button>
-        )}
-      </Stack>
-      <Initials text={staff.initials} size={64} />
-      <Typography variant="h5" component="h2" fontWeight={700} textAlign="center">
-        {staff.name}
-      </Typography>
+        </Stack>
+      )}
+      {staff ? (
+        <>
+          <Initials text={staff.initials} size={64} />
+          <Typography variant="h5" component="h2" fontWeight={700} textAlign="center">
+            {staff.name}
+          </Typography>
+        </>
+      ) : (
+        <Box sx={{ textAlign: 'center' }}>
+          <Typography variant="h5" component="h2" fontWeight={700}>
+            {title}
+          </Typography>
+          {subtitle && (
+            <Typography variant="body2" color="text.secondary">
+              {subtitle}
+            </Typography>
+          )}
+        </Box>
+      )}
       <Box role="status" aria-live="polite" aria-label={`PIN: ${pin.length} hane girildi`} sx={{ display: 'flex', gap: 1.5, height: 20, alignItems: 'center' }}>
         {Array.from({ length: PIN_MAX }, (_, i) => (
           <Box

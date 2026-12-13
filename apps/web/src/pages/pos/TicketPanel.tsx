@@ -7,13 +7,15 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import TuneIcon from '@mui/icons-material/Tune';
+import BoltIcon from '@mui/icons-material/Bolt';
 import { Box, Button, ButtonBase, IconButton, Stack, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtMoney } from '../../lib/format';
-import type { PaymentKind, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
+import { fmtMoney, timeOf } from '../../lib/format';
+import { methodKeys } from '../../lib/posD1a';
+import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
@@ -25,7 +27,6 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
   return { cash: methods.find((m) => m.kind === 'CASH'), card: methods.find((m) => m.kind === 'CARD') };
 }
 
-const KIND_ORDER: Record<PaymentKind, number> = { CASH: 0, CARD: 1, MEAL_CARD: 2, ONLINE: 3, OTHER: 4 };
 
 export function TicketPanel({
   ticket,
@@ -90,8 +91,9 @@ export function TicketPanel({
   const hasLines = lines.length > 0;
   const total = ticket?.total ?? 0;
   const tax = ticket?.taxTotal ?? 0;
-  const { cash, card } = shortcutMethods(methods);
-  const sorted = [...methods].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
+  const keys = methodKeys(methods);
+  const sorted = methods;
   const listRef = useRef<HTMLUListElement>(null);
 
   // Yeni eklenen kalem görünür kalsın.
@@ -116,9 +118,21 @@ export function TicketPanel({
       }}
     >
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
-        <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18, flex: 1 }}>
-          {title ?? (ticket?.number ? `Adisyon #${ticket.number}` : 'Yeni satış')}
-        </Typography>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
+            {title ?? (ticket?.number ? `Adisyon #${ticket.number}` : 'Yeni satış')}
+          </Typography>
+          {/* D1-8 (A·S-07): açılış saati ve ürün adedi */}
+          {ticket?.number ? (
+            <Typography variant="caption" color="text.secondary" component="p" aria-label={`Açılış ${timeOf(ticket.openedAt)}, ${qtyText(ticket.itemCount)} ürün`} sx={{ lineHeight: 1.3 }}>
+              Açılış {timeOf(ticket.openedAt)} · {qtyText(ticket.itemCount)} ürün
+            </Typography>
+          ) : hasLines ? (
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
+              {qtyText(ticket?.itemCount ?? 0)} ürün
+            </Typography>
+          ) : null}
+        </Box>
         <Button
           size="small"
           onClick={onCustomer}
@@ -298,8 +312,9 @@ export function TicketPanel({
         ) : methods.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
             {sorted.map((m, i) => {
-              const key = m.id === cash?.id ? 'F8' : m.id === card?.id ? 'F9' : undefined;
+              const key = keys.get(m.id);
               const primary = i === 0;
+              const fast = !!m.fastPayment;
               return (
                 <Button
                   key={m.id}
@@ -307,7 +322,9 @@ export function TicketPanel({
                   color={primary ? 'primary' : 'inherit'}
                   disabled={!hasLines || busy || locked}
                   onClick={() => onPay(m)}
-                  aria-label={`${m.name} ile öde`}
+                  aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
+                  startIcon={fast ? <BoltIcon aria-hidden /> : undefined}
+                  title={fast ? 'Hızlı ödeme: tutarın tamamı tek dokunuşla alınır' : undefined}
                   aria-keyshortcuts={key}
                   sx={{
                     minHeight: 56,
@@ -320,7 +337,9 @@ export function TicketPanel({
                   }}
                   endIcon={key ? <Kbd sx={primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key}</Kbd> : undefined}
                 >
-                  {m.name}
+                  <Box component="span" sx={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {m.name}
+                  </Box>
                 </Button>
               );
             })}

@@ -6,6 +6,7 @@
 import { ApiError, createApi } from '../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
+import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -44,6 +45,13 @@ export function createPosApi(deps: PosApiDeps) {
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
     setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
       api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    // ---- D1a ----
+    /** Personel oturumunu sunucuda bitirir (verilen jetonla; o anki oturumdan bağımsız). */
+    endSession: (sessionToken: string) => api.delete<{ ok: true; ended: boolean }>('/pos/session', undefined, { ...NO_ACCOUNT, headers: { 'X-Pos-Session': sessionToken } }),
+    /** Ad seçmeden PIN'le giriş. */
+    directLogin: (pin: string) => api.post<StaffSession>('/pos/session/pin', { pin }, NO_ACCOUNT),
+    receipts: (query: string) => api.get<ReceiptPage>(`/pos/receipts?${query}`, staff()),
+    receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};

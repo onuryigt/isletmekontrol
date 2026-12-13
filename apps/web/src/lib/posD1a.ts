@@ -1,0 +1,312 @@
+/**
+ * D1a: satış ekranı geriye dönük düzeltmelerinin saf mantığı ve tipleri —
+ * önceki adisyonlar (D1-2), ödeme kısayolları ve hızlı ödeme (D1-10),
+ * personel oturumunun sunucuda bitirilmesi kuyruğu (D1-13), üç parçalı
+ * durum göstergesi (D1-15).
+ */
+import type { PaymentKind } from './pos';
+
+// ---- D1-2: önceki adisyonlar ----
+
+export interface ReceiptRow {
+  id: string;
+  number: number;
+  status: 'PAID' | 'CANCELLED' | 'OPEN';
+  tableName: string | null;
+  areaName: string | null;
+  customerLabel: string | null;
+  customerName: string | null;
+  guestCount: number | null;
+  items: { name: string; quantity: number }[];
+  itemCount: number;
+  productTotal: number;
+  total: number;
+  paymentTotal: number;
+  changeGiven: number;
+  paymentDiff: number;
+  paymentNames: string[];
+  openedAt: string;
+  openedByName: string;
+  closedAt: string | null;
+  closedByName: string | null;
+  waiterName: string | null;
+  terminalName: string | null;
+}
+
+export interface ReceiptPage {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  pages: number;
+  summary: { paidCount: number; total: number; paidTotal: number };
+  rows: ReceiptRow[];
+}
+
+export interface ReceiptEvent {
+  id: string;
+  type: string;
+  label: string;
+  actorName: string;
+  createdAt: string;
+  payload: unknown;
+}
+
+export interface ReceiptDetail extends ReceiptRow {
+  ticket: import('./pos').Ticket;
+  removedLines: { id: string; name: string; quantity: number; total: number; removedAt: string; removedByName: string | null; addedByName: string }[];
+  events: ReceiptEvent[];
+  priceChanges: ReceiptEvent[];
+  can: { reprint: boolean; reopen: boolean };
+}
+
+/** Süzgeçler (adreste Türkçe anahtarlarla durur). */
+export interface ReceiptFilter {
+  from: string;
+  to: string;
+  table: string;
+  staff: string;
+  method: string;
+  status: '' | 'PAID' | 'CANCELLED';
+  number: string;
+  page: number;
+}
+
+const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', table: 'masa', staff: 'personel', method: 'yontem', status: 'durum', number: 'no', page: 'sayfa' };
+export const HISTORY_SCREEN = 'onceki';
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Bugün (yerel) YYYY-AA-GG. */
+export function localDay(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return localDay(new Date(y, m - 1, d + n));
+}
+
+/** Varsayılan süzgeç: bugün. */
+export function defaultFilter(now = new Date()): ReceiptFilter {
+  const today = localDay(now);
+  return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', page: 1 };
+}
+
+/** Adresten süzgeç (geçersiz değerler varsayılana düşer). */
+export function filterFromSearch(search: string, now = new Date()): ReceiptFilter {
+  const p = new URLSearchParams(search);
+  const f = defaultFilter(now);
+  const get = (k: keyof ReceiptFilter) => p.get(URL_KEYS[k])?.trim() ?? '';
+  if (DAY.test(get('from'))) f.from = get('from');
+  if (DAY.test(get('to'))) f.to = get('to');
+  f.table = get('table');
+  f.staff = get('staff');
+  f.method = get('method');
+  const st = get('status');
+  f.status = st === 'PAID' || st === 'CANCELLED' ? st : '';
+  f.number = /^\d{1,8}$/.test(get('number')) ? get('number') : '';
+  const page = Number(get('page'));
+  f.page = Number.isInteger(page) && page > 0 ? page : 1;
+  return f;
+}
+
+/** Süzgeci adrese yazar (varsayılan değerler yazılmaz); diğer parametreler korunur. */
+export function filterToSearch(f: ReceiptFilter, current: string, extra: Record<string, string | null> = {}, now = new Date()): string {
+  const p = new URLSearchParams(current);
+  const d = defaultFilter(now);
+  for (const k of Object.keys(URL_KEYS) as (keyof ReceiptFilter)[]) {
+    const v = String(f[k] ?? '');
+    if (v && v !== String(d[k])) p.set(URL_KEYS[k], v);
+    else p.delete(URL_KEYS[k]);
+  }
+  for (const [k, v] of Object.entries(extra)) {
+    if (v) p.set(k, v);
+    else p.delete(k);
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Süzgeç → API sorgusu. */
+export function filterToQuery(f: ReceiptFilter, pageSize: number): string {
+  const q = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page), pageSize: String(pageSize) });
+  if (f.table) q.set('table', f.table);
+  if (f.staff) q.set('staff', f.staff);
+  if (f.method) q.set('method', f.method);
+  if (f.status) q.set('status', f.status);
+  if (f.number) q.set('number', f.number);
+  return q.toString();
+}
+
+/** Ürünler sütunu: "2× Çay, Simit +3". */
+export function itemsText(items: { name: string; quantity: number }[], max = 3): string {
+  const fmt = (i: { name: string; quantity: number }) => `${i.quantity !== 1 ? `${String(i.quantity).replace('.', ',')}× ` : ''}${i.name}`;
+  const shown = items.slice(0, max).map(fmt).join(', ');
+  return items.length > max ? `${shown} +${items.length - max}` : shown;
+}
+
+/** Ödeme ≠ tutar rozeti metni (fazla / eksik). */
+export function diffBadge(diff: number): { kind: 'over' | 'under'; label: string } | null {
+  if (!diff) return null;
+  return diff > 0 ? { kind: 'over', label: 'Fazla ödeme' } : { kind: 'under', label: 'Eksik ödeme' };
+}
+
+// ---- D1-10: kısayol tuşları ve hızlı ödeme ----
+
+export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+
+type KeyedMethod = { id: string; kind: PaymentKind; shortcut?: string | null };
+
+/**
+ * Yöntem → kısayol tuşu. Panelde verilen tuşlar esastır; hiçbir yönteme
+ * verilmemişse F8 ilk nakde, F9 ilk karta gider (POS-1 davranışı).
+ */
+export function methodKeys(methods: readonly KeyedMethod[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const m of methods) {
+    if (m.shortcut && !used.has(m.shortcut)) {
+      out.set(m.id, m.shortcut);
+      used.add(m.shortcut);
+    }
+  }
+  const fallback = (key: string, kind: PaymentKind) => {
+    if (used.has(key)) return;
+    const m = methods.find((x) => x.kind === kind && !out.has(x.id));
+    if (m) {
+      out.set(m.id, key);
+      used.add(key);
+    }
+  };
+  fallback('F8', 'CASH');
+  fallback('F9', 'CARD');
+  return out;
+}
+
+/** Tuş → yöntem. */
+export function methodForKey<M extends KeyedMethod>(methods: readonly M[], key: string): M | undefined {
+  const keys = methodKeys(methods);
+  return methods.find((m) => keys.get(m.id) === key);
+}
+
+/**
+ * Ödeme penceresi açılmadan tek dokunuşla tam tutar mı alınır:
+ * hızlı ödeme yöntemi; ya da onay kapalıyken para üstü hesaplayıcısız
+ * yöntem; ya da (POS-1b) hesaplayıcısı kapalı nakit.
+ */
+export function payDirectly(m: { kind: PaymentKind; fastPayment?: boolean; showChangeCalculator?: boolean }, confirmPayment: boolean): boolean {
+  const calculator = m.kind === 'CASH' && m.showChangeCalculator !== false;
+  if (m.fastPayment) return true;
+  if (calculator) return false;
+  if (m.kind === 'CASH') return true;
+  return !confirmPayment;
+}
+
+// ---- D1-13: oturumu sunucuda bitirme kuyruğu ----
+
+const END_KEY = 'pos.sessionEnds';
+const END_MAX = 20;
+
+function readEnds(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(END_KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(-END_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+function writeEnds(list: string[]) {
+  try {
+    if (list.length) localStorage.setItem(END_KEY, JSON.stringify(list.slice(-END_MAX)));
+    else localStorage.removeItem(END_KEY);
+  } catch {
+    /* depolama yok: kuyruk tutulamaz */
+  }
+}
+
+export const pendingSessionEnds = () => readEnds();
+export const clearSessionEnds = () => writeEnds([]);
+
+/** Ağ hatası mı (yeniden denenmeli). */
+export type IsNetworkError = (err: unknown) => boolean;
+
+/**
+ * Oturumu sunucuda bitirir. Ağ yoksa (ya da istek ağ hatasıyla düşerse)
+ * jeton kuyruğa yazılır; ilk bağlantıda `flushSessionEnds` gönderir.
+ * Ekran her durumda hemen kilitlenir (çağıran beklemez).
+ */
+export async function endSession(token: string, send: (token: string) => Promise<unknown>, isNetwork: IsNetworkError, online = typeof navigator === 'undefined' || navigator.onLine !== false): Promise<'sent' | 'queued' | 'dropped'> {
+  if (!online) {
+    writeEnds([...readEnds().filter((t) => t !== token), token]);
+    return 'queued';
+  }
+  try {
+    await send(token);
+    return 'sent';
+  } catch (err) {
+    if (isNetwork(err)) {
+      writeEnds([...readEnds().filter((t) => t !== token), token]);
+      return 'queued';
+    }
+    return 'dropped';
+  }
+}
+
+/** Kuyruktaki bitirme isteklerini gönderir; ağ hatası verenler kuyrukta kalır. */
+export async function flushSessionEnds(send: (token: string) => Promise<unknown>, isNetwork: IsNetworkError): Promise<number> {
+  const list = readEnds();
+  if (!list.length) return 0;
+  const keep: string[] = [];
+  let sent = 0;
+  for (const t of list) {
+    try {
+      await send(t);
+      sent++;
+    } catch (err) {
+      if (isNetwork(err)) keep.push(t);
+    }
+  }
+  // Gönderim sırasında yeni eklenenler korunur.
+  const added = readEnds().filter((t) => !list.includes(t));
+  writeEnds([...keep, ...added]);
+  return sent;
+}
+
+// ---- D1-15: üç parçalı durum göstergesi ----
+
+export type InternetState = 'ok' | 'degraded' | 'offline';
+/** none: kurulu değil; unknown: kurulu ama durumu henüz izlenmiyor (POS-6/POS-9). */
+export type DeviceState = 'ok' | 'down' | 'none' | 'unknown';
+
+export interface StatusParts {
+  internet: InternetState;
+  bridge: DeviceState;
+  device: DeviceState;
+}
+
+export interface StatusSummary {
+  /** En öncelikli sorun (internet > köprü > cihaz) ya da null. */
+  alert: { part: keyof StatusParts; severity: 'error' | 'warning'; text: string } | null;
+  parts: { key: keyof StatusParts; label: string; state: InternetState | DeviceState; text: string }[];
+}
+
+const DEVICE_TEXT: Record<DeviceState, string> = { ok: 'bağlı', down: 'bağlantı yok', none: 'tanımlı değil', unknown: 'izlenmiyor' };
+
+export function statusSummary(s: StatusParts, names: { bridge?: string | null } = {}): StatusSummary {
+  const parts: StatusSummary['parts'] = [
+    { key: 'internet', label: 'İnternet', state: s.internet, text: s.internet === 'ok' ? 'bağlı, canlı' : s.internet === 'degraded' ? 'bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor' : 'bağlantı yok' },
+    { key: 'bridge', label: 'Yazıcı köprüsü', state: s.bridge, text: `${names.bridge ? `${names.bridge}: ` : ''}${s.bridge === 'unknown' ? 'durumu POS-6 ile izlenecek' : DEVICE_TEXT[s.bridge]}` },
+    { key: 'device', label: 'Ödeme cihazı / ÖKC', state: s.device, text: s.device === 'none' ? 'tanımlı değil (POS-9)' : DEVICE_TEXT[s.device] },
+  ];
+  let alert: StatusSummary['alert'] = null;
+  if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: 'Çevrimdışı' };
+  else if (s.internet === 'degraded') alert = { part: 'internet', severity: 'warning', text: 'Yeniden bağlanıyor' };
+  else if (s.bridge === 'down') alert = { part: 'bridge', severity: 'warning', text: 'Yazıcı köprüsü yok' };
+  else if (s.device === 'down') alert = { part: 'device', severity: 'warning', text: 'Ödeme cihazı yok' };
+  return { alert, parts };
+}

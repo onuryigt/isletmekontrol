@@ -146,7 +146,7 @@ export interface TerminalSettings {
   source: Record<SettingKey, SettingSource>;
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
-  can?: { takeover: boolean; stockOut: boolean; assignWaiter: boolean };
+  can?: { takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
 }
 
 /** GET /pos/settings?businessId (panel). */

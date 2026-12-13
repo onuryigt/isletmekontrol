@@ -21,6 +21,11 @@ import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { TopBar } from './TopBar';
+import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
+import { readCachedPackage } from '../../lib/posTerminal';
+import { HistoryScreen } from './HistoryScreen';
+import { OskProvider } from './OnScreenKeyboard';
+import { type PosShell, PosShellContext } from './PosShell';
 
 type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
 
@@ -158,12 +163,59 @@ export function TerminalApp({
     [api, floor, onFatal],
   );
 
+  // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
+  const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
+  const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search));
+  const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }) : filterToSearch(defaultFilter(), search, { ekran: null, adisyon: null });
+    if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
+  }, [historyOpen, hFilter, hDetail]);
+  const historyOptions = useMemo(
+    () => ({
+      staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
+      tables: (floor.floor?.areas ?? []).flatMap((a) => a.tables.map((t) => ({ id: t.id, name: `${a.name} · ${t.name}` }))),
+      methods: (readCachedPackage(home.terminal.id)?.paymentMethods ?? []).map((m) => ({ id: m.id, name: m.name })),
+    }),
+    // Yöntemler önbellekteki paketten; ekran açılınca güncel olanı okunur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [home, floor.floor, historyOpen],
+  );
+  const loadReceipts = useCallback(
+    (q: string) =>
+      api.receipts(q).catch((err) => {
+        onFatal(err);
+        throw err;
+      }),
+    [api, onFatal],
+  );
+  const loadReceipt = useCallback(
+    (id: string) =>
+      api.receipt(id).catch((err) => {
+        onFatal(err);
+        throw err;
+      }),
+    [api, onFatal],
+  );
+
+  // ---- D1-3 / D1-15: kabuk (⋮ menü, durum göstergesi) ----
+  const status = useMemo<StatusParts>(
+    () => ({ internet: !online ? 'offline' : live.status === 'polling' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none' }),
+    [online, live.status, cfg.bridge],
+  );
+  const shell = useMemo<PosShell>(
+    () => ({ onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.can?.manage, status, cfg.bridge],
+  );
+
   const openCount = useMemo(() => (floor.floor ? floor.floor.areas.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.tickets.length, 0), 0) + floor.floor.quickTickets.length : 0), [floor.floor]);
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
   return (
-    <>
+    <PosShellContext.Provider value={shell}>
+    <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
       {view.kind === 'floor' ? (
         <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
@@ -251,7 +303,23 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-    </>
+      <HistoryScreen
+        open={historyOpen}
+        filter={hFilter}
+        detailId={hDetail}
+        options={historyOptions}
+        load={loadReceipts}
+        loadDetail={loadReceipt}
+        onFilter={setHFilter}
+        onDetail={setHDetail}
+        onClose={() => {
+          setHistoryOpen(false);
+          setHDetail(null);
+          setHFilter(defaultFilter());
+        }}
+      />
+    </OskProvider>
+    </PosShellContext.Provider>
   );
 }
 

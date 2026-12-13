@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type UnitSelection, usesChangeCalculator } from '../../lib/pos';
+import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type UnitSelection } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { type LiveHub } from './floorHooks';
@@ -33,16 +33,19 @@ import {
 } from '../../lib/posOptions';
 import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, matchesBarcode } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
-import { useClock, useOnline, useSalePackage } from './hooks';
+import { useClock, useIdleHold, useOnline, useSalePackage } from './hooks';
+import { DetailAddDialog } from './DetailAddDialog';
+import { methodForKey, payDirectly } from '../../lib/posD1a';
 import { NoteDialog } from './NoteEditor';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen, PaymentDialog } from './PaymentDialog';
 import { conflictTicket, type PosApi } from './posApi';
 import { KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
-import { shortcutMethods, TicketPanel } from './TicketPanel';
+import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
 import { TopBar } from './TopBar';
+import { PosShellContext, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
@@ -183,6 +186,10 @@ export function SaleScreen({
     setKeepOpenState(on);
     writeKeepOpen(on);
   }, []);
+  // D1-8: seçeneksiz ürünü ayrıntıyla (not, adet) ekleme penceresi.
+  const [detail, setDetail] = useState<{ item: SaleItem; quantity: number } | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -490,8 +497,9 @@ export function SaleScreen({
     (m: Method | undefined) => {
       const t = ticket.server;
       if (!m || ticket.busy || !lines.length || !t || t.status !== 'OPEN' || readOnly || !payAllowed) return;
-      // Para üstü hesaplayıcısı kapalı nakit: tam tutar tek dokunuşla alınır.
-      if (m.kind === 'CASH' && !usesChangeCalculator(m)) {
+      // D1-10: hızlı ödeme yöntemi, onay kapalıyken hesaplayıcısız yöntem ya da
+      // (POS-1b) hesaplayıcısı kapalı nakit: tam tutar tek dokunuşla alınır.
+      if (payDirectly(m, settings.confirmPayment)) {
         send({ type: 'PAY', paymentMethodId: m.id, amount: t.total }).then(paidDone, fail);
         return;
       }
@@ -499,7 +507,7 @@ export function SaleScreen({
       // Masada: diğer terminallere "ödeme alınıyor" görünsün.
       if (t.tableId && !t.payingAt) void send({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
     },
-    [ticket.busy, ticket.server, lines.length, readOnly, payAllowed, send, paidDone, fail],
+    [ticket.busy, ticket.server, lines.length, readOnly, payAllowed, send, paidDone, fail, settings.confirmPayment],
   );
   const cancelPay = useCallback(() => {
     setPayMethod(null);
@@ -532,9 +540,48 @@ export function SaleScreen({
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
     setPaid(null);
-    if (fromTable && onFloor) return onFloor();
+    // A·S-14: ödeme sonrası yönlendirme (işletme/terminal ayarı).
+    if (settings.afterPayment === 'PIN') return onLock();
+    if ((settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
     setTimeout(() => searchRef.current?.focus(), 0);
-  }, [paid, onFloor]);
+  }, [paid, onFloor, onLock, settings.afterPayment]);
+
+  // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
+  const parentShell = usePosShell();
+  const shell = useMemo(() => (parentShell ? { ...parentShell, onStockOut: cfg?.can?.stockOut ? () => setStockOpen(true) : undefined } : null), [parentShell, cfg?.can?.stockOut]);
+
+  // D1-14: ödeme penceresi açıkken ya da kuyrukta komut varken hareketsizlik kilidi bekler.
+  useIdleHold(!!payMethod || ticket.busy);
+
+  const openDetail = useCallback(
+    (item: SaleItem) => {
+      if (readOnly) return setNotice({ severity: 'warning', text: 'Adisyon salt okunur; önce devralın.' });
+      const m = takeMultiplier();
+      setDetailError(null);
+      setDetail({ item, quantity: m !== null && Number.isInteger(m) ? m : 1 });
+    },
+    [readOnly, takeMultiplier],
+  );
+  const submitDetail = useCallback(
+    async (v: { quantity: number; note: string | null }) => {
+      const item = detail?.item;
+      if (!item || detailBusy) return;
+      setDetailBusy(true);
+      setDetailError(null);
+      try {
+        const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
+        const t = await send({ type: 'ADD_ITEM', menuItemId: item.id, ...(v.quantity !== 1 ? { quantity: v.quantity } : {}), ...(v.note ? { note: v.note } : {}) });
+        selectAdded(t, item.id, before);
+        setDetail(null);
+      } catch (err) {
+        if (onFatal(err)) return setDetail(null);
+        setDetailError(errorText(err));
+      } finally {
+        setDetailBusy(false);
+      }
+    },
+    [detail, detailBusy, ticket.server, send, selectAdded, onFatal],
+  );
 
   /** Masada "Kaydet": komutlar zaten kayıtlı; ayara göre PIN, masa planı ya da adisyonda kal. */
   const saveAndLeave = useCallback(async () => {
@@ -673,7 +720,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen;
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || !!detail;
   useBarcode(scan, !dialogOpen && !!pkg);
 
   const clearMultiplier = useCallback(() => {
@@ -711,10 +758,13 @@ export function SaleScreen({
         s.onFloor();
         return;
       }
-      if (e.key === 'F8' || e.key === 'F9') {
-        e.preventDefault();
-        const { cash, card } = shortcutMethods(s.methods);
-        s.openPay(e.key === 'F8' ? cash : card);
+      // D1-10: yöntem kısayolları (F1–F12, F2 arama); verilmemişse F8 nakit, F9 kart.
+      if (/^F([1-9]|1[0-2])$/.test(e.key)) {
+        const m = methodForKey(s.methods, e.key);
+        if (m) {
+          e.preventDefault();
+          s.openPay(m);
+        }
         return;
       }
       if (isEditableTarget(e.target)) return;
@@ -757,6 +807,7 @@ export function SaleScreen({
 
   return (
     <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto 1fr', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+      <PosShellContext.Provider value={shell}>
       <TopBar
         branchName={terminal.branchName}
         terminalName={terminal.name}
@@ -772,6 +823,7 @@ export function SaleScreen({
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => setStockOpen(true) : undefined}
       />
+      </PosShellContext.Provider>
       <Box
         component="main"
         sx={{
@@ -812,6 +864,7 @@ export function SaleScreen({
           multiplierDraft={multDraft}
           onClearMultiplier={clearMultiplier}
           onOpenMultiplier={() => setMultDialog(true)}
+          onDetail={openDetail}
         />
         <TicketPanel
           ticket={view}
@@ -935,6 +988,18 @@ export function SaleScreen({
             setMultDraft('');
             setMultDialog(false);
           }}
+        />
+      )}
+      {detail && (
+        <DetailAddDialog
+          key={detail.item.id}
+          item={detail.item}
+          presets={notePresets}
+          initialQuantity={detail.quantity}
+          busy={detailBusy}
+          error={detailError}
+          onClose={() => setDetail(null)}
+          onSubmit={(v) => void submitDetail(v)}
         />
       )}
       {noteLine && (

@@ -1,0 +1,423 @@
+/**
+ * D1a: satış ekranı geriye dönük düzeltmeleri — PIN'le doğrudan giriş ve
+ * yardım (D1-11), ⋮ menü ve sürüm (D1-3), önceki adisyonlar (D1-2),
+ * oturumu sunucuda bitirme (D1-13), hızlı ödeme ve kısayollar (D1-10),
+ * ayrıntıyla ekleme ve adisyon başlığı (D1-8), hareketsizlik kilidinin
+ * açık işlemde beklemesi (D1-14), ekran klavyesi (D1-12), durum göstergesi (D1-15).
+ */
+import { CacheProvider } from '@emotion/react';
+import { ThemeProvider } from '@mui/material/styles';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
+import { lineTotal } from '../../lib/pos';
+import type { ReceiptDetail, ReceiptRow } from '../../lib/posD1a';
+import { DEFAULT_SETTINGS, type TerminalSettings } from '../../lib/posFloor';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { freshEmotionCache } from '../../test/emotion';
+import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
+import { makeTheme } from '../../theme';
+import { PosScreen } from './PosScreenPage';
+import { shellNav } from './PosShell';
+
+const terminal = { id: 'term-1', name: 'Kasa 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
+const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
+const ITEM_CAY = '0a000000-0000-4000-8000-000000000001';
+const PM_CASH = '0b000000-0000-4000-8000-000000000001';
+const PM_CARD = '0b000000-0000-4000-8000-000000000002';
+const PM_MEAL = '0b000000-0000-4000-8000-000000000003';
+
+const pkgOf = (methods: SalePackage['paymentMethods']): SalePackage => ({
+  version: 'v1',
+  terminal,
+  categories: [{ id: 'c1', name: 'İçecekler', color: '#2F7DD1', sortOrder: 0 }],
+  items: [{ id: ITEM_CAY, categoryId: 'c1', name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] }],
+  optionGroups: [],
+  notePresets: [{ id: 'n1', text: 'Demli' }],
+  paymentMethods: methods,
+});
+const METHODS: SalePackage['paymentMethods'] = [
+  { id: PM_MEAL, kind: 'MEAL_CARD', name: 'Multinet', fastPayment: true, shortcut: 'F4' } as SalePackage['paymentMethods'][number],
+  { id: PM_CASH, kind: 'CASH', name: 'Nakit' },
+  { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' },
+];
+
+function cfgOf(over: Partial<typeof DEFAULT_SETTINGS> = {}, can: TerminalSettings['can'] = { takeover: false, stockOut: false, assignWaiter: false, manage: false }): TerminalSettings {
+  return { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, startPage: 'QUICK', ...over }, source: {} as TerminalSettings['source'], version: JSON.stringify(over), can };
+}
+
+/** Basit sahte sunucu: tek adisyon, ekle ve öde. */
+function server(opts: { cfg?: TerminalSettings; methods?: SalePackage['paymentMethods']; staff?: TerminalHome['staff'] } = {}) {
+  const cfg = opts.cfg ?? cfgOf();
+  const staff = opts.staff ?? [
+    { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY', locked: false, pinLength: 4 },
+    { membershipId: 'm-ali', name: 'Ali Demir', initials: 'AD', locked: false, pinLength: 4 },
+  ];
+  let ticket: Ticket | null = null;
+  const commands: FakeRequest[] = [];
+  const routes: Record<string, Route> = {
+    'GET /pos/terminal': { terminal, staff, settings: cfg } satisfies TerminalHome,
+    'GET /pos/session': { staff: session.staff, terminal },
+    'GET /pos/terminal/settings': cfg,
+    'GET /pos/menu/terminal': pkgOf(opts.methods ?? METHODS),
+    'GET /pos/tickets': [],
+    'DELETE /pos/session': { ok: true, ended: true },
+    'POST /pos/tickets': () => {
+      ticket = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: '2026-12-13T11:05:00.000Z', openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+      return { ticket, duplicate: false };
+    },
+    'POST /pos/tickets/t1/commands': (req: FakeRequest) => {
+      commands.push(req);
+      const t = ticket!;
+      if (req.body.type === 'ADD_ITEM') {
+        const q = req.body.quantity ?? 1;
+        const qty = (t.lines[0]?.quantity ?? 0) + q;
+        ticket = { ...t, version: t.version + 1, total: lineTotal(1500, qty), itemCount: qty, lines: [{ id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: qty, total: lineTotal(1500, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: req.body.note ?? null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: lineTotal(1500, qty) }] };
+      } else if (req.body.type === 'PAY') {
+        ticket = { ...t, version: t.version + 1, status: 'PAID', paidTotal: t.total, closedAt: new Date().toISOString(), payments: [{ id: 'p1', kind: 'CARD', name: 'Kart', amount: t.total, tendered: null, change: 0, takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString() }] };
+      }
+      return { ticket, duplicate: false };
+    },
+  };
+  return { routes, commands };
+}
+
+function renderPos(routes: Record<string, Route>, opts: { signedIn?: boolean; idleMs?: number } = { signedIn: true }) {
+  localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
+  if (opts.signedIn !== false) sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
+  const api = fakeApi(routes);
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith('/pos/stream') ? new Response('{}', { status: 404 }) : api.fetchImpl(input, init))) as typeof fetch;
+  render(
+    <CacheProvider value={freshEmotionCache()}>
+      <ThemeProvider theme={makeTheme('light')}>
+        <PosScreen fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} idleMs={opts.idleMs} />
+      </ThemeProvider>
+    </CacheProvider>,
+  );
+  return api;
+}
+
+const go = vi.fn();
+beforeEach(() => {
+  go.mockReset();
+  shellNav.go = go;
+  window.history.replaceState(null, '', '/satis');
+});
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+async function addTea() {
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+}
+
+describe('PIN ekranı (D1-11)', () => {
+  it('ad seçmeden PIN: ortak hane sayısında kendiliğinden girer; yardım bağlantısı ve ⋮ menü', async () => {
+    const s = server();
+    s.routes['POST /pos/session/pin'] = (req: FakeRequest) => (req.body.pin === '2580' ? session : reply(409, { statusCode: 409, code: 'POS_PIN_AMBIGUOUS', message: 'Bu PIN birden çok kişide tanımlı. Adınızı seçerek girin.' }));
+    const api = renderPos(s.routes, { signedIn: false });
+    const pad = await screen.findByRole('region', { name: 'PIN ile doğrudan giriş' });
+    expect(screen.getByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
+    await userEvent.keyboard('1357');
+    expect(await within(pad).findByText('Bu PIN birden çok kişide tanımlı. Adınızı seçerek girin.')).toBeInTheDocument();
+    await userEvent.keyboard('2580');
+    await waitFor(() => expect(api.find('POST', '/pos/session/pin').map((c) => c.body.pin)).toEqual(['1357', '2580']));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+  });
+
+  it('PIN öncesi menü: terminal ayarları, panel, yardım ve sürüm; yardım bağlantısı panele gider', async () => {
+    renderPos(server().routes, { signedIn: false });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yardım ve destek' }));
+    expect(go).toHaveBeenCalledWith('/panel/yardim');
+    const more = screen.getByRole('button', { name: 'Diğer işlemler' });
+    await userEvent.click(more);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Terminal ayarları'), 'Panele dön', 'Yardım ve destek']));
+    expect(within(menu).queryByText('Önceki adisyonlar')).not.toBeInTheDocument();
+    expect(within(menu).getByText(/^Sürüm /)).toBeInTheDocument();
+  });
+
+  it('PIN\'li personel yoksa doğru sayfa adı yazılır', async () => {
+    renderPos(server({ staff: [] }).routes, { signedIn: false });
+    expect(await screen.findByText("Panel › Satış ekranı › Terminaller ve PIN'ler")).toBeInTheDocument();
+  });
+});
+
+describe('⋮ menü ve durum (D1-3, D1-15)', () => {
+  it('yetkiyle süzülür; Esc kapatır ve odak düğmeye döner; Panele dön', async () => {
+    renderPos(server().routes);
+    const more = await screen.findByRole('button', { name: 'Diğer işlemler' });
+    await userEvent.click(more);
+    let menu = await screen.findByRole('menu');
+    expect(within(menu).getByText('Önceki adisyonlar')).toBeInTheDocument();
+    expect(within(menu).queryByText('Terminal ayarları')).not.toBeInTheDocument();
+    expect(within(menu).getByRole('list', { name: 'Bağlantı durumu' })).toHaveTextContent('İnternet');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(more).toHaveFocus());
+    await userEvent.click(more);
+    menu = await screen.findByRole('menu');
+    await userEvent.click(within(menu).getByText('Panele dön'));
+    expect(go).toHaveBeenCalledWith('/panel');
+  });
+
+  it('yönetici terminal ayarlarını görür; çevrimdışıyken tek öncelikli uyarı', async () => {
+    renderPos(server({ cfg: cfgOf({}, { takeover: false, stockOut: true, assignWaiter: false, manage: true }) }).routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => expect(within(menu).getByText('Terminal ayarları')).toBeInTheDocument());
+    expect(within(menu).getByText('Ürün satış durumu (tükendi)')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(await screen.findByText('Çevrimdışı')).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.queryByText('Çevrimdışı')).not.toBeInTheDocument());
+  });
+});
+
+const row = (n: number, over: Partial<ReceiptRow> = {}): ReceiptRow => ({
+  id: `r${n}`, number: n, status: 'PAID', tableName: null, areaName: null, customerLabel: null, customerName: null, guestCount: null, items: [{ name: 'Çay', quantity: 2 }], itemCount: 2, productTotal: 3000, total: 3000, paymentTotal: 3000, changeGiven: 0, paymentDiff: 0, paymentNames: ['Nakit'],
+  openedAt: '2026-12-13T09:00:00.000Z', openedByName: 'Ayşe Yılmaz', closedAt: '2026-12-13T09:10:00.000Z', closedByName: 'Ayşe Yılmaz', waiterName: null, terminalName: 'Kasa 1', ...over,
+});
+
+describe('önceki adisyonlar (D1-2)', () => {
+  it('sayfalı; süzgeçler adreste; detayda fiş, ödemeler, işlemler; fazla ödeme rozeti', async () => {
+    const s = server();
+    let fail = false;
+    s.routes['GET /pos/receipts'] = (req: FakeRequest) => {
+      if (fail) return reply(500, { message: 'Sunucu hatası' });
+      const page = Number(req.query.get('page'));
+      if (req.query.get('status') === 'CANCELLED') return { from: req.query.get('from'), to: req.query.get('to'), page: 1, pageSize: 20, total: 0, pages: 1, summary: { paidCount: 0, total: 0, paidTotal: 0 }, rows: [] };
+      const rows = page === 3 ? [row(41)] : Array.from({ length: 20 }, (_, i) => row(page * 100 + i, i === 0 ? { paymentDiff: 500, paymentTotal: 3500 } : {}));
+      return { from: req.query.get('from'), to: req.query.get('to'), page, pageSize: 20, total: 41, pages: 3, summary: { paidCount: 41, total: 123_000, paidTotal: 123_000 }, rows };
+    };
+    const detail: ReceiptDetail = {
+      ...row(100, { paymentDiff: 500, paymentTotal: 3500 }),
+      ticket: { id: 'r100', number: 100, status: 'PAID', version: 3, orderType: 'TAKEAWAY', openedAt: '2026-12-13T09:00:00.000Z', openedByName: 'Ayşe Yılmaz', closedAt: '2026-12-13T09:10:00.000Z', closedByName: 'Ayşe Yılmaz', terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 3000, taxTotal: 273, paidTotal: 3500, changeGiven: 0, itemCount: 2, customerLabel: null, hasSale: true,
+        lines: [{ id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 2, total: 3000, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: 'Demli', configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 3000 }],
+        payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 3500, tendered: 4000, change: 500, takenByName: 'Ali Demir', createdAt: '2026-12-13T09:10:00.000Z' }] },
+      removedLines: [],
+      events: [{ id: 'e1', type: 'ADD_ITEM', label: 'Ürün eklendi', actorName: 'Ayşe Yılmaz', createdAt: '2026-12-13T09:01:00.000Z', payload: null }],
+      priceChanges: [],
+      can: { reprint: true, reopen: false },
+    };
+    s.routes['GET /pos/receipts/r100'] = detail;
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Önceki adisyonlar'));
+    const dlg = await screen.findByRole('dialog', { name: 'Önceki adisyonlar' });
+    const table = await within(dlg).findByRole('table', { name: 'Önceki adisyonlar' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Adisyon No', 'Masa', 'Ürünler', 'Ürün toplamı', 'Tutar', 'Ödeme toplamı', 'Kapanma', 'İşlemler']);
+    expect(within(table).getAllByRole('row')).toHaveLength(21);
+    expect(within(table).getByText('Fazla ödeme ₺5,00')).toBeInTheDocument();
+    expect(window.location.search).toContain('ekran=onceki');
+    const first = api.find('GET', '/pos/receipts')[0].query;
+    expect(first.get('page')).toBe('1');
+    expect(first.get('from')).toBe(first.get('to'));
+
+    // Sayfa 2 ve 3; adres sayfayı tutar.
+    await userEvent.click(within(dlg).getByRole('button', { name: '2. sayfa' }));
+    await waitFor(() => expect(api.find('GET', '/pos/receipts').at(-1)!.query.get('page')).toBe('2'));
+    expect(window.location.search).toContain('sayfa=2');
+    await userEvent.click(within(dlg).getByRole('button', { name: '3. sayfa' }));
+    await waitFor(() => expect(within(dlg).getAllByRole('row')).toHaveLength(2));
+    expect(within(dlg).getByText(/41 adisyon/)).toBeInTheDocument();
+
+    // Süzgeç (durum) adrese yazılır ve sayfayı başa alır; boş durum.
+    fireEvent.mouseDown(within(dlg).getByRole('combobox', { name: 'Durum' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'İptal' }));
+    expect(await within(dlg).findByText('Bu süzgeçle kapanmış adisyon yok.')).toBeInTheDocument();
+    expect(window.location.search).toContain('durum=CANCELLED');
+    expect(window.location.search).not.toContain('sayfa=');
+    // Hata ve yeniden deneme; Yenile.
+    fail = true;
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Yenile' }));
+    expect(await within(dlg).findByText(/Adisyonlar yüklenemedi/)).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Yeniden dene' }));
+    expect(await within(dlg).findByText('Bu süzgeçle kapanmış adisyon yok.')).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Temizle' }));
+    await within(dlg).findByRole('table', { name: 'Önceki adisyonlar' });
+    expect(window.location.search).not.toContain('durum=');
+
+    // Detay.
+    await userEvent.click(within(dlg).getAllByRole('button', { name: 'Adisyon #100 ayrıntısı' })[0]);
+    const drawer = await screen.findByRole('dialog', { name: 'Adisyon #100' });
+    expect(window.location.search).toContain('adisyon=r100');
+    expect(within(drawer).getByText('2 × Çay')).toBeInTheDocument();
+    expect(within(drawer).getByText('Not: Demli')).toBeInTheDocument();
+    expect(within(drawer).getByText(/Nakit · Ali Demir/)).toBeInTheDocument();
+    expect(within(drawer).getByText(/Fazla ödeme: ₺5,00/)).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Tekrar yazdır' })).toBeDisabled();
+    expect(within(drawer).queryByRole('button', { name: 'Yeniden aç' })).not.toBeInTheDocument();
+    expect(within(drawer).getByRole('region', { name: 'Fiyat değişiklikleri' })).toHaveTextContent('Fiyat değişikliği yok');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Ayrıntıyı kapat' }));
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
+
+  it('adresle açılır (yenilemede süzgeç korunur)', async () => {
+    window.history.replaceState(null, '', '/satis?ekran=onceki&bas=2026-12-01&bit=2026-12-05&yontem=pm-x&sayfa=2');
+    const s = server();
+    s.routes['GET /pos/receipts'] = (req: FakeRequest) => ({ from: req.query.get('from'), to: req.query.get('to'), page: 2, pageSize: 20, total: 0, pages: 1, summary: { paidCount: 0, total: 0, paidTotal: 0 }, rows: [] });
+    const api = renderPos(s.routes);
+    expect(await screen.findByRole('dialog', { name: 'Önceki adisyonlar' })).toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/pos/receipts')).toHaveLength(1));
+    const q = api.find('GET', '/pos/receipts')[0].query;
+    expect([q.get('from'), q.get('to'), q.get('method'), q.get('page')]).toEqual(['2026-12-01', '2026-12-05', 'pm-x', '2']);
+  });
+});
+
+describe('kilit ve oturum (D1-13, D1-14)', () => {
+  it('Kilitle oturumu sunucuda bitirir; çevrimdışıyken kuyruğa yazar, bağlanınca gönderir', async () => {
+    const s = server();
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekranı kilitle' }));
+    await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
+    expect(api.find('DELETE', '/pos/session')[0].headers['X-Pos-Session']).toBe('pss_ayse');
+    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
+  });
+
+  it('ağ yokken kilit yerelde olur; ilk bağlantıda iptal gönderilir', async () => {
+    const s = server();
+    let down = true;
+    s.routes['DELETE /pos/session'] = () => {
+      if (down) throw new TypeError('Failed to fetch');
+      return { ok: true, ended: true };
+    };
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekranı kilitle' }));
+    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
+    expect(api.find('DELETE', '/pos/session')).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('pos.sessionEnds') ?? '[]')).toEqual(['pss_ayse']);
+    online.mockReturnValue(true);
+    down = false;
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
+    await waitFor(() => expect(localStorage.getItem('pos.sessionEnds')).toBeNull());
+    online.mockRestore();
+  });
+
+  it('ödeme penceresi açıkken hareketsizlik kilidi beklemez; pencere kapanınca süre yeniden başlar', async () => {
+    const s = server();
+    const api = renderPos(s.routes, { signedIn: true, idleMs: 500 });
+    await addTea();
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(screen.getByRole('dialog', { name: 'Nakit ile ödeme' })).toBeInTheDocument();
+    expect(api.find('DELETE', '/pos/session')).toHaveLength(0);
+    await userEvent.click(within(dlg).getByRole('button', { name: /Vazgeç/ }));
+    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' }, { timeout: 2000 })).toBeInTheDocument();
+    await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
+  });
+});
+
+describe('hızlı ödeme ve kısayollar (D1-10)', () => {
+  it('hızlı yöntem tek dokunuşla tam tutarı kapatır; paket sırası korunur; kısayol tuşu yönteme gider', async () => {
+    const s = server();
+    renderPos(s.routes);
+    await addTea();
+    const buttons = within(screen.getByRole('complementary', { name: 'Adisyon' })).getAllByRole('button', { name: / ile öde/ });
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Multinet ile öde (tek dokunuşla tam tutar)', 'Nakit ile öde', 'Kredi kartı ile öde']);
+    expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F4');
+    expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
+    await userEvent.click(buttons[0]);
+    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 }));
+    expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
+  });
+
+  it('onay sorulmuyorsa kart tek dokunuşla; soruluyorsa pencere; F9 kartı açar', async () => {
+    const off = server({ cfg: cfgOf({ confirmPayment: false }), methods: [{ id: PM_CASH, kind: 'CASH', name: 'Nakit' }, { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' }] });
+    renderPos(off.routes);
+    await addTea();
+    await userEvent.keyboard('{F9}');
+    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, amount: 1500 }));
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument();
+  });
+
+  it('onay açıkken kartta pencere açılır; nakitte ekran tuş takımı tutarı yazar', async () => {
+    const on = server({ methods: [{ id: PM_CASH, kind: 'CASH', name: 'Nakit' }, { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' }] });
+    renderPos(on.routes);
+    await addTea();
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    const pad = within(dlg).getByRole('group', { name: 'Alınan nakit tuş takımı' });
+    await userEvent.click(within(pad).getByRole('button', { name: '2' }));
+    await userEvent.click(within(pad).getByRole('button', { name: '0' }));
+    expect(within(dlg).getByLabelText('Alınan nakit')).toHaveValue('20');
+    expect(within(dlg).getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+  });
+});
+
+describe('ayrıntıyla ekleme ve başlık (D1-8)', () => {
+  it('köşe simgesi ve uzun basma pencereyi açar; Enter not ve adetle ekler; başlıkta açılış ve ürün adedi', async () => {
+    const s = server();
+    renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Çay: ayrıntıyla ekle (not, adet)' }));
+    let dlg = await screen.findByRole('dialog', { name: 'Çay' });
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Demli' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Adet artır' }));
+    await userEvent.click(within(dlg).getByRole('textbox', { name: 'Kalem notu' }));
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 2, note: 'Demli' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay' })).not.toBeInTheDocument());
+    expect(await screen.findByText(/Açılış \d{2}:\d{2} · 2 ürün/)).toBeInTheDocument();
+
+    // Uzun basma: ekleme yapılmaz, pencere açılır.
+    const tile = screen.getByRole('button', { name: /^Çay, ₺15,00/ });
+    fireEvent.pointerDown(tile, { button: 0 });
+    await new Promise((r) => setTimeout(r, 650));
+    fireEvent.pointerUp(tile);
+    fireEvent.click(tile);
+    dlg = await screen.findByRole('dialog', { name: 'Çay' });
+    expect(s.commands).toHaveLength(1);
+    await userEvent.keyboard('{Escape}');
+  });
+});
+
+describe('ekran klavyesi (D1-12)', () => {
+  it('ayar açıkken arama alanına dokununca açılır, F2 ile odak açmaz; tuşlar alanı doldurur', async () => {
+    renderPos(server({ cfg: cfgOf({ onScreenKeyboard: true }) }).routes);
+    const search = await screen.findByRole('textbox', { name: 'Ürün ara' });
+    await waitFor(() => expect(search).toHaveAttribute('inputmode', 'none'));
+    await userEvent.keyboard('{F2}');
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole('group', { name: /Ekran klavyesi/ })).not.toBeInTheDocument();
+    fireEvent.pointerDown(search);
+    const kb = await screen.findByRole('group', { name: 'Ekran klavyesi: Ürün ara' });
+    await userEvent.click(within(kb).getByRole('button', { name: 'ç' }));
+    await userEvent.click(within(kb).getByRole('button', { name: 'a' }));
+    await userEvent.click(within(kb).getByRole('button', { name: 'y' }));
+    expect(search).toHaveValue('çay');
+    await userEvent.click(within(kb).getByRole('button', { name: 'Klavyeyi kapat' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: /Ekran klavyesi/ })).not.toBeInTheDocument());
+  });
+
+  it('müşteri penceresinde de çalışır; ayar kapalıyken sistem klavyesi değişmez', async () => {
+    renderPos(server({ cfg: cfgOf({ onScreenKeyboard: true }) }).routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Müşteri ekle' }));
+    const field = await screen.findByLabelText('Telefon ya da sadakat kart kodu');
+    fireEvent.pointerDown(field);
+    const kb = await screen.findByRole('group', { name: 'Ekran klavyesi: Müşteri' });
+    await userEvent.click(within(kb).getByRole('button', { name: '0' }));
+    await userEvent.click(within(kb).getByRole('button', { name: '5' }));
+    expect(field).toHaveValue('05');
+  });
+});

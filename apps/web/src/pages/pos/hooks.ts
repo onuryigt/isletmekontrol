@@ -32,22 +32,50 @@ export function useOnline() {
 /** Varsayılan hareketsizlik süresi: 5 dakika. */
 export const IDLE_LOCK_MS = 5 * 60_000;
 
-/** `ms` boyunca dokunma/tuş/fare yoksa `onIdle` çağrılır. */
+// ---- D1-14: açık işlemde hareketsizlik kilidi bekler ----
+const idleHolds = new Set<symbol>();
+const holdListeners = new Set<() => void>();
+const notifyHolds = () => holdListeners.forEach((l) => l());
+
+/** Etkin olduğu sürece hareketsizlik kilidi işlemez (ödeme penceresi açık, kuyrukta komut var). */
+export function useIdleHold(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const id = Symbol('idle-hold');
+    idleHolds.add(id);
+    notifyHolds();
+    return () => {
+      idleHolds.delete(id);
+      notifyHolds();
+    };
+  }, [active]);
+}
+
+/** Bekletme sayısı (test ve gösterge için). */
+export const idleHeld = () => idleHolds.size > 0;
+
+/**
+ * `ms` boyunca dokunma/tuş/fare yoksa `onIdle` çağrılır. D1-14: açık işlem
+ * (`useIdleHold`) varken sayaç durur; işlem bitince süre baştan başlar.
+ */
 export function useIdleLock(onIdle: () => void, ms = IDLE_LOCK_MS, enabled = true) {
   const cb = useRef(onIdle);
   cb.current = onIdle;
   useEffect(() => {
     if (!enabled || ms <= 0) return;
-    let timer = setTimeout(() => cb.current(), ms);
-    const bump = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => cb.current(), ms);
+      timer = idleHolds.size ? undefined : setTimeout(() => (idleHolds.size ? arm() : cb.current()), ms);
     };
+    arm();
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
-    for (const e of events) window.addEventListener(e, bump, { passive: true, capture: true });
+    for (const e of events) window.addEventListener(e, arm, { passive: true, capture: true });
+    holdListeners.add(arm);
     return () => {
       clearTimeout(timer);
-      for (const e of events) window.removeEventListener(e, bump, { capture: true });
+      holdListeners.delete(arm);
+      for (const e of events) window.removeEventListener(e, arm, { capture: true });
     };
   }, [ms, enabled]);
 }

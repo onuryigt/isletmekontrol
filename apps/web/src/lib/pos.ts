@@ -28,6 +28,10 @@ export interface PaymentMethodFlags {
   showChangeCalculator: boolean;
   /** Entegrasyon (POS cihazı) yanıtı olmadan da adisyon kapatılabilsin. */
   allowCloseWithoutIntegration: boolean;
+  /** D1-10: adisyon panelinde tek dokunuşla tam ödeme (eski pakette yok). */
+  fastPayment?: boolean;
+  /** D1-10: satış ekranında kısayol tuşu (F1–F12) ya da boş. */
+  shortcut?: string | null;
 }
 
 export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'];
@@ -395,7 +399,7 @@ export interface TerminalInfo {
 /** GET /pos/terminal (cihaz anahtarıyla). */
 export interface TerminalHome {
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }

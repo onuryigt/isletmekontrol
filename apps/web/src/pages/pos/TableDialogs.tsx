@@ -11,6 +11,7 @@ import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
 import { Initials, QtyStepper, useFocusRing } from './ui';
+import { useOskField } from './OnScreenKeyboard';
 
 /** Masa açılışı ya da düzenleme: kişi sayısı ve müşteri adı. */
 export function GuestDialog({
@@ -54,6 +55,8 @@ export function GuestDialog({
     if (missing || busy) return;
     onSubmit({ guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
   };
+  // D1-12: müşteri adına ekran klavyesi (terminal ayarı açıksa).
+  const nameOsk = useOskField({ value: name, onChange: (v) => setName(v.slice(0, 60)), onEnter: submit, label: 'Müşteri adı', maxLength: 60 });
   return (
     <Dialog
       open={open}
@@ -109,6 +112,7 @@ export function GuestDialog({
               autoFocus={!askGuests}
               fullWidth
               helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
+              slotProps={{ htmlInput: nameOsk }}
             />
           )}
           {error && (

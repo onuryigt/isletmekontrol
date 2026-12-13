@@ -13,6 +13,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useClock } from './hooks';
 import { displayNumberSx, Initials } from './ui';
+import { MoreMenu, StatusIndicator, usePosShell } from './PosShell';
 
 export function TopBar({
   branchName,
@@ -52,6 +53,8 @@ export function TopBar({
 }) {
   const ds = useDs();
   const now = useClock();
+  // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
+  const shell = usePosShell();
   return (
     <Box
       component="header"
@@ -75,7 +78,8 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
-      {!online && (
+      {shell?.status && <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} />}
+      {!shell?.status && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -83,7 +87,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      {online && liveStatus === 'polling' && (
+      {!shell?.status && online && liveStatus === 'polling' && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -138,6 +142,7 @@ export function TopBar({
       <Button variant="contained" onClick={onLock} startIcon={<LockIcon />} aria-label="Ekranı kilitle">
         Kilitle
       </Button>
+      {shell && <MoreMenu />}
     </Box>
   );
 }
