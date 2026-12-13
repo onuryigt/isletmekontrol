@@ -50,6 +50,9 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   AI_MANAGE: 'AI',
   POS_SELL: 'POS',
   POS_MANAGE: 'POS',
+  POS_TABLE_TAKEOVER: 'POS',
+  POS_STOCK_OUT: 'POS',
+  POS_ASSIGN_WAITER: 'POS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
