@@ -127,8 +127,12 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
   const lines = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId, stockProductId: { not: null } }, select: { productName: true, stockProductId: true, stockUnitId: true } });
   if (!lines.length) return 0;
   const products = await productInfo(tx, [...new Set(lines.map((l) => l.stockProductId as string))]);
-  const existing = await tx.invoiceLineMatch.findMany({ where: { businessId: inv.businessId, archivedAt: null, supplierTaxId: taxId, textKey: { in: lines.map((l) => textKeyOf(l.productName)).filter((k): k is string => !!k) } } });
+  const rules = await activeRules(tx, inv.businessId);
+  const existing = rules.filter((m) => m.supplierTaxId === taxId && m.textKey);
   const byKey = new Map(existing.map((m) => [m.textKey as string, m]));
+  // Çarpanlı (koli -> adet gibi) bir eşleşmesi olan karta metinden çarpansız
+  // kural öğrenilmez: miktar yanlış birime düşerdi.
+  const scaled = new Set(rules.filter((m) => Number(m.multiplier) !== 1).map((m) => m.productId));
   let learned = 0;
   const seen = new Set<string>();
   for (const l of lines) {
@@ -139,6 +143,13 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
     const unitId = l.stockUnitId ?? product.unitId;
     const cur = byKey.get(key);
     if (!cur) {
+      // Genel (tedarikçisiz) bir kural bu satırı zaten aynı karta götürüyorsa yenisi gerekmez.
+      const generic = pickMatch(rules, taxId, { name: l.productName });
+      if (generic && generic.basis === 'TEXT' && generic.rule.productId === product.id) {
+        await tx.invoiceLineMatch.update({ where: { id: generic.rule.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
+        continue;
+      }
+      if (scaled.has(product.id)) continue;
       await tx.invoiceLineMatch.create({
         data: {
           accountId: access.accountId,

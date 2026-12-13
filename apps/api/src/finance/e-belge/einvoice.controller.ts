@@ -100,8 +100,8 @@ export class EInvoiceController {
   // --- Belgeden okuma ---
 
   @Get('invoice-reader')
-  reader() {
-    return this.einvoice.readerStatus();
+  reader(@CurrentAccess() access: Access) {
+    return this.einvoice.readerStatus(access);
   }
 
   @Post('invoice-reader/read')

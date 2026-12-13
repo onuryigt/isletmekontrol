@@ -514,18 +514,19 @@ export class LoyaltyService {
     return { sent: true, expiresInSeconds: CODE_TTL_MS / 1000 };
   }
 
-  private async verify(tx: Tx, member: LoyaltyMember, v: RedeemDto['verification']) {
+  /** Yanlış deneme sayısı yazılsın diye hata fırlatılmaz, döndürülür (işlem geri alınmaz). */
+  private async verify(tx: Tx, member: LoyaltyMember, v: RedeemDto['verification']): Promise<'SMS' | 'CARD' | Error> {
     if (v.method === 'CARD') {
-      if (normalizeMemberCode(v.code) !== member.code) throw new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kart kodu bu üyenin kodu değil.' });
+      if (normalizeMemberCode(v.code) !== member.code) return new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kart kodu bu üyenin kodu değil.' });
       return 'CARD';
     }
     const row = await tx.loyaltyRedeemCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' } });
-    if (!row || row.expiresAt < new Date()) throw new BadRequestException({ statusCode: 400, code: 'CODE_EXPIRED', message: 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.' });
-    if (row.attempts >= MAX_CODE_ATTEMPTS) throw new BadRequestException({ statusCode: 400, code: 'CODE_LOCKED', message: 'Çok fazla yanlış deneme. Yeni kod gönderin.' });
+    if (!row || row.expiresAt < new Date()) return new BadRequestException({ statusCode: 400, code: 'CODE_EXPIRED', message: 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.' });
+    if (row.attempts >= MAX_CODE_ATTEMPTS) return new BadRequestException({ statusCode: 400, code: 'CODE_LOCKED', message: 'Çok fazla yanlış deneme. Yeni kod gönderin.' });
     const digits = v.code.replace(/\D/g, '');
     if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
       await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
-      throw new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kod yanlış.' });
+      return new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kod yanlış.' });
     }
     await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
     return 'SMS';
@@ -535,10 +536,12 @@ export class LoyaltyService {
   async redeem(access: Access, memberId: string, dto: RedeemDto) {
     requireLoyalty(access, LOYALTY_ALL);
     // Yanlış kod denemesi sayılsın diye doğrulama ayrı işlemde yazılır.
-    const verifiedBy = await this.db.run(access, async (tx) => {
+    const verified = await this.db.run(access, async (tx) => {
       const { member } = await this.operateContext(tx, access, memberId, dto.branchId);
       return this.verify(tx, member, dto.verification);
     });
+    if (verified instanceof Error) throw verified;
+    const verifiedBy = verified;
     return this.db.run(access, async (tx) => {
       const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
       let points = 0;
@@ -557,7 +560,7 @@ export class LoyaltyService {
         if (!dto.amount) throw new BadRequestException('İndirim için alışveriş tutarı girilmeli.');
         if (!qualifies(rules, dto.amount)) throw new BadRequestException(`İndirim en az ${(rules.minSpend / 100).toLocaleString('tr-TR')} TL harcamada geçerli.`);
         if (rules.discountFrequency !== 'UNLIMITED') {
-          const last = await tx.loyaltyTransaction.findMany({ where: { memberId, kind: 'REDEEM', reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
+          const last = await tx.loyaltyTransaction.findMany({ where: { memberId, kind: 'REDEEM', points: 0, reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
           if (last.some((t) => sameWindow(rules.discountFrequency, t.createdAt, new Date(), branch.tz))) {
             throw new ConflictException({ statusCode: 409, code: 'FREQUENCY_LIMIT', message: `İndirim ${FREQUENCY_LABEL[rules.discountFrequency as keyof typeof FREQUENCY_LABEL].toLocaleLowerCase('tr-TR')} kullanılabilir; bu dönemde kullanıldı.` });
           }
@@ -674,8 +677,8 @@ export class LoyaltyService {
           active.add(t.memberId);
           redeemed += -t.points;
           redemptions += 1;
-          if (program?.type === 'DISCOUNT') discountGiven += t.amount ?? 0;
-          else if (program?.type === 'POINTS') discountGiven += -t.points;
+          // İndirimde tutar, puanda kullanılan puanın TL karşılığı yazılır; damga ödülünde tutar yoktur.
+          discountGiven += t.amount ?? 0;
           d.redemptions += 1;
         } else if (t.kind === 'EXPIRE') expired += -t.points;
         daily.set(day, d);

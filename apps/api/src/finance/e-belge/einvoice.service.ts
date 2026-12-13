@@ -292,7 +292,6 @@ export class EInvoiceService {
         createdByName: actor,
         lines: {
           create: p.lines.slice(0, 500).map((l, i) => ({
-            accountId: access.accountId,
             sortOrder: i,
             name: l.name,
             sellerCode: l.sellerCode,
@@ -766,6 +765,7 @@ export class EInvoiceService {
       if (row.status !== 'NEW') throw new ConflictException('Bu e-Fatura zaten aktarıldı ya da yok sayıldı.');
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { businessId: true, kind: true, branchId: true, partyId: true, status: true } });
       if (!inv || inv.businessId !== row.businessId || inv.kind !== 'PURCHASE') throw new BadRequestException('Fatura bu işletmenin alış faturası değil.');
+      if (inv.status === 'CANCELLED' || inv.status === 'REJECTED') throw new BadRequestException('İptal edilmiş ya da reddedilmiş faturaya bağlanamaz.');
       await coveredBranch(tx, access, inv.branchId, CONVERTERS);
       if (await tx.incomingEInvoice.findFirst({ where: { invoiceId: dto.invoiceId }, select: { id: true } })) throw new ConflictException('Bu fatura başka bir e-Faturaya bağlı.');
       const actor = await actorName(tx, access);
@@ -779,7 +779,8 @@ export class EInvoiceService {
   // Belgeden okuma
   // -------------------------------------------------------------------------
 
-  readerStatus() {
+  readerStatus(access: Access) {
+    requireAny(access, EINVOICE_READERS);
     return { enabled: this.reader.enabled, driver: this.reader.driver };
   }
 
@@ -791,6 +792,8 @@ export class EInvoiceService {
   async readDocument(access: Access, businessId: string, file: UploadedXml | undefined) {
     requireAny(access, CONVERTERS);
     if (!file?.buffer?.length) throw new BadRequestException('Dosya seçilmedi.');
+    // Okuyucu dış bir servis olabilir: yetki alanı dışındaki işletme için çağrılmaz.
+    await this.db.run(access, (tx) => this.assertBusiness(tx, access, businessId, CONVERTERS));
     const isXml = file.buffer.subarray(0, 200).toString('utf8').trimStart().startsWith('<');
     let draft: InvoiceDraft;
     let via: 'XML' | 'READER';
