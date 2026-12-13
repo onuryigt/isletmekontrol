@@ -437,7 +437,7 @@ describe('katalog: POS-2', () => {
     const table = await screen.findByRole('table', { name: 'Ürünler' });
     expect(within(table).getByText('1 seçim grubu')).toBeInTheDocument();
     expect(within(table).getByText('Menü')).toBeInTheDocument();
-    expect(within(table).getByText('₺85,00–₺120,00')).toBeInTheDocument();
+    expect(within(table).getByText('Maliyet ₺85,00–₺120,00')).toBeInTheDocument();
     expect(within(table).getByText(/Marj %.*eksik reçete/)).toBeInTheDocument();
   });
 

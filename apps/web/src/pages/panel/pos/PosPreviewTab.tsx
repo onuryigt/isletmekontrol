@@ -119,7 +119,7 @@ export function PosPreviewTab({
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
         {menu.branches.length > 0 && (
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>
             {menu.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -127,7 +127,7 @@ export function PosPreviewTab({
             ))}
           </TextField>
         )}
-        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }}>
           {pkg.items.length} ürün satışta{hiddenCount ? ` · ${hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)` : ''}
         </Typography>
         {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label="Düzenleme kipi" />}
@@ -296,7 +296,7 @@ function EditGrid({
                 <ButtonBase onClick={() => onEdit(item.id)} aria-label={`${item.name}, ${fmtMoney(item.price)}: ürünü düzenle`} aria-haspopup="dialog" sx={{ ...tileSx, boxShadow: `inset 5px 0 0 ${color}`, pr: sortable ? 5 : 1.5 }}>
                   <Box>
                     {item.imageUrl && <Box component="img" src={imageSrc(item.imageUrl)} alt="" sx={{ display: 'block', width: '100%', height: 56, objectFit: 'cover', borderRadius: '8px', mb: 0.75 }} />}
-                    <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.name}</Typography>
+                    <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{item.name}</Typography>
                   </Box>
                   <Typography sx={{ fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums', pr: itemActions ? 4 : 0 }}>{fmtMoney(item.price)}</Typography>
                 </ButtonBase>

@@ -15,6 +15,7 @@ import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import TableViewIcon from '@mui/icons-material/TableView';
 import {
   Alert,
@@ -29,6 +30,7 @@ import {
   DialogTitle,
   FormControlLabel,
   Grid,
+  IconButton,
   InputAdornment,
   Link,
   List,
@@ -255,7 +257,7 @@ export function PosCatalogPage() {
                     </Grid>
                   </Grid>
                   <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, md: 4 }}>
+                    <Grid size={{ xs: 12, lg: 4 }}>
                       <CategoriesCard
                         menu={data}
                         canEdit={canEdit}
@@ -267,7 +269,7 @@ export function PosCatalogPage() {
                         archiveError={archiveCategory.error}
                       />
                     </Grid>
-                    <Grid size={{ xs: 12, md: 8 }}>
+                    <Grid size={{ xs: 12, lg: 8 }}>
                       <SectionCard title="Ürünler" subtitle={`${live.length} ürün${archivedCount ? `, ${archivedCount} arşivde` : ''}`}>
                         {selectedCategory && (
                           <CategoryHeader
@@ -295,17 +297,17 @@ export function PosCatalogPage() {
                             }
                           />
                         )}
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
+                        <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
                           <TextField
                             size="small"
                             label="Ara"
                             placeholder="Ürün, kod, barkod ya da kategori"
                             value={q}
                             onChange={(e) => setQ(e.target.value)}
-                            sx={{ minWidth: 220 }}
+                            sx={{ flex: '1 1 100%' }}
                             slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
                           />
-                          <TextField select size="small" label="Kategori" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} sx={{ minWidth: 180 }}>
+                          <TextField select size="small" label="Kategori" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} sx={{ flex: '1 1 200px' }}>
                             <MenuItem value="">Bütün kategoriler</MenuItem>
                             <MenuItem value={NO_CATEGORY}>Kategorisiz</MenuItem>
                             {categoryTree(data.categories).map(({ category: c, depth }) => (
@@ -497,12 +499,12 @@ function CategoriesCard({
       subtitle="Satış ekranında soldaki sırayla görünür; alt kategoriler üst kategori seçilince çip olarak çıkar."
       action={
         canEdit && (
-          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-            <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: null })}>
+          <Stack spacing={0.25} alignItems="flex-end">
+            <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: null })} sx={{ whiteSpace: 'nowrap', minHeight: 36 }}>
               Kategori ekle
             </Button>
             {roots.length > 0 && (
-              <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: selectedRoot?.id ?? roots[0].id })}>
+              <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: selectedRoot?.id ?? roots[0].id })} sx={{ whiteSpace: 'nowrap', minHeight: 36 }}>
                 Alt kategori ekle
               </Button>
             )}
@@ -851,13 +853,21 @@ function ItemList({
     return s ? `${s.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 3 })}${p !== null ? ` · %${p.toLocaleString('tr-TR')}` : ''}` : '—';
   };
   const actions = (i: PosMenuItem) => (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} alignItems="center">
-      {canEdit && !i.archived && (
-        <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ minHeight: 40 }}>
-          Düzenle
-        </Button>
-      )}
-      {!i.archived && menu.branches.length > 0 && (
+    <Stack direction="row" spacing={0.5} flexWrap={narrow ? 'wrap' : 'nowrap'} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} alignItems="center">
+      {canEdit && !i.archived &&
+        !(sales && !narrow) &&
+        (narrow ? (
+          <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ minHeight: 40 }}>
+            Düzenle
+          </Button>
+        ) : (
+          <Tooltip title="Düzenle">
+            <IconButton onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ width: 44, height: 44 }}>
+              <EditOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        ))}
+      {!i.archived && menu.branches.length > 0 && (narrow || !canEdit) && (
         <Button size="small" onClick={() => onPrices(i)} aria-label={`${i.name} şube fiyatları`} sx={{ minHeight: 40 }}>
           Şube fiyatları{own(i) ? ` (${own(i)})` : ''}
         </Button>
@@ -870,7 +880,9 @@ function ItemList({
       <RowMenu
         label={`${i.name} ürünü işlemleri`}
         actions={[
+          ...(canEdit && !i.archived && sales && !narrow ? [{ label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEdit(i) }] : []),
           { label: 'Ayrıntılar', icon: <OpenInNewIcon fontSize="small" />, onClick: () => navigate(detail(i)) },
+          ...(!i.archived && menu.branches.length > 0 && !narrow && canEdit ? [{ label: `Şube fiyatları${own(i) ? ` (${own(i)})` : ''}`, icon: <StorefrontOutlinedIcon fontSize="small" />, onClick: () => onPrices(i) }] : []),
           ...(canEdit && !i.archived
             ? [
                 { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(i.id, { onSuccess: (c) => setCopied(c) }) },
@@ -891,11 +903,9 @@ function ItemList({
     i.archived || !canEdit ? (
       stateLabel(i)
     ) : (
-      <FormControlLabel
-        sx={{ m: 0, gap: 0.5 }}
-        control={<Switch size="small" checked={i.active} disabled={setActive.isPending} onChange={(e) => setActive.mutate({ id: i.id, active: e.target.checked })} slotProps={{ input: { 'aria-label': `${i.name}: satışta` } }} />}
-        label={<Typography variant="body2" sx={{ color: i.active ? 'success.main' : 'text.secondary', fontWeight: 600 }}>{i.active ? 'Satışta' : 'Gizli'}</Typography>}
-      />
+      <Tooltip title={i.active ? 'Satışta: kapatınca satış ekranında görünmez' : 'Satışa kapalı: açınca satış ekranında görünür'}>
+        <Switch checked={i.active} disabled={setActive.isPending} onChange={(e) => setActive.mutate({ id: i.id, active: e.target.checked })} slotProps={{ input: { 'aria-label': `${i.name}: satışta` } }} />
+      </Tooltip>
     );
   const nameLink = (i: PosMenuItem, variant: 'body2' | 'body1') => (
     <Link component={RouterLink} to={detail(i)} underline="hover" color="inherit" sx={{ fontWeight: 600 }} variant={variant}>
@@ -954,26 +964,24 @@ function ItemList({
         </Stack>
       ) : (
         <TableContainer>
-          <Table size="small" aria-label="Ürünler">
+          <Table size="small" aria-label="Ürünler" sx={{ '& td, & th': { px: 1 }, '& th': { whiteSpace: 'nowrap' } }}>
             <TableHead>
               <TableRow>
                 {sortable && (
-                  <TableCell padding="checkbox">
-                    <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                  <TableCell padding="checkbox" sx={{ position: 'relative' }}>
+                    <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
                       Sıra
                     </Box>
                   </TableCell>
                 )}
                 <TableCell>Ürün</TableCell>
                 {!sales && <TableCell>Kategori</TableCell>}
-                <TableCell align="right">Fiyat</TableCell>
-                <TableCell align="right">KDV</TableCell>
-                <TableCell align="right">Maliyet</TableCell>
-                <TableCell>Marj</TableCell>
+                <TableCell align="right">Fiyat · KDV</TableCell>
+                <TableCell>Maliyet ve marj</TableCell>
                 {sales && <TableCell align="right">{`${sales.days} gün (adet · pay)`}</TableCell>}
-                <TableCell>Durum</TableCell>
-                <TableCell align="right">
-                  <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                <TableCell>Satışta</TableCell>
+                <TableCell align="right" sx={{ position: 'relative' }}>
+                  <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
                     İşlemler
                   </Box>
                 </TableCell>
@@ -993,24 +1001,29 @@ function ItemList({
                             {[i.code && `Kod ${i.code}`, i.barcode && `Barkod ${i.barcode}`].filter(Boolean).join(' · ')}
                           </Typography>
                         )}
-                        {(i.kind === 'SET' || i.optionGroupIds.length > 0) && (
-                          <Box sx={{ mt: 0.5 }}>
+                        {(i.kind === 'SET' || i.optionGroupIds.length > 0 || own(i) > 0) && (
+                          <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                             <KindBadges item={i} />
-                          </Box>
+                            {own(i) > 0 && <StatusBadge status="info" label={`${own(i)} şube fiyatı`} />}
+                          </Stack>
                         )}
                       </Box>
                     </Stack>
                   </TableCell>
                   {!sales && <TableCell>{catName(i.menuCategoryId)}</TableCell>}
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {fmtMoney(i.price)}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      KDV {taxLabel(i.taxRateBp)}
+                    </Typography>
                   </TableCell>
-                  <TableCell align="right">{taxLabel(i.taxRateBp)}</TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {i.kind === 'SET' ? (i.setCost ? costRange(i.setCost) : '—') : i.recipe?.cost != null ? fmtMoney(i.recipe.cost) : '—'}
-                  </TableCell>
-                  <TableCell>
+                  <TableCell sx={{ maxWidth: 170 }}>
                     <Stack spacing={0.5} alignItems="flex-start">
+                      {(i.kind === 'SET' ? i.setCost : i.recipe?.cost != null) && (
+                        <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          Maliyet {i.kind === 'SET' ? costRange(i.setCost!) : fmtMoney(i.recipe!.cost!)}
+                        </Typography>
+                      )}
                       <MarginBadge item={i} />
                       {recipeHint(i)}
                     </Stack>

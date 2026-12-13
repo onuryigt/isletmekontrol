@@ -362,7 +362,7 @@ describe('toplu fiyatı geri alma (D1b-3)', () => {
       }),
     });
     expect(await screen.findByText(/Son toplu değişiklik/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Geri al' }));
+    await user.click(screen.getByRole('button', { name: 'Son toplu değişikliği geri al' }));
     const dialog = await screen.findByRole('dialog', { name: 'Toplu değişikliği geri al' });
     expect(within(dialog).getByText(/bekleyen 2 ileri tarihli fiyat iptal edilir/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Geri al' }));

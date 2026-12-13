@@ -324,7 +324,7 @@ function CategoryBlock({
               <TableCell>Fiyat (KDV dahil)</TableCell>
               <TableCell>KDV</TableCell>
               <TableCell>
-                <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
                   Durum
                 </Box>
               </TableCell>

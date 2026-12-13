@@ -263,7 +263,7 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
           icon={<UndoIcon />}
           sx={{ mb: 2, alignItems: 'center' }}
           action={
-            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} aria-label="Son toplu değişikliği geri al" sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
               Geri al
             </Button>
           }

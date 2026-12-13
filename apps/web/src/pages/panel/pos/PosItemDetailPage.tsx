@@ -426,7 +426,7 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
       subtitle="Satışta stoktan düşülen malzemeler; maliyet ve kâr marjı buradan hesaplanır."
       action={
         canWrite && !item.archived ? (
-          <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => setTarget(item.recipe ? { kind: 'MENU', recipeId: item.recipe.id } : { kind: 'MENU', recipeId: null, productKey: item.productKey, name: item.name, salePrice: item.price })} sx={{ minHeight: 40 }}>
+          <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => setTarget(item.recipe ? { kind: 'MENU', recipeId: item.recipe.id } : { kind: 'MENU', recipeId: null, productKey: item.productKey, name: item.name, salePrice: item.price })} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
             {item.recipe ? 'Satırları düzenle' : 'Reçete yaz'}
           </Button>
         ) : undefined

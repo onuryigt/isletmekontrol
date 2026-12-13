@@ -275,7 +275,8 @@ describe('satış kataloğu', () => {
       ...signedIn,
       routes: routes(posAccess(), { [`PUT /pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`]: { branchId: BRANCH_ID, price: 9000, available: true, effectivePrice: 9000 } }),
     });
-    await user.click(await screen.findByRole('button', { name: 'Latte şube fiyatları' }));
+    await user.click(await screen.findByRole('button', { name: 'Latte ürünü işlemleri' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Şube fiyatları/ }));
     const dialog = await screen.findByRole('dialog', { name: /Latte: şube fiyatları/ });
     const row = within(dialog).getByRole('form', { name: 'Kadıköy şubesi' });
     await user.type(within(row).getByLabelText('Kendi fiyatı'), '90');
