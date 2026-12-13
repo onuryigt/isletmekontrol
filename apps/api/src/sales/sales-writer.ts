@@ -98,8 +98,20 @@ export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[],
   return { created: fresh.length, ids: pairs.map((p) => p.id), duplicates: sales.filter((s) => existing.has(s.externalId)) };
 }
 
+/**
+ * Şüpheli işlem bildirimi için bakılacak fişler (37. aşama): yeni gelen ve
+ * iptal, iade ya da indirim içerenler ile tamamlanmışken iptale dönenler.
+ * Kuralların kendisi `suspicious.ts` içindedir; burada yalnızca adaylar toplanır.
+ */
+export interface SaleWatch {
+  createdIds: string[];
+  cancelledIds: string[];
+}
+
+const worthWatching = (s: NormalizedSale) => s.status === 'CANCELLED' || s.type === 'RETURN' || s.discountTotal > 0;
+
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
-export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]) {
+export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   // Aynı istekte aynı fiş iki kez geldiyse sonuncusu geçerlidir.
   const last = new Map<string, NormalizedSale>();
@@ -111,22 +123,30 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]) {
     if (id) changed.push({ id, sale: s });
     else fresh.push(s);
   }
+  // insertNew kimlikleri `fresh` ile aynı sırada döner.
   const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
+  const watch: SaleWatch = { createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };
   if (changed.length) {
     const ids = changed.map((c) => c.id);
-    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true } });
+    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true } });
     const prev = new Map(before.map((b) => [b.id, b]));
     await tx.saleItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.salePayment.deleteMany({ where: { saleId: { in: ids } } });
     for (const { id, sale } of changed) {
-      const data = saleData(t, sale);
-      // İptal anı ilk iptal edildiği andır; tekrar gönderimde değişmez.
       const p = prev.get(id);
+      // Tamamlanmış olarak alınmış fiş iptale döndü: "kapandıktan sonra iptal".
+      const closedThenCancelled = sale.status === 'CANCELLED' && p?.status === 'COMPLETED';
+      const data = {
+        ...saleData(t, sale),
+        cancelledAfterClose: sale.status === 'CANCELLED' ? closedThenCancelled || !!p?.cancelledAfterClose : false,
+      };
+      // İptal anı ilk iptal edildiği andır; tekrar gönderimde değişmez.
       if (sale.status === 'CANCELLED' && p?.status === 'CANCELLED') data.cancelledAt = p.cancelledAt;
       await tx.sale.update({ where: { id }, data });
+      if (closedThenCancelled) watch.cancelledIds.push(id);
     }
     await insertChildren(tx, t.accountId, changed);
   }
   await afterWrite(tx, { accountId: t.accountId, sourceId: t.sourceId, saleIds: [...createdIds, ...changed.map((c) => c.id)] });
-  return { created: fresh.length, updated: changed.length };
+  return { created: fresh.length, updated: changed.length, watch };
 }

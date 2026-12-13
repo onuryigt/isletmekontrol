@@ -20,6 +20,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
+import { notifySuspicious } from '../sales/sale-alerts.service';
 import { upsert } from '../sales/sales-writer';
 import { formatTl } from '../sales/targets';
 import { getAdapter } from './adapters';
@@ -175,7 +176,8 @@ export class PosSyncService {
         async (tx) => {
           const written = res.sales.length
             ? await upsert(tx, { accountId, businessId: source.businessId, sourceId, currency: loaded!.source.business.currency }, res.sales)
-            : { created: 0, updated: 0 };
+            : { created: 0, updated: 0, watch: { createdIds: [], cancelledIds: [] } };
+          await notifySuspicious(tx, this.notifications, accountId, written.watch, now);
           for (const z of res.dayCloses) {
             await upsertDayClose(tx, {
               accountId,

@@ -69,11 +69,66 @@ export class SalesExportQueryDto extends SalesQueryDto {
   @IsIn(EXPORT_TABLES) table!: ExportTable;
 }
 
+export const SALES_LIST_KINDS = ['ALL', 'SALE', 'CANCELLED', 'RETURN', 'DISCOUNTED'] as const;
+export type SalesListKind = (typeof SALES_LIST_KINDS)[number];
+const PAYMENT_FILTERS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+
 export class SalesListQueryDto extends SalesQueryDto {
-  /** ALL: hepsi; CANCELLED: iptaller; RETURN: iadeler. */
-  @IsOptional() @IsIn(['ALL', 'CANCELLED', 'RETURN']) kind?: 'ALL' | 'CANCELLED' | 'RETURN';
+  /** ALL: hepsi; SALE: tamamlanmış satışlar; CANCELLED: iptaller; RETURN: iadeler; DISCOUNTED: indirimli fişler. */
+  @IsOptional() @IsIn(SALES_LIST_KINDS) kind?: SalesListKind;
+  /** Fiş numarasında ya da kasadaki fiş kimliğinde arama. */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(60) q?: string;
+  @IsOptional() @IsIn(PAYMENT_FILTERS) method?: (typeof PAYMENT_FILTERS)[number];
+  /** Fişin eşlenmiş personeli (üyelik). */
+  @IsOptional() @IsUUID() staffId?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+}
+
+// ---- Şüpheli işlemler (37. aşama) ----
+
+export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export type SaleAlertKindFilter = (typeof SALE_ALERT_KINDS)[number];
+export const SALE_REVIEW_FILTERS = ['ALL', 'PENDING', 'OK', 'ISSUE'] as const;
+export type SaleReviewFilter = (typeof SALE_REVIEW_FILTERS)[number];
+
+export class SaleAlertsSummaryQueryDto extends SalesQueryDto {
+  @IsOptional() @IsUUID() staffId?: string;
+}
+
+export class SaleAlertsQueryDto extends SaleAlertsSummaryQueryDto {
+  /** CANCELLED bütün iptalleri (sonradan iptaller dahil) getirir. */
+  @IsOptional() @IsIn(SALE_ALERT_KINDS) kind?: SaleAlertKindFilter;
+  /** PENDING: incelenmemiş; OK: sorun yok; ISSUE: sorunlu. */
+  @IsOptional() @IsIn(SALE_REVIEW_FILTERS) review?: SaleReviewFilter;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+}
+
+export const SALE_ALERT_EXPORTS = ['suspicious', 'discount-staff', 'discount-days'] as const;
+export type SaleAlertExport = (typeof SALE_ALERT_EXPORTS)[number];
+
+export class SaleAlertsExportQueryDto extends SaleAlertsQueryDto {
+  @IsIn(SALE_ALERT_EXPORTS) table!: SaleAlertExport;
+}
+
+/** Şubenin şüpheli işlem kuralları. Tutarlar TL; verilmeyen alan olduğu gibi kalır. */
+export class SetSaleAlertSettingsDto {
+  @IsOptional() @IsBoolean() notifyEnabled?: boolean;
+  @IsOptional() @IsBoolean() cancelEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) cancelMinTotal?: number;
+  @IsOptional() @IsBoolean() returnEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) returnMinTotal?: number;
+  @IsOptional() @IsBoolean() discountEnabled?: boolean;
+  /** İndirimin indirimsiz tutara oranı bu yüzdeye ulaşınca şüpheli (1-100). */
+  @IsOptional() @IsInt() @Min(1) @Max(100) discountMinPct?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discountMinTotal?: number;
+}
+
+export class ReviewSaleDto {
+  /** OK: sorun yok; ISSUE: sorunlu (not zorunlu). */
+  @IsIn(['OK', 'ISSUE']) status!: 'OK' | 'ISSUE';
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
 // ---- Kasa bağlantısı (push) ----

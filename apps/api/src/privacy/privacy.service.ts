@@ -304,6 +304,8 @@ export class PrivacyService {
       const productCategories = await tx.productCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] });
       const posMappings = await tx.posMapping.findMany({ orderBy: [{ sourceId: 'asc' }, { kind: 'asc' }, { externalKey: 'asc' }] });
       const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
+      const saleAlertSettings = await tx.saleAlertSettings.findMany({ orderBy: { createdAt: 'asc' } });
+      const saleReviews = await tx.saleReview.findMany({ orderBy: { reviewedAt: 'asc' } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.exported', entityType: 'ACCOUNT', entityId: access.accountId });
       return {
         format: 'isletme-hesap-verisi',
@@ -343,6 +345,8 @@ export class PrivacyService {
         productCategories,
         posMappings,
         posDayCloses,
+        saleAlertSettings,
+        saleReviews,
         tasks,
         leaveRequests: leaves,
         shiftRequests,

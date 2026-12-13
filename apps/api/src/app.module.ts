@@ -53,6 +53,8 @@ import { TimesheetController } from './timesheet/timesheet.controller';
 import { TimesheetService } from './timesheet/timesheet.service';
 import { SalesIngestController, SalesIngestService } from './sales/ingest';
 import { SalesController, SalesSourcesController } from './sales/sales.controller';
+import { SaleAlertsController } from './sales/sale-alerts.controller';
+import { SaleAlertsService } from './sales/sale-alerts.service';
 import { SalesReportsService } from './sales/sales-reports.service';
 import { OverviewController } from './overview/overview.controller';
 import { OverviewService } from './overview/overview.service';
@@ -98,7 +100,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, BonusController, SalesSourcesController, SalesController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, BonusController, SalesSourcesController, SalesController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -121,6 +123,7 @@ function jwtSecret() {
     BonusService,
     SalesSourcesService,
     SalesReportsService,
+    SaleAlertsService,
     PayrollService,
     LaborReportService,
     SalesTargetsService,

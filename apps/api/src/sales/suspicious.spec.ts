@@ -1,0 +1,79 @@
+import { alertMessage, DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
+
+const sale = (o: Partial<Parameters<typeof flagsOf>[0]> = {}) => ({ type: 'SALE' as const, status: 'COMPLETED' as const, total: 10_000, discountTotal: 0, ...o });
+
+describe('şüpheli işlem kuralları', () => {
+  it('sıradan satış şüpheli değildir', () => {
+    expect(flagsOf(sale())).toEqual([]);
+  });
+
+  it('iptal ve kapandıktan sonra iptal ayrılır', () => {
+    expect(flagsOf(sale({ status: 'CANCELLED' }))).toEqual(['CANCELLED']);
+    expect(flagsOf(sale({ status: 'CANCELLED', cancelledAfterClose: true }))).toEqual(['CANCELLED_AFTER_CLOSE']);
+  });
+
+  it('iptal edilmiş fişte indirim ya da iade ayrıca sayılmaz', () => {
+    expect(flagsOf(sale({ status: 'CANCELLED', type: 'RETURN', discountTotal: 9_000 }))).toEqual(['CANCELLED']);
+  });
+
+  it('iade şüphelidir; en az tutarın altındaysa değildir', () => {
+    expect(flagsOf(sale({ type: 'RETURN' }))).toEqual(['RETURN']);
+    expect(flagsOf(sale({ type: 'RETURN', total: 4_999 }), { ...DEFAULT_RULES, returnMinTotal: 5_000 })).toEqual([]);
+    expect(flagsOf(sale({ type: 'RETURN', total: 5_000 }), { ...DEFAULT_RULES, returnMinTotal: 5_000 })).toEqual(['RETURN']);
+  });
+
+  it('indirim oranı indirimsiz tutara göre hesaplanır', () => {
+    expect(discountPct(8_000, 2_000)).toBe(20);
+    expect(discountPct(10_000, 0)).toBe(0);
+    expect(discountPct(0, 5_000)).toBe(100);
+    expect(discountPct(6_667, 3_333)).toBe(33.3);
+  });
+
+  it('yüksek indirim: eşik dahil, altı değil', () => {
+    expect(flagsOf(sale({ total: 8_000, discountTotal: 2_000 }))).toEqual(['HIGH_DISCOUNT']);
+    expect(flagsOf(sale({ total: 8_001, discountTotal: 1_999 }))).toEqual([]);
+    expect(flagsOf(sale({ total: 0, discountTotal: 5_000 }))).toEqual(['HIGH_DISCOUNT']);
+  });
+
+  it('yüksek indirimde en az indirim tutarı da aranır', () => {
+    const rules = { ...DEFAULT_RULES, discountMinTotal: 5_000 };
+    expect(flagsOf(sale({ total: 8_000, discountTotal: 2_000 }), rules)).toEqual([]);
+    expect(flagsOf(sale({ total: 5_000, discountTotal: 5_000 }), rules)).toEqual(['HIGH_DISCOUNT']);
+  });
+
+  it('kapatılan tür hiç işaretlenmez', () => {
+    const off = { ...DEFAULT_RULES, cancelEnabled: false, returnEnabled: false, discountEnabled: false };
+    expect(flagsOf(sale({ status: 'CANCELLED' }), off)).toEqual([]);
+    expect(flagsOf(sale({ type: 'RETURN' }), off)).toEqual([]);
+    expect(flagsOf(sale({ total: 1_000, discountTotal: 9_000 }), off)).toEqual([]);
+  });
+
+  it('iade fişinde indirim kuralı çalışmaz', () => {
+    expect(flagsOf(sale({ type: 'RETURN', total: 1_000, discountTotal: 9_000 }))).toEqual(['RETURN']);
+  });
+});
+
+describe('şüpheli işlem bildirimi metni', () => {
+  it('tek işlemde fişi, tutarı ve kişiyi söyler', () => {
+    const m = alertMessage('Kadıköy', [{ kind: 'CANCELLED', receipt: 'A-12', total: 12_500, discountTotal: 0, staffName: 'Ayşe' }]);
+    expect(m.title).toBe('Kadıköy: fiş iptal edildi');
+    expect(m.body).toBe('Fiş A-12 · 125 TL · Ayşe');
+  });
+
+  it('yüksek indirimde tutarı ve oranı söyler', () => {
+    const m = alertMessage('Kadıköy', [{ kind: 'HIGH_DISCOUNT', receipt: 'A-13', total: 7_500, discountTotal: 2_500, staffName: null }]);
+    expect(m.title).toBe('Kadıköy: yüksek indirim yapıldı');
+    expect(m.body).toBe('Fiş A-13 · 75 TL · indirim 25 TL (%25)');
+  });
+
+  it('birden çok işlemi tek bildirimde özetler', () => {
+    const m = alertMessage('Kadıköy', [
+      { kind: 'CANCELLED', receipt: '1', total: 10_000, discountTotal: 0, staffName: null },
+      { kind: 'CANCELLED', receipt: '2', total: 5_000, discountTotal: 0, staffName: null },
+      { kind: 'RETURN', receipt: '3', total: 2_000, discountTotal: 0, staffName: null },
+      { kind: 'HIGH_DISCOUNT', receipt: '4', total: 6_000, discountTotal: 4_000, staffName: null },
+    ]);
+    expect(m.title).toBe('Kadıköy: 4 şüpheli işlem');
+    expect(m.body).toBe('2 iptal, 1 iade, 1 yüksek indirim · toplam 210 TL');
+  });
+});
