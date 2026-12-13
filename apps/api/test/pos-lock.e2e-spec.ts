@@ -150,7 +150,8 @@ describe('POS-3 düzenleme kirası', () => {
     expect((await get(t.id)).lock).toBeNull();
     t = (await cmd(VeliT2(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
     expect(t.lock).toMatchObject({ membershipId: veli.membershipId, terminalId: t2.id });
-    expect(t.lines[0].quantity).toBe(2);
+    // POS-4: başkasının (ya da kayda geçmiş) kalemiyle birleşmez; yeni taslak kalem açılır.
+    expect(t.lines.map((l: any) => l.quantity)).toEqual([1, 1]);
     // Personel rolü ödeme alabilir (kasa terminali); ödeme sonrası kira boş.
     const paid = (await cmd(VeliT2(), t, { type: 'PAY', paymentMethodId: cash.id })).ticket;
     expect(paid).toMatchObject({ status: 'PAID', lock: null });

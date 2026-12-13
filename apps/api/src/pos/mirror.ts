@@ -15,14 +15,21 @@
  */
 import type { SalePaymentMethod } from '@prisma/client';
 
-import type { NormalizedSale } from '../sales/normalized';
+import type { NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
 import { totalsOf } from './money';
+import type { Pricing } from './pricing';
 
 export interface MirrorTicket {
   id: string;
   number: number;
   branchId: string;
   status: 'OPEN' | 'PAID' | 'CANCELLED';
+  // POS-4
+  discountName?: string | null;
+  discountReason?: string | null;
+  cancelReason?: string | null;
+  cancelNote?: string | null;
+  cancelledByName?: string | null;
   orderType: string;
   openedAt: Date;
   closedAt: Date | null;
@@ -56,6 +63,16 @@ export interface MirrorLine {
   addedByMembershipId: string | null;
   addedByName: string;
   removedAt: Date | null;
+  // POS-4
+  treat?: boolean;
+  discountName?: string | null;
+  discountReason?: string | null;
+  removeKind?: string | null;
+  removeReason?: string | null;
+  removeNote?: string | null;
+  removedByMembershipId?: string | null;
+  removedByName?: string | null;
+  sentAt?: Date | null;
 }
 
 export interface MirrorPayment {
@@ -75,9 +92,12 @@ const STATUS: Record<MirrorTicket['status'], NormalizedSale['status']> = { OPEN:
 /** KDV oranının fişteki adı ("%10"). Eşleme ve KDV raporu bu adı ve oranı görür. */
 export const taxLabelOf = (rateBp: number) => `%${(rateBp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
 
-export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: MirrorPayment[], deviceName: string | null): NormalizedSale {
+export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: MirrorPayment[], deviceName: string | null, pricing?: Pricing): NormalizedSale {
   const active = lines.filter((l) => !l.removedAt);
-  const totals = totalsOf(active);
+  const plain = totalsOf(active);
+  // POS-4: indirim, ikram ve servis ücreti fiyatlamadan; verilmezse (eski çağrı) düz toplam.
+  const totals = pricing ? { total: pricing.total, taxTotal: pricing.taxTotal } : plain;
+  const cancelled = t.status === 'CANCELLED';
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -87,8 +107,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     type: 'SALE',
     status: STATUS[t.status],
     total: totals.total,
-    discountTotal: 0,
+    discountTotal: pricing?.discountTotal ?? 0,
     taxTotal: totals.taxTotal,
+    ...(t.discountName || t.discountReason ? { discountName: t.discountName ?? null, discountReason: t.discountReason ?? null } : {}),
+    ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
     // Masanın garsonu satışın personelidir (varsayılan: adisyonu açan).
     staffId: t.waiterMembershipId ?? t.openedByMembershipId,
     staffName: t.waiterName ?? t.openedByName,
@@ -101,8 +123,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     closedAt: t.closedAt,
     customerRef: t.customerRef,
     tipTotal: 0,
-    serviceCharge: 0,
-    items: saleItems(active),
+    serviceCharge: pricing?.serviceCharge ?? 0,
+    ...(pricing ? { treatTotal: pricing.treatTotal } : {}),
+    items: saleItems(active, pricing),
+    removedItems: removedItems(lines),
     payments: payments.map((p) => ({
       method: p.kind,
       label: p.name,
@@ -118,10 +142,22 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
 type SaleItemOut = NormalizedSale['items'][number];
 
 /** Adisyon satır ağacını satış satırlarına çevirir (sıra korunur). */
-export function saleItems(active: MirrorLine[]): SaleItemOut[] {
+export function saleItems(active: MirrorLine[], pricing?: Pricing): SaleItemOut[] {
   const kids = new Map<string, MirrorLine[]>();
   for (const l of active) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
   const out: SaleItemOut[] = [];
+  // POS-4: satırın indirim/ikram sonrası tutarı; üst kalemin ikram/indirim bilgisi alt satırlarına da geçer.
+  const byId = new Map(active.map((l) => [l.id, l]));
+  const rootOf = (l: MirrorLine): MirrorLine => (l.parentLineId && byId.get(l.parentLineId) ? rootOf(byId.get(l.parentLineId)!) : l);
+  const priced = (l: MirrorLine): Partial<SaleItemOut> => {
+    const p = l.id ? pricing?.lines.get(l.id) : undefined;
+    if (!p) return {};
+    const root = rootOf(l);
+    const disc = p.lineDiscount + p.ticketDiscount;
+    if (p.treat) return { treat: true, grossTotal: p.gross, total: 0 };
+    if (!disc) return {};
+    return { total: p.net, grossTotal: p.gross, discountTotal: disc, discountName: root.discountName ?? null, discountReason: root.discountReason ?? null };
+  };
   const item = (l: MirrorLine, extra: Partial<SaleItemOut>): SaleItemOut => ({
     name: l.name,
     category: l.categoryName,
@@ -130,6 +166,7 @@ export function saleItems(active: MirrorLine[]): SaleItemOut[] {
     quantity: l.quantity,
     unitPrice: l.unitPrice,
     total: totalsOf([l]).total,
+    ...priced(l),
     taxLabel: taxLabelOf(l.taxRateBp),
     taxRateBp: l.taxRateBp,
     staffId: l.addedByMembershipId,
@@ -155,6 +192,39 @@ export function saleItems(active: MirrorLine[]): SaleItemOut[] {
       continue;
     }
     emit(l, false, null);
+  }
+  return out;
+}
+
+/**
+ * POS-4: iptal ve zayi ile çıkarılan kalemler satış kaydında "silinen kalem"
+ * olur (38. aşamanın silinen ürün ve zayi raporları). Taslak (gönderilmeden
+ * çıkarılan) ve taşınan kalemler yazılmaz. Üst kalem ve alt satırları tek
+ * satır: tutar alt ağacın toplamıdır.
+ */
+export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
+  const out: NormalizedRemovedItem[] = [];
+  for (const l of lines) {
+    if (!l.removedAt || l.parentLineId || (l.removeKind !== 'VOID' && l.removeKind !== 'WASTE')) continue;
+    const kids = lines.filter((c) => c.parentLineId === l.id);
+    const total = totalsOf([l, ...kids]).total;
+    out.push({
+      name: l.name,
+      category: l.categoryName,
+      productCode: l.code,
+      quantity: l.quantity,
+      unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
+      total,
+      waste: l.removeKind === 'WASTE',
+      sentToKitchen: !!l.sentAt,
+      reason: l.removeReason ?? null,
+      note: l.removeNote ?? null,
+      removedAt: l.removedAt,
+      removedById: l.removedByMembershipId ?? null,
+      removedByName: l.removedByName ?? null,
+      staffId: l.addedByMembershipId,
+      staffName: l.addedByName,
+    });
   }
   return out;
 }

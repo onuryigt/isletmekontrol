@@ -228,6 +228,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosSettings: 'accountId',
   PosTerminalProfile: 'accountId',
   PosStockOut: 'accountId',
+  // POS-4: adisyon işlemleri ve yerinde onay (docs/pos-4.md).
+  PosReason: 'accountId',
+  PosDiscount: 'accountId',
+  PosOpsPolicy: 'accountId',
+  PosRoleLimit: 'accountId',
+  PosApprovalRule: 'accountId',
+  PosApproval: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
