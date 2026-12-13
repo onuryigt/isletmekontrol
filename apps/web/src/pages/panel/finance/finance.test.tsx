@@ -489,7 +489,8 @@ describe('gider ekranları', () => {
     });
     const daily = await screen.findByRole('table', { name: 'Günlük işletme özeti' });
     expect(within(daily).getByText(/2\.550,00/)).toBeInTheDocument();
-    expect(screen.getByText(/Fire tutarı bu özette yer almaz/)).toBeInTheDocument();
+    expect(screen.getByText(/Fire maliyeti gösterilmiyor: stok modülü kapalı/)).toBeInTheDocument();
+    expect(within(daily).queryByText('Fire')).not.toBeInTheDocument();
     await user.click(within(daily).getByRole('button', { name: /şube kırılımı/ }));
     expect(within(daily).getByText('Kasa verisi')).toBeInTheDocument();
 
@@ -499,5 +500,55 @@ describe('gider ekranları', () => {
     expect(within(screen.getByRole('table', { name: 'Tahmini kâr' })).getByText(/2\.050,00/)).toBeInTheDocument();
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('groupBy')).toBe('day');
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('spread')).toBeNull();
+  });
+
+  it('raporlar: stok açıkken fire maliyeti özete, şube ve gün satırlarına ve gün dökümüne girer (57. aşama)', async () => {
+    const user = userEvent.setup();
+    const cell = { branchId: BRANCH_ID, revenue: 300000, revenueSource: 'TILL', receipts: 84, manualIgnored: false, expenses: 45000, cashExpenses: 15000, net: 255000, closingStatus: 'SUBMITTED', closingId: 'cl-1', diff: 0, verdict: 'OK', wasteCost: 12000, wasteCount: 2, wasteUnpriced: 0 };
+    renderApp('/panel/finans/raporlar', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/reports/daily': {
+          from: '2026-12-01',
+          to: '2026-12-13',
+          branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessName: 'Yılmaz Kafe' }],
+          days: [{ date: '2026-12-12', revenue: 300000, hasRevenue: true, revenueSources: ['TILL'], expenses: 45000, net: 255000, diff: 0, closingsEntered: 1, wasteCost: 12000, wasteCount: 2, branches: [cell] }],
+          byBranch: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', revenue: 300000, expenses: 45000, net: 255000, expenseRatioPct: 15, diff: 0, daysWithRevenue: 1, manualDays: 0, closingsEntered: 1, wasteCost: 12000, wasteRatioPct: 4, wasteCount: 2 }],
+          total: { revenue: 300000, expenses: 45000, net: 255000, expenseRatioPct: 15, diff: 0, wasteCost: 12000, wasteRatioPct: 4, wasteCount: 2, wasteUnpriced: 1 },
+          sourceLabels: { TILL: 'Kasa verisi', MANUAL: 'Elle ciro', NONE: 'Veri yok' },
+          wasteIncluded: true,
+        },
+        'GET /finance/reports/daily/day': {
+          branchId: BRANCH_ID,
+          branchName: 'Kadıköy',
+          businessDate: '2026-12-12',
+          revenue: { source: 'TILL', sourceLabel: 'Kasa verisi', net: 300000, receipts: 84, manualIgnored: false, lines: [], unallocated: 0 },
+          expenseTotal: 45000,
+          otherPayments: [],
+          closing: null,
+          net: 255000,
+          expenses: [],
+          waste: {
+            total: 12000,
+            unpriced: 0,
+            items: [{ id: 'w1', productName: 'Süt', productCode: null, quantity: 2, unit: 'lt', reasonName: 'Bozulma', warehouseName: 'Ana Depo', costAmount: 12000, note: 'Kesildi', createdByName: 'Ayşe Yılmaz' }],
+          },
+        },
+      },
+    });
+    const daily = await screen.findByRole('table', { name: 'Günlük işletme özeti' });
+    expect(screen.getByText('Fire maliyeti')).toBeInTheDocument();
+    expect(screen.getByText(/2 zayi kaydı/)).toBeInTheDocument();
+    expect(screen.getByText(/ciro − giderden ayrıca düşülmez/)).toBeInTheDocument();
+    expect(screen.getByText(/Alış fiyatı bilinmeyen 1 kayıt/)).toBeInTheDocument();
+    expect(within(daily).getByText('Fire')).toBeInTheDocument();
+    expect(within(daily).getAllByText(/120,00/).length).toBeGreaterThan(0);
+    await user.click(within(daily).getByRole('button', { name: /şube kırılımı/ }));
+    await user.click(within(daily).getByRole('button', { name: /ayrıntısı/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Fire: /)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Süt · 2 lt/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Bozulma · Ana Depo · Ayşe Yılmaz · Kesildi/)).toBeInTheDocument();
   });
 });

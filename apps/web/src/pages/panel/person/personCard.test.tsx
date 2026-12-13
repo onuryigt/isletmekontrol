@@ -24,6 +24,8 @@ describe('personel kartı', () => {
       'Belgeler2',
       'Özlük bilgileri1',
       'Hesap',
+      'İK karnesi',
+      'İzin istisnaları',
     ]);
     // Künye: şu anki durum ve birim adları ay görünümünün yanıtından gelir.
     expect(screen.getByText(/İşte · Kadıköy · giriş/)).toBeInTheDocument();

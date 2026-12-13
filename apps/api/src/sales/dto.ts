@@ -71,6 +71,9 @@ export class SalesExportQueryDto extends SalesQueryDto {
   @IsIn(EXPORT_TABLES) table!: ExportTable;
 }
 
+export const SALES_LIST_SORTS = ['soldAt', 'total', 'discount', 'table', 'guests', 'openedAt', 'closedAt', 'receipt'] as const;
+export type SalesListSort = (typeof SALES_LIST_SORTS)[number];
+
 export const SALES_LIST_KINDS = ['ALL', 'SALE', 'CANCELLED', 'RETURN', 'DISCOUNTED', 'OPEN'] as const;
 export type SalesListKind = (typeof SALES_LIST_KINDS)[number];
 const PAYMENT_FILTERS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
@@ -85,6 +88,14 @@ export class SalesListQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
   /** Fiş numarasında ya da kasadaki fiş kimliğinde arar. */
   @IsOptional() @IsString() @MaxLength(60) q?: string;
+  /** Sıralama (57. aşama): satış zamanı (varsayılan), tutar, indirim, masa, kişi sayısı, açılış, kapanış. */
+  @IsOptional() @IsIn(SALES_LIST_SORTS) sort?: SalesListSort;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
+}
+
+/** Fiş listesinin dışa aktarımı: listedeki süzgeç ve sıralama, bütün satırlar (en fazla 20.000). */
+export class SalesListExportQueryDto extends SalesListQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
 /** Tek ürünün satış ayrıntısı: ad, satış satırındaki adla birebir. */
@@ -227,6 +238,8 @@ export class PushSaleDto {
   @IsOptional() @IsString() @MaxLength(80) tableSection?: string;
   /** Kişi sayısı (kuver). */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) guestCount?: number;
+  /** 55. aşama: sadakat müşterisi, telefon numarası ya da üye kart kodu. Ham telefon saklanmaz. */
+  @IsOptional() @IsString() @MaxLength(40) customer?: string;
   /** Satış kanalı: kasadaki adı (ör. "Salon", "Paket", platform adı). */
   @IsOptional() @IsString() @MaxLength(80) channel?: string;
   /** DINE_IN (masa), TAKEAWAY (gel-al), DELIVERY (paket) ya da kasadaki yazısı ("Paket servis"). */
@@ -339,6 +352,7 @@ export const DEPTH_REPORTS = [
   'days-side',
   'covers',
   'tables',
+  'tables-none',
   'table-history',
   'removed',
   'price-changes',
@@ -364,6 +378,11 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsString() @MaxLength(200) staff?: string;
   @IsOptional() @IsString() @MaxLength(200) category?: string;
   @IsOptional() @IsString() @MaxLength(200) product?: string;
+  /**
+   * Çoklu ürün seçimi (57. aşama): ürün anahtarları virgülle ayrılır, her
+   * anahtar ayrıca adres kodlamasıyla yazılır (anahtarın içindeki virgül %2C olur).
+   */
+  @IsOptional() @IsString() @MaxLength(6000) products?: string;
   @IsOptional() @IsUUID() groupId?: string;
   @IsOptional() @IsString() @MaxLength(120) device?: string;
   @IsOptional() @IsString() @MaxLength(120) channel?: string;

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { audit } from '../audit/audit';
+import { audit, AUDIT_ACTIONS } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import {
@@ -360,6 +360,72 @@ export class RecurringCostsService {
       const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
       const tags = await tagsOf(tx, 'RECURRING_COST', [id]);
       return this.costView(updated, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage: true, tags: tags.get(id) ?? [] });
+    });
+  }
+
+  /**
+   * Sabit gider detayı (57. aşama): tanım, bütün ödeme takvimi (ödenen,
+   * bekleyen, atlanan), toplamlar, belgeler, bağlı cari ve değişiklik geçmişi.
+   */
+  detail(access: Access, id: string) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const c = await tx.recurringCost.findUnique({ where: { id }, include: COST_INCLUDE });
+      if (!c) throw new NotFoundException('Sabit gider bulunamadı.');
+      const branch = await coveredBranch(tx, access, c.branchId, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+      const canManage = access.coversBranch('FINANCE_MANAGE', branch);
+      const today = businessToday(branch, this.now());
+      if (!readOnlyRequest() && !c.archivedAt) await this.topUp(tx, [branch]);
+      const occ = await tx.recurringCostOccurrence.findMany({ where: { recurringCostId: id }, include: OCC_INCLUDE, orderBy: [{ dueDate: 'desc' }, { createdAt: 'desc' }], take: 1000 });
+      const items = occ.map((o) => this.occView(o, today, canManage));
+      const expenseIds = items.map((i) => i.expenseId).filter((x): x is string => !!x);
+      const expenses = expenseIds.length
+        ? await tx.expense.findMany({ where: { id: { in: expenseIds } }, select: { id: true, amount: true, businessDate: true, paymentMethod: true, deletedAt: true } })
+        : [];
+      const expenseOf = new Map(expenses.map((e) => [e.id, e]));
+      const expenseDocs = await documentsOf(tx, 'EXPENSE', expenseIds);
+      const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
+      const tags = await tagsOf(tx, 'RECURRING_COST', [id]);
+      const supplier = c.supplierId ? await tx.ledgerParty.findUnique({ where: { id: c.supplierId }, select: { id: true, name: true, archivedAt: true } }) : null;
+      const logs = await tx.auditLog.findMany({ where: { entityType: 'RECURRING_COST', entityId: id }, orderBy: { createdAt: 'desc' }, take: 50 });
+      const actorIds = [...new Set(logs.map((l) => l.actorUserId).filter((x): x is string => !!x))];
+      const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true } }) : [];
+      const actorOf = new Map(actors.map((u) => [u.id, u.fullName]));
+      const sum = (f: (i: (typeof items)[number]) => boolean) => items.filter(f).reduce((a, i) => a + i.amount, 0);
+      const count = (f: (i: (typeof items)[number]) => boolean) => items.filter(f).length;
+      // Ödenen tutar, ödeme sırasında doğan giderin gerçek tutarıdır (planlanandan farklı girilmiş olabilir).
+      const paidAmount = (i: (typeof items)[number]) => {
+        const e = i.expenseId ? expenseOf.get(i.expenseId) : undefined;
+        return e && !e.deletedAt ? e.amount : i.amount;
+      };
+      const paid = items.filter((i) => i.status === 'PAID');
+      const lastPaid = paid.length ? paid.reduce((a, i) => (i.dueDate > a.dueDate ? i : a)) : null;
+      return {
+        cost: this.costView(c, { nextDue: await this.nextDue(tx, id), documents: docs.get(id) ?? [], canManage, tags: tags.get(id) ?? [] }),
+        today,
+        monthlyEstimate: c.archivedAt ? 0 : monthlyEquivalent(c),
+        supplier: supplier ? { id: supplier.id, name: supplier.name, archived: !!supplier.archivedAt } : null,
+        totals: {
+          paid: paid.reduce((a, i) => a + paidAmount(i), 0),
+          paidCount: paid.length,
+          pending: sum((i) => i.status === 'PENDING'),
+          pendingCount: count((i) => i.status === 'PENDING'),
+          overdue: sum((i) => i.overdue),
+          overdueCount: count((i) => i.overdue),
+          skippedCount: count((i) => i.status === 'SKIPPED'),
+          upcoming30: sum((i) => i.status === 'PENDING' && i.dueDate >= today && i.dueDate <= plusDays(today, 30)),
+          lastPaidDate: lastPaid?.dueDate ?? null,
+          lastPaidAmount: lastPaid ? paidAmount(lastPaid) : null,
+        },
+        occurrences: items.map((i) => {
+          const e = i.expenseId ? expenseOf.get(i.expenseId) : undefined;
+          return {
+            ...i,
+            expense: e ? { id: e.id, amount: e.amount, businessDate: dayOf(e.businessDate), paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey], deleted: !!e.deletedAt, documents: (expenseDocs.get(e.id) ?? []).length } : null,
+          };
+        }),
+        history: logs.map((l) => ({ id: l.id, action: l.action, label: (AUDIT_ACTIONS as Record<string, string>)[l.action] ?? l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),
+      };
     });
   }
 

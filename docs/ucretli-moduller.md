@@ -1,6 +1,6 @@
 # Ücretli modüller
 
-Modüller (Satış ve kasa, Prim ve hedef, Kasa bağlantı merkezi, Gider ve kasa) artık abonelikte
+Modüller (Satış ve kasa, Prim ve hedef, Kasa bağlantı merkezi, Gider ve kasa, Stok, Veri API'si ve dış bağlantılar) artık abonelikte
 ayrı ücretlendirilir. Temel paket (personel, vardiya, puantaj, izin, görev,
 bildirim) şube sayısına göre ücretlenir; seçilen her modül şube başına ayrıca
 eklenir.
@@ -35,7 +35,8 @@ modülleri yazar: kimse hiçbir şey kaybetmez.
 
 Varsayılan modül fiyatları **öneridir** (şube başına aylık, KDV hariç):
 Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
-Gider ve kasa ₺340, Stok ₺360.
+Gider ve kasa ₺340, Stok ₺360, Veri API'si ve dış bağlantılar ₺190,
+Sadakat ₺290.
 Gerçek fiyatlar `BILLING_PRICING_JSON` içinde `modulePricesKurus` ile verilir,
 ör. `{"modulePricesKurus":{"SALES":34900}}` (verilmeyenler varsayılanda kalır).
 
@@ -69,3 +70,40 @@ hesap sahibi belirler; belirlenince `BILLING_PRICING_JSON` içinde
 transferi ve tüketim raporu aynı modülün içine eklendi (`docs/asama-50.md`);
 ayrı bir modül ya da ayrı bir fiyat yoktur. Transferin irsaliye ve faturaları
 yalnızca Gider ve kasa modülü de açıksa oluşur.
+
+## Veri API'si ve dış bağlantılar modülü (52. aşama)
+
+`API_ACCESS` anahtarlı **Veri API'si ve dış bağlantılar** modülü (hesap
+düzeyinde API anahtarları, `/v1` okuma ve yazma uçları, kullanım ve yazma
+kayıtları; `docs/asama-52.md`) diğer modüllerle aynı kurallara uyar:
+varsayılan kapalıdır, denemede denenebilir, abonelikte satın alınmadıysa
+kilitlidir. Başka bir modül gerektirmez; satış uçları Satış ve kasa, stok ucu
+Stok modülü açıksa çalışır. Kapalıyken `/v1` istekleri `403 MODULE_DISABLED`
+döner; anahtarlar ve kayıtlar silinmez.
+
+Kasa anahtarlarıyla satış gönderme, yerel kasa ajanı ve olay günlüğü bu
+modüle bağlı değildir (Satış ve kasa ile Kasa bağlantı merkezi modüllerinin
+parçasıdır).
+
+Fiyatı **yer tutucudur**: şube başına aylık ₺190 (KDV hariç). Gerçek fiyat
+belirlenince `BILLING_PRICING_JSON` içinde
+`{"modulePricesKurus":{"API_ACCESS":…}}` ile verilir.
+
+## Sadakat modülü (55. aşama)
+
+`LOYALTY` anahtarlı **Sadakat** modülü (damga kartı, para puan ya da yüzde
+indirim programı, üyeler, puan verme ve ödül kullandırma, hareketler, rapor;
+`docs/asama-55.md`) diğer modüllerle aynı kurallara uyar: varsayılan
+kapalıdır, denemede denenebilir, abonelikte satın alınmadıysa kilitlidir.
+Başka bir modül gerektirmez. Satış alımından kendiliğinden puan yazmak için
+Satış ve kasa, müşteri cari kartındaki sadakat sekmesi için Gider ve kasa
+modülü de açık olmalıdır; bunlar yoksa puan kasada personel ekranından
+verilir.
+
+Fiyatı **öneridir**: şube başına aylık ₺290 (KDV hariç). Gerçek fiyat
+belirlenince `BILLING_PRICING_JSON` içinde
+`{"modulePricesKurus":{"LOYALTY":…}}` ile verilir.
+
+55. aşamanın e-Belge, fatura satırı eşleşmeleri ve belgeden okuma
+özellikleri Gider ve kasa modülünün içindedir; ayrı bir modül ya da ayrı bir
+fiyat yoktur. Satır eşleşmeleri ayrıca Stok modülünü ister.

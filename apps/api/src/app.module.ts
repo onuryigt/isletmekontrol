@@ -38,12 +38,15 @@ import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { FINANCE_CONTROLLERS, FINANCE_PROVIDERS } from './finance/finance.parts';
 import { STOCK_CONTROLLERS, STOCK_PROVIDERS } from './stock/stock.parts';
+import { EBELGE_CONTROLLERS, EBELGE_PROVIDERS } from './finance/e-belge/ebelge.parts';
+import { LOYALTY_CONTROLLERS, LOYALTY_PROVIDERS } from './loyalty/loyalty.parts';
 import { INSPECTION_CONTROLLERS, INSPECTION_PROVIDERS } from './inspections/inspections.parts';
 import { MAIL_SENDER, mailSenderFromEnv } from './mail/mail';
 import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personnel.providers';
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
 import { LEAVE_TERMS_CONTROLLERS, LEAVE_TERMS_PROVIDERS } from './workforce/leave-terms.controller';
 import { PHASE53_CONTROLLERS, PHASE53_PROVIDERS } from './overview/mobile.providers';
+import { API_ACCESS_CONTROLLERS, API_ACCESS_PROVIDERS } from './api-access/api-access.parts';
 import { PHASE41_CONTROLLERS, PHASE41_PROVIDERS } from './workforce/phase41.parts';
 import { AuditService } from './audit/audit.service';
 import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
@@ -87,6 +90,7 @@ import { HrReportService } from './staff-payments/hr-report.service';
 import { PayEstimatesService } from './staff-payments/pay-estimates.service';
 import { StaffPaymentStorage } from './staff-payments/staff-payment-storage';
 import { STAFF_PAYMENT_CONTROLLERS } from './staff-payments/staff-payments.controller';
+import { PHASE54_CONTROLLERS, PHASE54_PROVIDERS } from './account/phase54';
 import { StaffPaymentsService } from './staff-payments/staff-payments.service';
 import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
@@ -108,6 +112,7 @@ import { OnboardingService } from './onboarding/onboarding.service';
 import { PurgeScheduler } from './privacy/purge.scheduler';
 import { HealthController } from './health/health.controller';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
+import { PHASE51_CONTROLLERS, PHASE51_PROVIDERS } from './phase51.providers';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -127,7 +132,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...PHASE53_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -145,6 +150,7 @@ function jwtSecret() {
     ...PHASE41_PROVIDERS,
     ...LEAVE_TERMS_PROVIDERS,
     ...PHASE53_PROVIDERS,
+    ...API_ACCESS_PROVIDERS,
     ...PERSONNEL_PROVIDERS,
     NotificationsService,
     NotificationOutboxScheduler,
@@ -192,7 +198,10 @@ function jwtSecret() {
     PlatformViewService,
     ...FINANCE_PROVIDERS,
     ...STOCK_PROVIDERS,
+    ...EBELGE_PROVIDERS,
+    ...LOYALTY_PROVIDERS,
     ...INSPECTION_PROVIDERS,
+    ...PHASE51_PROVIDERS,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
@@ -214,6 +223,7 @@ function jwtSecret() {
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: RATE_LIMITER, useFactory: () => rateLimiterFromEnv() },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
+    ...PHASE54_PROVIDERS,
   ],
 })
 export class AppModule {}

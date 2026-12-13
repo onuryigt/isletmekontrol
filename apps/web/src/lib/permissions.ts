@@ -56,7 +56,12 @@ export type PermissionKey =
   | 'INSPECTION_PERFORM'
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
-  | 'STOCK_TRANSFER';
+  | 'STOCK_TRANSFER'
+  | 'AUDIT_VIEW'
+  | 'SUPPORT_CREATE'
+  | 'LOYALTY_MANAGE'
+  | 'LOYALTY_OPERATE'
+  | 'API_MANAGE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -128,6 +133,9 @@ const MANAGEMENT: PermissionKey[] = [
   'INSPECTION_VIEW',
   'STOCK_COUNT',
   'STOCK_TRANSFER',
+  'LOYALTY_MANAGE',
+  'API_MANAGE',
+  'AUDIT_VIEW',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

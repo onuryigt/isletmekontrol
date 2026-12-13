@@ -8,7 +8,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtMoneyWhole } from '../../lib/format';
-import { MODULE_LABEL, type ModuleKey } from '../../lib/modules';
+import { categoryOfSlug, MODULE_CATEGORIES, MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { can } from '../../lib/permissions';
 import { useModules } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
@@ -25,6 +25,10 @@ const OFF_TEXT: Record<string, string> = {
     'Gider, sabit maliyet ve kasa kapanışı ekranları menüden kalkar; eksik gün sonu hatırlatması ve gün sonu e-postası gitmez. Kayıtlar silinmez; modülü yeniden açınca kaldığı yerden görünür.',
   STOCK:
     'Stok ekranları menüden kalkar, kritik stok bildirimi gitmez. Ürün kartları, depo bakiyeleri ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.',
+  LOYALTY:
+    'Sadakat ekranları menüden kalkar, satışlardan puan kazanımı durur. Üyeler, bakiyeler ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.',
+  API_ACCESS:
+    "Veri API'si anahtarlarıyla yapılan istekler reddedilir (MODULE_DISABLED) ve API sayfası menüden kalkar. Anahtarlar ve kullanım kayıtları silinmez; modülü yeniden açınca anahtarlar yeniden çalışır. Kasa anahtarlarıyla satış gönderme bu modüle bağlı değildir.",
 };
 
 type Status = { label: string; color: 'success' | 'info' | 'default' | 'warning' };
@@ -56,8 +60,20 @@ export function ModulesPage() {
   const canManage = can(access, 'ACCOUNT_MANAGE');
   const isOwner = !!access?.role.isOwner;
   // Menüdeki "Paketinizde yok · Ekle" buraya ?modul=<anahtar> ile gelir.
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const wanted = search.get('modul');
+  // Kategori süzgeci adres çubuğunda durur (57. aşama): ?kategori=satis
+  const category = categoryOfSlug(search.get('kategori'));
+  const pickCategory = (slug: string | null) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (slug) next.set('kategori', slug);
+        else next.delete('kategori');
+        return next;
+      },
+      { replace: true },
+    );
   const wantedRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     wantedRef.current?.scrollIntoView?.({ block: 'center' });
@@ -77,9 +93,11 @@ export function ModulesPage() {
     else toggle.mutate({ key: m.key, enabled: true });
   };
 
-  const list = modules.data ?? [];
-  const trial = list.some((m) => m.basis === 'TRIAL');
-  const subscribed = list.some((m) => m.basis === 'SUBSCRIPTION');
+  const all = modules.data ?? [];
+  const trial = all.some((m) => m.basis === 'TRIAL');
+  const subscribed = all.some((m) => m.basis === 'SUBSCRIPTION');
+  const counts = MODULE_CATEGORIES.map((c) => ({ ...c, count: all.filter((m) => m.category === c.key).length })).filter((c) => c.count > 0);
+  const list = category ? all.filter((m) => m.category === category.key) : all;
 
   return (
     <>
@@ -91,17 +109,35 @@ export function ModulesPage() {
         </Alert>
       )}
       <ErrorAlert error={modules.error ?? (confirmOff ? null : toggle.error)} />
+      {counts.length > 1 && (
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Kategoriler">
+          <Chip label={`Hepsi (${all.length})`} color={category ? 'default' : 'primary'} variant={category ? 'outlined' : 'filled'} aria-pressed={!category} onClick={() => pickCategory(null)} />
+          {counts.map((c) => {
+            const active = category?.key === c.key;
+            return <Chip key={c.key} label={`${c.label} (${c.count})`} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => pickCategory(c.slug)} />;
+          })}
+        </Stack>
+      )}
       {modules.isPending ? (
         <Loading />
-      ) : !list.length ? (
+      ) : !all.length ? (
         <EmptyState title="Açılabilecek modül yok" />
+      ) : !list.length ? (
+        <EmptyState
+          title={`${category?.label ?? 'Bu'} kategorisinde modül yok`}
+          action={
+            <Button variant="outlined" onClick={() => pickCategory(null)}>
+              Bütün modülleri göster
+            </Button>
+          }
+        />
       ) : (
         <Stack spacing={2}>
           {list.map((m) => {
             const available = m.available ?? true;
             const st = moduleStatus(m);
             const highlighted = m.key === wanted && !m.enabled;
-            const missing = (m.requires ?? []).filter((r) => !list.find((x) => x.key === r)?.enabled);
+            const missing = (m.requires ?? []).filter((r) => !all.find((x) => x.key === r)?.enabled);
             return (
               <Card
                 key={m.key}
@@ -124,6 +160,11 @@ export function ModulesPage() {
                           </Typography>
                           <Chip size="small" color={st.color} label={st.label} />
                         </Stack>
+                        {m.categoryLabel && (
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {m.categoryLabel}
+                          </Typography>
+                        )}
                         <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                           {m.description}
                         </Typography>

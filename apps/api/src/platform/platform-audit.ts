@@ -31,6 +31,21 @@ export const PLATFORM_ACTIONS = {
   'view.started': 'Salt okunur görüntüleme başladı',
   'view.ended': 'Salt okunur görüntüleme bitti',
   'view.request': 'Görüntüleme sırasında sayfa açıldı',
+  // Destek kutusu (54. aşama)
+  'support.listed': 'Destek talepleri görüntülendi',
+  'support.viewed': 'Destek talebi görüntülendi',
+  'support.replied': 'Destek talebi yanıtlandı',
+  'support.status_changed': 'Destek talebinin durumu değişti',
+  'support.attachment_viewed': 'Destek talebinin eki açıldı',
+  // Yenilikler (51. aşama)
+  'release_note.created': 'Yenilik taslağı oluşturuldu',
+  'release_note.updated': 'Yenilik düzenlendi',
+  'release_note.published': 'Yenilik yayımlandı',
+  'release_note.unpublished': 'Yenilik taslağa alındı',
+  'release_note.archived': 'Yenilik arşivlendi',
+  'release_note.restored': 'Yenilik arşivden çıkarıldı',
+  'release_note.deleted': 'Yenilik taslağı silindi',
+  'release_note.notified': 'Yenilik bildirimi hesaplara gönderildi',
   // Sunucudaki scripts/platform-admin.js komutları
   'cli.admin_added': 'Sunucudan yönetici eklendi',
   'cli.admin_removed': 'Sunucudan yönetici kaldırıldı',

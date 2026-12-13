@@ -46,15 +46,27 @@ export interface SourceHealth {
  * Kaynağın tek bakışta durumu. Sıra önemli: durdurulmuş bağlantı uyarı
  * vermez; çekme hatası veri gecikmesinden önce gelir, çünkü nedenidir.
  */
-export function sourceHealth(s: Pick<PosSource, 'kind' | 'stale' | 'lastDataAt' | 'sync'>): SourceHealth {
+export function sourceHealth(s: Pick<PosSource, 'kind' | 'stale' | 'lastDataAt' | 'sync'> & Partial<Pick<PosSource, 'paused' | 'down'>>): SourceHealth {
+  if (s.paused) return { status: 'locked', label: 'Duraklatıldı' };
   if (s.kind === 'PULL' && s.sync) {
     if (s.sync.paused) return { status: 'locked', label: 'Durduruldu' };
     if (s.sync.failures > 0 || (s.sync.lastError && !s.sync.lastOkAt)) return { status: 'critical', label: 'Bağlantı hatası' };
     if (!s.sync.lastAt) return { status: 'info', label: 'İlk çekme bekleniyor' };
   }
-  if (!s.lastDataAt) return { status: 'info', label: 'Henüz veri yok' };
+  if (!s.lastDataAt) return { status: s.down ? 'critical' : 'info', label: s.down ? 'Koptu' : 'Henüz veri yok' };
+  if (s.down) return { status: 'critical', label: 'Koptu' };
   if (s.stale) return { status: 'behind', label: 'Veri gecikiyor' };
   return { status: 'ahead', label: 'Güncel' };
+}
+
+/** Son 24 saatin kısa özeti: "12 kabul, 1 ret". Hiç olay yoksa boş. */
+export function countersText(c: { accepted: number; rejected: number; dryRun: number } | null | undefined): string {
+  if (!c) return '';
+  const parts: string[] = [];
+  if (c.accepted) parts.push(`${c.accepted.toLocaleString('tr-TR')} kabul`);
+  if (c.rejected) parts.push(`${c.rejected.toLocaleString('tr-TR')} ret`);
+  if (c.dryRun) parts.push(`${c.dryRun.toLocaleString('tr-TR')} deneme`);
+  return parts.join(', ');
 }
 
 /** "12 dk önce", "3 sa önce", "2 gün önce". */

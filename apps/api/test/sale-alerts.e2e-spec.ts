@@ -155,7 +155,8 @@ describe('fişler ve şüpheli işlemler', () => {
       expect(by.S3).toMatchObject({ type: 'RETURN', total: 2000, flags: ['RETURN'] });
       expect(by.S2).toMatchObject({ status: 'CANCELLED', flags: ['CANCELLED'], paidTotal: null, staffName: 'Ayşe Kasa' });
       expect(by.S1).toMatchObject({ status: 'CANCELLED', flags: ['CANCELLED_AFTER_CLOSE'], cancelledAfterClose: true });
-      expect(res.body.sums).toEqual({ total: 10000 + 5000 + 2000 + 7000 + 9500 + 4000 + 30000 + 6000, discountTotal: 3500 });
+      // 57. aşama: toplamlara kişi sayısı da eklendi (bu fişlerde kişi sayısı girilmedi).
+      expect(res.body.sums).toEqual({ total: 10000 + 5000 + 2000 + 7000 + 9500 + 4000 + 30000 + 6000, discountTotal: 3500, guests: 0 });
     });
 
     it('türe, fiş numarasına, ödeme tipine göre süzer', async () => {

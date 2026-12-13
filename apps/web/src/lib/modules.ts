@@ -7,7 +7,7 @@
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
 
-export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK';
+export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
@@ -15,6 +15,8 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   POS_HUB: 'Kasa bağlantı merkezi',
   FINANCE: 'Gider ve kasa',
   STOCK: 'Stok',
+  LOYALTY: 'Sadakat',
+  API_ACCESS: "Veri API'si ve dış bağlantılar",
 };
 
 const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
@@ -39,9 +41,28 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   STOCK_ADJUST: 'STOCK',
   STOCK_COUNT: 'STOCK',
   STOCK_TRANSFER: 'STOCK',
+  LOYALTY_MANAGE: 'LOYALTY',
+  LOYALTY_OPERATE: 'LOYALTY',
+  API_MANAGE: 'API_ACCESS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
+
+/**
+ * Modül kategorileri (57. aşama); sunucudaki MODULE_CATEGORIES ile aynı.
+ * Adres çubuğunda ?kategori=<slug> olarak durur.
+ */
+export const MODULE_CATEGORIES = [
+  { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
+  { key: 'staff', slug: 'personel', label: 'Personel' },
+  { key: 'finance', slug: 'finans', label: 'Finans ve stok' },
+  { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
+] as const;
+
+export type ModuleCategoryKey = (typeof MODULE_CATEGORIES)[number]['key'];
+
+/** Adresteki kategori adından kategori; tanınmayan ad hepsini gösterir. */
+export const categoryOfSlug = (slug: string | null) => MODULE_CATEGORIES.find((c) => c.slug === slug);
 
 /** Modül açık mı? Sunucu modül bilgisi göndermiyorsa açık sayılır. */
 export function moduleOn(access: MyAccess | undefined | null, module: ModuleKey): boolean {

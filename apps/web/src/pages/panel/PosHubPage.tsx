@@ -60,19 +60,23 @@ import {
   MAPPING_KINDS,
   minutesText,
   parseTl,
+  countersText,
   sourceHealth,
   unmappedText,
   unmappedTotal,
 } from '../../lib/posHub';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { AgentsTab, EventsTab } from './posAgent';
 import { coveredBranches, missingZDays, missingZText, nextSyncText, reconcileSummary, reconcileText, worstText } from './posHubInsights';
 
-type TabKey = 'kaynaklar' | 'eslemeler' | 'mutabakat';
+type TabKey = 'kaynaklar' | 'eslemeler' | 'mutabakat' | 'ajan' | 'olaylar';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'kaynaklar', label: 'Kaynaklar' },
   { key: 'eslemeler', label: 'Eşlemeler' },
   { key: 'mutabakat', label: 'Gün sonu mutabakatı' },
+  { key: 'ajan', label: 'Yerel ajan' },
+  { key: 'olaylar', label: 'Olay günlüğü' },
 ];
 
 const HUB_KEYS = ['pos-hub', 'pos-mappings', 'pos-day-closes', 'pos-flagged', 'sales-sources', 'sales-summary'];
@@ -91,7 +95,7 @@ export function PosHubPage() {
   const [connecting, setConnecting] = useState(false);
   const pullAdapters = overview.data?.adapters ?? [];
 
-  const go = (next: Partial<Record<'sekme' | 'kaynak' | 'gun' | 'sube', string | null>>) => {
+  const go = (next: Partial<Record<'sekme' | 'kaynak' | 'gun' | 'sube' | 'sonuc' | 'tur' | 'kod' | 'bas' | 'bit', string | null>>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
       if (v) p.set(k, v);
@@ -126,8 +130,13 @@ export function PosHubPage() {
           focus={params.get('kaynak')}
           onConnect={() => setConnecting(true)}
           onMappings={(id) => go({ sekme: 'eslemeler', kaynak: id })}
+          onEvents={(id) => go({ sekme: 'olaylar', kaynak: id })}
         />
       )}
+      {overview.data && tab === 'ajan' && (
+        <AgentsTab sources={overview.data.sources} businesses={businesses.data ?? []} branches={branches.data ?? []} focus={params.get('kaynak')} />
+      )}
+      {overview.data && tab === 'olaylar' && <EventsTab sources={overview.data.sources} params={params} go={go} />}
       {overview.data && tab === 'eslemeler' && <MappingsTab sources={overview.data.sources} sourceId={params.get('kaynak')} onSource={(id) => go({ kaynak: id })} />}
       {overview.data && tab === 'mutabakat' && (
         <ReconcileTab sources={overview.data.sources} branches={branches.data ?? []} day={params.get('gun')} branchId={params.get('sube')} />
@@ -143,7 +152,19 @@ export function PosHubPage() {
 // Kaynaklar
 // ---------------------------------------------------------------------------
 
-function SourcesTab({ overview, focus, onConnect, onMappings }: { overview: PosOverview; focus: string | null; onConnect(): void; onMappings(id: string): void }) {
+function SourcesTab({
+  overview,
+  focus,
+  onConnect,
+  onMappings,
+  onEvents,
+}: {
+  overview: PosOverview;
+  focus: string | null;
+  onConnect(): void;
+  onMappings(id: string): void;
+  onEvents(id: string): void;
+}) {
   const sources = overview.sources;
   const [editing, setEditing] = useState<PosSource | null>(null);
   useEffect(() => {
@@ -166,7 +187,7 @@ function SourcesTab({ overview, focus, onConnect, onMappings }: { overview: PosO
       />
     );
   }
-  const late = sources.filter((s) => s.stale || (s.sync && !s.sync.paused && s.sync.failures > 0)).length;
+  const late = sources.filter((s) => !s.paused && (s.stale || s.down || (s.sync && !s.sync.paused && s.sync.failures > 0))).length;
   const unmapped = sources.reduce((a, s) => a + unmappedTotal(s), 0);
   return (
     <Stack spacing={2}>
@@ -182,7 +203,7 @@ function SourcesTab({ overview, focus, onConnect, onMappings }: { overview: PosO
         </Grid>
       </Grid>
       {sources.map((s) => (
-        <SourceCard key={s.id} source={s} highlighted={s.id === focus} onEdit={() => setEditing(s)} onMappings={() => onMappings(s.id)} />
+        <SourceCard key={s.id} source={s} highlighted={s.id === focus} onEdit={() => setEditing(s)} onMappings={() => onMappings(s.id)} onEvents={() => onEvents(s.id)} />
       ))}
       {editing && <SourceSettingsDialog source={editing} onClose={() => setEditing(null)} />}
     </Stack>
@@ -195,15 +216,30 @@ function kindText(s: PosSource): string {
   return 'CSV/Excel dosyası';
 }
 
-function SourceCard({ source: s, highlighted, onEdit, onMappings }: { source: PosSource; highlighted: boolean; onEdit(): void; onMappings(): void }) {
+function SourceCard({
+  source: s,
+  highlighted,
+  onEdit,
+  onMappings,
+  onEvents,
+}: {
+  source: PosSource;
+  highlighted: boolean;
+  onEdit(): void;
+  onMappings(): void;
+  onEvents(): void;
+}) {
   const health = sourceHealth(s);
   const sync = useAccountMutation<void, { status: string; created?: number; updated?: number; error?: string; done?: boolean } | null>(
     (a) => a.post(`/pos-hub/sources/${s.id}/sync`),
     HUB_KEYS,
   );
   const test = useAccountMutation<void, { message: string }>((a) => a.post(`/pos-hub/sources/${s.id}/test`), []);
-  const pause = useAccountMutation<boolean>((a, paused) => a.patch(`/pos-hub/sources/${s.id}`, { paused }), ['pos-hub']);
+  const [pausing, setPausing] = useState(false);
+  const resume = useAccountMutation<void>((a) => a.post(`/pos-hub/sources/${s.id}/resume`), HUB_KEYS);
+  const paused = !!s.paused || !!s.sync?.paused;
   const missing = unmappedTotal(s);
+  const today = countersText(s.today);
   const syncResult = sync.data;
 
   return (
@@ -217,7 +253,23 @@ function SourceCard({ source: s, highlighted, onEdit, onMappings }: { source: Po
           <span>Son veri: {s.lastDataAt ? `${ago(s.lastDataAt)} (${fmtDateTime(s.lastDataAt)})` : 'henüz gelmedi'}</span>
           <span>{s.salesCount.toLocaleString('tr-TR')} fiş</span>
           <span>{s.staleAfterMinutes ? `${minutesText(s.staleAfterMinutes)} veri gelmezse uyarı` : 'Gecikme uyarısı kapalı'}</span>
+          {s.downAfterMinutes ? <span>{minutesText(s.downAfterMinutes)} sonra "koptu"</span> : null}
         </Stack>
+        {s.kind !== 'FILE' && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} data-testid={`pos-source-today-${s.id}`}>
+            Son 24 saat: {today || 'gönderim yok'}
+            {s.today?.lastErrorCode && s.today.rejected > 0 ? ` (son ret: ${s.today.lastErrorCode})` : ''}
+            {s.agents && s.agents.total > 0
+              ? ` · Yerel ajan: ${s.agents.ok} çalışıyor${s.agents.late ? `, ${s.agents.late} gecikti` : ''}${s.agents.down ? `, ${s.agents.down} koptu` : ''}`
+              : ''}
+          </Typography>
+        )}
+        {s.paused && (
+          <Alert severity="info" sx={{ mt: 1.5 }}>
+            Kaynak {s.pausedAt ? `${ago(s.pausedAt)} ` : ''}duraklatıldı{s.pauseReason ? `: ${s.pauseReason}` : ''}. Bu sürede gelen gönderimler reddedilir ve olay günlüğüne yazılır;
+            yerel ajan veriyi kuyrukta bekletir.
+          </Alert>
+        )}
         {s.sync && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {s.sync.lastRun
@@ -251,7 +303,7 @@ function SourceCard({ source: s, highlighted, onEdit, onMappings }: { source: Po
             Son 30 günde {s.uncategorizedItems30d.toLocaleString('tr-TR')} satış kaleminin kategorisi yok.
           </Typography>
         )}
-        <ErrorAlert error={sync.error ?? test.error ?? pause.error} />
+        <ErrorAlert error={sync.error ?? test.error ?? resume.error} />
         {syncResult && (
           <Alert severity={syncResult.status === 'FAILED' ? 'error' : 'success'} sx={{ mt: 1.5 }} onClose={() => sync.reset()}>
             {syncResult.status === 'OK'
@@ -277,34 +329,77 @@ function SourceCard({ source: s, highlighted, onEdit, onMappings }: { source: Po
               <Button variant="outlined" onClick={() => test.mutate()} disabled={test.isPending}>
                 Bağlantıyı dene
               </Button>
-              <Button onClick={() => pause.mutate(!s.sync?.paused)} disabled={pause.isPending}>
-                {s.sync?.paused ? 'Çekmeyi sürdür' : 'Çekmeyi durdur'}
-              </Button>
             </>
           )}
+          {s.kind !== 'FILE' &&
+            (paused ? (
+              <Button onClick={() => resume.mutate()} disabled={resume.isPending}>
+                {s.kind === 'PULL' ? 'Çekmeyi sürdür' : 'Yeniden aç'}
+              </Button>
+            ) : (
+              <Button onClick={() => setPausing(true)}>{s.kind === 'PULL' ? 'Çekmeyi durdur' : 'Duraklat'}</Button>
+            ))}
           <Button onClick={onMappings}>Eşlemeleri aç</Button>
+          {s.kind !== 'FILE' && <Button onClick={onEvents}>Olay günlüğü</Button>}
           <Button onClick={onEdit}>Ayarları düzenle</Button>
         </Stack>
       </Box>
+      {pausing && <PauseDialog source={s} onClose={() => setPausing(false)} />}
     </SectionCard>
   );
 }
 
 const SYNC_CHOICES = [5, 10, 15, 30, 60, 180];
 const STALE_CHOICES: (number | null)[] = [null, 60, 120, 180, 360, 720, 1440, 2880];
+const DOWN_CHOICES: (number | null)[] = [null, 120, 240, 480, 720, 1440, 2880, 4320];
+
+function PauseDialog({ source, onClose }: { source: PosSource; onClose(): void }) {
+  const [reason, setReason] = useState('');
+  const pause = useAccountMutation<void>((a) => a.post(`/pos-hub/sources/${source.id}/pause`, { reason: reason.trim() || undefined }), HUB_KEYS);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{source.kind === 'PULL' ? 'Çekme durdurulsun mu?' : 'Kaynak duraklatılsın mı?'}</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={pause.error} />
+        <Typography variant="body2" sx={{ mb: 2 }}>
+          {source.kind === 'PULL'
+            ? 'Kasadan satış çekilmez, gecikme ve "koptu" uyarıları gitmez. İstediğiniz an sürdürebilirsiniz.'
+            : 'Kasa programının ve yerel ajanın gönderimleri reddedilir, olay günlüğüne yazılır. Yerel ajan veriyi kuyrukta bekletir; yeniden açınca gönderir. Gecikme uyarıları bu sürede gitmez.'}
+        </Typography>
+        <TextField
+          label="Neden (isteğe bağlı)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          fullWidth
+          inputProps={{ maxLength: 300 }}
+          helperText="Kaynak kartında ve olay günlüğünde görünür."
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" onClick={() => pause.mutate(undefined, { onSuccess: onClose })} disabled={pause.isPending}>
+          {source.kind === 'PULL' ? 'Durdur' : 'Duraklat'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
 
 function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(): void }) {
   const [name, setName] = useState(source.name);
   const [stale, setStale] = useState<number | null>(source.staleAfterMinutes);
+  const [down, setDown] = useState<number | null>(source.downAfterMinutes ?? null);
   const [tolerance, setTolerance] = useState(String(source.reconcileToleranceTl).replace('.', ','));
   const [every, setEvery] = useState(source.sync?.everyMinutes ?? 15);
   const [newKey, setNewKey] = useState('');
   const save = useAccountMutation<Record<string, unknown>>((a, body) => a.patch(`/pos-hub/sources/${source.id}`, body), HUB_KEYS);
   const tol = parseTl(tolerance);
   const staleChoices = STALE_CHOICES.includes(stale) ? STALE_CHOICES : [...STALE_CHOICES, stale];
+  const downChoices = DOWN_CHOICES.includes(down) ? DOWN_CHOICES : [...DOWN_CHOICES, down];
+  const downInvalid = down !== null && stale !== null && down <= stale;
 
   const submit = () => {
-    const body: Record<string, unknown> = { name: name.trim(), staleAfterMinutes: stale, reconcileToleranceTl: tol };
+    const body: Record<string, unknown> = { name: name.trim(), staleAfterMinutes: stale, downAfterMinutes: down, reconcileToleranceTl: tol };
     if (source.kind === 'PULL') {
       body.syncEveryMinutes = every;
       if (newKey.trim()) body.secret = { apiKey: newKey.trim() };
@@ -329,6 +424,24 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
             {staleChoices.map((m) => (
               <MenuItem key={m ?? 'off'} value={m === null ? 'off' : String(m)}>
                 {m === null ? 'Uyarma' : `${minutesText(m)} sonra`}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            label='"Koptu" say'
+            value={down === null ? 'off' : String(down)}
+            onChange={(e) => setDown(e.target.value === 'off' ? null : Number(e.target.value))}
+            error={downInvalid}
+            helperText={
+              downInvalid
+                ? '"Koptu" süresi gecikme uyarısından uzun olmalı.'
+                : 'Bu kadar süre hiç veri gelmezse kaynak "koptu" sayılır ve bir kez bildirim gider. Şubenin kapalı olduğu saatler sayılmaz.'
+            }
+          >
+            {downChoices.map((m) => (
+              <MenuItem key={m ?? 'off'} value={m === null ? 'off' : String(m)}>
+                {m === null ? 'Kullanma' : `${minutesText(m)} sonra`}
               </MenuItem>
             ))}
           </TextField>
@@ -362,7 +475,7 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" onClick={submit} disabled={!name.trim() || tol === null || tol < 0 || tol > 1000 || save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={!name.trim() || tol === null || tol < 0 || tol > 1000 || downInvalid || save.isPending}>
           Kaydet
         </Button>
       </DialogActions>

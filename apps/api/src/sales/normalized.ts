@@ -127,6 +127,8 @@ export interface NormalizedSale {
   tableName?: string | null;
   tableSection?: string | null;
   guestCount?: number | null;
+  /** 55. aşama: müşteri (telefon ya da sadakat kart kodu); yazılırken özetlenir. */
+  customer?: string | null;
   /** Satış kanalı: kasadaki adı. */
   channel?: string | null;
   orderType?: OrderType | null;

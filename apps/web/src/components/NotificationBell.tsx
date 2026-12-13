@@ -52,6 +52,12 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel';
   }
+  // Destek talebine yanıt (54. aşama): talebin yazışması açılır.
+  if (n.kind.startsWith('SUPPORT_')) {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'SUPPORT_TICKET' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return id ? `/panel/destek/${id}` : '/panel/destek';
+  }
   // Gün sonu sayımında fark (33. aşama): ilgili sayım açılır.
   if (n.kind === 'COUNT_VARIANCE') {
     if (variant !== 'panel') return null;
@@ -72,6 +78,11 @@ export function notificationTarget(
   if (n.kind.startsWith('FINANCE_INVOICE_')) {
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
+  }
+  // Gelen e-Fatura (55. aşama): e-Belge ekranı; adres yalnızca işletme kimliğini taşıyabilir.
+  if (n.kind.startsWith('FINANCE_EINVOICE_')) {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/finans\/e-belge(\?businessId=[0-9a-f-]{36})?$/i.test(n.link) ? n.link : '/panel/finans/e-belge';
   }
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
@@ -122,6 +133,11 @@ export function notificationTarget(
   // Haftalık özet (53. aşama): sunucu haftayı bağlantıya yazar; personel ekranında açılır.
   if (n.kind === 'WEEKLY_SUMMARY_READY') {
     return n.link && /^\/m\/haftalik-ozet\?hafta=\d{4}-\d{2}-\d{2}$/.test(n.link) ? n.link : '/m/haftalik-ozet';
+  }
+  // Yenilikler (51. aşama): yeniliğin ayrıntısı panelde açılır; personel görünümünde gidilecek yer yok.
+  if (n.kind === 'RELEASE_NOTE' || n.kind === 'ACCOUNT_API_CHANGE') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/yenilikler\/[a-z0-9-]+$/.test(n.link) ? n.link : '/panel/yenilikler';
   }
   const personal: Record<string, string> = {
     SHIFT_OPEN_SELECTED: '/m/vardiya',

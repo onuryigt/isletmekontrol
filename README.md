@@ -224,6 +224,37 @@ Yapılanlar:
   uygulama kilidi (yüz tanıma, parmak izi ya da PIN), profil fotoğrafı
   (`/me/avatar`), pazartesi bildirimli haftalık kişisel özet (telefon ve
   `/m`) (`docs/asama-53.md`).
+- **54. aşama:** Hesabım (profil, parola ve e-posta değişikliği, açık
+  oturumlar ve cihazlar, güvenlik olayları), tek ayar ekranı (arama, düzey,
+  şube çalışma saatleri), işletme logosu ve iletişim bilgileri, kişiye özel
+  izin istisnaları, işlem geçmişi (süzgeç, Excel, CSV), destek talepleri ve
+  yönetici destek kutusu, İK karnesi (0-5 puan, ağırlıklar, Excel, PDF)
+  (`docs/asama-54.md`).
+- **57. aşama:** cila 5: gider raporlarının günlük özetinde fire maliyeti,
+  fiş listesinde masa, kişi, açılış-kapanış sütunları, sıralama ve dışa
+  aktarma, günler yan yana raporunda kategori ve ürün satırları, masasız
+  satışlar sekmesi, çoklu ürün süzgeci, personel kartında vardiya takvimi ve
+  "Yeni mesai", sabit gider ayrıntı sayfası, ek paketlerde kategori süzgeci,
+  gider ayarlarında adreste duran arşiv görünümü (`docs/asama-57.md`).
+- **52. aşama:** yerel kasa ajanı (`apps/kasa-ajani`, `docs/kasa-ajani.md`):
+  kasanın dışa verdiği dosyaları okuyup gönderen, kuyruklu ve kalp atışlı
+  program; kasa bağlantıları için olay günlüğü, günlük kabul/ret sayacı,
+  "koptu" eşiği, duraklatma, kuru deneme ve arıza kılavuzu; hesap düzeyinde
+  veri API'si anahtarları, `/v1` uçları, kullanım ve yazma kayıtları
+  (`docs/asama-52.md`).
+- **51. aşama:** pano dönem görünümü (hazır dönemler, en fazla 92 günlük
+  özel aralık, önceki dönem farkı, haftalık eğilim, kasa verisi tazeliği,
+  stok ve fatura kartları, durum akışı, kısayollar), komut paleti ve kayıt
+  araması, konum satırı, canlı durum şeridi, yardım sayfası, kabuk içinde 404,
+  sayfa turları ve rehberler, yönetim panelinden yazılan yenilikler (uyumsuz
+  API değişikliği duyurusu dahil), ortak dışa aktarma, tarih aralığı, adreste
+  süzgeç ve arşiv desenleri (`docs/asama-51.md`, `docs/ortak-desenler.md`).
+- **55. aşama:** gelen e-Faturalar (entegratör ayarı, UBL-TR XML yükleme,
+  taslak alış faturasına aktarma, ödeme eşlemesi), fatura satırı
+  eşleşmeleri (barkod, kod ya da satır adı, çarpan), tam sayfa fatura formu,
+  XML'den aktarma ve belgeden okuma arayüzü; yeni Sadakat modülü (damga,
+  para puan ya da yüzde indirim, rızalı üye kaydı, SMS ya da kart koduyla
+  ödül, satıştan puan, rapor) (`docs/asama-55.md`).
 
 ## Yapı
 

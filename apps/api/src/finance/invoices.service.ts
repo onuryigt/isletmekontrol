@@ -12,6 +12,7 @@ import { documentsOf } from './expenses.service';
 import { PAYMENT_METHOD_LABEL, PaymentMethodKey } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, requireAny } from './finance-common';
 import { AppliedEffect, EffectInvoice, InvoiceEffects } from './invoice-effects';
+import { learnLineMatches } from './line-matches.service';
 import {
   balanceEffect,
   computeInvoice,
@@ -1147,6 +1148,8 @@ export class InvoicesService {
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({ where: { id }, data: { status: 'APPROVED', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: null } });
       const applied = await this.effects.onApproved(tx, access, await this.effectInvoice(tx, row), actor);
+      // 55. aşama: stok kartına bağlanan alış satırları tedarikçiye göre eşleşme olarak öğrenilir.
+      await learnLineMatches(tx, access, id, actor);
       await audit(tx, access, {
         action: 'ledger.invoice_approved',
         entityType: 'INVOICE',

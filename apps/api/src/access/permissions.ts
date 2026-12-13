@@ -94,6 +94,9 @@ export const PERMISSIONS = [
   { key: 'STOCK_MANAGE', label: 'Depo, birim, kategori, ürün kartı ve zayi nedenlerini yönet; içe aktar', group: 'Stok', scopes: ABR },
   { key: 'STOCK_ENTRY', label: 'Stok girişi yap ve girişi iptal et', group: 'Stok', scopes: ABR },
   { key: 'STOCK_WASTE', label: 'Atık / zayi kaydı gir', group: 'Stok', scopes: ABR },
+  // Sadakat (55. aşama, LOYALTY modülü). Programı değiştirmek için LOYALTY_MANAGE işletmeyi kapsamalıdır.
+  { key: 'LOYALTY_MANAGE', label: 'Sadakat programını, üyeleri ve sadakat raporunu yönet', group: 'Sadakat', scopes: ABR },
+  { key: 'LOYALTY_OPERATE', label: 'Sadakat üyesi kaydet, puan ver ve ödül kullandır', group: 'Sadakat', scopes: ABR },
   // Operasyon denetimi (44. aşama). Soru bankası ve formlar hesap geneldir; düzenlemek için
   // INSPECTION_MANAGE işletme ya da hesap kapsamında olmalıdır. Şube kapsamında şubenin denetimlerini planlar.
   { key: 'INSPECTION_MANAGE', label: 'Denetim soru bankasını ve formlarını yönet, şubeye denetim planla, düzeltici görev aç', group: 'Operasyon denetimi', scopes: ABR },
@@ -103,6 +106,11 @@ export const PERMISSIONS = [
   // 50. aşama: envanter sayımı girme ve depo transferi ayrı izinlerdir.
   { key: 'STOCK_COUNT', label: 'Envanter sayımı aç, say ve onaya gönder', group: 'Stok', scopes: ABR },
   { key: 'STOCK_TRANSFER', label: 'Depo transferi gönder, teslim al ve iptal et', group: 'Stok', scopes: ABR },
+  // 54. aşama: işlem geçmişi ekranı ve destek talepleri.
+  { key: 'AUDIT_VIEW', label: 'İşlem geçmişini gör ve dışa aktar (kim, ne zaman, neyi değiştirdi)', group: 'Hesap', scopes: A },
+  { key: 'SUPPORT_CREATE', label: 'Destek talebi aç ve yazışmayı sürdür', group: 'Hesap', scopes: ABR },
+  // Veri API'si ve dış bağlantılar (52. aşama, API_ACCESS modülü): anahtarlar, kullanım, yazma kayıtları.
+  { key: 'API_MANAGE', label: 'Veri API\'si anahtarlarını oluştur ve iptal et, kullanım ve yazma kayıtlarını gör', group: 'Bağlantılar', scopes: A },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },

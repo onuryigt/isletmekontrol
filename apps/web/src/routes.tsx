@@ -7,6 +7,7 @@ import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
+import { EBELGE_READERS, LINE_MATCH_READERS } from './lib/ebelge';
 import { REMINDER_SETTINGS_READERS } from './lib/notices';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
 import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
@@ -71,6 +72,7 @@ const ReceiptsPage = lazy(() => import('./pages/panel/ReceiptsPage').then((m) =>
 const StaffPaymentsPage = lazy(() => import('./pages/panel/staffPayments/StaffPaymentsPage').then((m) => ({ default: m.StaffPaymentsPage })));
 const PayEstimatePage = lazy(() => import('./pages/panel/staffPayments/PayEstimatePage').then((m) => ({ default: m.PayEstimatePage })));
 const LaborCostPage = lazy(() => import('./pages/panel/LaborCostPage').then((m) => ({ default: m.LaborCostPage })));
+const ApiAccessPage = lazy(() => import('./pages/panel/ApiAccessPage').then((m) => ({ default: m.ApiAccessPage })));
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
@@ -106,16 +108,33 @@ const PlatformPaymentsPage = platformPage('PlatformPaymentsPage');
 const PlatformInvoicesPage = platformPage('PlatformInvoicesPage');
 const PlatformNoticesPage = platformPage('PlatformNoticesPage');
 const PlatformAuditPage = platformPage('PlatformAuditPage');
+// 51. aşama: durum akışı, rehberler, yenilikler, yardım ve panel içi "sayfa bulunamadı".
+const ActivityPage = lazy(() => import('./pages/panel/pano/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const GuidesPage = lazy(() => import('./pages/panel/help/GuidesPage').then((m) => ({ default: m.GuidesPage })));
+const HelpPage = lazy(() => import('./pages/panel/help/HelpPage').then((m) => ({ default: m.HelpPage })));
+const ReleaseNotesPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNotesPage })));
+const ReleaseNoteDetailPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNoteDetailPage })));
+const PanelNotFound = lazy(() => import('./components/shell/PanelNotFound').then((m) => ({ default: m.PanelNotFound })));
+const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
 const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const RecurringCostsPage = lazy(() => import('./pages/panel/finance/RecurringCostsPage').then((m) => ({ default: m.RecurringCostsPage })));
+const RecurringCostDetailPage = lazy(() => import('./pages/panel/finance/RecurringCostDetailPage').then((m) => ({ default: m.RecurringCostDetailPage })));
 const OtherPaymentsPage = lazy(() => import('./pages/panel/finance/OtherPaymentsPage').then((m) => ({ default: m.OtherPaymentsPage })));
 const ManualRevenuePage = lazy(() => import('./pages/panel/finance/ManualRevenuePage').then((m) => ({ default: m.ManualRevenuePage })));
 const FinanceReportsPage = lazy(() => import('./pages/panel/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
 const PartiesPage = lazy(() => import('./pages/panel/finance/PartiesPage').then((m) => ({ default: m.PartiesPage })));
 const PartyDetailPage = lazy(() => import('./pages/panel/finance/PartyDetailPage').then((m) => ({ default: m.PartyDetailPage })));
 const InvoicesPage = lazy(() => import('./pages/panel/finance/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const InvoiceFormPage = lazy(() => import('./pages/panel/finance/InvoiceFormPage').then((m) => ({ default: m.InvoiceFormPage })));
+const EInvoicePage = lazy(() => import('./pages/panel/finance/EInvoicePage').then((m) => ({ default: m.EInvoicePage })));
+const LineMatchesPage = lazy(() => import('./pages/panel/finance/LineMatchesPage').then((m) => ({ default: m.LineMatchesPage })));
+const LoyaltyMembersPage = lazy(() => import('./pages/panel/loyalty/LoyaltyMembersPage').then((m) => ({ default: m.LoyaltyMembersPage })));
+const LoyaltyProgramPage = lazy(() => import('./pages/panel/loyalty/LoyaltyProgramPage').then((m) => ({ default: m.LoyaltyProgramPage })));
+const LoyaltyTransactionsPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyTransactionsPage })));
+const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyReportPage })));
+const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
@@ -145,6 +164,17 @@ const InspectionPlanPage = lazy(() => import('./pages/panel/inspections/PlanPage
 const InspectionReportPage = lazy(() => import('./pages/panel/inspections/ReportPage').then((m) => ({ default: m.ReportPage })));
 const MyInspectionsPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionsPage })));
 const MyInspectionPage = lazy(() => import('./pages/staff/MyInspectionsPage').then((m) => ({ default: m.MyInspectionPage })));
+const AccountPage = lazy(() => import('./pages/panel/account/AccountPage').then((m) => ({ default: m.AccountPage })));
+const EmailChangeConfirmPage = lazy(() => import('./pages/auth/EmailChangeConfirmPage').then((m) => ({ default: m.EmailChangeConfirmPage })));
+const MyAccountPage = lazy(() => import('./pages/staff/MyAccountPage').then((m) => ({ default: m.MyAccountPage })));
+const MyHrScorePage = lazy(() => import('./pages/staff/MyHrScorePage').then((m) => ({ default: m.MyHrScorePage })));
+const SettingsHubPage = lazy(() => import('./pages/panel/settings/SettingsHubPage').then((m) => ({ default: m.SettingsHubPage })));
+const AuditTrailPage = lazy(() => import('./pages/panel/AuditTrailPage').then((m) => ({ default: m.AuditTrailPage })));
+const SupportPage = lazy(() => import('./pages/panel/support/SupportPage').then((m) => ({ default: m.SupportPage })));
+const SupportTicketPage = lazy(() => import('./pages/panel/support/SupportTicketPage').then((m) => ({ default: m.SupportTicketPage })));
+const HrScorePage = lazy(() => import('./pages/panel/HrScorePage').then((m) => ({ default: m.HrScorePage })));
+const PlatformSupportPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportPage })));
+const PlatformSupportTicketPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportTicketPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -278,6 +308,7 @@ export function AppRoutes() {
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
+        <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
         <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
         <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
         <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
@@ -338,11 +369,20 @@ export function AppRoutes() {
           <Route path="finans/kasa-kapanisi" element={<RequireAnyPermission anyOf={CLOSING_READERS}><CashClosingPage /></RequireAnyPermission>} />
           <Route path="finans/giderler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ExpensesPage /></RequireAnyPermission>} />
           <Route path="finans/sabit-maliyetler" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostsPage /></RequireAnyPermission>} />
+          <Route path="finans/sabit-maliyetler/:id" element={<RequireAnyPermission anyOf={FINANCE_READERS}><RecurringCostDetailPage /></RequireAnyPermission>} />
           <Route path="finans/diger-odemeler" element={<RequireAnyPermission anyOf={OTHER_PAYMENT_READERS}><OtherPaymentsPage /></RequireAnyPermission>} />
           <Route path="finans/elle-ciro" element={<RequireAnyPermission anyOf={FINANCE_READERS}><ManualRevenuePage /></RequireAnyPermission>} />
           <Route path="finans/raporlar" element={<RequirePermission permission="FINANCE_VIEW"><FinanceReportsPage /></RequirePermission>} />
           <Route path="finans/ayarlar" element={<RequireAnyPermission anyOf={FINANCE_READERS}><FinanceSettingsPage /></RequireAnyPermission>} />
           <Route path="finans/faturalar" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoicesPage /></RequireAnyPermission>} />
+          <Route path="finans/faturalar/yeni" element={<RequirePermission permission="INVOICE_CREATE"><InvoiceFormPage /></RequirePermission>} />
+          <Route path="finans/faturalar/:id/duzenle" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceFormPage /></RequireAnyPermission>} />
+          <Route path="finans/e-belge" element={<RequireAnyPermission anyOf={EBELGE_READERS}><EInvoicePage /></RequireAnyPermission>} />
+          <Route path="finans/fatura-eslesmeleri" element={<RequireAnyPermission anyOf={LINE_MATCH_READERS}><LineMatchesPage /></RequireAnyPermission>} />
+          <Route path="sadakat/uyeler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyMembersPage /></RequirePermission>} />
+          <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
+          <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
+          <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -371,9 +411,22 @@ export function AppRoutes() {
           <Route path="denetimler/formlar" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionFormsPage /></RequireAnyPermission>} />
           <Route path="denetimler/sorular" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionQuestionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
+          <Route path="ayarlar" element={<SettingsHubPage />} />
+          <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
+          <Route path="hesabim" element={<AccountPage />} />
+          <Route path="islem-gecmisi" element={<RequirePermission permission="AUDIT_VIEW"><AuditTrailPage /></RequirePermission>} />
+          <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
+          <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
+          <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
+          <Route path="akis" element={<ActivityPage />} />
+          <Route path="rehberler" element={<GuidesPage />} />
+          <Route path="yenilikler" element={<ReleaseNotesPage />} />
+          <Route path="yenilikler/:slug" element={<ReleaseNoteDetailPage />} />
+          <Route path="yardim" element={<HelpPage />} />
+          <Route path="*" element={<PanelNotFound />} />
         </Route>
         <Route
           path="/yonetim"
@@ -394,6 +447,9 @@ export function AppRoutes() {
           <Route path="faturalar" element={<PlatformInvoicesPage />} />
           <Route path="epostalar" element={<PlatformNoticesPage />} />
           <Route path="kayit" element={<PlatformAuditPage />} />
+          <Route path="destek" element={<PlatformSupportPage />} />
+          <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
+          <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
         </Route>
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
@@ -447,6 +503,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/m/denetimler" element={<Staff><MyInspectionsPage /></Staff>} />
+        <Route path="/m/sadakat" element={<Staff><LoyaltyStaffPage /></Staff>} />
         <Route path="/m/denetimler/:id" element={<Staff><MyInspectionPage /></Staff>} />
         <Route
           path="/denetim-raporu/:id"
@@ -465,6 +522,8 @@ export function AppRoutes() {
         <Route path="/m/haftalik-ozet" element={<Staff><WeeklySummaryPage /></Staff>} />
         <Route path="/m/profil" element={<Staff><MyProfilePage /></Staff>} />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
+        <Route path="/m/hesabim" element={<Staff><MyAccountPage /></Staff>} />
+        <Route path="/m/karnem" element={<Staff><MyHrScorePage /></Staff>} />
         <Route path="/" element={<Root />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

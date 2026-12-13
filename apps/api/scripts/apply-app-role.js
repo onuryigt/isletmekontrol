@@ -28,6 +28,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION account_deletion_due_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_api_key_resolve(text) TO ${r}`,
+      // 52. aşama: kasa anahtarı ret kaydı, veri API'si anahtarı ve kayıt temizliği.
+      `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
@@ -46,6 +48,12 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION weekly_summary_account_ids() TO ${r}`,
       // Stok hareket defteri (49. aşama) yalnızca eklenir ve okunur; düzeltme ters hareketle yapılır.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_movements" FROM ${r}`,
+      // 54. aşama: destek yazışması yalnızca eklenir ve okunur. Güvenlik olayları
+      // değiştirilemez; yalnızca kişi kendi hesabını silince (KVKK) silinir.
+      `REVOKE UPDATE, TRUNCATE ON TABLE "user_security_events" FROM ${r}`,
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "support_messages" FROM ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_support_tickets(text, text, int, int), platform_support_ticket_account(uuid) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION support_ticket_account(uuid) TO ${r}`,
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,
@@ -53,6 +61,7 @@ async function applyAppRole(databaseUrl, role) {
       // silemez, rolünü değiştiremez; yalnızca kişinin kendi 2FA alanlarını
       // günceller. Yöneticiler scripts/platform-admin.js ile (sahip rolüyle) eklenir.
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,

@@ -87,7 +87,7 @@ const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 
 export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'ledger', title: 'Gün defteri', group: GROUPS.records, description: 'Her iş gününün hesabı: ciro, KDV dökümü, indirim, ikram, iptal, silinen ve atık tutarları, ödeme tipleri. Güne tıklayınca o günün fişleri açılır.', filters: ['range'] },
   { slug: 'ledger-day', title: 'Günün fişleri', group: GROUPS.records, description: 'Seçilen iş gününün bütün fişleri, KDV ve ödeme dökümü.', filters: ['day'], paged: true, hidden: true },
-  { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'group', 'channel', 'device', 'q'], paged: true },
+  { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'products', 'group', 'channel', 'device', 'q'], paged: true },
   { slug: 'payments', title: 'Ödemeler', group: GROUPS.records, description: 'Alınan her ödeme banka künyesiyle: banka, yetki kodu, referans, terminal. Başarısız ve silinen ödemeler de görünür.', filters: ['range', 'method', 'payState', 'q'], paged: true },
   { slug: 'branches', title: 'Şube ciroları', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
   { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
@@ -96,15 +96,16 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
   { slug: 'day-compare', title: 'Gün karşılaştırma', group: GROUPS.compare, description: 'İki günü aynı saate kadar karşılaştırır: toplam, ödeme tipleri ve kanallar.', filters: ['day', 'day2', 'until'] },
-  { slug: 'days-side', title: 'Günler yan yana', group: GROUPS.compare, description: 'Seçtiğiniz en fazla 10 günü tek tabloda yan yana gösterir.', filters: ['days'] },
+  { slug: 'days-side', title: 'Günler yan yana', group: GROUPS.compare, description: 'Seçtiğiniz en fazla 10 günü tek tabloda yan yana gösterir; kategori ya da ürün satırlarıyla da.', filters: ['days', 'until', 'groupBy', 'measure', 'category', 'products'] },
   { slug: 'covers', title: 'Kuver (kişi sayısı)', group: GROUPS.floor, description: 'Kaç kişi ağırlandı, kişi başı ciro ne: günlük, haftalık, aylık ya da yıllık.', filters: ['range', 'bucket'] },
   { slug: 'tables', title: 'Masa raporu', group: GROUPS.floor, description: 'Masa masa ciro, fiş, kişi, ortalama hesap, oturma süresi ve devir. Masaya tıklayınca geçmişi açılır.', filters: ['range'] },
+  { slug: 'tables-none', title: 'Masasız satışlar', group: GROUPS.floor, description: 'Masası olmayan fişler: gel-al, paket servis ve masa bilgisi gelmeyen satışlar; satış türüne ve kanala göre.', filters: ['range', 'orderType', 'channel', 'q'], paged: true, hidden: true },
   { slug: 'table-history', title: 'Masa geçmişi', group: GROUPS.floor, description: 'Bir masanın adisyonları: açılış, kapanış, süre, kişi, garson, tutar.', filters: ['range', 'table'], paged: true },
   { slug: 'removed', title: 'Silinen ürünler', group: GROUPS.audit, description: 'Adisyondan silinen kalemler: kim, ne zaman, neden sildi; mutfağa gitmiş miydi, atık mı.', filters: ['range', 'groupBy', 'line', 'category', 'q'], paged: true },
   { slug: 'price-changes', title: 'Fiyat değişiklikleri', group: GROUPS.audit, description: 'Kasada değiştirilen fiyatlar: eski ve yeni fiyat, fark, değiştiren kişi.', filters: ['range', 'q'], paged: true },
   { slug: 'discounts', title: 'İndirimler', group: GROUPS.audit, description: 'İndirimler adına, sebebine ya da garsona göre: kaç fişte, ne kadar.', filters: ['range', 'groupBy'] },
   { slug: 'treats', title: 'İkramlar', group: GROUPS.audit, description: 'İkram edilen ürünler: ürüne, garsona ya da güne göre adet ve liste değeri.', filters: ['range', 'groupBy'] },
-  { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı.', filters: ['range', 'groupBy', 'measure', 'category', 'group'] },
+  { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı; seçtiğiniz ürünlerle de.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
 ];
 
 const DAY_MS = 86_400_000;
@@ -138,6 +139,23 @@ const orderTypeText = (v: unknown) => (v ? ((ORDER_TYPE_LABEL as Record<string, 
 const methodText = (v: unknown) => (PAYMENT_LABEL as Record<string, string>)[String(v)] ?? String(v);
 
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
+
+/** Çoklu ürün süzgeci: "a,b%2Cc" → ["a", "b,c"]. En fazla 100 ürün. */
+export function productKeys(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const keys = raw
+    .split(',')
+    .map((k) => {
+      try {
+        return decodeURIComponent(k).trim();
+      } catch {
+        throw new BadRequestException('Ürün seçimi okunamadı.');
+      }
+    })
+    .filter(Boolean);
+  if (keys.length > 100) throw new BadRequestException('En fazla 100 ürün seçilebilir.');
+  return [...new Set(keys)];
+}
 const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`TRUE`);
 
 interface Ctx {
@@ -203,6 +221,8 @@ export class SalesDepthService {
     if (q.staff) p.push(sql`COALESCE(i.staff_ref, s.staff_ref) = ${q.staff}`);
     if (q.category) p.push(sql`COALESCE(i.category, 'Kategorisiz') = ${q.category}`);
     if (q.product) p.push(sql`i.name = ${q.product}`);
+    const keys = productKeys(q.products);
+    if (keys.length) p.push(sql`i.product_key = ANY(${keys}::text[])`);
     if (q.groupId) p.push(sql`i.product_key IN (SELECT gi.product_key FROM product_report_group_items gi WHERE gi.group_id = ${q.groupId}::uuid)`);
     if (q.q?.trim()) p.push(sql`(i.name ILIKE ${like(q.q)} OR i.product_code ILIKE ${like(q.q)} OR ${RECEIPT} ILIKE ${like(q.q)})`);
     return p;
@@ -262,6 +282,8 @@ export class SalesDepthService {
         return this.covers(ctx);
       case 'tables':
         return this.tables(ctx);
+      case 'tables-none':
+        return this.tablesNone(ctx);
       case 'table-history':
         return this.tableHistory(ctx);
       case 'removed':
@@ -1064,13 +1086,39 @@ export class SalesDepthService {
     line('Toplam', 'İptal', 'money', (d) => num(s(d).cancelled));
     for (const m of METHODS) if (pays.some((p) => p.label === m)) line('Ödeme tipi', PAYMENT_LABEL[m], 'money', (d) => num(pays.find((p) => p.k === d && p.label === m)?.amount));
     for (const ch of [...new Set(channels.map((x) => String(x.label)))].sort()) line('Kanal', ch, 'money', (d) => num(channels.find((x) => x.k === d && x.label === ch)?.amount));
+    // N16 (57. aşama): seçilen ayrı günlerde kategori ya da ürün satırları.
+    const notes: string[] = [];
+    const by = ctx.q.groupBy === 'category' || ctx.q.groupBy === 'product' ? ctx.q.groupBy : null;
+    if (by) {
+      const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
+      const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
+      const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(sql`i.total`);
+      const IW = and([this.ids(ctx.scope), sql`s.business_date = ANY(${days}::date[])`, this.untilFilter(ctx.q.until), DONE, ...this.itemFilters(ctx.q)]);
+      const raw = await ctx.tx.$queryRaw<{ k: string; d: string; v: number }[]>(sql`
+        SELECT ${K} AS k, ${key} AS d, COALESCE(SUM(${value}), 0)::float8 AS v ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${IW} GROUP BY 1, 2`);
+      const totals = new Map<string, number>();
+      for (const r of raw) totals.set(r.d, (totals.get(r.d) ?? 0) + num(r.v));
+      const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'tr')).map(([d]) => d);
+      const cap = ctx.limit === EXPORT_ROWS ? ordered.length : by === 'product' ? 40 : 60;
+      const shown = ordered.slice(0, cap);
+      const kind: ColKind = measure === 'quantity' ? 'number' : 'money';
+      const round = (v: number) => (measure === 'quantity' ? qty(v) : Math.round(v));
+      const section = by === 'product' ? (measure === 'quantity' ? 'Ürün (adet)' : 'Ürün') : measure === 'quantity' ? 'Kategori (adet)' : 'Kategori';
+      for (const label of shown) line(section, label, kind, (d) => round(raw.filter((r) => r.k === d && r.d === label).reduce((a, r) => a + num(r.v), 0)));
+      if (ordered.length > shown.length) {
+        const rest = new Set(ordered.slice(cap));
+        line(section, `Diğer (${ordered.length - shown.length})`, kind, (d) => round(raw.filter((r) => r.k === d && rest.has(r.d)).reduce((a, r) => a + num(r.v), 0)));
+        notes.push(`En çok satan ${shown.length} ${by === 'product' ? 'ürün' : 'kategori'} ayrı satırdadır; kalanı "Diğer" satırında toplanır. Tamamı için dışa aktarın.`);
+      }
+      if (!ordered.length) notes.push(`Seçilen günlerde ${by === 'product' ? 'ürün' : 'kategori'} satırı yok; kasa kalem göndermiyor olabilir.`);
+    }
     const dow = (d: string) => WEEKDAYS[(new Date(`${d}T00:00:00.000Z`).getUTCDay() + 6) % 7];
     return {
       range: { fromDay: days[0], toDay: days[days.length - 1] },
       columns: [c('section', 'Bölüm'), c('label', 'Kalem'), ...days.map((d) => c(`d_${d}`, `${d} ${dow(d)}`, 'rowkind'))],
       rows,
       chart: { labels: days.map((d) => `${d.slice(5)} ${dow(d).slice(0, 3)}`), series: [{ name: 'Net ciro', values: days.map((d) => num(s(d).net)) }], kind: 'money' },
-      notes: [ctx.q.until ? `Her günün ${ctx.q.until} saatine kadarki satışları gösterilir.` : 'Gün seçilmezse son 7 gün gösterilir; en fazla 10 gün seçilebilir.'],
+      notes: [ctx.q.until ? `Her günün ${ctx.q.until} saatine kadarki satışları gösterilir.` : 'Gün seçilmezse son 7 gün gösterilir; en fazla 10 gün seçilebilir.', ...notes],
     };
   }
 
@@ -1145,10 +1193,68 @@ export class SalesDepthService {
         { key: 'net', label: 'Masa cirosu', value: total, kind: 'money' },
         { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(total / receipts) : 0, kind: 'money' },
         { key: 'minutes', label: 'Ortalama oturma', value: timed.length ? Math.round(timed.reduce((a, r) => a + num(r.avgMinutes) * r.receipts, 0) / Math.max(1, timed.reduce((a, r) => a + r.receipts, 0))) : null, kind: 'minutes', hint: 'Açılış saati gelen adisyonlardan' },
-        { key: 'none', label: 'Masasız satış', value: num(none.net), kind: 'money', hint: `${num(none.n)} fiş (paket, gel-al, masa bilgisi yok)` },
+        { key: 'none', label: 'Masasız satış', value: num(none.net), kind: 'money', hint: `${num(none.n)} fiş (paket, gel-al, masa bilgisi yok); ayrıntısı "Masasız" sekmesinde` },
       ],
       chart: { labels: rows.slice(0, 15).map((r) => String(r.table)), series: [{ name: 'Ciro', values: rows.slice(0, 15).map((r) => r.net) }], kind: 'money' },
       notes: ['Günlük devir: masanın satış yaptığı gün başına adisyon sayısı. Oturma süresi kasa açılış saatini gönderiyorsa hesaplanır.'],
+    };
+  }
+
+  /** Masa raporunun "Masasız" sekmesi (57. aşama): masası olmayan fişler, satış türü ve kanal kırılımıyla. */
+  private async tablesNone(ctx: Ctx): Promise<ReportResult> {
+    const range = this.range(ctx);
+    const parts = [this.ids(ctx.scope), this.days(range), DONE, sql`s.table_key IS NULL`, ...this.saleFilters(ctx.q)];
+    if (ctx.q.q?.trim()) parts.push(sql`(${RECEIPT} ILIKE ${like(ctx.q.q)} OR s.staff_name ILIKE ${like(ctx.q.q)} OR s.channel ILIKE ${like(ctx.q.q)})`);
+    const W = and(parts);
+    const TYPE = sql`COALESCE(s.order_type, 'UNKNOWN')`;
+    const [rows, [t], types, chans, [all]] = await Promise.all([
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT s.id::text AS sale_id, ${stamp(LOCAL)} AS at, to_char(s.business_date, 'YYYY-MM-DD') AS day, br.name AS branch, ${RECEIPT} AS receipt, s.order_type, s.channel,
+          s.guest_count, COALESCE(s.staff_name, ${NO_STAFF}) AS staff, ${SIGNED} AS total, s.discount_total, s.type::text AS type, s.status::text AS status,
+          (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id)::int AS items,
+          (SELECT string_agg(COALESCE(p.label, p.method::text), ', ' ORDER BY p.amount DESC) FROM sale_payments p WHERE p.sale_id = s.id) AS pays
+        ${FROM} WHERE ${W} ORDER BY s.sold_at DESC, s.id ${this.page(ctx)}`),
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(s.discount_total), 0)::float8 AS discount
+        ${FROM} WHERE ${W}`),
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT ${TYPE} AS k, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net ${FROM} WHERE ${W} GROUP BY 1 ORDER BY 3 DESC`),
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT COALESCE(s.channel, 'Kanal bilgisi yok') AS k, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net ${FROM} WHERE ${W} GROUP BY 1 ORDER BY 3 DESC`),
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net ${FROM} WHERE ${and([this.ids(ctx.scope), this.days(range), DONE])}`),
+    ]);
+    const net = num(t.net);
+    const receipts = num(t.receipts);
+    const typeLabel = (k: unknown) => orderTypeText(k === 'UNKNOWN' ? null : k) ?? ORDER_TYPE_LABEL.UNKNOWN;
+    return {
+      range,
+      count: num(t.n),
+      columns: [c('at', 'Zaman'), c('day', 'İş günü'), c('branch', 'Şube'), c('receipt', 'Fiş no'), c('orderType', 'Satış türü'), c('channel', 'Kanal'), c('guests', 'Kişi', 'number'), c('items', 'Kalem', 'number'), c('staff', 'Personel'), c('total', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('payments', 'Ödeme'), c('status', 'Durum')],
+      rows: rows.map((r) => ({
+        at: r.at, day: r.day, branch: r.branch, receipt: r.receipt, orderType: typeLabel(r.order_type ?? 'UNKNOWN'), channel: r.channel, guests: r.guest_count === null ? null : num(r.guest_count),
+        items: num(r.items), staff: r.staff, total: num(r.total), discount: num(r.discount_total), payments: r.pays, status: statusText(r.status, r.type), _saleId: r.sale_id,
+      })),
+      totals: { total: net, discount: num(t.discount) },
+      cards: [
+        { key: 'net', label: 'Masasız ciro', value: net, kind: 'money' },
+        { key: 'receipts', label: 'Fiş', value: receipts, kind: 'number' },
+        { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(net / receipts) : 0, kind: 'money' },
+        { key: 'share', label: 'Toplam cirodaki payı', value: pct(net, num(all.net)), kind: 'percent', hint: 'Aynı aralıkta bütün tamamlanan satışlara göre' },
+      ],
+      sections: [
+        {
+          title: 'Satış türüne göre',
+          columns: [c('label', 'Satış türü'), c('receipts', 'Fiş', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent')],
+          rows: types.map((r) => ({ label: typeLabel(r.k), receipts: num(r.receipts), net: num(r.net), share: pct(num(r.net), net) })),
+        },
+        {
+          title: 'Kanala göre',
+          columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent')],
+          rows: chans.map((r) => ({ label: r.k, receipts: num(r.receipts), net: num(r.net), share: pct(num(r.net), net) })),
+        },
+      ],
+      notes: ['Masası gelmeyen tamamlanan fişler listelenir. Satış türü kasa gönderdiyse yazılır; göndermediyse "Belirtilmemiş" görünür.'],
     };
   }
 

@@ -147,11 +147,11 @@ export function createApi(opts: ApiOptions) {
   }
 
   /** Dosya indirir (CSV, JSON). Ad, sunucunun Content-Disposition başlığından alınır. */
-  async function download(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
-    const headers: Record<string, string> = {};
+  async function download(path: string, fallbackName: string, init?: RequestInitExtra): Promise<{ blob: Blob; filename: string }> {
+    const headers: Record<string, string> = { ...(init?.headers ?? {}) };
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const accountId = opts.getAccountId();
+    const accountId = init?.account === false ? null : opts.getAccountId();
     if (accountId) headers['X-Account-Id'] = accountId;
     let res: Response;
     try {
@@ -161,7 +161,7 @@ export function createApi(opts: ApiOptions) {
     }
     if (!res.ok) {
       const err = await toApiError(res);
-      if (res.status === 401 && token) opts.onUnauthorized?.();
+      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
       throw err;
     }
     return { blob: await res.blob(), filename: filenameFrom(res.headers.get('Content-Disposition')) ?? fallbackName };
@@ -195,8 +195,8 @@ export function createApi(opts: ApiOptions) {
     get: <T>(path: string, init?: RequestInitExtra) => request<T>('GET', path, undefined, init),
     post: <T>(path: string, body?: unknown, init?: RequestInitExtra) => request<T>('POST', path, body ?? {}, init),
     put: <T>(path: string, body: unknown, init?: RequestInitExtra) => request<T>('PUT', path, body, init),
-    patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
-    delete: <T>(path: string, body?: unknown) => request<T>('DELETE', path, body),
+    patch: <T>(path: string, body: unknown, init?: RequestInitExtra) => request<T>('PATCH', path, body, init),
+    delete: <T>(path: string, body?: unknown, init?: RequestInitExtra) => request<T>('DELETE', path, body, init),
   };
 }
 

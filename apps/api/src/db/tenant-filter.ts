@@ -40,6 +40,11 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AuditLog: 'accountId',
   SalesSource: 'accountId',
   SalesApiKey: 'accountId',
+  SalesSourceEvent: 'accountId',
+  PosAgent: 'accountId',
+  ApiKey: 'accountId',
+  ApiUsageDaily: 'accountId',
+  ApiRequestLog: 'accountId',
   KioskDevice: 'accountId',
   TaskRecurrence: 'accountId',
   TaskPhoto: 'accountId',
@@ -168,6 +173,24 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockTransferLine: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
+  // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
+  MemberPermissionOverride: 'accountId',
+  SupportTicket: 'accountId',
+  SupportMessage: 'accountId',
+  SupportAttachment: 'accountId',
+  BranchWorkingHours: 'accountId',
+  HrScoreSettings: 'accountId',
+  EInvoiceSettings: 'accountId',
+  IncomingEInvoice: 'accountId',
+  IncomingEInvoiceLine: 'accountId',
+  InvoiceLineMatch: 'accountId',
+  LoyaltyProgram: 'accountId',
+  LoyaltyMember: 'accountId',
+  LoyaltyTransaction: 'accountId',
+  LoyaltyRedeemCode: 'accountId',
+  // 51. aşama: rehber ilerlemesi ve sürüm notu okundu işareti (sürüm notunun kendisi platformundur).
+  GuideProgress: 'accountId',
+  ReleaseNoteRead: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

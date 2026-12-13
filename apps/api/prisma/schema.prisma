@@ -144,6 +144,11 @@ model Account {
   auditLogs             AuditLog[]
   salesSources          SalesSource[]
   salesApiKeys          SalesApiKey[]
+  salesSourceEvents     SalesSourceEvent[]
+  posAgents             PosAgent[]
+  apiKeys               ApiKey[]
+  apiUsageDaily         ApiUsageDaily[]
+  apiRequestLogs        ApiRequestLog[]
   salesImports          SalesImport[]
   productCategories     ProductCategory[]
   posMappings           PosMapping[]
@@ -209,6 +214,14 @@ model Account {
   stockCountLines       StockCountLine[]
   stockTransfers        StockTransfer[]
   stockTransferLines    StockTransferLine[]
+  einvoiceSettings        EInvoiceSettings[]
+  incomingEInvoices       IncomingEInvoice[]
+  incomingEInvoiceLines   IncomingEInvoiceLine[]
+  invoiceLineMatches      InvoiceLineMatch[]
+  loyaltyPrograms         LoyaltyProgram[]
+  loyaltyMembers          LoyaltyMember[]
+  loyaltyTransactions     LoyaltyTransaction[]
+  loyaltyRedeemCodes      LoyaltyRedeemCode[]
   memberProfiles        MemberProfile[]
   memberRecords         MemberRecord[]
   documentTypes         PersonnelDocumentType[]
@@ -255,6 +268,17 @@ model Business {
   sector     String?
   timezone   String    @default("Europe/Istanbul")
   currency   String    @default("TRY")
+  /// 54. aşama: işletme logosu (dosya anahtarı, PNG/JPEG/WebP, en çok 1 MB).
+  logoKey       String?   @map("logo_key")
+  logoMime      String?   @map("logo_mime")
+  logoUpdatedAt DateTime? @map("logo_updated_at")
+  /// Şirket türü: SOLE, LIMITED, JOINT_STOCK, ORDINARY_PARTNERSHIP, COOPERATIVE.
+  companyType   String?   @map("company_type")
+  address       String?
+  city          String?
+  district      String?
+  phone         String?
+  contactEmail  String?   @map("contact_email")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
@@ -1618,6 +1642,12 @@ model SalesSource {
   staleNotifiedAt    DateTime?       @map("stale_notified_at")
   /// Z raporu ve fiş mutabakatında kabul edilen fark (kuruş).
   reconcileTolerance Int             @default(100) @map("reconcile_tolerance")
+  /// 52. aşama: duraklatılmış kaynağa gelen gönderim 423 ile reddedilir, çekme yapılmaz.
+  pausedAt           DateTime?       @map("paused_at")
+  pauseReason        String?         @map("pause_reason")
+  /// İkinci eşik: bu kadar dakika veri gelmezse kaynak "koptu" sayılır ve ayrıca haber verilir.
+  downAfterMinutes   Int?            @map("down_after_minutes")
+  downNotifiedAt     DateTime?       @map("down_notified_at")
   archivedAt         DateTime?       @map("archived_at")
   createdAt          DateTime        @default(now()) @map("created_at")
   updatedAt          DateTime        @updatedAt @map("updated_at")
@@ -1631,6 +1661,8 @@ model SalesSource {
   mappings  PosMapping[]
   dayCloses PosDayClose[]
   priceChanges SalePriceChange[]
+  events       SalesSourceEvent[]
+  agents       PosAgent[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -1656,6 +1688,7 @@ model SalesApiKey {
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
   branch  Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  agents  PosAgent[]
 
   @@index([accountId])
   @@index([sourceId])
@@ -1716,6 +1749,8 @@ model Sale {
   staffMembershipId   String?    @map("staff_membership_id") @db.Uuid
   /// Tamamlanmış olarak alındıktan sonra iptal edildi (37. aşama).
   cancelledAfterClose Boolean    @default(false) @map("cancelled_after_close")
+  /// 55. aşama: sadakat müşterisi. Ham telefon saklanmaz: "p:" + telefonun anahtarlı özeti ya da "c:" + üye kart kodu.
+  customerRef         String?    @map("customer_ref")
   // ---- 38. aşama: isteğe bağlı ek alanlar ----
   /// İş günü (şubenin kesim saatine göre). Veritabanı tetikleyicisi her yazımda hesaplar.
   businessDate        DateTime?  @map("business_date") @db.Date
@@ -5956,4 +5991,765 @@ model WeeklySummarySend {
   @@unique([membershipId, weekStart])
   @@index([accountId, weekStart])
   @@map("weekly_summary_sends")
+}
+
+// ---------------------------------------------------------------------------
+// 54. aşama: hesap (oturumlar, e-posta değişimi, güvenlik olayları), kişiye
+// özel izin istisnası, destek talepleri, şube çalışma saatleri, İK karnesi.
+// Yabancı anahtarlar migration içindedir (ilişki alanı açılmadı).
+// ---------------------------------------------------------------------------
+
+/// Açık oturum (cihaz). Kişiye aittir, hesaba değil; RLS yalnızca kişinin kendi satırını açar.
+model UserSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  ip            String?
+  userAgent     String?   @map("user_agent")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  lastIp        String?   @map("last_ip")
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+
+  @@index([userId, createdAt])
+  @@map("user_sessions")
+}
+
+/// E-posta değişikliği isteği: yeni adrese giden bağlantıyla onaylanır.
+model EmailChangeRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  oldEmail    String    @map("old_email")
+  newEmail    String    @map("new_email")
+  secretHash  String    @map("secret_hash")
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  cancelledAt DateTime? @map("cancelled_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("email_change_requests")
+}
+
+/// Kişinin güvenlik olayları (parola, e-posta, oturum). Yalnızca eklenir.
+model UserSecurityEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  kind      String
+  meta      Json     @default("{}")
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("user_security_events")
+}
+
+/// Kişiye özel izin istisnası: GRANT rolde olmayan izni verir, REVOKE rolde olanı alır.
+model MemberPermissionOverride {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  membershipId  String           @map("membership_id") @db.Uuid
+  permission    String
+  effect        String
+  scope         PermissionScope?
+  expiresAt     DateTime?        @map("expires_at")
+  note          String?
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String?          @map("created_by_name")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  @@unique([membershipId, permission])
+  @@index([accountId])
+  @@map("member_permission_overrides")
+}
+
+/// Destek talebi (hesap ile ürün ekibi arasındaki yazışma).
+model SupportTicket {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id") @db.Uuid
+  number                Int
+  category              String
+  subject               String
+  status                String    @default("OPEN")
+  phone                 String?
+  createdByUserId       String?   @map("created_by_user_id") @db.Uuid
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdByName         String    @map("created_by_name")
+  createdByEmail        String?   @map("created_by_email")
+  context               Json      @default("{}")
+  replySecretHash       String    @map("reply_secret_hash")
+  messageCount          Int       @default(0) @map("message_count")
+  lastMessageAt         DateTime  @default(now()) @map("last_message_at")
+  lastSupportReplyAt    DateTime? @map("last_support_reply_at")
+  closedAt              DateTime? @map("closed_at")
+  closedBySupport       Boolean   @default(false) @map("closed_by_support")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, number])
+  @@unique([accountId, id])
+  @@index([status, lastMessageAt])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  ticketId     String   @map("ticket_id") @db.Uuid
+  fromSupport  Boolean  @default(false) @map("from_support")
+  authorUserId String?  @map("author_user_id") @db.Uuid
+  authorName   String   @map("author_name")
+  channel      String   @default("PANEL")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  ticketId   String   @map("ticket_id") @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  storageKey String   @map("storage_key")
+  fileName   String   @map("file_name")
+  mime       String
+  sizeBytes  Int      @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([ticketId])
+  @@map("support_attachments")
+}
+
+/// Şube haftalık çalışma saatleri (gün gün). weekday 0 = Pazartesi.
+model BranchWorkingHours {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  weekday     Int
+  closed      Boolean  @default(false)
+  openMinute  Int      @default(540) @map("open_minute")
+  closeMinute Int      @default(1380) @map("close_minute")
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, weekday])
+  @@index([accountId])
+  @@map("branch_working_hours")
+}
+
+/// İK karnesi ayarı (işletme başına ağırlıklar ve görünürlük).
+model HrScoreSettings {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @unique @map("business_id") @db.Uuid
+  weights       Json     @default("{}")
+  graceMinutes  Int      @default(5) @map("grace_minutes")
+  staffCanSee   Boolean  @default(false) @map("staff_can_see")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("hr_score_settings")
+}
+
+// ---------------------------------------------------------------------------
+// 51. aşama: rehber turları ve yenilikler (sürüm notları).
+// Hesap ve kullanıcı yabancı anahtarları göçtedir; `Account` ve `User`
+// modellerine ilişki eklenmedi (paralel paketlerle çakışmasın diye).
+// ---------------------------------------------------------------------------
+
+enum GuideStatus {
+  /// Tur başladı, yarıda kaldı.
+  STARTED
+  /// Tur bitirildi.
+  DONE
+  /// "Atla" ile geçildi.
+  SKIPPED
+  /// "Sonra hatırlat": `remindAt` gelince öneri yeniden çıkar.
+  SNOOZED
+  /// "Bir daha gösterme": öneri kendiliğinden çıkmaz; düğmeyle yine başlatılır.
+  DISMISSED
+}
+
+/// Kişinin bir rehber turundaki durumu (kişi + hesap başına).
+model GuideProgress {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountId   String      @map("account_id") @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  /// Arayüzdeki rehber anahtarı (ör. `pano`, `kisiler`); `*` bütün önerileri kapatır.
+  guideKey    String      @map("guide_key")
+  status      GuideStatus
+  /// Kaldığı adım (0'dan).
+  step        Int         @default(0)
+  remindAt    DateTime?   @map("remind_at")
+  completedAt DateTime?   @map("completed_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([accountId, userId, guideKey])
+  @@index([accountId])
+  @@map("guide_progress")
+}
+
+enum ReleaseNoteKind {
+  NEW
+  IMPROVEMENT
+  FIX
+}
+
+enum ReleaseNoteScope {
+  /// Yönetim paneli ve personel ekranı.
+  PANEL
+  /// Veri API'si ve dış bağlantılar.
+  API
+}
+
+/// Sürüm notu: platform ekibi girer, bütün hesaplar okur (hesaba ait değil;
+/// satır düzeyi güvenlik yayımlanmamış notu yalnız platform yöneticisine gösterir).
+model ReleaseNote {
+  id            String           @id @default(uuid()) @db.Uuid
+  slug          String           @unique
+  title         String
+  summary       String
+  /// Düz metin; "- " ile başlayan satırlar madde, boş satır paragraf ayırır.
+  body          String
+  kind          ReleaseNoteKind
+  scope         ReleaseNoteScope @default(PANEL)
+  /// "Dene" bağlantısının gideceği panel sayfası (ör. `/panel/akis`).
+  relatedPath   String?          @map("related_path")
+  /// İlgili modül (ör. `STOCK`); hesapta açıksa not öne çıkar.
+  moduleKey     String?          @map("module_key")
+  /// İlgili izin (ör. `STOCK_VIEW`); kişide yoksa "dene" bağlantısı gösterilmez.
+  permission    String?
+  /// Kırıcı değişiklik: hesap sahiplerine önceden bildirim ve e-posta gider.
+  breaking      Boolean          @default(false)
+  /// Kırıcı değişikliğin yürürlüğe gireceği gün.
+  effectiveAt   DateTime?        @map("effective_at")
+  /// Yayın anı; boşsa taslak. Gelecekteki an: o ana kadar hesaplara görünmez.
+  publishedAt   DateTime?        @map("published_at")
+  /// Bildirimlerin gönderildiği an (bir kez gider).
+  notifiedAt    DateTime?        @map("notified_at")
+  /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
+  notify        Boolean          @default(false)
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdByName String?          @map("created_by_name")
+  archivedAt    DateTime?        @map("archived_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  reads ReleaseNoteRead[]
+
+  @@index([publishedAt])
+  @@map("release_notes")
+}
+
+/// Kişinin bir sürüm notunu okuduğu an (kişi + hesap başına; menü rozeti buradan).
+model ReleaseNoteRead {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  noteId    String   @map("note_id") @db.Uuid
+  readAt    DateTime @default(now()) @map("read_at")
+
+  note ReleaseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, userId, noteId])
+  @@index([accountId])
+  @@index([noteId])
+  @@map("release_note_reads")
+}
+
+// ---------------------------------------------------------------------------
+// 52. aşama: yerel kasa ajanı, bağlantı olay günlüğü, veri API'si
+// ---------------------------------------------------------------------------
+
+enum SalesSourceEventKind {
+  /// Kasanın satış gönderimi (POST /integrations/sales).
+  PUSH
+  /// Ürün fiyatı değişiklikleri gönderimi.
+  PRICE_CHANGES
+  /// Gün sonu (Z) raporu gönderimi.
+  Z_REPORTS
+  /// Yerel ajanın klasörden okuyup sütun eşlemesiyle gönderdiği tablo satırları.
+  ROWS
+  /// Bizim kasa firmasından çekmemiz.
+  PULL
+  /// Yerel ajanın "çalışıyorum" bildirimi.
+  HEARTBEAT
+  /// Veri API'si (/v1) ile satış yazma.
+  API_WRITE
+}
+
+enum SalesSourceEventOutcome {
+  ACCEPTED
+  REJECTED
+  /// Kuru deneme: doğrulandı, yazılmadı.
+  DRY_RUN
+}
+
+/// Bir satış kaynağına gelen ya da kaynaktan yapılan her işlem (kabul, ret, kuru deneme).
+/// Ham gövde saklanmaz. 90 günden eski satırlar silinir.
+model SalesSourceEvent {
+  id           String                  @id @default(uuid()) @db.Uuid
+  accountId    String                  @map("account_id") @db.Uuid
+  sourceId     String                  @map("source_id") @db.Uuid
+  branchId     String?                 @map("branch_id") @db.Uuid
+  /// Kasa anahtarı (sales_api_keys) ya da veri API'si anahtarı (api_keys); hangisi olduğu `kind`'dan anlaşılır.
+  keyId        String?                 @map("key_id") @db.Uuid
+  keyPrefix    String?                 @map("key_prefix")
+  agentId      String?                 @map("agent_id") @db.Uuid
+  kind         SalesSourceEventKind
+  outcome      SalesSourceEventOutcome
+  /// Gelen kayıt sayısı (fiş, satır, rapor).
+  rowCount     Int                     @default(0) @map("row_count")
+  createdCount Int                     @default(0) @map("created_count")
+  updatedCount Int                     @default(0) @map("updated_count")
+  errorCode    String?                 @map("error_code")
+  message      String?
+  httpStatus   Int?                    @map("http_status")
+  durationMs   Int?                    @map("duration_ms")
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([sourceId, createdAt])
+  @@map("sales_source_events")
+}
+
+/// Kasa bilgisayarında çalışan yerel ajan. Kendini kasa anahtarıyla tanıtır; kalp atışıyla güncellenir.
+model PosAgent {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  sourceId        String    @map("source_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  keyId           String    @map("key_id") @db.Uuid
+  /// Ajanın ilk açılışta ürettiği kimlik (aynı anahtarla iki bilgisayar ayrı görünür).
+  instanceId      String    @map("instance_id")
+  name            String
+  version         String?
+  hostname        String?
+  platform        String?
+  adapter         String?
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  lastReadAt      DateTime? @map("last_read_at")
+  lastSentAt      DateTime? @map("last_sent_at")
+  queueLength     Int       @default(0) @map("queue_length")
+  lastError       String?   @map("last_error")
+  /// Ajanın son bildirdiği ayrıntılar (izlenen klasör, okunan dosya sayısı, geçmiş aktarma ilerlemesi).
+  details         Json?
+  downNotifiedAt  DateTime? @map("down_notified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source  SalesSource @relation(fields: [accountId, sourceId], references: [accountId, id], onDelete: Cascade)
+  key     SalesApiKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+
+  @@unique([keyId, instanceId])
+  @@index([accountId])
+  @@index([sourceId])
+  @@map("pos_agents")
+}
+
+enum ApiKeyScope {
+  READ
+  READ_WRITE
+}
+
+/// Veri API'si anahtarı (hesap düzeyinde). Anahtarın kendisi saklanmaz; yalnızca SHA-256 özeti tutulur.
+model ApiKey {
+  id            String      @id @default(uuid()) @db.Uuid
+  accountId     String      @map("account_id") @db.Uuid
+  name          String
+  note          String?
+  prefix        String
+  keyHash       String      @unique @map("key_hash")
+  scope         ApiKeyScope @default(READ)
+  /// Boşsa hesabın bütün şubeleri.
+  branchIds     String[]    @map("branch_ids") @db.Uuid
+  expiresAt     DateTime?   @map("expires_at")
+  lastUsedAt    DateTime?   @map("last_used_at")
+  revokedAt     DateTime?   @map("revoked_at")
+  revokedById   String?     @map("revoked_by_id") @db.Uuid
+  archivedAt    DateTime?   @map("archived_at")
+  createdById   String?     @map("created_by_id") @db.Uuid
+  createdByName String?     @map("created_by_name")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  usage    ApiUsageDaily[]
+  requests ApiRequestLog[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("api_keys")
+}
+
+/// Anahtar başına günlük istek sayacı (süresiz tutulur).
+model ApiUsageDaily {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  keyId     String   @map("key_id") @db.Uuid
+  day       DateTime @db.Date
+  requests  Int      @default(0)
+  rejected  Int      @default(0)
+  writes    Int      @default(0)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([keyId, day])
+  @@index([accountId])
+  @@map("api_usage_daily")
+}
+
+/// Veri API'si istek kaydı: yol, sonuç, süre ve ret nedeni. Gövde saklanmaz; 90 gün tutulur.
+model ApiRequestLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  keyId      String   @map("key_id") @db.Uuid
+  method     String
+  path       String
+  status     Int
+  durationMs Int      @map("duration_ms")
+  /// Reddedilen istekte neden kodu (bkz. src/api-access/reasons.ts).
+  reason     String?
+  isWrite    Boolean  @default(false) @map("is_write")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  key     ApiKey  @relation(fields: [accountId, keyId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([keyId, createdAt])
+  @@map("api_request_logs")
+}
+
+// ---------------------------------------------------------------------------
+// 55. aşama: e-Belge, fatura satırı eşleşmeleri, sadakat
+// ---------------------------------------------------------------------------
+
+/// İşletmenin e-Belge ayarı: entegratör, şifreli giriş bilgisi, ödeme şekli eşlemesi.
+model EInvoiceSettings {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @unique @map("business_id") @db.Uuid
+  /// Seçilen entegratör sürücüsü. NONE: entegratör yok, yalnız XML yükleme.
+  provider        String    @default("NONE")
+  /// Entegratördeki kullanıcı adı (gizli değildir).
+  username        String?
+  /// Şifreli giriş bilgisi (AES-256-GCM, satırın kimliğine bağlı). Hiçbir uç geri döndürmez.
+  secretSealed    String?   @map("secret_sealed")
+  secretHint      String?   @map("secret_hint")
+  /// Ödeme şekli eşlemesi: [{ "method": "KREDI KARTI", "type": "CARD" }]
+  paymentMappings Json      @default("[]") @map("payment_mappings")
+  lastTestAt      DateTime? @map("last_test_at")
+  lastTestOk      Boolean?  @map("last_test_ok")
+  lastTestMessage String?   @map("last_test_message")
+  lastSyncAt      DateTime? @map("last_sync_at")
+  lastSyncMessage String?   @map("last_sync_message")
+  updatedById     String?   @map("updated_by_id") @db.Uuid
+  updatedByName   String?   @map("updated_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("einvoice_settings")
+}
+
+enum IncomingEInvoiceStatus {
+  /// Aktarılmadı.
+  NEW
+  /// Taslak alış faturasına aktarıldı.
+  CONVERTED
+  /// Yok sayıldı (arşiv). Geri alınabilir; satır hiç silinmez.
+  IGNORED
+}
+
+/// Gelen e-Fatura (entegratörden ya da elle yüklenen UBL-TR XML). Hiç silinmez.
+model IncomingEInvoice {
+  id              String                 @id @default(uuid()) @db.Uuid
+  accountId       String                 @map("account_id") @db.Uuid
+  businessId      String                 @map("business_id") @db.Uuid
+  /// PROVIDER (entegratör) ya da UPLOAD (elle XML).
+  source          String
+  provider        String?
+  /// ETTN (faturanın evrensel kimliği). İşletmede tekildir.
+  uuid            String
+  documentNo      String                 @map("document_no")
+  issueDate       DateTime               @map("issue_date") @db.Date
+  dueDate         DateTime?              @map("due_date") @db.Date
+  /// TEMELFATURA, TICARIFATURA ...
+  profile         String?
+  /// SATIS, IADE ...
+  typeCode        String?                @map("type_code")
+  senderTaxId     String                 @map("sender_tax_id")
+  senderName      String                 @map("sender_name")
+  receiverTaxId   String?                @map("receiver_tax_id")
+  currency        String                 @default("TRY")
+  /// KDV hariç satır toplamı (kuruş).
+  lineTotal       Int                    @map("line_total")
+  taxTotal        Int                    @map("tax_total")
+  /// Ödenecek tutar (kuruş).
+  payableAmount   Int                    @map("payable_amount")
+  /// Faturadaki ödeme şekli (kod ya da açıklama).
+  paymentMeans    String?                @map("payment_means")
+  note            String?
+  status          IncomingEInvoiceStatus @default(NEW)
+  /// Gönderen VKN ile bulunan tedarikçi cari kartı.
+  partyId         String?                @map("party_id") @db.Uuid
+  /// Aktarılınca oluşan taslak alış faturası ve (istenirse) taslak ödeme.
+  invoiceId       String?                @map("invoice_id") @db.Uuid
+  paymentId       String?                @map("payment_id") @db.Uuid
+  convertedAt     DateTime?              @map("converted_at")
+  convertedByName String?                @map("converted_by_name")
+  ignoredAt       DateTime?              @map("ignored_at")
+  ignoredByName   String?                @map("ignored_by_name")
+  /// Ham XML (en çok 2 MB).
+  xml             String?
+  createdById     String?                @map("created_by_id") @db.Uuid
+  createdByName   String                 @map("created_by_name")
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+
+  account Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lines   IncomingEInvoiceLine[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, uuid])
+  @@index([accountId])
+  @@index([businessId, status, issueDate])
+  @@index([businessId, senderTaxId])
+  @@map("incoming_einvoices")
+}
+
+model IncomingEInvoiceLine {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  incomingId String   @map("incoming_id") @db.Uuid
+  sortOrder  Int      @default(0) @map("sort_order")
+  name       String
+  /// Satıcının ürün kodu.
+  sellerCode String?  @map("seller_code")
+  /// Barkod (GTIN), varsa.
+  barcode    String?
+  quantity   Decimal  @db.Decimal(14, 3)
+  /// UBL birim kodu (C62, KGM ...).
+  unitCode   String?  @map("unit_code")
+  /// Gösterilen birim (Adet, Kg ...).
+  unit       String
+  /// Birim fiyat (kuruş, iki ondalık, KDV hariç).
+  unitPrice  Decimal  @map("unit_price") @db.Decimal(16, 2)
+  vatRate    Int      @map("vat_rate")
+  /// Satır iskontosu (kuruş).
+  discount   Int      @default(0)
+  /// KDV hariç satır tutarı (kuruş).
+  lineTotal  Int      @map("line_total")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  incoming IncomingEInvoice @relation(fields: [accountId, incomingId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([incomingId, sortOrder])
+  @@map("incoming_einvoice_lines")
+}
+
+/// Fatura satırı eşleşmesi: tedarikçinin satır adı, barkodu ya da ürün kodu -> stok kartı, birim, çarpan.
+model InvoiceLineMatch {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  /// Boşsa bütün tedarikçiler için geçerlidir.
+  supplierTaxId String?   @map("supplier_tax_id")
+  /// Faturadaki satır adı (yazıldığı gibi) ve karşılaştırma anahtarı.
+  lineText      String?   @map("line_text")
+  textKey       String?   @map("text_key")
+  barcode       String?
+  /// Tedarikçinin ürün (stok) kodu: addan önce eşlenir.
+  supplierCode  String?   @map("supplier_code")
+  productId     String    @map("product_id") @db.Uuid
+  /// Faturadaki miktarın birimi (kartın biriminin ailesinden).
+  unitId        String    @map("unit_id") @db.Uuid
+  /// Faturadaki 1 birim = çarpan x seçilen birim (ör. 1 koli = 12 adet).
+  multiplier    Decimal   @default(1) @db.Decimal(18, 6)
+  /// MANUAL (elle) ya da LEARNED (fatura onayında öğrenildi).
+  source        String    @default("MANUAL")
+  useCount      Int       @default(0) @map("use_count")
+  lastUsedAt    DateTime? @map("last_used_at")
+  archivedAt    DateTime? @map("archived_at")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([businessId, textKey])
+  @@index([businessId, barcode])
+  @@index([businessId, supplierCode])
+  @@map("invoice_line_matches")
+}
+
+enum LoyaltyProgramType {
+  /// Damga: n alışverişe 1 ödül.
+  STAMP
+  /// Para puan: harcamanın yüzdesi kadar puan (1 puan = 1 kuruş).
+  POINTS
+  /// Yüzde indirim: üyeye her alışverişte indirim (sıklık sınırıyla).
+  DISCOUNT
+}
+
+enum LoyaltyTxKind {
+  EARN
+  REDEEM
+  ADJUST
+  EXPIRE
+}
+
+/// İşletmenin sadakat programı (işletmede bir tane).
+model LoyaltyProgram {
+  id                String             @id @default(uuid()) @db.Uuid
+  accountId         String             @map("account_id") @db.Uuid
+  businessId        String             @unique @map("business_id") @db.Uuid
+  type              LoyaltyProgramType @default(STAMP)
+  active            Boolean            @default(false)
+  name              String
+  /// Damga: ödül için gereken alışveriş sayısı ve ödülün adı.
+  stampThreshold    Int                @default(10) @map("stamp_threshold")
+  stampReward       String             @default("Ücretsiz ürün") @map("stamp_reward")
+  /// Para puan: harcamanın binde onu (500 = %5).
+  earnRateBp        Int                @default(500) @map("earn_rate_bp")
+  /// Kazanmak için en az harcama (kuruş).
+  minSpend          Int                @default(0) @map("min_spend")
+  /// Yüzde indirim (1000 = %10), en fazla indirim (kuruş) ve kullanım sıklığı.
+  discountRateBp    Int                @default(1000) @map("discount_rate_bp")
+  discountCap       Int?               @map("discount_cap")
+  /// DAILY, WEEKLY, MONTHLY, UNLIMITED
+  discountFrequency String             @default("UNLIMITED") @map("discount_frequency")
+  /// Puan ya da damga, üyenin son hareketinden bu kadar gün sonra düşer. Boş: düşmez.
+  expiryDays        Int?               @map("expiry_days")
+  /// QR ya da BARCODE.
+  codeFormat        String             @default("QR") @map("code_format")
+  cardTitle         String?            @map("card_title")
+  updatedById       String?            @map("updated_by_id") @db.Uuid
+  updatedByName     String?            @map("updated_by_name")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("loyalty_programs")
+}
+
+/// Sadakat üyesi. Telefon kişisel veridir: açık rıza tarihi zorunlu; üye silinince kayıt anonimleşir.
+model LoyaltyMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  /// Üye kart kodu (8 hane, işletmede tekil).
+  code           String
+  name           String
+  /// Normalleştirilmiş cep telefonu (905xxxxxxxxx).
+  phone          String?
+  /// Telefonun anahtarlı özeti: satıştaki müşteri alanıyla eşleşir.
+  phoneHash      String?   @map("phone_hash")
+  /// Açık rıza (KVKK) tarihi.
+  consentAt      DateTime  @map("consent_at")
+  /// Müşteri cari kartı (Gider ve kasa açıksa).
+  partyId        String?   @map("party_id") @db.Uuid
+  /// Damga sayısı ya da puan (kuruş).
+  balance        Int       @default(0)
+  earnedTotal    Int       @default(0) @map("earned_total")
+  redeemedTotal  Int       @default(0) @map("redeemed_total")
+  visitCount     Int       @default(0) @map("visit_count")
+  lastVisitAt    DateTime? @map("last_visit_at")
+  lastActivityAt DateTime? @map("last_activity_at")
+  note           String?
+  archivedAt     DateTime? @map("archived_at")
+  /// Silindi: ad, telefon ve not silinip kayıt anonimleşti.
+  deletedAt      DateTime? @map("deleted_at")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String    @map("created_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  account      Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transactions LoyaltyTransaction[]
+  redeemCodes  LoyaltyRedeemCode[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([accountId])
+  @@index([businessId, phoneHash])
+  @@index([businessId, name])
+  @@index([partyId])
+  @@map("loyalty_members")
+}
+
+model LoyaltyTransaction {
+  id            String        @id @default(uuid()) @db.Uuid
+  accountId     String        @map("account_id") @db.Uuid
+  businessId    String        @map("business_id") @db.Uuid
+  memberId      String        @map("member_id") @db.Uuid
+  branchId      String?       @map("branch_id") @db.Uuid
+  kind          LoyaltyTxKind
+  /// Bakiyeye etkisi (damga ya da puan; işaretli).
+  points        Int
+  /// Alışveriş tutarı (kazanımda) ya da yapılan indirim (kullanımda), kuruş.
+  amount        Int?
+  saleId        String?       @map("sale_id") @db.Uuid
+  /// Kullanım doğrulaması: SMS ya da CARD (üye kartı kodu).
+  verifiedBy    String?       @map("verified_by")
+  note          String?
+  /// Satış iptal edildi ya da geri alındı: kayıt durur, bakiyeye sayılmaz.
+  reversedAt    DateTime?     @map("reversed_at")
+  createdById   String?       @map("created_by_id") @db.Uuid
+  createdByName String        @map("created_by_name")
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  member  LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@index([businessId, createdAt])
+  @@index([saleId])
+  @@map("loyalty_transactions")
+}
+
+/// Ödül kullanımı için üyeye SMS ile giden tek kullanımlık kod (yalnızca özeti saklanır).
+model LoyaltyRedeemCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  memberId  String    @map("member_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  member  LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@map("loyalty_redeem_codes")
 }
