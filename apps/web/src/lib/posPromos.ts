@@ -1,7 +1,9 @@
 /**
- * Satış ekranı promosyonları (POS-4) — panel: tipler, sorgu, taslak ↔ istek
- * gövdesi, istemci denetimi (sunucudaki promoData ile aynı kurallar), özet
- * metni ve hazır şablonlar. Tutarlar kuruş; yüzde on binde (1000 = %10).
+ * Satış ekranı promosyonları (POS-4, POS-4b) — panel: tipler, sorgular,
+ * taslak ↔ istek gövdesi, istemci denetimi (sunucudaki promoData ile aynı
+ * kurallar), özet metni ve hazır şablonlar. Tutarlar kuruş; yüzde on binde
+ * (1000 = %10). Tarih ve saatler işletmenin saat diliminde girilir
+ * (GG.AA.YYYY, SS:DD); bu cihazın saat diliminden bağımsızdır.
  */
 import { useQuery } from '@tanstack/react-query';
 
@@ -10,8 +12,40 @@ import { fmtMoney } from './format';
 import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_TEXT } from './posOps';
 import { useSession } from './session';
 
-export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y';
+export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
 export type PromoScope = 'LINE' | 'TICKET';
+export type ApplyMode = 'AUTO' | 'MANUAL' | 'COUPON';
+export type PromoStatus = 'ACTIVE' | 'SCHEDULED' | 'ENDED' | 'INACTIVE' | 'ARCHIVED';
+export type CondEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE';
+
+export interface PromoSide {
+  qty: number;
+  itemIds: string[];
+  categoryIds: string[];
+}
+
+export interface PromoCondition {
+  title: string;
+  primary: PromoSide;
+  secondary: PromoSide;
+  effectType: CondEffect;
+  effectValue: number;
+}
+
+export interface ScheduleSlot {
+  weekday: number;
+  start: string;
+  end: string;
+}
+
+export interface UsageStats {
+  tickets: number;
+  items: number;
+  discount: number;
+  revenue: number;
+  avgTicket: number | null;
+  avgBasketDiff: number | null;
+}
 
 export interface Promotion {
   id: string;
@@ -46,6 +80,22 @@ export interface Promotion {
   createdAt: string;
   archived: boolean;
   activeNow: boolean;
+  // ---- POS-4b ----
+  applyMode?: ApplyMode;
+  couponCode?: string | null;
+  usageLimit?: number | null;
+  conditions?: PromoCondition[] | null;
+  schedule?: ScheduleSlot[] | null;
+  archivedAt?: string | null;
+  status?: PromoStatus;
+  statusLabel?: string;
+  /** Zamanı gelmediyse başlamasına kalan dakika. */
+  startsInMinutes?: number | null;
+  /** Sunucunun tek biçimleyicisiyle (işletme saat dilimi) dönem, saatler ve günler. */
+  display?: { period: string; hours: string; days: string };
+  stats?: { last30: UsageStats; allTime: UsageStats };
+  usage?: { used: number; limit: number | null; left: number | null };
+  endSummary?: { tickets: number; items: number; discount: number; revenue: number } | null;
 }
 
 export interface PromotionsResponse {
@@ -55,10 +105,40 @@ export interface PromotionsResponse {
 
 export const POS_PROMOS_INVALIDATE = ['pos-promotions'];
 
-export function usePosPromotions(businessId: string | undefined) {
+export function usePosPromotions(businessId: string | undefined, includeArchived = false) {
   const { api, accountId } = useSession();
-  const path = `/pos/ops/promotions${financeQs({ businessId })}`;
-  return useQuery({ queryKey: ['pos-promotions', accountId, path], queryFn: () => api.get<PromotionsResponse>(path), enabled: !!accountId && !!businessId });
+  const path = `/pos/ops/promotions${financeQs({ businessId, includeArchived: includeArchived ? 'true' : undefined })}`;
+  return useQuery({
+    queryKey: ['pos-promotions', accountId, path],
+    queryFn: () => api.get<PromotionsResponse>(path),
+    enabled: !!accountId && !!businessId,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
+  });
+}
+
+export interface PromoDaySummary {
+  business: { id: string; name: string; timezone: string };
+  promotion: Promotion;
+  windowDays: number;
+  days: { date: string; tickets: number; items: number; discount: number; revenue: number }[];
+}
+
+export function usePromoSummary(id: string | null, days = 30) {
+  const { api, accountId } = useSession();
+  const path = `/pos/ops/promotions/${id}/summary?days=${days}`;
+  return useQuery({ queryKey: ['pos-promotions', accountId, path], queryFn: () => api.get<PromoDaySummary>(path), enabled: !!accountId && !!id });
+}
+
+// ---- Simülatör ----
+
+export interface SimulateResult {
+  at: string;
+  timezone: string;
+  orderType: OrderType;
+  lines: { index: number; itemId: string; name: string; quantity: number; unitPrice: number; gross: number; promo: number; net: number; promotionName: string | null; excluded: boolean }[];
+  totals: { subtotal: number; promoTotal: number; ticketPromo: number; total: number; taxTotal: number };
+  promotions: { promotionId: string | null; name: string; applied: boolean; amount: number; text: string; draft: boolean; mode?: ApplyMode }[];
+  coupons: ({ code: string; valid: true; promotionId: string; name: string } | { code: string; valid: false; reason: string; message: string })[];
 }
 
 // ---- Etiketler ----
@@ -78,14 +158,103 @@ export const EFFECT_LABEL: Record<PromoEffect, string> = {
   AMOUNT: 'Tutar indirimi',
   FIXED_PRICE: 'Sabit fiyat',
   BUY_X_PAY_Y: 'X al Y öde',
+  CONDITIONS: 'Kampanya koşulları (kural kurucu)',
 };
+
+export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: 'Yüzde', AMOUNT: 'Tutar indirimi', FIXED_PRICE: 'Sabit fiyat' };
 
 export const SCOPE_LABEL: Record<PromoScope, string> = {
   LINE: 'Kalemlere (ürün başına)',
   TICKET: 'Adisyonun toplamına',
 };
 
+export const APPLY_MODE_LABEL: Record<ApplyMode, string> = { AUTO: 'Otomatik', MANUAL: 'Elle seçilir', COUPON: 'Kupon kodu' };
+export const APPLY_MODE_HINT: Record<ApplyMode, string> = {
+  AUTO: 'Koşullar tutunca satış ekranında kendiliğinden uygulanır.',
+  MANUAL: 'Kasiyer adisyonda "Kampanyalar"dan seçince uygulanır; ürün eklerken uygun kampanya önerilir.',
+  COUPON: 'Müşteri kodu söyleyince kasiyer kodu girer; kod doğruysa uygulanır.',
+};
+
+// ---- Tarih ve saat (işletmenin saat diliminde) ----
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function zoneParts(ms: number, tz: string) {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const parts = Object.fromEntries(f.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+  return { y: Number(parts.year), m: Number(parts.month), d: Number(parts.day), h: Number(parts.hour) % 24, mi: Number(parts.minute), s: Number(parts.second) };
+}
+
+/** Saat diliminin o andaki farkı (ms). */
+function offsetAt(ms: number, tz: string): number {
+  const p = zoneParts(ms, tz);
+  return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+}
+
+/** "YYYY-MM-DD" + "HH:MM" (saat diliminde) → ISO. */
+export function zonedIso(date: string, time: string, tz: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, mi] = time.split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  let t = guess - offsetAt(guess, tz);
+  const o2 = offsetAt(t, tz);
+  if (guess - o2 !== t) t = guess - o2;
+  return new Date(t).toISOString();
+}
+
+/** ISO → saat dilimindeki gün ("YYYY-MM-DD"), saat ("HH:MM") ve saniye. */
+export function zonedOf(iso: string, tz: string): { date: string; time: string; second: number } {
+  const p = zoneParts(new Date(iso).getTime(), tz);
+  return { date: `${p.y}-${pad(p.m)}-${pad(p.d)}`, time: `${pad(p.h)}:${pad(p.mi)}`, second: p.s };
+}
+
+/** "YYYY-MM-DD" → "GG.AA.YYYY". */
+export const trDate = (ymd: string) => (ymd ? `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}` : '');
+
+/** "GG.AA.YYYY" → "YYYY-MM-DD"; geçersizse null. */
+export function ymdOf(tr: string): string | null {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(tr.trim());
+  if (!m) return null;
+  const [, d, mo, y] = m;
+  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== Number(mo) - 1 || dt.getUTCDate() !== Number(d)) return null;
+  return `${y}-${mo}-${d}`;
+}
+
+/** Yazarken biçim: rakamlardan "GG.AA.YYYY". */
+export function maskDate(v: string): string {
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join('.');
+}
+
+/** Yazarken biçim: rakamlardan "SS:DD". */
+export function maskTime(v: string): string {
+  const d = v.replace(/\D/g, '').slice(0, 4);
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+}
+
 // ---- Taslak ----
+
+export interface SideDraft {
+  qty: string;
+  itemIds: string[];
+  categoryIds: string[];
+}
+
+export interface CondDraft {
+  title: string;
+  primary: SideDraft;
+  secondary: SideDraft;
+  effectType: CondEffect;
+  effectValue: string;
+}
+
+export interface DayDraft {
+  on: boolean;
+  /** "SS:DD"; ikisi boşsa o gün tüm gün. */
+  start: string;
+  end: string;
+}
 
 export interface PromoDraft {
   name: string;
@@ -102,9 +271,11 @@ export interface PromoDraft {
   orderTypes: OrderType[];
   branchIds: string[];
   requireCustomer: boolean;
-  /** `datetime-local` değeri ("2026-12-13T17:00"), bu cihazın saatiyle. */
-  startsAt: string;
-  endsAt: string;
+  /** "GG.AA.YYYY" ve isteğe bağlı "SS:DD", işletmenin saat diliminde. */
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
   weekdays: number[];
   dailyStart: string;
   dailyEnd: string;
@@ -113,7 +284,18 @@ export interface PromoDraft {
   buyQty: string;
   payQty: string;
   scope: PromoScope;
+  applyMode: ApplyMode;
+  couponCode: string;
+  usageLimit: string;
+  conditions: CondDraft[];
+  /** "simple": günler + tek saat aralığı; "days": her gün ayrı saat (haftalık program). */
+  scheduleMode: 'simple' | 'days';
+  days: DayDraft[];
 }
+
+export const EMPTY_SIDE: SideDraft = { qty: '1', itemIds: [], categoryIds: [] };
+export const emptyCondition = (n = 1): CondDraft => ({ title: `Koşul ${n}`, primary: { ...EMPTY_SIDE }, secondary: { ...EMPTY_SIDE }, effectType: 'PERCENT', effectValue: '' });
+export const EMPTY_DAYS: DayDraft[] = WEEKDAYS.map(() => ({ on: true, start: '', end: '' }));
 
 export const EMPTY_DRAFT: PromoDraft = {
   name: '',
@@ -130,8 +312,10 @@ export const EMPTY_DRAFT: PromoDraft = {
   orderTypes: [],
   branchIds: [],
   requireCustomer: false,
-  startsAt: '',
-  endsAt: '',
+  startDate: '',
+  startTime: '',
+  endDate: '',
+  endTime: '',
   weekdays: [],
   dailyStart: '',
   dailyEnd: '',
@@ -140,18 +324,28 @@ export const EMPTY_DRAFT: PromoDraft = {
   buyQty: '',
   payQty: '',
   scope: 'LINE',
+  applyMode: 'AUTO',
+  couponCode: '',
+  usageLimit: '',
+  conditions: [],
+  scheduleMode: 'simple',
+  days: EMPTY_DAYS,
 };
 
-const pad = (n: number) => String(n).padStart(2, '0');
+export const DEFAULT_TZ = 'Europe/Istanbul';
 
-/** ISO → `datetime-local` değeri (yerel). */
-export function localInput(iso: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+const condValueInput = (t: CondEffect, v: number) => (t === 'PERCENT' ? bpInput(v) : kurusInput(v));
 
-export function draftOf(p: Promotion): PromoDraft {
+export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
+  const start = p.startsAt ? zonedOf(p.startsAt, tz) : null;
+  const end = p.endsAt ? zonedOf(p.endsAt, tz) : null;
+  const slots = p.schedule ?? [];
+  const days: DayDraft[] = slots.length
+    ? WEEKDAYS.map((w) => {
+        const s = slots.find((x) => x.weekday === w.n);
+        return s ? { on: true, start: s.start === s.end ? '' : s.start, end: s.start === s.end ? '' : s.end } : { on: false, start: '', end: '' };
+      })
+    : WEEKDAYS.map((w) => ({ on: !p.weekdays.length || p.weekdays.includes(w.n), start: p.dailyStart ?? '', end: p.dailyEnd ?? '' }));
   return {
     name: p.name,
     description: p.description ?? '',
@@ -167,16 +361,31 @@ export function draftOf(p: Promotion): PromoDraft {
     orderTypes: p.orderTypes,
     branchIds: p.branchIds,
     requireCustomer: p.requireCustomer,
-    startsAt: localInput(p.startsAt),
-    endsAt: localInput(p.endsAt),
+    startDate: start ? trDate(start.date) : '',
+    startTime: start && start.time !== '00:00' ? start.time : '',
+    endDate: end ? trDate(end.date) : '',
+    // Gün sonu (23:59:59) "yalnız tarih" demektir.
+    endTime: end && !(end.time === '23:59' && end.second === 59) ? end.time : '',
     weekdays: [...p.weekdays].sort((a, b) => a - b),
     dailyStart: p.dailyStart ?? '',
     dailyEnd: p.dailyEnd ?? '',
     effectType: p.effectType,
-    effectValue: p.effectType === 'PERCENT' ? bpInput(p.effectValue) : p.effectType === 'BUY_X_PAY_Y' ? '' : kurusInput(p.effectValue),
+    effectValue: p.effectType === 'PERCENT' ? bpInput(p.effectValue) : p.effectType === 'BUY_X_PAY_Y' || p.effectType === 'CONDITIONS' ? '' : kurusInput(p.effectValue),
     buyQty: p.buyQty ? String(p.buyQty) : '',
     payQty: p.payQty ? String(p.payQty) : '',
     scope: p.scope,
+    applyMode: p.applyMode ?? 'AUTO',
+    couponCode: p.couponCode ?? '',
+    usageLimit: p.usageLimit ? String(p.usageLimit) : '',
+    conditions: (p.conditions ?? []).map((c) => ({
+      title: c.title,
+      primary: { qty: String(c.primary.qty), itemIds: c.primary.itemIds ?? [], categoryIds: c.primary.categoryIds ?? [] },
+      secondary: { qty: String(c.secondary.qty), itemIds: c.secondary.itemIds ?? [], categoryIds: c.secondary.categoryIds ?? [] },
+      effectType: c.effectType,
+      effectValue: condValueInput(c.effectType, c.effectValue),
+    })),
+    scheduleMode: slots.length ? 'days' : 'simple',
+    days,
   };
 }
 
@@ -195,6 +404,7 @@ export interface PromoBody {
   orderTypes: OrderType[];
   branchIds: string[];
   requireCustomer: boolean;
+  /** "YYYY-MM-DD" (yalnız gün: sunucu işletmenin saat diliminde gün başı/sonu sayar) ya da ISO. */
   startsAt: string | null;
   endsAt: string | null;
   weekdays: number[];
@@ -205,23 +415,39 @@ export interface PromoBody {
   buyQty: number | null;
   payQty: number | null;
   scope: PromoScope;
+  applyMode: ApplyMode;
+  couponCode: string | null;
+  usageLimit: number | null;
+  conditions: PromoCondition[] | null;
+  schedule: ScheduleSlot[] | null;
 }
 
 const intOf = (t: string, min: number, max: number): number | null => {
   const s = t.trim();
-  if (!/^-?\d{1,4}$/.test(s)) return null;
+  if (!/^-?\d{1,7}$/.test(s)) return null;
   const v = Number(s);
   return v >= min && v <= max ? v : null;
 };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const COUPON = /^[A-Za-z0-9_-]{3,32}$/;
 
 /** Taslağın sorunu (sunucuyla aynı kurallar) ya da istek gövdesi. */
-export function promoBody(d: PromoDraft): { body: PromoBody; problem: null } | { body: null; problem: string } {
+export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; problem: null } | { body: null; problem: string } {
   const fail = (problem: string) => ({ body: null, problem }) as const;
   if (!d.name.trim()) return fail('Promosyonun adını yazın.');
   const priority = intOf(d.priority || '0', -1000, 1000);
   if (priority === null) return fail('Öncelik -1000 ile 1000 arasında tam sayı olmalı.');
-  const triggered = d.triggerItemIds.length > 0 || d.triggerCategoryIds.length > 0;
+  // Uygulama biçimi
+  const code = d.couponCode.trim();
+  if (d.applyMode === 'COUPON' && !code) return fail('Kupon kodunu girin.');
+  if (d.applyMode === 'COUPON' && !COUPON.test(code)) return fail('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).');
+  let usageLimit: number | null = null;
+  if (d.usageLimit.trim()) {
+    usageLimit = intOf(d.usageLimit, 1, 1_000_000);
+    if (usageLimit === null) return fail('Kullanım sınırı 1 ile 1.000.000 arasında tam sayı olmalı (boş: sınırsız).');
+  }
+  const conditional = d.effectType === 'CONDITIONS';
+  const triggered = !conditional && (d.triggerItemIds.length > 0 || d.triggerCategoryIds.length > 0);
   const triggerQty = triggered ? intOf(d.triggerQty || '1', 1, 999) : 1;
   if (triggerQty === null) return fail('Tetikleyen ürün adedi 1 ile 999 arasında olmalı.');
   let minSubtotal: number | null = null;
@@ -229,16 +455,43 @@ export function promoBody(d: PromoDraft): { body: PromoBody; problem: null } | {
     minSubtotal = kurusOf(d.minSubtotal);
     if (!minSubtotal) return fail('En az sepet tutarını TL olarak yazın (ör. 500).');
   }
-  if ((d.dailyStart && !HHMM.test(d.dailyStart)) || (d.dailyEnd && !HHMM.test(d.dailyEnd))) return fail('Saatleri SS:DD olarak girin.');
-  if (!!d.dailyStart !== !!d.dailyEnd) return fail('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
-  if (d.dailyStart && d.dailyStart === d.dailyEnd) return fail('Günlük saat aralığının başı ve sonu aynı olamaz.');
-  const startsAt = d.startsAt ? new Date(d.startsAt) : null;
-  const endsAt = d.endsAt ? new Date(d.endsAt) : null;
-  if ((startsAt && Number.isNaN(startsAt.getTime())) || (endsAt && Number.isNaN(endsAt.getTime()))) return fail('Tarihleri geçerli girin.');
-  if (startsAt && endsAt && startsAt >= endsAt) return fail('Bitiş tarihi başlangıçtan sonra olmalı.');
+  // Zaman
+  let schedule: ScheduleSlot[] | null = null;
+  if (d.scheduleMode === 'days') {
+    const on = d.days.map((x, i) => ({ ...x, weekday: i + 1 })).filter((x) => x.on);
+    if (!on.length) return fail('Programda en az bir gün seçin.');
+    for (const x of on) {
+      const name = WEEKDAYS[x.weekday - 1].long;
+      if ((x.start && !HHMM.test(x.start)) || (x.end && !HHMM.test(x.end))) return fail(`${name}: saatleri SS:DD olarak girin.`);
+      if (!!x.start !== !!x.end) return fail(`${name}: saat aralığının iki ucunu da girin (tüm gün için ikisini de boş bırakın).`);
+      if (x.start && x.start === x.end) return fail(`${name}: saat aralığının başı ve sonu aynı olamaz (tüm gün için ikisini de boş bırakın).`);
+    }
+    schedule = on.map((x) => ({ weekday: x.weekday, start: x.start || '00:00', end: x.end || '00:00' }));
+  } else {
+    if ((d.dailyStart && !HHMM.test(d.dailyStart)) || (d.dailyEnd && !HHMM.test(d.dailyEnd))) return fail('Saatleri SS:DD olarak girin.');
+    if (!!d.dailyStart !== !!d.dailyEnd) return fail('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
+    if (d.dailyStart && d.dailyStart === d.dailyEnd) return fail('Günlük saat aralığının başı ve sonu aynı olamaz.');
+  }
+  const edge = (date: string, time: string, which: 'start' | 'end'): { ok: false } | { ok: true; value: string | null; at: number | null } => {
+    if (!date.trim()) return time.trim() ? { ok: false } : { ok: true, value: null, at: null };
+    const ymd = ymdOf(date);
+    if (!ymd || (time && !HHMM.test(time))) return { ok: false };
+    if (!time) {
+      const at = new Date(zonedIso(ymd, '00:00', tz)).getTime() + (which === 'end' ? 86_400_000 - 1 : 0);
+      return { ok: true, value: ymd, at };
+    }
+    const iso = zonedIso(ymd, time, tz);
+    return { ok: true, value: iso, at: new Date(iso).getTime() };
+  };
+  const s = edge(d.startDate, d.startTime, 'start');
+  const e = edge(d.endDate, d.endTime, 'end');
+  if (!s.ok || !e.ok) return fail('Tarihleri GG.AA.YYYY, saatleri SS:DD olarak girin (saat isteğe bağlı).');
+  if (s.at !== null && e.at !== null && s.at >= e.at) return fail('Bitiş tarihi başlangıçtan sonra olmalı.');
+  // Etki
   let effectValue = 0;
   let buyQty: number | null = null;
   let payQty: number | null = null;
+  let conditions: PromoCondition[] | null = null;
   if (d.effectType === 'PERCENT') {
     const v = bpOf(d.effectValue);
     if (v === null) return fail('İndirim yüzdesini yazın (0 ile 100 arası, ör. 20).');
@@ -247,12 +500,36 @@ export function promoBody(d: PromoDraft): { body: PromoBody; problem: null } | {
     const v = kurusOf(d.effectValue);
     if (v === null || (d.effectType === 'AMOUNT' && v < 1)) return fail(d.effectType === 'AMOUNT' ? 'İndirim tutarını TL olarak yazın (ör. 10).' : 'Sabit fiyatı TL olarak yazın (ör. 50).');
     effectValue = v;
-  } else {
+  } else if (d.effectType === 'BUY_X_PAY_Y') {
     buyQty = intOf(d.buyQty, 2, 99);
     payQty = intOf(d.payQty, 1, 98);
     if (buyQty === null || payQty === null || payQty >= buyQty) return fail('"X al Y öde"de Y, X\'ten küçük olmalı (ör. 3 al 2 öde).');
+  } else {
+    if (!d.conditions.length) return fail('Kampanyaya en az bir koşul ekleyin.');
+    if (d.conditions.length > 20) return fail('En çok 20 koşul eklenebilir.');
+    conditions = [];
+    for (const [i, c] of d.conditions.entries()) {
+      const title = c.title.trim() || `Koşul ${i + 1}`;
+      const side = (x: SideDraft, label: string): PromoSide | string => {
+        const qty = intOf(x.qty, 1, 99);
+        if (qty === null) return `"${title}": ${label} adet 1 ile 99 arasında olmalı.`;
+        if (!x.itemIds.length && !x.categoryIds.length) return `"${title}": ${label} ürün için en az bir ürün ya da kategori seçin.`;
+        return { qty, itemIds: x.itemIds, categoryIds: x.categoryIds };
+      };
+      const primary = side(c.primary, 'Birincil');
+      if (typeof primary === 'string') return fail(primary);
+      const secondary = side(c.secondary, 'İkincil');
+      if (typeof secondary === 'string') return fail(secondary);
+      let value: number | null;
+      if (c.effectType === 'PERCENT') value = bpOf(c.effectValue);
+      else value = kurusOf(c.effectValue);
+      if (value === null || (c.effectType === 'PERCENT' && value < 1)) return fail(`"${title}": ${c.effectType === 'PERCENT' ? 'yüzde 0 ile 100 arasında olmalı' : c.effectType === 'AMOUNT' ? 'indirim tutarını girin' : 'sabit fiyatı girin'}.`);
+      if (c.effectType === 'AMOUNT' && value < 1) return fail(`"${title}": indirim tutarını girin (0 olamaz).`);
+      conditions.push({ title, primary, secondary, effectType: c.effectType, effectValue: value });
+    }
   }
-  if (d.scope === 'TICKET' && d.effectType !== 'PERCENT' && d.effectType !== 'AMOUNT') return fail('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
+  const scope: PromoScope = conditional ? 'LINE' : d.scope;
+  if (scope === 'TICKET' && d.effectType !== 'PERCENT' && d.effectType !== 'AMOUNT') return fail('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
   return {
     problem: null,
     body: {
@@ -261,33 +538,32 @@ export function promoBody(d: PromoDraft): { body: PromoBody; problem: null } | {
       active: d.active,
       priority,
       stackable: d.stackable,
-      itemIds: d.itemIds,
-      categoryIds: d.categoryIds,
-      triggerItemIds: d.triggerItemIds,
-      triggerCategoryIds: d.triggerCategoryIds,
+      itemIds: conditional ? [] : d.itemIds,
+      categoryIds: conditional ? [] : d.categoryIds,
+      triggerItemIds: conditional ? [] : d.triggerItemIds,
+      triggerCategoryIds: conditional ? [] : d.triggerCategoryIds,
       triggerQty,
       minSubtotal,
       orderTypes: d.orderTypes,
       branchIds: d.branchIds,
       requireCustomer: d.requireCustomer,
-      startsAt: startsAt ? startsAt.toISOString() : null,
-      endsAt: endsAt ? endsAt.toISOString() : null,
-      weekdays: [...new Set(d.weekdays)].sort((a, b) => a - b),
-      dailyStart: d.dailyStart || null,
-      dailyEnd: d.dailyEnd || null,
+      startsAt: s.value,
+      endsAt: e.value,
+      weekdays: schedule ? [] : [...new Set(d.weekdays)].sort((a, b) => a - b),
+      dailyStart: schedule ? null : d.dailyStart || null,
+      dailyEnd: schedule ? null : d.dailyEnd || null,
       effectType: d.effectType,
       effectValue,
       buyQty,
       payQty,
-      scope: d.scope,
+      scope,
+      applyMode: d.applyMode,
+      couponCode: d.applyMode === 'COUPON' ? code.toUpperCase() : null,
+      usageLimit,
+      conditions,
+      schedule,
     },
   };
-}
-
-/** Kayıtlı promosyonun PUT gövdesi (arşiv ve etkin anahtarı için). */
-export function bodyOf(p: Promotion): PromoBody {
-  const { id: _i, updatedByName: _u, updatedAt: _a, createdAt: _c, archived: _r, activeNow: _n, ...rest } = p;
-  return { ...rest };
 }
 
 // ---- Özet ----
@@ -301,7 +577,7 @@ export function weekdaysText(days: number[]): string {
   return s.map((n) => WEEKDAYS[n - 1]?.short ?? String(n)).join(', ');
 }
 
-export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'buyQty' | 'payQty' | 'scope'>): string {
+export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'buyQty' | 'payQty' | 'scope' | 'conditions'>): string {
   switch (p.effectType) {
     case 'PERCENT':
       return `${bpText(p.effectValue)}${p.scope === 'TICKET' ? ' adisyona' : ''}`;
@@ -311,6 +587,8 @@ export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'bu
       return `${fmtMoney(p.effectValue)} sabit fiyat`;
     case 'BUY_X_PAY_Y':
       return `${p.buyQty} al ${p.payQty} öde`;
+    case 'CONDITIONS':
+      return `${(p.conditions ?? []).length} kampanya koşulu`;
   }
 }
 
@@ -322,23 +600,49 @@ const listNames = (ids: string[], names: Map<string, string>, max = 2): string =
 
 const dayFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
 
+/** Koşul satırı: "2 Burger → 1 İçecekler %50". */
+export function conditionText(c: PromoCondition, names: Map<string, string>): string {
+  const side = (s: PromoSide) => `${s.qty} ${[listNames(s.categoryIds, names), listNames(s.itemIds, names)].filter(Boolean).join(', ') || 'ürün'}`;
+  const eff = c.effectType === 'PERCENT' ? bpText(c.effectValue) : c.effectType === 'AMOUNT' ? `${fmtMoney(c.effectValue)} indirim` : `${fmtMoney(c.effectValue)} sabit fiyat`;
+  return `${side(c.primary)} → ${side(c.secondary)} ${eff}`;
+}
+
 /**
  * Tek satır özet: "Hafta içi 17:00–19:00, İçecekler %20".
- * `names`: ürün ve kategori kimliği → ad.
+ * `names`: ürün ve kategori kimliği → ad. Sunucu `display` verdiyse gün,
+ * saat ve dönem onun tek biçimleyicisinden alınır.
  */
 export function promoSummary(p: Promotion, names: Map<string, string>): string {
-  const when = [weekdaysText(p.weekdays), p.dailyStart && p.dailyEnd ? `${p.dailyStart}–${p.dailyEnd}` : ''].filter(Boolean).join(' ');
-  const target = [listNames(p.categoryIds, names), listNames(p.itemIds, names)].filter(Boolean).join(', ') || (p.scope === 'TICKET' ? '' : 'bütün ürünler');
+  const disp = p.display;
+  const when = disp
+    ? [disp.days, (p.schedule ?? []).length ? '' : disp.hours === 'Tüm gün' ? '' : disp.hours].filter(Boolean).join(' ')
+    : [weekdaysText(p.weekdays), p.dailyStart && p.dailyEnd ? `${p.dailyStart}–${p.dailyEnd}` : ''].filter(Boolean).join(' ');
+  const target =
+    p.effectType === 'CONDITIONS' ? '' : [listNames(p.categoryIds, names), listNames(p.itemIds, names)].filter(Boolean).join(', ') || (p.scope === 'TICKET' ? '' : 'bütün ürünler');
   const what = [target, effectText(p)].filter(Boolean).join(' ');
   const extra: string[] = [];
-  if (p.triggerItemIds.length || p.triggerCategoryIds.length) {
+  if (p.effectType !== 'CONDITIONS' && (p.triggerItemIds.length || p.triggerCategoryIds.length)) {
     extra.push(`${p.triggerQty > 1 ? `${p.triggerQty} adet ` : ''}${[listNames(p.triggerCategoryIds, names), listNames(p.triggerItemIds, names)].filter(Boolean).join(', ')} alana`);
   }
   if (p.minSubtotal) extra.push(`sepet ${fmtMoney(p.minSubtotal)} ve üstü`);
   if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
   if (p.requireCustomer) extra.push('müşteri tanımlı adisyonda');
-  if (p.startsAt || p.endsAt) extra.push(`${p.startsAt ? dayFmt.format(new Date(p.startsAt)) : '…'}–${p.endsAt ? dayFmt.format(new Date(p.endsAt)) : '…'}`);
+  if (disp) {
+    if (p.startsAt || p.endsAt) extra.push(disp.period);
+  } else if (p.startsAt || p.endsAt) extra.push(`${p.startsAt ? dayFmt.format(new Date(p.startsAt)) : '…'}–${p.endsAt ? dayFmt.format(new Date(p.endsAt)) : '…'}`);
   return `${when}, ${what}${extra.length ? ` · ${extra.join(' · ')}` : ''}`;
+}
+
+/** "Başlamasına 45 dk", "Başlamasına 3 sa 20 dk", "Başlamasına 2 gün". */
+export function startsInText(min: number | null | undefined): string | null {
+  if (min === null || min === undefined) return null;
+  if (min < 60) return `Başlamasına ${min} dk`;
+  if (min < 48 * 60) {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return `Başlamasına ${h} sa${m ? ` ${m} dk` : ''}`;
+  }
+  return `Başlamasına ${Math.round(min / 1440)} gün`;
 }
 
 // ---- Şablonlar ----
@@ -349,6 +653,8 @@ export interface PromoTemplate {
   hint: string;
   draft(now?: Date): PromoDraft;
 }
+
+const ymdLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export const PROMO_TEMPLATES: PromoTemplate[] = [
   {
@@ -363,8 +669,8 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     hint: 'Bugünden başlayıp bir hafta süren %10 indirim.',
     draft: (now = new Date()) => {
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59);
-      return { ...EMPTY_DRAFT, name: 'Süreli indirim', startsAt: localInput(start.toISOString()), endsAt: localInput(end.toISOString()), effectType: 'PERCENT', effectValue: '10' };
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      return { ...EMPTY_DRAFT, name: 'Süreli indirim', startDate: trDate(ymdLocal(start)), endDate: trDate(ymdLocal(end)), effectType: 'PERCENT', effectValue: '10' };
     },
   },
   {
@@ -378,5 +684,17 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     label: '3 al 2 öde',
     hint: 'Seçilen ürünlerden her 3 adette en ucuzu bedava.',
     draft: () => ({ ...EMPTY_DRAFT, name: '3 al 2 öde', effectType: 'BUY_X_PAY_Y', buyQty: '3', payQty: '2' }),
+  },
+  {
+    key: 'manual',
+    label: 'Elle kampanya',
+    hint: 'Kasiyerin adisyonda seçtiği kampanya: ör. 1 burger alana 1 içecek %50 (kural kurucuyla).',
+    draft: () => ({ ...EMPTY_DRAFT, name: 'Menü kampanyası', applyMode: 'MANUAL', effectType: 'CONDITIONS', conditions: [{ ...emptyCondition(1), title: 'Burger alana içecek', effectValue: '50' }] }),
+  },
+  {
+    key: 'coupon',
+    label: 'Kupon',
+    hint: 'Kodla uygulanan %10 indirim; 100 kullanımla sınırlı.',
+    draft: () => ({ ...EMPTY_DRAFT, name: 'Hoş geldin kuponu', applyMode: 'COUPON', couponCode: 'HOSGELDIN', usageLimit: '100', effectType: 'PERCENT', effectValue: '10' }),
   },
 ];
