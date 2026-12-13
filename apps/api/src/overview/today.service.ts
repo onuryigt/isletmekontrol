@@ -14,6 +14,8 @@
  *  - Çıkışı unutulan kayıt, mola aşımı: ATTENDANCE_MANAGE.
  *  - İzin talepleri: LEAVE_APPROVE (şube süzgeci seçiliyse gösterilmez,
  *    izin şubeye değil kişiye bağlıdır).
+ *  - Kritik stok, vadesi geçen ve onay bekleyen fatura, veri göndermeyen
+ *    kasa bağlantısı: 51. aşama, bkz. attention-extras.service.ts.
  */
 import { Injectable, NotFoundException } from '@nestjs/common';
 
@@ -24,6 +26,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { LeavesService } from '../workforce/leaves.service';
 import { ShiftRequestsService } from '../workforce/shift-requests.service';
+import { AttentionExtrasService } from './attention-extras.service';
 import {
   AttentionItem,
   breakOverMinutes,
@@ -51,6 +54,7 @@ export class TodayService {
     private readonly counts: CountsService,
     private readonly leaves: LeavesService,
     private readonly shiftRequests: ShiftRequestsService,
+    private readonly extras: AttentionExtrasService,
   ) {}
 
   /** İzin yönetici kapsamında mı (OWN değil): şube süzgeci ya da null. */
@@ -76,7 +80,7 @@ export class TodayService {
         ...(await this.attendance(tx, access, q, now)),
       ],
     }));
-    const items = [...direct.items, ...(await this.countDiffs(access, q, now)), ...(await this.requests(access, q)), ...(await this.leaveRequests(access, q))];
+    const items = [...direct.items, ...(await this.countDiffs(access, q, now)), ...(await this.requests(access, q)), ...(await this.leaveRequests(access, q)), ...(await this.extras.items(access, q, now))];
     return { asOf: now.toISOString(), presence: direct.presence, attention: limitAttention(items) };
   }
 
