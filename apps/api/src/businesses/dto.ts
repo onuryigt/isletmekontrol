@@ -1,9 +1,33 @@
 import { Transform } from 'class-transformer';
-import { IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/** Boş metin alanı temizler (null). */
+const trimOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value);
 
-export class CreateBusinessDto {
+/** Şirket türü (54. aşama): şahıs, limited, anonim, adi ortaklık, kooperatif. */
+export const COMPANY_TYPES = ['SOLE', 'LIMITED', 'JOINT_STOCK', 'ORDINARY_PARTNERSHIP', 'COOPERATIVE'] as const;
+
+/** İşletme iletişim ve adres bilgileri (54. aşama). Boş gönderilen alan temizlenir. */
+class BusinessContactFields {
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(COMPANY_TYPES, { message: 'Şirket türü geçersiz.' }) companyType?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) address?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
+  @IsOptional()
+  @Transform(trimOrNull)
+  @ValidateIf((_, v) => v !== null)
+  @Matches(/^\+?[0-9 ()-]{7,20}$/, { message: 'Telefon numarası geçersiz.' })
+  phone?: string | null;
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() || null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsEmail({}, { message: 'E-posta adresi geçersiz.' })
+  @MaxLength(200)
+  contactEmail?: string | null;
+}
+
+export class CreateBusinessDto extends BusinessContactFields {
   @Transform(trim) @IsString() @Length(2, 120) name: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) legalName?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(20) taxNumber?: string;
@@ -13,7 +37,7 @@ export class CreateBusinessDto {
   @IsOptional() @IsString() @Length(3, 3) currency?: string;
 }
 
-export class UpdateBusinessDto {
+export class UpdateBusinessDto extends BusinessContactFields {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) name?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) legalName?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(20) taxNumber?: string;
