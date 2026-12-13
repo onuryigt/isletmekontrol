@@ -44,6 +44,13 @@ import type {
   SaleAlertSummary,
   SaleDetail,
   SalesList,
+  AckDocumentDetail,
+  AckDocumentList,
+  AckOptions,
+  AckPersonRecord,
+  AckRecords,
+  MyAckDocumentDetail,
+  MyAckDocuments,
 } from '../api/types';
 import { useSession } from './session';
 
@@ -175,6 +182,21 @@ export const useSaleAlertSettings = (enabled = true) => useAccountQuery<SaleAler
 export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary'];
 /** Şube kuralı değişince hangi fişin şüpheli sayıldığı da değişir. */
 export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-discounts'];
+// Belge ve sözleşme onayı (45. aşama).
+export const ACK_INVALIDATE = ['ack-documents', 'ack-document', 'ack-records', 'ack-options'];
+export const MY_ACK_INVALIDATE = ['ack-mine', 'ack-mine-detail', 'notifications', 'notifications-count'];
+export const useAckDocuments = (params: { status?: string; type?: string; q?: string } = {}, enabled = true) =>
+  useAccountQuery<AckDocumentList>('ack-documents', `/ack-documents${qs(params)}`, enabled, [params]);
+export const useAckDocument = (id: string | undefined, enabled = true) =>
+  useAccountQuery<AckDocumentDetail>('ack-document', `/ack-documents/${id}`, enabled && !!id, [id ?? '']);
+export const useAckOptions = (enabled = true) => useAccountQuery<AckOptions>('ack-options', '/ack-documents/options', enabled);
+export const useAckRecords = (id: string | undefined, params: { businessId?: string; branchId?: string; roleId?: string; status?: string; q?: string }, enabled = true) =>
+  useAccountQuery<AckRecords>('ack-records', `/ack-documents/${id}/records${qs(params)}`, enabled && !!id, [id ?? '', params]);
+export const useAckPersonRecord = (id: string | undefined, membershipId: string | undefined) =>
+  useAccountQuery<AckPersonRecord>('ack-person-record', `/ack-documents/${id}/records/${membershipId}`, !!id && !!membershipId, [id ?? '', membershipId ?? '']);
+export const useMyAckDocuments = (enabled = true) => useAccountQuery<MyAckDocuments>('ack-mine', '/ack-documents/my', enabled);
+export const useMyAckDocument = (id: string | undefined) =>
+  useAccountQuery<MyAckDocumentDetail>('ack-mine-detail', `/ack-documents/my/${id}`, !!id, [id ?? '']);
 
 /** Açık vardiya başvurusu/seçimi sonrası yenilenecek listeler. */
 export const OPEN_SHIFT_INVALIDATE = ['open-shifts', 'open-shifts-available', 'shifts', 'attendance-me', 'notifications', 'notifications-count'];

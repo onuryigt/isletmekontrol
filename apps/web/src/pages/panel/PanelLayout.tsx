@@ -1,4 +1,5 @@
 import FactCheckIcon from '@mui/icons-material/FactCheck';
+import HistoryEduIcon from '@mui/icons-material/HistoryEduOutlined';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import BadgeIcon from '@mui/icons-material/Badge';
 import BeachIcon from '@mui/icons-material/BeachAccess';
@@ -75,6 +76,8 @@ interface NavItem {
   icon: ReactNode;
   /** Menüde görünmesi için gereken izin. Yoksa herkese açık. */
   permission?: PermissionKey;
+  /** Bu izinlerden biri yeterli (ör. belgeyi yöneten ya da kayıtları gören). */
+  anyOf?: PermissionKey[];
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
@@ -112,6 +115,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE' },
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
+      { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'] },
     ],
   },
   {
@@ -152,7 +156,8 @@ export interface NavView {
  */
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
-  const visible = (n: NavItem) => (n.ownerOnly ? owner : !n.permission || can(access, n.permission));
+  const visible = (n: NavItem) =>
+    n.ownerOnly ? owner : n.anyOf ? n.anyOf.some((p) => can(access, p)) : !n.permission || can(access, n.permission);
   const groups = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
   const canEnable = can(access, 'ACCOUNT_MANAGE');
   const seen = new Set<ModuleKey>();

@@ -80,6 +80,9 @@ services:
       # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.
       UPLOAD_DIR: /data/uploads
       TASK_PHOTO_MAX_MB: ${TASK_PHOTO_MAX_MB:-8}
+      # Belge onayı: yeni katılanlara ve süresi geçenlere bildirim; ek dosya sınırı (docs/asama-45.md).
+      ACK_DOCUMENT_INTERVAL_MINUTES: ${ACK_DOCUMENT_INTERVAL_MINUTES:-30}
+      ACK_FILE_MAX_MB: ${ACK_FILE_MAX_MB:-10}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-log}

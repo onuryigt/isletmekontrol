@@ -65,6 +65,9 @@ export const PERMISSIONS = [
   { key: 'SALES_MANAGE', label: 'Satış kaynaklarını yönet, satış içe aktar', group: 'Satış', scopes: AB },
   // Kasa bağlantı merkezi (34. aşama, POS_HUB modülü): eşlemeler, Z raporu, kaynak durumu.
   { key: 'POS_HUB_MANAGE', label: 'Kasa eşlemelerini ve gün sonu (Z) raporlarını yönet, kasa bağlantı durumunu gör', group: 'Satış', scopes: ABR },
+  // Belge ve sözleşme onayı (45. aşama). Personelin kendi belgelerini görmesi ve onaylaması izin istemez.
+  { key: 'DOC_ACK_MANAGE', label: 'Onaya sunulan belgeleri hazırla, yayınla, hatırlat ve soruları yanıtla', group: 'Belge onayı', scopes: ABR },
+  { key: 'DOC_ACK_VIEW', label: 'Belge onay kayıtlarını gör ve indir', group: 'Belge onayı', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },

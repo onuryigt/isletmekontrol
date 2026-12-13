@@ -1519,7 +1519,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'DOC_ACKS' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -2200,6 +2200,249 @@ export interface TeamDay {
     unplanned: number;
   } | null;
   tasks: TeamTasks | null;
+}
+
+// ---------------------------------------------------------------------------
+// Belge ve sözleşme onayı (45. aşama)
+// ---------------------------------------------------------------------------
+
+export type AckDocumentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type AckPersonState = 'INFO' | 'CONFIRMED' | 'REJECTED' | 'OVERDUE' | 'PENDING';
+export type AckResponseKind = 'QUESTION' | 'REJECTION';
+
+export interface AckType {
+  id: string;
+  name: string;
+  builtIn?: boolean;
+}
+
+export interface AckAudience {
+  all: boolean;
+  businessIds: string[];
+  branchIds: string[];
+  roleIds: string[];
+  membershipIds: string[];
+}
+
+export interface AckProgress {
+  total: number;
+  confirmed: number;
+  pending: number;
+  overdue: number;
+  rejected: number;
+  percent: number;
+}
+
+export interface AckFile {
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface AckVersionContent {
+  id: string;
+  number: number;
+  title: string;
+  body: string;
+  changeNote: string | null;
+  file: AckFile | null;
+  contentHash: string | null;
+  requiresReconfirm: boolean;
+  publishedAt: string | null;
+  publishedByName: string | null;
+  updatedAt: string;
+}
+
+export interface AckDocumentSummary {
+  id: string;
+  title: string;
+  type: { id: string; name: string } | null;
+  status: AckDocumentStatus;
+  requiresConfirmation: boolean;
+  dueDate: string | null;
+  lateJoinerDays: number;
+  reconfirmOnNewVersion: boolean;
+  audience: AckAudience;
+  audienceSummary: string;
+  audienceCount: number;
+  currentVersion: { id: string; number: number; publishedAt: string; publishedByName: string | null; hasFile: boolean } | null;
+  baselineVersionNumber: number | null;
+  hasDraft: boolean;
+  progress: AckProgress | null;
+  openResponses: number;
+  createdByName: string;
+  createdAt: string;
+  publishedAt: string | null;
+  archivedAt: string | null;
+  lastReminderAt: string | null;
+  reminderCount: number;
+  reminderWaitMinutes: number;
+  remindable: number;
+  canManage: boolean;
+  canRemind: boolean;
+  canViewRecords: boolean;
+}
+
+export interface AckDocumentList {
+  documents: AckDocumentSummary[];
+  totals: { published: number; draft: number; archived: number; pending: number; overdue: number; openResponses: number };
+  canCreate: boolean;
+  canViewRecords: boolean;
+}
+
+export interface AckResponseView {
+  id: string;
+  membershipId?: string;
+  personName?: string;
+  kind: AckResponseKind;
+  note: string;
+  versionNumber: number;
+  createdAt: string;
+  answer: string | null;
+  answeredAt: string | null;
+  answeredByName: string | null;
+  canAnswer?: boolean;
+}
+
+export interface AckDocumentDetail extends AckDocumentSummary {
+  current: AckVersionContent | null;
+  draft: AckVersionContent | null;
+  versions: {
+    id: string;
+    number: number;
+    title: string;
+    changeNote: string | null;
+    requiresReconfirm: boolean;
+    publishedAt: string;
+    publishedByName: string | null;
+    contentHash: string;
+    hasFile: boolean;
+    confirmations: number;
+  }[];
+  responses: AckResponseView[];
+  statement: string;
+  legalNote: string;
+}
+
+export interface AckOptions {
+  types: AckType[];
+  canTargetAll: boolean;
+  canTargetRolesAlone: boolean;
+  canManageTypes: boolean;
+  businesses: { id: string; name: string }[];
+  branches: { id: string; name: string; businessId: string; businessName: string }[];
+  roles: { id: string; name: string }[];
+  members: { id: string; name: string; roleId: string; roleName: string; isOwner: boolean; branchIds: string[] }[];
+  statement: string;
+  legalNote: string;
+  maxFileMb: number;
+}
+
+export interface AckRecordRow {
+  membershipId: string;
+  name: string;
+  roleId: string | null;
+  roleName: string;
+  branchIds: string[];
+  businessIds: string[];
+  branchNames: string[];
+  joinedAt: string | null;
+  inAudience: boolean;
+  state: AckPersonState;
+  stateLabel: string;
+  dueDate: string | null;
+  openedAt: string | null;
+  confirmation: {
+    id: string;
+    recordNo: string;
+    versionNumber: number;
+    outdated: boolean;
+    confirmedAt: string;
+    ip: string | null;
+    userAgent: string | null;
+    contentHash: string;
+    method: string;
+  } | null;
+  lastResponse: { id: string; kind: AckResponseKind; note: string; createdAt: string; versionNumber: number; answered: boolean } | null;
+}
+
+export interface AckRecords {
+  document: { id: string; title: string; status: AckDocumentStatus; requiresConfirmation: boolean; currentVersionNumber: number | null; dueDate: string | null };
+  progress: AckProgress;
+  rows: AckRecordRow[];
+  filters: { roles: { id: string; name: string }[]; branches: { id: string; name: string }[] };
+  legalNote: string;
+}
+
+export interface AckPersonRecord {
+  account: { name: string };
+  document: { id: string; title: string; type: { id: string; name: string } | null; status: AckDocumentStatus };
+  person: { membershipId: string; name: string; roleName: string; branchNames: string[] };
+  confirmations: {
+    id: string;
+    recordNo: string;
+    versionNumber: number;
+    versionTitle: string;
+    versionBody: string;
+    versionFile: { name: string; sha256: string } | null;
+    versionPublishedAt: string | null;
+    personName: string;
+    statement: string;
+    method: string;
+    openedAt: string | null;
+    confirmedAt: string;
+    ip: string | null;
+    userAgent: string | null;
+    contentHash: string;
+    hashMatches: boolean;
+  }[];
+  responses: AckResponseView[];
+  timeZone: string;
+  generatedAt: string;
+  legalNote: string;
+}
+
+export interface MyAckDocument {
+  id: string;
+  title: string;
+  type: { id: string; name: string } | null;
+  archived: boolean;
+  inAudience: boolean;
+  requiresConfirmation: boolean;
+  state: AckPersonState;
+  stateLabel: string;
+  dueDate: string | null;
+  versionId: string;
+  versionNumber: number;
+  publishedAt: string;
+  hasFile: boolean;
+  updatedSinceConfirm: boolean;
+  confirmation: { recordNo: string; versionNumber: number; confirmedAt: string; contentHash: string } | null;
+  canConfirm: boolean;
+}
+
+export interface MyAckDocuments {
+  documents: MyAckDocument[];
+  pendingCount: number;
+  overdueCount: number;
+}
+
+export interface MyAckDocumentDetail extends MyAckDocument {
+  version: { id: string; number: number; title: string; body: string; changeNote: string | null; publishedAt: string; file: AckFile | null };
+  openedAt: string | null;
+  history: { recordNo: string; versionNumber: number; confirmedAt: string; contentHash: string }[];
+  responses: AckResponseView[];
+  canRespond: boolean;
+  canReject: boolean;
+  statement: string;
+  legalNote: string;
+}
+
+export interface AckConfirmResult {
+  recordNo: string;
+  versionNumber: number;
+  confirmedAt: string;
+  contentHash: string;
 }
 
 /** GET /shifts/week-summary: vardiya planının haftalık özeti. */

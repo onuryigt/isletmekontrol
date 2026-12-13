@@ -154,6 +154,13 @@ model Account {
   modules            AccountModule[]
   invoices           Invoice[]
   billingNotices     BillingNotice[]
+  ackDocumentTypes   AckDocumentType[]
+  ackDocuments       AckDocument[]
+  ackAudiences       AckDocumentAudience[]
+  ackVersions        AckDocumentVersion[]
+  ackConfirmations   AckDocumentConfirmation[]
+  ackResponses       AckDocumentResponse[]
+  ackMarks           AckDocumentMark[]
 
   @@map("accounts")
 }
@@ -173,7 +180,7 @@ model Business {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account           Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branches          Branch[]
   units             MembershipUnit[]
   salesSources      SalesSource[]
@@ -187,6 +194,7 @@ model Business {
   countTemplates    CountTemplate[]
   countSessions     CountSession[]
   bonusPlans        BonusPlan[]
+  ackAudiences      AckDocumentAudience[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -233,6 +241,7 @@ model Branch {
   countTemplates     CountTemplate[]
   countSessions      CountSession[]
   bonusPlans         BonusPlan[]
+  ackAudiences       AckDocumentAudience[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -253,10 +262,11 @@ model Role {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  permissions RolePermission[]
-  memberships Membership[]
-  invitations Invitation[]
+  account      Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  permissions  RolePermission[]
+  memberships  Membership[]
+  invitations  Invitation[]
+  ackAudiences AckDocumentAudience[]
 
   @@unique([accountId, name])
   @@unique([accountId, id])
@@ -319,6 +329,8 @@ model Membership {
   staffSales           Sale[]
   saleReviews          SaleReview[]
   staffSaleItems       SaleItem[]
+  ackAudiences         AckDocumentAudience[]
+  ackMarks             AckDocumentMark[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -2461,4 +2473,255 @@ model SaleReview {
   @@unique([accountId, saleId])
   @@index([accountId])
   @@map("sale_reviews")
+}
+
+// ---------------------------------------------------------------------------
+// 45. aşama: belge ve sözleşme onayı (okundu onayı).
+//
+// Yönetici bir belge hazırlar (metin ve/veya dosya), hedef kitlesini seçer ve
+// yayınlar. Personel belgeyi telefonda ya da webde okur, parolasını yeniden
+// girerek "okudum, anladım" onayı verir. Onay hangi sürüme verildiyse o
+// sürümün içerik özetiyle (SHA-256), zamanla, IP ve tarayıcı bilgisiyle
+// saklanır. Bu bir uygulama içi okundu onayıdır; 5070 sayılı Kanun
+// anlamında güvenli elektronik imza değildir.
+// ---------------------------------------------------------------------------
+
+enum AckDocumentStatus {
+  /// Hazırlanıyor: personel görmez.
+  DRAFT
+  /// Yayında: hedef kitle görür ve onaylar.
+  PUBLISHED
+  /// Arşivde: yeni onay alınmaz, kayıtlar durur.
+  ARCHIVED
+}
+
+enum AckResponseKind {
+  /// Kişinin belgeyle ilgili sorusu var.
+  QUESTION
+  /// Kişi belgeyi onaylamıyor (itiraz).
+  REJECTION
+}
+
+enum AckMarkKind {
+  /// Kişiye "onayınızı bekleyen belge" bildirimi gitti.
+  ASSIGNED
+  /// Kişiye "onay süresi geçti" bildirimi gitti.
+  OVERDUE
+  /// Yöneticiye "süresinde onaylamayanlar var" bildirimi gitti.
+  OVERDUE_SUMMARY
+  /// Kişi belgenin bu sürümünü ilk kez açtı (kayıt zamanı = ilk açılış).
+  OPENED
+}
+
+/// Hesabın kendi belge türleri. Hazır türler (sözleşme, yönetmelik, talimat,
+/// bilgilendirme) kodda sabittir; burada yalnızca hesabın ekledikleri durur.
+model AckDocumentType {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  name       String
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  documents AckDocument[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("ack_document_types")
+}
+
+model AckDocument {
+  id                    String            @id @default(uuid()) @db.Uuid
+  accountId             String            @map("account_id") @db.Uuid
+  /// Liste başlığı: yayındaki sürümün (hiç yayınlanmadıysa taslağın) başlığı.
+  title                 String
+  /// Hazır tür kodu (CONTRACT, POLICY, INSTRUCTION, NOTICE) ya da boş.
+  typeCode              String?           @map("type_code")
+  /// Hesabın kendi türü (hazır tür seçilmediyse).
+  typeId                String?           @map("type_id") @db.Uuid
+  status                AckDocumentStatus @default(DRAFT)
+  /// Kapalıysa belge yalnızca bilgilendirmedir: onay istenmez.
+  requiresConfirmation  Boolean           @default(true) @map("requires_confirmation")
+  /// Son onay günü (hesabın saat diliminde gün). Boşsa süre yok.
+  dueDate               DateTime?         @map("due_date") @db.Date
+  /// Yayından sonra katılan kişiye, katıldığı günden itibaren tanınan süre (gün).
+  lateJoinerDays        Int               @default(7) @map("late_joiner_days")
+  /// Yeni sürüm yayınlanırken "yeniden onay iste" seçeneğinin varsayılanı.
+  reconfirmOnNewVersion Boolean           @default(true) @map("reconfirm_on_new_version")
+  /// Hedef kitle: hesaptaki herkes (hesap sahipleri hariç).
+  audienceAll           Boolean           @default(false) @map("audience_all")
+  createdById           String?           @map("created_by_id") @db.Uuid
+  createdByName         String            @map("created_by_name")
+  /// İlk yayın anı.
+  publishedAt           DateTime?         @map("published_at")
+  archivedAt            DateTime?         @map("archived_at")
+  archivedByName        String?           @map("archived_by_name")
+  /// Son elle hatırlatma (sıklık sınırı için).
+  lastReminderAt        DateTime?         @map("last_reminder_at")
+  reminderCount         Int               @default(0) @map("reminder_count")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  account       Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type          AckDocumentType?          @relation(fields: [accountId, typeId], references: [accountId, id], onDelete: NoAction)
+  audiences     AckDocumentAudience[]
+  versions      AckDocumentVersion[]
+  confirmations AckDocumentConfirmation[]
+  responses     AckDocumentResponse[]
+  marks         AckDocumentMark[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([accountId, status])
+  @@map("ack_documents")
+}
+
+/// Hedef kitle satırı: tam olarak bir alan doludur. Kural: (işletme ya da
+/// şube satırı yoksa her yer, varsa onlardan birinde çalışan) VE (rol satırı
+/// yoksa her rol, varsa o rollerden biri); ayrıca adıyla seçilen kişiler.
+model AckDocumentAudience {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  documentId   String  @map("document_id") @db.Uuid
+  businessId   String? @map("business_id") @db.Uuid
+  branchId     String? @map("branch_id") @db.Uuid
+  roleId       String? @map("role_id") @db.Uuid
+  membershipId String? @map("membership_id") @db.Uuid
+
+  account    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  document   AckDocument @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
+  business   Business?   @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  branch     Branch?     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  role       Role?       @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
+  membership Membership? @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([documentId])
+  @@map("ack_document_audiences")
+}
+
+/// Belgenin bir sürümü. `publishedAt` boşsa hazırlanan taslaktır (belge
+/// başına en fazla bir tane); yayınlanan sürüm bir daha değişmez.
+model AckDocumentVersion {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  documentId        String    @map("document_id") @db.Uuid
+  number            Int
+  title             String
+  /// Düz metin (paragraflar boş satırla ayrılır). HTML saklanmaz.
+  body              String    @default("")
+  /// Ek dosya: <hesap>/documents/<belge>/<dosya>.<uzantı>
+  fileKey           String?   @map("file_key")
+  fileName          String?   @map("file_name")
+  fileMime          String?   @map("file_mime")
+  fileSize          Int?      @map("file_size")
+  fileSha256        String?   @map("file_sha256")
+  /// Yayın anında hesaplanan içerik özeti (başlık + metin + dosya özeti).
+  contentHash       String?   @map("content_hash")
+  /// Bu sürüm yayınlanınca önceki sürümlere verilen onaylar yetmez mi?
+  requiresReconfirm Boolean   @default(true) @map("requires_reconfirm")
+  /// Neyin değiştiği (personele de gösterilir).
+  changeNote        String?   @map("change_note")
+  publishedAt       DateTime? @map("published_at")
+  publishedById     String?   @map("published_by_id") @db.Uuid
+  publishedByName   String?   @map("published_by_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  account       Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  document      AckDocument               @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
+  confirmations AckDocumentConfirmation[]
+  responses     AckDocumentResponse[]
+  marks         AckDocumentMark[]
+
+  @@unique([accountId, id])
+  @@unique([documentId, number])
+  @@index([accountId])
+  @@map("ack_document_versions")
+}
+
+/// Okundu onayı kaydı. Yalnızca eklenir: uygulama rolü güncelleyemez ve
+/// silemez (scripts/apply-app-role.js). Kişinin adı, onay cümlesi ve sürümün
+/// içerik özeti kayıt anındaki haliyle yazılır.
+model AckDocumentConfirmation {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  documentId    String    @map("document_id") @db.Uuid
+  versionId     String    @map("version_id") @db.Uuid
+  versionNumber Int       @map("version_number")
+  /// Bilerek yabancı anahtar değildir: kişi hesaptan çıkarılsa da onay kaydı durur.
+  membershipId  String    @map("membership_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  personName    String    @map("person_name")
+  /// Kişinin onayladığı cümle (o anki metin).
+  statement     String
+  contentHash   String    @map("content_hash")
+  /// Kimlik nasıl doğrulandı: PASSWORD (parola yeniden girildi).
+  method        String    @default("PASSWORD")
+  /// Kişinin bu sürümü ilk açtığı an (okuma süresinin kanıtı).
+  openedAt      DateTime? @map("opened_at")
+  confirmedAt   DateTime  @default(now()) @map("confirmed_at")
+  ip            String?
+  userAgent     String?   @map("user_agent")
+
+  account  Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  document AckDocument        @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
+  version  AckDocumentVersion @relation(fields: [accountId, versionId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([versionId, membershipId])
+  @@index([accountId])
+  @@index([documentId])
+  @@index([membershipId])
+  @@map("ack_document_confirmations")
+}
+
+/// Personelin sorusu ya da itirazı ve yöneticinin yanıtı.
+model AckDocumentResponse {
+  id             String          @id @default(uuid()) @db.Uuid
+  accountId      String          @map("account_id") @db.Uuid
+  documentId     String          @map("document_id") @db.Uuid
+  versionId      String          @map("version_id") @db.Uuid
+  versionNumber  Int             @map("version_number")
+  /// Bilerek yabancı anahtar değildir: soru ve itiraz, onay kaydıyla birlikte durur.
+  membershipId   String          @map("membership_id") @db.Uuid
+  personName     String          @map("person_name")
+  kind           AckResponseKind
+  note           String
+  answer         String?
+  answeredAt     DateTime?       @map("answered_at")
+  answeredById   String?         @map("answered_by_id") @db.Uuid
+  answeredByName String?         @map("answered_by_name")
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  account  Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  document AckDocument        @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
+  version  AckDocumentVersion @relation(fields: [accountId, versionId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([documentId])
+  @@index([membershipId])
+  @@map("ack_document_responses")
+}
+
+/// Kişi ve sürüm başına bir kez olan işler: bildirildi, gecikme bildirildi,
+/// ilk kez açıldı. Aynı bildirimin iki kez gitmesini tekil anahtar engeller.
+model AckDocumentMark {
+  id           String      @id @default(uuid()) @db.Uuid
+  accountId    String      @map("account_id") @db.Uuid
+  documentId   String      @map("document_id") @db.Uuid
+  versionId    String      @map("version_id") @db.Uuid
+  membershipId String      @map("membership_id") @db.Uuid
+  kind         AckMarkKind
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  account    Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  document   AckDocument        @relation(fields: [accountId, documentId], references: [accountId, id], onDelete: Cascade)
+  version    AckDocumentVersion @relation(fields: [accountId, versionId], references: [accountId, id], onDelete: Cascade)
+  membership Membership         @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([versionId, membershipId, kind])
+  @@index([accountId])
+  @@index([documentId])
+  @@map("ack_document_marks")
 }

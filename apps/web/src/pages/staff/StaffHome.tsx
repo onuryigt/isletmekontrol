@@ -4,6 +4,7 @@ import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
 import BeachAccessIcon from '@mui/icons-material/BeachAccess';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
+import DescriptionIcon from '@mui/icons-material/DescriptionOutlined';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
@@ -22,10 +23,11 @@ import { useInstallPrompt } from '../../lib/install';
 import { dsOf } from '../../design/ds';
 import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
-import { useAvailableOpenShifts, useBranches, useBusinesses } from '../../lib/queries';
+import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { NotificationBell } from '../../components/NotificationBell';
+import { StatusBadge } from '../../components/ui';
 import { Logo } from '../auth/AuthShell';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { touchTargetsSx } from '../../design/touch';
@@ -74,6 +76,10 @@ export function StaffHome() {
   const cards = visibleCards(access);
   const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
   const openCount = openShiftCount(openShifts.data);
+  // Belgelerim (45. aşama): kişiye sunulan belge varsa görünür; izin istemez.
+  const myDocs = useMyAckDocuments();
+  const docCount = myDocs.data?.documents.length ?? 0;
+  const docsPending = myDocs.data?.pendingCount ?? 0;
   const myBranches = (branches.data ?? []).filter((b) => access?.units.branchIds.includes(b.id));
   const workplace = myBranches.length
     ? myBranches.map((b) => `${businesses.data?.find((x) => x.id === b.businessId)?.name ?? ''} ${b.name}`.trim()).join(', ')
@@ -163,6 +169,26 @@ export function StaffHome() {
               </CardActionArea>
             </Card>
           )}
+          {docCount > 0 && (
+            <Card component="section" aria-label="Belgelerim">
+              <CardActionArea onClick={() => navigate('/m/belgelerim')} sx={{ p: 2 }}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <IconBox>
+                    <DescriptionIcon />
+                  </IconBox>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography fontWeight={600}>Belgelerim</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {docsPending > 0
+                        ? `${docsPending} belge onayınızı bekliyor${myDocs.data?.overdueCount ? `, ${myDocs.data.overdueCount} belgenin süresi geçti` : ''}.`
+                        : 'Size sunulan sözleşme, yönetmelik ve talimatlar.'}
+                    </Typography>
+                  </Box>
+                  {docsPending > 0 && <StatusBadge status={myDocs.data?.overdueCount ? 'critical' : 'behind'} label="Onay bekliyor" />}
+                </Stack>
+              </CardActionArea>
+            </Card>
+          )}
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
               <Card key={c.key} component="section" aria-label={c.title}>
@@ -178,7 +204,7 @@ export function StaffHome() {
               </Card>
             ))}
           </Box>
-          {cards.length === 0 && !isManager(access) && (
+          {cards.length === 0 && docCount === 0 && !isManager(access) && (
             <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
           )}
           <Button variant="text" color="inherit" startIcon={<PrivacyIcon />} onClick={() => navigate('/m/verilerim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>

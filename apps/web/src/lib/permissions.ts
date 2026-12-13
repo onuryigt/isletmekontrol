@@ -30,7 +30,9 @@ export type PermissionKey =
   | 'COUNT_MANAGE'
   | 'BONUS_SELF'
   | 'BONUS_MANAGE'
-  | 'POS_HUB_MANAGE';
+  | 'POS_HUB_MANAGE'
+  | 'DOC_ACK_MANAGE'
+  | 'DOC_ACK_VIEW';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',
@@ -73,6 +75,8 @@ const MANAGEMENT: PermissionKey[] = [
   'COUNT_MANAGE',
   'BONUS_MANAGE',
   'POS_HUB_MANAGE',
+  'DOC_ACK_MANAGE',
+  'DOC_ACK_VIEW',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {
