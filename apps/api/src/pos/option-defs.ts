@@ -45,14 +45,19 @@ export interface MenuDefs {
   /** POS-3: şubede "tükendi" işaretli ürünler ve seçenekler. */
   soldOutItems: Set<string>;
   soldOutOptions: Set<string>;
+  remaining: Map<string, number>;
 }
 
 /** POS-3: şubenin tükendi işaretleri. */
 export async function loadStockOuts(tx: Tx, branchId: string) {
-  const rows = await tx.posStockOut.findMany({ where: { branchId }, select: { menuItemId: true, optionId: true } });
+  const rows = await tx.posStockOut.findMany({ where: { branchId }, select: { menuItemId: true, optionId: true, remaining: true } });
+  // Sayaçlı ürün sayaç 0'a inince tükendi sayılır.
+  const out = rows.filter((r) => r.remaining === null || r.remaining <= 0);
   return {
-    items: new Set(rows.map((r) => r.menuItemId).filter((x): x is string => !!x)),
-    options: new Set(rows.map((r) => r.optionId).filter((x): x is string => !!x)),
+    items: new Set(out.map((r) => r.menuItemId).filter((x): x is string => !!x)),
+    options: new Set(out.map((r) => r.optionId).filter((x): x is string => !!x)),
+    /** Ürün → kalan adet (yalnız sayaçlı ve sıfırdan büyük). */
+    remaining: new Map(rows.filter((r) => r.menuItemId && r.remaining !== null && r.remaining > 0).map((r) => [r.menuItemId!, r.remaining!])),
   };
 }
 
@@ -146,5 +151,5 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
     const e = live(r);
     items.set(r.id, { id: r.id, name: r.name, kind: r.kind === 'SET' ? 'SET' : 'ITEM', price: e.price, taxRateBp: r.taxRateBp, groups: r.kind === 'SET' ? [] : (groupsOf.get(r.id) ?? []), slots: slotsOf.get(r.id) ?? [] });
   }
-  return { items, rows, soldOutItems: out.items, soldOutOptions: out.options };
+  return { items, rows, soldOutItems: out.items, soldOutOptions: out.options, remaining: out.remaining };
 }

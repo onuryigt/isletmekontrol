@@ -457,9 +457,9 @@ export function SaleScreen({
   );
 
   const toggleStockOut = useCallback(
-    async (target: { menuItemId: string } | { optionId: string }, out: boolean) => {
+    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
       try {
-        await api.setStockOut(target, out);
+        await api.setStockOut(target, out, remaining);
       } catch (err) {
         if (onFatal(err)) return;
         throw err;

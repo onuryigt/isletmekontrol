@@ -90,9 +90,9 @@ describe('POS-3 tükendi', () => {
 
   it('ürün tükendi: diğer terminalde eklenemez, pakette soldOut, set menüde bileşen görünmez; başka şube etkilenmez', async () => {
     const r = (await mark(Lead(), { menuItemId: ids.kola, out: true }).expect(200)).body;
-    expect(r).toEqual({ ok: true, out: true, name: 'Kola' });
+    expect(r).toEqual({ ok: true, out: true, name: 'Kola', remaining: null });
     const list = (await Staff().get('/pos/stock-outs').expect(200)).body;
-    expect(list).toEqual([expect.objectContaining({ menuItemId: ids.kola, optionId: null, name: 'Kola', setByName: 'Selin Sorumlu' })]);
+    expect(list).toEqual([expect.objectContaining({ menuItemId: ids.kola, optionId: null, name: 'Kola', remaining: null, soldOut: true, setByName: 'Selin Sorumlu' })]);
 
     const t = await open(Staff());
     const e = await add(Staff(), t, { menuItemId: ids.kola }).expect(400);
@@ -161,5 +161,35 @@ describe('POS-3 tükendi', () => {
     expect(p.items.find((i: any) => i.id === ids.kola).soldOut).toBe(false);
     expect(p.items.find((i: any) => i.id === ids.menu).slots.find((x: any) => x.id === ids.sIcecek).components.map((c: any) => c.name)).toEqual(['Kola', 'Ayran']);
     expect(p.optionGroups.find((g: any) => g.id === ids.sut).options.some((o: any) => o.soldOut)).toBe(false);
+  });
+
+  it('kalan adet sayacı: satıldıkça düşer, yetmezse 400, sıfırda tükendi; kalem çıkarılınca geri artar; son adet iki terminalde bir kez satılır', async () => {
+    await mark(Lead(), { optionId: ids.yulaf, out: true, remaining: 3 }).expect(400);
+    expect((await mark(Lead(), { menuItemId: ids.ayran, out: true, remaining: 3 }).expect(200)).body.remaining).toBe(3);
+    expect((await pkg(Staff())).items.find((i: any) => i.id === ids.ayran)).toMatchObject({ soldOut: false, remaining: 3 });
+    let t = await open(Staff());
+    t = (await cmd(Staff(), t, { type: 'ADD_ITEM', menuItemId: ids.ayran, quantity: 2 })).ticket;
+    expect((await pkg(Staff())).items.find((i: any) => i.id === ids.ayran).remaining).toBe(1);
+    const tooMany = await add(Staff(), t, { menuItemId: ids.ayran, quantity: 2 }).expect(400);
+    expect(tooMany.body).toMatchObject({ code: 'POS_ITEM_UNAVAILABLE', remaining: 1, soldOut: false });
+    // Adet azaltılınca sayaç geri artar, artırınca düşer.
+    const line = t.lines.find((l: any) => l.menuItemId === ids.ayran);
+    t = (await cmd(Staff(), t, { type: 'SET_QUANTITY', lineId: line.id, quantity: 1 })).ticket;
+    expect((await pkg(Staff())).items.find((i: any) => i.id === ids.ayran).remaining).toBe(2);
+    t = (await cmd(Staff(), t, { type: 'SET_QUANTITY', lineId: line.id, quantity: 2 })).ticket;
+    // Son adet: iki terminal aynı anda; biri satar, diğeri 400.
+    const other = await open(Lead());
+    const [x, y] = await Promise.all([add(Staff(), t, { menuItemId: ids.ayran }), add(Lead(), other, { menuItemId: ids.ayran })]);
+    expect([x.status, y.status].sort()).toEqual([200, 400]);
+    const p = await pkg(Staff());
+    expect(p.items.find((i: any) => i.id === ids.ayran)).toMatchObject({ soldOut: true });
+    expect(p.items.find((i: any) => i.id === ids.ayran).remaining).toBeUndefined();
+    expect((await Staff().get('/pos/stock-outs').expect(200)).body.find((r: any) => r.menuItemId === ids.ayran)).toMatchObject({ remaining: 0, soldOut: true });
+    // Kalem çıkarılınca sayaç geri gelir, ürün yeniden satışta.
+    const cur = x.status === 200 ? x.body.ticket : (await Staff().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    const l2 = cur.lines.find((l: any) => l.menuItemId === ids.ayran);
+    await cmd(Staff(), cur, { type: 'REMOVE_LINE', lineId: l2.id });
+    expect((await pkg(Staff())).items.find((i: any) => i.id === ids.ayran)).toMatchObject({ soldOut: false });
+    await mark(Lead(), { menuItemId: ids.ayran, out: false }).expect(200);
   });
 });

@@ -3,6 +3,7 @@
  * mantık). Masa durumu ve renk eşiği sunucudaki `pos/floor.ts` ile aynı
  * kurallardır; süre sunucu saatine göre (`serverNow` farkı) hesaplanır.
  */
+import { POS_TIMER_COLORS } from '../design/tokens';
 
 // ---- Roller ve ayarlar (sunucu `pos/settings.ts`) ----
 
@@ -76,8 +77,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   myTablesTab: true,
   showWaiterOnCard: true,
   colorRules: [
-    { minutes: 60, color: '#E6A700' },
-    { minutes: 120, color: '#D14343' },
+    { minutes: 60, color: POS_TIMER_COLORS.warn },
+    { minutes: 120, color: POS_TIMER_COLORS.crit },
   ],
   layout: 'AUTO',
   showImages: true,
@@ -414,6 +415,63 @@ export function matchTable(t: { name: string }, area: { name: string }, q: strin
   const all = `${n(area.name)} ${name}`;
   // Her kelime eşleşmeli; sayı masa numarasıyla tam eşleşir ("3" Masa 13'ü bulmaz).
   return query.split(' ').every((w) => (/^\d+$/.test(w) ? name.replace(/\D/g, '') === w || name === w : all.includes(w)));
+}
+
+/** Uzun süre açık adisyon eşiği (dk): Kardo'da 19 saatlik adisyon uyarısız kalıyordu. */
+export const STALE_MINUTES = 12 * 60;
+
+export type TicketWarning = 'STALE' | 'NEGATIVE' | 'ZERO';
+export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
+  STALE: '12 saatten uzun açık',
+  NEGATIVE: 'Toplam eksi',
+  ZERO: 'Kalemli ama toplam sıfır',
+};
+
+/** Adisyon anomalisi: çok uzun açık, eksi toplam, kalemli ama sıfır toplam. */
+export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number): TicketWarning[] {
+  const out: TicketWarning[] = [];
+  if ((minutesSince(t.openedAt, now) ?? 0) >= STALE_MINUTES) out.push('STALE');
+  if (t.total < 0) out.push('NEGATIVE');
+  else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
+  return out;
+}
+
+export const TABLE_SORTS = ['DEFAULT', 'STATE', 'LAST_ORDER', 'OPEN_LONGEST', 'TOTAL'] as const;
+export type TableSort = (typeof TABLE_SORTS)[number];
+export const TABLE_SORT_LABEL: Record<TableSort, string> = {
+  DEFAULT: 'Yerleşim sırası',
+  STATE: 'Durum (dolu önce)',
+  LAST_ORDER: 'Son sipariş',
+  OPEN_LONGEST: 'En uzun açık',
+  TOTAL: 'Tutar',
+};
+export const TABLE_FILTERS = ['ALL', 'OPEN', 'EMPTY', 'BILL', 'ALERT'] as const;
+export type TableFilter = (typeof TABLE_FILTERS)[number];
+export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: 'Tümü', OPEN: 'Dolu', EMPTY: 'Boş', BILL: 'Hesap istendi', ALERT: 'Uyarılı' };
+
+const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
+
+/** Liste görünümü süzgeci ve sıralaması (kararlı: eşitlikte yerleşim sırası). */
+export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number): T[] {
+  const st = (r: T) => tableState(r.t.tickets, r.t.dirtyAt);
+  const kept = rows.filter((r) => {
+    const s = st(r);
+    if (filter === 'OPEN') return r.t.tickets.length > 0;
+    if (filter === 'EMPTY') return s === 'EMPTY' || s === 'DIRTY';
+    if (filter === 'BILL') return s === 'BILL' || s === 'PAYING';
+    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now).length > 0);
+    return true;
+  });
+  if (sort === 'DEFAULT') return kept;
+  const key = (r: T): number => {
+    const ts = r.t.tickets;
+    if (sort === 'STATE') return STATE_ORDER[st(r)];
+    if (sort === 'TOTAL') return -ts.reduce((a, x) => a + x.total, 0);
+    if (sort === 'OPEN_LONGEST') return ts.length ? Math.min(...ts.map((x) => new Date(x.openedAt).getTime())) : Number.MAX_SAFE_INTEGER;
+    const last = ts.map((x) => x.lastOrderAt ?? x.openedAt).sort().pop();
+    return last ? -new Date(last).getTime() : Number.MAX_SAFE_INTEGER;
+  };
+  return kept.map((r, i) => ({ r, i, k: key(r) })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.r);
 }
 
 /** Masa planı ve adisyon için kısa masa adı: "Bahçe · Masa 3". */

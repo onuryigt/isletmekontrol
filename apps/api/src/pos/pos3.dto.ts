@@ -119,6 +119,8 @@ export class LockDto {
 export class StockOutDto {
   @IsOptional() @IsUUID() menuItemId?: string;
   @IsOptional() @IsUUID() optionId?: string;
-  /** true: tükendi işaretle; false: kaldır. */
+  /** true: tükendi işaretle (ya da sayaç koy); false: kaldır. */
   @IsBoolean() out!: boolean;
+  /** Yalnız ürün: kalan adet sayacı (satıldıkça azalır, 0'da tükendi). Boş: hemen tükendi. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(99_999) remaining?: number | null;
 }

@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
-import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorView, layoutProblem, lockedByOther, matchTable, minutesSince, openMinutes, serverClock, tableState, type TerminalSettings } from '../../lib/posFloor';
+import { colorFor, DEFAULT_SETTINGS, sortTables, ticketWarnings, type FloorTable, type FloorView, layoutProblem, lockedByOther, matchTable, minutesSince, openMinutes, serverClock, tableState, type TerminalSettings } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
@@ -66,6 +66,35 @@ describe('masa durumu, renk eşiği, arama (posFloor)', () => {
   it('yerleşim denetimi döndürülmüş masayı hesaba katar', () => {
     expect(layoutProblem({ cols: 4, rows: 2 }, [{ name: 'A', x: 0, y: 0, w: 2, h: 1, rotation: 90 }])).toBeNull();
     expect(layoutProblem({ cols: 4, rows: 2 }, [{ name: 'A', x: 0, y: 1, w: 2, h: 1, rotation: 90 }])).toMatch(/taşıyor/);
+  });
+});
+
+describe('anomali, sıralama ve süzgeç (posFloor)', () => {
+  const N = Date.parse('2026-12-13T12:00:00Z');
+  const tk = (o: Partial<FloorTable['tickets'][number]>) => ({ id: 'x', number: 1, version: 1, tableId: null, total: 1000, itemCount: 1, guestCount: null, customerName: null, customerLabel: null, waiterMembershipId: null, waiterName: null, openedAt: '2026-12-13T11:00:00Z', openedByName: 'A', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null, ...o });
+  it('12 saatten uzun açık, eksi toplam, kalemli sıfır toplam uyarı verir', () => {
+    expect(ticketWarnings(tk({}), N)).toEqual([]);
+    expect(ticketWarnings(tk({ openedAt: '2026-12-12T17:00:00Z', total: -500 }), N)).toEqual(['STALE', 'NEGATIVE']);
+    expect(ticketWarnings(tk({ total: 0, itemCount: 2 }), N)).toEqual(['ZERO']);
+    expect(ticketWarnings(tk({ total: 0, itemCount: 0 }), N)).toEqual([]);
+  });
+  it('sıralama kararlı; süzgeç dolu/boş/hesap/uyarılı', () => {
+    const rows = [
+      { t: table({ id: '1', name: 'M1' }) },
+      { t: table({ id: '2', name: 'M2', tickets: [tk({ total: 5000, lastOrderAt: '2026-12-13T11:50:00Z' })] }) },
+      { t: table({ id: '3', name: 'M3', tickets: [tk({ total: 9000, openedAt: '2026-12-13T09:00:00Z', billRequestedAt: 'x' })] }) },
+      { t: table({ id: '4', name: 'M4', tickets: [tk({ total: -100, openedAt: '2026-12-12T10:00:00Z' })] }) },
+    ];
+    const names = (sort: Parameters<typeof sortTables>[1], filter: Parameters<typeof sortTables>[2] = 'ALL') => sortTables(rows, sort, filter, N).map((r) => r.t.name);
+    expect(names('DEFAULT')).toEqual(['M1', 'M2', 'M3', 'M4']);
+    expect(names('STATE')).toEqual(['M3', 'M2', 'M4', 'M1']);
+    expect(names('TOTAL')).toEqual(['M3', 'M2', 'M1', 'M4']);
+    expect(names('OPEN_LONGEST')).toEqual(['M4', 'M3', 'M2', 'M1']);
+    expect(names('LAST_ORDER')[0]).toBe('M2');
+    expect(names('DEFAULT', 'OPEN')).toEqual(['M2', 'M3', 'M4']);
+    expect(names('DEFAULT', 'EMPTY')).toEqual(['M1']);
+    expect(names('DEFAULT', 'BILL')).toEqual(['M3']);
+    expect(names('DEFAULT', 'ALERT')).toEqual(['M4']);
   });
 });
 
@@ -384,6 +413,11 @@ describe('masa planı (POS-3)', () => {
     await userEvent.click(within(dlg).getByRole('switch', { name: 'Çay tükendi' }));
     await waitFor(() => expect(api.find('PUT', '/pos/stock-outs')).toHaveLength(1));
     expect(api.find('PUT', '/pos/stock-outs')[0].body).toEqual({ menuItemId: ITEM_CAY, out: true });
+    // Kalan adet sayacı: yazıp Enter.
+    const qty = within(dlg).getByRole('textbox', { name: 'Çay kalan adet' });
+    await userEvent.type(qty, '5{Enter}');
+    await waitFor(() => expect(api.find('PUT', '/pos/stock-outs')).toHaveLength(2));
+    expect(api.find('PUT', '/pos/stock-outs')[1].body).toEqual({ menuItemId: ITEM_CAY, out: true, remaining: 5 });
     await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(before));
   });
 });

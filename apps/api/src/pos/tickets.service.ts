@@ -195,9 +195,11 @@ export class PosTicketsService {
   ) {}
 
   /** Adisyon değişti: şubedeki terminallere (işlem tamamlandıktan sonra). */
-  private announce(ctx: StaffCtx, r: { ticket: TicketView; duplicate: boolean }) {
+  private announce(ctx: StaffCtx, r: { ticket: TicketView; duplicate: boolean; menuChanged?: boolean }) {
     if (!r.duplicate) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: r.ticket.id, tableId: r.ticket.tableId, version: r.ticket.version });
-    return r;
+    if (r.menuChanged) this.events.publish(ctx.branchId, { type: 'menu' });
+    const { menuChanged: _ignored, ...out } = r;
+    return out;
   }
 
   private async load(tx: Tx, ctx: StaffCtx, id: string): Promise<TicketRow> {
@@ -476,6 +478,7 @@ export class PosTicketsService {
     const active = t.lines.filter((l) => !l.removedAt);
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
+    const effects = { menu: false };
     const ticketData: Prisma.PosTicketUncheckedUpdateInput = { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) };
 
     switch (dto.type) {
@@ -501,10 +504,8 @@ export class PosTicketsService {
         if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
         const e = effectivePrice(item, item.prices[0]);
         if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
-        // POS-3: şubede tükendi işaretli ürün eklenemez (bütün terminallere anında yayılır).
-        if (await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId: item.id }, select: { id: true } })) {
-          throw bad('POS_ITEM_UNAVAILABLE', `${item.name} tükendi.`, { soldOut: true, menuItemId: item.id });
-        }
+        // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
+        await this.consume(tx, ctx, item.id, item.name, qty, effects);
         Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
         const r = await this.resolve(tx, ctx, item.id, dto, portionPick);
         const note = dto.note?.trim() || null;
@@ -548,6 +549,7 @@ export class PosTicketsService {
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         const r = await this.resolve(tx, ctx, line.menuItemId, dto);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
+        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
@@ -564,6 +566,7 @@ export class PosTicketsService {
       case 'SET_QUANTITY': {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
+        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
         if (qty === 0) {
           await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
@@ -577,6 +580,7 @@ export class PosTicketsService {
       }
       case 'REMOVE_LINE': {
         const line = this.topLine(top, live, dto.lineId);
+        if (line.menuItemId) await this.consume(tx, ctx, line.menuItemId, line.name, -Number(line.quantity), effects);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
         payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total };
@@ -724,7 +728,28 @@ export class PosTicketsService {
         await tx.posTicket.update({ where: { id: t.id }, data: { saleId: res.saleId, businessDate: res.businessDate } });
       }
     }
-    return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
+    return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu };
+  }
+
+  /**
+   * POS-3: tükendi ve kalan adet sayacı. `delta` > 0 satış (sayaç düşer,
+   * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
+   * değişirse paket değişir: `menu` olayı yayılır.
+   */
+  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }) {
+    if (!delta) return;
+    const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
+    if (!row) return;
+    const units = Math.ceil(Math.abs(delta));
+    if (delta > 0) {
+      if (row.remaining === null || row.remaining <= 0) throw bad('POS_ITEM_UNAVAILABLE', `${name} tükendi.`, { soldOut: true, menuItemId });
+      // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
+      const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
+      if (!done.count) throw bad('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
+    } else if (row.remaining !== null) {
+      await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
+    } else return;
+    effects.menu = true;
   }
 }
 

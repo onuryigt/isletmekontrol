@@ -42,7 +42,8 @@ export function createPosApi(deps: PosApiDeps) {
     unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
     cleanTable: (tableId: string) => api.post<{ ok: true }>(`/pos/tables/${encodeURIComponent(tableId)}/clean`, {}, staff()),
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
-    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean) => api.put<{ ok: true; out: boolean; name: string }>('/pos/stock-outs', { ...target, out }, staff()),
+    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
+      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};

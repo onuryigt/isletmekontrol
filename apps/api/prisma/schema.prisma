@@ -7682,6 +7682,8 @@ model PosStockOut {
   optionId          String?  @map("option_id") @db.Uuid
   /// Ekranda ve olay kaydında görünen ad (ürün ya da "Grup: seçenek").
   name              String
+  /// Kalan adet sayacı (yalnız ürün): satıldıkça azalır, 0'da tükendi olur. Boş: doğrudan tükendi.
+  remaining         Int?
   setByMembershipId String?  @map("set_by_membership_id") @db.Uuid
   setByName         String   @map("set_by_name")
   createdAt         DateTime @default(now()) @map("created_at")

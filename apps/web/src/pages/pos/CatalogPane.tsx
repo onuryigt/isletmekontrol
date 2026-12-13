@@ -188,7 +188,7 @@ export function CatalogPane({
               <ButtonBase
                 onClick={() => onAdd(item)}
                 disabled={soldOut}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${soldOut ? ', tükendi' : ''}${count ? `, adisyonda ${count}` : ''}`}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${count}` : ''}`}
                 aria-haspopup={isSet || hasOptions ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
@@ -213,6 +213,11 @@ export function CatalogPane({
                   ...ring,
                 }}
               >
+                {!soldOut && item.remaining !== undefined && (
+                  <Box aria-hidden sx={{ position: 'absolute', bottom: 8, right: 8, px: 0.75, height: 20, borderRadius: '6px', bgcolor: item.remaining <= 3 ? ds.warnSoft : ds.surface2, color: item.remaining <= 3 ? ds.warn : ds.ink2, fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                    {item.remaining} kaldı
+                  </Box>
+                )}
                 {soldOut && (
                   <Box aria-hidden sx={{ position: 'absolute', top: 8, right: 8, px: 0.75, height: 22, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, fontSize: 11.5, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                     Tükendi

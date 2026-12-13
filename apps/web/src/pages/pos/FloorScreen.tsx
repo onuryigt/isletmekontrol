@@ -13,7 +13,8 @@ import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import ViewListIcon from '@mui/icons-material/ViewList';
-import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
@@ -35,9 +36,18 @@ import {
   minutesSince,
   openMinutes,
   type PosSettingsValues,
+  sortTables,
+  TABLE_FILTER_LABEL,
+  TABLE_FILTERS,
+  TABLE_SORT_LABEL,
+  TABLE_SORTS,
   TABLE_STATE_LABEL,
+  type TableFilter,
+  type TableSort,
   type TableState,
   tableState,
+  TICKET_WARNING_LABEL,
+  ticketWarnings,
 } from '../../lib/posFloor';
 import { useClock } from './hooks';
 import { Kbd, useFocusRing } from './ui';
@@ -79,6 +89,8 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'plan' | 'list' | null>(() => readView());
   const searchRef = useRef<HTMLInputElement>(null);
+  const [sort, setSort] = useState<TableSort>('DEFAULT');
+  const [filter, setFilter] = useState<TableFilter>('ALL');
 
   // Geçerli sekme: seçili bölüm yoksa ilki.
   const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
@@ -91,6 +103,8 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     if (current === MINE) return all.filter(({ t }) => isMine(t, membershipId));
     return area ? area.tables.map((t) => ({ t, a: area })) : [];
   }, [areas, area, current, query, membershipId]);
+  const sortedTables = useMemo(() => sortTables(listTables, sort, filter, now), [listTables, sort, filter, now]);
+  const alertCount = useMemo(() => areas.reduce((n, a) => n + a.tables.filter((t) => t.tickets.some((x) => ticketWarnings(x, now).length)).length, 0), [areas, now]);
 
   const openTickets = useMemo(() => {
     if (!floor) return [];
@@ -198,6 +212,25 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           )}
         </Stack>
         <Legend />
+        {shownView === 'list' && (
+          <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+            <TextField select size="small" label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as TableSort)} sx={{ minWidth: 180 }}>
+              {TABLE_SORTS.map((s) => (
+                <MenuItem key={s} value={s}>
+                  {TABLE_SORT_LABEL[s]}
+                </MenuItem>
+              ))}
+            </TextField>
+            <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Masa süzgeci">
+              {TABLE_FILTERS.map((f) => (
+                <ToggleButton key={f} value={f} sx={{ px: 1.5 }}>
+                  {TABLE_FILTER_LABEL[f]}
+                  {f === 'ALERT' && alertCount ? ` (${alertCount})` : ''}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Stack>
+        )}
         <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2, pb: 2 }}>
           {!areas.length ? (
             <EmptyState>
@@ -210,9 +243,9 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </EmptyState>
           ) : shownView === 'plan' && area ? (
             <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} />
-          ) : listTables.length ? (
+          ) : sortedTables.length ? (
             <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>
-              {listTables.map(({ t, a }) => (
+              {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} />
                 </li>
@@ -220,7 +253,9 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </Box>
           ) : (
             <EmptyState>
-              <Typography color="text.secondary">{query ? `"${query}" ile eşleşen masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok.' : 'Bu bölümde masa yok.'}</Typography>
+              <Typography color="text.secondary">
+                {query ? `"${query}" ile eşleşen masa yok.` : filter !== 'ALL' ? `"${TABLE_FILTER_LABEL[filter]}" süzgecine uyan masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok. Masa açınca burada görünür.' : 'Bu bölümde masa yok. Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.'}
+              </Typography>
             </EmptyState>
           )}
         </Box>
@@ -389,6 +424,7 @@ export function TableCard({
   const locked = t.tickets.map((x) => x.lock).find((l) => lockActive(l, now));
   const lockedByOther = locked && locked.membershipId !== membershipId;
   const mine = isMine(t, membershipId);
+  const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now)))];
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     TABLE_STATE_LABEL[state],
@@ -398,6 +434,7 @@ export function TableCard({
     minutes !== null ? `${durationText(minutes)} açık` : null,
     settings.showWaiterOnCard && waiters ? `garson ${waiters}` : null,
     locked ? `${locked.name ?? 'başka biri'} düzenliyor` : null,
+    ...warnings.map((w) => `uyarı: ${TICKET_WARNING_LABEL[w]}`),
   ]
     .filter(Boolean)
     .join(', ');
@@ -445,6 +482,7 @@ export function TableCard({
           </Typography>
           {!round && (
             <Stack direction="row" spacing={0.5} aria-hidden>
+              {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}
               {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
               {mine && !compact && badge('Benim', 'info')}
               {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
@@ -478,6 +516,11 @@ export function TableCard({
                 {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
               </Typography>
             )}
+            {!compact && warnings.length > 0 && (
+              <Typography variant="caption" sx={{ color: ds.warn, fontWeight: 700 }} noWrap>
+                {warnings.map((w) => TICKET_WARNING_LABEL[w]).join(' · ')}
+              </Typography>
+            )}
             {!compact && locked && (
               <Typography variant="caption" sx={{ color: lockedByOther ? ds.crit : ds.ink3, display: 'flex', alignItems: 'center', gap: 0.25 }} noWrap>
                 <LockOutlinedIcon sx={{ fontSize: 13 }} />
@@ -501,6 +544,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen }: { ticket: F
   const ring = useFocusRing();
   const minutes = minutesSince(ticket.openedAt, now);
   const other = lockActive(ticket.lock, now) && ticket.lock!.membershipId !== membershipId;
+  const warnings = ticketWarnings(ticket, now);
   return (
     <li>
       <ButtonBase onClick={onOpen} aria-label={`Adisyon #${ticket.number}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
@@ -519,6 +563,10 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen }: { ticket: F
             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
               <LockOutlinedIcon sx={{ fontSize: 13 }} />
               {ticket.lock!.name}
+            </Box>
+          ) : warnings.length ? (
+            <Box component="span" sx={{ color: ds.warn, fontWeight: 700 }}>
+              {TICKET_WARNING_LABEL[warnings[0]]}
             </Box>
           ) : ticket.billRequestedAt ? (
             'Hesap istendi'

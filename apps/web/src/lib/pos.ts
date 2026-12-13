@@ -301,6 +301,8 @@ export interface SaleItem {
   slots: SaleSlot[];
   /** POS-3: şubede tükendi (ekranda pasif). */
   soldOut?: boolean;
+  /** POS-3: kalan adet sayacı (sıfıra inince tükendi olur). */
+  remaining?: number;
 }
 
 /** Satış paketindeki seçim grubu (yalnız açık seçenekler). */

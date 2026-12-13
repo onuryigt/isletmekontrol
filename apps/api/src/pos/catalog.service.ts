@@ -523,6 +523,7 @@ export class PosCatalogService {
           sortOrder: i.sortOrder,
           // POS-3: şubede tükendi (ekranda pasif, eklenemez).
           soldOut: defs.soldOutItems.has(i.id),
+          ...(defs.remaining.has(i.id) ? { remaining: defs.remaining.get(i.id) } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.

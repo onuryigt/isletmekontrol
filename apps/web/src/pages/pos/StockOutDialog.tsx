@@ -5,7 +5,7 @@
  */
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
@@ -24,8 +24,8 @@ export function StockOutDialog({
   open: boolean;
   pkg: SalePackage | null;
   onClose(): void;
-  /** Sunucuya gönderir; hata fırlatırsa satırda gösterilir. */
-  onToggle(target: { menuItemId: string } | { optionId: string }, out: boolean): Promise<void>;
+  /** Sunucuya gönderir; hata fırlatırsa satırda gösterilir. `remaining`: ürüne kalan adet sayacı (null: sayaç yok). */
+  onToggle(target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null): Promise<void>;
 }) {
   const ds = useDs();
   const titleId = useId();
@@ -51,11 +51,11 @@ export function StockOutDialog({
   );
   const outCount = (pkg?.items ?? []).filter((i) => i.soldOut).length + groups.reduce((n, g) => n + g.options.filter((o) => o.soldOut).length, 0);
 
-  const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean) => {
+  const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
     setBusy(key);
     setError(null);
     try {
-      await onToggle(target, out);
+      await onToggle(target, out, remaining);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -101,7 +101,17 @@ export function StockOutDialog({
             {items.length > 0 && (
               <Box component="ul" aria-label="Ürünler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {items.map((i) => (
-                  <Row key={i.id} name={i.name} out={!!i.soldOut} busy={busy === i.id} onChange={(v) => void toggle(i.id, { menuItemId: i.id }, v)} line={ds.line} crit={ds.crit} />
+                  <Row
+                    key={i.id}
+                    name={i.name}
+                    out={!!i.soldOut}
+                    busy={busy === i.id}
+                    onChange={(v) => void toggle(i.id, { menuItemId: i.id }, v)}
+                    line={ds.line}
+                    crit={ds.crit}
+                    remaining={i.remaining ?? null}
+                    onRemaining={(n) => void toggle(i.id, { menuItemId: i.id }, n !== null, n)}
+                  />
                 ))}
               </Box>
             )}
@@ -132,8 +142,40 @@ export function StockOutDialog({
   );
 }
 
-function Row({ name, group, out, busy, onChange, line, crit }: { name: string; group?: string; out: boolean; busy: boolean; onChange(v: boolean): void; line: string; crit: string }) {
+function Row({
+  name,
+  group,
+  out,
+  busy,
+  onChange,
+  line,
+  crit,
+  remaining,
+  onRemaining,
+}: {
+  name: string;
+  group?: string;
+  out: boolean;
+  busy: boolean;
+  onChange(v: boolean): void;
+  line: string;
+  crit: string;
+  /** Yalnız ürün: kalan adet sayacı. */
+  remaining?: number | null;
+  onRemaining?(n: number | null): void;
+}) {
   const id = useId();
+  const [draft, setDraft] = useState(remaining === null || remaining === undefined ? '' : String(remaining));
+  useEffect(() => setDraft(remaining === null || remaining === undefined ? '' : String(remaining)), [remaining]);
+  const commit = () => {
+    if (!onRemaining) return;
+    const t = draft.trim();
+    const n = t === '' ? null : Number(t);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 99_999)) return setDraft(remaining == null ? '' : String(remaining));
+    if (n === (remaining ?? null)) return;
+    // 0 yazmak hemen tükendi; boşaltmak sayacı kaldırır.
+    onRemaining(n);
+  };
   return (
     <Box component="li" sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75, borderBottom: `1px solid ${line}`, minHeight: 52 }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -142,6 +184,20 @@ function Row({ name, group, out, busy, onChange, line, crit }: { name: string; g
           {name}
         </Typography>
       </Box>
+      {onRemaining && !out && (
+        <TextField
+          size="small"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 5))}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+          placeholder="Sınırsız"
+          disabled={busy}
+          slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': `${name} kalan adet` } }}
+          sx={{ width: 104 }}
+          helperText={remaining ? 'kaldı' : undefined}
+        />
+      )}
       {out && <Chip size="small" label="Tükendi" sx={{ color: crit, fontWeight: 700 }} variant="outlined" />}
       <Switch checked={out} disabled={busy} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-label': `${group ? `${group}: ` : ''}${name} tükendi` } }} />
     </Box>

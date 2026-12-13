@@ -140,22 +140,26 @@ export class PosFloorTerminalService {
         name = `${opt.group.name}: ${opt.name}`;
       }
       const where = dto.menuItemId ? { branchId: ctx.branchId, menuItemId: dto.menuItemId } : { branchId: ctx.branchId, optionId: dto.optionId! };
+      // Kalan adet sayacı yalnız üründe (seçenek ikili).
+      if (dto.optionId && dto.remaining !== undefined && dto.remaining !== null) throw bad('POS_COMMAND_INVALID', 'Kalan adet yalnız üründe tutulur.');
+      const remaining = dto.out && dto.menuItemId ? (dto.remaining ?? null) : null;
       const existing = await tx.posStockOut.findFirst({ where });
       // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
-      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
+      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
+      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id }, data: { remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
       const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
-      if (!created?.count && !removed?.count) return { changed: false, name };
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName } });
+      if (!created?.count && !removed?.count && !updated?.count) return { changed: false, name };
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}) } });
       return { changed: true, name };
     });
     if (res.changed) this.events.publish(ctx.branchId, { type: 'menu' });
-    return { ok: true, out: dto.out, name: res.name };
+    return { ok: true, out: dto.out, name: res.name, remaining: dto.out && dto.menuItemId ? (dto.remaining ?? null) : null };
   }
 
   /** Şubenin tükendi listesi (kim, ne zaman). */
   stockOuts(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) =>
-      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, setByName: s.setByName, createdAt: s.createdAt })),
+      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, remaining: s.remaining, soldOut: s.remaining === null || s.remaining <= 0, setByName: s.setByName, createdAt: s.createdAt })),
     );
   }
 }
