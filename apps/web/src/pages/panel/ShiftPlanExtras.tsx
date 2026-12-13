@@ -292,24 +292,27 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
       <Button size="small" startIcon={<DownloadIcon />} disabled={busy} aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
         Vardiya listesi
       </Button>
-      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {(['week', 'month'] as const).map((k) => (
-          <MenuItem key={`x-${k}`} onClick={() => download(ranges[k])}>
-            <ListItemIcon>
-              <DownloadIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText primary={`${ranges[k].label}: Excel indir`} />
-          </MenuItem>
-        ))}
-        {(['week', 'month'] as const).map((k) => (
-          <MenuItem key={`p-${k}`} component="a" href={printHref(ranges[k])} target="_blank" rel="noopener" onClick={() => setAnchor(null)}>
-            <ListItemIcon>
-              <PrintIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText primary={`${ranges[k].label}: yazdır ya da PDF`} />
-          </MenuItem>
-        ))}
-      </Menu>
+      {/* Menü yalnız açılınca kurulur; plan sayfasının ilk çizimine yük olmaz. */}
+      {anchor && (
+        <Menu anchorEl={anchor} open onClose={() => setAnchor(null)}>
+          {(['week', 'month'] as const).map((k) => (
+            <MenuItem key={`x-${k}`} onClick={() => download(ranges[k])}>
+              <ListItemIcon>
+                <DownloadIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={`${ranges[k].label}: Excel indir`} />
+            </MenuItem>
+          ))}
+          {(['week', 'month'] as const).map((k) => (
+            <MenuItem key={`p-${k}`} component="a" href={printHref(ranges[k])} target="_blank" rel="noopener" onClick={() => setAnchor(null)}>
+              <ListItemIcon>
+                <PrintIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={`${ranges[k].label}: yazdır ya da PDF`} />
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
       {error != null && <ErrorAlert error={error} />}
     </>
   );

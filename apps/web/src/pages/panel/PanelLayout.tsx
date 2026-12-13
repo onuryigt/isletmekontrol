@@ -222,6 +222,12 @@ function initials(name: string) {
     .join('');
 }
 
+/** Onay kutusu rozeti: sayıyı kendi okur, böylece yanıt gelince yalnız rozet yeniden çizilir. */
+function ApprovalsBadge() {
+  const total = useApprovalSummary(true).data?.total ?? 0;
+  return total > 0 ? <Badge badgeContent={total} color="error" aria-label={`${total} onay bekliyor`} sx={{ mr: 1.5 }} /> : null;
+}
+
 export function PanelLayout() {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
@@ -236,8 +242,7 @@ export function PanelLayout() {
   const owner = isOwner(access);
   const nav = navFor(access);
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
-  const approvals = useApprovalSummary(canAny(access, APPROVERS));
-  const badges = { shiftRequests: waitingCount(shiftRequests.data), approvals: approvals.data?.total ?? 0 };
+  const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
   const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
   const onBillingPage = location.pathname === '/panel/abonelik';
@@ -299,7 +304,11 @@ export function PanelLayout() {
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
                 <ListItemText primary={n.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
-                {n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />}
+                {n.badge === 'approvals' ? (
+                  <ApprovalsBadge />
+                ) : (
+                  n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />
+                )}
               </ListItemButton>
             ))}
           </List>
