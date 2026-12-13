@@ -4,14 +4,16 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import RemoveIcon from '@mui/icons-material/Remove';
+import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
+import TuneIcon from '@mui/icons-material/Tune';
 import { Box, Button, ButtonBase, IconButton, Stack, Typography } from '@mui/material';
 import { useEffect, useRef } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import type { PaymentKind, SalePackage } from '../../lib/pos';
-import { qtyText, type TicketView, type ViewLine } from './ticketModel';
+import type { PaymentKind, SalePackage, TicketChildLine } from '../../lib/pos';
+import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 type Method = SalePackage['paymentMethods'][number];
@@ -30,6 +32,9 @@ export function TicketPanel({
   onSelectLine,
   onQuantity,
   onRemove,
+  onEdit,
+  onNote,
+  isEditable,
   onPay,
   onCustomer,
   onHold,
@@ -42,6 +47,12 @@ export function TicketPanel({
   onSelectLine(id: string | null): void;
   onQuantity(line: ViewLine, delta: number): void;
   onRemove(line: ViewLine): void;
+  /** Seçimli kalemin seçimini düzenle (UPDATE_LINE). */
+  onEdit?(line: ViewLine): void;
+  /** Kalem notu (SET_NOTE). */
+  onNote?(line: ViewLine): void;
+  /** Kalemin seçim penceresi var mı (ürün seçimli ya da menü). */
+  isEditable?(line: ViewLine): boolean;
   onPay(method: Method): void;
   onCustomer(): void;
   onHold(): void;
@@ -101,6 +112,9 @@ export function TicketPanel({
           <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {lines.map((l) => {
               const selected = l.id === selectedLineId;
+              const editable = !!onEdit && !!isEditable?.(l) && !l.pending;
+              const rows = childRows(l.children ?? []);
+              const summary = rows.map((r) => r.text).join(', ');
               return (
                 <Box
                   component="li"
@@ -122,20 +136,45 @@ export function TicketPanel({
                   }}
                 >
                   <ButtonBase
-                    onClick={() => onSelectLine(selected ? null : l.id)}
+                    onClick={() => {
+                      if (editable) {
+                        onSelectLine(l.id);
+                        onEdit!(l);
+                      } else onSelectLine(selected ? null : l.id);
+                    }}
                     disabled={l.pending}
-                    aria-label={`${l.name}, ${qtyText(l.quantity)} adet, ${fmtMoney(l.total)}${selected ? ' (seçili)' : ''}`}
+                    aria-label={`${l.name}, ${qtyText(l.quantity)} adet, ${fmtMoney(shownTotal(l))}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
                     <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>
                       {l.name}
                     </Typography>
+                    {rows.length > 0 && (
+                      <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
+                        {rows.map((r, i) => (
+                          <Box
+                            component="span"
+                            key={i}
+                            sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, pl: 1 + r.depth * 1.5, fontSize: 13, lineHeight: 1.45, color: r.depth ? ds.ink3 : ds.ink2 }}
+                          >
+                            <span>{r.text}</span>
+                            {r.amount > 0 && <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', flex: 'none' }}>{fmtMoney(r.amount)}</Box>}
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+                    {l.note && (
+                      <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, fontStyle: 'italic', color: ds.ink2 }}>
+                        <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
+                        <span>{l.note}</span>
+                      </Box>
+                    )}
                     <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                      {qtyText(l.quantity)} × {fmtMoney(l.unitPrice)}
+                      {qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
                       {l.pending ? ' · gönderiliyor' : ''}
                     </Typography>
                   </ButtonBase>
-                  <Typography sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>{fmtMoney(l.total)}</Typography>
+                  <Typography sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>{fmtMoney(shownTotal(l))}</Typography>
                   <Stack direction="row" alignItems="center" spacing={0.5} sx={{ gridColumn: '1 / -1' }}>
                     <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
                       <RemoveIcon fontSize="small" />
@@ -153,6 +192,16 @@ export function TicketPanel({
                         <Kbd>−</Kbd>
                         <Kbd>Del</Kbd>
                       </Typography>
+                    )}
+                    {onNote && (
+                      <IconButton aria-label={`${l.name} notu`} disabled={l.pending} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
+                        <StickyNote2OutlinedIcon />
+                      </IconButton>
+                    )}
+                    {editable && (
+                      <IconButton aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
+                        <TuneIcon />
+                      </IconButton>
                     )}
                     <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending} onClick={() => onRemove(l)} sx={{ color: ds.crit }}>
                       <DeleteOutlineIcon />
@@ -243,6 +292,39 @@ export function TicketPanel({
       </Box>
     </Box>
   );
+}
+
+interface ChildRow {
+  text: string;
+  amount: number;
+  depth: number;
+}
+
+/**
+ * Alt satırların ekran metni. Porsiyon adı kalem adında olduğundan yazılmaz;
+ * seçenek "+ Yulaf sütü", tekrarlı "+ 2× Ekstra shot"; menü bileşeni
+ * "Ana yemek: Burger" ve altında kendi seçenekleri. Aynı bileşenin tekrarları birleşir.
+ */
+export function childRows(children: readonly TicketChildLine[], depth = 0): ChildRow[] {
+  const out: ChildRow[] = [];
+  const merged: { c: TicketChildLine; n: number; total: number; key: string }[] = [];
+  for (const c of children) {
+    if (c.kind === 'PORTION') continue;
+    const key = c.kind === 'COMPONENT' ? `${c.slotName}|${c.menuItemId}|${c.name}|${c.children.map((x) => `${x.optionId}*${x.unitQuantity}`).join(',')}` : `o|${c.id}`;
+    const hit = merged.find((m) => m.key === key);
+    if (hit) {
+      hit.n += c.unitQuantity || 1;
+      hit.total += c.total;
+    } else merged.push({ c, n: c.unitQuantity || 1, total: c.total, key });
+  }
+  for (const { c, n, total } of merged) {
+    const times = n > 1 ? `${qtyText(n)}× ` : '';
+    if (c.kind === 'COMPONENT') {
+      out.push({ text: `${c.slotName ? `${c.slotName}: ` : ''}${times}${c.name}`, amount: 0, depth });
+      out.push(...childRows(c.children, depth + 1));
+    } else out.push({ text: `+ ${times}${c.name}`, amount: total, depth });
+  }
+  return out;
 }
 
 const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '10px', width: 44, height: 44 });

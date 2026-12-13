@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { SalePackage } from '../../lib/pos';
+import { normalizePackage } from '../../lib/posOptions';
 import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
 
 export function useClock(stepMs = 1000) {
@@ -58,7 +59,11 @@ export const PACKAGE_REFRESH_MS = 60_000;
  * 60 sn'de bir ve pencere odağa gelince yeniden yükler.
  */
 export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void) {
-  const [pkg, setPkg] = useState<SalePackage | null>(() => readCachedPackage(terminalId));
+  // Eski önbellekteki paket POS-2 alanlarını taşımayabilir: varsayılanlarla tamamlanır.
+  const [pkg, setPkg] = useState<SalePackage | null>(() => {
+    const cached = readCachedPackage(terminalId);
+    return cached ? normalizePackage(cached) : null;
+  });
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const loadRef = useRef(load);
@@ -76,7 +81,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         setError(null);
         if (next.version !== versionRef.current) {
           versionRef.current = next.version;
-          setPkg(next);
+          setPkg(normalizePackage(next));
           writeCachedPackage(next);
         }
       } catch (err) {

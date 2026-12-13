@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import type { SaleItem, Ticket, TicketCommand } from '../../lib/pos';
+import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { newOpId, type PosApi } from './posApi';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
@@ -22,7 +22,12 @@ export interface UseTicket {
   switchTo(ticket: Ticket | null): void;
 }
 
-export function useTicket(api: PosApi, items: ReadonlyMap<string, SaleItem>, opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep'>): UseTicket {
+export function useTicket(
+  api: PosApi,
+  items: ReadonlyMap<string, SaleItem>,
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep'>,
+  groups?: ReadonlyMap<string, SaleOptionGroup>,
+): UseTicket {
   const [server, setServer] = useState<Ticket | null>(null);
   const [pending, setPending] = useState<PendingOp[]>([]);
   const apiRef = useRef(api);
@@ -60,7 +65,7 @@ export function useTicket(api: PosApi, items: ReadonlyMap<string, SaleItem>, opt
     [make],
   );
 
-  const view = useMemo(() => applyOptimistic(server, pending, items), [server, pending, items]);
+  const view = useMemo(() => applyOptimistic(server, pending, items, groups), [server, pending, items, groups]);
   const busy = pending.length > 0;
   return useMemo(() => ({ view, server, busy, run, switchTo }), [view, server, busy, run, switchTo]);
 }

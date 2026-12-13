@@ -4,11 +4,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketLine } from '../../lib/pos';
+import type { SaleItem, SaleOptionGroup, SalePackage, StaffSession, TerminalHome, Ticket, TicketChildLine, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
-import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
+import { type FakeRequest, fakeApi, type Reply, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
 import { PosScreen } from './PosScreenPage';
 import { vatOf } from './ticketModel';
@@ -29,6 +29,43 @@ const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Da
 
 const ITEM_CAY = '0a000000-0000-4000-8000-000000000001';
 const ITEM_TOST = '0a000000-0000-4000-8000-000000000002';
+const ITEM_LATTE = '0a000000-0000-4000-8000-000000000003';
+const ITEM_MENU = '0a000000-0000-4000-8000-000000000004';
+const ITEM_BURGER = '0a000000-0000-4000-8000-000000000005';
+const ITEM_TAVUK = '0a000000-0000-4000-8000-000000000006';
+const ITEM_KOLA = '0a000000-0000-4000-8000-000000000007';
+const ITEM_SUFLE = '0a000000-0000-4000-8000-000000000008';
+
+const G_BOY: SaleOptionGroup = {
+  id: 'g-boy', name: 'Boy', prompt: null, kind: 'PORTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-kucuk', name: 'Küçük', priceDelta: -1000, isDefault: false },
+    { id: 'o-orta', name: 'Orta', priceDelta: 0, isDefault: true },
+    { id: 'o-buyuk', name: 'Büyük', priceDelta: 1500, isDefault: false },
+  ],
+};
+const G_SUT: SaleOptionGroup = {
+  id: 'g-sut', name: 'Süt', prompt: 'Hangi süt?', kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-inek', name: 'İnek sütü', priceDelta: 0, isDefault: false },
+    { id: 'o-yulaf', name: 'Yulaf sütü', priceDelta: 1200, isDefault: false },
+  ],
+};
+const G_EKSTRA: SaleOptionGroup = {
+  id: 'g-ekstra', name: 'Ekstralar', prompt: null, kind: 'OPTION', minSelect: 0, maxSelect: 3, allowRepeat: true,
+  options: [
+    { id: 'o-shot', name: 'Ekstra shot', priceDelta: 900, isDefault: false },
+    { id: 'o-tarcin', name: 'Tarçın', priceDelta: 0, isDefault: false },
+  ],
+};
+const G_PISME: SaleOptionGroup = {
+  id: 'g-pisme', name: 'Pişme', prompt: null, kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false,
+  options: [
+    { id: 'o-az', name: 'Az pişmiş', priceDelta: 0, isDefault: false },
+    { id: 'o-iyi', name: 'İyi pişmiş', priceDelta: 0, isDefault: false },
+  ],
+};
+const GROUPS = [G_BOY, G_SUT, G_EKSTRA, G_PISME];
 const PM_CASH = '0b000000-0000-4000-8000-000000000001';
 const PM_CARD = '0b000000-0000-4000-8000-000000000002';
 
@@ -40,8 +77,29 @@ const pkg: SalePackage = {
     { id: 'c-yemek', name: 'Yiyecekler', color: null, sortOrder: 1 },
   ],
   items: [
-    { id: ITEM_CAY, categoryId: 'c-icecek', name: 'Çay', code: 'C1', barcode: '8690000000017', price: 1500, taxRateBp: 1000, color: null, sortOrder: 0 },
-    { id: ITEM_TOST, categoryId: 'c-yemek', name: 'Kaşarlı tost', code: null, barcode: null, price: 6000, taxRateBp: 1000, color: null, sortOrder: 1 },
+    { id: ITEM_CAY, categoryId: 'c-icecek', name: 'Çay', code: 'C1', barcode: '8690000000017', price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] },
+    { id: ITEM_TOST, categoryId: 'c-yemek', name: 'Kaşarlı tost', code: null, barcode: null, price: 6000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'ITEM', groupIds: [], slots: [] },
+    { id: ITEM_LATTE, categoryId: 'c-icecek', name: 'Latte', code: null, barcode: '8690000000024', price: 9000, taxRateBp: 1000, color: null, sortOrder: 2, kind: 'ITEM', groupIds: ['g-boy', 'g-sut', 'g-ekstra'], slots: [] },
+    {
+      id: ITEM_MENU, categoryId: 'c-yemek', name: 'Öğle menüsü', code: null, barcode: null, price: 35_000, taxRateBp: 1000, color: null, sortOrder: 3, kind: 'SET', groupIds: [],
+      slots: [
+        { id: 's-ana', name: 'Ana yemek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null, components: [
+          { menuItemId: ITEM_BURGER, name: 'Burger', listPrice: 25_000, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: ['g-pisme'] },
+          { menuItemId: ITEM_TAVUK, name: 'Tavuk', listPrice: 23_000, priceDelta: 0, isDefault: false, taxRateBp: 1000, groupIds: [] },
+        ] },
+        { id: 's-icecek', name: 'İçecek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: 'Yan', components: [
+          { menuItemId: ITEM_KOLA, name: 'Kola', listPrice: 5000, priceDelta: 0, isDefault: false, taxRateBp: 2000, groupIds: [] },
+        ] },
+        { id: 's-tatli', name: 'Tatlı', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: 'Yan', components: [
+          { menuItemId: ITEM_SUFLE, name: 'Sufle', listPrice: 12_000, priceDelta: 3000, isDefault: false, taxRateBp: 1000, groupIds: [] },
+        ] },
+      ],
+    },
+  ],
+  optionGroups: GROUPS,
+  notePresets: [
+    { id: 'n1', text: 'Acılı' },
+    { id: 'n2', text: 'Soğansız' },
   ],
   paymentMethods: [
     { id: PM_CASH, kind: 'CASH', name: 'Nakit' },
@@ -55,14 +113,73 @@ function posServer() {
   const seen = new Map<string, Ticket>();
   const commands: FakeRequest[] = [];
 
-  const mkLine = (itemId: string, qty: number): TicketLine => {
-    const item = pkg.items.find((i) => i.id === itemId)!;
-    return { id: `line-${item.id}`, menuItemId: item.id, name: item.name, code: item.code, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: item.taxRateBp, addedByName: 'Ayşe Yılmaz' };
-  };
+  const plainLine = (item: SaleItem, qty: number): TicketLine => ({
+    id: `line-${item.id}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: item.code, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty),
+    taxRateBp: item.taxRateBp, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty),
+  });
+  const mkLine = (itemId: string, qty: number): TicketLine => plainLine(pkg.items.find((i) => i.id === itemId)!, qty);
+  const child = (over: Partial<TicketChildLine>): TicketChildLine => ({ id: `c${++seq}`, kind: 'OPTION', name: '', groupName: null, slotName: null, optionId: null, menuItemId: null, unitPrice: 0, priceDelta: 0, quantity: 1, unitQuantity: 1, total: 0, children: [], ...over });
+  let seq = 0;
+  const err = (code: string, message: string) => reply(400, { statusCode: 400, code, message });
+
+  /** Basit seçim çözümü (sunucunun kurallarının bu testlere yeten kısmı). */
+  function resolveOpts(groupIds: string[], picks: { optionId: string; quantity?: number }[] | undefined, owner: string, qty: number) {
+    const gs = GROUPS.filter((g) => groupIds.includes(g.id));
+    const chosen: { optionId: string; quantity?: number }[] = picks ?? gs.flatMap((g) => g.options.filter((o) => o.isDefault).map((o) => ({ optionId: o.id })));
+    const kids: TicketChildLine[] = [];
+    let portion = 0;
+    const names: string[] = [];
+    for (const g of gs) {
+      const mine = chosen.filter((p) => g.options.some((o) => o.id === p.optionId));
+      if (mine.length < (g.kind === 'PORTION' ? 1 : g.minSelect)) return { error: err('POS_OPTION_REQUIRED', `${owner}: ${g.name} seçilmeli.`) };
+      for (const p of mine) {
+        const o = g.options.find((x) => x.id === p.optionId)!;
+        const uq = p.quantity ?? 1;
+        if (g.kind === 'PORTION') {
+          portion += o.priceDelta;
+          names.push(o.name);
+          kids.push(child({ kind: 'PORTION', name: o.name, optionId: o.id, groupName: g.name, priceDelta: o.priceDelta }));
+        } else kids.push(child({ name: o.name, optionId: o.id, groupName: g.name, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: uq, quantity: uq * qty, total: o.priceDelta * uq * qty }));
+      }
+    }
+    return { kids, portion, names };
+  }
+
+  function configured(item: SaleItem, body: Record<string, any>, qty: number, id: string, note: string | null): TicketLine | Reply {
+    if (item.kind === 'SET') {
+      const comps: any[] | undefined = body.components;
+      const filled = (slotIds: string[]) => (comps ?? []).some((c) => slotIds.includes(c.slotId));
+      if (!comps || !filled(['s-ana']) || !filled(['s-icecek', 's-tatli'])) return err('POS_SET_REQUIRED', `${item.name}: İçecek / Tatlı seçilmeli.`);
+      const kids: TicketChildLine[] = [];
+      let unit = item.price;
+      for (const c of comps) {
+        const slot = item.slots.find((s) => s.id === c.slotId)!;
+        const comp = slot.components.find((x) => x.menuItemId === c.menuItemId)!;
+        const r = resolveOpts(comp.groupIds, c.options, comp.name, qty);
+        if ('error' in r) return r.error!;
+        unit += comp.priceDelta + r.kids.reduce((a, k) => a + k.unitPrice * k.unitQuantity, 0);
+        kids.push(child({ kind: 'COMPONENT', name: comp.name, slotName: slot.name, menuItemId: comp.menuItemId, priceDelta: comp.priceDelta, quantity: qty, children: r.kids }));
+      }
+      return { ...plainLine(item, qty), id, kind: 'SET', unitPrice: 0, total: 0, note, children: kids, configKey: JSON.stringify(comps), displayUnitPrice: unit, displayTotal: lineTotal(unit, qty) };
+    }
+    const r = resolveOpts(item.groupIds, body.options, item.name, qty);
+    if ('error' in r) return r.error!;
+    const unitPrice = item.price + r.portion;
+    const unit = unitPrice + r.kids.reduce((a, k) => a + k.unitPrice * k.unitQuantity, 0);
+    const name = r.names.length ? `${item.name} (${r.names.join(', ')})` : item.name;
+    const key = JSON.stringify([...(body.options ?? r.kids.map((k) => ({ optionId: k.optionId })))].map((p: any) => `${p.optionId}*${p.quantity ?? 1}`).sort());
+    return { ...plainLine(item, qty), id, name, unitPrice, total: lineTotal(unitPrice, qty), note, children: r.kids, configKey: key, displayUnitPrice: unit, displayTotal: lineTotal(unit, qty) };
+  }
   const recalc = (t: Ticket): Ticket => {
-    const total = t.lines.reduce((s, l) => s + l.total, 0);
-    return { ...t, total, taxTotal: t.lines.reduce((s, l) => s + vatOf(l.total, l.taxRateBp), 0), itemCount: t.lines.reduce((s, l) => s + l.quantity, 0) };
+    const total = t.lines.reduce((s, l) => s + l.displayTotal, 0);
+    return { ...t, total, taxTotal: t.lines.reduce((s, l) => s + vatOf(l.displayTotal, l.taxRateBp), 0), itemCount: t.lines.reduce((s, l) => s + l.quantity, 0) };
   };
+  const scale = (l: TicketLine, qty: number): TicketLine => ({
+    ...l, quantity: qty, total: lineTotal(l.unitPrice, qty), displayTotal: lineTotal(l.displayUnitPrice, qty),
+    children: l.children.map(function sc(c: TicketChildLine): TicketChildLine {
+      return { ...c, quantity: c.unitQuantity * qty, total: c.unitPrice * c.unitQuantity * qty, children: c.children.map(sc) };
+    }),
+  });
 
   function apply(body: Record<string, any>) {
     const t = ticket!;
@@ -73,13 +190,35 @@ function posServer() {
       case 'ADD_ITEM': {
         const item = body.menuItemId ? pkg.items.find((i) => i.id === body.menuItemId) : pkg.items.find((i) => i.barcode === body.barcode);
         if (!item) return reply(400, { statusCode: 400, code: 'POS_ITEM_NOT_FOUND', message: `Barkod bulunamadı: ${body.barcode}` });
+        const qty = body.quantity ?? 1;
+        const note = body.note?.trim() || null;
+        if (item.kind === 'SET' || item.groupIds.length) {
+          const line = configured(item, body, qty, `line-${item.id}-${next.lines.length + 1}`, note);
+          if ('status' in line) return line;
+          const i = next.lines.findIndex((l) => l.menuItemId === item.id && l.configKey === line.configKey && !l.note && !note);
+          if (i >= 0) next.lines[i] = scale(next.lines[i], next.lines[i].quantity + qty);
+          else next.lines.push(line);
+          break;
+        }
         const i = next.lines.findIndex((l) => l.menuItemId === item.id);
-        if (i >= 0) next.lines[i] = mkLine(item.id, next.lines[i].quantity + (body.quantity ?? 1));
-        else next.lines.push(mkLine(item.id, body.quantity ?? 1));
+        if (i >= 0) next.lines[i] = mkLine(item.id, next.lines[i].quantity + qty);
+        else next.lines.push(mkLine(item.id, qty));
         break;
       }
+      case 'UPDATE_LINE': {
+        const i = next.lines.findIndex((l) => l.id === body.lineId);
+        const old = next.lines[i];
+        const item = pkg.items.find((x) => x.id === old.menuItemId)!;
+        const line = configured(item, body, body.quantity ?? old.quantity, old.id, body.note === undefined ? old.note : body.note?.trim() || null);
+        if ('status' in line) return line;
+        next.lines[i] = line;
+        break;
+      }
+      case 'SET_NOTE':
+        next.lines = next.lines.map((l) => (l.id === body.lineId ? { ...l, note: body.note?.trim() || null } : l));
+        break;
       case 'SET_QUANTITY':
-        next.lines = next.lines.map((l) => (l.id === body.lineId ? mkLine(l.menuItemId!, body.quantity) : l));
+        next.lines = next.lines.map((l) => (l.id === body.lineId ? scale(l, body.quantity) : l));
         break;
       case 'REMOVE_LINE':
         next.lines = next.lines.filter((l) => l.id !== body.lineId);
@@ -130,6 +269,7 @@ function posServer() {
   return {
     routes,
     commands,
+    mkLine,
     get ticket() {
       return ticket;
     },
@@ -282,7 +422,7 @@ describe('satış ekranı (/satis)', () => {
     await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
 
     // Başka cihaz adisyona tost ekledi; bu ekran eski sürümle gönderir.
-    server.bumpElsewhere((t) => ({ ...t, lines: [...t.lines, { id: `line-${ITEM_TOST}`, menuItemId: ITEM_TOST, name: 'Kaşarlı tost', code: null, categoryName: null, unitPrice: 6000, quantity: 1, total: 6000, taxRateBp: 1000, addedByName: 'Ali' }] }));
+    server.bumpElsewhere((t) => ({ ...t, lines: [...t.lines, { ...server.mkLine(ITEM_TOST, 1), addedByName: 'Ali' }] }));
     await userEvent.click(screen.getByRole('button', { name: 'Çay adedini artır' }));
 
     expect(await screen.findByText('Adisyon başka bir işlemle değişti; güncel hali yüklendi.')).toBeInTheDocument();

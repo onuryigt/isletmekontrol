@@ -1,5 +1,7 @@
 /** Kategoriler, arama kutusu ve ürün ızgarası. */
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import SearchIcon from '@mui/icons-material/Search';
+import TuneIcon from '@mui/icons-material/Tune';
 import { Alert, Box, ButtonBase, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
 import { type KeyboardEvent, type RefObject, useMemo } from 'react';
 
@@ -177,11 +179,15 @@ export function CatalogPane({
           const color = item.categoryId ? (colors.get(item.categoryId) ?? fallback) : fallback;
           const count = inTicket.get(item.id) ?? 0;
           const cat = item.categoryId ? categoryNames.get(item.categoryId) : undefined;
+          const isSet = item.kind === 'SET';
+          const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
+          const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : '';
           return (
             <li key={item.id}>
               <ButtonBase
                 onClick={() => onAdd(item)}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${count ? `, adisyonda ${count}` : ''}`}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${count ? `, adisyonda ${count}` : ''}`}
+                aria-haspopup={isSet || hasOptions ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
                   width: '100%',
@@ -216,7 +222,18 @@ export function CatalogPane({
                     </Typography>
                   )}
                 </Box>
-                <Typography sx={{ ...displayNumberSx, fontSize: 18 }}>{fmtMoney(item.price)}</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
+                  <Typography sx={{ ...displayNumberSx, fontSize: 18 }}>{fmtMoney(item.price)}</Typography>
+                  {(isSet || hasOptions) && (
+                    <Box
+                      aria-hidden
+                      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: isSet ? ds.accentSoft : ds.surface2, color: isSet ? ds.accent : ds.ink2 }}
+                    >
+                      {isSet ? <RestaurantMenuIcon sx={{ fontSize: 14 }} /> : <TuneIcon sx={{ fontSize: 14 }} />}
+                      {isSet ? 'Menü' : 'Seçenekli'}
+                    </Box>
+                  )}
+                </Box>
                 {count > 0 && (
                   <Box
                     aria-hidden

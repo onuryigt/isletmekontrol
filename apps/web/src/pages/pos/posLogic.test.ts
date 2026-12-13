@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../api/client';
-import type { SaleItem, Ticket } from '../../lib/pos';
+import type { SaleItem, SaleOptionGroup, Ticket, TicketLine } from '../../lib/pos';
 import { CommandQueue } from './commandQueue';
 import { classifyPosError, newOpId } from './posApi';
 import { applyOptimistic, parseMoneyInput, vatOf } from './ticketModel';
@@ -155,7 +155,11 @@ describe('barkod tamponu', () => {
 
 describe('iyimser adisyon ve yardımcılar', () => {
   const items = new Map<string, SaleItem>([
-    ['cay', { id: 'cay', categoryId: null, name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0 }],
+    ['cay', { id: 'cay', categoryId: null, name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] }],
+    ['latte', { id: 'latte', categoryId: null, name: 'Latte', code: null, barcode: null, price: 9000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'ITEM', groupIds: ['g-boy'], slots: [] }],
+  ]);
+  const groups = new Map<string, SaleOptionGroup>([
+    ['g-boy', { id: 'g-boy', name: 'Boy', prompt: null, kind: 'PORTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-buyuk', name: 'Büyük', priceDelta: 1500, isDefault: true }] }],
   ]);
 
   it('bekleyen ürün ekleme satır ekler ya da adedi artırır; toplam ve KDV yeniden hesaplanır', () => {
@@ -168,6 +172,23 @@ describe('iyimser adisyon ve yardımcılar', () => {
     expect(b.lines[0].quantity).toBe(2);
     expect(b.total).toBe(3000);
     expect(b.taxTotal).toBe(vatOf(3000, 1000));
+  });
+
+  it('seçimli ekleme ayrı bekleyen kalem olur (porsiyonlu ad ve fiyat); not ve adet iyimser uygulanır', () => {
+    const line: TicketLine = {
+      id: 'l1', menuItemId: 'latte', kind: 'ITEM', name: 'Latte (Büyük)', code: null, categoryName: null, unitPrice: 10_500, quantity: 1, total: 10_500, taxRateBp: 1000, addedByName: 'Ayşe',
+      note: null, configKey: 'k', children: [], displayUnitPrice: 11_700, displayTotal: 11_700,
+    };
+    const t = ticket({ lines: [line], total: 11_700 });
+    const a = applyOptimistic(t, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', options: [{ optionId: 'o-buyuk' }] } }], items, groups)!;
+    expect(a.lines).toHaveLength(2);
+    expect(a.lines[1]).toMatchObject({ name: 'Latte (Büyük)', pending: true, displayUnitPrice: 10_500, displayTotal: 10_500 });
+    expect(a.total).toBe(11_700 + 10_500);
+    const b = applyOptimistic(t, [{ opId: 'o2', cmd: { type: 'SET_QUANTITY', lineId: 'l1', quantity: 2 } }, { opId: 'o3', cmd: { type: 'SET_NOTE', lineId: 'l1', note: ' Sıcak ' } }], items, groups)!;
+    expect(b.lines[0]).toMatchObject({ quantity: 2, displayTotal: 23_400, note: 'Sıcak' });
+    expect(b.total).toBe(23_400);
+    const c = applyOptimistic(t, [{ opId: 'o4', cmd: { type: 'UPDATE_LINE', lineId: 'l1', options: [] } }], items, groups)!;
+    expect(c.lines[0].pending).toBe(true);
   });
 
   it('vatOf sunucuyla aynı: 110 TL %10 → 10 TL', () => {
