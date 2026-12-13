@@ -16,7 +16,7 @@ fikir kaynağıdır.
     yaklaşık 240 rota, POS'a bağlı yaklaşık 30 sayfa. Atıf biçimi
     `K pos/04:9` = `docs/kardo-inceleme/pos/04-odeme-yontemleri-cihazlar.md`
     satır 9; `K 00` = `00-site-semasi.md`, `K oz` = `ozet-pos-asamalari.md`.
-  - **[KK] dal `kardo-kayitlari`** (ana dala alınmadı; yalnız özellik
+  - **[KK] dal `kardo-kayitlari`** (commit `4531f09`, 45 dosya; ana dala alınmadı; yalnız özellik
     kaynağı). Atıf biçimi `KK 01:63` =
     `docs/kardo-kayitlari/canli-envanter/yeni-panel/01-pos-menu.md` satır 63.
     Kısaltmalar: `01-pos-menu`, `02-pos-satis-ayarlari`,
@@ -936,6 +936,89 @@ vardı ama ayrıntısı düzeltildi (§2.1). Kaynak atıf biçimi §0'da.
 | 84 | Ürün rapor grupları | a | POS-1 (rapor kategorisi) | KK 01:276-282 |
 
 Her aşama belgesi kendi satırlarını "var" yapar.
+
+### 5.1 `kardo-kayitlari` eşleşme tablosundaki POS'a bağlı sayfalar
+
+Kaynak: dal `kardo-kayitlari` (commit `4531f09`; `docs/kardo-kayitlari/`
+altında 45 dosya; bu depoya kopyalanmadı, yalnız atıf yapılır),
+`docs/kardo-kayitlari/site-semasi-eslesme.md` (KK ESL). Dosyanın sayımı:
+231 sayfa satırı = 156 var / 17 kısmi / 57 eksik / 1 kapsam dışı; açık
+satırlardan **64'ü POS'a bağlı (10 kısmi, 54 eksik)**, 10'u POS dışı (KK
+ESL:497-503). Aşağıda POS'a bağlı 64 satırın her biri bir aşamaya ve
+envanter maddesine bağlandı (satır numarası = KK ESL satırı).
+
+| ESL | Kardo sayfası | Durum | KP | Aşama |
+| --- | --- | --- | --- | --- |
+| 32 | POS Onay Talepleri | eksik | 42 | POS-10 (ekran), POS-4 (kayıt) |
+| 36 | Cari Hesap / Müşteriler | kısmi | 26, 33 | POS-5 (limit, negatif bakiye), POS-7 (adres) |
+| 37 | POS müşterisi detayı | kısmi | 26 | POS-5 |
+| 39 | Personel İndirimleri | eksik | 64 | POS-5 |
+| 45 | Satış Ekranına Git | eksik | 45 | POS-1 (`/satis` aynı alan adında; var sayılabilir) |
+| 54 | Menü Yönetimi (kategori ağacı) | eksik | 13, 48 | POS-1 (var), POS-1b (alt kategori) |
+| 55 | Menü Yönetimi — POS görünümü | eksik | 48 | POS-1b (ızgara ön izleme) |
+| 56 | Menü Yönetimi — arşiv dahil | eksik | 13 | POS-1 (arşiv var) |
+| 57 | Kategori detayı | eksik | 48 | POS-1b |
+| 58 | Ürün detayı | kısmi | 13, 49, 52 | POS-1b (görsel, ek barkod, fiyat geçmişi kartı) |
+| 59 | Ürün detayı — menü ürünü | eksik | 16 | POS-2 |
+| 60 | Toplu Fiyat Düzenle | eksik | 53 | POS-1b |
+| 61 | Excel ile Toplu Fiyat | eksik | 53 | POS-1b |
+| 62 | Barkod Etiketleri | eksik | 75 | POS-6 |
+| 65 | Ürün Opsiyonları | eksik | 14 | POS-2 |
+| 66 | Ürün Opsiyonları — sekme/arşiv | eksik | 14 | POS-2 |
+| 67 | Ürün opsiyonu detayı | eksik | 14 | POS-2 |
+| 68 | Menü Slotları | eksik | 16 | POS-2 |
+| 69 | Menü Slotları — arşiv dahil | eksik | 16 | POS-2 |
+| 70 | Menü slotu detayı | eksik | 16 | POS-2 |
+| 76 | Bölümler / Masalar | eksik | 01 | POS-3 |
+| 77 | Bölümler — arşiv dahil | eksik | 01 | POS-3 |
+| 78 | Bölüm detayı (masalar) | eksik | 01 | POS-3 |
+| 79 | Kroki tasarımcısı | eksik | 01 | POS-3 |
+| 80 | Masa Renkleri | eksik | 57 | POS-3 |
+| 81 | Kampanyalar | eksik | 62 | POS-4 (POS-4b) |
+| 82 | Kampanya detayı (koşullar) | eksik | 62 | POS-4 (POS-4b) |
+| 83 | Happy Hour | eksik | 62 | POS-4 (POS-4b) |
+| 84 | Süreli İndirimler | eksik | 62 | POS-4 (POS-4b) |
+| 85 | İndirim Türleri | eksik | 24 | POS-4 |
+| 86 | İndirim Türleri — arşiv dahil | eksik | 24 | POS-4 |
+| 87 | Ödeme Yöntemleri | kısmi | 26, 65 | POS-1 (var), POS-1b (bayraklar), POS-5 |
+| 88 | Ödeme Yöntemleri — arşiv dahil | kısmi | 26 | POS-1 (arşiv var) |
+| 89 | Paket Servis Adresleri | eksik | 33 | POS-7 |
+| 90 | Ön Tanımlı Notlar | eksik | 10 | POS-2 |
+| 91 | Ön Tanımlı Notlar — arşiv dahil | eksik | 10 | POS-2 |
+| 97 | Tanımlı Cihazlar | eksik | 08 | POS-1 (terminal eşleme var), POS-9 (sağlık) |
+| 98 | Yazıcılar | eksik | 36 | POS-6 |
+| 99 | Yazıcılar — arşiv dahil | eksik | 36 | POS-6 |
+| 100 | Numaratör Ekranları | eksik | 72 | POS-6 |
+| 101 | Numaratör TV ekranı | eksik | 72 | POS-6 |
+| 102 | Fiş Şablonları | eksik | 73 | POS-6 |
+| 103 | Fiş Şablonu Editörü | eksik | 73 | POS-6 |
+| 104 | Arka Ekran Slider | eksik | 71 | POS-6 |
+| 110 | Menüler (QR Menü) | eksik | 81 | POS-7 (QR kanalı) |
+| 112 | QR Ayarları | eksik | 81 | POS-7 |
+| 113 | QR Raporları | eksik | 81 | POS-7 |
+| 129 | Personel detayı › Hesap Ayarları (PIN, ücretsiz içecek) | kısmi | 64 | POS-1 (PIN var), POS-5 (ücretsiz içecek) |
+| 154 | Personel Ürün Puanları | kısmi | 64 | POS-5 |
+| 155 | Personel Ürün Puanları — kategori süzgeci | eksik | 64 | POS-5 |
+| 163 | Adisyon Detayı (panelden ödeme, kapatma, kalem kaldırma) | kısmi | 70 | POS-5 |
+| 169 | Ürün KDV Oranları (ÖKC sırası) | kısmi | 13 | POS-9 (`PosTaxGroup`) |
+| 240 | Loyalty › Loyalty Ürünleri | eksik | 31 | POS-5 (ödül ürünü satış ekranında) |
+| 267 | Seçim Grubu Satış Raporları | eksik | 18 | POS-2 |
+| 268 | Ürün Opsiyonu Raporları | eksik | 18 | POS-2 |
+| 269 | Menü Bileşeni Satış Raporları | eksik | 18 | POS-2 |
+| 270 | Opsiyon Raporları | eksik | 18 | POS-2 |
+| 283 | İkram ve Personel — Personel sekmesi | eksik | 64 | POS-5 |
+| 285 | Puan ile Satışlar | eksik | 64 | POS-5 |
+| 295 | İşletme Ayarları (~60 satış ekranı anahtarı) | kısmi | 61, 74 vd. | POS-3 (terminal profili), POS-4, POS-5, POS-6 |
+| 296 | POS Onayları | eksik | 42 | POS-4 (kurallar), POS-10 (kanallar) |
+| 314 | Adisyon Fişi düzenleyicisi | eksik | 73 | POS-6 |
+| 315 | Mutfak Fişi düzenleyicisi | eksik | 73 | POS-6 |
+| 317 | Numaratör TV ekranı | eksik | 72 | POS-6 |
+
+Aşamaya göre dağılım (bir satır birden çok aşamaya düşebilir): POS-1/1b 12,
+POS-2 13, POS-3 6, POS-4 9, POS-5 12, POS-6 12, POS-7 5, POS-9 2, POS-10 2.
+Bazı satırlar iki aşamaya bölündüğü için toplam 64'ü aşar. POS-1 birleştikten sonra ESL'de
+"var"a geçmesi gerekenler: 45, 56, 88; kısmiye geçmesi gerekenler: 54, 87,
+97 (ESL'nin güncellenmesi o dalı yöneten kanalın işi).
 
 ## 6. 53–56 paketleriyle çakışma
 
