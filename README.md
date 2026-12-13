@@ -275,6 +275,14 @@ Yapılanlar:
   bileşenlere paylaştırılır, KDV ve stok bileşenlerden), hazır kalem
   notları, satış ekranında seçim ve menü pencereleri, kalem düzenleme;
   dört seçenek raporu (`docs/pos-2.md`).
+- **POS-3:** salon ve masalar: bölümler, sürükle-bırak kroki tasarımcısı
+  (ızgara, şekil, döndürme, sandalye, aksesuarlar), masa planı ve liste,
+  altı masa durumu ve renk zamanlayıcısı, "Benim masalarım", kişi sayısı ve
+  müşteri adı, çoklu adisyon, garson; personel bazlı düzenleme kirası ve
+  yetkiyle devralma; canlı güncelleme (SSE, kopunca yoklama); terminal
+  profilleri ve altı rol (sipariş terminali ödeme alamaz), ayar kalıtımı
+  (işletme → profil → terminal); ürün ve seçenekte "tükendi"; masa raporu
+  gerçek masa listesiyle (`docs/pos-3.md`).
 
 ## Yapı
 
