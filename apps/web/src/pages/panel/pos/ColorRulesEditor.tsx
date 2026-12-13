@@ -137,7 +137,7 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
       <Box
         component="input"
         type="color"
-        value={(parseHex(value) ?? '#000000').toLowerCase()}
+        value={(parseHex(value) ?? RULE_COLORS[0]).toLowerCase()}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value.toUpperCase())}
         aria-label={`${label}: özel renk seç`}
         title="Özel renk"
