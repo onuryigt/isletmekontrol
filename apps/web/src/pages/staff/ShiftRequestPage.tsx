@@ -21,6 +21,8 @@ import { fmtShiftRange, timeOf, upcomingRange } from '../../lib/format';
 import { useAccountMutation, useShiftRequestOptions, useShifts } from '../../lib/queries';
 import { changeTimes } from '../../lib/shiftRequests';
 import { useAccess } from '../../lib/session';
+import { changeEffect, swapNote } from './shiftRequestInsights';
+import { hoursText, shiftMinutes } from './myShiftInsights';
 import { StaffShell } from './StaffShell';
 
 const TYPES: { key: ShiftRequestType; label: string }[] = [
@@ -96,6 +98,8 @@ export function ShiftRequestPage() {
     create.mutate(body, { onSuccess: (r) => navigate(`/m/vardiya?talep=${encodeURIComponent(r.id)}`, { replace: true }) });
   }
 
+  const preview = type === 'CHANGE' && (start !== null || end !== null) ? changeTimes(shift, start ?? timeOf(shift.startsAt), end ?? timeOf(shift.endsAt)) : null;
+  const effect = preview?.startsAt && preview.endsAt ? changeEffect(shift, { startsAt: preview.startsAt, endsAt: preview.endsAt }) : null;
   const colleagues = options.data?.colleagues ?? [];
   const swaps = options.data?.shifts ?? [];
   const crossPicked =
@@ -111,7 +115,9 @@ export function ShiftRequestPage() {
             <Typography variant="h6" component="p" fontWeight={700}>
               {fmtShiftRange(shift)}
             </Typography>
-            <Typography color="text.secondary">{shift.branchName}</Typography>
+            <Typography color="text.secondary">
+              {shift.branchName} · {hoursText(shiftMinutes(shift))}
+            </Typography>
           </CardContent>
         </Card>
 
@@ -141,24 +147,31 @@ export function ShiftRequestPage() {
         </Typography>
 
         {type === 'CHANGE' ? (
-          <Stack direction="row" spacing={2} sx={{ mb: 2 }}>
-            <TextField
-              fullWidth
-              type="time"
-              label="Yeni başlangıç"
-              value={start ?? timeOf(shift.startsAt)}
-              onChange={(e) => setStart(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            <TextField
-              fullWidth
-              type="time"
-              label="Yeni bitiş"
-              value={end ?? timeOf(shift.endsAt)}
-              onChange={(e) => setEnd(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-          </Stack>
+          <>
+            <Stack direction="row" spacing={2} sx={{ mb: effect ? 1 : 2 }}>
+              <TextField
+                fullWidth
+                type="time"
+                label="Yeni başlangıç"
+                value={start ?? timeOf(shift.startsAt)}
+                onChange={(e) => setStart(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <TextField
+                fullWidth
+                type="time"
+                label="Yeni bitiş"
+                value={end ?? timeOf(shift.endsAt)}
+                onChange={(e) => setEnd(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            </Stack>
+            {effect && (
+              <Typography aria-label="Değişikliğin etkisi" fontWeight={600} sx={{ mb: 2 }}>
+                {effect}
+              </Typography>
+            )}
+          </>
         ) : options.isPending ? (
           <Loading />
         ) : (
@@ -173,7 +186,7 @@ export function ShiftRequestPage() {
                 <RadioGroup aria-label="Takas edilecek vardiya" value={targetShift} onChange={(e) => setTargetShift(e.target.value)} sx={{ mb: 2 }}>
                   <Typography fontWeight={600}>Takas edilecek vardiya</Typography>
                   {swaps.map((s) => (
-                    <FormControlLabel key={s.id} value={s.id} control={<Radio />} label={`${s.personName} · ${fmtShiftRange(s)}${s.otherBranch && s.branchName ? ` · ${s.branchName}` : ''}`} />
+                    <FormControlLabel key={s.id} value={s.id} control={<Radio />} label={`${s.personName} · ${fmtShiftRange(s)}${s.otherBranch && s.branchName ? ` · ${s.branchName}` : ''} · ${swapNote(shift, s)}`} />
                   ))}
                 </RadioGroup>
               )
