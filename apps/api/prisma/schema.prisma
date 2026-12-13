@@ -283,6 +283,7 @@ model Account {
   posRoleLimits           PosRoleLimit[]
   posApprovalRules        PosApprovalRule[]
   posApprovals            PosApproval[]
+  posPromotions           PosPromotion[]
 
   @@map("accounts")
 }
@@ -362,6 +363,7 @@ model Business {
   posOpsPolicy          PosOpsPolicy?
   posRoleLimits         PosRoleLimit[]
   posApprovalRules      PosApprovalRule[]
+  posPromotions         PosPromotion[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -7386,6 +7388,9 @@ model PosTicket {
   cancelledByName      String?         @map("cancelled_by_name")
   /// MERGED: birleştirildiği adisyon.
   mergedIntoId         String?         @map("merged_into_id") @db.Uuid
+  /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
+  promoDiscount        Int             @default(0) @map("promo_discount")
+  promoNotes           Json?           @map("promo_notes")
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
@@ -7470,6 +7475,10 @@ model PosTicketLine {
   /// Fiyat değiştirildiyse eski (liste) birim fiyatı ve sebebi.
   listUnitPrice         Int?      @map("list_unit_price")
   priceReason           String?   @map("price_reason")
+  /// Otomatik promosyonun bu kaleme (alt ağacına) indirimi (kuruş); her kayıtta yeniden hesaplanır.
+  promoDiscount         Int       @default(0) @map("promo_discount")
+  promoId               String?   @map("promo_id") @db.Uuid
+  promoName             String?   @map("promo_name")
   sortOrder             Int       @default(0) @map("sort_order")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
@@ -8020,4 +8029,61 @@ model PosApproval {
   @@index([accountId])
   @@index([branchId, createdAt])
   @@map("pos_approvals")
+}
+
+/// Tek promosyon motoru (kampanya, happy hour, süreli indirim aynı modelde): koşul + zaman + etki + öncelik.
+model PosPromotion {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  businessId         String    @map("business_id") @db.Uuid
+  name               String
+  description        String?
+  active             Boolean   @default(true)
+  /// Büyük önce uygulanır.
+  priority           Int       @default(0)
+  /// Aynı kalemde (ya da adisyonda) başka promosyonla birlikte uygulanabilir mi.
+  stackable          Boolean   @default(false)
+  // ---- Kapsam: hangi kalemler indirim alır (boş: hepsi) ----
+  itemIds            String[]  @default([]) @map("item_ids") @db.Uuid
+  categoryIds        String[]  @default([]) @map("category_ids") @db.Uuid
+  // ---- Koşul ----
+  /// Tetikleyen ürün/kategori ve en az adet (Kardo "Birincil ürün"); boş: tetik yok.
+  triggerItemIds     String[]  @default([]) @map("trigger_item_ids") @db.Uuid
+  triggerCategoryIds String[]  @default([]) @map("trigger_category_ids") @db.Uuid
+  triggerQty         Int       @default(1) @map("trigger_qty")
+  /// En az sepet tutarı (kuruş).
+  minSubtotal        Int?      @map("min_subtotal")
+  /// DINE_IN, TAKEAWAY, DELIVERY (boş: hepsi).
+  orderTypes         String[]  @default([]) @map("order_types")
+  /// Şubeler (boş: hepsi).
+  branchIds          String[]  @default([]) @map("branch_ids") @db.Uuid
+  /// Yalnız müşteri (sadakat) tanımlı adisyonda.
+  requireCustomer    Boolean   @default(false) @map("require_customer")
+  // ---- Zaman (şubenin saat diliminde) ----
+  startsAt           DateTime? @map("starts_at")
+  endsAt             DateTime? @map("ends_at")
+  /// 1 = Pazartesi … 7 = Pazar (boş: her gün).
+  weekdays           Int[]     @default([])
+  /// "HH:MM"; başlangıç bitişten büyükse gece yarısını aşar (22:00–02:00).
+  dailyStart         String?   @map("daily_start")
+  dailyEnd           String?   @map("daily_end")
+  // ---- Etki ----
+  /// PERCENT (on binde), AMOUNT (kalem başına adet tutarı; adisyonda toplam), FIXED_PRICE (birim fiyat), BUY_X_PAY_Y
+  effectType         String    @map("effect_type")
+  effectValue        Int       @default(0) @map("effect_value")
+  buyQty             Int?      @map("buy_qty")
+  payQty             Int?      @map("pay_qty")
+  /// LINE (kalemlere) ya da TICKET (kapsamdaki kalemlerin toplamına tek indirim).
+  scope              String    @default("LINE")
+  archivedAt         DateTime? @map("archived_at")
+  updatedByName      String?   @map("updated_by_name")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("pos_promotions")
 }

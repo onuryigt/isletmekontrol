@@ -369,6 +369,39 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     ]);
   });
 
+  it('promosyon motoru: öncelikli promosyon uygulanır, birleştirilemeyen ikincisi uygulanmaz ve nedeni görünür; elle indirimli kalem promosyon almaz', async () => {
+    const p1 = (await api(A).post('/pos/ops/promotions').send({ businessId: A.businessId, name: 'Kebap günü', priority: 10, itemIds: [kebapId], effectType: 'PERCENT', effectValue: 2000 }).expect(201)).body;
+    await api(A).post('/pos/ops/promotions').send({ businessId: A.businessId, name: 'Genel %5', priority: 1, effectType: 'PERCENT', effectValue: 500 }).expect(201);
+    // Gece yarısını aşan ve hiç gelmeyen bir pencere: uygulanmaz (saat dışı).
+    await api(A).post('/pos/ops/promotions').send({ businessId: A.businessId, name: 'Geçmiş', startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z', effectType: 'AMOUNT', effectValue: 100 }).expect(201);
+    expect((await api(A).post('/pos/ops/promotions').send({ businessId: A.businessId, name: 'Bozuk', effectType: 'BUY_X_PAY_Y', buyQty: 2, payQty: 2 }).expect(400)).body.code).toBe('POS_PROMO_INVALID');
+    let t = (await M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    t = (await cmd(M(), t, { type: 'ADD_ITEM', menuItemId: kebapId })).ticket;
+    t = (await cmd(M(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
+    const kebap = t.lines.find((l: any) => l.menuItemId === kebapId);
+    const cay = t.lines.find((l: any) => l.menuItemId === cayId);
+    expect(kebap.promo).toEqual({ name: 'Kebap günü', amount: 6_000 });
+    expect(cay.promo).toEqual({ name: 'Genel %5', amount: 100 });
+    expect(t).toMatchObject({ promoTotal: 6_100, total: 32_000 - 6_100 });
+    const notes = t.promotions;
+    expect(notes.find((n: any) => n.name === 'Genel %5')).toMatchObject({ applied: true, amount: 100 });
+    expect(notes.find((n: any) => n.name === 'Geçmiş')).toMatchObject({ applied: false });
+    // Elle indirim yapılan kalemden promosyon düşer (çifte indirim yok).
+    t = (await cmd(M(), t, { type: 'DISCOUNT', lineId: kebap.id, discountType: 'AMOUNT', discountValue: 1_000, reason: 'Sadık müşteri' })).ticket;
+    expect(t.lines.find((l: any) => l.id === kebap.id).promo).toBeNull();
+    expect(t.total).toBe(32_000 - 1_000 - 100);
+    const sale = await saleOf(t.id);
+    expect(sale.discount_total).toBe(1_100);
+    const list = (await api(A).get('/pos/ops/promotions').query({ businessId: A.businessId }).expect(200)).body.promotions;
+    expect(list.find((p: any) => p.name === 'Kebap günü').activeNow).toBe(true);
+    expect(list.find((p: any) => p.name === 'Geçmiş').activeNow).toBe(false);
+    // Arşivlenen promosyon uygulanmaz.
+    for (const p of list) await api(A).put(`/pos/ops/promotions/${p.id}`).send({ name: p.name, effectType: p.effectType, effectValue: p.effectValue, archived: true }).expect(200);
+    t = (await cmd(M(), t, { type: 'SET_NOTE', lineId: cay.id, note: 'şekersiz' })).ticket;
+    expect(t.promoTotal).toBe(0);
+    expect(p1.id).toBeTruthy();
+  });
+
   it('olay günlüğü değiştirilemez', async () => {
     await expect(db.query(`UPDATE pos_ticket_events SET amount = 1 WHERE type = 'VOID_LINE'`)).rejects.toThrow(/değiştirilemez/);
     await expect(db.query(`UPDATE pos_approvals SET approver_name = 'x'`)).rejects.toThrow(/değiştirilemez/);

@@ -452,6 +452,8 @@ export const AUDIT_ACTIONS = {
   'pos.ops_policy_updated': 'Servis ücreti ve indirim kuralları değişti',
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
+  'pos.promotion_saved': 'Promosyon kaydedildi',
+  'pos.promotion_archived': 'Promosyon arşivlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

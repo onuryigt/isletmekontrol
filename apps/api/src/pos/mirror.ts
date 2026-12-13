@@ -67,6 +67,7 @@ export interface MirrorLine {
   treat?: boolean;
   discountName?: string | null;
   discountReason?: string | null;
+  promoName?: string | null;
   removeKind?: string | null;
   removeReason?: string | null;
   removeNote?: string | null;
@@ -107,7 +108,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     type: 'SALE',
     status: STATUS[t.status],
     total: totals.total,
-    discountTotal: pricing?.discountTotal ?? 0,
+    discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0),
     taxTotal: totals.taxTotal,
     ...(t.discountName || t.discountReason ? { discountName: t.discountName ?? null, discountReason: t.discountReason ?? null } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
@@ -153,10 +154,10 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing): SaleItemOut[
     const p = l.id ? pricing?.lines.get(l.id) : undefined;
     if (!p) return {};
     const root = rootOf(l);
-    const disc = p.lineDiscount + p.ticketDiscount;
+    const disc = p.lineDiscount + p.ticketDiscount + p.promo;
     if (p.treat) return { treat: true, grossTotal: p.gross, total: 0 };
     if (!disc) return {};
-    return { total: p.net, grossTotal: p.gross, discountTotal: disc, discountName: root.discountName ?? null, discountReason: root.discountReason ?? null };
+    return { total: p.net, grossTotal: p.gross, discountTotal: disc, discountName: root.discountName ?? root.promoName ?? null, discountReason: root.discountReason ?? (root.promoName ? 'Promosyon' : null) };
   };
   const item = (l: MirrorLine, extra: Partial<SaleItemOut>): SaleItemOut => ({
     name: l.name,

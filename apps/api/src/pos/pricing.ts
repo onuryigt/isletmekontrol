@@ -27,6 +27,8 @@ export interface PriceLine {
   treat?: boolean;
   discountType?: string | null;
   discountValue?: number | null;
+  /** Otomatik promosyon indirimi (üst kalem; alt ağaca paylaştırılır). */
+  promoAmount?: number;
 }
 
 export interface PriceTicket {
@@ -35,6 +37,8 @@ export interface PriceTicket {
   serviceChargeType?: string | null;
   serviceChargeValue?: number | null;
   guestCount?: number | null;
+  /** Adisyon kapsamlı promosyon indirimi (kalem indirimlerinden sonra, elle adisyon indiriminden önce). */
+  promoAmount?: number;
 }
 
 export interface PricedLine {
@@ -44,6 +48,8 @@ export interface PricedLine {
   /** Müşteriden alınan (ikramda 0). */
   net: number;
   lineDiscount: number;
+  /** Promosyon payı (kalem ve adisyon promosyonu). */
+  promo: number;
   ticketDiscount: number;
   treat: boolean;
   tax: number;
@@ -52,13 +58,16 @@ export interface PricedLine {
 export interface Pricing {
   lines: Map<string, PricedLine>;
   /** Üst kalem → alt ağacının toplamları (ekranda kalem satırı). */
-  tops: Map<string, { gross: number; net: number; lineDiscount: number; ticketDiscount: number; treat: boolean }>;
+  tops: Map<string, { gross: number; net: number; lineDiscount: number; promo: number; ticketDiscount: number; treat: boolean }>;
   subtotal: number;
   treatTotal: number;
   lineDiscountTotal: number;
   ticketDiscount: number;
-  /** Kalem + adisyon indirimi (ikram hariç). */
+  /** Elle kalem + adisyon indirimi (ikram ve promosyon hariç). */
   discountTotal: number;
+  /** Otomatik promosyon indirimleri (kalem + adisyon). */
+  promoTotal: number;
+  ticketPromo: number;
   serviceCharge: number;
   serviceChargeTax: number;
   total: number;
@@ -89,7 +98,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   for (const l of lines) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
   const subtree = (l: PriceLine): PriceLine[] => [l, ...(kids.get(l.id) ?? []).flatMap(subtree)];
   const out = new Map<string, PricedLine>();
-  const tops = new Map<string, { gross: number; net: number; lineDiscount: number; ticketDiscount: number; treat: boolean }>();
+  const tops = new Map<string, { gross: number; net: number; lineDiscount: number; promo: number; ticketDiscount: number; treat: boolean }>();
   const known = new Set(lines.map((l) => l.id));
   // Üst kalemi listede olmayan alt satır (veri bozukluğu) kendi başına kalem sayılır.
   const roots = lines.filter((l) => !l.parentLineId || !known.has(l.parentLineId));
@@ -101,14 +110,26 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     const treat = !!top.treat;
     const disc = treat ? 0 : discountAmount(gross, top.discountType, top.discountValue);
     const shares = disc ? allocate(disc, grosses) : grosses.map(() => 0);
+    const promo = treat ? 0 : Math.max(0, Math.min(top.promoAmount ?? 0, gross - disc));
+    const after = grosses.map((g, i) => g - shares[i]);
+    const promoShares = promo ? allocate(promo, after) : grosses.map(() => 0);
     rows.forEach((r, i) => {
-      const net = treat ? 0 : grosses[i] - shares[i];
-      out.set(r.id, { id: r.id, gross: grosses[i], net, lineDiscount: treat ? 0 : shares[i], ticketDiscount: 0, treat, tax: 0 });
+      const net = treat ? 0 : after[i] - promoShares[i];
+      out.set(r.id, { id: r.id, gross: grosses[i], net, lineDiscount: treat ? 0 : shares[i], promo: promoShares[i], ticketDiscount: 0, treat, tax: 0 });
     });
-    tops.set(top.id, { gross, net: treat ? 0 : gross - disc, lineDiscount: disc, ticketDiscount: 0, treat });
+    tops.set(top.id, { gross, net: treat ? 0 : gross - disc - promo, lineDiscount: disc, promo, ticketDiscount: 0, treat });
   }
 
   const priced = [...out.values()];
+  // Adisyon kapsamlı promosyon: kalan nete oranla.
+  const tPromo = Math.max(0, Math.min(t.promoAmount ?? 0, priced.reduce((a, p) => a + p.net, 0)));
+  if (tPromo) {
+    const shares = allocate(tPromo, priced.map((p) => p.net));
+    priced.forEach((p, i) => {
+      p.promo += shares[i];
+      p.net -= shares[i];
+    });
+  }
   const netBefore = priced.reduce((a, p) => a + p.net, 0);
   const tDisc = discountAmount(netBefore, t.discountType, t.discountValue);
   if (tDisc) {
@@ -125,6 +146,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     const agg = tops.get(top.id)!;
     const rows = subtree(top);
     agg.ticketDiscount = rows.reduce((a, r) => a + out.get(r.id)!.ticketDiscount, 0);
+    agg.promo = rows.reduce((a, r) => a + out.get(r.id)!.promo, 0);
     agg.net = rows.reduce((a, r) => a + out.get(r.id)!.net, 0);
   }
 
@@ -150,6 +172,8 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     lineDiscountTotal,
     ticketDiscount: tDisc,
     discountTotal: lineDiscountTotal + tDisc,
+    promoTotal: priced.reduce((a, p) => a + p.promo, 0),
+    ticketPromo: tPromo,
     serviceCharge: service,
     serviceChargeTax: serviceTax,
     total: net + service,

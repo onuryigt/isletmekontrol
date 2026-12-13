@@ -12,7 +12,7 @@ Bulgular aşağıda.
 
 ### Taslak ve kayıtlı kalem
 
-Kalem, eklendiği düzenleme oturumunda ekleyen kişi için **taslaktır**. Taslak kalemin adedi düşürülür, kalem çıkarılır; sebep ve onay sorulmaz. Kardo da taslak kalemi onaya düşürmüyor.
+Kalem, eklendiği düzenleme oturumunda ekleyen kişi için **taslaktır**. Taslak kalemin adedi düşürülür, kalem çıkarılır; sebep ve onay sorulmaz. Kardo da taslak kalemi onaya düşürmüyor; ama Kardo'da taslak kişiye bağlı değil, rolsüz personel de siliyor (`K kod/A:86`). Bizde taslak, ekleyen kişinin açık düzenleme oturumuna bağlıdır.
 
 Düzenleme kirası bırakılınca (masada "Kaydet", adisyondan çıkış) kalemler **kayda geçer** (`sentAt`). Mutfağa gönderim POS-6'da aynı alanı kullanacak.
 
@@ -30,7 +30,7 @@ Hepsi `POST /pos/tickets/:id/commands` ile gelir ve `apply` içinde kira, sürü
 | `TREAT` / `UNTREAT` | İkram. Kalem ve alt satırları 0 ₺ olur. Kısmi adet olabilir (kalem ikiye ayrılır). Liste değeri ikram toplamında kalır. |
 | `VOID_LINE` | Kayda geçmiş kalemi iptal eder; kısmi adet olabilir. Taslak kalemde sebepsiz ve onaysızdır. Kalan adet sayacı geri döner. |
 | `WASTE_LINE` | Zayi. Ayrı işlem ve ayrı yetki; sayaç geri dönmez, stokta zayi hareketi yazılır. |
-| `DISCOUNT` / `REMOVE_DISCOUNT` | Kalem (`lineId`) ya da adisyon indirimi. Tanımlı tür (`discountId`) ya da elle yüzde/tutar. Kaldırılabilir; olay günlüğünde eski değer durur. |
+| `DISCOUNT` / `REMOVE_DISCOUNT` | Kalem (`lineId`) ya da adisyon indirimi. Tanımlı tür (`discountId`) ya da elle yüzde/tutar. Kaldırma satış yapabilen herkese açık (müşteri aleyhine değil, Kardo'da da kapı dışında); olay günlüğünde eski değer ve indirimi yapan durur. |
 | `SERVICE_CHARGE` | İşletmenin servis ücretini uygular ya da kaldırır (kaldırma indirim sayılır). |
 | `PRICE_OVERRIDE` | Kalemin birim fiyatını değiştirir. Liste fiyatı ve sebep saklanır. |
 | `CANCEL_TICKET` | Ödemesi alınmamış adisyonu sebeple iptal eder. Kalemler adisyonda kalır; satış kaydı ürünleriyle "iptal" olur. |
@@ -190,16 +190,17 @@ Kural değişince terminallere `settings` olayı gider.
 
 | Konu | Kardo (kayıt) | Bizde |
 | --- | --- | --- |
-| Sebep ve açıklama | 5 "not zorunlu" anahtarı var, varsayılan kapalı. Canlı denemede iptal, ikram, atık ve adisyon silme sebep sormadı (`pos/12`). İndirime ayrı sebep listesi yok. | Sebep her zaman listeden seçilir: ayarlanabilir liste, "Diğer" açıklama ister. Açıklama zorunluluğu altı işlemde ayrı ayrı. |
-| Yetki | İkili yetkiler (İkram, Ürün iptali, Atık, Masa taşı, Birleştir, Ürün taşı, Fiyat değiştir) | Aynı ayrım; ayrıca rol başına tutar/yüzde/adet limitleri, limit aşınca onay. |
-| Onay | 7 işlem × eşik (TRY, işletme geneli). Onaycıya sorulmuyor. Uzaktan push/SMS; POS'ta yerinde PIN kararı. | Aynı 7 işlem + iade, aynı eşik kuralı ve muafiyet. Yerinde PIN onayı bu aşamada; onay kaydı, PIN kilidi, hatalı PIN kaydı. Uzaktan kanal POS-10'da. |
-| Ödenmiş adisyon | Kısmi ödemeli adisyonda "Emin misiniz?" ile silme yolu açık (`pos/12`). | Ödemesi alınmış adisyon iptal edilemez, birleştirilemez; yalnız iade (POS-5). |
-| İndirim | Tutar / Yüzde / Ön tanımlı; izinli oranlar; "yalnız tanımlı". Kalem indirimi kaldırılamıyor (`pos/12`). | Aynısı + tanımlı türün kapsamı (kalem/adisyon/ikisi). İndirim kaldırılır, izi kalır. Adisyon indirimi kalem indiriminden sonra. |
-| Taşıma ve birleştirme | Hedefi onaylama şeridi; geri alma yok. Boş masaya ürün taşıyınca adisyon açılır. | Onay özeti + 30 dk geri alma. Kısmi adetle ürün taşıma, boş masada yeni adisyon. Kilitlenmesiz eşzamanlılık; hedef kirası saygı görür. |
-| Zayi | Ayrı işlem ve yetki | Ayrı işlem ve yetki; stokta reçeteyle zayi hareketi, satış kaydında zayi işaretli silinen kalem. |
-| Servis ücreti | Sabit / Yüzde / Müşteri başı, otomatik | Aynısı; sipariş türüne göre otomatik; kişi sayısı yoksa uyarı; kaldırma onay kuralına tabi. |
-| Açık fiyat | Panelde anahtar var, ek alan açmıyor (`KK 01:70`) | Ürün başına açık fiyat; satışta fiyat sorulur, önerilen fiyatla. |
-| Günlük ve rapor | Silinen ürün, fiyat değişikliği, indirim, ikram raporları | İşlem günlüğü (değiştirilemez), onaylayan, şüpheli işaretleri, personel özeti; 38. aşama raporları. |
+| Sebep ve açıklama | Not bayrakları (treat/cancel/wasted/price_change) var, varsayılan kapalı. Onay kapısı açık türde her işlemde sebep soruluyor (`K pos/14:95`, `K kod/A:82-105`); kapı kapalıyken ve yetkili personelde sorulmuyor (`pos/12`). | Sebep her işlemde listeden seçilir (kapıdan bağımsız): ayarlanabilir liste, "Diğer" açıklama ister. Açıklama zorunluluğu altı işlemde ayrı ayrı. |
+| Yetki | 15+ bayrak, varsayılanları tutarsız; taşıma/birleştirme/ürün taşıma bayrağı yoksa izinli (`K pos/14:72`, `K kod/C:206`). | Tutarlı yetki listesi, varsayılan kapalı; hazır rollerde açıkça verilir. Ayrıca rol başına tutar/yüzde/adet limitleri; limit aşınca onay. |
+| Onay | 7 tür (`item_cancel, receipt_cancel, treat, price_change, payment_removal, waste, discount`; iade `payment_removal` içinde, `K kod/B:83`) × eşik. Yerinde PIN kararı var. **Süre aşımı yok** (`K pos/14:39`). Geri almalar kapı dışında (`K pos/14:38`). | Aynı 7 tür + ayrı iade kuralı; aynı eşik anlamı (≥, 0 = her zaman; kaynak `KK yeni-panel/03`). Yerinde PIN onayı, onay kaydı, PIN kilidi ve hatalı PIN kaydı. Uzaktan talepte süre aşımı ve iptal POS-10'da. |
+| Ödenmiş adisyon | Ödenmiş kalem ödeme silinmeden kaldırılamıyor (`K kod/A:88`). Ödenmemiş kalemli adisyon "Emin misiniz?" ile siliniyor (`pos/12`). | Ödemesi alınmış adisyon iptal edilemez, birleştirilemez; yalnız iade (POS-5). Kayda geçmiş adisyonun iptali sebep, yetki ve kurala tabi; satış kaydında ürünleriyle "iptal" olarak kalır. |
+| İndirim | Kalem: birim/yüzde/ön tanımlı; oran 0 ile kapısız kaldırılıyor, "Onay iste" kipinde kaldırılamıyor. Adisyon indirimi ayrı uçla kaldırılıyor. İstemcide %>100 ve tutar>toplam denetimi yok (`K kod/A:94-98`). | Tanımlı türün kapsamı (kalem/adisyon/ikisi), izinli oranlar, "yalnız tanımlı". Sunucuda sınır denetimi. Kaldırma her kipte mümkün ve eski değer olay günlüğünde. Adisyon indirimi kalem indiriminden sonra. |
+| Taşıma ve birleştirme | Masa taşıma yalnız boş masaya, birleştirme yalnız dolu masaya, kalem taşıma ikisine de (`K pos/14:88`). İki adisyonda sadakat kartı varsa birleştirme 422 (`K kod/A:111`). Geri alma yok. | Aynı kurallar (dolu masaya taşımada birleştirme önerisi). Onay özeti + 30 dk geri alma. Kısmi adetle ürün taşıma, boş masada yeni adisyon. Kilitlenmesiz eşzamanlılık; hedef kirası saygı görür. |
+| Zayi | Ayrı işlem ve yetki; geri alma yok (`K kod/A:91`). | Ayrı işlem ve yetki. Stokta reçeteyle zayi hareketi; satış kaydında zayi işaretli silinen kalem. |
+| Servis ücreti (kuver) | Sabit / Yüzde / Müşteri başı; kişi başında kişi sayısı soruluyor (`K kod/A:100`). Kaldırma kapı dışında. | Aynı türler; sipariş türüne göre otomatik. Kişi sayısı yoksa 1 sayılır ve ekranda uyarı. Kaldırma indirim yetkisi ve kuralına tabi. |
+| Açık fiyat | Panelde anahtar var, ek alan açmıyor (`KK 01:70`). | Ürün başına açık fiyat; satışta önerilen fiyatla sorulur. |
+| Promosyon | Zamanlı indirim, happy hour ve kampanya ayrı ekranlar (`K pos/13`); happy hour satış indiriminin üzerine yazıyor (`K kod/A:51`); öncelik kuralı yok. | Tek motor: koşul + zaman (gece yarısını aşan aralık) + etki (yüzde, tutar, sabit fiyat, X al Y öde; kalem ya da adisyon) + öncelik ve birleştirilebilirlik. Elle indirimli kaleme uygulanmaz. Adisyonda "neden uygulandı / neden uygulanmadı" açıklaması. |
+| Günlük ve rapor | Silinen ürün, fiyat değişikliği, indirim, ikram, kuver ve masa özeti raporları (`K pos/13:52`). | İşlem günlüğü (değiştirilemez), onaylayan, şüpheli işaretleri, personel özeti; 38. aşama raporları. Kuver ve masa özeti raporları POS-8. |
 
 Kayıtlardan çıkan, planda olmayan ve bu aşamaya eklenen maddeler:
 - adet bazlı işlem (Kardo gruplu satırı tek tek açıyor; bizde kısmi adet seçimi);
@@ -219,11 +220,31 @@ Kayıtlardan çıkan, planda olmayan ve bu aşamaya eklenen maddeler:
 - **İkram limiti** liste değeriyle tartılır. Günlük limitler yapılan işlemlerin hepsini sayar, onaylı olanlar dahil.
 - **Servis ücretinin KDV'si** kalemlerin KDV oranlarına paylaştırılır.
 - **Birleştirmede kaynağın adisyon indirimi** taşınmaz (önce kaldırılmalı). Servis ücreti hedefin kuralıyla.
-- **Tek promosyon motoru** (kampanya, happy hour, süreli indirim) planın izin verdiği gibi ayrı PR'a (POS-4b) bırakıldı. Fiyatlama motoru buna hazır: promosyon satır ya da adisyon indirimi olarak eklenecek.
+- **Promosyon motoru bu PR'da.** Plan "büyürse POS-4b ayrı PR" diyordu; görev yalnız `pos/03b-birlesim` ve `pos/04-islemler` dallarına yazmaya izin verdiği için motor aynı dalda yapıldı.
+- **Promosyonun zamanı:** kalem promosyonu sipariş anına göre, adisyon promosyonu şimdiki zamana göre değerlendirilir. Ödeme ve iptalde donar.
+
+### Promosyon motoru (`pos/promotions.ts`)
+
+Kampanya, happy hour ve süreli indirim tek modeldir (`PosPromotion`). Tanımı şunlardan oluşur:
+- **Kapsam:** ürün/kategori.
+- **Tetik:** Kardo'nun "birincil ürün"ü; ürün/kategori ve en az adet.
+- **Koşullar:** en az sepet tutarı, sipariş türü, şube, müşteri şartı.
+- **Zaman:** tarih aralığı, haftanın günleri, günlük saat aralığı. Gece yarısını aşan aralık önceki günün programına aittir; saatler şubenin saat dilimindedir.
+- **Etki:** yüzde, tutar, sabit fiyat, X al Y öde; kaleme ya da adisyona.
+- **Öncelik ve birleştirilebilirlik.**
+
+Uygulama:
+- Promosyonlar önceliğe göre uygulanır; birleştirilemeyen ikincisi uygulanmaz.
+- Her promosyon için "neden uygulandı / uygulanmadı" açıklaması adisyonda (`promotions`) görünür.
+- Elle indirimli ya da ikram kalem promosyon almaz.
+- Otomatik promosyon onay kuralına düşmez (Kardo'daki gibi).
+- Fiyatlamada sıra: kalem promosyonu elle kalem indiriminden sonra, adisyon promosyonu elle adisyon indiriminden önce.
+- Satış kaydında indirim olarak, promosyon adıyla yazılır.
+
+Panel uçları: `GET/POST /pos/ops/promotions`, `PUT /pos/ops/promotions/:id` (arşivleme dahil). Liste "şu an etkin" bilgisini verir.
 
 ## Bilinen eksikler
 
-- Promosyon motoru (POS-4b).
 - Ödeme silme ve iade onay kuralları POS-5'te uygulanacak; kural kaydı şimdiden tutuluyor.
 - Uzaktan onay kanalları POS-10'da.
 - Taşıma, birleştirme ve iptal fişinin yazdırılması POS-6'da.

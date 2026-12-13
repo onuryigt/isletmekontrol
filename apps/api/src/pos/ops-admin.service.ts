@@ -13,9 +13,10 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
-import { CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { approversFor, opsPolicy, reasonOptions } from './ticket-ops';
+import { activeAt } from './promotions';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -46,7 +47,6 @@ export const SUSPICIOUS_LABEL = {
   LARGE_DISCOUNT: '%30 ve üstü indirim',
   PRICE_DROP: 'Fiyat %30 ve üstü düşürüldü',
   REPEATED_VOID: 'Aynı gün 5 ve üstü iptal/zayi',
-  SELF_APPROVED: 'Onaycı kendi işlemini yaptı (yetkisiyle)',
 } as const;
 type Flag = keyof typeof SUSPICIOUS_LABEL;
 
@@ -100,7 +100,7 @@ export class PosOpsService {
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, sortOrder: d.sortOrder, archived: !!d.archivedAt })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
-          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: a === 'PAYMENT_DELETE' || a === 'REFUND' ? 'POS-5' : null };
+          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: a === 'PAYMENT_DELETE' || a === 'REFUND' ? 'POS-5' : null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
         }),
         limits: roles
           .filter((r) => !r.isOwner && r.permissions.some((p) => p.permission === 'POS_SELL'))
@@ -116,6 +116,8 @@ export class PosOpsService {
               maxVoidCountDaily: l?.maxVoidCountDaily ?? null,
               maxVoidAmountDaily: l?.maxVoidAmountDaily ?? null,
               maxPriceDropPercent: l?.maxPriceDropPercent ?? null,
+              updatedByName: l?.updatedByName ?? null,
+              updatedAt: l?.updatedAt ?? null,
             };
           }),
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
@@ -162,8 +164,8 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       await this.business(tx, businessId);
-      const existing = await tx.posReason.count({ where: { businessId, kind, archivedAt: null } });
-      if (existing) throw bad('POS_REASON_EXISTS', 'Bu türün listesi zaten tanımlı.');
+      const existing = await tx.posReason.count({ where: { businessId, kind } });
+      if (existing) throw bad('POS_REASON_EXISTS', 'Bu türün listesi zaten tanımlı (arşivdekiler geri alınabilir).');
       const names = defaultReasonOptions(kind);
       await tx.posReason.createMany({ data: names.map((o, i) => ({ accountId: access.accountId, businessId, kind, name: o.name, needsNote: o.needsNote, sortOrder: i })) });
       await audit(tx, access, { action: 'pos.reason_saved', entityType: 'Business', entityId: businessId, meta: { kind, copiedDefaults: names.length } });
@@ -245,6 +247,7 @@ export class PosOpsService {
         });
       }
       await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: 'Business', entityId: dto.businessId, meta: { rules: dto.rules.map((r) => ({ ...r })) } });
+      await this.notify(tx, dto.businessId);
       return { ok: true };
     });
   }
@@ -270,6 +273,7 @@ export class PosOpsService {
         await tx.posRoleLimit.upsert({ where: { businessId_roleId: { businessId: dto.businessId, roleId: l.roleId } }, create: { accountId: access.accountId, businessId: dto.businessId, roleId: l.roleId, ...data }, update: data });
       }
       await audit(tx, access, { action: 'pos.role_limits_updated', entityType: 'Business', entityId: dto.businessId, meta: { roles: dto.limits.length } });
+      await this.notify(tx, dto.businessId);
       return { ok: true };
     });
   }
@@ -299,8 +303,11 @@ export class PosOpsService {
       const approvals = await tx.posApproval.findMany({ where: { branchId: { in: ids }, createdAt: { gte: from, lte: to } }, orderBy: { createdAt: 'desc' }, take: 1000 });
       const approvalOf = new Map(approvals.map((a) => [a.id, a]));
       // Aynı gün aynı kişinin iptal/zayi sayısı.
+      const biz = await tx.business.findUnique({ where: { id: q.businessId }, select: { timezone: true } });
+      const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: biz?.timezone ?? 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
+      const dayKey = (e: { membershipId: string | null; createdAt: Date }) => `${e.membershipId}|${dayFmt.format(e.createdAt)}`;
       const voidsPerDay = new Map<string, number>();
-      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount) voidsPerDay.set(`${e.membershipId}|${e.createdAt.toISOString().slice(0, 10)}`, (voidsPerDay.get(`${e.membershipId}|${e.createdAt.toISOString().slice(0, 10)}`) ?? 0) + 1);
+      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
       const rows = events.map((e) => {
         const p = (e.payload ?? {}) as Record<string, unknown>;
         const a = e.approvalId ? approvalOf.get(e.approvalId) : undefined;
@@ -308,7 +315,7 @@ export class PosOpsService {
         if (e.type === 'CANCEL_TICKET' && e.amount) flags.push('CANCEL_SENT');
         if (e.type === 'DISCOUNT' && typeof p.percent === 'number' && p.percent >= 30) flags.push('LARGE_DISCOUNT');
         if (e.type === 'PRICE_OVERRIDE' && typeof p.from === 'number' && typeof p.to === 'number' && p.from > 0 && (p.from - p.to) * 100 >= 30 * p.from) flags.push('PRICE_DROP');
-        if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && (voidsPerDay.get(`${e.membershipId}|${e.createdAt.toISOString().slice(0, 10)}`) ?? 0) >= 5) flags.push('REPEATED_VOID');
+        if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && (voidsPerDay.get(dayKey(e)) ?? 0) >= 5) flags.push('REPEATED_VOID');
         return {
           id: e.id,
           at: e.createdAt,
@@ -319,6 +326,7 @@ export class PosOpsService {
           ticketNumber: e.ticket.number,
           tableName: e.ticket.table?.name ?? null,
           actorName: e.actorName,
+          actorId: e.membershipId,
           amount: e.amount,
           reason: (p.reason as string | undefined) ?? null,
           note: (p.note as string | undefined) ?? null,
@@ -338,6 +346,7 @@ export class PosOpsService {
         ticketNumber: a.ticketNumber,
         tableName: null,
         actorName: a.requestedByName,
+        actorId: a.requestedByMembershipId,
         amount: null,
         reason: null,
         note: a.summary,
@@ -351,12 +360,13 @@ export class PosOpsService {
       // Personel özeti: işlem türüne göre adet ve tutar.
       const byStaff = new Map<string, { name: string; counts: Record<string, number>; amounts: Record<string, number>; approved: number; flagged: number }>();
       for (const r of all) {
-        const s = byStaff.get(r.actorName) ?? { name: r.actorName, counts: {}, amounts: {}, approved: 0, flagged: 0 };
+        const key = r.actorId ?? r.actorName;
+        const s = byStaff.get(key) ?? { name: r.actorName, counts: {}, amounts: {}, approved: 0, flagged: 0 };
         s.counts[r.type] = (s.counts[r.type] ?? 0) + 1;
         if (r.amount) s.amounts[r.type] = (s.amounts[r.type] ?? 0) + r.amount;
         if (r.approverName && r.type !== 'PIN_FAILED') s.approved += 1;
         if (r.flags.length) s.flagged += 1;
-        byStaff.set(r.actorName, s);
+        byStaff.set(key, s);
       }
       return {
         from,
@@ -367,6 +377,86 @@ export class PosOpsService {
         flagLabels: SUSPICIOUS_LABEL,
         typeLabels: OPS_EVENT_LABEL,
       };
+    });
+  }
+
+  // ---- Promosyonlar ----
+
+  private promoData(dto: PromotionDto) {
+    if (dto.dailyStart && !HHMM.test(dto.dailyStart)) throw bad('POS_PROMO_INVALID', 'Başlangıç saati SS:DD olmalı.');
+    if (dto.dailyEnd && !HHMM.test(dto.dailyEnd)) throw bad('POS_PROMO_INVALID', 'Bitiş saati SS:DD olmalı.');
+    if (!!dto.dailyStart !== !!dto.dailyEnd) throw bad('POS_PROMO_INVALID', 'Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
+    if (dto.dailyStart && dto.dailyStart === dto.dailyEnd) throw bad('POS_PROMO_INVALID', 'Günlük saat aralığının başı ve sonu aynı olamaz.');
+    if (dto.startsAt && dto.endsAt && new Date(dto.startsAt) >= new Date(dto.endsAt)) throw bad('POS_PROMO_INVALID', 'Bitiş tarihi başlangıçtan sonra olmalı.');
+    const value = dto.effectValue ?? 0;
+    if (dto.effectType === 'PERCENT' && (value < 1 || value > 10_000)) throw bad('POS_PROMO_INVALID', 'Yüzde 0 ile 100 arasında olmalı.');
+    if ((dto.effectType === 'AMOUNT' || dto.effectType === 'FIXED_PRICE') && value < (dto.effectType === 'AMOUNT' ? 1 : 0)) throw bad('POS_PROMO_INVALID', 'Tutarı girin.');
+    if (dto.effectType === 'BUY_X_PAY_Y' && (!dto.buyQty || !dto.payQty || dto.payQty >= dto.buyQty)) throw bad('POS_PROMO_INVALID', '"X al Y öde"de Y, X\'ten küçük olmalı.');
+    if (dto.effectType !== 'PERCENT' && dto.effectType !== 'AMOUNT' && dto.scope === 'TICKET') throw bad('POS_PROMO_INVALID', 'Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
+    return {
+      name: dto.name,
+      description: dto.description ?? null,
+      active: dto.active ?? true,
+      priority: dto.priority ?? 0,
+      stackable: dto.stackable ?? false,
+      itemIds: dto.itemIds ?? [],
+      categoryIds: dto.categoryIds ?? [],
+      triggerItemIds: dto.triggerItemIds ?? [],
+      triggerCategoryIds: dto.triggerCategoryIds ?? [],
+      triggerQty: dto.triggerQty ?? 1,
+      minSubtotal: dto.minSubtotal ?? null,
+      orderTypes: dto.orderTypes ?? [],
+      branchIds: dto.branchIds ?? [],
+      requireCustomer: dto.requireCustomer ?? false,
+      startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
+      endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
+      weekdays: [...new Set(dto.weekdays ?? [])].sort(),
+      dailyStart: dto.dailyStart ?? null,
+      dailyEnd: dto.dailyEnd ?? null,
+      effectType: dto.effectType,
+      effectValue: dto.effectType === 'BUY_X_PAY_Y' ? 0 : value,
+      buyQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.buyQty! : null,
+      payQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.payQty! : null,
+      scope: dto.scope ?? 'LINE',
+    };
+  }
+
+  promotions(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, businessId);
+      const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true, archivedAt: true } });
+      if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+      const rows = await tx.posPromotion.findMany({ where: { businessId }, orderBy: [{ archivedAt: 'asc' }, { priority: 'desc' }, { name: 'asc' }] });
+      const now = new Date();
+      return {
+        business: { id: b.id, name: b.name, timezone: b.timezone },
+        promotions: rows.map(({ accountId: _a, businessId: _b, archivedAt, ...p }) => ({ ...p, archived: !!archivedAt, activeNow: p.active && !archivedAt && activeAt(p, now, b.timezone) })),
+      };
+    });
+  }
+
+  createPromotion(access: Access, dto: CreatePromotionDto) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, dto.businessId);
+      await this.business(tx, dto.businessId);
+      const data = this.promoData(dto);
+      const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: 'pos.promotion_saved', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, effectType: p.effectType } });
+      await this.notify(tx, dto.businessId);
+      return { id: p.id };
+    });
+  }
+
+  updatePromotion(access: Access, id: string, dto: UpdatePromotionDto) {
+    return this.db.run(access, async (tx) => {
+      const p = await tx.posPromotion.findUnique({ where: { id } });
+      if (!p) throw new NotFoundException('Promosyon bulunamadı.');
+      this.assert(access, p.businessId);
+      const data = this.promoData(dto);
+      await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}), updatedByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name } });
+      await this.notify(tx, p.businessId);
+      return { ok: true };
     });
   }
 

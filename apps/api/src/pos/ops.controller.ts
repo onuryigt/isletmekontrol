@@ -4,7 +4,7 @@ import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, P
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { REASON_KINDS, ReasonKind } from './ops-policy';
-import { ApproversQueryDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import { PosOpsService } from './ops-admin.service';
 import { PosAuthService } from './pos-auth.service';
 
@@ -67,6 +67,24 @@ export class PosOpsAdminController {
   @RequirePermission('POS_MANAGE')
   updateDiscount(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateDiscountDto) {
     return this.ops.updateDiscount(access, id, dto);
+  }
+
+  @Get('promotions')
+  @RequirePermission('POS_MANAGE')
+  promotions(@CurrentAccess() access: Access, @Query() q: OpsQueryDto) {
+    return this.ops.promotions(access, q.businessId);
+  }
+
+  @Post('promotions')
+  @RequirePermission('POS_MANAGE')
+  createPromotion(@CurrentAccess() access: Access, @Body() dto: CreatePromotionDto) {
+    return this.ops.createPromotion(access, dto);
+  }
+
+  @Put('promotions/:id')
+  @RequirePermission('POS_MANAGE')
+  updatePromotion(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdatePromotionDto) {
+    return this.ops.updatePromotion(access, id, dto);
   }
 
   @Get('log')
