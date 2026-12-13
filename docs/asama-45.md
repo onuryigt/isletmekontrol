@@ -320,8 +320,11 @@ varsayılan 10).
   onay, HTML'in çalışmaması, soru sorma, bildirim yönlendirmesi),
   `lib/ackDocuments.test.ts`.
 - **Telefon:** `apps/mobile/__tests__/documents.test.tsx` (liste, okuma
-  koşulu, onay, PDF yönlendirmesi, resim eki, soru). Telefon uygulamasının
-  paketleri geliştirme makinesinde kurulu olmadığı için bu testler ve tür
-  denetimi yalnızca çekme isteğindeki otomatik denetimde (`mobile` işi)
-  çalışır.
+  koşulu, onay, PDF yönlendirmesi, resim eki, soru). **Bu testler ve
+  telefon uygulamasının tür denetimi henüz hiç çalıştırılmadı:** uygulamanın
+  paketleri geliştirme makinesinde kurulu değildi, çekme isteğindeki
+  otomatik denetim (`mobile` işi) de GitHub hesabındaki ödeme ya da harcama
+  sınırı nedeniyle başlamadı. Telefon ekranları yayına alınmadan önce
+  `apps/mobile` içinde `npm ci`, `npm run typecheck` ve `npm test`
+  çalıştırılmalı.
 - `rls-coverage` ve `privacy` testleri yeni tablolarla birlikte geçer.
