@@ -1,0 +1,540 @@
+/**
+ * POS-3: masa planı (satış ekranı). Bölüm sekmeleri, kroki ya da liste,
+ * "Benim masalarım", masa no ile arama (yaz + Enter), açık adisyonlar
+ * paneli ve renk zamanlayıcısı. Masa kartında durum, tutar, kişi, geçen
+ * süre, son siparişten beri süre, garson ve kalıcı rozetler (düzenleniyor /
+ * kilitli, temizlenecek, hesap istendi). Veri `useFloor`'dan canlı gelir.
+ */
+import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
+import GridViewIcon from '@mui/icons-material/GridView';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
+import ViewListIcon from '@mui/icons-material/ViewList';
+import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+
+import { errorText } from '../../components/common';
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
+import {
+  colorFor,
+  durationText,
+  FIXTURE_LABEL,
+  type FloorArea,
+  type FloorTable,
+  type FloorTicket,
+  type FloorView,
+  footprint,
+  isMine,
+  lockActive,
+  matchTable,
+  minutesSince,
+  openMinutes,
+  type PosSettingsValues,
+  TABLE_STATE_LABEL,
+  type TableState,
+  tableState,
+} from '../../lib/posFloor';
+import { useClock } from './hooks';
+import { Kbd, useFocusRing } from './ui';
+
+const MINE = '__mine__';
+const VIEW_KEY = 'ik.pos.floorView';
+
+export interface FloorScreenProps {
+  floor: FloorView | null;
+  loading: boolean;
+  error: unknown;
+  /** Sunucu saatine göre şimdi. */
+  now(): number;
+  settings: PosSettingsValues;
+  membershipId: string;
+  onRetry(): void;
+  onTable(table: FloorTable, area: FloorArea): void;
+  onTicket(ticket: FloorTicket): void;
+  onClean(table: FloorTable): void;
+  /** Hızlı satış (ayar açıksa). */
+  onQuick?(): void;
+}
+
+function readView(): 'plan' | 'list' | null {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === 'plan' || v === 'list' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick }: FloorScreenProps) {
+  const ds = useDs();
+  useClock(30_000); // süreler yarım dakikada bir tazelensin
+  const now = serverNow();
+  const areas = useMemo(() => floor?.areas ?? [], [floor]);
+  const [tab, setTab] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState<'plan' | 'list' | null>(() => readView());
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Geçerli sekme: seçili bölüm yoksa ilki.
+  const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
+  const area = areas.find((a) => a.id === current) ?? null;
+  const shownView: 'plan' | 'list' = query || current === MINE ? 'list' : (view ?? (area?.showPlan === false ? 'list' : 'plan'));
+
+  const listTables = useMemo(() => {
+    const all = areas.flatMap((a) => a.tables.map((t) => ({ t, a })));
+    if (query) return all.filter(({ t, a }) => matchTable(t, a, query));
+    if (current === MINE) return all.filter(({ t }) => isMine(t, membershipId));
+    return area ? area.tables.map((t) => ({ t, a: area })) : [];
+  }, [areas, area, current, query, membershipId]);
+
+  const openTickets = useMemo(() => {
+    if (!floor) return [];
+    const rows: { ticket: FloorTicket; label: string }[] = [];
+    for (const a of floor.areas) for (const t of a.tables) for (const x of t.tickets) rows.push({ ticket: x, label: `${t.name}${x.customerName ? ` · ${x.customerName}` : ''}` });
+    for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
+    return rows.sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
+  }, [floor]);
+  const openTotal = openTickets.reduce((s, r) => s + r.ticket.total, 0);
+
+  // Klavye: rakam/harf yazınca arama kutusuna; F4 hızlı satış.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'F4' && onQuick) {
+        e.preventDefault();
+        onQuick();
+        return;
+      }
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (/^[0-9a-zA-ZçğıöşüÇĞİÖŞÜ]$/.test(e.key)) {
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onQuick]);
+
+  const submitSearch = () => {
+    if (listTables.length === 1) {
+      onTable(listTables[0].t, listTables[0].a);
+      setQuery('');
+    }
+  };
+
+  if (!floor) {
+    if (loading) {
+      return (
+        <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 0, height: '100%' }} role="status" aria-live="polite">
+          <Stack alignItems="center" spacing={1.5}>
+            <CircularProgress size={28} />
+            <Typography color="text.secondary">Masalar yükleniyor…</Typography>
+          </Stack>
+        </Box>
+      );
+    }
+    return (
+      <Box sx={{ p: 3 }}>
+        <Alert severity="error" action={<Button onClick={onRetry}>Tekrar dene</Button>}>
+          Masa bilgileri alınamadı. {error ? errorText(error) : ''}
+        </Alert>
+      </Box>
+    );
+  }
+
+  const showMine = settings.myTablesTab;
+  const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
+
+  return (
+    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: { xs: '1fr', md: settings.showOpenTickets ? 'minmax(0,1fr) 320px' : '1fr' }, gridTemplateRows: 'minmax(0,1fr)' }}>
+      <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+          <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0, pb: 0.25 }}>
+            {areas.map((a) => (
+              <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} count={a.tables.filter((t) => t.tickets.length).length} />
+            ))}
+            {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label="Benim masalarım" count={mineCount} />}
+          </Box>
+          <TextField
+            inputRef={searchRef}
+            size="small"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submitSearch();
+              if (e.key === 'Escape') setQuery('');
+            }}
+            placeholder="Masa ara"
+            inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: settings.hideSoftKeyboard ? 'none' : 'search' }}
+            InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
+            sx={{ width: { xs: '100%', sm: 200 } }}
+          />
+          <ToggleButtonGroup size="small" exclusive value={shownView} onChange={(_, v) => {
+            if (!v) return;
+            setView(v);
+            try {
+              localStorage.setItem(VIEW_KEY, v);
+            } catch {
+              /* depolama yok */
+            }
+          }} aria-label="Görünüm">
+            <ToggleButton value="plan" aria-label="Kroki" disabled={!!query || current === MINE}>
+              <GridViewIcon fontSize="small" />
+            </ToggleButton>
+            <ToggleButton value="list" aria-label="Liste">
+              <ViewListIcon fontSize="small" />
+            </ToggleButton>
+          </ToggleButtonGroup>
+          {onQuick && (
+            <Button variant="outlined" color="inherit" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ borderColor: ds.line2 }} endIcon={<Kbd>F4</Kbd>}>
+              Hızlı satış
+            </Button>
+          )}
+        </Stack>
+        <Legend />
+        <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2, pb: 2 }}>
+          {!areas.length ? (
+            <EmptyState>
+              <Typography variant="h6" fontWeight={700}>
+                Henüz salon tanımlı değil
+              </Typography>
+              <Typography color="text.secondary">
+                Bölüm ve masaları <b>Panel › Satış ekranı › Salon ve masalar</b> sayfasından ekleyin.{onQuick ? ' Bu arada hızlı satış yapabilirsiniz.' : ''}
+              </Typography>
+            </EmptyState>
+          ) : shownView === 'plan' && area ? (
+            <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} />
+          ) : listTables.length ? (
+            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>
+              {listTables.map(({ t, a }) => (
+                <li key={t.id}>
+                  <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} />
+                </li>
+              ))}
+            </Box>
+          ) : (
+            <EmptyState>
+              <Typography color="text.secondary">{query ? `"${query}" ile eşleşen masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok.' : 'Bu bölümde masa yok.'}</Typography>
+            </EmptyState>
+          )}
+        </Box>
+      </Box>
+      {settings.showOpenTickets && (
+        <Box component="aside" aria-label="Açık adisyonlar" sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderLeft: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+          <Stack direction="row" alignItems="baseline" sx={{ px: 2, pt: 1.5, pb: 1 }}>
+            <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, flex: 1 }}>
+              Açık adisyonlar ({openTickets.length})
+            </Typography>
+            <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label="Açık toplam">
+              {fmtMoney(openTotal)}
+            </Typography>
+          </Stack>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', flex: 1, borderTop: `1px solid ${ds.line}` }}>
+            {openTickets.length ? (
+              openTickets.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => onTicket(ticket)} />)
+            ) : (
+              <Typography component="li" variant="body2" color="text.secondary" sx={{ p: 2 }}>
+                Açık adisyon yok.
+              </Typography>
+            )}
+          </Box>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+function AreaTab({ selected, onClick, label, count }: { selected: boolean; onClick(): void; label: string; count: number }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+    <ButtonBase
+      role="tab"
+      aria-selected={selected}
+      onClick={onClick}
+      sx={{ flex: 'none', px: 1.75, minHeight: 44, borderRadius: '10px', fontWeight: 700, fontSize: 15, gap: 0.75, bgcolor: selected ? ds.button : ds.surface, color: selected ? ds.buttonText : ds.ink, border: `1px solid ${selected ? ds.button : ds.line2}`, ...ring }}
+    >
+      {label}
+      {count > 0 && (
+        <Box component="span" aria-label={`${count} dolu`} sx={{ minWidth: 22, height: 22, px: 0.5, borderRadius: '11px', fontSize: 12, display: 'grid', placeItems: 'center', bgcolor: selected ? 'rgba(255,255,255,.2)' : ds.surface2 }}>
+          {count}
+        </Box>
+      )}
+    </ButtonBase>
+  );
+}
+
+export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
+  switch (s) {
+    case 'EMPTY':
+      return { bg: ds.surface, fg: ds.ink3, border: ds.line2 };
+    case 'DIRTY':
+      return { bg: ds.surface2, fg: ds.ink2, border: ds.ink3 };
+    case 'WAITING':
+      return { bg: ds.accentSoft, fg: ds.accent, border: ds.accent };
+    case 'OPEN':
+      return { bg: ds.surface, fg: ds.ink, border: ds.ink };
+    case 'BILL':
+      return { bg: ds.warnSoft, fg: ds.warn, border: ds.warn };
+    case 'PAYING':
+      return { bg: ds.goodSoft, fg: ds.good, border: ds.good };
+  }
+}
+
+function Legend() {
+  const ds = useDs();
+  const states: TableState[] = ['EMPTY', 'WAITING', 'OPEN', 'BILL', 'PAYING', 'DIRTY'];
+  return (
+    <Stack direction="row" spacing={1.5} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 0.5 }} aria-label="Masa durumları">
+      {states.map((s) => {
+        const c = stateColors(ds, s);
+        return (
+          <Stack key={s} direction="row" spacing={0.5} alignItems="center">
+            <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: c.bg, border: `2px ${s === 'DIRTY' ? 'dashed' : 'solid'} ${c.border}` }} />
+            <Typography variant="caption" color="text.secondary">
+              {TABLE_STATE_LABEL[s]}
+            </Typography>
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
+/** Kroki: bölüm ızgarası, masalar konumunda, aksesuarlar silik. */
+function PlanGrid({ area, now, settings, membershipId, onTable, onClean }: { area: FloorArea; now: number; settings: PosSettingsValues; membershipId: string; onTable(t: FloorTable): void; onClean(t: FloorTable): void }) {
+  const ds = useDs();
+  return (
+    <Box
+      role="group"
+      aria-label={`${area.name} krokisi`}
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: `repeat(${area.gridCols}, minmax(64px, 1fr))`,
+        gridTemplateRows: `repeat(${area.gridRows}, minmax(64px, auto))`,
+        gap: 1,
+        minWidth: area.gridCols * 72,
+        p: 1,
+        borderRadius: '14px',
+        bgcolor: ds.surface2,
+        border: `1px solid ${ds.line}`,
+      }}
+    >
+      {area.fixtures.map((f) => {
+        const b = footprint(f);
+        return (
+          <Box
+            key={f.id}
+            aria-hidden
+            sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, borderRadius: '8px', border: `1px dashed ${ds.line2}`, color: ds.ink3, fontSize: 12, display: 'grid', placeItems: 'center', textAlign: 'center', p: 0.5 }}
+          >
+            {f.label || FIXTURE_LABEL[f.kind]}
+          </Box>
+        );
+      })}
+      {area.tables.map((t) => {
+        const b = footprint(t);
+        return (
+          <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0 }}>
+            <TableCard table={t} area={area} now={now} rules={area.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t)} onClean={() => onClean(t)} round={t.shape === 'ROUND'} compact />
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+export function TableCard({
+  table: t,
+  area,
+  showArea,
+  now,
+  rules,
+  settings,
+  membershipId,
+  onOpen,
+  onClean,
+  round,
+  compact,
+}: {
+  table: FloorTable;
+  area: FloorArea;
+  showArea?: boolean;
+  now: number;
+  rules: FloorArea['colorRules'];
+  settings: PosSettingsValues;
+  membershipId: string;
+  onOpen(): void;
+  onClean(): void;
+  round?: boolean;
+  compact?: boolean;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const state = tableState(t.tickets, t.dirtyAt);
+  const c = stateColors(ds, state);
+  const minutes = openMinutes(t.tickets, now);
+  const timer = colorFor(minutes, rules);
+  const total = t.tickets.reduce((s, x) => s + x.total, 0);
+  const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
+  const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
+  const sinceLast = minutesSince(last, now);
+  const waiters = [...new Set(t.tickets.map((x) => x.waiterName).filter(Boolean))].join(', ');
+  const locked = t.tickets.map((x) => x.lock).find((l) => lockActive(l, now));
+  const lockedByOther = locked && locked.membershipId !== membershipId;
+  const mine = isMine(t, membershipId);
+  const label = [
+    `${showArea ? `${area.name}, ` : ''}${t.name}`,
+    TABLE_STATE_LABEL[state],
+    t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
+    total ? fmtMoney(total) : null,
+    guests ? `${guests} kişi` : null,
+    minutes !== null ? `${durationText(minutes)} açık` : null,
+    settings.showWaiterOnCard && waiters ? `garson ${waiters}` : null,
+    locked ? `${locked.name ?? 'başka biri'} düzenliyor` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const badge = (children: ReactNode, tone: 'warn' | 'crit' | 'info', aria?: string) => (
+    <Box
+      component="span"
+      aria-label={aria}
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, px: 0.6, height: 20, borderRadius: '6px', fontSize: 11, fontWeight: 700, bgcolor: tone === 'warn' ? ds.warnSoft : tone === 'crit' ? ds.critSoft : ds.surface2, color: tone === 'warn' ? ds.warn : tone === 'crit' ? ds.crit : ds.ink2 }}
+    >
+      {children}
+    </Box>
+  );
+  return (
+    <Box sx={{ position: 'relative', height: '100%' }}>
+      <ButtonBase
+        onClick={onOpen}
+        aria-label={label}
+        data-state={state}
+        sx={{
+          width: '100%',
+          height: '100%',
+          minHeight: compact ? 64 : 112,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          justifyContent: 'space-between',
+          textAlign: 'left',
+          p: compact ? 1 : 1.25,
+          gap: 0.5,
+          borderRadius: round ? '999px' : '12px',
+          ...(round ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center' } : {}),
+          bgcolor: c.bg,
+          color: ds.ink,
+          border: `2px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
+          boxShadow: timer ? `inset 0 4px 0 ${timer}` : 'none',
+          transition: 'transform .08s',
+          '&:active': { transform: 'scale(0.98)' },
+          ...ring,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: '100%', justifyContent: round ? 'center' : 'space-between' }}>
+          <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 15 : 17, lineHeight: 1.15 }} noWrap>
+            {showArea ? `${area.name} · ` : ''}
+            {t.name}
+          </Typography>
+          {!round && (
+            <Stack direction="row" spacing={0.5} aria-hidden>
+              {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
+              {mine && !compact && badge('Benim', 'info')}
+              {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
+            </Stack>
+          )}
+        </Stack>
+        {state === 'EMPTY' ? (
+          <Typography variant="caption" sx={{ color: ds.ink3 }}>
+            {t.seats ? `${t.seats} sandalye` : 'Boş'}
+          </Typography>
+        ) : state === 'DIRTY' ? (
+          <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>
+            Temizlenecek
+          </Typography>
+        ) : (
+          <>
+            <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontSize: compact ? 14 : 16 }}>{fmtMoney(total)}</Typography>
+            <Stack direction="row" spacing={1} sx={{ color: ds.ink2, fontSize: 12, flexWrap: 'wrap' }} component="span">
+              {guests > 0 && (
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+                  <PeopleOutlineIcon sx={{ fontSize: 14 }} />
+                  {guests}
+                </Box>
+              )}
+              {minutes !== null && <span>{durationText(minutes)}</span>}
+              {!compact && sinceLast !== null && sinceLast !== minutes && <span>son sipariş {durationText(sinceLast)}</span>}
+            </Stack>
+            {!compact && (
+              <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700 }}>
+                {TABLE_STATE_LABEL[state]}
+                {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
+              </Typography>
+            )}
+            {!compact && locked && (
+              <Typography variant="caption" sx={{ color: lockedByOther ? ds.crit : ds.ink3, display: 'flex', alignItems: 'center', gap: 0.25 }} noWrap>
+                <LockOutlinedIcon sx={{ fontSize: 13 }} />
+                {lockedByOther ? `${locked.name ?? 'Başkası'}${locked.terminalName ? ` · ${locked.terminalName}` : ''}` : 'Sizde açık'}
+              </Typography>
+            )}
+          </>
+        )}
+      </ButtonBase>
+      {state === 'DIRTY' && !compact && (
+        <Button size="small" variant="contained" color="inherit" onClick={onClean} startIcon={<CleaningServicesOutlinedIcon />} aria-label={`${t.name} temizlendi`} sx={{ position: 'absolute', right: 8, bottom: 8, minHeight: 36 }}>
+          Temizlendi
+        </Button>
+      )}
+    </Box>
+  );
+}
+
+function OpenTicketRow({ ticket, label, now, membershipId, onOpen }: { ticket: FloorTicket; label: string; now: number; membershipId: string; onOpen(): void }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const minutes = minutesSince(ticket.openedAt, now);
+  const other = lockActive(ticket.lock, now) && ticket.lock!.membershipId !== membershipId;
+  return (
+    <li>
+      <ButtonBase onClick={onOpen} aria-label={`Adisyon #${ticket.number}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
+        <Typography fontWeight={700} noWrap>
+          {label}
+        </Typography>
+        <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          {fmtMoney(ticket.total)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <ReceiptLongOutlinedIcon sx={{ fontSize: 13 }} />#{ticket.number} · {durationText(minutes)}
+          {ticket.waiterName ? ` · ${ticket.waiterName}` : ''}
+        </Typography>
+        <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'right' }}>
+          {other ? (
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+              <LockOutlinedIcon sx={{ fontSize: 13 }} />
+              {ticket.lock!.name}
+            </Box>
+          ) : ticket.billRequestedAt ? (
+            'Hesap istendi'
+          ) : null}
+        </Typography>
+      </ButtonBase>
+    </li>
+  );
+}
+
+function EmptyState({ children }: { children: ReactNode }) {
+  return (
+    <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 240, textAlign: 'center' }}>
+      <Stack spacing={1} sx={{ maxWidth: 480 }}>
+        {children}
+      </Stack>
+    </Box>
+  );
+}

@@ -182,11 +182,13 @@ export function CatalogPane({
           const isSet = item.kind === 'SET';
           const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
           const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : '';
+          const soldOut = !!item.soldOut;
           return (
             <li key={item.id}>
               <ButtonBase
                 onClick={() => onAdd(item)}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${count ? `, adisyonda ${count}` : ''}`}
+                disabled={soldOut}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kindText}${soldOut ? ', tükendi' : ''}${count ? `, adisyonda ${count}` : ''}`}
                 aria-haspopup={isSet || hasOptions ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
@@ -207,9 +209,15 @@ export function CatalogPane({
                   transition: 'transform .08s, border-color .15s',
                   '&:hover': { borderColor: ds.line2 },
                   '&:active': { transform: 'scale(0.97)' },
+                  '&.Mui-disabled': { opacity: 0.5, boxShadow: `inset 5px 0 0 ${ds.line2}` },
                   ...ring,
                 }}
               >
+                {soldOut && (
+                  <Box aria-hidden sx={{ position: 'absolute', top: 8, right: 8, px: 0.75, height: 22, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, fontSize: 11.5, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                    Tükendi
+                  </Box>
+                )}
                 <Box>
                   <Typography
                     sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, pr: count ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}

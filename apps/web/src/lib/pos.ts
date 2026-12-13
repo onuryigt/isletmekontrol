@@ -31,6 +31,15 @@ export interface PosTerminal {
   lastSeenAt: string | null;
   lastStaffName: string | null;
   createdAt: string;
+  // ---- POS-3 ----
+  profileId?: string | null;
+  profileName?: string | null;
+  /** Profilden gelen rol (profilsiz: CASHIER). */
+  role?: import('./posFloor').TerminalRole;
+  /** Yalnız bu terminalde değiştirilen ayarlar. */
+  settings?: Partial<import('./posFloor').PosSettingsValues>;
+  bridgeTerminalId?: string | null;
+  bridgeTerminalName?: string | null;
 }
 
 /** POST /pos/terminals ve POST /pos/terminals/:id/pairing-code. */
@@ -256,6 +265,8 @@ export interface TerminalInfo {
 export interface TerminalHome {
   terminal: TerminalInfo;
   staff: { membershipId: string; name: string; initials: string; locked: boolean }[];
+  /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
+  settings?: import('./posFloor').TerminalSettings;
 }
 
 /** POST /pos/session {membershipId, pin}. */
@@ -288,6 +299,8 @@ export interface SaleItem {
   groupIds: string[];
   /** Menü ürününün bölümleri. */
   slots: SaleSlot[];
+  /** POS-3: şubede tükendi (ekranda pasif). */
+  soldOut?: boolean;
 }
 
 /** Satış paketindeki seçim grubu (yalnız açık seçenekler). */
@@ -299,7 +312,7 @@ export interface SaleOptionGroup {
   minSelect: number;
   maxSelect: number | null;
   allowRepeat: boolean;
-  options: { id: string; name: string; priceDelta: number; isDefault: boolean }[];
+  options: { id: string; name: string; priceDelta: number; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
 }
 
 export interface SaleSlot {
@@ -414,6 +427,19 @@ export interface Ticket {
   hasSale: boolean;
   lines: TicketLine[];
   payments: TicketPayment[];
+  // ---- POS-3 (eski sunucuda yok) ----
+  tableId?: string | null;
+  tableName?: string | null;
+  areaName?: string | null;
+  guestCount?: number | null;
+  customerName?: string | null;
+  waiterMembershipId?: string | null;
+  waiterName?: string | null;
+  billRequestedAt?: string | null;
+  payingAt?: string | null;
+  lastOrderAt?: string | null;
+  /** Etkin düzenleme kirası (kim, hangi terminal, ne zamandan beri). */
+  lock?: import('./posFloor').TicketLock | null;
 }
 
 /** POST /pos/tickets ve POST /pos/tickets/:id/commands yanıtı. */
@@ -435,7 +461,11 @@ export type TicketCommand =
   | { type: 'REMOVE_LINE'; lineId: string }
   | { type: 'SET_CUSTOMER'; customer: string | null }
   | { type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number }
-  | { type: 'DISCARD' };
+  | { type: 'DISCARD' }
+  // ---- POS-3 ----
+  | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_WAITER'; membershipId: string }
+  | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' };
 
 // ---- Ortak hesaplar (sunucudaki pos/money.ts ile aynı kurallar) ----
 

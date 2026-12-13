@@ -1,5 +1,5 @@
 /** Satış ekranının küçük kancaları: saat, çevrimiçi durumu, hareketsizlik kilidi, satış paketi. */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SalePackage } from '../../lib/pos';
 import { normalizePackage } from '../../lib/posOptions';
@@ -71,6 +71,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
   const errRef = useRef(onError);
   errRef.current = onError;
   const versionRef = useRef(pkg?.version);
+  const refreshRef = useRef<() => Promise<void>>(async () => undefined);
 
   useEffect(() => {
     let stopped = false;
@@ -92,6 +93,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         if (!stopped) setLoading(false);
       }
     }
+    refreshRef.current = refresh;
     void refresh();
     const timer = setInterval(() => void refresh(), PACKAGE_REFRESH_MS);
     const onFocus = () => void refresh();
@@ -103,5 +105,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
     };
   }, []);
 
-  return { pkg, error, loading: loading && !pkg };
+  // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
+  const refresh = useCallback(() => refreshRef.current(), []);
+  return { pkg, error, loading: loading && !pkg, refresh };
 }

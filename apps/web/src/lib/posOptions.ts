@@ -85,7 +85,8 @@ export function defaultOptionSelection(groups: readonly SaleOptionGroup[]): Opti
   for (const g of groups) {
     const max = groupMax(g) ?? Infinity;
     const picks: GroupPicks = {};
-    for (const o of g.options.filter((x) => x.isDefault).slice(0, max)) picks[o.id] = 1;
+    // POS-3: tükendi varsayılan seçili gelmez.
+    for (const o of g.options.filter((x) => x.isDefault && !x.soldOut).slice(0, max)) picks[o.id] = 1;
     out[g.id] = picks;
   }
   return out;

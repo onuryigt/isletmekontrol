@@ -6,6 +6,9 @@ import type { ReactNode } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
+import LockIcon from '@mui/icons-material/Lock';
+import TabletMacIcon from '@mui/icons-material/TabletMac';
+import { ROLE_HINT, type TerminalSettings } from '../../lib/posFloor';
 import { useDs } from '../../design/ds';
 
 function FullScreen({ children, label }: { children: ReactNode; label: string }) {
@@ -84,6 +87,29 @@ export function ErrorScreen({ error, onRetry, onUnpair }: { error: unknown; onRe
             </Button>
           )}
         </Stack>
+      </Stack>
+    </FullScreen>
+  );
+}
+
+/** POS-3: satış yapmayan rol (müşteri ekranı, mutfak ekranı, kiosk, köprü). Ekranları sonraki aşamalarda. */
+export function RoleScreen({ cfg, terminalName, onLock }: { cfg: TerminalSettings; terminalName: string; onLock(): void }) {
+  const ds = useDs();
+  return (
+    <FullScreen label="Terminal rolü">
+      <Stack spacing={2} alignItems="center" textAlign="center" sx={{ maxWidth: 560 }}>
+        <Box sx={{ width: 64, height: 64, borderRadius: '16px', display: 'grid', placeItems: 'center', bgcolor: ds.accentSoft, color: ds.accent }}>
+          <TabletMacIcon fontSize="large" />
+        </Box>
+        <Typography variant="h5" component="h1" fontWeight={700}>
+          {terminalName}: {cfg.roleLabel}
+        </Typography>
+        <Typography color="text.secondary">
+          {ROLE_HINT[cfg.role]} Bu terminalde satış yapılmaz. Rolü <b>Panel › Satış ekranı › Terminaller</b> sayfasından profil seçerek değiştirebilirsiniz.
+        </Typography>
+        <Button variant="contained" size="large" startIcon={<LockIcon />} onClick={onLock}>
+          Kilitle
+        </Button>
       </Stack>
     </FullScreen>
   );

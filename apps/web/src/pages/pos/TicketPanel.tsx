@@ -7,7 +7,7 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import { Box, Button, ButtonBase, IconButton, Stack, Typography } from '@mui/material';
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -40,6 +40,11 @@ export function TicketPanel({
   onHold,
   onClear,
   busy,
+  readOnly = false,
+  canPay = true,
+  context,
+  footer,
+  title,
 }: {
   ticket: TicketView | null;
   methods: Method[];
@@ -58,7 +63,19 @@ export function TicketPanel({
   onHold(): void;
   onClear(): void;
   busy: boolean;
+  // ---- POS-3 ----
+  /** Başka personel düzenliyor: her şey kapalı. */
+  readOnly?: boolean;
+  /** Terminal ödeme alabilir mi (sipariş terminali alamaz). */
+  canPay?: boolean;
+  /** Başlığın altındaki masa bilgisi (masa, kişi, garson, durum). */
+  context?: ReactNode;
+  /** Alt düğmeler (verilmezse Beklet / Temizle). */
+  footer?: ReactNode;
+  /** Başlık ("Masa 3 · #12"); verilmezse adisyon no. */
+  title?: string;
 }) {
+  const locked = readOnly;
   const ds = useDs();
   const ring = useFocusRing();
   const lines = ticket?.lines ?? [];
@@ -92,11 +109,12 @@ export function TicketPanel({
     >
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
         <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18, flex: 1 }}>
-          {ticket?.number ? `Adisyon #${ticket.number}` : 'Yeni satış'}
+          {title ?? (ticket?.number ? `Adisyon #${ticket.number}` : 'Yeni satış')}
         </Typography>
         <Button
           size="small"
           onClick={onCustomer}
+          disabled={locked}
           startIcon={ticket?.customerLabel ? <PersonOutlineIcon /> : <PersonAddAlt1OutlinedIcon />}
           aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : 'Müşteri ekle'}
           sx={{ color: ticket?.customerLabel ? ds.accent : ds.ink2, maxWidth: 220 }}
@@ -106,13 +124,14 @@ export function TicketPanel({
           </Box>
         </Button>
       </Stack>
+      {context}
 
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 0 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
         {hasLines ? (
           <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {lines.map((l) => {
               const selected = l.id === selectedLineId;
-              const editable = !!onEdit && !!isEditable?.(l) && !l.pending;
+              const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
               const rows = childRows(l.children ?? []);
               const summary = rows.map((r) => r.text).join(', ');
               return (
@@ -142,7 +161,7 @@ export function TicketPanel({
                         onEdit!(l);
                       } else onSelectLine(selected ? null : l.id);
                     }}
-                    disabled={l.pending}
+                    disabled={l.pending || locked}
                     aria-label={`${l.name}, ${qtyText(l.quantity)} adet, ${fmtMoney(shownTotal(l))}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
@@ -176,13 +195,13 @@ export function TicketPanel({
                   </ButtonBase>
                   <Typography sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>{fmtMoney(shownTotal(l))}</Typography>
                   <Stack direction="row" alignItems="center" spacing={0.5} sx={{ gridColumn: '1 / -1' }}>
-                    <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
+                    <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
                       <RemoveIcon fontSize="small" />
                     </IconButton>
                     <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                       {qtyText(l.quantity)}
                     </Typography>
-                    <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
+                    <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
                       <AddIcon fontSize="small" />
                     </IconButton>
                     <Box sx={{ flex: 1 }} />
@@ -194,7 +213,7 @@ export function TicketPanel({
                       </Typography>
                     )}
                     {onNote && (
-                      <IconButton aria-label={`${l.name} notu`} disabled={l.pending} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
+                      <IconButton aria-label={`${l.name} notu`} disabled={l.pending || locked} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
                         <StickyNote2OutlinedIcon />
                       </IconButton>
                     )}
@@ -203,7 +222,7 @@ export function TicketPanel({
                         <TuneIcon />
                       </IconButton>
                     )}
-                    <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending} onClick={() => onRemove(l)} sx={{ color: ds.crit }}>
+                    <IconButton aria-label={`${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ color: ds.crit }}>
                       <DeleteOutlineIcon />
                     </IconButton>
                   </Stack>
@@ -245,7 +264,11 @@ export function TicketPanel({
           </Typography>
         </Stack>
 
-        {methods.length ? (
+        {!canPay ? (
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 0.5 }}>
+            Bu terminal ödeme almaz; hesabı isteyin, ödeme kasada alınır.
+          </Typography>
+        ) : methods.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
             {sorted.map((m, i) => {
               const key = m.id === cash?.id ? 'F8' : m.id === card?.id ? 'F9' : undefined;
@@ -255,7 +278,7 @@ export function TicketPanel({
                   key={m.id}
                   variant={primary ? 'contained' : 'outlined'}
                   color={primary ? 'primary' : 'inherit'}
-                  disabled={!hasLines || busy}
+                  disabled={!hasLines || busy || locked}
                   onClick={() => onPay(m)}
                   aria-label={`${m.name} ile öde`}
                   aria-keyshortcuts={key}
@@ -281,14 +304,16 @@ export function TicketPanel({
           </Typography>
         )}
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
-          <Button variant="outlined" color="inherit" onClick={onHold} disabled={!hasLines || busy} sx={{ borderColor: ds.line2 }}>
-            Beklet
-          </Button>
-          <Button variant="outlined" color="error" onClick={onClear} disabled={!ticket || busy} sx={{ borderColor: ds.line2 }}>
-            Temizle
-          </Button>
-        </Box>
+        {footer ?? (
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
+            <Button variant="outlined" color="inherit" onClick={onHold} disabled={!hasLines || busy} sx={{ borderColor: ds.line2 }}>
+              Beklet
+            </Button>
+            <Button variant="outlined" color="error" onClick={onClear} disabled={!ticket || busy || locked} sx={{ borderColor: ds.line2 }}>
+              Temizle
+            </Button>
+          </Box>
+        )}
       </Box>
     </Box>
   );

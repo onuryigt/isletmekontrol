@@ -3,6 +3,9 @@ import HistoryIcon from '@mui/icons-material/History';
 import LockIcon from '@mui/icons-material/Lock';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutline';
 import WifiOffIcon from '@mui/icons-material/WifiOff';
+import SyncProblemIcon from '@mui/icons-material/SyncProblem';
+import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
+import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import { Badge, Box, Button, Stack, Typography } from '@mui/material';
 
 import { useDs } from '../../design/ds';
@@ -21,6 +24,11 @@ export function TopBar({
   onOpenTickets,
   onRecent,
   onLock,
+  modeLabel = 'Hızlı satış',
+  liveStatus,
+  onFloor,
+  onStockOut,
+  hideTicketButtons,
 }: {
   branchName: string;
   terminalName: string;
@@ -31,6 +39,16 @@ export function TopBar({
   onOpenTickets(): void;
   onRecent(): void;
   onLock(): void;
+  // ---- POS-3 ----
+  modeLabel?: string;
+  /** Canlı akış durumu: bağlantı yokken "yoklanıyor" uyarısı. */
+  liveStatus?: 'connecting' | 'live' | 'polling';
+  /** Masa planına dön (Esc). */
+  onFloor?(): void;
+  /** Tükenen ürünler (yetkiliyse). */
+  onStockOut?(): void;
+  /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
+  hideTicketButtons?: boolean;
 }) {
   const ds = useDs();
   const now = useClock();
@@ -54,7 +72,7 @@ export function TopBar({
           {branchName} · {terminalName}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="p">
-          Hızlı satış
+          {modeLabel}
         </Typography>
       </Box>
       {!online && (
@@ -65,6 +83,26 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
+      {online && liveStatus === 'polling' && (
+        <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
+          <SyncProblemIcon sx={{ fontSize: 18 }} />
+          <Typography variant="body2" fontWeight={600}>
+            Yeniden bağlanıyor
+          </Typography>
+        </Stack>
+      )}
+      {onFloor && (
+        <Button variant="contained" color="inherit" onClick={onFloor} startIcon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape">
+          Masalar
+        </Button>
+      )}
+      {onStockOut && (
+        <Button variant="outlined" color="inherit" onClick={onStockOut} startIcon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }}>
+          Tükendi
+        </Button>
+      )}
+      {!hideTicketButtons && (
+        <>
       <Button
         variant="outlined"
         color="inherit"
@@ -81,6 +119,8 @@ export function TopBar({
       <Button variant="outlined" color="inherit" onClick={onRecent} startIcon={<HistoryIcon />} sx={{ borderColor: ds.line2 }}>
         Son satışlar
       </Button>
+        </>
+      )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: { md: 1 } }}>
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>

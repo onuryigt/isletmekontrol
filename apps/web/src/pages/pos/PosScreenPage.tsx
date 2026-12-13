@@ -11,11 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { readStaffSession, readTerminalToken, writeStaffSession, writeTerminalToken } from '../../lib/posTerminal';
 import { useSession } from '../../lib/session';
-import { IDLE_LOCK_MS, useIdleLock } from './hooks';
+import { usePosLive } from './floorHooks';
 import { PairScreen } from './PairScreen';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
-import { SaleScreen } from './SaleScreen';
+import { TerminalApp } from './TerminalApp';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
 /** Rota bileşeni (/satis). */
@@ -26,13 +26,13 @@ export function PosScreenPage() {
 
 export interface PosScreenProps {
   fetchImpl?: typeof fetch;
-  /** Hareketsizlikte kilit süresi (ms). */
+  /** Hareketsizlikte kilit süresi (ms); verilmezse terminal ayarı (POS-3, varsayılan 5 dk). */
   idleMs?: number;
   /** Komut yeniden deneme bekleme süreleri (testlerde kısaltılır). */
   retryDelays?: number[];
 }
 
-export function PosScreen({ fetchImpl, idleMs = IDLE_LOCK_MS, retryDelays }: PosScreenProps) {
+export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
@@ -107,7 +107,8 @@ export function PosScreen({ fetchImpl, idleMs = IDLE_LOCK_MS, retryDelays }: Pos
     };
   }, [api, deviceToken, reload, onFatal]);
 
-  useIdleLock(lock, idleMs, !!session);
+  // POS-3: canlı akış (personel girişliyken).
+  const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl, backoffMs: liveBackoffMs });
 
   const onSession = useCallback((s: StaffSession) => {
     writeStaffSession(s);
@@ -150,15 +151,5 @@ export function PosScreen({ fetchImpl, idleMs = IDLE_LOCK_MS, retryDelays }: Pos
     return <PinScreen key={reload} home={home} login={api.login} onSession={onSession} onFatal={onFatal} />;
   }
 
-  return (
-    <SaleScreen
-      key={session.sessionToken}
-      api={api}
-      session={session}
-      terminal={{ id: home.terminal.id, name: home.terminal.name, branchName: home.terminal.branchName }}
-      onFatal={onFatal}
-      onLock={lock}
-      retryDelays={retryDelays}
-    />
-  );
+  return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={lock} idleMs={idleMs} retryDelays={retryDelays} />;
 }
