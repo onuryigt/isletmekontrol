@@ -71,6 +71,8 @@ export const PERMISSIONS = [
   { key: 'POS_HUB_MANAGE', label: 'Kasa eşlemelerini ve gün sonu (Z) raporlarını yönet, kasa bağlantı durumunu gör', group: 'Satış', scopes: ABR },
   // Belge ve sözleşme onayı (45. aşama). Personelin kendi belgelerini görmesi ve onaylaması izin istemez.
   { key: 'DOC_ACK_MANAGE', label: 'Onaya sunulan belgeleri hazırla, yayınla, hatırlat ve soruları yanıtla', group: 'Belge onayı', scopes: ABR },
+  // Yönetici duyuruları (42. aşama). Personelin kendi duyurularını görmesi izin istemez.
+  { key: 'ANNOUNCEMENT_MANAGE', label: 'Personele duyuru gönder, zamanla, şablon kaydet ve okundu bilgisini gör', group: 'Duyuru', scopes: ABR },
   { key: 'DOC_ACK_VIEW', label: 'Belge onay kayıtlarını gör ve indir', group: 'Belge onayı', scopes: ABR },
   // Gider ve kasa (47. aşama, FINANCE modülü). Kapanışı giren kişi sistem tutarını ve farkı
   // yalnızca FINANCE_VIEW ile görür (kör sayım ilkesi).

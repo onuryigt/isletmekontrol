@@ -6,7 +6,7 @@ import { BRAND } from '../config';
 import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
 import { usePhoneConfig } from '../lib/phone';
 import { waitingOpenShifts } from '../lib/availability';
-import { useLeavesToDecide, useMyAckDocuments, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
+import { useLeavesToDecide, useMyAckDocuments, useMyAnnouncements, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
 import { Screen } from '../ui/Screen';
@@ -70,6 +70,10 @@ export function HomeScreen() {
   const docCount = myDocs.data?.documents.length ?? 0;
   const docPending = myDocs.data?.pendingCount ?? 0;
   const docOverdue = myDocs.data?.overdueCount ?? 0;
+  // Duyurular (42. aşama): kişiye gönderilmiş duyuru varsa görünür (izin gerektirmez).
+  const myAnnouncements = useMyAnnouncements();
+  const announcementCount = myAnnouncements.data?.items.length ?? 0;
+  const announcementsUnread = myAnnouncements.data?.unread ?? 0;
   const badgeOf = (key: string) =>
     key === 'leaves' ? pendingCount : key === 'shifts' ? pendingShiftCount : key === 'openShifts' ? waitingOpenShiftCount : 0;
 
@@ -80,6 +84,7 @@ export function HomeScreen() {
         void access.refetch();
         void unread.refetch();
         void myDocs.refetch();
+        void myAnnouncements.refetch();
         if (tools.some((t) => t.key === 'leaves')) void pendingLeaves.refetch();
         if (tools.some((t) => t.key === 'shifts')) void shiftRequests.refetch();
         if (tools.some((t) => t.key === 'openShifts')) void openShifts.refetch();
@@ -145,6 +150,36 @@ export function HomeScreen() {
         ))}
       </View>
 
+      {announcementCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={announcementsUnread ? `Duyurular, ${announcementsUnread} okunmamış` : 'Duyurular'}
+          onPress={() => router.push('/duyurular' as never)}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.card,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: space(2),
+            marginBottom: space(1.5),
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontWeight: '700', color: colors.text }}>Duyurular</Text>
+            <Text style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>
+              {announcementsUnread ? `${announcementsUnread} okunmamış duyuru var.` : 'Yöneticinizin gönderdiği duyurular.'}
+            </Text>
+          </View>
+          {announcementsUnread ? (
+            <View style={{ backgroundColor: colors.info, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>{announcementsUnread > 99 ? '99+' : announcementsUnread}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
       {docCount > 0 ? (
         <Pressable
           accessibilityRole="button"
@@ -178,7 +213,7 @@ export function HomeScreen() {
         </Pressable>
       ) : null}
 
-      {access.data && cards.length === 0 && tools.length === 0 && docCount === 0 && !isManager(access.data) ? (
+      {access.data && cards.length === 0 && tools.length === 0 && docCount === 0 && announcementCount === 0 && !isManager(access.data) ? (
         <Banner tone="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Banner>
       ) : null}
       {tools.length ? (

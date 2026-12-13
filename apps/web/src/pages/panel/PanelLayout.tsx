@@ -1,4 +1,7 @@
 import AvTimerIcon from '@mui/icons-material/AvTimer';
+import CampaignIcon from '@mui/icons-material/CampaignOutlined';
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
+import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import LeaderboardIcon from '@mui/icons-material/LeaderboardOutlined';
@@ -163,6 +166,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW' },
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'] },
+      { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE' },
+      { to: '/panel/gec-kalanlar', label: 'Bugün geç kalanlar', icon: <RunningLateIcon />, permission: 'ATTENDANCE_MANAGE' },
+      { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE' },
     ],
   },
   {

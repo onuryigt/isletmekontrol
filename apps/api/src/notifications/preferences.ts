@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'INSPECTIONS' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -59,12 +59,24 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     description: 'Size atanan ya da süresi geçen denetimler, tamamlanan denetimlerin sonucu ve kritik maddeler.',
     permission: 'INSPECTION_PERFORM',
   },
+  {
+    code: 'REMINDERS',
+    label: 'Hatırlatmalar',
+    description: 'Yaklaşan vardiyanız, giriş yapmadığınız ya da çıkışı unuttuğunuz vardiya ve son zamanı yaklaşan veya geçen görevleriniz için hatırlatmalar.',
+  },
+  {
+    code: 'ANNOUNCEMENTS',
+    label: 'Duyurular',
+    description: 'Yöneticilerinizin size gönderdiği duyurular.',
+  },
   { code: 'ACCOUNT', label: 'Hesap', description: 'Davetler, abonelik ve hesapla ilgili önemli duyurular.', locked: true },
 ];
 
 export const CATEGORY_CODES = CATEGORIES.map((c) => c.code);
 
 export function categoryOf(kind: string): NotificationCategory {
+  if (kind.startsWith('REMIND_')) return 'REMINDERS';
+  if (kind.startsWith('ANNOUNCEMENT')) return 'ANNOUNCEMENTS';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';

@@ -39,6 +39,8 @@ function StaffStack() {
       <Stack.Screen name="prim" options={{ title: 'Primim' }} />
       <Stack.Screen name="belgelerim" options={{ title: 'Belgelerim' }} />
       <Stack.Screen name="belge" options={{ title: 'Belge' }} />
+      <Stack.Screen name="duyurular" options={{ title: 'Duyurular' }} />
+      <Stack.Screen name="duyuru" options={{ title: 'Duyuru' }} />
       <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
       <Stack.Screen name="bildirim-ayarlari" options={{ title: 'Bildirim ayarları' }} />
       <Stack.Screen name="telefon" options={{ title: 'Telefonum' }} />

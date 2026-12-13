@@ -177,6 +177,8 @@ export interface Shift {
   note: string | null;
   /** Yalnız vardiya planlayan yöneticiye: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
   availability?: AvailabilityCheck;
+  /** 42. aşama: kişinin vardiyayı gördüğünü onayladığı an (saat değişince sıfırlanır). */
+  confirmedAt?: string | null;
 }
 
 // ---- Müsaitlik ve açık vardiyalar (25. aşama) ----
@@ -946,4 +948,23 @@ export interface MyAckDocumentDetail extends MyAckDocument {
   canReject: boolean;
   statement: string;
   legalNote: string;
+}
+
+// ---- Duyurular (42. aşama) ----
+
+/** Kişiye gönderilmiş bir duyuru. */
+export interface MyAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  hasImage: boolean;
+  sentAt: string | null;
+  createdByName: string;
+  read: boolean;
+  readAt: string | null;
+}
+
+export interface MyAnnouncements {
+  unread: number;
+  items: MyAnnouncement[];
 }

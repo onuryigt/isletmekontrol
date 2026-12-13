@@ -183,6 +183,11 @@ model Account {
   stockEntries          StockEntry[]
   stockEntryLines       StockEntryLine[]
   stockWasteReasons     StockWasteReason[]
+  reminderPolicies      ReminderPolicy[]
+  scheduledNoticeLogs   ScheduledNoticeLog[]
+  announcements         Announcement[]
+  announcementRecipients AnnouncementRecipient[]
+  announcementTemplates AnnouncementTemplate[]
   stockWastes           StockWaste[]
   memberProfiles        MemberProfile[]
   memberRecords         MemberRecord[]
@@ -261,6 +266,7 @@ model Business {
   ledgerTags           LedgerTag[]
   vatGroups            VatGroup[]
   ledgerInvoices       LedgerInvoice[]
+  reminderPolicy       ReminderPolicy?
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -432,6 +438,7 @@ model Membership {
   ackMarks             AckDocumentMark[]
   inspectionSchedules  InspectionSchedule[]    @relation("InspectionScheduleAuditor")
   inspections          Inspection[]            @relation("InspectionAuditor")
+  announcementReceipts AnnouncementRecipient[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -573,6 +580,8 @@ model Shift {
   note         String?
   /// 41. aşama: vardiyanın çalışılacağı istasyon (bar, kasa, mutfak); boş olabilir.
   stationId    String?  @map("station_id") @db.Uuid
+  /// 42. aşama: çalışanın vardiyayı gördüğünü onayladığı an. Saat ya da şube değişince boşalır.
+  confirmedAt  DateTime? @map("confirmed_at")
   createdById  String   @map("created_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -4775,6 +4784,185 @@ model StockWaste {
   @@index([branchId, wasteDate])
   @@index([productId])
   @@map("stock_wastes")
+}
+
+// ---------------------------------------------------------------------------
+// 42. aşama: zamanlanmış bildirimler ve yönetici duyuruları
+// ---------------------------------------------------------------------------
+
+/// İşletmenin otomatik hatırlatma ayarları. Satır yoksa varsayılanlar geçerlidir.
+model ReminderPolicy {
+  id                      String   @id @default(uuid()) @db.Uuid
+  accountId               String   @map("account_id") @db.Uuid
+  businessId              String   @map("business_id") @db.Uuid
+  /// Akşamdan, ertesi günün vardiyası için hatırlatma (şubenin saatine göre).
+  shiftEveningEnabled     Boolean  @default(true) @map("shift_evening_enabled")
+  /// Gece yarısından itibaren dakika (1200 = 20:00).
+  shiftEveningMinute      Int      @default(1200) @map("shift_evening_minute")
+  /// Vardiya başlamadan önce hatırlatma.
+  shiftBeforeEnabled      Boolean  @default(true) @map("shift_before_enabled")
+  shiftBeforeMinutes      Int      @default(60) @map("shift_before_minutes")
+  /// Kapalıysa yalnızca çalışanın onayladığı vardiyalar için hatırlatılır.
+  remindUnconfirmed       Boolean  @default(true) @map("remind_unconfirmed")
+  /// Bu kadar dakikadan fazla gecikme "geç" sayılır (canlı liste).
+  lateToleranceMinutes    Int      @default(5) @map("late_tolerance_minutes")
+  /// Vardiya başladıktan bu kadar dakika sonra giriş yoksa çalışana ve yöneticiye bildirim.
+  notStartedEnabled       Boolean  @default(true) @map("not_started_enabled")
+  notStartedMinutes       Int      @default(15) @map("not_started_minutes")
+  /// Bu kadar dakika ve üzeri geç girişte yöneticiye bildirim.
+  lateArrivalEnabled      Boolean  @default(true) @map("late_arrival_enabled")
+  lateArrivalMinutes      Int      @default(15) @map("late_arrival_minutes")
+  /// Vardiya bittikten sonra kayıt hâlâ açıksa çalışana (sonra yöneticiye) bildirim.
+  clockOutEnabled         Boolean  @default(true) @map("clock_out_enabled")
+  clockOutMinutes         Int      @default(30) @map("clock_out_minutes")
+  clockOutEscalateMinutes Int      @default(120) @map("clock_out_escalate_minutes")
+  /// Görevin son zamanından önce hatırlatma.
+  taskDueEnabled          Boolean  @default(true) @map("task_due_enabled")
+  taskDueMinutes          Int      @default(30) @map("task_due_minutes")
+  /// Süresi geçen görev için hedefteki kişilere bir kez hatırlatma.
+  taskOverdueEnabled      Boolean  @default(true) @map("task_overdue_enabled")
+  /// Yöneticilere akşam görev özeti (geciken ve değerlendirme bekleyen).
+  taskDigestEnabled       Boolean  @default(true) @map("task_digest_enabled")
+  taskDigestMinute        Int      @default(1140) @map("task_digest_minute")
+  updatedById             String?  @map("updated_by_id") @db.Uuid
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, businessId])
+  @@unique([businessId])
+  @@index([accountId])
+  @@map("reminder_policies")
+}
+
+/// Zamanlanmış işin gönderdiği her otomatik bildirimin kaydı. Anahtar tekildir:
+/// aynı hatırlatma (yeniden başlatma ya da iki sunucu olsa da) iki kez gitmez.
+model ScheduledNoticeLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  /// SHIFT_EVENING, SHIFT_SOON, NOT_STARTED, LATE_ARRIVAL, CLOCK_OUT, CLOCK_OUT_TEAM, TASK_DUE, TASK_OVERDUE, TASK_DIGEST, NOT_STARTED_MANUAL
+  kind         String
+  dedupeKey    String   @map("dedupe_key")
+  /// Bildirimin konusu olan kişi (vardiya, kayıt sahibi ya da özet alan yönetici).
+  membershipId String?  @map("membership_id") @db.Uuid
+  branchId     String?  @map("branch_id") @db.Uuid
+  entityType   String?  @map("entity_type")
+  entityId     String?  @map("entity_id") @db.Uuid
+  /// Gidilen kişi sayısı (kişi kategoriyi kapattıysa 0 olabilir).
+  recipients   Int      @default(0)
+  summary      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, dedupeKey])
+  @@index([accountId, createdAt])
+  @@index([accountId, entityId])
+  @@map("scheduled_notice_logs")
+}
+
+/// Duyurunun hedef kitlesi.
+enum AnnouncementAudience {
+  /// Herkes (seçilen şubelerde çalışan herkes)
+  ALL
+  /// Adıyla seçilen kişiler
+  MEMBERS
+  /// Gönderildiği gün vardiyası olanlar
+  ON_SHIFT
+}
+
+enum AnnouncementStatus {
+  /// Hazırlanıyor ya da zamanlaması kaldırıldı; personel görmez.
+  DRAFT
+  /// İleri tarihte gönderilecek.
+  SCHEDULED
+  SENT
+}
+
+/// Yönetici duyurusu: başlık, metin, isteğe bağlı görsel. Gönderilince alıcılar
+/// sabitlenir ve okundu bilgisi alıcı satırında tutulur.
+model Announcement {
+  id                    String               @id @default(uuid()) @db.Uuid
+  accountId             String               @map("account_id") @db.Uuid
+  title                 String
+  body                  String
+  audience              AnnouncementAudience @default(ALL)
+  /// Hedef şubeler. Boşsa hesabın bütün şubeleri (yalnızca hesap kapsamındaki yönetici).
+  branchIds             String[]             @default([]) @map("branch_ids") @db.Uuid
+  /// MEMBERS hedefinde seçilen üyelikler.
+  memberIds             String[]             @default([]) @map("member_ids") @db.Uuid
+  status                AnnouncementStatus   @default(DRAFT)
+  /// İleri tarihli gönderim zamanı.
+  sendAt                DateTime?            @map("send_at")
+  sentAt                DateTime?            @map("sent_at")
+  recipientCount        Int                  @default(0) @map("recipient_count")
+  imageKey              String?              @map("image_key")
+  imageMime             String?              @map("image_mime")
+  imageSize             Int?                 @map("image_size")
+  templateId            String?              @map("template_id") @db.Uuid
+  createdById           String               @map("created_by_id") @db.Uuid
+  createdByMembershipId String?              @map("created_by_membership_id") @db.Uuid
+  createdByName         String               @map("created_by_name")
+  /// Okumayanlara elle gönderilen son hatırlatma.
+  lastReminderAt        DateTime?            @map("last_reminder_at")
+  archivedAt            DateTime?            @map("archived_at")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+
+  account    Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recipients AnnouncementRecipient[]
+
+  @@unique([accountId, id])
+  @@index([accountId, status, sendAt])
+  @@index([accountId, createdAt])
+  @@map("announcements")
+}
+
+/// Duyurunun bir alıcısı ve okundu bilgisi.
+model AnnouncementRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  announcementId String    @map("announcement_id") @db.Uuid
+  membershipId   String    @map("membership_id") @db.Uuid
+  /// Gönderim anında kişinin adı (kişi sonradan ayrılsa da liste okunur kalır).
+  name           String
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [accountId, announcementId], references: [accountId, id], onDelete: Cascade)
+  membership   Membership   @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([announcementId, membershipId])
+  @@index([accountId])
+  @@index([membershipId, readAt])
+  @@map("announcement_recipients")
+}
+
+/// Tekrar kullanılan duyuru şablonu.
+model AnnouncementTemplate {
+  id          String               @id @default(uuid()) @db.Uuid
+  accountId   String               @map("account_id") @db.Uuid
+  name        String
+  title       String
+  body        String
+  audience    AnnouncementAudience @default(ALL)
+  imageKey    String?              @map("image_key")
+  imageMime   String?              @map("image_mime")
+  imageSize   Int?                 @map("image_size")
+  useCount    Int                  @default(0) @map("use_count")
+  lastUsedAt  DateTime?            @map("last_used_at")
+  createdById String               @map("created_by_id") @db.Uuid
+  archivedAt  DateTime?            @map("archived_at")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("announcement_templates")
 }
 
 // ---------------------------------------------------------------------------

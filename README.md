@@ -191,6 +191,14 @@ Yapılanlar:
   stok durumu ve gerekçeli düzeltme, zayi kayıtları, kritik stok bildirimi,
   barkod okuyucu ve kamera ile ürün seçimi, ürün kartı ve açılış miktarı için
   ön izlemeli içe aktarma, stok genel bakış sayfası (`docs/asama-49.md`).
+- **42. aşama:** zamanlanmış bildirimler ve yönetici duyuruları: akşamdan ve
+  başlamadan önce vardiya hatırlatması ("onaylanmamış vardiyalar için de
+  hatırlat" ayarı, vardiya onayı), giriş yapmama, geç giriş ve çıkışı unutma
+  bildirimleri, görev son zamanı, gecikme ve akşam özeti; işletme başına
+  ayarlar, sessiz saatlere uyum ve otomatik bildirim günlüğü; canlı "bugün geç
+  kalanlar" ekranı; herkese, seçili kişilere ya da o gün vardiyası olanlara
+  görselli duyuru, zamanlama, şablon ve okundu bilgisi; web, personel ekranı
+  ve telefon uygulamasında duyurular (`docs/asama-42.md`).
 
 ## Yapı
 
