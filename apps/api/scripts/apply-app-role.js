@@ -75,6 +75,8 @@ async function applyAppRole(databaseUrl, role) {
       // POS-1: satış terminali çözümü; adisyon olay günlüğü yalnızca eklenir ve okunur.
       `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text) TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
+      // POS-6: numaratör TV ekranı gizli anahtarla (hesap seçilmeden) çözülür.
+      `GRANT EXECUTE ON FUNCTION pos_board_resolve(text) TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

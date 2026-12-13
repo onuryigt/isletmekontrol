@@ -407,6 +407,8 @@ export const COMMAND_TYPES = [
   'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_STAGE',
   // POS-4
   'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
+  // POS-6 (kitchen/kitchen-hook.ts)
+  'SEND', 'ASSIGN_COURSE', 'FIRE_COURSE', 'SKIP_COURSE', 'UNSKIP_COURSE', 'RESEND', 'PRINT_BILL', 'SET_CALL_NUMBER', 'MARK_SERVED',
 ] as const;
 
 /** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
@@ -478,4 +480,15 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) ticketNote?: string | null;
   /** Yerinde onay: yetkisiz ya da limit/kural üstü işlemde yöneticinin PIN'i. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  // ---- POS-6 ----
+  /** SEND / ASSIGN_COURSE / RESEND / MARK_SERVED: kalemler (boş: hepsi). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) lineIds?: string[];
+  /** ASSIGN_COURSE / FIRE_COURSE / SKIP_COURSE / UNSKIP_COURSE: marş numarası (1–9). */
+  @IsOptional() @IsInt() @Min(1) @Max(9) course?: number;
+  /** SEND: bu marşlar (ve sonrakiler) bekletilir; ilk marş hemen gider. */
+  @IsOptional() @IsBoolean() holdCourses?: boolean;
+  /** SET_CALL_NUMBER: sipariş zil numarası (boş: kaldır). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 12) callNumber?: string | null;
+  /** PRINT_BILL: yazıcı (boş: terminalin/şubenin varsayılanı). */
+  @IsOptional() @IsUUID() printerId?: string;
 }

@@ -45,6 +45,8 @@ import { applyDuePrices } from './price-schedule';
 import { priceTicket, type Pricing } from './pricing';
 import { applyPromotions, type PromoNote } from './promotions';
 import { isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, runOp, TWO_TICKET_COMMANDS, type EventInfo } from './ticket-ops';
+// POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
+import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
 import { verifyPin } from './pin-check';
 
 const TICKET_INCLUDE = {
@@ -414,6 +416,8 @@ export class PosTicketsService {
         await tx.posTicket.update({ where: { id }, data: NO_LOCK });
         // POS-4: düzenleme oturumu kapandı: taslak kalemler kayda geçer.
         await tx.posTicketLine.updateMany({ where: { ticketId: id, sentAt: null, removedAt: null }, data: { sentAt: new Date() } });
+        // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).
+        await runKitchenHook({ tx, ctx, ticketId: id, type: 'UNLOCK', before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number } });
       }
       return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
     });
@@ -658,6 +662,10 @@ export class PosTicketsService {
       const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host };
       payload = await runOp(env);
     }
+    // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
+    if (KITCHEN_COMMANDS.has(dto.type)) {
+      payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: dto as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
+    }
 
     switch (dto.type) {
       case 'ADD_ITEM': {
@@ -826,6 +834,8 @@ export class PosTicketsService {
     }
 
     await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
+    // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
+    await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor };
   }
 
