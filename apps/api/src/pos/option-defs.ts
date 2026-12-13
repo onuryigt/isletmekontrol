@@ -1,0 +1,136 @@
+/**
+ * POS-2: katalog tanımının seçim doğrulayıcıya (`selection.ts`) verilecek
+ * biçimde okunması. Satış paketi (bütün ürünler) ve adisyon komutu (tek
+ * ürün) aynı yükleyiciyi kullanır; fiyatlar şubede geçerli fiyattır,
+ * şubede satışa kapalı bileşen menüde seçilemez.
+ */
+import type { Tx } from '../db/prisma.service';
+import { effectivePrice } from './catalog.service';
+import type { CatalogComponent, CatalogGroup, CatalogItem, CatalogSlot } from './selection';
+
+type ItemRow = {
+  id: string;
+  name: string;
+  code: string | null;
+  productKey: string;
+  price: number;
+  taxRateBp: number;
+  active: boolean;
+  archivedAt: Date | null;
+  kind: string;
+  menuCategoryId: string | null;
+  menuCategory: { name: string } | null;
+  prices: { price: number | null; available: boolean }[];
+};
+
+const ITEM_SELECT = {
+  id: true,
+  name: true,
+  code: true,
+  productKey: true,
+  price: true,
+  taxRateBp: true,
+  active: true,
+  archivedAt: true,
+  kind: true,
+  menuCategoryId: true,
+  menuCategory: { select: { name: true } },
+} as const;
+
+export interface MenuDefs {
+  /** Kök ürünlerin tanımı (seçim grubu ya da slotu olmayan ürün de buradadır). */
+  items: Map<string, CatalogItem>;
+  /** Ürün satırı (ad, kod, anahtar, kategori). */
+  rows: Map<string, ItemRow>;
+}
+
+/** Stok reçetesindeki bir opsiyona bağlı satış anahtarları. */
+export async function linkedSaleKeys(tx: Tx, businessId: string, keys: string[]): Promise<Set<string>> {
+  if (!keys.length) return new Set();
+  const rows = await tx.stockRecipeOption.findMany({
+    where: { saleKey: { in: [...new Set(keys)] }, recipe: { businessId, archivedAt: null, kind: 'MENU' } },
+    select: { saleKey: true },
+  });
+  return new Set(rows.map((r) => r.saleKey!));
+}
+
+/**
+ * Ürün tanımları. `rootIds` verilirse yalnız o ürünler (ve set menü
+ * bileşenleri) okunur; verilmezse işletmenin satıştaki bütün ürünleri.
+ */
+export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string, rootIds: string[] | null): Promise<MenuDefs> {
+  const priceWhere = { where: { branchId }, select: { price: true, available: true } };
+  const roots = await tx.posMenuItem.findMany({
+    where: { businessId, ...(rootIds ? { id: { in: rootIds } } : { archivedAt: null, active: true }) },
+    select: { ...ITEM_SELECT, prices: priceWhere },
+  });
+  const rows = new Map<string, ItemRow>(roots.map((r) => [r.id, r]));
+  const setIds = roots.filter((r) => r.kind === 'SET').map((r) => r.id);
+
+  // Set menü slotları ve bileşenleri.
+  const links = setIds.length
+    ? await tx.posSetMenuItemSlot.findMany({
+        where: { setItemId: { in: setIds }, slot: { archivedAt: null } },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        include: { slot: { include: { items: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } } },
+      })
+    : [];
+  const sourceCats = [...new Set(links.map((l) => l.slot.sourceCategoryId).filter((x): x is string => !!x))];
+  const catItems = sourceCats.length
+    ? await tx.posMenuItem.findMany({ where: { businessId, menuCategoryId: { in: sourceCats }, kind: 'ITEM', archivedAt: null, active: true }, select: { ...ITEM_SELECT, prices: priceWhere }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] })
+    : [];
+  for (const r of catItems) rows.set(r.id, r);
+  const compIds = [...new Set(links.flatMap((l) => l.slot.items.map((i) => i.menuItemId)))].filter((id) => !rows.has(id));
+  if (compIds.length) {
+    const comps = await tx.posMenuItem.findMany({ where: { id: { in: compIds } }, select: { ...ITEM_SELECT, prices: priceWhere } });
+    for (const r of comps) rows.set(r.id, r);
+  }
+
+  // Seçim grupları (kökler ve bileşenler için).
+  const groupLinks = await tx.posMenuItemOptionGroup.findMany({
+    where: { itemId: { in: [...rows.keys()] }, group: { archivedAt: null } },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    include: { group: { include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } } },
+  });
+  const linked = await linkedSaleKeys(tx, businessId, groupLinks.flatMap((l) => l.group.options.map((o) => o.saleKey)));
+  const groupsOf = new Map<string, CatalogGroup[]>();
+  for (const l of groupLinks) {
+    const g = l.group;
+    const list = groupsOf.get(l.itemId) ?? [];
+    list.push({
+      id: g.id,
+      name: g.name,
+      prompt: g.prompt,
+      kind: g.kind === 'PORTION' ? 'PORTION' : 'OPTION',
+      minSelect: g.minSelect,
+      maxSelect: g.maxSelect,
+      allowRepeat: g.allowRepeat,
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+    });
+    groupsOf.set(l.itemId, list);
+  }
+
+  const live = (r: ItemRow) => effectivePrice(r, r.prices[0]);
+  const component = (r: ItemRow, priceDelta: number, isDefault: boolean): CatalogComponent | null => {
+    const e = live(r);
+    if (!e.available || r.kind === 'SET') return null;
+    return { menuItemId: r.id, name: r.name, code: r.code, productKey: r.productKey, categoryName: r.menuCategory?.name ?? null, taxRateBp: r.taxRateBp, listPrice: e.price, priceDelta, isDefault, groups: groupsOf.get(r.id) ?? [] };
+  };
+  const slotsOf = new Map<string, CatalogSlot[]>();
+  for (const l of links) {
+    const s = l.slot;
+    const components = (
+      s.sourceCategoryId ? catItems.filter((c) => c.menuCategoryId === s.sourceCategoryId).map((c) => component(c, 0, false)) : s.items.map((i) => (rows.has(i.menuItemId) ? component(rows.get(i.menuItemId)!, i.priceDelta, i.isDefault) : null))
+    ).filter((c): c is CatalogComponent => !!c);
+    const list = slotsOf.get(l.setItemId) ?? [];
+    list.push({ id: s.id, name: s.name, prompt: s.prompt, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, alternativeGroup: l.alternativeGroup?.trim() || null, components });
+    slotsOf.set(l.setItemId, list);
+  }
+
+  const items = new Map<string, CatalogItem>();
+  for (const r of roots) {
+    const e = live(r);
+    items.set(r.id, { id: r.id, name: r.name, kind: r.kind === 'SET' ? 'SET' : 'ITEM', price: e.price, taxRateBp: r.taxRateBp, groups: r.kind === 'SET' ? [] : (groupsOf.get(r.id) ?? []), slots: slotsOf.get(r.id) ?? [] });
+  }
+  return { items, rows };
+}

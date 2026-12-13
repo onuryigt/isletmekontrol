@@ -203,6 +203,14 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
 
 type Opt = { value: string; label: string };
 
+/** POS-2 seçim grubu raporlarının tür süzgeci. */
+const OPTION_KINDS: Opt[] = [
+  { value: 'all', label: 'Tümü' },
+  { value: 'required', label: 'Zorunlu' },
+  { value: 'optional', label: 'İsteğe bağlı' },
+  { value: 'portion', label: 'Porsiyon' },
+];
+
 /** Raporun "göre" seçenekleri. */
 export const GROUP_BY: Record<string, Opt[]> = {
   register: [
@@ -250,6 +258,10 @@ export const GROUP_BY: Record<string, Opt[]> = {
     { value: 'category', label: 'Kategori satırları' },
     { value: 'product', label: 'Ürün satırları' },
   ],
+  // POS-2: seçim grubu raporlarında grup türü sekmesi.
+  'option-sales': OPTION_KINDS,
+  'product-options': OPTION_KINDS,
+  'option-groups': OPTION_KINDS,
 };
 
 /** Satış türü süzgeci (kasa gönderdiyse). */

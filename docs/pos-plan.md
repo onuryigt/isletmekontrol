@@ -419,6 +419,8 @@ Sale → rapor" zinciri.
   kendiliğinden raporlu.
 
 ### POS-2: Opsiyon, porsiyon, set menü
+- **Durum:** yapıldı (`docs/pos-2.md`, dal `pos/02-secenekler`). Kardo
+  karşılaştırma eklerinden yapılmayanlar `docs/pos-2.md` "Bilinen eksikler"de.
 - **Kapsam:** seçim grupları (zorunlu, en az/en çok, varsayılan, ek fiyat),
   porsiyon (boy) grubu, hazır notlar, set menü (slotlar, alternatif grup,
   slot fiyat farkı), menü ürünü detayı; dört opsiyon raporu.

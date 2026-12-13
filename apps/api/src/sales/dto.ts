@@ -359,6 +359,11 @@ export const DEPTH_REPORTS = [
   'discounts',
   'treats',
   'staff-matrix',
+  // POS-2: seçenek ve set menü raporları (satış ekranı).
+  'option-sales',
+  'product-options',
+  'set-components',
+  'option-groups',
 ] as const;
 export type DepthReport = (typeof DEPTH_REPORTS)[number];
 

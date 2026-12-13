@@ -24,7 +24,9 @@ import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods } from './payment-methods.service';
+import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
+import type { CatalogGroup, CatalogItem } from './selection';
 
 const PERM = 'POS_MANAGE';
 
@@ -66,11 +68,16 @@ export class PosCatalogService {
       const { business, branches, editable } = await this.business(tx, access, businessId);
       const [categories, items, productCategories] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-        tx.posMenuItem.findMany({ where: { businessId }, include: { prices: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.posMenuItem.findMany({
+          where: { businessId },
+          include: { prices: true, optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true } }, setSlots: { orderBy: { sortOrder: 'asc' }, select: { slotId: true, alternativeGroup: true } } },
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
       const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey));
       const visible = new Set(branches.map((b) => b.id));
+      const setCost = await this.setCosts(tx, businessId, items, costs);
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
         canEditCatalog: access.coversBusiness(PERM, businessId),
@@ -103,8 +110,12 @@ export class PosCatalogService {
             archived: !!i.archivedAt,
             updatedByName: i.updatedByName,
             updatedAt: i.updatedAt,
+            kind: i.kind,
+            optionGroupIds: i.optionGroups.map((g) => g.groupId),
+            setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
             marginBp: marginBp(i.price, i.taxRateBp, recipe?.cost ?? null),
+            setCost: setCost.get(i.id) ?? null,
             branchPrices: i.prices.filter((p) => visible.has(p.branchId)).map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, marginBp: p.price !== null ? marginBp(p.price, i.taxRateBp, recipe?.cost ?? null) : null })),
           };
         }),
@@ -121,6 +132,57 @@ export class PosCatalogService {
     const costs = await tx.stockRecipeCost.findMany({ where: { recipeId: { in: recipes.map((r) => r.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['recipeId'], select: { recipeId: true, cost: true, incomplete: true } });
     const costOf = new Map(costs.map((c) => [c.recipeId, c]));
     for (const r of recipes) out.set(r.productKey!, { id: r.id, name: r.name, cost: costOf.get(r.id)?.cost ?? null, incomplete: costOf.get(r.id)?.incomplete ?? false });
+    return out;
+  }
+
+  /**
+   * Menü ürününün maliyet aralığı (POS-2): her bölümde en ucuz / en pahalı
+   * bileşenin reçete maliyeti × en az / en çok seçim; alternatif bölümlerden
+   * en ucuzu ve en pahalısı. Reçetesi olmayan bileşen varsa `incomplete`.
+   */
+  private async setCosts(tx: Tx, businessId: string, items: { id: string; kind: string; productKey: string; menuCategoryId: string | null; archivedAt: Date | null }[], costs: Map<string, { cost: number | null; incomplete: boolean }>) {
+    const out = new Map<string, { min: number; max: number; incomplete: boolean }>();
+    const sets = items.filter((i) => i.kind === 'SET');
+    if (!sets.length) return out;
+    const links = await tx.posSetMenuItemSlot.findMany({ where: { setItemId: { in: sets.map((s) => s.id) }, slot: { archivedAt: null } }, include: { slot: { include: { items: { where: { active: true } } } } } });
+    const keyOf = new Map(items.map((i) => [i.id, i.productKey]));
+    const extra = links.flatMap((l) => l.slot.items.map((x) => x.menuItemId)).filter((id) => !keyOf.has(id));
+    if (extra.length) for (const r of await tx.posMenuItem.findMany({ where: { id: { in: extra } }, select: { id: true, productKey: true } })) keyOf.set(r.id, r.productKey);
+    const missingKeys = [...new Set([...keyOf.values()])].filter((k) => !costs.has(k));
+    const more = missingKeys.length ? await this.recipeCosts(tx, businessId, missingKeys) : new Map();
+    const costOf = (id: string) => {
+      const c = costs.get(keyOf.get(id) ?? '') ?? more.get(keyOf.get(id) ?? '');
+      return c && c.cost !== null ? { cost: c.cost, incomplete: c.incomplete } : null;
+    };
+    for (const set of sets) {
+      const mine = links.filter((l) => l.setItemId === set.id);
+      if (!mine.length) continue;
+      let incomplete = false;
+      const range = (l: (typeof mine)[number]) => {
+        const ids = l.slot.sourceCategoryId ? items.filter((i) => i.menuCategoryId === l.slot.sourceCategoryId && i.kind === 'ITEM' && !i.archivedAt).map((i) => i.id) : l.slot.items.map((x) => x.menuItemId);
+        const cs = ids.map(costOf);
+        if (!ids.length || cs.some((c) => !c || c.incomplete)) incomplete = true;
+        const known = cs.filter((c): c is { cost: number; incomplete: boolean } => !!c).map((c) => c.cost);
+        if (!known.length) return { min: 0, max: 0 };
+        return { min: Math.min(...known) * l.slot.minSelect, max: Math.max(...known) * l.slot.maxSelect };
+      };
+      let min = 0;
+      let max = 0;
+      const alts = new Map<string, { min: number; max: number }[]>();
+      for (const l of mine) {
+        const r = range(l);
+        if (l.alternativeGroup) alts.set(l.alternativeGroup, [...(alts.get(l.alternativeGroup) ?? []), r]);
+        else {
+          min += r.min;
+          max += r.max;
+        }
+      }
+      for (const rs of alts.values()) {
+        min += Math.min(...rs.map((r) => r.min));
+        max += Math.max(...rs.map((r) => r.max));
+      }
+      out.set(set.id, { min, max, incomplete });
+    }
     return out;
   }
 
@@ -158,6 +220,8 @@ export class PosCatalogService {
     if (f.barcode) {
       const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, barcode: f.barcode, ...not }, select: { name: true } });
       if (hit) throw new BadRequestException(`${dupMessage('barkod')} (${hit.name})`);
+      const portion = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: f.barcode, group: { businessId } }, select: { name: true } });
+      if (portion) throw new BadRequestException(`Bu barkod "${portion.name}" porsiyonunda kullanılıyor.`);
     }
   }
 
@@ -245,6 +309,7 @@ export class PosCatalogService {
           taxRateBp: dto.taxRateBp ?? 1000,
           color: dto.color ?? null,
           active: dto.active ?? true,
+          kind: dto.kind ?? 'ITEM',
           sortOrder: (max._max.sortOrder ?? -1) + 1,
           updatedByName: name,
         },
@@ -269,6 +334,7 @@ export class PosCatalogService {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
         if (clash) throw new BadRequestException(`Bu ürün anahtarı "${clash.name}" ürününde kullanılıyor.`);
       }
+      if (dto.kind && dto.kind !== item.kind) await this.changeKind(tx, item.id, dto.kind);
       const name = await actorName(tx, access);
       const row = await tx.posMenuItem.update({
         where: { id },
@@ -283,6 +349,7 @@ export class PosCatalogService {
           ...(dto.color !== undefined ? { color: dto.color } : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
           ...(dto.productKey !== undefined ? { productKey: dto.productKey } : {}),
+          ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
         },
@@ -323,6 +390,17 @@ export class PosCatalogService {
       });
       return row;
     });
+  }
+
+  /** Ürün ↔ menü ürünü: seçim grupları yalnız ürünlerde, bölümler yalnız menü ürünlerinde (POS-2). */
+  private async changeKind(tx: Tx, itemId: string, kind: 'ITEM' | 'SET') {
+    if (kind === 'SET') {
+      const used = await tx.posSetMenuSlotItem.findFirst({ where: { menuItemId: itemId }, select: { slot: { select: { name: true } } } });
+      if (used) throw new BadRequestException(`Bu ürün "${used.slot.name}" menü bölümünde bileşen; menünün içine menü konamaz. Önce bölümden çıkarın.`);
+      await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
+    } else {
+      await tx.posSetMenuItemSlot.deleteMany({ where: { setItemId: itemId } });
+    }
   }
 
   reorderItems(access: Access, dto: ReorderDto) {
@@ -415,11 +493,20 @@ export class PosCatalogService {
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
   terminalPackage(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const [categories, items, methods] = await Promise.all([
+      const [categories, items, methods, notes, defs] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, include: { prices: { where: { branchId: ctx.branchId } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
+        tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true } }),
+        loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
       ]);
+      // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
+      const optionGroups = new Map<string, unknown>();
+      const groupIds = (groups: CatalogGroup[]) =>
+        groups.map((g) => {
+          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault })) });
+          return g.id;
+        });
       const live = new Set(categories.map((c) => c.id));
       const sellable = items
         .map((i) => ({ i, e: effectivePrice(i, i.prices[0]) }))
@@ -434,15 +521,39 @@ export class PosCatalogService {
           taxRateBp: i.taxRateBp,
           color: i.color,
           sortOrder: i.sortOrder,
-        }));
+          ...selectionOf(defs.items.get(i.id), groupIds),
+        }))
+        // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.
+        .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder })),
         items: sellable,
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name })),
+        optionGroups: [...optionGroups.values()],
+        notePresets: notes,
       };
       const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`;
       return { etag, body: { ...body, version: etag.replace(/"/g, '') } };
     });
   }
+}
+
+/** Satış paketinde ürünün seçim tanımı (POS-2). */
+function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
+  if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], slots: [] as ReturnType<typeof slotView>[] };
+  return { kind: def.kind, groupIds: groupIds(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+}
+
+function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGroup[]) => string[]) {
+  return {
+    id: s.id,
+    name: s.name,
+    prompt: s.prompt ?? null,
+    minSelect: s.minSelect,
+    maxSelect: s.maxSelect,
+    allowRepeat: s.allowRepeat,
+    alternativeGroup: s.alternativeGroup,
+    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups) })),
+  };
 }

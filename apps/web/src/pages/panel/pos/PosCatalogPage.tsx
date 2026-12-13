@@ -1,6 +1,8 @@
 /**
  * Satış kataloğu (POS-1): kategoriler, ürünler, şube fiyatları ve kasadan
  * içe alma. Ürün kartında maliyet ve kâr marjı bağlı reçeteden gelir.
+ * POS-2: menü ürünü (set menü), ürünün seçim grupları ve menü bölümleri,
+ * kategori içinde ürünleri sürükleyerek sıralama.
  */
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
@@ -39,7 +41,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
@@ -47,11 +49,25 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
-import { type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, taxLabel } from '../../../lib/pos';
-import { marginStatus, netPrice, POS_MENU_INVALIDATE, TAX_CHOICES, taxBpOf, usePosLinkOptions, usePosMenu } from '../../../lib/posPanel';
+import { type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, taxLabel } from '../../../lib/pos';
+import {
+  lonelyAlternatives,
+  marginRangeText,
+  marginStatus,
+  mergeOrder,
+  netPrice,
+  POS_LINKS_INVALIDATE,
+  POS_MENU_INVALIDATE,
+  TAX_CHOICES,
+  taxBpOf,
+  usePosLinkOptions,
+  usePosMenu,
+} from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow, usePosBusiness } from './common';
+import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
+import { draggingSx, useSortable } from './Sortable';
 
 const NO_CATEGORY = '__none__';
 
@@ -66,6 +82,8 @@ export function PosCatalogPage() {
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
   const canEdit = !!data?.canEditCatalog;
+  const reorderItems = useAccountMutation((api, ids: string[]) => api.put('/pos/menu/items/order', { businessId, ids }), POS_MENU_INVALIDATE);
+  const sortable = canEdit && !showArchived && !!categoryFilter;
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -81,7 +99,7 @@ export function PosCatalogPage() {
   const live = (data?.items ?? []).filter((i) => !i.archived);
   const margins = live.map((i) => i.marginBp).filter((m): m is number => m !== null);
   const avgMargin = margins.length ? Math.round(margins.reduce((a, b) => a + b, 0) / margins.length) : null;
-  const noRecipe = live.filter((i) => !i.recipe).length;
+  const noRecipe = live.filter((i) => i.kind !== 'SET' && !i.recipe).length;
 
   return (
     <>
@@ -166,7 +184,23 @@ export function PosCatalogPage() {
                         {showArchived ? 'Arşivde bu süzgece uyan ürün yok.' : 'Bu süzgece uyan ürün yok.'}
                       </Typography>
                     ) : (
-                      <ItemList menu={data} items={items} canEdit={canEdit} onEdit={setEditing} onPrices={setPrices} />
+                      <>
+                        {canEdit && !showArchived && (
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                            {sortable ? 'Satış ekranındaki sırayı değiştirmek için tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın.' : 'Ürünleri sıralamak için bir kategori seçin.'}
+                          </Typography>
+                        )}
+                        <ErrorAlert error={reorderItems.error} />
+                        <ItemList
+                          menu={data}
+                          items={items}
+                          canEdit={canEdit}
+                          onEdit={setEditing}
+                          onPrices={setPrices}
+                          sortable={sortable}
+                          onReorder={(ids) => reorderItems.mutateAsync(mergeOrder(data.items.map((i) => i.id), ids))}
+                        />
+                      </>
                     )}
                   </SectionCard>
                 </Grid>
@@ -325,7 +359,21 @@ function CategoryDialog({ menu, category, onClose, onArchive }: { menu: MenuAdmi
 
 // ---- Ürün listesi ----
 
-function MarginBadge({ item }: { item: Pick<PosMenuItem, 'recipe' | 'marginBp'> }) {
+/** Menü ürününün marj aralığı: en pahalı bileşenlerle en düşük, en ucuzlarla en yüksek. */
+function setMargins(price: number, taxRateBp: number, cost: { min: number; max: number }) {
+  const net = netPrice(price, taxRateBp);
+  if (!net) return { low: null, high: null };
+  return { low: Math.round(((net - cost.max) / net) * 10_000), high: Math.round(((net - cost.min) / net) * 10_000) };
+}
+
+const costRange = (c: { min: number; max: number }) => (c.min === c.max ? fmtMoney(c.min) : `${fmtMoney(c.min)}–${fmtMoney(c.max)}`);
+
+function MarginBadge({ item }: { item: Pick<PosMenuItem, 'recipe' | 'marginBp' | 'kind' | 'setCost' | 'price' | 'taxRateBp'> }) {
+  if (item.kind === 'SET') {
+    if (!item.setCost) return <StatusBadge status="locked" label="Bileşen maliyeti yok" />;
+    const m = setMargins(item.price, item.taxRateBp, item.setCost);
+    return <StatusBadge status={item.setCost.incomplete ? 'behind' : marginStatus(m.low)} label={`Marj ${marginRangeText(m.low, m.high)}${item.setCost.incomplete ? ' (eksik reçete)' : ''}`} />;
+  }
   if (!item.recipe) return <StatusBadge status="locked" label="Reçete yok" />;
   if (item.recipe.cost === null) return <StatusBadge status="info" label="Maliyet yok" />;
   return <StatusBadge status={marginStatus(item.marginBp)} label={`Marj ${marginText(item.marginBp)}`} />;
@@ -336,8 +384,32 @@ function stateLabel(i: PosMenuItem) {
   return i.active ? <StatusBadge status="ontrack" label="Satışta" /> : <StatusBadge status="behind" label="Satışa kapalı" />;
 }
 
-function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin; items: PosMenuItem[]; canEdit: boolean; onEdit(i: PosMenuItem): void; onPrices(i: PosMenuItem): void }) {
+/** Menü ürünü rozeti ve seçim grubu sayısı. */
+function KindBadges({ item }: { item: PosMenuItem }) {
+  if (item.kind === 'SET') return <StatusBadge status="info" label={`Menü${item.setSlots.length ? ` · ${item.setSlots.length} bölüm` : ''}`} />;
+  if (item.optionGroupIds.length) return <StatusBadge status="ontrack" label={`${item.optionGroupIds.length} seçim grubu`} />;
+  return null;
+}
+
+function ItemList({
+  menu,
+  items,
+  canEdit,
+  onEdit,
+  onPrices,
+  sortable = false,
+  onReorder,
+}: {
+  menu: MenuAdmin;
+  items: PosMenuItem[];
+  canEdit: boolean;
+  onEdit(i: PosMenuItem): void;
+  onPrices(i: PosMenuItem): void;
+  sortable?: boolean;
+  onReorder?(ids: string[]): Promise<unknown>;
+}) {
   const narrow = useNarrow();
+  const sort = useSortable<PosMenuItem>({ items, getId: (i) => i.id, getLabel: (i) => i.name, onReorder: (ids) => onReorder?.(ids), disabled: !sortable });
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: false }), POS_MENU_INVALIDATE);
   const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
   const catName = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? 'Kategorisiz';
@@ -367,7 +439,7 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
     </Stack>
   );
   const recipeHint = (i: PosMenuItem) =>
-    !i.recipe && canEdit && !i.archived ? (
+    i.kind !== 'SET' && !i.recipe && canEdit && !i.archived ? (
       <Button size="small" onClick={() => onEdit(i)} sx={{ p: 0, minWidth: 0 }}>
         Reçete bağla
       </Button>
@@ -376,12 +448,14 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
   return (
     <>
       <ErrorAlert error={restore.error ?? archive.error} />
+      {sortable && sort.live}
       {narrow ? (
         <Stack spacing={1} component="ul" aria-label="Ürünler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-          {items.map((i) => (
-            <Card key={i.id} component="li" variant="outlined" sx={{ p: 1.5 }} aria-label={i.name}>
+          {sort.ordered.map((i) => (
+            <Card key={i.id} component="li" variant="outlined" sx={{ p: 1.5, ...draggingSx }} aria-label={i.name} {...sort.rowProps(i)}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                  {sortable && sort.handle(i)}
                   <ColorDot color={i.color} />
                   <Typography fontWeight={600} noWrap>
                     {i.name}
@@ -397,6 +471,7 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
               </Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap alignItems="center">
                 {stateLabel(i)}
+                <KindBadges item={i} />
                 <MarginBadge item={i} />
                 {recipeHint(i)}
               </Stack>
@@ -409,6 +484,13 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
           <Table size="small" aria-label="Ürünler">
             <TableHead>
               <TableRow>
+                {sortable && (
+                  <TableCell padding="checkbox">
+                    <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                      Sıra
+                    </Box>
+                  </TableCell>
+                )}
                 <TableCell>Ürün</TableCell>
                 <TableCell>Kategori</TableCell>
                 <TableCell align="right">Fiyat</TableCell>
@@ -424,8 +506,9 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
               </TableRow>
             </TableHead>
             <TableBody>
-              {items.map((i) => (
-                <TableRow key={i.id} hover>
+              {sort.ordered.map((i) => (
+                <TableRow key={i.id} hover {...sort.rowProps(i)} sx={draggingSx}>
+                  {sortable && <TableCell padding="checkbox">{sort.handle(i)}</TableCell>}
                   <TableCell>
                     <Stack direction="row" spacing={1} alignItems="center">
                       <ColorDot color={i.color} />
@@ -434,9 +517,14 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
                           {i.name}
                         </Typography>
                         {(i.code || i.barcode) && (
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
                             {[i.code && `Kod ${i.code}`, i.barcode && `Barkod ${i.barcode}`].filter(Boolean).join(' · ')}
                           </Typography>
+                        )}
+                        {(i.kind === 'SET' || i.optionGroupIds.length > 0) && (
+                          <Box sx={{ mt: 0.5 }}>
+                            <KindBadges item={i} />
+                          </Box>
                         )}
                       </Box>
                     </Stack>
@@ -447,7 +535,7 @@ function ItemList({ menu, items, canEdit, onEdit, onPrices }: { menu: MenuAdmin;
                   </TableCell>
                   <TableCell align="right">{taxLabel(i.taxRateBp)}</TableCell>
                   <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {i.recipe?.cost != null ? fmtMoney(i.recipe.cost) : '—'}
+                    {i.kind === 'SET' ? (i.setCost ? costRange(i.setCost) : '—') : i.recipe?.cost != null ? fmtMoney(i.recipe.cost) : '—'}
                   </TableCell>
                   <TableCell>
                     <Stack spacing={0.5} alignItems="flex-start">
@@ -486,8 +574,32 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   const [productKey, setProductKey] = useState('');
   const [priceReason, setPriceReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const links = usePosLinkOptions(businessId);
-  const save = useAccountMutation((api, body: object) => (item ? api.patch<PosMenuItem>(`/pos/menu/items/${item.id}`, body) : api.post<PosMenuItem>('/pos/menu/items', body)), POS_MENU_INVALIDATE);
+  const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'ITEM');
+  const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
+  const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
+  const [tried, setTried] = useState(false);
+  const isSet = kind === 'SET';
+  const initialGroups = item?.kind === 'ITEM' ? item.optionGroupIds : [];
+  const initialSlots = item?.kind === 'SET' ? item.setSlots : [];
+  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]));
+  const slotsChanged =
+    isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
+  // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
+  const createdId = useRef<string | null>(null);
+  const links = usePosLinkOptions(businessId, !isSet);
+  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: string[] | null; slots: SlotLink[] | null }) => {
+    const id = item?.id ?? createdId.current;
+    let savedId = id;
+    if (id) {
+      const { businessId: _b, ...patch } = v.body;
+      await api.patch<PosMenuItem>(`/pos/menu/items/${id}`, patch);
+    } else {
+      const created = await api.post<PosMenuItem>('/pos/menu/items', v.body);
+      savedId = createdId.current = created.id;
+    }
+    if (v.groups) await api.put(`/pos/menu/items/${savedId}/option-groups`, { groupIds: v.groups });
+    if (v.slots) await api.put(`/pos/menu/items/${savedId}/set-slots`, { slots: v.slots });
+  }, POS_LINKS_INVALIDATE);
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: false }), POS_MENU_INVALIDATE);
 
   const choices: LinkChoice[] = useMemo(
@@ -500,16 +612,21 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   const priceK = kurusOf(price);
   const taxBp = taxMode === 'custom' ? taxBpOf(customTax) : Number(taxMode);
   const priceChanged = !!item && priceK !== null && priceK !== item.price;
-  const cost = item?.recipe?.cost ?? null;
+  const cost = isSet ? null : (item?.recipe?.cost ?? null);
   const net = priceK !== null && taxBp !== null ? netPrice(priceK, taxBp) : null;
+  const setCost = isSet && item?.kind === 'SET' ? item.setCost : null;
+  const setMargin = setCost && priceK !== null && taxBp !== null ? setMargins(priceK, taxBp, setCost) : null;
+  const lonely = isSet ? lonelyAlternatives(slots) : [];
   const liveMargin = cost !== null && net ? Math.round(((net - cost) / net) * 10_000) : null;
   const archivedId = save.error instanceof ApiError && save.error.code === 'POS_ITEM_ARCHIVED_EXISTS' ? ((save.error.details as { itemId?: string } | undefined)?.itemId ?? null) : null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    setTried(true);
     if (!name.trim()) return setProblem('Ürünün adını yazın.');
     if (priceK === null) return setProblem('Fiyatı TL olarak yazın (ör. 85 ya da 85,50).');
     if (taxBp === null) return setProblem('KDV oranını yüzde olarak yazın (ör. 8).');
+    if (lonely.length) return setProblem(`"${lonely[0]}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.`);
     setProblem(null);
     const body: Record<string, unknown> = {
       name: name.trim(),
@@ -521,7 +638,8 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
       color,
       active,
     };
-    if (productKey) body.productKey = productKey;
+    if (productKey && !isSet) body.productKey = productKey;
+    if (kind !== (item?.kind ?? 'ITEM')) body.kind = kind;
     if (item) {
       body.productCategoryId = productCategoryId || null;
       if (priceChanged) body.priceReason = priceReason.trim() || null;
@@ -529,8 +647,25 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
       body.businessId = businessId;
       if (productCategoryId) body.productCategoryId = productCategoryId;
     }
-    save.mutate(body, { onSuccess: onClose });
+    save.mutate(
+      {
+        body,
+        groups: groupsChanged ? groupIds : null,
+        slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
+      },
+      { onSuccess: onClose },
+    );
   };
+  const droppedLinks =
+    item && kind !== item.kind
+      ? kind === 'SET'
+        ? item.optionGroupIds.length
+          ? `Kaydedince bu ürünün ${item.optionGroupIds.length} seçim grubu bağı kaldırılır; grupları menünün bileşen ürünlerine bağlayın.`
+          : null
+        : item.setSlots.length
+          ? `Kaydedince bu menünün ${item.setSlots.length} bölümü kaldırılır.`
+          : null
+      : null;
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
@@ -539,6 +674,19 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField label="Ürün adı" value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+            <Box>
+              <FormControlLabel control={<Switch checked={isSet} onChange={(e) => setKind(e.target.checked ? 'SET' : 'ITEM')} />} label="Menü ürünü (set menü)" />
+              {isSet && (
+                <Alert severity="info" sx={{ mt: 0.5 }}>
+                  Menü fiyatı satışta bileşenlere liste fiyatları oranında paylaştırılır; KDV ve stok düşümü bileşenlerden gelir. Müşterinin seçeceği bileşenler aşağıdaki menü bölümlerinden gelir.
+                </Alert>
+              )}
+              {droppedLinks && (
+                <Alert severity="warning" sx={{ mt: 0.5 }}>
+                  {droppedLinks}
+                </Alert>
+              )}
+            </Box>
             <TextField select label="Kategori" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <MenuItem value="">Kategorisiz</MenuItem>
               {menu.categories
@@ -563,7 +711,7 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
                 sx={{ maxWidth: { sm: 200 } }}
                 fullWidth
               />
-              <Box>
+              <Box sx={{ display: isSet ? 'none' : undefined }}>
                 <Typography id="pos-tax-label" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>
                   KDV
                 </Typography>
@@ -591,7 +739,17 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
             )}
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label="Maliyet ve marj">
               <StatusBadge status="ontrack" label={`Net fiyat ${net !== null ? fmtMoney(net) : '—'}`} />
-              {cost !== null ? (
+              {isSet ? (
+                setCost ? (
+                  <>
+                    <StatusBadge status="ontrack" label={`Maliyet ${costRange(setCost)}`} />
+                    {setMargin && <StatusBadge status={marginStatus(setMargin.low)} label={`Kâr marjı ${marginRangeText(setMargin.low, setMargin.high)}`} />}
+                    {setCost.incomplete && <StatusBadge status="behind" label="Eksik reçete: bazı bileşenlerin maliyeti yok" />}
+                  </>
+                ) : (
+                  <StatusBadge status="locked" label="Maliyet, bölümler ve bileşen reçeteleri bağlanınca görünür" />
+                )
+              ) : cost !== null ? (
                 <>
                   <StatusBadge status="ontrack" label={`Maliyet ${fmtMoney(cost)}`} />
                   <StatusBadge status={marginStatus(liveMargin)} label={`Kâr marjı ${marginText(liveMargin)}`} />
@@ -600,36 +758,51 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
                 <StatusBadge status="locked" label={item?.recipe ? 'Reçetenin maliyeti henüz hesaplanmadı' : 'Maliyet bilinmiyor'} />
               )}
             </Stack>
-            <TextField
-              select
-              label={item?.recipe ? `Bağlı reçete: ${item.recipe.name}` : 'Reçeteye ya da satılan ürüne bağla'}
-              value={productKey}
-              onChange={(e) => {
-                setProductKey(e.target.value);
-                const c = choices.find((x) => x.key === e.target.value);
-                if (c && !item && !price && c.price) setPrice(tlInput(c.price));
-              }}
-              helperText={
-                item?.recipe
-                  ? 'Başka bir reçeteye geçmek için seçin.'
-                  : 'Reçete bağlanınca maliyet ve kâr marjı görünür, satışta stok düşülür. Kasadan gelen ürüne bağlamak raporlarda geçmiş satışlarla birleştirir.'
-              }
-              disabled={links.isPending && !links.isError}
-            >
-              <MenuItem value="">{item ? 'Değiştirme' : 'Bağlama'}</MenuItem>
-              {choices.length === 0 && (
-                <MenuItem value="__empty__" disabled>
-                  Bağlanabilecek reçete ya da ürün yok
-                </MenuItem>
-              )}
-              {choices.map((c) => (
-                <MenuItem key={`${c.group}-${c.key}`} value={c.key}>
-                  {c.group === 'Reçeteler' ? 'Reçete: ' : 'Kasadan: '}
-                  {c.label}
-                </MenuItem>
-              ))}
-            </TextField>
-            {!item?.recipe && (
+            {isSet && slotsChanged && setCost && (
+              <Typography variant="caption" color="text.secondary">
+                Bölümler değişti; maliyet aralığı kaydedince yeniden hesaplanır.
+              </Typography>
+            )}
+            {isSet ? (
+              <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
+            ) : (
+              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} />
+            )}
+            {isSet && slots.length === 0 && (
+              <Alert severity="warning">Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.</Alert>
+            )}
+            {!isSet && (
+              <TextField
+                select
+                label={item?.recipe ? `Bağlı reçete: ${item.recipe.name}` : 'Reçeteye ya da satılan ürüne bağla'}
+                value={productKey}
+                onChange={(e) => {
+                  setProductKey(e.target.value);
+                  const c = choices.find((x) => x.key === e.target.value);
+                  if (c && !item && !price && c.price) setPrice(tlInput(c.price));
+                }}
+                helperText={
+                  item?.recipe
+                    ? 'Başka bir reçeteye geçmek için seçin.'
+                    : 'Reçete bağlanınca maliyet ve kâr marjı görünür, satışta stok düşülür. Kasadan gelen ürüne bağlamak raporlarda geçmiş satışlarla birleştirir.'
+                }
+                disabled={links.isPending && !links.isError}
+              >
+                <MenuItem value="">{item ? 'Değiştirme' : 'Bağlama'}</MenuItem>
+                {choices.length === 0 && (
+                  <MenuItem value="__empty__" disabled>
+                    Bağlanabilecek reçete ya da ürün yok
+                  </MenuItem>
+                )}
+                {choices.map((c) => (
+                  <MenuItem key={`${c.group}-${c.key}`} value={c.key}>
+                    {c.group === 'Reçeteler' ? 'Reçete: ' : 'Kasadan: '}
+                    {c.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            {!isSet && !item?.recipe && (
               <Typography variant="body2" color="text.secondary">
                 Reçete yoksa <RouterLink to={STOCK2_PATHS.recipes}>Reçeteler</RouterLink> sayfasından ekleyip burada bağlayabilirsiniz.
               </Typography>

@@ -407,6 +407,21 @@ export const AUDIT_ACTIONS = {
   'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
   'pos.payment_method_updated': 'Satış ekranı ödeme yöntemi değişti',
   'pos.payment_method_archived': 'Satış ekranı ödeme yöntemi arşivlendi',
+  // POS-2: seçenek, porsiyon, set menü, hazır not.
+  'pos.option_group_created': 'Satış ekranına seçim grubu eklendi',
+  'pos.option_group_updated': 'Seçim grubu değişti',
+  'pos.option_group_archived': 'Seçim grubu arşivlendi',
+  'pos.option_group_copied': 'Seçim grubu kopyalandı',
+  'pos.option_stock_linked': 'Seçenek stok reçetesindeki opsiyona bağlandı',
+  'pos.item_option_groups_set': 'Ürünün seçim grupları değişti',
+  'pos.set_slot_created': 'Menü bölümü eklendi',
+  'pos.set_slot_updated': 'Menü bölümü değişti',
+  'pos.set_slot_archived': 'Menü bölümü arşivlendi',
+  'pos.set_slot_copied': 'Menü bölümü kopyalandı',
+  'pos.item_set_slots_set': 'Menü ürününün bölümleri değişti',
+  'pos.note_preset_created': 'Hazır not eklendi',
+  'pos.note_preset_updated': 'Hazır not değişti',
+  'pos.note_preset_archived': 'Hazır not arşivlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

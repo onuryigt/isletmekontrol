@@ -105,3 +105,24 @@ function assertKurus(v: number, label: string, allowNegative = false) {
     throw new Error(`${label} kuruş cinsinden tam sayı olmalı: ${v}`);
   }
 }
+
+/**
+ * POS-2: tutarı ağırlıklara oranla tam kuruşlara paylaştırır (set menü
+ * fiyatının bileşenlere dağıtımı). Toplam her zaman `total`'a eşittir: önce
+ * aşağı yuvarlanır, kalan kuruşlar en büyük kesirden başlayarak (eşitlikte
+ * sondan) birer birer dağıtılır. Bütün ağırlıklar sıfırsa eşit paylaştırılır.
+ */
+export function allocate(total: number, weights: number[]): number[] {
+  assertKurus(total, 'Tutar');
+  if (!weights.length) return [];
+  if (weights.some((w) => !Number.isFinite(w) || w < 0)) throw new Error('Ağırlıklar eksi olamaz.');
+  const sum = weights.reduce((a, w) => a + w, 0);
+  const ws = sum > 0 ? weights : weights.map(() => 1);
+  const all = sum > 0 ? sum : weights.length;
+  const raw = ws.map((w) => (total * w) / all);
+  const out = raw.map((r) => Math.floor(r));
+  let rest = total - out.reduce((a, v) => a + v, 0);
+  const order = raw.map((r, i) => ({ i, frac: r - Math.floor(r) })).sort((a, b) => b.frac - a.frac || b.i - a.i);
+  for (let k = 0; rest > 0; k = (k + 1) % order.length, rest--) out[order[k].i] += 1;
+  return out;
+}

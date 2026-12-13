@@ -9,11 +9,24 @@ import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import type { SaleItem, SalePackage, StaffSession, Ticket, TicketCommand } from '../../lib/pos';
+import {
+  NEEDS_CHOICE_CODES,
+  needsDialog,
+  optionSelectionFromChildren,
+  readLastChoice,
+  resolveGroups,
+  type SelectionPayload,
+  setSelectionFromChildren,
+  writeLastChoice,
+} from '../../lib/posOptions';
 import { ALL, bestMatch, CatalogPane, CategoryRail, filterItems } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useOnline, useSalePackage } from './hooks';
+import { NoteDialog } from './NoteEditor';
+import { OptionDialog } from './OptionDialog';
 import { PaidScreen, PaymentDialog } from './PaymentDialog';
 import { conflictTicket, type PosApi } from './posApi';
+import { SetMenuDialog } from './SetMenuDialog';
 import { shortcutMethods, TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
 import { TopBar } from './TopBar';
@@ -24,6 +37,11 @@ import { useTicket } from './useTicket';
 
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
+/** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceResult = SelectionPayload & { note: string | null; quantity: number };
+
+let dialogSeq = 0;
 
 const OPEN_POLL_MS = 30_000;
 
@@ -54,8 +72,10 @@ export function SaleScreen({
   const colors = useMemo(() => new Map(categories.map((c, i) => [c.id, categoryColor(c.color, i)])), [categories]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
+  const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
+  const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
 
-  const ticket = useTicket(api, itemMap, retryDelays ? { retryDelays } : undefined);
+  const ticket = useTicket(api, itemMap, retryDelays ? { retryDelays } : undefined, groupMap);
   const view = ticket.view;
   const lines = view?.lines ?? [];
 
@@ -72,6 +92,12 @@ export function SaleScreen({
   const [drawerError, setDrawerError] = useState<unknown>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [choice, setChoice] = useState<ChoiceDialog | null>(null);
+  const [choiceBusy, setChoiceBusy] = useState(false);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const visible = useMemo(() => filterItems(items, category, query), [items, category, query]);
@@ -114,25 +140,135 @@ export function SaleScreen({
   const openCount = openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
+  const openChoice = useCallback((item: SaleItem) => {
+    setChoiceError(null);
+    setChoice({ mode: 'add', item, seq: ++dialogSeq });
+  }, []);
+
+  /** Seçimsiz ürün doğrudan eklenir; seçimli ürün ve menü pencere açar. */
   const addItem = useCallback(
     (item: SaleItem) => {
+      if (needsDialog(item)) return openChoice(item);
       send({ type: 'ADD_ITEM', menuItemId: item.id }).then((t) => {
         const line = t.lines.find((l) => l.menuItemId === item.id);
         if (line) setSelectedLineId(line.id);
       }, fail);
     },
-    [send, fail],
+    [send, fail, openChoice],
   );
 
   const scan = useCallback(
     (code: string) => {
       const item = items.find((i) => i.barcode === code);
+      // Barkodla gelen seçimli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
+      if (item && needsDialog(item)) {
+        send({ type: 'ADD_ITEM', menuItemId: item.id }).then(
+          (t) => setSelectedLineId([...t.lines].reverse().find((l) => l.menuItemId === item.id)?.id ?? null),
+          (err) => {
+            if (err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code)) openChoice(item);
+            else fail(err);
+          },
+        );
+        return;
+      }
       if (item) return addItem(item);
-      send({ type: 'ADD_ITEM', barcode: code }).then((t) => {
-        setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null);
-      }, fail);
+      // Porsiyon barkodu: sunucu ürünü o boyla ekler; başka zorunlu seçim eksikse ürünün penceresi açılır.
+      send({ type: 'ADD_ITEM', barcode: code }).then(
+        (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
+        (err) => {
+          const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
+          const found = target ? items.find((i) => i.id === target) : undefined;
+          if (found) openChoice(found);
+          else fail(err);
+        },
+      );
     },
-    [items, addItem, send, fail],
+    [items, addItem, send, fail, openChoice],
+  );
+
+  const closeChoice = useCallback(() => {
+    setChoice(null);
+    setChoiceError(null);
+  }, []);
+
+  const submitChoice = useCallback(
+    async (r: ChoiceResult) => {
+      const d = choice;
+      if (!d || choiceBusy) return;
+      const selection: SelectionPayload = r.components ? { components: r.components } : { options: r.options ?? [] };
+      setChoiceBusy(true);
+      setChoiceError(null);
+      try {
+        if (d.mode === 'add') {
+          const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
+          const t = await send({ type: 'ADD_ITEM', menuItemId: d.item.id, ...(r.quantity !== 1 ? { quantity: r.quantity } : {}), ...selection, ...(r.note ? { note: r.note } : {}) });
+          const line = t.lines.find((l) => !before.has(l.id)) ?? [...t.lines].reverse().find((l) => l.menuItemId === d.item.id);
+          if (line) setSelectedLineId(line.id);
+        } else {
+          await send({ type: 'UPDATE_LINE', lineId: d.line.id, ...selection, note: r.note });
+          setSelectedLineId(d.line.id);
+        }
+        writeLastChoice(d.item.id, selection);
+        setChoice(null);
+      } catch (err) {
+        if (onFatal(err)) {
+          setChoice(null);
+          return;
+        }
+        // Seçim hatası (400) ya da çatışma: pencere açık kalır, sunucunun Türkçe mesajı gösterilir.
+        setChoiceError(errorText(err));
+      } finally {
+        setChoiceBusy(false);
+      }
+    },
+    [choice, choiceBusy, ticket.server, send, onFatal],
+  );
+
+  // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
+  const lastChoice = useMemo(() => (choice?.mode === 'add' ? readLastChoice(choice.item.id) : null), [choice]);
+  const editInitial = useMemo(() => {
+    if (choice?.mode !== 'edit') return undefined;
+    const { item, line } = choice;
+    const base = { note: line.note, quantity: line.quantity };
+    return item.kind === 'SET'
+      ? { ...base, set: setSelectionFromChildren(item, line.children ?? [], groupMap), options: undefined }
+      : { ...base, set: undefined, options: optionSelectionFromChildren(resolveGroups(item.groupIds, groupMap), line.children ?? []) };
+    // Kalem değişse de açık pencerenin başlangıcı değişmez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choice]);
+
+  const isEditable = useCallback((line: ViewLine) => {
+    const item = line.menuItemId ? itemMap.get(line.menuItemId) : undefined;
+    return !!item && needsDialog(item);
+  }, [itemMap]);
+
+  const editLine = useCallback(
+    (line: ViewLine) => {
+      const item = line.menuItemId ? itemMap.get(line.menuItemId) : undefined;
+      if (!item || line.pending) return;
+      setChoiceError(null);
+      setChoice({ mode: 'edit', item, line, seq: ++dialogSeq });
+    },
+    [itemMap],
+  );
+
+  const saveNote = useCallback(
+    async (note: string | null) => {
+      const line = noteLine;
+      if (!line || noteBusy) return;
+      setNoteBusy(true);
+      setNoteError(null);
+      try {
+        await send({ type: 'SET_NOTE', lineId: line.id, note });
+        setNoteLine(null);
+      } catch (err) {
+        if (onFatal(err)) return setNoteLine(null);
+        setNoteError(errorText(err));
+      } finally {
+        setNoteBusy(false);
+      }
+    },
+    [noteLine, noteBusy, send, onFatal],
   );
 
   const searchEnter = useCallback(() => {
@@ -271,7 +407,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer;
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine;
   useBarcode(scan, !dialogOpen && !!pkg);
 
   const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine });
@@ -349,6 +485,12 @@ export function SaleScreen({
           onSelectLine={setSelectedLineId}
           onQuantity={changeQty}
           onRemove={removeLine}
+          onEdit={editLine}
+          onNote={(l) => {
+            setNoteError(null);
+            setNoteLine(l);
+          }}
+          isEditable={isEditable}
           onPay={openPay}
           onCustomer={() => setCustomerOpen(true)}
           onHold={hold}
@@ -357,6 +499,47 @@ export function SaleScreen({
         />
       </Box>
 
+      {choice &&
+        (choice.item.kind === 'SET' ? (
+          <SetMenuDialog
+            key={choice.seq}
+            item={choice.item}
+            groups={groupMap}
+            notePresets={notePresets}
+            mode={choice.mode}
+            initial={editInitial && { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity }}
+            lastChoice={lastChoice}
+            busy={choiceBusy}
+            error={choiceError}
+            onClose={closeChoice}
+            onSubmit={(r) => void submitChoice(r)}
+          />
+        ) : (
+          <OptionDialog
+            key={choice.seq}
+            item={choice.item}
+            groups={groupMap}
+            notePresets={notePresets}
+            mode={choice.mode}
+            initial={editInitial && { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity }}
+            lastChoice={lastChoice}
+            busy={choiceBusy}
+            error={choiceError}
+            onClose={closeChoice}
+            onSubmit={(r) => void submitChoice(r)}
+          />
+        ))}
+      {noteLine && (
+        <NoteDialog
+          lineName={noteLine.name}
+          initial={noteLine.note}
+          presets={notePresets}
+          busy={noteBusy}
+          error={noteError}
+          onClose={() => setNoteLine(null)}
+          onSave={(n) => void saveNote(n)}
+        />
+      )}
       <PaymentDialog method={payMethod} total={ticket.server?.total ?? 0} onClose={() => setPayMethod(null)} onConfirm={confirmPay} />
       <PaidScreen ticket={paid} onNew={newSale} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />

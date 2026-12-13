@@ -211,6 +211,14 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosTicketLine: 'accountId',
   PosTicketPayment: 'accountId',
   PosTicketEvent: 'accountId',
+  // POS-2: seçenek, porsiyon, set menü, hazır not (docs/pos-2.md).
+  PosOptionGroup: 'accountId',
+  PosOption: 'accountId',
+  PosMenuItemOptionGroup: 'accountId',
+  PosSetMenuSlot: 'accountId',
+  PosSetMenuSlotItem: 'accountId',
+  PosSetMenuItemSlot: 'accountId',
+  PosNotePreset: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

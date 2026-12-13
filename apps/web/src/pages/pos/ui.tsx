@@ -1,9 +1,12 @@
 /** Satış ekranının ortak küçük parçaları. */
-import { Box, type SxProps, type Theme } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
+import { Box, IconButton, type SxProps, type Theme } from '@mui/material';
 import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY, POS_TILE_COLORS } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
 
 /** Kısayol etiketi. Ekran okuyucudan gizlidir; düğmede `aria-keyshortcuts` bulunur. */
 export function Kbd({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
@@ -79,6 +82,47 @@ export function Initials({ text, size = 40, muted }: { text: string; size?: numb
       }}
     >
       {text}
+    </Box>
+  );
+}
+
+/** Seçim fiyat farkı: "+₺15,00", "−₺10,00"; sıfırsa boş. */
+export function deltaText(kurus: number): string {
+  if (!kurus) return '';
+  return `${kurus > 0 ? '+' : '−'}${fmtMoney(Math.abs(kurus))}`;
+}
+
+/** Dokunmaya uygun adet ayarı (−, adet, +). */
+export function QtyStepper({
+  value,
+  onChange,
+  min = 1,
+  max = 99,
+  label,
+  size = 48,
+}: {
+  value: number;
+  onChange(next: number): void;
+  min?: number;
+  max?: number;
+  /** Ekran okuyucu için: "Adet", "Ekstra shot". */
+  label: string;
+  size?: number;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const btn = { width: size, height: size, border: `1px solid ${ds.line2}`, borderRadius: '10px', ...ring } as const;
+  return (
+    <Box role="group" aria-label={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+      <IconButton aria-label={`${label} azalt`} disabled={value <= min} onClick={() => onChange(value - 1)} sx={btn}>
+        <RemoveIcon fontSize="small" />
+      </IconButton>
+      <Box component="output" aria-live="polite" aria-label={`${label}: ${value}`} sx={{ minWidth: 32, textAlign: 'center', fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>
+        {value}
+      </Box>
+      <IconButton aria-label={`${label} artır`} disabled={value >= max} onClick={() => onChange(value + 1)} sx={btn}>
+        <AddIcon fontSize="small" />
+      </IconButton>
     </Box>
   );
 }

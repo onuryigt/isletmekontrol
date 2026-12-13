@@ -66,3 +66,39 @@ describe('adisyon → satış kaydı', () => {
     expect(taxLabelOf(850)).toBe('%8,5');
   });
 });
+
+describe('POS-2 seçimli kalemin satış kaydı', () => {
+  const base = { code: null, categoryName: 'Kahveler', taxRateBp: 1000, addedByMembershipId: 'm-1', addedByName: 'Ayşe Kasa', removedAt: null };
+  it('ek fiyatlı/stoklu seçenek ayrı satır, fiyatsız seçenek nota; porsiyon adı üst satırda', () => {
+    const lines = [
+      { ...base, id: 'p', kind: 'ITEM', name: 'Latte (Büyük)', productKey: 'c:lat', unitPrice: 10_500, quantity: 2, note: 'Sıcak olsun' },
+      { ...base, id: 'b', parentLineId: 'p', kind: 'PORTION', name: 'Büyük', productKey: 'opt:boy:buyuk', unitPrice: 0, quantity: 2, asSaleLine: false },
+      { ...base, id: 'y', parentLineId: 'p', kind: 'OPTION', name: 'Yulaf sütü', productKey: 'opt:sut:yulaf', unitPrice: 1_200, quantity: 2, asSaleLine: true },
+      { ...base, id: 'a', parentLineId: 'p', kind: 'OPTION', name: 'Az şekerli', productKey: 'opt:seker:az', unitPrice: 0, quantity: 2, asSaleLine: false },
+      { ...base, id: 'k', parentLineId: 'p', kind: 'OPTION', name: 'Ekstra shot', productKey: 'opt:ek:shot', unitPrice: 900, quantity: 4, asSaleLine: true },
+    ];
+    const sale = ticketToSale(ticket, lines, [], null);
+    expect(sale.items.map((i) => [i.name, i.quantity, i.total, i.note ?? null, i.category])).toEqual([
+      ['Latte (Büyük)', 2, 21_000, 'Az şekerli · Sıcak olsun', 'Kahveler'],
+      ['Yulaf sütü', 2, 2_400, 'Latte (Büyük) seçeneği', 'Kahveler'],
+      ['Ekstra shot', 4, 3_600, 'Latte (Büyük) seçeneği', 'Kahveler'],
+    ]);
+    expect(sale.total).toBe(27_000);
+    expect(sale.items.reduce((a, i) => a + i.total, 0)).toBe(sale.total);
+  });
+
+  it('set menü başlığı yazılmaz; bileşenler menü içinde, kendi KDV oranıyla', () => {
+    const lines = [
+      { ...base, id: 's', kind: 'SET', name: 'Öğle menüsü', productKey: 'n:öğle menüsü', unitPrice: 0, quantity: 1 },
+      { ...base, id: 'c1', parentLineId: 's', kind: 'COMPONENT', name: 'Burger', productKey: 'n:burger', unitPrice: 29_167, quantity: 1, categoryName: 'Ana yemek' },
+      { ...base, id: 'o1', parentLineId: 'c1', kind: 'OPTION', name: 'Az pişmiş', productKey: 'opt:pisme:az', unitPrice: 0, quantity: 1, asSaleLine: false },
+      { ...base, id: 'c2', parentLineId: 's', kind: 'COMPONENT', name: 'Kola', productKey: 'n:kola', unitPrice: 5_833, quantity: 1, taxRateBp: 2000, categoryName: 'İçecek' },
+    ];
+    const sale = ticketToSale(ticket, lines, [], null);
+    expect(sale.items.map((i) => [i.name, i.total, i.inBundle, i.taxRateBp, i.note])).toEqual([
+      ['Burger', 29_167, true, 1000, 'Öğle menüsü · Az pişmiş'],
+      ['Kola', 5_833, true, 2000, 'Öğle menüsü'],
+    ]);
+    expect(sale.total).toBe(35_000);
+  });
+});

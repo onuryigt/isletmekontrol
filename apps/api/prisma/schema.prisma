@@ -232,6 +232,13 @@ model Account {
   posTicketLines          PosTicketLine[]
   posTicketPayments       PosTicketPayment[]
   posTicketEvents         PosTicketEvent[]
+  posOptionGroups         PosOptionGroup[]
+  posOptions              PosOption[]
+  posMenuItemOptionGroups PosMenuItemOptionGroup[]
+  posSetMenuSlots         PosSetMenuSlot[]
+  posSetMenuSlotItems     PosSetMenuSlotItem[]
+  posSetMenuItemSlots     PosSetMenuItemSlot[]
+  posNotePresets          PosNotePreset[]
   memberProfiles        MemberProfile[]
   memberRecords         MemberRecord[]
   documentTypes         PersonnelDocumentType[]
@@ -330,6 +337,9 @@ model Business {
   posMenuItems         PosMenuItem[]
   posPaymentMethods    PosPaymentMethod[]
   posTickets           PosTicket[]
+  posOptionGroups      PosOptionGroup[]
+  posSetMenuSlots      PosSetMenuSlot[]
+  posNotePresets       PosNotePreset[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -7102,6 +7112,8 @@ model PosMenuItem {
   sortOrder         Int       @default(0) @map("sort_order")
   /// false: hiçbir şubede satışta değil.
   active            Boolean   @default(true)
+  /// POS-2: ITEM (ürün) ya da SET (menü ürünü: fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden).
+  kind              String    @default("ITEM")
   archivedAt        DateTime? @map("archived_at")
   updatedByName     String?   @map("updated_by_name")
   createdAt         DateTime  @default(now()) @map("created_at")
@@ -7112,6 +7124,9 @@ model PosMenuItem {
   menuCategory    PosMenuCategory?   @relation(fields: [menuCategoryId], references: [id], onDelete: SetNull)
   productCategory ProductCategory?   @relation("PosMenuItemReport", fields: [productCategoryId], references: [id], onDelete: SetNull)
   prices          PosMenuItemPrice[]
+  optionGroups    PosMenuItemOptionGroup[]
+  setSlots        PosSetMenuItemSlot[]
+  slotEntries     PosSetMenuSlotItem[]
 
   @@unique([accountId, id])
   @@unique([businessId, productKey])
@@ -7239,6 +7254,24 @@ model PosTicketLine {
   /// Kuruş: adet × birim fiyat (yuvarlanmış).
   total               Int
   note                String?
+  // ---- POS-2: seçimli kalem ----
+  /// Seçenek, porsiyon ya da menü bileşeni alt satırıdır; üst satır silinince/adet değişince birlikte değişir.
+  parentLineId        String?   @map("parent_line_id") @db.Uuid
+  /// ITEM, SET (menü ürünü başlığı), OPTION, PORTION, COMPONENT.
+  kind                String    @default("ITEM")
+  optionGroupId       String?   @map("option_group_id") @db.Uuid
+  groupName           String?   @map("group_name")
+  optionId            String?   @map("option_id") @db.Uuid
+  slotId              String?   @map("slot_id") @db.Uuid
+  slotName            String?   @map("slot_name")
+  /// Seçimin ek fiyatı (kuruş, üst satırın bir adedi için). Porsiyonda üst satırın fiyatına katılır.
+  priceDelta          Int       @default(0) @map("price_delta")
+  /// Alt satır: üst satırın bir adedindeki miktar (adet = üst adet × bu).
+  unitQuantity        Decimal?  @map("unit_quantity") @db.Decimal(12, 3)
+  /// Seçimlerin özeti: aynı ürün aynı seçimlerle yeniden eklenince adet artar.
+  configKey           String?   @map("config_key")
+  /// Satış kaydında ayrı satır olarak yazılır (ek fiyatlı ya da stoğa bağlı seçim); değilse adı üst satırın notuna eklenir.
+  asSaleLine          Boolean   @default(true) @map("as_sale_line")
   addedByMembershipId String?   @map("added_by_membership_id") @db.Uuid
   addedByName         String    @map("added_by_name")
   /// Kapanmadan önce kaldırıldı (olay günlüğünde kim, ne zaman).
@@ -7254,6 +7287,7 @@ model PosTicketLine {
   @@unique([accountId, id])
   @@index([accountId])
   @@index([ticketId])
+  @@index([parentLineId])
   @@map("pos_ticket_lines")
 }
 
@@ -7304,4 +7338,180 @@ model PosTicketEvent {
   @@index([accountId])
   @@index([ticketId, createdAt])
   @@map("pos_ticket_events")
+}
+
+// ---- POS-2: seçenek, porsiyon, set menü, hazır not (docs/pos-2.md) ----
+
+/// Seçim grubu (ör. "Pişme derecesi", "Ekstralar") ya da porsiyon grubu ("Boy").
+/// İşletmede bir kez tanımlanır, istenen ürünlere bağlanır.
+model PosOptionGroup {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  name          String
+  /// Satış ekranında gösterilen soru (ör. "Pişme derecesi nasıl olsun?").
+  prompt        String?
+  /// OPTION (seçenek; ek fiyat ayrı alt satır) ya da PORTION (boy; tek seçim, fiyat ürüne katılır, ad ürünün yanına yazılır).
+  kind          String    @default("OPTION")
+  /// En az seçim: 0 isteğe bağlı, 1 ve üstü zorunlu.
+  minSelect     Int       @default(0) @map("min_select")
+  /// En çok seçim: 1 tekli seçim; boşsa sınır yok.
+  maxSelect     Int?      @default(1) @map("max_select")
+  /// Aynı seçenek birden çok kez seçilebilir (ör. 2 × ekstra shot).
+  allowRepeat   Boolean   @default(false) @map("allow_repeat")
+  sortOrder     Int       @default(0) @map("sort_order")
+  archivedAt    DateTime? @map("archived_at")
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account  Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  options  PosOption[]
+  items    PosMenuItemOptionGroup[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("pos_option_groups")
+}
+
+/// Gruptaki seçenek. `saleKey` satış satırının ürün anahtarıdır: stok reçetesindeki
+/// opsiyona (`stock_recipe_options.sale_key`) bu anahtarla bağlanır.
+model PosOption {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  groupId    String    @map("group_id") @db.Uuid
+  name       String
+  /// Ek fiyat (kuruş, KDV dahil). Porsiyonda eksi olabilir (küçük boy).
+  priceDelta Int       @default(0) @map("price_delta")
+  /// Satış ekranında seçili gelir.
+  isDefault  Boolean   @default(false) @map("is_default")
+  /// false: satış ekranında görünmez (tükendi ya da geçici kapalı).
+  active     Boolean   @default(true)
+  saleKey    String    @map("sale_key")
+  /// Porsiyon barkodu: okutulunca ürün bu boyla eklenir.
+  barcode    String?
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([groupId])
+  @@map("pos_options")
+}
+
+/// Ürün ↔ seçim grubu bağı (sıra satış ekranındaki sıradır).
+model PosMenuItemOptionGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  groupId   String   @map("group_id") @db.Uuid
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  item    PosMenuItem    @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, groupId])
+  @@index([accountId])
+  @@index([groupId])
+  @@map("pos_menu_item_option_groups")
+}
+
+/// Set menü bölümü (slot): "Ana yemek", "İçecek". Birden çok menü ürününde kullanılabilir.
+model PosSetMenuSlot {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  name             String
+  prompt           String?
+  minSelect        Int       @default(1) @map("min_select")
+  maxSelect        Int       @default(1) @map("max_select")
+  allowRepeat      Boolean   @default(false) @map("allow_repeat")
+  /// Doluysa bileşenler bu satış kategorisinin ürünleridir (elle liste yok sayılır).
+  sourceCategoryId String?   @map("source_category_id") @db.Uuid
+  sortOrder        Int       @default(0) @map("sort_order")
+  archivedAt       DateTime? @map("archived_at")
+  updatedByName    String?   @map("updated_by_name")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  account  Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business             @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  items    PosSetMenuSlotItem[]
+  links    PosSetMenuItemSlot[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("pos_set_menu_slots")
+}
+
+/// Slotun bileşeni (alternatifi): ürün, fiyat farkı, varsayılan.
+model PosSetMenuSlotItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  slotId     String   @map("slot_id") @db.Uuid
+  menuItemId String   @map("menu_item_id") @db.Uuid
+  /// Bu bileşen seçilince menü fiyatına eklenen fark (kuruş, KDV dahil).
+  priceDelta Int      @default(0) @map("price_delta")
+  isDefault  Boolean  @default(false) @map("is_default")
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account  Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  slot     PosSetMenuSlot @relation(fields: [accountId, slotId], references: [accountId, id], onDelete: Cascade)
+  menuItem PosMenuItem    @relation(fields: [accountId, menuItemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([slotId, menuItemId])
+  @@index([accountId])
+  @@map("pos_set_menu_slot_items")
+}
+
+/// Menü ürünü ↔ slot bağı. Aynı `alternativeGroup` adını taşıyan slotlardan yalnız biri doldurulur.
+model PosSetMenuItemSlot {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  setItemId        String   @map("set_item_id") @db.Uuid
+  slotId           String   @map("slot_id") @db.Uuid
+  alternativeGroup String?  @map("alternative_group")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  setItem PosMenuItem    @relation(fields: [accountId, setItemId], references: [accountId, id], onDelete: Cascade)
+  slot    PosSetMenuSlot @relation(fields: [accountId, slotId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([setItemId, slotId])
+  @@index([accountId])
+  @@index([slotId])
+  @@map("pos_set_menu_item_slots")
+}
+
+/// Hazır kalem notu ("Soğansız", "Az pişmiş"): satış ekranında tek dokunuşla.
+model PosNotePreset {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  text       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("pos_note_presets")
 }

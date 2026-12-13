@@ -1,0 +1,491 @@
+/**
+ * POS-2 yönetimi: seçim grupları (seçenek ve porsiyon), set menü slotları,
+ * hazır notlar ve bunların ürünlere bağlanması.
+ *
+ * Hepsi işletmenin kataloğudur; işletmeyi kapsayan POS_MANAGE düzenler.
+ * Seçenek, stok reçetesindeki bir opsiyona satış anahtarıyla bağlanır
+ * (`stock_recipe_options.sale_key`): satışta stoktan o opsiyonun reçetesi
+ * düşer, maliyeti grup listesinde görünür. Silme yoktur, arşivlenir:
+ * geçmiş adisyonlar ve raporlar adları kaybetmez.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { normKey } from '../sales/parse';
+import { actorName } from '../stock/stock-common';
+import { recipeCost } from '../stock/stock-calc';
+import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
+import {
+  CreateNotePresetDto,
+  CreateOptionGroupDto,
+  CreateSlotDto,
+  ItemOptionGroupsDto,
+  ItemSetSlotsDto,
+  OptionInputDto,
+  ReorderDto,
+  SlotItemInputDto,
+  UpdateNotePresetDto,
+  UpdateOptionGroupDto,
+  UpdateSlotDto,
+} from './pos.dto';
+
+const PERM = 'POS_MANAGE';
+const bad = (message: string, code = 'POS_OPTIONS_INVALID') => new BadRequestException({ statusCode: 400, code, message });
+
+/** Yeni seçeneğin satış anahtarı: grup ve seçenek adından, ad değişse de sabit kalır. */
+export function optionSaleKey(groupName: string, optionName: string): string {
+  return `o:${normKey(groupName)}:${normKey(optionName)}`.slice(0, 200);
+}
+
+interface GroupRules {
+  kind: string;
+  minSelect: number;
+  maxSelect: number | null;
+  allowRepeat: boolean;
+}
+
+/** Grup kuralları ve seçenekleri birbiriyle tutarlı mı. */
+export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean; barcode?: string | null }[]) {
+  if (g.kind !== 'PORTION' && options.some((o) => o.barcode)) throw bad('Barkod yalnız porsiyon (boy) seçeneklerine verilir.');
+  if (g.kind === 'PORTION') {
+    if (g.minSelect !== 1 || g.maxSelect !== 1 || g.allowRepeat) throw bad('Porsiyon grubunda tam bir seçim yapılır (en az 1, en çok 1, tekrar yok).');
+  } else if (options.some((o) => o.priceDelta < 0)) throw bad('Seçeneğin ek fiyatı eksi olamaz (yalnız porsiyonda küçük boy için eksi fark girilebilir).');
+  if (g.maxSelect !== null && g.minSelect > g.maxSelect) throw bad('En az seçim en çok seçimden büyük olamaz.');
+  const names = new Set<string>();
+  for (const o of options) {
+    const k = normKey(o.name);
+    if (names.has(k)) throw bad(`"${o.name}" grupta iki kez var.`);
+    names.add(k);
+  }
+  const live = options.filter((o) => o.active);
+  if (g.minSelect > 0 && (g.allowRepeat ? live.length === 0 : live.length < g.minSelect)) throw bad(`Bu grupta en az ${g.minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.`);
+  const defaults = live.filter((o) => o.isDefault).length;
+  if (g.maxSelect !== null && defaults > g.maxSelect) throw bad(`Varsayılan seçenek sayısı en çok seçimi (${g.maxSelect}) aşıyor.`);
+}
+
+@Injectable()
+export class PosOptionsService {
+  constructor(private readonly db: PrismaService) {}
+
+  private assertBusiness(access: Access, businessId: string) {
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+  }
+
+  private async business(tx: Tx, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, archivedAt: true } });
+    if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+  }
+
+  // ---- Seçim grupları ----
+
+  /** Gruplar, seçenekleri (stok bağı ve maliyetiyle) ve kullanan ürünler. */
+  groups(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
+      const [groups, links, data] = await Promise.all([
+        tx.posOptionGroup.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } }),
+        tx.posMenuItemOptionGroup.findMany({ where: { group: { businessId } }, include: { item: { select: { id: true, name: true, archivedAt: true } } }, orderBy: { sortOrder: 'asc' } }),
+        loadRecipeData(tx, businessId),
+      ]);
+      const stock = stockOptionIndex(data);
+      return {
+        groups: groups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          prompt: g.prompt,
+          kind: g.kind,
+          minSelect: g.minSelect,
+          maxSelect: g.maxSelect,
+          allowRepeat: g.allowRepeat,
+          sortOrder: g.sortOrder,
+          archived: !!g.archivedAt,
+          updatedByName: g.updatedByName,
+          updatedAt: g.updatedAt,
+          options: g.options.map((o) => {
+            const s = stock.get(o.saleKey) ?? null;
+            return { id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
+          }),
+          items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name })),
+        })),
+      };
+    });
+  }
+
+  /** Bağlanabilecek stok reçetesi opsiyonları (menü reçetelerinin grupları). */
+  stockOptions(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      const data = await loadRecipeData(tx, businessId);
+      return { options: [...stockOptionList(data)] };
+    });
+  }
+
+  private async syncOptions(tx: Tx, access: Access, groupId: string, groupName: string, input: OptionInputDto[]) {
+    const existing = await tx.posOption.findMany({ where: { groupId, archivedAt: null } });
+    await this.checkBarcodes(tx, groupId, input);
+    const keep = new Set<string>();
+    for (const [i, o] of input.entries()) {
+      let saleKey: string | undefined;
+      if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
+      const data = { name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}) };
+      if (o.id) {
+        const cur = existing.find((x) => x.id === o.id);
+        if (!cur) throw bad('Seçenek bu gruba ait değil.');
+        keep.add(o.id);
+        // Bağ kaldırılırsa seçenek kendi anahtarına döner.
+        const nextKey = saleKey ?? (o.stockOptionId === null ? optionSaleKey(groupName, cur.name) : cur.saleKey);
+        await tx.posOption.update({ where: { id: o.id }, data: { ...data, saleKey: nextKey } });
+      } else {
+        await tx.posOption.create({ data: { accountId: access.accountId, groupId, saleKey: saleKey ?? optionSaleKey(groupName, o.name), ...data } });
+      }
+    }
+    const gone = existing.filter((x) => !keep.has(x.id)).map((x) => x.id);
+    if (gone.length) await tx.posOption.updateMany({ where: { id: { in: gone } }, data: { archivedAt: new Date() } });
+  }
+
+  /** Porsiyon barkodu: grupta, katalogdaki ürünlerde ve başka porsiyonlarda tekil. */
+  private async checkBarcodes(tx: Tx, groupId: string, input: OptionInputDto[]) {
+    const codes = input.map((o) => o.barcode).filter((c): c is string => !!c);
+    if (!codes.length) return;
+    if (new Set(codes).size !== codes.length) throw bad('Aynı barkod iki boyda kullanılmış.');
+    const g = await tx.posOptionGroup.findUnique({ where: { id: groupId }, select: { businessId: true } });
+    const item = await tx.posMenuItem.findFirst({ where: { businessId: g!.businessId, archivedAt: null, barcode: { in: codes } }, select: { name: true, barcode: true } });
+    if (item) throw bad(`${item.barcode} barkodu "${item.name}" ürününde kullanılıyor.`);
+    const keep = input.map((o) => o.id).filter((x): x is string => !!x);
+    const other = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: { in: codes }, group: { businessId: g!.businessId }, ...(keep.length ? { id: { notIn: keep } } : {}) }, select: { name: true, barcode: true } });
+    if (other) throw bad(`${other.barcode} barkodu "${other.name}" seçeneğinde kullanılıyor.`);
+  }
+
+  /** Stok opsiyonunun satış anahtarı; yoksa seçeneğin anahtarı opsiyona yazılır. */
+  private async linkStock(tx: Tx, access: Access, stockOptionId: string, fallbackKey: string): Promise<string> {
+    const so = await tx.stockRecipeOption.findUnique({ where: { id: stockOptionId }, include: { recipe: { select: { businessId: true, name: true, kind: true, archivedAt: true } } } });
+    if (!so || so.recipe.kind !== 'MENU' || so.recipe.archivedAt) throw bad('Stok reçetesi opsiyonu bulunamadı.');
+    if (so.saleKey) return so.saleKey;
+    await tx.stockRecipeOption.update({ where: { id: so.id }, data: { saleKey: fallbackKey } });
+    await audit(tx, access, { action: 'pos.option_stock_linked', entityType: 'StockRecipeOption', entityId: so.id, meta: { recipe: so.recipe.name, option: so.name, saleKey: fallbackKey } });
+    return fallbackKey;
+  }
+
+  createGroup(access: Access, dto: CreateOptionGroupDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
+      const rules = normalizeRules(dto.kind ?? 'OPTION', dto.minSelect, dto.maxSelect, dto.allowRepeat);
+      checkGroup(rules, dto.options.map(optionRule));
+      const max = await tx.posOptionGroup.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
+      const name = await actorName(tx, access);
+      const g = await tx.posOptionGroup.create({
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, ...rules, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: name },
+      });
+      await this.syncOptions(tx, access, g.id, g.name, dto.options);
+      await audit(tx, access, { action: 'pos.option_group_created', entityType: 'PosOptionGroup', entityId: g.id, meta: { name: g.name, kind: g.kind, options: dto.options.length } });
+      return { id: g.id };
+    });
+  }
+
+  updateGroup(access: Access, id: string, dto: UpdateOptionGroupDto) {
+    return this.db.run(access, async (tx) => {
+      const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null } } } });
+      if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+      this.assertBusiness(access, g.businessId);
+      const kind = dto.kind ?? g.kind;
+      const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
+      checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options);
+      const name = await actorName(tx, access);
+      await tx.posOptionGroup.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
+          ...rules,
+          ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
+          updatedByName: name,
+        },
+      });
+      if (dto.options) await this.syncOptions(tx, access, id, dto.name ?? g.name, dto.options);
+      if (dto.itemIds) {
+        const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: g.businessId }, select: { id: true, kind: true, name: true } });
+        if (items.length !== new Set(dto.itemIds).size) throw bad('Listede bu işletmeye ait olmayan ürün var.');
+        const set = items.find((i) => i.kind === 'SET');
+        if (set) throw bad(`${set.name} menü ürünü: seçim grubu bileşenlerine bağlanır.`);
+        const current = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: id }, select: { itemId: true } });
+        const want = new Set(dto.itemIds);
+        const drop = current.filter((c) => !want.has(c.itemId)).map((c) => c.itemId);
+        if (drop.length) await tx.posMenuItemOptionGroup.deleteMany({ where: { groupId: id, itemId: { in: drop } } });
+        const have = new Set(current.map((c) => c.itemId));
+        for (const itemId of dto.itemIds.filter((x) => !have.has(x))) {
+          const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId }, _max: { sortOrder: true } });
+          await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
+        }
+      }
+      await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name } });
+      return { id };
+    });
+  }
+
+  /** Grubun kopyası (seçenekler ve stok bağlarıyla; ürün bağları kopyalanmaz). */
+  copyGroup(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null }, orderBy: { sortOrder: 'asc' } } } });
+      if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+      this.assertBusiness(access, g.businessId);
+      const max = await tx.posOptionGroup.aggregate({ where: { businessId: g.businessId }, _max: { sortOrder: true } });
+      const copy = await tx.posOptionGroup.create({
+        data: { accountId: access.accountId, businessId: g.businessId, name: `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+      });
+      // Barkod kopyalanmaz (tekil olmalı).
+      for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
+      await audit(tx, access, { action: 'pos.option_group_copied', entityType: 'PosOptionGroup', entityId: copy.id, meta: { from: g.id, name: copy.name } });
+      return { id: copy.id };
+    });
+  }
+
+  reorderGroups(access: Access, dto: ReorderDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.posOptionGroup.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
+      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan grup var.');
+      for (const [i, id] of dto.ids.entries()) await tx.posOptionGroup.update({ where: { id }, data: { sortOrder: i } });
+      return { ok: true };
+    });
+  }
+
+  /** Ürünün seçim grupları (tam liste, sırasıyla). */
+  setItemGroups(access: Access, itemId: string, dto: ItemOptionGroupsDto) {
+    return this.db.run(access, async (tx) => {
+      const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { id: true, businessId: true, kind: true, name: true } });
+      if (!item) throw new NotFoundException('Ürün bulunamadı.');
+      this.assertBusiness(access, item.businessId);
+      if (item.kind === 'SET' && dto.groupIds.length) throw bad('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.');
+      const groups = await tx.posOptionGroup.findMany({ where: { id: { in: dto.groupIds }, businessId: item.businessId }, select: { id: true } });
+      if (groups.length !== new Set(dto.groupIds).size) throw bad('Listede bu işletmeye ait olmayan grup var.');
+      await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
+      for (const [i, groupId] of [...new Set(dto.groupIds)].entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i } });
+      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length } });
+      return { itemId, groupIds: [...new Set(dto.groupIds)] };
+    });
+  }
+
+  // ---- Set menü slotları ----
+
+  slots(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
+      const [slots, links] = await Promise.all([
+        tx.posSetMenuSlot.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], include: { items: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { menuItem: { select: { name: true, price: true, archivedAt: true } } } } } }),
+        tx.posSetMenuItemSlot.findMany({ where: { slot: { businessId } }, include: { setItem: { select: { id: true, name: true, archivedAt: true } } } }),
+      ]);
+      return {
+        slots: slots.map((s) => ({
+          id: s.id,
+          name: s.name,
+          prompt: s.prompt,
+          minSelect: s.minSelect,
+          maxSelect: s.maxSelect,
+          allowRepeat: s.allowRepeat,
+          sourceCategoryId: s.sourceCategoryId,
+          sortOrder: s.sortOrder,
+          archived: !!s.archivedAt,
+          updatedByName: s.updatedByName,
+          items: s.items.map((i) => ({ menuItemId: i.menuItemId, name: i.menuItem.name, listPrice: i.menuItem.price, archived: !!i.menuItem.archivedAt, priceDelta: i.priceDelta, isDefault: i.isDefault, active: i.active })),
+          usedBy: links.filter((l) => l.slotId === s.id && !l.setItem.archivedAt).map((l) => ({ id: l.setItem.id, name: l.setItem.name, alternativeGroup: l.alternativeGroup })),
+        })),
+      };
+    });
+  }
+
+  private async checkSlot(tx: Tx, businessId: string, f: { minSelect: number; maxSelect: number; sourceCategoryId?: string | null; items?: SlotItemInputDto[] }) {
+    if (f.minSelect > f.maxSelect) throw bad('En az seçim en çok seçimden büyük olamaz.');
+    if (f.sourceCategoryId) {
+      const c = await tx.posMenuCategory.findUnique({ where: { id: f.sourceCategoryId }, select: { businessId: true, archivedAt: true } });
+      if (!c || c.businessId !== businessId || c.archivedAt) throw bad('Kaynak kategori bulunamadı.');
+    }
+    if (f.items?.length) {
+      const ids = f.items.map((i) => i.menuItemId);
+      if (new Set(ids).size !== ids.length) throw bad('Aynı ürün bölümde iki kez var.');
+      const rows = await tx.posMenuItem.findMany({ where: { id: { in: ids }, businessId }, select: { id: true, kind: true, name: true } });
+      if (rows.length !== ids.length) throw bad('Bileşenlerde bu işletmeye ait olmayan ürün var.');
+      const set = rows.find((r) => r.kind === 'SET');
+      if (set) throw bad(`${set.name} menü ürünü; menünün içine menü konamaz.`);
+      const defaults = f.items.filter((i) => i.isDefault && i.active !== false).length;
+      if (defaults > f.maxSelect) throw bad(`Varsayılan bileşen sayısı en çok seçimi (${f.maxSelect}) aşıyor.`);
+    }
+  }
+
+  private async syncSlotItems(tx: Tx, access: Access, slotId: string, items: SlotItemInputDto[]) {
+    await tx.posSetMenuSlotItem.deleteMany({ where: { slotId } });
+    for (const [i, it] of items.entries()) {
+      await tx.posSetMenuSlotItem.create({ data: { accountId: access.accountId, slotId, menuItemId: it.menuItemId, priceDelta: it.priceDelta ?? 0, isDefault: it.isDefault ?? false, active: it.active ?? true, sortOrder: i } });
+    }
+  }
+
+  createSlot(access: Access, dto: CreateSlotDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
+      const f = { minSelect: dto.minSelect ?? 1, maxSelect: dto.maxSelect ?? Math.max(1, dto.minSelect ?? 1), sourceCategoryId: dto.sourceCategoryId ?? null, items: dto.items ?? [] };
+      await this.checkSlot(tx, dto.businessId, f);
+      const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
+      const s = await tx.posSetMenuSlot.create({
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, minSelect: f.minSelect, maxSelect: f.maxSelect, allowRepeat: dto.allowRepeat ?? false, sourceCategoryId: f.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+      });
+      await this.syncSlotItems(tx, access, s.id, f.items);
+      await audit(tx, access, { action: 'pos.set_slot_created', entityType: 'PosSetMenuSlot', entityId: s.id, meta: { name: s.name } });
+      return { id: s.id };
+    });
+  }
+
+  updateSlot(access: Access, id: string, dto: UpdateSlotDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await tx.posSetMenuSlot.findUnique({ where: { id } });
+      if (!s) throw new NotFoundException('Menü bölümü bulunamadı.');
+      this.assertBusiness(access, s.businessId);
+      const f = { minSelect: dto.minSelect ?? s.minSelect, maxSelect: dto.maxSelect ?? s.maxSelect, sourceCategoryId: dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : s.sourceCategoryId, items: dto.items };
+      await this.checkSlot(tx, s.businessId, f);
+      await tx.posSetMenuSlot.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
+          minSelect: f.minSelect,
+          maxSelect: f.maxSelect,
+          ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),
+          sourceCategoryId: f.sourceCategoryId,
+          ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (s.archivedAt ?? new Date()) : null } : {}),
+          updatedByName: await actorName(tx, access),
+        },
+      });
+      if (dto.items) await this.syncSlotItems(tx, access, id, dto.items);
+      await audit(tx, access, { action: dto.archived ? 'pos.set_slot_archived' : 'pos.set_slot_updated', entityType: 'PosSetMenuSlot', entityId: id, meta: { name: dto.name ?? s.name } });
+      return { id };
+    });
+  }
+
+  copySlot(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const s = await tx.posSetMenuSlot.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: 'asc' } } } });
+      if (!s) throw new NotFoundException('Menü bölümü bulunamadı.');
+      this.assertBusiness(access, s.businessId);
+      const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: s.businessId }, _max: { sortOrder: true } });
+      const copy = await tx.posSetMenuSlot.create({
+        data: { accountId: access.accountId, businessId: s.businessId, name: `${s.name} (kopya)`.slice(0, 60), prompt: s.prompt, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, sourceCategoryId: s.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+      });
+      await this.syncSlotItems(tx, access, copy.id, s.items);
+      await audit(tx, access, { action: 'pos.set_slot_copied', entityType: 'PosSetMenuSlot', entityId: copy.id, meta: { from: s.id, name: copy.name } });
+      return { id: copy.id };
+    });
+  }
+
+  reorderSlots(access: Access, dto: ReorderDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.posSetMenuSlot.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
+      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan bölüm var.');
+      for (const [i, id] of dto.ids.entries()) await tx.posSetMenuSlot.update({ where: { id }, data: { sortOrder: i } });
+      return { ok: true };
+    });
+  }
+
+  /** Menü ürününün bölümleri (tam liste, sırasıyla) ve alternatif grupları. */
+  setItemSlots(access: Access, itemId: string, dto: ItemSetSlotsDto) {
+    return this.db.run(access, async (tx) => {
+      const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { id: true, businessId: true, kind: true, name: true } });
+      if (!item) throw new NotFoundException('Ürün bulunamadı.');
+      this.assertBusiness(access, item.businessId);
+      if (item.kind !== 'SET') throw bad('Önce ürünü menü ürünü yapın.');
+      const ids = dto.slots.map((s) => s.slotId);
+      if (new Set(ids).size !== ids.length) throw bad('Aynı bölüm iki kez eklenmiş.');
+      const slots = await tx.posSetMenuSlot.findMany({ where: { id: { in: ids }, businessId: item.businessId }, select: { id: true } });
+      if (slots.length !== ids.length) throw bad('Listede bu işletmeye ait olmayan bölüm var.');
+      const alt = new Map<string, number>();
+      for (const s of dto.slots) if (s.alternativeGroup?.trim()) alt.set(s.alternativeGroup.trim(), (alt.get(s.alternativeGroup.trim()) ?? 0) + 1);
+      const lonely = [...alt].find(([, n]) => n < 2);
+      if (lonely) throw bad(`"${lonely[0]}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.`);
+      await tx.posSetMenuItemSlot.deleteMany({ where: { setItemId: itemId } });
+      for (const [i, s] of dto.slots.entries()) await tx.posSetMenuItemSlot.create({ data: { accountId: access.accountId, setItemId: itemId, slotId: s.slotId, alternativeGroup: s.alternativeGroup?.trim() || null, sortOrder: i } });
+      await audit(tx, access, { action: 'pos.item_set_slots_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, slots: ids.length } });
+      return { itemId, slots: dto.slots.map((s) => ({ slotId: s.slotId, alternativeGroup: s.alternativeGroup?.trim() || null })) };
+    });
+  }
+
+  // ---- Hazır notlar ----
+
+  notes(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.posNotePreset.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }] });
+      return { notes: rows.map((n) => ({ id: n.id, text: n.text, sortOrder: n.sortOrder, archived: !!n.archivedAt })) };
+    });
+  }
+
+  createNote(access: Access, dto: CreateNotePresetDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
+      await this.uniqueNote(tx, dto.businessId, dto.text, null);
+      const max = await tx.posNotePreset.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
+      const n = await tx.posNotePreset.create({ data: { accountId: access.accountId, businessId: dto.businessId, text: dto.text, sortOrder: (max._max.sortOrder ?? -1) + 1 } });
+      await audit(tx, access, { action: 'pos.note_preset_created', entityType: 'PosNotePreset', entityId: n.id, meta: { text: n.text } });
+      return { id: n.id, text: n.text, sortOrder: n.sortOrder, archived: false };
+    });
+  }
+
+  private async uniqueNote(tx: Tx, businessId: string, text: string, exceptId: string | null) {
+    const hit = await tx.posNotePreset.findFirst({ where: { businessId, archivedAt: null, text: { equals: text, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    if (hit) throw bad('Bu not zaten listede.');
+  }
+
+  updateNote(access: Access, id: string, dto: UpdateNotePresetDto) {
+    return this.db.run(access, async (tx) => {
+      const n = await tx.posNotePreset.findUnique({ where: { id } });
+      if (!n) throw new NotFoundException('Not bulunamadı.');
+      this.assertBusiness(access, n.businessId);
+      const restoring = dto.archived === false && !!n.archivedAt;
+      if (dto.text !== undefined || restoring) await this.uniqueNote(tx, n.businessId, dto.text ?? n.text, id);
+      const row = await tx.posNotePreset.update({
+        where: { id },
+        data: { ...(dto.text !== undefined ? { text: dto.text } : {}), ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (n.archivedAt ?? new Date()) : null } : {}) },
+      });
+      await audit(tx, access, { action: dto.archived ? 'pos.note_preset_archived' : 'pos.note_preset_updated', entityType: 'PosNotePreset', entityId: id, meta: { text: row.text } });
+      return { id: row.id, text: row.text, sortOrder: row.sortOrder, archived: !!row.archivedAt };
+    });
+  }
+
+  reorderNotes(access: Access, dto: ReorderDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.posNotePreset.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
+      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan not var.');
+      for (const [i, id] of dto.ids.entries()) await tx.posNotePreset.update({ where: { id }, data: { sortOrder: i } });
+      return { ok: true };
+    });
+  }
+}
+
+function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {
+  if (kind === 'PORTION') return { kind, minSelect: minSelect ?? 1, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
+  return { kind: 'OPTION', minSelect: minSelect ?? 0, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
+}
+
+const optionRule = (o: OptionInputDto) => ({ name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, barcode: o.barcode ?? null });
+
+type RecipeData = Awaited<ReturnType<typeof loadRecipeData>>;
+
+/** Menü reçetelerinin opsiyonları: kimlik, okunur ad ("Latte › Süt › Yulaf"), satış anahtarı ve maliyet. */
+function* stockOptionList(data: RecipeData) {
+  for (const r of data.menuByKey.values()) {
+    if (r.archivedAt || r.ignored) continue;
+    const c = recipeCost(toShape(r), data.lookup);
+    for (const g of r.groups) for (const o of g.options) yield { id: o.id, label: `${r.name} › ${g.name} › ${o.name}`, saleKey: o.saleKey, cost: c.optionCosts[o.id] ?? null };
+  }
+}
+
+function stockOptionIndex(data: RecipeData) {
+  const out = new Map<string, { optionId: string; label: string; cost: number | null }>();
+  for (const o of stockOptionList(data)) if (o.saleKey && !out.has(o.saleKey)) out.set(o.saleKey, { optionId: o.id, label: o.label, cost: o.cost });
+  return out;
+}

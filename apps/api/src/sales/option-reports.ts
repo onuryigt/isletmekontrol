@@ -1,0 +1,226 @@
+/**
+ * POS-2: seçenek ve set menü raporları (Kardo'daki dört raporun karşılığı ve
+ * fazlası). Satış ekranının adisyon satırlarından okunur: seçim grubu,
+ * seçenek, porsiyon ve menü bölümü bilgisi yalnız orada vardır. Kapsam ve
+ * iş günü satış kaydından (`sales`) gelir; yalnız tamamlanmış fişler sayılır.
+ *
+ *  - option-sales     Seçim grubu satışları: grup › seçenek; adet, ek ciro, grup içi pay.
+ *  - product-options  Ürün opsiyonları: ürün › grup › seçenek; seçilme oranı.
+ *  - set-components   Menü bileşenleri: menü › bölüm › bileşen; adet, pay, fark cirosu.
+ *  - option-groups    Seçim grupları: tanım (tür, tekli/çoklu, en az/en çok, ürün
+ *                     sayısı) ve dönemdeki seçim adedi ile ek ciro.
+ */
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import type { Card, Col, ColKind, ReportResult, Row } from './sales-depth.service';
+
+const sql = Prisma.sql;
+type Sql = Prisma.Sql;
+
+export interface OptionReportCtx {
+  tx: Tx;
+  /** Satış kaydı süzgeci (kapsam, iş günü, tamamlandı). `s` takma adıyla. */
+  where: Sql;
+  businessIds: string[];
+  groupBy?: string;
+  q?: string;
+  limit: number;
+}
+
+const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
+const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
+const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
+const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, '\\$&')}%`;
+
+/** Tamamlanmış satışların POS adisyon satırları. */
+const LINES = sql`FROM sales s
+  JOIN branches br ON br.id = s.branch_id
+  JOIN businesses b ON b.id = s.business_id
+  JOIN pos_tickets t ON t.sale_id = s.id
+  JOIN pos_ticket_lines l ON l.ticket_id = t.id AND l.removed_at IS NULL`;
+
+/** Seçim grubunun türü: porsiyon, zorunlu ya da isteğe bağlı. */
+const GROUP_TYPE = sql`CASE WHEN g.kind = 'PORTION' OR l.kind = 'PORTION' THEN 'portion' WHEN COALESCE(g.min_select, 0) > 0 THEN 'required' ELSE 'optional' END`;
+const TYPE_LABEL: Record<string, string> = { portion: 'Porsiyon', required: 'Zorunlu', optional: 'İsteğe bağlı' };
+
+function tab(groupBy: string | undefined): Sql {
+  if (groupBy === 'required' || groupBy === 'optional' || groupBy === 'portion') return sql`${GROUP_TYPE} = ${groupBy}`;
+  return sql`TRUE`;
+}
+
+/** Seçimin ek cirosu: seçenekte kendi tutarı, porsiyonda farkı × adet (ürün fiyatına katılmış). */
+const EXTRA = sql`(CASE WHEN l.kind = 'PORTION' THEN ROUND(l.price_delta * l.quantity) ELSE l.total END)`;
+
+export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
+  const search = ctx.q?.trim() ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
+      COALESCE(SUM(l.quantity), 0)::float8 AS quantity, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra,
+      COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines
+    ${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${search}
+    GROUP BY 1, 2, 3 ORDER BY 1, quantity DESC, 2 LIMIT ${ctx.limit}`);
+  const groupQty = new Map<string, number>();
+  for (const r of raw) groupQty.set(String(r.grp), (groupQty.get(String(r.grp)) ?? 0) + num(r.quantity));
+  const rows = raw.map((r) => ({
+    group: r.grp,
+    option: r.option,
+    type: TYPE_LABEL[String(r.type)] ?? r.type,
+    quantity: qty(r.quantity),
+    share: pct(num(r.quantity), groupQty.get(String(r.grp)) ?? 0),
+    extra: num(r.extra),
+    avgExtra: num(r.quantity) ? Math.round(num(r.extra) / num(r.quantity)) : 0,
+    receipts: num(r.receipts),
+  }));
+  const total = rows.reduce((a, r) => a + r.quantity, 0);
+  const extra = rows.reduce((a, r) => a + r.extra, 0);
+  const top = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
+  return {
+    columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
+    rows,
+    totals: rows.length ? { group: 'Toplam', quantity: qty(total), extra, receipts: null } : null,
+    cards: [
+      { key: 'quantity', label: 'Seçim adedi', value: qty(total), kind: 'number' },
+      { key: 'extra', label: 'Seçeneklerden ek ciro', value: extra, kind: 'money', hint: 'Porsiyon farkı dahil' },
+      { key: 'top', label: 'En çok seçilen', value: top ? `${top.option} (${top.group})` : null, kind: 'text' },
+    ],
+    notes: ['Yalnız satış ekranında (POS) satılan ve tamamlanan fişler. Porsiyonun ek cirosu fiyat farkı × adettir; küçük boy eksi yazar.'],
+  };
+}
+
+export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult> {
+  const search = ctx.q?.trim() ? sql`(COALESCE(mi.name, p.name) ILIKE ${like(ctx.q)} OR l.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    WITH sold AS (
+      SELECT pl.menu_item_id, COALESCE(SUM(pl.quantity), 0)::float8 AS qty
+      FROM sales s JOIN pos_tickets t ON t.sale_id = s.id JOIN pos_ticket_lines pl ON pl.ticket_id = t.id AND pl.removed_at IS NULL
+      JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id
+      WHERE ${ctx.where} AND pl.kind IN ('ITEM', 'COMPONENT') AND pl.menu_item_id IS NOT NULL
+      GROUP BY 1
+    )
+    SELECT COALESCE(mi.name, p.name) AS product, COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
+      COALESCE(SUM(l.quantity), 0)::float8 AS quantity, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra,
+      MAX(sold.qty)::float8 AS product_qty, BOOL_OR(p.kind = 'COMPONENT') AS in_set
+    ${LINES}
+    JOIN pos_ticket_lines p ON p.id = l.parent_line_id
+    LEFT JOIN pos_menu_items mi ON mi.id = p.menu_item_id
+    LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
+    LEFT JOIN sold ON sold.menu_item_id = p.menu_item_id
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${search}
+    GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
+  const rows = raw.map((r) => {
+    const productQty = num(r.product_qty);
+    // Seçim oranı: seçeneğin seçildiği ürün adedi / ürünün satılan adedi (tekrarlı seçimde 100'ü geçebilir).
+    return {
+      product: r.product,
+      group: r.grp,
+      option: r.option,
+      type: TYPE_LABEL[String(r.type)] ?? r.type,
+      quantity: qty(r.quantity),
+      productQty: qty(productQty),
+      rate: pct(num(r.quantity), productQty),
+      extra: num(r.extra),
+      inSet: !!r.in_set,
+    };
+  });
+  return {
+    columns: [c('product', 'Ürün'), c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), c('productQty', 'Ürün adedi', 'number'), c('rate', 'Seçilme oranı', 'percent'), c('extra', 'Ek ciro', 'money'), c('inSet', 'Menüde de', 'bool')],
+    rows,
+    totals: rows.length ? { product: 'Toplam', quantity: qty(rows.reduce((a, r) => a + r.quantity, 0)), extra: rows.reduce((a, r) => a + r.extra, 0) } : null,
+    cards: [
+      { key: 'products', label: 'Seçenekli ürün', value: new Set(rows.map((r) => String(r.product))).size, kind: 'number' },
+      { key: 'extra', label: 'Ek ciro', value: rows.reduce((a, r) => a + r.extra, 0), kind: 'money' },
+    ],
+    notes: ['Seçilme oranı: seçeneğin adedi / ürünün aynı dönemde satılan adedi (menü içinde satılanlar dahil).'],
+  };
+}
+
+export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult> {
+  const search = ctx.q?.trim() ? sql`(p.name ILIKE ${like(ctx.q)} OR l.name ILIKE ${like(ctx.q)} OR l.slot_name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT COALESCE(mi.name, p.name) AS menu, COALESCE(l.slot_name, 'Bölümsüz') AS slot, l.name AS component,
+      COALESCE(SUM(l.quantity), 0)::float8 AS quantity,
+      COALESCE(SUM(ROUND(l.price_delta * l.quantity)), 0)::float8 AS delta,
+      COALESCE(SUM(l.total), 0)::float8 AS revenue,
+      COUNT(DISTINCT p.id)::int AS menus
+    ${LINES}
+    JOIN pos_ticket_lines p ON p.id = l.parent_line_id
+    LEFT JOIN pos_menu_items mi ON mi.id = p.menu_item_id
+    WHERE ${ctx.where} AND l.kind = 'COMPONENT' AND ${search}
+    GROUP BY 1, 2, 3 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
+  const menuQty = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT COALESCE(mi.name, l.name) AS menu, COALESCE(SUM(l.quantity), 0)::float8 AS qty, COALESCE(SUM(sub.total), 0)::float8 AS revenue
+    ${LINES} LEFT JOIN pos_menu_items mi ON mi.id = l.menu_item_id
+    LEFT JOIN LATERAL (SELECT SUM(x.total) AS total FROM pos_ticket_lines x WHERE x.parent_line_id = l.id AND x.removed_at IS NULL) sub ON TRUE
+    WHERE ${ctx.where} AND l.kind = 'SET' GROUP BY 1`);
+  const setQty = new Map(menuQty.map((r) => [String(r.menu), num(r.qty)]));
+  const slotQty = new Map<string, number>();
+  for (const r of raw) slotQty.set(`${r.menu}|${r.slot}`, (slotQty.get(`${r.menu}|${r.slot}`) ?? 0) + num(r.quantity));
+  const rows = raw.map((r) => ({
+    menu: r.menu,
+    slot: r.slot,
+    component: r.component,
+    quantity: qty(r.quantity),
+    share: pct(num(r.quantity), slotQty.get(`${r.menu}|${r.slot}`) ?? 0),
+    perMenu: setQty.get(String(r.menu)) ? Math.round((num(r.quantity) / setQty.get(String(r.menu))!) * 100) / 100 : null,
+    delta: num(r.delta),
+    revenue: num(r.revenue),
+  }));
+  const cards: Card[] = [
+    { key: 'menus', label: 'Satılan menü', value: qty(menuQty.reduce((a, r) => a + num(r.qty), 0)), kind: 'number' },
+    { key: 'revenue', label: 'Menü cirosu', value: menuQty.reduce((a, r) => a + num(r.revenue), 0), kind: 'money' },
+    { key: 'delta', label: 'Fiyat farkı cirosu', value: rows.reduce((a, r) => a + r.delta, 0), kind: 'money', hint: 'Fark ödenen bileşenlerden' },
+  ];
+  return {
+    columns: [c('menu', 'Menü'), c('slot', 'Bölüm'), c('component', 'Bileşen'), c('quantity', 'Adet', 'number'), c('share', 'Bölüm içi pay', 'percent'), c('perMenu', 'Menü başına', 'number'), c('delta', 'Fiyat farkı', 'money'), c('revenue', 'Paylaştırılan ciro', 'money')],
+    rows,
+    totals: rows.length ? { menu: 'Toplam', quantity: qty(rows.reduce((a, r) => a + r.quantity, 0)), delta: rows.reduce((a, r) => a + r.delta, 0), revenue: rows.reduce((a, r) => a + r.revenue, 0) } : null,
+    cards,
+    notes: ['Menü fiyatı bileşenlere liste fiyatları oranında paylaştırılır; "Paylaştırılan ciro" bileşenin bu payı ve fiyat farkıdır. Satış sayıları raporunda bu adetler "Menü içinde" sütunundadır.'],
+  };
+}
+
+export async function optionGroups(ctx: OptionReportCtx): Promise<ReportResult> {
+  if (!ctx.businessIds.length) return { columns: [], rows: [] };
+  const search = ctx.q?.trim() ? sql`(g.name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_options o WHERE o.group_id = g.id AND o.name ILIKE ${like(ctx.q)}))` : sql`TRUE`;
+  const typeOf = sql`CASE WHEN g.kind = 'PORTION' THEN 'portion' WHEN g.min_select > 0 THEN 'required' ELSE 'optional' END`;
+  const tabSql = ctx.groupBy === 'required' || ctx.groupBy === 'optional' || ctx.groupBy === 'portion' ? sql`${typeOf} = ${ctx.groupBy}` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    WITH used AS (
+      SELECT l.option_group_id AS gid, COALESCE(SUM(l.quantity), 0)::float8 AS qty, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra, COUNT(DISTINCT l.parent_line_id)::int AS lines
+      ${LINES} WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND l.option_group_id IS NOT NULL GROUP BY 1
+    )
+    SELECT g.id, g.name, ${typeOf} AS type, g.min_select, g.max_select, g.allow_repeat, g.archived_at IS NOT NULL AS archived, bz.name AS business,
+      (SELECT COUNT(*) FROM pos_options o WHERE o.group_id = g.id AND o.archived_at IS NULL)::int AS options,
+      (SELECT COUNT(*) FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL WHERE x.group_id = g.id)::int AS products,
+      COALESCE(u.qty, 0)::float8 AS qty, COALESCE(u.extra, 0)::float8 AS extra, COALESCE(u.lines, 0)::int AS lines
+    FROM pos_option_groups g JOIN businesses bz ON bz.id = g.business_id LEFT JOIN used u ON u.gid = g.id
+    WHERE g.business_id = ANY(${ctx.businessIds}::uuid[]) AND ${tabSql} AND ${search}
+    ORDER BY g.archived_at IS NOT NULL, g.sort_order, g.name LIMIT ${ctx.limit}`);
+  const multi = ctx.businessIds.length > 1;
+  const rows = raw.map((r) => ({
+    name: r.name,
+    ...(multi ? { business: r.business } : {}),
+    type: TYPE_LABEL[String(r.type)] ?? r.type,
+    mode: num(r.max_select) === 1 ? 'Tekli' : 'Çoklu',
+    limits: `${num(r.min_select)} / ${r.max_select === null ? 'sınırsız' : num(r.max_select)}${r.allow_repeat ? ' · tekrar' : ''}`,
+    options: num(r.options),
+    products: num(r.products),
+    lines: num(r.lines),
+    quantity: qty(r.qty),
+    extra: num(r.extra),
+    status: r.archived ? 'Arşivde' : 'Aktif',
+  }));
+  return {
+    columns: [c('name', 'Seçim grubu'), ...(multi ? [c('business', 'İşletme')] : []), c('type', 'Tür'), c('mode', 'Seçim'), c('limits', 'En az / en çok'), c('options', 'Seçenek', 'number'), c('products', 'Ürün', 'number'), c('lines', 'Seçildiği kalem', 'number'), c('quantity', 'Seçim adedi', 'number'), c('extra', 'Ek ciro', 'money'), c('status', 'Durum')],
+    rows,
+    cards: [
+      { key: 'groups', label: 'Seçim grubu', value: rows.filter((r) => r.status === 'Aktif').length, kind: 'number' },
+      { key: 'unused', label: 'Ürüne bağlı olmayan', value: rows.filter((r) => r.status === 'Aktif' && r.products === 0).length, kind: 'number', hint: 'Satış ekranında hiç görünmez' },
+      { key: 'idle', label: 'Dönemde hiç seçilmeyen', value: rows.filter((r) => r.status === 'Aktif' && r.products > 0 && r.quantity === 0).length, kind: 'number' },
+    ],
+    notes: ['Tanımlar bugünkü haliyle; seçim adedi ve ek ciro seçilen dönemin tamamlanmış satış ekranı fişlerinden.'],
+  };
+}

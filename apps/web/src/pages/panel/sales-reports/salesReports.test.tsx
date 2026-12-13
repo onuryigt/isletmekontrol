@@ -459,3 +459,30 @@ describe('57. aşama: günler yan yana satırları, masasız sekmesi, ürün sü
     expect(screen.getByRole('region', { name: 'Satış türüne göre' })).toBeInTheDocument();
   });
 });
+
+describe('POS-2: seçim grubu raporları', () => {
+  const optionCatalog: CatalogEntry[] = [
+    ...catalog,
+    { slug: 'option-sales', title: 'Seçim grubu satışları', group: 'Seçenek ve menü', description: 'Hangi seçenek kaç kez seçildi.', filters: ['range', 'groupBy', 'q'] },
+    { slug: 'set-components', title: 'Menü bileşenleri', group: 'Seçenek ve menü', description: 'Set menü bileşenleri.', filters: ['range', 'q'] },
+  ];
+  const report: SalesReport = {
+    slug: 'option-sales', title: 'Seçim grubu satışları', description: '', paged: false, limit: 100, offset: 0, branchCount: 1, generatedAt: '2026-12-13T09:00:00Z',
+    range: { fromDay: '2026-12-01', toDay: '2026-12-13' },
+    columns: [{ key: 'group', label: 'Grup', kind: 'text' }, { key: 'option', label: 'Seçenek', kind: 'text' }, { key: 'required', label: 'Zorunlu', kind: 'bool' }, { key: 'qty', label: 'Adet', kind: 'number' }],
+    rows: [{ group: 'Boy', option: 'Büyük', required: true, qty: 12 }],
+  };
+
+  it('katalogda "Seçenek ve menü" grubu; tür sekmesi Tümü/Zorunlu/İsteğe bağlı/Porsiyon ve sorguya yazılır', async () => {
+    const { api } = renderApp('/panel/satis-raporlari', { ...signedIn, routes: routes({ 'GET /sales-reports': optionCatalog, 'GET /sales-reports/option-sales': report }) });
+    expect(await screen.findByRole('region', { name: 'Seçenek ve menü' })).toHaveTextContent('Seçim grubu satışları');
+
+    await userEvent.click(screen.getByRole('link', { name: /Seçim grubu satışları/ }));
+    const table = await screen.findByRole('table', { name: 'Seçim grubu satışları' });
+    expect(within(table).getByText('Evet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Kırılım' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Tümü', 'Zorunlu', 'İsteğe bağlı', 'Porsiyon']);
+    await userEvent.click(screen.getByRole('option', { name: 'Porsiyon' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/option-sales').at(-1)!.query.get('groupBy')).toBe('portion'));
+  });
+});
