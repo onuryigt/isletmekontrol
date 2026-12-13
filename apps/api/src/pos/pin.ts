@@ -1,0 +1,76 @@
+/**
+ * Personel PIN'i ve terminal personel oturumu (POS-1).
+ *
+ * PIN 4-6 rakamdır, parola gibi scrypt özetiyle saklanır. Tahmin edilmesi
+ * kolay PIN'ler (hep aynı rakam, ardışık) kabul edilmez. 5 hatalı denemede
+ * PIN 15 dakika kilitlenir; yönetici PIN'i yenileyerek kilidi açar.
+ *
+ * Personel oturumu, terminale ve kişiye bağlı, imzalı kısa ömürlü bir
+ * jetondur. Jeton PIN'in özetinden türeyen bir sürüm taşır: PIN değişince
+ * o kişinin bütün terminal oturumları kendiliğinden düşer.
+ */
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+
+export const PIN_MAX_FAILS = 5;
+export const PIN_LOCK_MS = 15 * 60_000;
+export const SESSION_TTL_MS = 12 * 60 * 60_000;
+
+/** PIN'in kurala uymadığı durumda Türkçe neden; uygunsa `null`. */
+export function pinProblem(pin: string): string | null {
+  if (!/^\d{4,6}$/.test(pin)) return 'PIN 4 ile 6 arasında rakamdan oluşmalı.';
+  if (/^(\d)\1+$/.test(pin)) return 'PIN aynı rakamın tekrarı olamaz.';
+  const digits = [...pin].map(Number);
+  const asc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 1) % 10);
+  const desc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 9) % 10);
+  if (asc || desc) return 'PIN ardışık rakamlardan oluşamaz (ör. 1234).';
+  return null;
+}
+
+/** Oturum jetonundaki PIN sürümü: PIN özetinin kısa özeti. */
+export function pinVersion(pinHash: string): string {
+  return createHash('sha256').update(pinHash).digest('base64url').slice(0, 10);
+}
+
+export interface StaffSessionClaims {
+  /** Hesap. */
+  a: string;
+  /** Terminal. */
+  t: string;
+  /** Üyelik. */
+  m: string;
+  /** PIN sürümü. */
+  v: string;
+  /** Bitiş (ms). */
+  exp: number;
+}
+
+export const SESSION_PREFIX = 'pss_';
+
+function secret(): string {
+  const s = process.env.POS_SESSION_SECRET || process.env.JWT_SECRET;
+  if (!s) throw new Error('JWT_SECRET tanımlı değil.');
+  return `pos-session:${s}`;
+}
+
+export function signStaffSession(c: StaffSessionClaims): string {
+  const body = Buffer.from(JSON.stringify(c)).toString('base64url');
+  const sig = createHmac('sha256', secret()).update(body).digest('base64url');
+  return `${SESSION_PREFIX}${body}.${sig}`;
+}
+
+/** İmza ve süre doğruysa içerik; değilse `null`. */
+export function verifyStaffSession(token: unknown, now = Date.now()): StaffSessionClaims | null {
+  if (typeof token !== 'string' || !token.startsWith(SESSION_PREFIX) || token.length > 600) return null;
+  const [body, sig] = token.slice(SESSION_PREFIX.length).split('.');
+  if (!body || !sig) return null;
+  const expected = createHmac('sha256', secret()).update(body).digest();
+  const given = Buffer.from(sig, 'base64url');
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const c = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as StaffSessionClaims;
+    if (typeof c.exp !== 'number' || c.exp <= now || !c.a || !c.t || !c.m || !c.v) return null;
+    return c;
+  } catch {
+    return null;
+  }
+}
