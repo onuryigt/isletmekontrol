@@ -2198,3 +2198,124 @@ export interface ShiftWeekSummary {
   missingRates: { membershipId: string; personName: string }[];
   totals: { plannedMinutes: number; plannedCost: number | null; expectedNet: number | null; ratio: number | null; overLimit: number };
 }
+
+// ---- Personel kartı ve kişi listesi özeti ----
+
+export type MemberNowState = 'WORKING' | 'ON_BREAK' | 'ON_LEAVE' | 'OFF';
+
+export interface MemberNow {
+  state: MemberNowState;
+  since: string | null;
+  branchName: string | null;
+  leaveType: LeaveType | null;
+}
+
+export interface MemberOverviewRow {
+  membershipId: string;
+  now: MemberNow;
+  workedMinutes: number;
+  plannedMinutes: number;
+  late: number;
+  absent: number;
+}
+
+export interface MembersOverview {
+  month: string | null;
+  people: MemberOverviewRow[];
+}
+
+export type ProfileDayStatus = 'ON_TIME' | 'LATE' | 'ABSENT' | 'LEAVE' | 'PLANNED' | 'EXTRA' | 'NONE';
+
+export interface ProfileDay {
+  date: string;
+  workedMinutes: number;
+  plannedMinutes: number;
+  status: ProfileDayStatus;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  leaveType: LeaveType | null;
+  missingClockOut: boolean;
+}
+
+export interface ProfileLeave {
+  id: string;
+  type: LeaveType;
+  status: LeaveStatus;
+  startDate: string;
+  endDate: string;
+  days: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ProfileRate {
+  payType: PayType;
+  amount: number;
+  monthlyHours: number;
+  effectiveFrom: string;
+}
+
+export interface MemberProfile {
+  month: string;
+  today: string;
+  timeZone: string;
+  person: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+    status: MembershipStatus;
+    role: { id: string; name: string; isOwner: boolean };
+    units: { businessId: string | null; branchId: string | null; label: string }[];
+    allBranches: boolean;
+    memberSince: string;
+    self: boolean;
+  };
+  visible: { attendance: boolean; shifts: boolean; leaves: boolean; pay: boolean; sales: boolean; tasks: boolean };
+  now: MemberNow | null;
+  attendance: {
+    workedMinutes: number;
+    plannedMinutes: number;
+    workedDays: number;
+    breakMinutes: number;
+    missingClockOut: number;
+    shifts: { total: number; onTime: number; late: number; absent: number; onLeave: number; pending: number; earlyLeave: number; lateMinutes: number; earlyLeaveMinutes: number };
+    punctualityPct: number | null;
+    averageLateMinutes: number;
+    days: ProfileDay[];
+    trend: { month: string; workedMinutes: number; plannedMinutes: number }[];
+  } | null;
+  recent: {
+    id: string;
+    branchId: string;
+    branchName: string;
+    clockInAt: string;
+    clockOutAt: string | null;
+    netMinutes: number;
+    breakMinutes: number;
+    missingClockOut: boolean;
+    method: string;
+    manual: boolean;
+  }[] | null;
+  upcoming: { id: string; branchId: string; branchName: string; startsAt: string; endsAt: string; note: string | null }[] | null;
+  leaves: {
+    year: number;
+    usedByType: { type: LeaveType; days: number }[];
+    usedDays: number;
+    pending: ProfileLeave[];
+    upcoming: ProfileLeave[];
+    history: ProfileLeave[];
+  } | null;
+  pay: { current: ProfileRate | null; upcoming: ProfileRate | null; monthCost: number; plannedCost: number; missingRate: boolean } | null;
+  sales: {
+    net: number;
+    receipts: number;
+    averageReceipt: number | null;
+    rank: number | null;
+    teamSize: number;
+    teamAverageNet: number | null;
+    days: { date: string; net: number }[];
+    topProducts: { name: string; quantity: number; revenue: number }[];
+  } | null;
+  tasks: { doneThisMonth: number; open: number; overdue: number } | null;
+}

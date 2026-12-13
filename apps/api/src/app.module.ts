@@ -32,6 +32,7 @@ import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { TokenVerifier } from './common/token-verifier';
 import { PrismaService } from './db/prisma.service';
 import { MembersController } from './members/members.controller';
+import { MemberProfileService } from './members/member-profile.service';
 import { MembersService } from './members/members.service';
 import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
@@ -109,6 +110,7 @@ function jwtSecret() {
     BusinessesService,
     RolesService,
     MembersService,
+    MemberProfileService,
     TokenVerifier,
     PasswordResetService,
     EmailVerificationService,
