@@ -89,3 +89,30 @@ Kayıt: Kardo'da yeni kayıt açılmadı. Kod kopyalanmadı; kaynak haritası is
 - **POS-4/8:** uzaktan onay isteği (`pos_action_requests`) ve onay ayarları ayrı kaynak; bizde de iptal, ikram ve indirim bu akışa bağlanmalı. Kardo'da UI sebep sormasa da raporlar (ikram, iptal, fiyat değişikliği) var.
 - **POS-8:** kapanış bankaları, açılış kayıtları ve tutar uyuşmazlığı raporu bizde de olmalı.
 - **POS-7:** Kardo'nun paket platformu listesi (Getir, Yemek Sepeti, Trendyol, Migros, Fuudy, Delivery Hero ve kuryeler) karşılaştırma hedefi.
+
+## Yapılmayanlar
+
+1. **Oturumlu panel sayfalarının REA ile incelenmesi** (yeni panelin POS'a bağlı sayfaları: cihazlar, yazıcılar, istasyonlar, onay ayarları, fiş şablonu, kasa kapanışları, raporlar)
+   - Durum: yapılmadı.
+   - Neden: giriş gerekiyor, ajan giriş yapmaz. İşletme sahibinin açık Chrome'una REA bağlanamıyor (hata ayıklama kapısı yok).
+   - Gereken: hazırlanan ayrı Chrome penceresinde (yerel kapı 9334, ayrı profil, `venue.kardopos.com` sekmesi açık) işletme sahibi giriş yapar. Ardından REA `inspect_web_page` ve `observe_web_session` ile sayfaları ve ağ trafiğini yakalar.
+2. **Satış ekranının PIN sonrası ekranlarının REA ile yakalanması** (masalar, adisyon, ödeme, kasa)
+   - Durum: yapılmadı.
+   - Neden: PIN gerekiyor, ajan PIN girmez.
+   - Gereken: aynı penceredeki `kardoapp.com/pos_react` sekmesine işletme sahibi PIN girer. Ardından REA sayfayı ve ağ trafiğini pasif olarak yakalar. Yeni deneme kaydı gerekirse işletme sahibinin verdiği izin içinde açılıp kapatılır.
+3. **Yeni panelin ekran (UI) rotaları**
+   - Durum: yapılmadı.
+   - Neden: tembel yüklenen parçalar girişsiz sayfada inmiyor; REA yalnız API yollarını verdi.
+   - Gereken: girişten sonra paneldeki menüler gezilirken `analyze_web_bundle` yeniden çalıştırılır.
+4. **Paneldeki tek parçanın anlamsal analizi**
+   - Durum: yapılmadı.
+   - Neden: 4,19 M durum sınırını aştı.
+   - Gereken: sınırı en çoğa (8,39 M) ve belleği 16 GB'a çıkarıp o parçayla yeniden denemek. Mac belleği yetmeyebilir.
+5. **Kaynak haritasıyla derin analiz**
+   - Durum: yapılmadı, bilerek.
+   - Neden: kaynak haritası Kardo'nun kaynak kodunu verir; kopyalama yasağı.
+   - Gereken: yok, yapılmayacak.
+6. **Hopper ve Ghidra ile yerel ikili analizi** (APK içindeki yerel kütüphaneler)
+   - Durum: yapılmadı.
+   - Neden: bu turun hedefi web POS ve panel. Mevcut Ghidra 12.1.4, REA'nın istediği 12.2'nin altında.
+   - Gereken: APK'nın yerel parçaları incelenecekse Ghidra 12.2 kurulumu ya da Hopper'ın deneme modunda açılması.
