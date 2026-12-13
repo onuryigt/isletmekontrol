@@ -15,6 +15,7 @@ const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then
 const PosOptionsPage = lazy(() => import('../panel/pos/PosOptionsPage').then((m) => ({ default: m.PosOptionsPage })));
 const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => ({ default: m.PosFloorPage })));
 const PosSettingsPage = lazy(() => import('../panel/pos/PosSettingsPage').then((m) => ({ default: m.PosSettingsPage })));
+const PosItemDetailPage = lazy(() => import('../panel/pos/PosItemDetailPage').then((m) => ({ default: m.PosItemDetailPage })));
 const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
 const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
 
@@ -28,6 +29,8 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/salon', permission: 'POS_MANAGE', Page: PosFloorPage },
   { path: 'satis-ekrani/ayarlar', permission: 'POS_MANAGE', Page: PosSettingsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
+  // D1b: ürün detay sayfası (doğrudan adresle açılır).
+  { path: 'satis-ekrani/katalog/urun/:id', permission: 'POS_MANAGE', Page: PosItemDetailPage },
 ];
 
 /** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */

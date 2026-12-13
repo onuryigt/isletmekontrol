@@ -145,13 +145,17 @@ describe('kategoriler (POS-1b)', () => {
   it('alt kategorisi olan kategori başka kategorinin altına alınamaz; kardeşler arasında sıralanır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'PUT /pos/menu/categories/order': { ok: true } }) });
-    await user.click(await screen.findByRole('button', { name: 'Kahveler kategorisini düzenle' }));
+    await user.click(await screen.findByRole('button', { name: 'Kahveler kategorisi işlemleri' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kategoriyi düzenle' });
     expect(within(dialog).getByText(/Alt kategorisi olan kategori/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
-    // Alt kategorinin tek kardeşi yok: taşıma kapalı. Kök "Şarküteri" yukarı taşınınca alt kategori yerinde kalır.
-    expect(screen.getByRole('button', { name: 'Soğuk kahveler yukarı taşı' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Şarküteri yukarı taşı' }));
+    // Alt kategorinin tek kardeşi yok: tutamağı yok. Kök "Şarküteri" yukarı taşınınca alt kategori yerinde kalır.
+    expect(screen.queryByRole('button', { name: 'Soğuk kahveler: sırasını değiştir' })).not.toBeInTheDocument();
+    screen.getByRole('button', { name: 'Şarküteri: sırasını değiştir' }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard(' ');
     await waitFor(() => expect(api.find('PUT', '/pos/menu/categories/order')).toHaveLength(1));
     expect(api.find('PUT', '/pos/menu/categories/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [CAT2, CAT, SUB, 'cat-gizli'] });
   });
@@ -448,14 +452,17 @@ describe('Excel ile fiyat (POS-1b)', () => {
 });
 
 describe('satış ekranı görünümü (POS-1b)', () => {
-  it('şubeye göre fiyat ve satışa kapalılık; gizli kategori listelenmez; alt kategori çipleri; kutucuklar salt okunur', async () => {
+  it('şubeye göre fiyat ve satışa kapalılık; gizli kategori listelenmez; alt kategori çipleri; kutucuğa dokununca ürün açılır', async () => {
     const user = userEvent.setup();
     const { container } = renderApp(`${PATH}?gorunum=onizleme`, { ...signedIn, routes: routes() });
     const region = await screen.findByRole('region', { name: 'Satış ekranı ön izlemesi' });
     const rail = within(region).getByRole('navigation', { name: 'Kategoriler' });
     expect(within(rail).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'Kahveler', 'Şarküteri']);
     const latte = within(region).getByRole('button', { name: /^Latte, ₺85,00/ });
-    expect(latte).toBeDisabled();
+    // D1b-2: ön izleme etkileşimli; kutucuk ürün penceresini açar.
+    await user.click(latte);
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
     expect(container.querySelector('img[alt="Latte"]')).not.toBeNull();
     expect(within(region).getByRole('button', { name: /^Beyaz peynir, ₺120,00 \/ kg/ })).toBeInTheDocument();
     await user.click(within(rail).getByRole('button', { name: 'Kahveler' }));

@@ -71,7 +71,8 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
   const run = useAccountMutation(
     (a, body: { dryRun: boolean; rows: PriceImportRow[]; priceReason?: string | null; effectiveFrom?: string | null }) => a.post<PriceImportResult>('/pos/menu/price-import', { businessId, ...body }),
-    POS_MENU_INVALIDATE,
+    // D1b: son toplu değişiklik (geri alma çubuğu) da tazelenir.
+    [...POS_MENU_INVALIDATE, 'pos-price-batch'],
   );
 
   const download = async (format: 'xlsx' | 'csv') => {

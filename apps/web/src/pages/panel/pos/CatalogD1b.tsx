@@ -1,0 +1,303 @@
+/**
+ * D1b: satış kataloğunun ekleri — kategori tipi alanı, satır menüsü (⋯),
+ * arşivlemede 5 saniyelik "Geri al" bildirimi, kategori kopyalama penceresi,
+ * seçili kategorinin başlığı (adresli kategori görünümü) ve toplu fiyatın
+ * tek adımda geri alınması.
+ */
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import UndoIcon from '@mui/icons-material/Undo';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Snackbar,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { type ReactNode, useId, useRef, useState } from 'react';
+
+import { ErrorAlert } from '../../../components/common';
+import { StatusBadge } from '../../../components/ui';
+import { useDs } from '../../../design/ds';
+import { fmtDateTime } from '../../../lib/format';
+import type { CategoryKind, MenuCategory } from '../../../lib/pos';
+import { CATEGORY_KIND_HINT, CATEGORY_KIND_LABEL, CATEGORY_KINDS, kindOf, POS_PRICE_BATCH_INVALIDATE, type PriceBatchUndo, useLastPriceBatch } from '../../../lib/posD1b';
+import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { imageSrc } from '../../pos/CatalogPane';
+
+// ---- Kategori tipi ----
+
+export function CategoryKindField({ value, onChange }: { value: CategoryKind; onChange(v: CategoryKind): void }) {
+  return (
+    <TextField select label="Kategori tipi" value={value} onChange={(e) => onChange(e.target.value as CategoryKind)} helperText={CATEGORY_KIND_HINT[value]}>
+      {CATEGORY_KINDS.map((k) => (
+        <MenuItem key={k} value={k}>
+          {CATEGORY_KIND_LABEL[k]}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Ana ürünler dışındaki tipler için küçük rozet. */
+export function CategoryKindBadge({ category }: { category: Pick<MenuCategory, 'kind'> | undefined }) {
+  const k = kindOf(category);
+  if (k === 'MAIN') return null;
+  return <StatusBadge status={k === 'EXCLUDED' ? 'behind' : 'info'} label={CATEGORY_KIND_LABEL[k]} />;
+}
+
+// ---- Satır menüsü ----
+
+export interface RowAction {
+  label: string;
+  onClick(): void;
+  icon?: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+}
+
+/** "⋯" düğmesi ve menüsü; düğme 44 px dokunma hedefi. */
+export function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const menuId = useId();
+  const shown = actions.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <>
+      <IconButton aria-label={label} aria-haspopup="menu" aria-controls={anchor ? menuId : undefined} aria-expanded={anchor ? 'true' : undefined} onClick={(e) => setAnchor(e.currentTarget)} sx={{ width: 44, height: 44 }}>
+        <MoreHorizIcon />
+      </IconButton>
+      <Menu id={menuId} anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label } }}>
+        {shown.map((a) => (
+          <MenuItem
+            key={a.label}
+            disabled={a.disabled}
+            onClick={() => {
+              setAnchor(null);
+              a.onClick();
+            }}
+            sx={{ minHeight: 44, color: a.danger ? 'error.main' : undefined }}
+          >
+            {a.icon && <ListItemIcon sx={{ color: 'inherit' }}>{a.icon}</ListItemIcon>}
+            <ListItemText>{a.label}</ListItemText>
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
+// ---- Arşivde "Geri al" bildirimi ----
+
+/**
+ * Arşivleme onay sormaz; 5 saniye "Geri al" bildirimi gösterilir. Bildirim
+ * odak çalmaz; ekran okuyucuya duyurulur (Snackbar `role="alert"` değil,
+ * içerik `status`).
+ */
+export function useArchiveUndo(kind: 'item' | 'category') {
+  const [last, setLast] = useState<{ id: string; name: string } | null>(null);
+  const restore = useAccountMutation((api, id: string) => api.patch(kind === 'item' ? `/pos/menu/items/${id}` : `/pos/menu/categories/${id}`, { archived: false }), POS_MENU_INVALIDATE);
+  const notify = (id: string, name: string) => {
+    restore.reset();
+    setLast({ id, name });
+  };
+  const noun = kind === 'item' ? 'ürünü' : 'kategorisi';
+  const element = (
+    <>
+      <Snackbar
+        open={!!last}
+        autoHideDuration={5000}
+        onClose={(_, reason) => reason !== 'clickaway' && setLast(null)}
+        message={<span role="status">{last ? `"${last.name}" ${noun} arşivlendi.` : ''}</span>}
+        action={
+          <Button
+            color="inherit"
+            startIcon={<UndoIcon />}
+            disabled={restore.isPending}
+            onClick={() => last && restore.mutate(last.id, { onSuccess: () => setLast(null) })}
+            sx={{ minHeight: 44, fontWeight: 700 }}
+          >
+            Geri al
+          </Button>
+        }
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
+      <ErrorAlert error={restore.error} />
+    </>
+  );
+  return { notify, element };
+}
+
+// ---- Kategori kopyalama ----
+
+export function CopyCategoryDialog({ category, onClose, onCopied }: { category: MenuCategory; onClose(): void; onCopied?(id: string): void }) {
+  const [withItems, setWithItems] = useState(category.itemCount > 0);
+  const copy = useAccountMutation((api, body: { withItems: boolean }) => api.post<{ id: string; name: string; copiedItems: number }>(`/pos/menu/categories/${category.id}/copy`, body), POS_MENU_INVALIDATE);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-copy-title">
+      <DialogTitle id="pos-cat-copy-title">Kategoriyi kopyala</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 1.5 }}>
+          "{category.name} (kopya)" adıyla yeni bir kategori açılır: renk, tip, rapor kategorisi, diğer diller ve satış ekranı ayarı aynen alınır.
+        </DialogContentText>
+        <FormControlLabel
+          control={<Checkbox checked={withItems} onChange={(e) => setWithItems(e.target.checked)} disabled={category.itemCount === 0} />}
+          label={category.itemCount ? `${category.itemCount} ürünü de kopyala (fiyatları ve seçenek bağlarıyla)` : 'Bu kategoride ürün yok'}
+        />
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          Kısa kod, barkod ve görsel işletmede tekil olduğu için kopyalanmaz.
+        </Typography>
+        <ErrorAlert error={copy.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" startIcon={<ContentCopyIcon />} disabled={copy.isPending} onClick={() => copy.mutate({ withItems }, { onSuccess: (r) => { onCopied?.(r.id); onClose(); } })}>
+          Kopyala
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---- Seçili kategorinin başlığı ----
+
+export function CategoryHeader({
+  category,
+  parent,
+  count,
+  canEdit,
+  actions,
+}: {
+  category: MenuCategory;
+  parent: MenuCategory | undefined;
+  count: number;
+  canEdit: boolean;
+  actions: ReactNode;
+}) {
+  const ds = useDs();
+  return (
+    <Box
+      role="region"
+      aria-label={`${category.name} kategorisi`}
+      sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', p: 1.5, mb: 2, borderRadius: 2, border: `1px solid ${ds.line}`, bgcolor: ds.surface2 }}
+    >
+      {category.imageUrl ? (
+        <Box component="img" src={imageSrc(category.imageUrl)} alt="" sx={{ width: 56, height: 56, borderRadius: 1.5, objectFit: 'cover', flex: 'none' }} />
+      ) : (
+        <Box aria-hidden sx={{ width: 12, height: 56, borderRadius: 1, bgcolor: category.color ?? ds.line2, flex: 'none' }} />
+      )}
+      <Box sx={{ flex: 1, minWidth: 160 }}>
+        {parent && (
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+            {parent.name} ›
+          </Typography>
+        )}
+        <Typography component="h3" sx={{ fontWeight: 700, fontSize: 18 }}>
+          {category.name} · {count} ürün
+        </Typography>
+        <Stack direction="row" spacing={0.75} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
+          <CategoryKindBadge category={category} />
+          {category.showOnPos === false && <StatusBadge status="locked" label="Satış ekranında gizli" />}
+          {category.archived && <StatusBadge status="locked" label="Arşivde" />}
+        </Stack>
+      </Box>
+      {canEdit && (
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {actions}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+// ---- Toplu fiyatı geri al ----
+
+const SOURCE_LABEL = { BULK: 'Toplu fiyat', IMPORT: 'Excel ile fiyat' } as const;
+
+/**
+ * Son toplu fiyat değişikliğinin özeti ve "Geri al" düğmesi (D1b-3). İleri
+ * tarihli fiyatlar iptal edilir; uygulanmış olanlar eski fiyata döner.
+ * Sonradan elle değiştirilen ürünlere dokunulmaz; adları bildirilir.
+ */
+export function UndoBatchBar({ businessId }: { businessId: string }) {
+  const q = useLastPriceBatch(businessId);
+  const [confirm, setConfirm] = useState(false);
+  const [result, setResult] = useState<PriceBatchUndo | null>(null);
+  const undo = useAccountMutation((api, id: string) => api.post<PriceBatchUndo>(`/pos/menu/price-batches/${id}/undo`, {}), [...POS_PRICE_BATCH_INVALIDATE, 'pos-price-history']);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const b = q.data?.batch;
+  return (
+    <Box aria-live="polite">
+      {result && (
+        <Alert severity={result.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => setResult(null)}>
+          Toplu değişiklik geri alındı: {result.prices} fiyat, {result.taxes} KDV oranı eski hâline döndü
+          {result.cancelled ? `, ${result.cancelled} ileri tarihli fiyat iptal edildi` : ''}.
+          {result.skipped.length > 0 && ` Sonradan değiştirildiği için dokunulmayan: ${result.skipped.slice(0, 5).join(', ')}${result.skipped.length > 5 ? ` ve ${result.skipped.length - 5} ürün daha` : ''}.`}
+        </Alert>
+      )}
+      {b && (
+        <Alert
+          severity="info"
+          icon={<UndoIcon />}
+          sx={{ mb: 2, alignItems: 'center' }}
+          action={
+            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+              Geri al
+            </Button>
+          }
+        >
+          <b>Son toplu değişiklik</b> ({SOURCE_LABEL[b.source]}, {fmtDateTime(b.createdAt)}
+          {b.createdByName ? `, ${b.createdByName}` : ''}): {b.itemCount} ürün
+          {b.scheduledCount ? `, ${b.scheduledCount} fiyat ${b.effectiveFrom ? fmtDateTime(b.effectiveFrom) : 'ileri tarih'} için planlı` : ''}
+          {b.reason ? ` · "${b.reason}"` : ''}. Tek adımda geri alınabilir.
+        </Alert>
+      )}
+      <ErrorAlert error={undo.error} />
+      {confirm && b && (
+        <Dialog open onClose={() => setConfirm(false)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
+          <DialogTitle id="pos-undo-title">Toplu değişikliği geri al</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {b.itemCount} ürünün fiyatı ve KDV oranı bu değişiklikten önceki hâline döner{b.scheduledCount ? `; bekleyen ${b.scheduledCount} ileri tarihli fiyat iptal edilir` : ''}. Geri alma fiyat değişikliği raporuna
+              yazılır. Sonradan elle değiştirilen ürünlere dokunulmaz.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setConfirm(false)}>Vazgeç</Button>
+            <Button
+              ref={confirmRef}
+              variant="contained"
+              color="warning"
+              disabled={undo.isPending}
+              onClick={() =>
+                undo.mutate(b.id, {
+                  onSuccess: (r) => {
+                    setResult(r);
+                    setConfirm(false);
+                  },
+                })
+              }
+            >
+              Geri al
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Box>
+  );
+}

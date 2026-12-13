@@ -429,7 +429,8 @@ function SaveDialog({
       renamed++;
     }
     return { ...res, renamed };
-  }, POS_MENU_INVALIDATE);
+    // D1b: son toplu değişiklik (geri alma çubuğu) da tazelenir.
+  }, [...POS_MENU_INVALIDATE, 'pos-price-batch']);
   const submit = () => {
     let iso: string | null = null;
     if (later) {

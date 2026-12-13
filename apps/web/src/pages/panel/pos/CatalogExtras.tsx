@@ -71,7 +71,23 @@ const sizeText = (bytes: number) => `${(bytes / 1024 / 1024).toLocaleString('tr-
  * Ürün görseli. Kayıtlı üründe seçilen görsel hemen yüklenir; yeni üründe
  * bekletilir (`onPending`) ve ürün kaydedilince yüklenir.
  */
-export function ItemImageField({ itemId, imageUrl, onPending }: { itemId: string | null; imageUrl: string | null; onPending?(blob: Blob | null): void }) {
+export function ItemImageField({
+  itemId,
+  imageUrl,
+  onPending,
+  endpoint,
+  label = 'Görsel',
+  noun = 'Ürün',
+}: {
+  itemId: string | null;
+  imageUrl: string | null;
+  onPending?(blob: Blob | null): void;
+  /** D1b: yükleme adresi (varsayılan ürün görseli; kategori görselinde `/pos/menu/categories/:id/image`). */
+  endpoint?: string;
+  label?: string;
+  noun?: string;
+}) {
+  const path = endpoint ?? `/pos/menu/items/${itemId}/image`;
   const ds = useDs();
   const inputRef = useRef<HTMLInputElement>(null);
   const labelId = useId();
@@ -83,9 +99,9 @@ export function ItemImageField({ itemId, imageUrl, onPending }: { itemId: string
     const form = new FormData();
     const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
     form.append('file', blob, `urun.${ext}`);
-    return api.upload<{ imageUrl: string | null }>(`/pos/menu/items/${itemId}/image`, form);
+    return api.upload<{ imageUrl: string | null }>(path, form);
   }, POS_MENU_INVALIDATE);
-  const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(`/pos/menu/items/${itemId}/image`), POS_MENU_INVALIDATE);
+  const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(path), POS_MENU_INVALIDATE);
   const previewUrl = useMemo(() => (pending && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(pending) : null), [pending]);
   useEffect(() => () => void (previewUrl && URL.revokeObjectURL?.(previewUrl)), [previewUrl]);
   const shown = previewUrl ?? (current ? imageSrc(current) : null);
@@ -117,11 +133,11 @@ export function ItemImageField({ itemId, imageUrl, onPending }: { itemId: string
   return (
     <Box role="group" aria-labelledby={labelId}>
       <Typography id={labelId} sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.75 }}>
-        Görsel
+        {label}
       </Typography>
       <Stack direction="row" spacing={1.5} alignItems="center">
         <Box sx={{ width: 96, height: 72, borderRadius: 2, border: `1px solid ${ds.line2}`, bgcolor: ds.surface2, overflow: 'hidden', display: 'grid', placeItems: 'center', flex: 'none' }}>
-          {shown ? <Box component="img" src={shown} alt="Ürün görseli ön izlemesi" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <ImageOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />}
+          {shown ? <Box component="img" src={shown} alt={`${noun} görseli ön izlemesi`} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <ImageOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />}
         </Box>
         <Stack spacing={0.5} alignItems="flex-start">
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -135,7 +151,7 @@ export function ItemImageField({ itemId, imageUrl, onPending }: { itemId: string
             )}
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            JPEG, PNG ya da WebP; en çok 2 MB. Yüklemeden önce 800 piksele küçültülür.{!itemId && pending ? ' Ürün kaydedilince yüklenir.' : ''}
+            JPEG, PNG ya da WebP; en çok 2 MB. Yüklemeden önce 800 piksele küçültülür.{!itemId && pending ? ` ${noun} kaydedilince yüklenir.` : ''}
           </Typography>
         </Stack>
       </Stack>

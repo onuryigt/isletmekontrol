@@ -1,0 +1,150 @@
+/**
+ * D1b (geriye dönük düzeltme): satış kataloğu ekleri — kategori tipi,
+ * ürün detay sayfası, katalogda arama ve görünüm tercihleri, son 30 gün
+ * satış, toplu fiyatın geri alınması, kişi kartında PIN durumu.
+ * Tutarlar kuruş, KDV dahil.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { financeQs } from './finance';
+import type { CategoryKind, MenuCategory, MenuItem } from './pos';
+import { POS_PATHS } from './posPanel';
+import { useSession } from './session';
+
+// ---- Kategori tipi ----
+
+export const CATEGORY_KINDS: CategoryKind[] = ['MAIN', 'EXTRA', 'EXCLUDED'];
+export const CATEGORY_KIND_LABEL: Record<CategoryKind, string> = { MAIN: 'Ana ürünler', EXTRA: 'Ekstralar', EXCLUDED: 'Ciro dışı' };
+export const CATEGORY_KIND_HINT: Record<CategoryKind, string> = {
+  MAIN: 'Satış ve ciro raporlarında olağan ürün olarak sayılır.',
+  EXTRA: 'Ek ürünler (sos, ekstra malzeme). Ciroya girer; raporlarda ayrı görülebilir.',
+  EXCLUDED: 'Depozito, emanet, bağış gibi kalemler. Fişte tahsil edilir ama ciroya girmez.',
+};
+export const kindOf = (c: Pick<MenuCategory, 'kind'> | undefined): CategoryKind => c?.kind ?? 'MAIN';
+
+// ---- Adresler ----
+
+/** Ürün detay sayfası: `/panel/satis-ekrani/katalog/urun/:id` (birden çok işletmede `?isletme=`). */
+export const itemPath = (id: string, businessId?: string) => `${POS_PATHS.catalog}/urun/${id}${businessId ? `?isletme=${businessId}` : ''}`;
+/** Kategori görünümü: katalog listesi `?kategori=` süzgeciyle. */
+export const categoryPath = (id: string) => `${POS_PATHS.catalog}?kategori=${id}`;
+
+// ---- Arama ----
+
+/**
+ * Katalog araması: ürünün adı, kodu, barkodları (ek barkodlar dahil) ve
+ * kategorisinin (ya da üst kategorisinin) adı. Büyük/küçük harf ve Türkçe
+ * harfler (İ/ı) gözetilmez.
+ */
+export function matchesCatalogSearch(item: Pick<MenuItem, 'name' | 'code' | 'barcode' | 'barcodes' | 'menuCategoryId'>, query: string, categories: Pick<MenuCategory, 'id' | 'name' | 'parentId'>[]): boolean {
+  const t = query.trim().toLocaleLowerCase('tr');
+  if (!t) return true;
+  const has = (s: string | null | undefined) => !!s && s.toLocaleLowerCase('tr').includes(t);
+  if (has(item.name) || has(item.code) || has(item.barcode) || (item.barcodes ?? []).some(has)) return true;
+  const cat = categories.find((c) => c.id === item.menuCategoryId);
+  if (!cat) return false;
+  if (has(cat.name)) return true;
+  const parent = cat.parentId ? categories.find((c) => c.id === cat.parentId) : undefined;
+  return has(parent?.name);
+}
+
+// ---- Satış ekranı görünümü tercihleri ----
+
+const PREF_KEY = 'ik.pos.catalog.pref';
+export interface CatalogPref {
+  /** Son açılan katalog sekmesi (adres boşsa bu açılır). */
+  view?: 'urunler' | 'toplu' | 'onizleme';
+  /** Ön izlemede düzenleme kipi açık mı. */
+  editPreview?: boolean;
+}
+
+export function readCatalogPref(): CatalogPref {
+  try {
+    const raw = localStorage.getItem(PREF_KEY);
+    const v = raw ? (JSON.parse(raw) as CatalogPref) : {};
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeCatalogPref(patch: CatalogPref) {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify({ ...readCatalogPref(), ...patch }));
+  } catch {
+    // Tarayıcı izin vermezse tercih yalnız bu oturumda kalır.
+  }
+}
+
+// ---- Yanıtlar ----
+
+export interface ItemSales {
+  days: number;
+  quantity: number;
+  revenue: number;
+  receipts: number;
+  daily: { day: string; quantity: number; revenue: number; receipts: number }[];
+}
+
+export interface MenuSales {
+  days: number;
+  items: { itemId: string; quantity: number; revenue: number }[];
+}
+
+export interface PriceBatch {
+  id: string;
+  source: 'BULK' | 'IMPORT';
+  reason: string | null;
+  effectiveFrom: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  itemCount: number;
+  priceCount: number;
+  taxCount: number;
+  scheduledCount: number;
+}
+
+export interface PriceBatchUndo {
+  prices: number;
+  taxes: number;
+  cancelled: number;
+  skipped: string[];
+}
+
+export interface PinStatus {
+  eligible: boolean;
+  canManage: boolean;
+  hasPin: boolean | null;
+  locked: boolean | null;
+  lockedUntil: string | null;
+  pinSetAt: string | null;
+  setByName: string | null;
+  lastUsedAt: string | null;
+}
+
+/** Son `days` günün her günü (bugün dahil), satış olmayan günler 0. */
+export function fillDays(daily: ItemSales['daily'], days: number, today = new Date()): ItemSales['daily'] {
+  const by = new Map(daily.map((d) => [d.day, d]));
+  const out: ItemSales['daily'] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today.getTime() - i * 86_400_000).toISOString().slice(0, 10);
+    out.push(by.get(d) ?? { day: d, quantity: 0, revenue: 0, receipts: 0 });
+  }
+  return out;
+}
+
+// ---- Sorgular ----
+
+function useD1bQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled });
+}
+
+export const POS_PRICE_BATCH_INVALIDATE = ['pos-price-batch', 'pos-menu'];
+export const POS_PIN_STATUS_INVALIDATE = ['pos-pin-status', 'pos-staff'];
+
+export const useItemSales = (itemId: string | undefined, days = 30) => useD1bQuery<ItemSales>('pos-item-sales', `/pos/menu/items/${itemId}/sales${financeQs({ days })}`, !!itemId);
+export const useMenuSales = (businessId: string | undefined, enabled = true, days = 30) => useD1bQuery<MenuSales>('pos-menu-sales', `/pos/menu/sales${financeQs({ businessId, days })}`, enabled && !!businessId);
+export const useLastPriceBatch = (businessId: string | undefined, enabled = true) =>
+  useD1bQuery<{ batch: PriceBatch | null }>('pos-price-batch', `/pos/menu/price-batches/last${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePinStatus = (membershipId: string | undefined, enabled = true) => useD1bQuery<PinStatus>('pos-pin-status', `/pos/staff/${membershipId}/pin-status`, enabled && !!membershipId);

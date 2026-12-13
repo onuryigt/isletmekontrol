@@ -259,7 +259,12 @@ describe('satış kataloğu', () => {
   it('kategorileri sıralar', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'PUT /pos/menu/categories/order': { ok: true } }) });
-    await user.click(await screen.findByRole('button', { name: 'Tatlılar yukarı taşı' }));
+    // D1-7: tutamakta Boşluk ile alınır, okla taşınır, Boşluk ile bırakılır.
+    const handle = await screen.findByRole('button', { name: 'Tatlılar: sırasını değiştir' });
+    handle.focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard(' ');
     await waitFor(() => expect(api.find('PUT', '/pos/menu/categories/order')).toHaveLength(1));
     expect(api.find('PUT', '/pos/menu/categories/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [CAT2_ID, CAT_ID] });
   });
