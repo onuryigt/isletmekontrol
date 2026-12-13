@@ -1,4 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
+import DoneIcon from '@mui/icons-material/CheckCircle';
+import TodoIcon from '@mui/icons-material/RadioButtonUnchecked';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
@@ -7,6 +9,7 @@ import PlaceIcon from '@mui/icons-material/PlaceOutlined';
 import UnarchiveIcon from '@mui/icons-material/UnarchiveOutlined';
 import {
   Alert,
+  Box,
   Button,
   Card,
   CardContent,
@@ -17,6 +20,7 @@ import {
   Grid,
   IconButton,
   InputAdornment,
+  Link,
   MenuItem,
   Stack,
   TextField,
@@ -24,16 +28,18 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import type { Branch, Business } from '../../api/types';
+import type { Branch, BranchSalesTarget, Business, SalesSource } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { Meter, StatTile } from '../../components/ui';
 import { can, isOwner } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
+import { useAccountMutation, useBranches, useBusinesses, useKiosks, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchQuietDialog } from './BranchQuietDialog';
+import { arrangeBranches, BRANCH_SORTS, branchReadiness, countDone, readinessPct, type BranchSort, type ReadinessCheck } from './branchInsights';
 
 /** Şube sınırına takılınca sahibe abonelik bağlantısı gösterir; diğer hatalar olduğu gibi. */
 export function BranchError({ error, owner }: { error: unknown; owner: boolean }) {
@@ -117,7 +123,38 @@ export function BranchesPage() {
   const canCreate = can(access, 'BRANCH_CREATE');
   const canUpdate = can(access, 'BRANCH_UPDATE');
   const bizName = (id: string) => businesses.data?.find((b) => b.id === id)?.name;
-  const list = (branches.data ?? []).filter((b) => !filter || b.businessId === filter);
+  // Hazırlık maddeleri: yetki ya da modül yoksa o kaynak hiç sorulmaz, madde de gösterilmez.
+  const members = useMembers(can(access, 'MEMBER_VIEW'));
+  const sources = useQuery({
+    queryKey: ['sales-sources', accountId],
+    queryFn: () => api.get<SalesSource[]>('/sales-sources'),
+    enabled: !!accountId && can(access, 'SALES_MANAGE'),
+  });
+  const targets = useQuery({
+    queryKey: ['sales-targets', accountId],
+    queryFn: () => api.get<BranchSalesTarget[]>('/sales-targets'),
+    enabled: !!accountId && can(access, 'SALES_VIEW'),
+  });
+  const kiosks = useKiosks(undefined, can(access, 'ATTENDANCE_MANAGE'));
+  const ctx = {
+    members: members.isSuccess ? members.data : undefined,
+    sources: sources.isSuccess ? sources.data : undefined,
+    targets: targets.isSuccess ? targets.data : undefined,
+    kiosks: kiosks.isSuccess ? kiosks.data : undefined,
+  };
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<BranchSort>('name');
+  const scoped = (branches.data ?? []).filter((b) => !filter || b.businessId === filter);
+  const rows = useMemo(
+    () =>
+      scoped.map((branch) => {
+        const checks = branchReadiness(branch, ctx);
+        return { branch, checks, pct: readinessPct(checks) };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [branches.data, filter, members.data, sources.data, targets.data, kiosks.data],
+  );
+  const list = arrangeBranches(rows, q, sort);
 
   return (
     <>
@@ -143,13 +180,28 @@ export function BranchesPage() {
         </TextField>
       )}
       <ErrorAlert error={branches.error} />
+      {rows.length > 0 && <BranchTiles rows={rows} businesses={new Set(rows.map((r) => r.branch.businessId)).size} />}
+      {rows.length > 3 && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
+          <TextField size="small" label="Şube ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+          <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as BranchSort)} sx={{ minWidth: 200 }}>
+            {BRANCH_SORTS.map((o) => (
+              <MenuItem key={o.value} value={o.value}>
+                {o.label}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+      )}
       {branches.isPending ? (
         <Loading />
-      ) : list.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState title="Şube yok" text={canCreate ? 'İlk şubenizi ekleyin.' : undefined} />
+      ) : list.length === 0 ? (
+        <EmptyState title="Eşleşen şube yok" text="Aramayı değiştirin." />
       ) : (
         <Grid container spacing={2}>
-          {list.map((b) => (
+          {list.map(({ branch: b, checks, pct }) => (
             <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
@@ -191,6 +243,7 @@ export function BranchesPage() {
                       {b.latitude != null && b.geofenceRadiusM ? ` · ${b.geofenceRadiusM} m çember` : ''}
                     </Typography>
                   </Stack>
+                  <Readiness name={b.name} checks={checks} pct={pct} onLocate={canUpdate ? () => setEditing(b) : undefined} />
                 </CardContent>
               </Card>
             </Grid>
@@ -252,6 +305,80 @@ export function BranchesPage() {
         />
       )}
     </>
+  );
+}
+
+/** Üstteki kartlar: şube sayısı ve hazırlık maddelerini tamamlayan şube sayıları. */
+function BranchTiles({ rows, businesses }: { rows: { checks: ReadinessCheck[]; pct: number }[]; businesses: number }) {
+  const all = rows.map((r) => r.checks);
+  const ready = rows.filter((r) => r.pct === 100).length;
+  const tiles: { label: string; key: ReadinessCheck['key']; note: string }[] = [
+    { label: 'Konumla giriş-çıkış', key: 'location', note: 'konumu ve çemberi tanımlı şube' },
+    { label: 'Personeli olan', key: 'staff', note: 'en az bir kişinin bağlı olduğu şube' },
+    { label: 'Satış verisi gelen', key: 'sales', note: 'kasadan ya da dosyadan satış gelen şube' },
+  ];
+  return (
+    <Grid container spacing={1.5} sx={{ mb: 2 }}>
+      <Grid size={{ xs: 6, md: 3 }}>
+        <StatTile
+          label="Şube"
+          value={rows.length}
+          trend={ready < rows.length ? 'bad' : 'good'}
+          note={`${businesses > 1 ? `${businesses} işletmede · ` : ''}${ready === rows.length ? 'hepsi hazır' : `${rows.length - ready} şubede eksik var`}`}
+        />
+      </Grid>
+      {tiles.map((t) => {
+        const c = countDone(all, t.key);
+        if (!c) return null;
+        return (
+          <Grid key={t.key} size={{ xs: 6, md: 3 }}>
+            <StatTile label={t.label} value={`${c.done}/${c.of}`} trend={c.done < c.of ? 'bad' : 'neutral'} note={t.note} />
+          </Grid>
+        );
+      })}
+    </Grid>
+  );
+}
+
+/** Şube kartındaki hazırlık: oran çubuğu ve madde madde ne eksik. */
+function Readiness({ name, checks, pct, onLocate }: { name: string; checks: ReadinessCheck[]; pct: number; onLocate?: () => void }) {
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+        <Typography variant="body2" fontWeight={600}>
+          Hazırlık
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          %{pct}
+        </Typography>
+      </Stack>
+      <Meter value={pct} max={100} label={`${name} hazırlık`} height={6} />
+      <Box component="ul" aria-label={`${name} hazırlık maddeleri`} sx={{ listStyle: 'none', m: 0, p: 0, mt: 1.25 }}>
+        {checks.map((c) => (
+          <Box component="li" key={c.key} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.4 }}>
+            {c.done ? <DoneIcon fontSize="small" color="success" /> : <TodoIcon fontSize="small" color="disabled" />}
+            <Typography variant="body2" sx={{ flex: 1 }}>
+              <Box component="span" fontWeight={600}>
+                {c.label}:
+              </Box>{' '}
+              <Box component="span" color={c.done ? 'text.primary' : 'text.secondary'}>
+                {c.text}
+              </Box>
+            </Typography>
+            {!c.done && c.key === 'location' && onLocate && (
+              <Link component="button" type="button" variant="body2" onClick={onLocate}>
+                Konum ekle
+              </Link>
+            )}
+            {!c.done && c.link && (
+              <Link component={RouterLink} to={c.link} variant="body2">
+                Aç
+              </Link>
+            )}
+          </Box>
+        ))}
+      </Box>
+    </Box>
   );
 }
 
