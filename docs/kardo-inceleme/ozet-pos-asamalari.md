@@ -1,7 +1,24 @@
 # Kardo canlı inceleme: POS-1…10 aşamalarına eşleme
 
-Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…`pos/09` dosyaları ve `~/Downloads/kardo-apk-analiz.md`.
-**Sınır:** satış ekranının kendisi (`kardoapp.com/pos_app`) giriş gerektirdiği için canlı görülmedi. Aşağıdakiler POS'u yöneten panel ayarlarından, yetki kataloğundan ve APK raporundan çıkarıldı. REA kurulmadı; inceleme yalnız Chrome araçlarıyla yapıldı.
+Tarih: 2026-12-13. Kaynak: `venue.kardopos.com` paneli, salt okunur; `pos/01`…`pos/10` dosyaları ve `~/Downloads/kardo-apk-analiz.md`.
+**Sınır:** satış ekranı (`kardoapp.com/pos_react`, v1.94.0) ikinci turda açıldı ama **personel PIN ekranında** kaldı; PIN denenmedi. PIN kabuğu, alt menü, ⋮ menüsü ve terminal ayarları görüldü. Ekran içi akışlar POS JS paketindeki ekran/rota adları ve mesajlardan çıkarıldı (`pos/10`). Geri kalanı panel ayarlarından, yetki kataloğundan ve APK raporundan. REA kurulmadı; inceleme yalnız Chrome araçlarıyla yapıldı.
+
+## POS satış ekranından (pos/10) aşamalara ekler
+- **POS-1:** 6 terminal türü (Pos = yalnız sipariş, Servis = kasa, Müşteri Ekranı, Mutfak Ekranı, Kiosk, Yazıcı Servisi); terminal başına yazıcı ve POS servisi köprüsü, görünüm (bilgisayar/tablet/telefon), zil, yazılımsal klavye; PIN + süreli QR giriş ekranı; alt menü (Masalar, Görevler, QR Mesailer, Paket Servis, ⋮); tükenen ürünler ekranı; sürüm güncelleme uyarısı.
+- **POS-2:** marş (kurs) atama/ateşleme/atlama; toplu girişte 25 kalem sınırı.
+- **POS-3:** masa kilidi, zorla devralma, personel kilidi; masa açılışında müşteri sayısı ve bilgisi.
+- **POS-4:** taşı/birleştir onay adımları, kalem taşıma, personele atama; ikram, zayi, iptal uçları; iptal ve red sebepleri; kampanya seçimi; fiyat değişikliği.
+- **POS-5:** kısmi ödeme, bahşiş, online ödendi, kapıda ödeme, Halkbank QR, iade, ödenmiş kalem koruması, cari hesap ekranı.
+- **POS-6:** mutfak ekranı rotası; yazdırma işleri olay akışı; terminale "garson çağırma" ve Wi-Fi zili.
+- **POS-7:** Getir, Delivery Hero (Yemeksepeti) ve Migros siparişleri, iptal sebepleri, kurye durumları, ileri tarihli sipariş, teslimat notları, telefon siparişi ve müşteri arama.
+- **POS-8:** kasa başlatma (açılış tutarı), kasa kapanışı (nakit, kart, mobil, gider), giderler, X/Z raporu.
+- **POS-9:** ÖKC'ye gönderme kilidi ve iptal isteği, TSM'ye gönder/kaldır, ÖKC fişi, Beko fiş kontrolü, fiş iptali, POS cihazına komut olayı.
+- **POS-10:** onay bekliyor (zamanlanmış dahil), onay güncellemesi olayı, **yerinde PIN kararı**; bağlantı göstergesi var ama çevrimdışı satış izi yok.
+
+## Görülemedi
+- **PIN gerektirdiği için:** masa planının POS görünümü, adisyon paneli, ürün ızgarası ve arama, kısayollar, ödeme ve hesap bölme, bahşiş girişi, indirim/ikram/iptal/zayi pencereleri, taşıma/birleştirme etkileşimi, paket sipariş listesi, kasa ve X/Z ekranları, raporlar, cari ekranı, tükenen ürünler ekranı, boş/yükleniyor/hata durumları.
+- **Kayıt oluşturabileceği için açılmadı:** mutfak ve müşteri ekranları.
+- **Panelde yetki yok:** TSM ayarları, teslimat ayarları, paket siparişler, kasa açma geçmişi.
 
 | Aşama | Kardo'da görülen | Kaynak | Bizim için hedef |
 |---|---|---|---|
