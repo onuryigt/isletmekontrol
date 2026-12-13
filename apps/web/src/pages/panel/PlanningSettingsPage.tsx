@@ -3,6 +3,7 @@
  * ve dinlenme / ardışık gün kuralları. Her kural "uyar" ya da "engelle" kipinde
  * çalışır; vardiya yazılırken çakışma penceresinde aynı sözlerle görünür.
  */
+import { green } from '@mui/material/colors';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -190,7 +191,7 @@ function StationsTab({ businessId, canEdit }: { businessId: string; canEdit: boo
 
 function StationDialog({ businessId, station, onClose }: { businessId: string; station?: Station; onClose(): void }) {
   const [name, setName] = useState(station?.name ?? '');
-  const [color, setColor] = useState(station?.color ?? '#2E7D32');
+  const [color, setColor] = useState(station?.color ?? green[800]);
   const save = useAccountMutation(
     (api, body: object) => (station ? api.patch<Station>(`/planning/stations/${station.id}`, body) : api.post<Station>('/planning/stations', { businessId, ...body })),
     PLANNING_KEYS,
