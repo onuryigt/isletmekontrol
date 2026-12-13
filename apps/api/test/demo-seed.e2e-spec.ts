@@ -92,6 +92,20 @@ describe('Demo verisi', () => {
     expect(tracking.body.summary.valid).toBeGreaterThan(15);
     const pending = await api.get('/personnel/change-requests?status=PENDING').expect(200);
     expect(pending.body.changes).toHaveLength(1);
+
+    // Görev derinliği (43. aşama): şablonlar, havuz, çoklu günlük ve aylık kurallar, puanlanmış görevler, acil görev.
+    const templates = await api.get('/task-templates').expect(200);
+    expect(templates.body.map((t: any) => t.name).sort()).toEqual(['Açılış kontrolü', 'Kapanış ve hijyen']);
+    expect(templates.body.reduce((a: number, t: any) => a + t.usedByTasks, 0)).toBe(3);
+    expect((await api.get('/task-pool-items').expect(200)).body).toHaveLength(9);
+    const rules = await api.get('/task-recurrences').expect(200);
+    expect(rules.body.filter((x: any) => x.frequency === 'MULTI_DAILY' && x.times.length === 4)).toHaveLength(3);
+    expect(rules.body.filter((x: any) => x.frequency === 'MONTHLY' && x.targetKind === 'ROLE')).toHaveLength(3);
+    const report = await api.get('/task-reports/general').expect(200);
+    expect(report.body.totals.reviewed).toBeGreaterThanOrEqual(3);
+    expect(report.body.reviewers).toHaveLength(1);
+    const dayTasks = await api.get('/tasks/day').expect(200);
+    expect(dayTasks.body.summary.urgent).toBe(1);
   }, 600_000);
 
   it('ikinci çalıştırma hesaba dokunmaz', async () => {

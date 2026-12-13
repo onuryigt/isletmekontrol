@@ -200,6 +200,14 @@ export const AUDIT_ACTIONS = {
   'ack_document.records_exported': 'Belge onay kayıtları indirildi',
   'ack_document_type.created': 'Belge türü eklendi',
   'ack_document_type.archived': 'Belge türü kaldırıldı',
+  // Görevler (43. aşama)
+  'task.reviewed': 'Görev değerlendirildi',
+  'task.review_updated': 'Görev değerlendirmesi değişti',
+  'task.review_removed': 'Görev değerlendirmesi geri alındı',
+  'task.recurrence_archived': 'Tekrarlı görev arşivlendi',
+  'task.recurrence_restored': 'Tekrarlı görev arşivden geri alındı',
+  'task.template_archived': 'Görev şablonu arşivlendi',
+  'task.template_restored': 'Görev şablonu arşivden geri alındı',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',

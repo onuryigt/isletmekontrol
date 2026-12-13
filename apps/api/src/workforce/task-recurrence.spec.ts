@@ -1,4 +1,4 @@
-import { describeRule, dueAtFor, isoWeekday, normalizeRule, occursOn, RecurrenceRule } from './task-recurrence';
+import { describeRule, dueAtFor, isoWeekday, lastDayOfMonth, normalizeRule, occurrenceKey, occursOn, RecurrenceRule, slotsOf } from './task-recurrence';
 import { detectImage, TaskPhotoStorage } from './task-photo-storage';
 
 const rule = (r: Partial<RecurrenceRule>): RecurrenceRule => ({
@@ -74,5 +74,64 @@ describe('görev fotoğrafı', () => {
     const a = '11111111-1111-4111-8111-111111111111';
     expect(TaskPhotoStorage.keyFor(a, a, a, 'jpg')).toBe(`${a}/tasks/${a}/${a}.jpg`);
     expect(() => TaskPhotoStorage.keyFor('../etc', a, a, 'jpg')).toThrow();
+  });
+});
+
+describe('43. aşama: ayın günleri ve günlük çoklu', () => {
+  it('ayın günleri: seçilen günlerde üretir; kısa ayda ayın son gününe düşer', () => {
+    const r = rule({ frequency: 'MONTHLY', monthDays: [1, 15, 31] });
+    expect(['2027-01-01', '2027-01-02', '2027-01-15', '2027-01-31'].map((d) => occursOn(r, d))).toEqual([true, false, true, true]);
+    // Şubat 2027 28 çeker: 31 seçili olduğu için 28'inde üretir, 27'sinde üretmez.
+    expect(lastDayOfMonth('2027-02-10')).toBe(28);
+    expect(occursOn(r, '2027-02-28')).toBe(true);
+    expect(occursOn(r, '2027-02-27')).toBe(false);
+    // Nisan 30 çeker.
+    expect(occursOn(r, '2027-04-30')).toBe(true);
+    // 31 seçili değilse ayın son günü kendiliğinden üretmez.
+    expect(occursOn(rule({ frequency: 'MONTHLY', monthDays: [10] }), '2027-02-28')).toBe(false);
+  });
+
+  it('ayın günleri denetimi', () => {
+    expect(() => normalizeRule({ frequency: 'MONTHLY', monthDays: [], startsOn: '2027-01-01' })).toThrow('Ayın en az bir gününü seçin.');
+    expect(() => normalizeRule({ frequency: 'MONTHLY', monthDays: [0, 32], startsOn: '2027-01-01' })).toThrow('1 ile 31');
+    expect(normalizeRule({ frequency: 'MONTHLY', monthDays: [15, 1, 15], weekdays: [3], dueTime: '09:00', startsOn: '2027-01-01' })).toMatchObject({
+      monthDays: [1, 15],
+      weekdays: [],
+      times: [],
+      dueTime: '09:00',
+    });
+  });
+
+  it('günlük çoklu: saatler sıralanır, gün seçilmezse her gün, en fazla 24 saat', () => {
+    const n = normalizeRule({ frequency: 'MULTI_DAILY', times: ['17:00', '09:00', '13:30'], dueTime: '08:00', startsOn: '2027-01-01' });
+    expect(n).toMatchObject({ times: ['09:00', '13:30', '17:00'], weekdays: [], dueTime: null });
+    expect(occursOn(rule({ frequency: 'MULTI_DAILY', weekdays: [] }), '2027-01-09')).toBe(true);
+    expect(occursOn(rule({ frequency: 'MULTI_DAILY', weekdays: [1, 2, 3, 4, 5] }), '2027-01-09')).toBe(false);
+    expect(normalizeRule({ frequency: 'MULTI_DAILY', times: ['09:00'], weekdays: [1, 2, 3, 4, 5, 6, 7], startsOn: '2027-01-01' }).weekdays).toEqual([]);
+    expect(() => normalizeRule({ frequency: 'MULTI_DAILY', times: [], startsOn: '2027-01-01' })).toThrow('en az bir saat');
+    expect(() => normalizeRule({ frequency: 'MULTI_DAILY', times: ['9:00'], startsOn: '2027-01-01' })).toThrow('SS:DD');
+    expect(() => normalizeRule({ frequency: 'MULTI_DAILY', times: ['09:00', '09:00'], startsOn: '2027-01-01' })).toThrow('iki kez');
+    const many = Array.from({ length: 25 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+    expect(() => normalizeRule({ frequency: 'MULTI_DAILY', times: many, startsOn: '2027-01-01' })).toThrow('en fazla 24');
+    expect(normalizeRule({ frequency: 'MULTI_DAILY', times: many.slice(0, 24), startsOn: '2027-01-01' }).times).toHaveLength(24);
+  });
+
+  it('bir günün görevleri: tek görev sıra 0, günlük çokluda her saat ayrı sıra', () => {
+    expect(slotsOf({ frequency: 'DAILY', dueTime: '09:00' })).toEqual([{ slot: 0, time: '09:00' }]);
+    expect(slotsOf({ frequency: 'MONTHLY', dueTime: null })).toEqual([{ slot: 0, time: null }]);
+    expect(slotsOf({ frequency: 'MULTI_DAILY', dueTime: null, times: ['09:00', '13:00'] })).toEqual([
+      { slot: 1, time: '09:00' },
+      { slot: 2, time: '13:00' },
+    ]);
+    expect(occurrenceKey('2027-01-05', 2, null)).toBe('2027-01-05|2|-');
+    expect(occurrenceKey('2027-01-05', 0, 'abc')).toBe('2027-01-05|0|abc');
+  });
+
+  it('açıklamalar', () => {
+    expect(describeRule({ frequency: 'MONTHLY', weekdays: [], monthDays: [1, 15], dueTime: '09:00' })).toBe('Her ayın 1, 15. günü · 09:00');
+    expect(describeRule({ frequency: 'MULTI_DAILY', weekdays: [], dueTime: null, times: ['09:00', '13:00', '17:00'] })).toBe('Her gün · günde 3 kez (09:00, 13:00, 17:00)');
+    expect(describeRule({ frequency: 'MULTI_DAILY', weekdays: [6, 7], dueTime: null, times: ['10:00', '11:00', '12:00', '13:00', '14:00'] })).toBe(
+      'Hafta sonu · günde 5 kez (10:00, 11:00, 12:00, 13:00 …)',
+    );
   });
 });

@@ -29,7 +29,7 @@ export class StaffService {
       return members
         .filter((m) => expandUnits(m.units, branches).branches.some((b) => b.id === branch.id))
         // `shiftEnabled`: kartında mesaisi kapalı kişiye yeni vardiya yazılamaz (39. aşama).
-        .map((m) => ({ membershipId: m.id, fullName: m.user.fullName, roleName: m.role.name, shiftEnabled: m.shiftEnabled }))
+        .map((m) => ({ membershipId: m.id, fullName: m.user.fullName, roleId: m.roleId, roleName: m.role.name, shiftEnabled: m.shiftEnabled }))
         .sort((a, b) => a.fullName.localeCompare(b.fullName, 'tr'));
     });
   }

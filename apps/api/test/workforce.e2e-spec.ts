@@ -225,7 +225,9 @@ describe('personel işlevleri', () => {
         .send({ branchId: A.branchId, title: 'Kapanış temizliği', checklist: ['Yerler', 'Tezgâh'], dueAt: at(1, 20) })
         .expect(201);
       expect(res.body).toMatchObject({ status: 'OPEN', assigneeId: null, canManage: true });
-      expect(res.body.checklist).toEqual([{ text: 'Yerler', done: false }, { text: 'Tezgâh', done: false }]);
+      // 43. aşama: maddeler kimlik, fotoğraf zorunluluğu, not ve işaretleyen bilgisiyle döner.
+      const item = (text: string) => ({ id: expect.any(String), text, done: false, photoRequired: false, note: null, doneAt: null, doneByName: null, photoCount: 0 });
+      expect(res.body.checklist).toEqual([item('Yerler'), item('Tezgâh')]);
       openTaskId = res.body.id;
       const s1View = await api(s1).get('/tasks').expect(200);
       expect(s1View.body).toEqual([expect.objectContaining({ id: openTaskId, canComplete: true, canManage: false })]);

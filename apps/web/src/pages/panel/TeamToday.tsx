@@ -259,8 +259,8 @@ export function TasksCard({ tasks, isToday, multiBranch }: { tasks: TeamTasks; i
       title={isToday ? 'Günün görevleri' : 'O günün görevleri'}
       action={
         can(access, 'TASK_MANAGE') && (
-          <Button component={RouterLink} to="/panel/gorevler" size="small">
-            Görevler
+          <Button component={RouterLink} to={isToday ? '/panel/gorevler/bugun' : '/panel/gorevler'} size="small">
+            {isToday ? 'Günün görevlerini aç' : 'Görevler'}
           </Button>
         )
       }

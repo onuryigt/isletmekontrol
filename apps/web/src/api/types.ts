@@ -846,8 +846,26 @@ export interface AttendanceMe {
 }
 
 export interface ChecklistItem {
+  /** Maddenin kalıcı kimliği (43. aşama): madde fotoğrafları buna bağlanır. */
+  id?: string;
   text: string;
   done: boolean;
+  /** İşaretlemek için maddeye fotoğraf eklenmeli. */
+  photoRequired?: boolean;
+  note?: string | null;
+  doneAt?: string | null;
+  doneByName?: string | null;
+  photoCount?: number;
+}
+
+export type TaskTargetKind = 'TEAM' | 'PERSON' | 'ROLE';
+
+/** Yönetici değerlendirmesi (43. aşama). */
+export interface TaskReview {
+  rating: number;
+  comment: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
 }
 
 export interface Task {
@@ -873,6 +891,30 @@ export interface Task {
   recurrenceId: string | null;
   occurrenceDate: string | null;
   recurrenceLabel: string | null;
+  // ---- 43. aşama (eski sunucu yanıtlarında bulunmayabilir) ----
+  targetKind?: TaskTargetKind;
+  targetKindLabel?: string;
+  /** "Şubedeki herkes", kişinin adı ya da rol adları. */
+  targetLabel?: string;
+  roleIds?: string[];
+  roleNames?: string[];
+  /** Tamamlarken açıklama yazmak zorunlu. */
+  noteRequired?: boolean;
+  urgent?: boolean;
+  completionNote?: string | null;
+  completedByMe?: boolean;
+  /** Son zamanından önce mi tamamlandı (son zamanı yoksa true). Açık görevde null. */
+  onTime?: boolean | null;
+  groupId?: string | null;
+  templateId?: string | null;
+  /** Tek görev raporunun anahtarı. */
+  reportKey?: string;
+  review?: TaskReview | null;
+  reviewPending?: boolean;
+  canReview?: boolean;
+  waitingHours?: number | null;
+  overdueHours?: number | null;
+  lastRemindedAt?: string | null;
 }
 
 export interface TaskPhoto {
@@ -881,9 +923,16 @@ export interface TaskPhoto {
   uploadedByName: string | null;
   /** Bu kişinin yüklediği fotoğraf. */
   mine: boolean;
+  /** Bir kontrol listesi maddesine bağlıysa maddenin kimliği. */
+  itemId?: string | null;
 }
 
-export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY';
+export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'MULTI_DAILY';
+
+export interface TaskItemDef {
+  text: string;
+  photoRequired: boolean;
+}
 
 /** Tekrarlı görev kuralı (31. aşama). */
 export interface TaskRecurrence {
@@ -909,6 +958,191 @@ export interface TaskRecurrence {
   lastGeneratedOn: string | null;
   createdAt: string;
   canManage: boolean;
+  // ---- 43. aşama ----
+  targetKind?: TaskTargetKind;
+  targetKindLabel?: string;
+  targetLabel?: string;
+  assignees?: { membershipId: string; fullName: string; notify: boolean }[];
+  roles?: { roleId: string; name: string; notify: boolean }[];
+  items?: TaskItemDef[];
+  noteRequired?: boolean;
+  urgent?: boolean;
+  /** Ayın günleri (1 ile 31). */
+  monthDays?: number[];
+  /** Günlük çoklu görevin saatleri ("SS:DD"). */
+  times?: string[];
+  archived?: boolean;
+  archivedAt?: string | null;
+  perDay?: number;
+  reportKey?: string;
+  templateId?: string | null;
+}
+
+/** Kontrol listesi şablonu (43. aşama). */
+export interface TaskTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  items: TaskItemDef[];
+  itemCount: number;
+  photoItemCount: number;
+  photoRequired: boolean;
+  noteRequired: boolean;
+  archived: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  usedByTasks: number;
+  usedByRecurrences: number;
+}
+
+/** Madde havuzundaki yeniden kullanılabilir madde (43. aşama). */
+export interface TaskPoolItem {
+  id: string;
+  text: string;
+  category: string | null;
+  photoRequired: boolean;
+  archived: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface TaskRoleOption {
+  id: string;
+  name: string;
+}
+
+/** Günün görevleri (43. aşama). */
+export interface TaskDay {
+  day: string;
+  today: string;
+  isToday: boolean;
+  previousDay: string;
+  nextDay: string;
+  roles: TaskRoleOption[];
+  summary: {
+    total: number;
+    done: number;
+    open: number;
+    overdue: number;
+    urgent: number;
+    carried: number;
+    reviewPending: number;
+    completionRate: number;
+    byKind: Record<TaskTargetKind, number>;
+  };
+  tasks: (Task & { carried: boolean })[];
+}
+
+export interface TaskReviewQueue {
+  summary: { pending: number; late: number; reviewed7: number; averageRating30: number | null; lateAfterHours: number };
+  tasks: Task[];
+}
+
+export interface TaskOverdue {
+  tasks: (Task & { canRemind: boolean })[];
+  lateReviews: number;
+  remindCooldownMinutes: number;
+}
+
+export interface TaskRates {
+  total: number;
+  done: number;
+  open: number;
+  overdue: number;
+  onTime: number;
+  late: number;
+  completionRate: number;
+  onTimeRate: number | null;
+  reviewed: number;
+  reviewPending: number;
+  reviewRate: number | null;
+  averageRating: number | null;
+  photos: number;
+}
+
+/** Genel görev raporu (43. aşama). */
+export interface TaskGeneralReport {
+  from: string;
+  to: string;
+  days: number;
+  branchId: string | null;
+  timeZone: string;
+  totals: TaskRates & { definitions: number };
+  previous: { from: string; to: string; total: number; done: number; completionRate: number; onTimeRate: number | null; averageRating: number | null } | null;
+  people: {
+    membershipId: string;
+    name: string;
+    assigned: number;
+    assignedDone: number;
+    completed: number;
+    successRate: number | null;
+    onTime: number;
+    late: number;
+    onTimeRate: number | null;
+    share: number;
+    reviewed: number;
+    averageRating: number | null;
+    photos: number;
+  }[];
+  tasks: (TaskRates & {
+    key: string;
+    title: string;
+    typeLabel: string;
+    targetKind: TaskTargetKind;
+    targetKindLabel: string;
+    targetLabel: string;
+    branchName: string;
+    archived: boolean;
+    lastCompletedAt: string | null;
+  })[];
+  branches: (TaskRates & { branchId: string; name: string })[];
+  reviewers: { membershipId: string; name: string; count: number; averageRating: number | null; distribution: number[]; sameScore: boolean }[];
+}
+
+/** Tek görev raporu (43. aşama): bir görevin gün gün geçmişi. */
+export interface TaskSingleReport {
+  key: string;
+  kind: 'recurrence' | 'group' | 'task';
+  title: string;
+  description: string | null;
+  typeLabel: string;
+  targetKind: TaskTargetKind;
+  targetKindLabel: string;
+  targetLabel: string;
+  branchName: string;
+  archived: boolean;
+  paused: boolean;
+  photoRequired: boolean;
+  noteRequired: boolean;
+  urgent: boolean;
+  from: string | null;
+  to: string | null;
+  timeZone: string;
+  totals: TaskRates & { notDone: number };
+  people: { membershipId: string; name: string; completed: number; onTime: number; late: number; share: number; averageRating: number | null }[];
+  days: { day: string; total: number; done: number }[];
+  occurrences: {
+    id: string;
+    day: string;
+    dueAt: string | null;
+    status: 'OPEN' | 'DONE';
+    targetLabel: string;
+    completedByName: string | null;
+    completedAt: string | null;
+    onTime: boolean | null;
+    overdue: boolean;
+    note: string | null;
+    itemsDone: number;
+    itemsTotal: number;
+    itemNotes: { text: string; note: string }[];
+    photos: { id: string; itemId: string | null }[];
+    rating: number | null;
+    reviewComment: string | null;
+    reviewedByName: string | null;
+    reviewedAt: string | null;
+  }[];
+  occurrencesTruncated: boolean;
 }
 
 export type LeaveType = 'ANNUAL' | 'SICK' | 'EXCUSE' | 'UNPAID' | 'OTHER';
@@ -950,6 +1184,8 @@ export interface LeaveOverlap {
 export interface StaffPerson {
   membershipId: string;
   fullName: string;
+  /** Rol tabanlı görevde rol seçimi için (43. aşama). Eski sunucu göndermez. */
+  roleId?: string;
   roleName: string;
   /** Kartında mesaisi kapalı kişiye yeni vardiya yazılamaz (39. aşama). Eski sunucu göndermez. */
   shiftEnabled?: boolean;

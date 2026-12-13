@@ -163,6 +163,13 @@ Yapılanlar:
   izinleriyle onay akışı; ödemelerin faturalarla eşlenmesi, vadesi geçen ve
   yaklaşan faturalar; fatura kalemleri ve fiyat geçmişi; ortak etiketler;
   KDV raporları ve ürün KDV grupları (`docs/asama-48.md`).
+- **43. aşama:** görev planlama, şablonlar ve değerlendirme: ayın günlerinde
+  ve günde birkaç kez tekrarlanan görevler; ekip, kişi ve rol tabanlı atama,
+  kişi başına bildirim seçimi; "açıklama zorunlu" ve acil görev, "yeni acil
+  görev" kısayolu; kontrol listesi şablon kitaplığı ve madde havuzu, maddeye
+  fotoğraf ve not; yönetici değerlendirmesi (1–5 puan ve yorum),
+  değerlendirme bekleyenler sırası, gecikme hatırlatması; genel ve tek görev
+  raporları (Excel, CSV), günün görevleri sayfası (`docs/asama-43.md`).
 
 ## Yapı
 

@@ -111,6 +111,10 @@ export function routeForNotification(kind: string | undefined, entityId?: string
     case 'LEAVE_REJECTED':
       return '/izin';
     case 'TASK_ASSIGNED':
+    // Acil görev, yönetici değerlendirmesi ve gecikme hatırlatması (43. aşama).
+    case 'TASK_URGENT':
+    case 'TASK_REVIEWED':
+    case 'TASK_OVERDUE':
       return '/gorevler';
     // Belge onayı: kişinin kendi belgesi açılır. Yöneticiye giden soru, itiraz
     // ve gecikme özeti web panelinde yanıtlanır; bildirim listesinde kalır.
