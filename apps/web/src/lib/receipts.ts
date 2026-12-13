@@ -1,0 +1,350 @@
+/**
+ * Fişler sayfası (37. aşama): süzgeçler adres çubuğundaki sorgudan okunur ve
+ * oraya yazılır (bağlantı paylaşılabilir, bildirim doğrudan ilgili sekmeyi
+ * açar). Buradaki işlevler saf: sorguyu okur, sunucu yolunu kurar, rozet
+ * yazısını seçer.
+ */
+import type { SaleAlertRules, SaleReviewStatus, SaleStatus, SaleType, SalesSourceKind, SuspiciousKind } from '../api/types';
+import type { Status } from '../components/ui';
+import { parseAmount } from './bonus';
+import { addDays, dayKey } from './format';
+
+export type ReceiptTab = 'fisler' | 'supheli' | 'indirim';
+export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED';
+export type PaymentFilter = '' | 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT';
+export type ReviewFilter = 'ALL' | 'PENDING' | 'OK' | 'ISSUE';
+
+interface Option<T extends string> {
+  value: T;
+  /** Adres çubuğundaki karşılığı ("" = varsayılan, yazılmaz). */
+  slug: string;
+  label: string;
+}
+
+export const RECEIPT_TABS: Option<ReceiptTab>[] = [
+  { value: 'fisler', slug: '', label: 'Fişler' },
+  { value: 'supheli', slug: 'supheli', label: 'Şüpheli işlemler' },
+  { value: 'indirim', slug: 'indirim', label: 'İndirim raporu' },
+];
+
+export const RECEIPT_KINDS: Option<ReceiptKind>[] = [
+  { value: 'ALL', slug: '', label: 'Bütün fişler' },
+  { value: 'SALE', slug: 'satis', label: 'Tamamlanan satışlar' },
+  { value: 'CANCELLED', slug: 'iptal', label: 'İptaller' },
+  { value: 'RETURN', slug: 'iade', label: 'İadeler' },
+  { value: 'DISCOUNTED', slug: 'indirimli', label: 'İndirimli fişler' },
+];
+
+export const PAYMENT_FILTERS: Option<PaymentFilter>[] = [
+  { value: '', slug: '', label: 'Bütün ödeme tipleri' },
+  { value: 'CASH', slug: 'nakit', label: 'Nakit' },
+  { value: 'CARD', slug: 'kart', label: 'Kredi/banka kartı' },
+  { value: 'MEAL_CARD', slug: 'yemek-karti', label: 'Yemek kartı' },
+  { value: 'ONLINE', slug: 'online', label: 'Online / paket platformu' },
+  { value: 'OTHER', slug: 'diger', label: 'Diğer' },
+];
+
+export const ALERT_KINDS: Option<AlertKindFilter>[] = [
+  { value: 'ALL', slug: '', label: 'Bütün türler' },
+  { value: 'CANCELLED', slug: 'iptal', label: 'İptaller (hepsi)' },
+  { value: 'CANCELLED_AFTER_CLOSE', slug: 'sonradan-iptal', label: 'Kapandıktan sonra iptal' },
+  { value: 'RETURN', slug: 'iade', label: 'İade' },
+  { value: 'HIGH_DISCOUNT', slug: 'indirim', label: 'Yüksek indirim' },
+];
+
+export const REVIEW_FILTERS: Option<ReviewFilter>[] = [
+  { value: 'ALL', slug: '', label: 'Bütün inceleme durumları' },
+  { value: 'PENDING', slug: 'bekleyen', label: 'İnceleme bekleyen' },
+  { value: 'OK', slug: 'sorun-yok', label: 'Sorun yok' },
+  { value: 'ISSUE', slug: 'sorunlu', label: 'Sorunlu' },
+];
+
+export const PAGE_SIZE = 50;
+
+export interface ReceiptFilters {
+  tab: ReceiptTab;
+  from: string;
+  to: string;
+  businessId: string;
+  branchId: string;
+  /** Fişin eşlenmiş personeli (üyelik); üç sekmede de geçerlidir. */
+  staffId: string;
+  // Fişler sekmesi
+  kind: ReceiptKind;
+  method: PaymentFilter;
+  q: string;
+  // Şüpheli işlemler sekmesi
+  alertKind: AlertKindFilter;
+  review: ReviewFilter;
+  /** Sıfırdan başlayan sayfa. */
+  page: number;
+  /** Ayrıntısı açık fiş. */
+  saleId: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = (v: string | null) => (v && UUID.test(v) ? v : '');
+const fromSlug = <T extends string>(options: Option<T>[], slug: string | null): T => (options.find((o) => o.slug === (slug ?? '')) ?? options[0]).value;
+const slugOf = <T extends string>(options: Option<T>[], value: T) => options.find((o) => o.value === value)?.slug ?? '';
+
+/** Son 7 gün, bugün dahil. */
+export function defaultReceiptRange(now = new Date()): { from: string; to: string } {
+  return { from: dayKey(addDays(now, -6)), to: dayKey(now) };
+}
+
+export interface RangePreset {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+/** Hazır tarih aralıkları. */
+export function rangePresets(now = new Date()): RangePreset[] {
+  const today = dayKey(now);
+  const yesterday = dayKey(addDays(now, -1));
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+  return [
+    { key: 'today', label: 'Bugün', from: today, to: today },
+    { key: 'yesterday', label: 'Dün', from: yesterday, to: yesterday },
+    { key: 'last7', label: 'Son 7 gün', ...defaultReceiptRange(now) },
+    { key: 'last30', label: 'Son 30 gün', from: dayKey(addDays(now, -29)), to: today },
+    { key: 'month', label: 'Bu ay', from: dayKey(monthStart), to: today },
+    { key: 'prevMonth', label: 'Geçen ay', from: dayKey(prevMonthStart), to: dayKey(prevMonthEnd) },
+  ];
+}
+
+/** Adres çubuğundaki sorgudan süzgeçler. Tanınmayan ya da bozuk değer varsayılana düşer. */
+export function parseReceiptFilters(p: URLSearchParams, now = new Date()): ReceiptFilters {
+  const range = defaultReceiptRange(now);
+  const page = Number(p.get('sayfa'));
+  return {
+    tab: fromSlug(RECEIPT_TABS, p.get('sekme') === 'fisler' ? '' : p.get('sekme')),
+    from: DAY.test(p.get('bas') ?? '') ? p.get('bas')! : range.from,
+    to: DAY.test(p.get('bit') ?? '') ? p.get('bit')! : range.to,
+    businessId: uuid(p.get('isletme')),
+    branchId: uuid(p.get('sube')),
+    staffId: uuid(p.get('personel')),
+    kind: fromSlug(RECEIPT_KINDS, p.get('tur')),
+    method: fromSlug(PAYMENT_FILTERS, p.get('odeme')),
+    q: (p.get('ara') ?? '').slice(0, 60),
+    alertKind: fromSlug(ALERT_KINDS, p.get('islem')),
+    review: fromSlug(REVIEW_FILTERS, p.get('inceleme')),
+    page: Number.isInteger(page) && page > 1 && page <= 2000 ? page - 1 : 0,
+    saleId: uuid(p.get('fis')),
+  };
+}
+
+/** Süzgeçlerin adres çubuğu karşılığı; varsayılan değerler yazılmaz. */
+export function receiptSearch(f: ReceiptFilters, now = new Date()): URLSearchParams {
+  const p = new URLSearchParams();
+  const put = (key: string, value: string) => {
+    if (value) p.set(key, value);
+  };
+  const range = defaultReceiptRange(now);
+  put('sekme', slugOf(RECEIPT_TABS, f.tab));
+  if (f.from !== range.from || f.to !== range.to) {
+    p.set('bas', f.from);
+    p.set('bit', f.to);
+  }
+  put('isletme', f.branchId ? '' : f.businessId);
+  put('sube', f.branchId);
+  put('personel', f.staffId);
+  if (f.tab === 'fisler') {
+    put('tur', slugOf(RECEIPT_KINDS, f.kind));
+    put('odeme', slugOf(PAYMENT_FILTERS, f.method));
+    put('ara', f.q.trim());
+  }
+  if (f.tab === 'supheli') {
+    put('islem', slugOf(ALERT_KINDS, f.alertKind));
+    put('inceleme', slugOf(REVIEW_FILTERS, f.review));
+  }
+  if (f.page > 0 && f.tab !== 'indirim') p.set('sayfa', String(f.page + 1));
+  put('fis', f.saleId);
+  return p;
+}
+
+/** Üç sekmenin ortak kapsamı: tarih, şube ya da işletme, personel. */
+function scope(f: ReceiptFilters): URLSearchParams {
+  const p = new URLSearchParams();
+  p.set('from', f.from);
+  p.set('to', f.to);
+  if (f.branchId) p.set('branchId', f.branchId);
+  else if (f.businessId) p.set('businessId', f.businessId);
+  if (f.staffId) p.set('staffId', f.staffId);
+  return p;
+}
+
+function paged(p: URLSearchParams, f: ReceiptFilters) {
+  p.set('limit', String(PAGE_SIZE));
+  if (f.page > 0) p.set('offset', String(f.page * PAGE_SIZE));
+  return p;
+}
+
+/** Fiş listesi isteği. */
+export function salesListPath(f: ReceiptFilters): string {
+  const p = scope(f);
+  if (f.kind !== 'ALL') p.set('kind', f.kind);
+  if (f.method) p.set('method', f.method);
+  if (f.q.trim()) p.set('q', f.q.trim());
+  return `/sales?${paged(p, f)}`;
+}
+
+function alertFilters(p: URLSearchParams, f: ReceiptFilters) {
+  if (f.alertKind !== 'ALL') p.set('kind', f.alertKind);
+  if (f.review !== 'ALL') p.set('review', f.review);
+  return p;
+}
+
+/** Şüpheli işlem listesi isteği. */
+export const alertsPath = (f: ReceiptFilters) => `/sales-alerts?${paged(alertFilters(scope(f), f), f)}`;
+export const alertSummaryPath = (f: ReceiptFilters) => `/sales-alerts/summary?${scope(f)}`;
+export const discountsPath = (f: ReceiptFilters) => `/sales-alerts/discounts?${scope(f)}`;
+
+export type AlertExportTable = 'suspicious' | 'discount-staff' | 'discount-days';
+
+/** CSV isteği; şüpheli işlem dökümü listedeki tür ve inceleme süzgecini de taşır. */
+export function alertExportPath(f: ReceiptFilters, table: AlertExportTable): string {
+  const p = table === 'suspicious' ? alertFilters(scope(f), f) : scope(f);
+  p.set('table', table);
+  return `/sales-alerts/export?${p}`;
+}
+
+// ---- Yazılar ve rozetler ----
+
+export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
+  CANCELLED_AFTER_CLOSE: 'Kapandıktan sonra iptal',
+  CANCELLED: 'İptal',
+  RETURN: 'İade',
+  HIGH_DISCOUNT: 'Yüksek indirim',
+};
+
+export interface Badge {
+  key: string;
+  status: Status;
+  label: string;
+}
+
+/** Kapanmış fişin sonradan iptali en ciddi tür: kritik. Öbürleri dikkat. */
+export function suspiciousBadge(kind: SuspiciousKind): Badge {
+  return { key: kind, status: kind === 'CANCELLED_AFTER_CLOSE' ? 'critical' : 'behind', label: SUSPICIOUS_LABEL[kind] };
+}
+
+export function reviewBadge(status: SaleReviewStatus | null | undefined): Badge {
+  if (status === 'OK') return { key: 'review', status: 'ahead', label: 'Sorun yok' };
+  if (status === 'ISSUE') return { key: 'review', status: 'critical', label: 'Sorunlu' };
+  return { key: 'review', status: 'info', label: 'İnceleme bekliyor' };
+}
+
+/**
+ * Fişin durum rozetleri: iptal ve iade her zaman görünür (şubenin kuralı
+ * kapalı olsa da fiş iptaldir); yüksek indirim ve inceleme durumu yalnızca
+ * fiş şubenin kurallarına göre şüpheliyse.
+ */
+export function receiptBadges(s: {
+  type: SaleType;
+  status: SaleStatus;
+  cancelledAfterClose: boolean;
+  flags: SuspiciousKind[];
+  reviewStatus?: SaleReviewStatus | null;
+}): Badge[] {
+  const out: Badge[] = [];
+  if (s.status === 'CANCELLED') out.push(suspiciousBadge(s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'));
+  if (s.type === 'RETURN') out.push(suspiciousBadge('RETURN'));
+  if (s.flags.includes('HIGH_DISCOUNT')) out.push(suspiciousBadge('HIGH_DISCOUNT'));
+  if (s.flags.length > 0 || s.reviewStatus) out.push(reviewBadge(s.reviewStatus));
+  return out;
+}
+
+export const receiptTitle = (s: { receiptNo: string | null; externalId: string }) => s.receiptNo || s.externalId;
+
+export const SOURCE_KIND_LABEL: Record<SalesSourceKind, string> = {
+  FILE: 'Dosyadan içe aktarma',
+  API: 'Kasa bağlantısı (kasa gönderiyor)',
+  PULL: 'Kasa bağlantısı (kasadan çekiliyor)',
+};
+
+/** KDV oranı baz puandan: 1000 → "%10". */
+export function fmtTaxRate(bp: number | null | undefined, label?: string | null): string {
+  if (bp === null || bp === undefined) return label || '–';
+  return `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+}
+
+// ---- Şube kuralları formu ----
+
+export interface RulesForm {
+  notifyEnabled: boolean;
+  cancelEnabled: boolean;
+  cancelMinTotal: string;
+  returnEnabled: boolean;
+  returnMinTotal: string;
+  discountEnabled: boolean;
+  discountMinPct: string;
+  discountMinTotal: string;
+}
+
+const tlInput = (kurus: number) => (kurus ? String(kurus / 100).replace('.', ',') : '');
+
+export function rulesToForm(r: SaleAlertRules): RulesForm {
+  return {
+    notifyEnabled: r.notifyEnabled,
+    cancelEnabled: r.cancelEnabled,
+    cancelMinTotal: tlInput(r.cancelMinTotal),
+    returnEnabled: r.returnEnabled,
+    returnMinTotal: tlInput(r.returnMinTotal),
+    discountEnabled: r.discountEnabled,
+    discountMinPct: String(r.discountMinPct),
+    discountMinTotal: tlInput(r.discountMinTotal),
+  };
+}
+
+export interface RulesBody {
+  notifyEnabled: boolean;
+  cancelEnabled: boolean;
+  /** TL. */
+  cancelMinTotal: number;
+  returnEnabled: boolean;
+  returnMinTotal: number;
+  discountEnabled: boolean;
+  discountMinPct: number;
+  discountMinTotal: number;
+}
+
+const MAX_TL = 10_000_000;
+
+/** Formu sunucunun beklediği gövdeye çevirir (tutarlar TL). Hata varsa alan → mesaj. */
+export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; errors: Partial<Record<keyof RulesForm, string>> } {
+  const errors: Partial<Record<keyof RulesForm, string>> = {};
+  const amount = (key: 'cancelMinTotal' | 'returnMinTotal' | 'discountMinTotal') => {
+    const v = parseAmount(form[key]);
+    if (v === null) return 0;
+    if (Number.isNaN(v) || v > MAX_TL) {
+      errors[key] = 'Geçerli bir tutar yazın (ör. 250 ya da 99,90).';
+      return 0;
+    }
+    return Math.round(v * 100) / 100;
+  };
+  const cancelMinTotal = amount('cancelMinTotal');
+  const returnMinTotal = amount('returnMinTotal');
+  const discountMinTotal = amount('discountMinTotal');
+  const pct = parseAmount(form.discountMinPct);
+  if (pct === null || !Number.isInteger(pct) || pct < 1 || pct > 100) errors.discountMinPct = '1 ile 100 arasında tam sayı yazın.';
+  if (Object.keys(errors).length) return { body: null, errors };
+  return {
+    body: {
+      notifyEnabled: form.notifyEnabled,
+      cancelEnabled: form.cancelEnabled,
+      cancelMinTotal,
+      returnEnabled: form.returnEnabled,
+      returnMinTotal,
+      discountEnabled: form.discountEnabled,
+      discountMinPct: pct as number,
+      discountMinTotal,
+    },
+    errors,
+  };
+}

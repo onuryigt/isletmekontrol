@@ -1,0 +1,659 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { DiscountReport, MyAccess, SaleAlertCounts, SaleAlertRow, SaleAlertSettings, SaleAlertSummary, SaleDetail, SaleListRow, SalesList } from '../../api/types';
+import {
+  alertExportPath,
+  alertsPath,
+  alertSummaryPath,
+  defaultReceiptRange,
+  discountsPath,
+  parseReceiptFilters,
+  rangePresets,
+  receiptBadges,
+  receiptSearch,
+  rulesFormToBody,
+  rulesToForm,
+  salesListPath,
+} from '../../lib/receipts';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { navFor } from './PanelLayout';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const SALE_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const SALE_2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+const SALE_3 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+const STAFF_1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+const period = { from: '2026-12-07', to: '2026-12-13', timeZone: 'Europe/Istanbul' };
+
+const row = (over: Partial<SaleListRow> = {}): SaleListRow => ({
+  id: SALE_1, externalId: 'K-1042', receiptNo: '1042', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-12T10:15:00Z', type: 'SALE', status: 'COMPLETED',
+  total: 45_000, discountTotal: 0, paidTotal: 45_000, cancelledAt: null, cancelledAfterClose: false, staffName: 'Can Demir', itemCount: 3, flags: [], reviewStatus: null,
+  payments: [{ method: 'CARD', label: 'Kredi/banka kartı', amount: 45_000 }], ...over,
+});
+
+const salesList = (rows: SaleListRow[] = [
+  row(),
+  row({ id: SALE_2, externalId: 'K-1043', receiptNo: '1043', status: 'CANCELLED', cancelledAfterClose: true, cancelledAt: '2026-12-12T11:00:00Z', total: 12_000, paidTotal: null, flags: ['CANCELLED_AFTER_CLOSE'], payments: [] }),
+  row({ id: SALE_3, externalId: 'K-1044', receiptNo: null, total: 30_000, discountTotal: 10_000, paidTotal: 30_000, flags: ['HIGH_DISCOUNT'], reviewStatus: 'OK' }),
+], total = rows.length): SalesList => ({ period, total, sums: { total: 87_000, discountTotal: 10_000 }, rows });
+
+const counts = (over: Partial<SaleAlertCounts> = {}): SaleAlertCounts => ({
+  total: 3, cancelledCount: 1, cancelledTotal: 12_000, lateCancelledCount: 1, lateCancelledTotal: 12_000, returnCount: 1, returnTotal: 8_000, discountCount: 1, discountTotal: 10_000, pending: 2, ok: 1, issue: 0, ...over,
+});
+
+const summary = (): SaleAlertSummary => ({
+  period,
+  totals: counts(),
+  branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', ...counts() }],
+  staff: [
+    { membershipId: STAFF_1, name: 'Can Demir', ...counts({ total: 2, returnCount: 0, returnTotal: 0, pending: 1 }) },
+    { membershipId: null, name: null, ...counts({ total: 1, cancelledCount: 0, lateCancelledCount: 0, discountCount: 0, pending: 1, ok: 0 }) },
+  ],
+});
+
+const alertRow = (over: Partial<SaleAlertRow> = {}): SaleAlertRow => ({
+  id: SALE_2, externalId: 'K-1043', receiptNo: '1043', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-12T10:15:00Z', type: 'SALE', status: 'CANCELLED',
+  kind: 'CANCELLED_AFTER_CLOSE', kindLabel: 'Kapandıktan sonra iptal', total: 12_000, discountTotal: 0, discountPct: 0, cancelledAt: '2026-12-12T11:00:00Z',
+  staffMembershipId: STAFF_1, staffName: 'Can Demir', review: null, ...over,
+});
+
+const alerts = (rows: SaleAlertRow[] = [
+  alertRow(),
+  alertRow({ id: SALE_3, externalId: 'K-1044', receiptNo: null, status: 'COMPLETED', kind: 'HIGH_DISCOUNT', kindLabel: 'Yüksek indirim', total: 30_000, discountTotal: 10_000, discountPct: 25, cancelledAt: null,
+    staffMembershipId: null, staffName: 'Kasiyer 2', review: { status: 'OK', note: 'Personel indirimi', reviewerName: 'Ayşe Yılmaz', reviewedAt: '2026-12-12T12:00:00Z' } }),
+]) => ({ period, total: rows.length, rows });
+
+const detail = (over: Partial<SaleDetail> = {}): SaleDetail => ({
+  id: SALE_2, externalId: 'K-1043', receiptNo: '1043', branchId: BRANCH_ID, branchName: 'Kadıköy', sourceName: 'Ön kasa', sourceKind: 'API', soldAt: '2026-12-12T10:15:00Z', receivedAt: '2026-12-12T10:16:00Z',
+  type: 'SALE', status: 'CANCELLED', total: 12_000, discountTotal: 0, discountPct: 0, taxTotal: 1_091, paidTotal: null, cancelledAt: '2026-12-12T11:00:00Z', cancelledAfterClose: true, staffName: 'Can Demir', staffMapped: true,
+  flags: ['CANCELLED_AFTER_CLOSE'], canReview: true, review: null,
+  items: [
+    { name: 'Latte', category: 'Kahve', productCode: 'LT', quantity: 2, unitPrice: 4_500, total: 9_000, taxLabel: 'KDV10', taxRateBp: 1000, staffName: 'Can Demir' },
+    { name: 'Kurabiye', category: null, productCode: null, quantity: 1, unitPrice: 3_000, total: 3_000, taxLabel: null, taxRateBp: null, staffName: null },
+  ],
+  payments: [], ...over,
+});
+
+const rules = { notifyEnabled: true, cancelEnabled: true, cancelMinTotal: 0, returnEnabled: true, returnMinTotal: 0, discountEnabled: true, discountMinPct: 20, discountMinTotal: 0 };
+const settings = (over: Partial<SaleAlertSettings['branches'][number]> = {}): SaleAlertSettings => ({
+  defaults: rules,
+  branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', custom: false, canManage: true, rules, updatedAt: null, ...over }],
+});
+
+const discounts = (): DiscountReport => ({
+  period,
+  totals: { receipts: 40, gross: 900_000, discountedReceipts: 6, discountTotal: 60_000, discountRate: 6.3, avgDiscountPct: 18.5, discountedShare: 15, highCount: 2 },
+  bands: [
+    { label: '%10 altı', receipts: 2, discountTotal: 5_000, share: 8.3 },
+    { label: '%10 – %20', receipts: 2, discountTotal: 15_000, share: 25 },
+    { label: '%20 – %50', receipts: 2, discountTotal: 40_000, share: 66.7 },
+    { label: '%50 ve üzeri', receipts: 0, discountTotal: 0, share: 0 },
+  ],
+  staff: [{ membershipId: STAFF_1, name: 'Can Demir', receipts: 4, discountTotal: 45_000, avgPct: 22, share: 75 }, { membershipId: null, name: null, receipts: 2, discountTotal: 15_000, avgPct: 9, share: 25 }],
+  branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', receipts: 6, discountTotal: 60_000, avgPct: 18.5, share: 100 }],
+  days: [{ day: '2026-12-11', receipts: 0, discountTotal: 0 }, { day: '2026-12-12', receipts: 6, discountTotal: 60_000 }],
+});
+
+function routes(access: MyAccess = ownerAccess(), extra: Record<string, Route> = {}): Record<string, Route> {
+  return {
+    ...signedInRoutes(access),
+    'GET /sales': salesList(),
+    'GET /sales-alerts': alerts(),
+    'GET /sales-alerts/summary': summary(),
+    'GET /sales-alerts/discounts': discounts(),
+    'GET /sales-alerts/settings': settings(),
+    'GET /sales-alerts/export': 'x',
+    ...extra,
+  };
+}
+
+const lastQuery = (api: { find(m: string, p: string): FakeRequest[] }, path: string) => api.find('GET', path).at(-1)!.query;
+const searchOf = () => new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '');
+
+async function pick(label: string, option: string) {
+  await userEvent.click(screen.getByRole('combobox', { name: label }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+describe('fiş süzgeçleri (adres çubuğu ve sunucu yolu)', () => {
+  const now = new Date(2026, 11, 13, 12);
+
+  it('varsayılan: Fişler sekmesi, son 7 gün; bozuk değerler yok sayılır', () => {
+    const f = parseReceiptFilters(new URLSearchParams('sekme=yok&bas=dun&sube=1&sayfa=-3&fis=x&tur=bilinmeyen'), now);
+    expect(f).toMatchObject({ tab: 'fisler', from: '2026-12-07', to: '2026-12-13', branchId: '', page: 0, saleId: '', kind: 'ALL' });
+    expect(receiptSearch(f, now).toString()).toBe('');
+    expect(defaultReceiptRange(now)).toEqual({ from: '2026-12-07', to: '2026-12-13' });
+  });
+
+  it('bildirim bağlantısını okur ve aynen geri yazar', () => {
+    const link = `sekme=supheli&sube=${BRANCH_ID}&fis=${SALE_1}`;
+    const f = parseReceiptFilters(new URLSearchParams(link), now);
+    expect(f).toMatchObject({ tab: 'supheli', branchId: BRANCH_ID, saleId: SALE_1 });
+    expect(receiptSearch(f, now).toString()).toBe(link);
+  });
+
+  it('süzgeçler adrese Türkçe yazılır; sunucuya kendi adlarıyla gider', () => {
+    const f = parseReceiptFilters(new URLSearchParams(`bas=2026-11-01&bit=2026-11-30&sube=${BRANCH_ID}&personel=${STAFF_1}&tur=indirimli&odeme=yemek-karti&ara=10%2042&sayfa=3`), now);
+    expect(f).toMatchObject({ kind: 'DISCOUNTED', method: 'MEAL_CARD', q: '10 42', page: 2, staffId: STAFF_1 });
+    expect(salesListPath(f)).toBe(`/sales?from=2026-11-01&to=2026-11-30&branchId=${BRANCH_ID}&staffId=${STAFF_1}&kind=DISCOUNTED&method=MEAL_CARD&q=10+42&limit=50&offset=100`);
+    expect(receiptSearch(f, now).get('sayfa')).toBe('3');
+    // Sekme değişince öbür sekmenin süzgeçleri adresten düşer; ortak olanlar kalır.
+    const other = receiptSearch({ ...f, tab: 'supheli', page: 0, alertKind: 'CANCELLED_AFTER_CLOSE', review: 'PENDING' }, now);
+    expect(other.toString()).toBe(`sekme=supheli&bas=2026-11-01&bit=2026-11-30&sube=${BRANCH_ID}&personel=${STAFF_1}&islem=sonradan-iptal&inceleme=bekleyen`);
+    const s = parseReceiptFilters(other, now);
+    expect(alertsPath(s)).toBe(`/sales-alerts?from=2026-11-01&to=2026-11-30&branchId=${BRANCH_ID}&staffId=${STAFF_1}&kind=CANCELLED_AFTER_CLOSE&review=PENDING&limit=50`);
+    expect(alertSummaryPath(s)).toBe(`/sales-alerts/summary?from=2026-11-01&to=2026-11-30&branchId=${BRANCH_ID}&staffId=${STAFF_1}`);
+    expect(discountsPath(s)).toBe(`/sales-alerts/discounts?from=2026-11-01&to=2026-11-30&branchId=${BRANCH_ID}&staffId=${STAFF_1}`);
+    expect(alertExportPath(s, 'suspicious')).toContain('kind=CANCELLED_AFTER_CLOSE&review=PENDING&table=suspicious');
+    expect(alertExportPath(s, 'discount-days')).toBe(`/sales-alerts/export?from=2026-11-01&to=2026-11-30&branchId=${BRANCH_ID}&staffId=${STAFF_1}&table=discount-days`);
+  });
+
+  it('şube seçiliyse işletme gönderilmez; hazır aralıklar', () => {
+    const f = { ...parseReceiptFilters(new URLSearchParams(), now), businessId: BUSINESS_ID };
+    expect(salesListPath(f)).toBe(`/sales?from=2026-12-07&to=2026-12-13&businessId=${BUSINESS_ID}&limit=50`);
+    expect(salesListPath({ ...f, branchId: BRANCH_ID })).toContain(`branchId=${BRANCH_ID}`);
+    expect(salesListPath({ ...f, branchId: BRANCH_ID })).not.toContain('businessId');
+    expect(rangePresets(now).map((p) => [p.label, p.from, p.to])).toEqual([
+      ['Bugün', '2026-12-13', '2026-12-13'],
+      ['Dün', '2026-12-12', '2026-12-12'],
+      ['Son 7 gün', '2026-12-07', '2026-12-13'],
+      ['Son 30 gün', '2026-11-14', '2026-12-13'],
+      ['Bu ay', '2026-12-01', '2026-12-13'],
+      ['Geçen ay', '2026-11-01', '2026-11-30'],
+    ]);
+  });
+
+  it('rozetler: iptal ve iade her zaman, inceleme yalnızca şüpheli fişte', () => {
+    const base = { type: 'SALE' as const, status: 'COMPLETED' as const, cancelledAfterClose: false, flags: [], reviewStatus: null };
+    expect(receiptBadges(base)).toEqual([]);
+    expect(receiptBadges({ ...base, status: 'CANCELLED' }).map((b) => b.label)).toEqual(['İptal']);
+    expect(receiptBadges({ ...base, status: 'CANCELLED', cancelledAfterClose: true, flags: ['CANCELLED_AFTER_CLOSE'] }).map((b) => [b.label, b.status])).toEqual([
+      ['Kapandıktan sonra iptal', 'critical'],
+      ['İnceleme bekliyor', 'info'],
+    ]);
+    expect(receiptBadges({ ...base, type: 'RETURN', flags: ['RETURN'], reviewStatus: 'ISSUE' }).map((b) => b.label)).toEqual(['İade', 'Sorunlu']);
+    expect(receiptBadges({ ...base, flags: ['HIGH_DISCOUNT'], reviewStatus: 'OK' }).map((b) => b.label)).toEqual(['Yüksek indirim', 'Sorun yok']);
+  });
+
+  it('kural formu: tutarlar kuruştan TL yazımına, gövdede TL', () => {
+    const form = rulesToForm({ ...rules, cancelMinTotal: 25_050, discountMinPct: 35 });
+    expect(form).toMatchObject({ cancelMinTotal: '250,5', returnMinTotal: '', discountMinPct: '35' });
+    expect(rulesFormToBody({ ...form, returnMinTotal: '1.250' }).body).toEqual({ ...rules, cancelMinTotal: 250.5, returnMinTotal: 1250, discountMinPct: 35 });
+    expect(rulesFormToBody({ ...form, discountMinPct: '0' }).errors.discountMinPct).toMatch(/1 ile 100/);
+    expect(rulesFormToBody({ ...form, discountMinPct: '12,5' }).body).toBeNull();
+    expect(rulesFormToBody({ ...form, cancelMinTotal: 'abc' }).errors.cancelMinTotal).toMatch(/Geçerli bir tutar/);
+  });
+});
+
+describe('fişler sayfası: yetki ve menü', () => {
+  it('satış görme yetkisi olmayan panele döner; menüde Fişler satış grubunda', async () => {
+    const group = navFor(ownerAccess()).groups.find((g) => g.label === 'Satış ve kasa')!;
+    expect(group.items.map((i) => i.to).slice(0, 2)).toEqual(['/panel/satislar', '/panel/fisler']);
+    const access = ownerAccess();
+    access.role.isOwner = false;
+    delete access.permissions.SALES_VIEW;
+    delete access.permissions.SALES_MANAGE;
+    expect(navFor(access).groups.flatMap((g) => g.items).some((i) => i.to === '/panel/fisler')).toBe(false);
+    renderApp('/panel/fisler', { ...signedIn, routes: signedInRoutes(access) });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/));
+  });
+
+  it('satış modülü kapalıysa sayfa yerine modül uyarısı çıkar', async () => {
+    const access = ownerAccess();
+    delete access.permissions.SALES_VIEW;
+    delete access.permissions.SALES_MANAGE;
+    access.modules = { SALES: false };
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: signedInRoutes(access) });
+    expect(await screen.findByText(/Satış ve kasa modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(api.find('GET', '/sales')).toHaveLength(0);
+  });
+});
+
+describe('fişler sekmesi', () => {
+  it('liste, rozetler, toplam satırı ve varsayılan sorgu', async () => {
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes() });
+    const table = await screen.findByRole('table', { name: 'Fişler' });
+    const range = defaultReceiptRange();
+    const q = lastQuery(api, '/sales');
+    expect([q.get('from'), q.get('to'), q.get('limit'), q.get('kind'), q.get('offset')]).toEqual([range.from, range.to, '50', null, null]);
+
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(5); // başlık + 3 fiş + toplam
+    expect(rows[1]).toHaveTextContent('1042');
+    expect(rows[1]).toHaveTextContent('Can Demir');
+    expect(rows[1]).toHaveTextContent('₺450,00');
+    expect(within(rows[1]).getByText('Satış')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Kapandıktan sonra iptal')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('İnceleme bekliyor')).toBeInTheDocument();
+    // Fiş numarası gelmemişse kasadaki kimlik; indirim tutarı ve oranı.
+    expect(rows[3]).toHaveTextContent('K-1044');
+    expect(rows[3]).toHaveTextContent('₺100,00 (%25)');
+    expect(within(rows[3]).getByText('Yüksek indirim')).toBeInTheDocument();
+    expect(within(rows[3]).getByText('Sorun yok')).toBeInTheDocument();
+    expect(rows[4]).toHaveTextContent('Toplam (3 fiş)');
+    expect(rows[4]).toHaveTextContent('₺870,00');
+    expect(screen.getByText(/Toplam, iptal ve iade fişlerinin tutarını da içerir/)).toBeInTheDocument();
+    // İnceleme bekleyen sayısı sekme başlığında.
+    expect(await screen.findByRole('tab', { name: 'Şüpheli işlemler (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Son 7 gün' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('süzgeçler doğru sorguyu atar ve adres çubuğuna yazılır', async () => {
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes() });
+    await screen.findByRole('table', { name: 'Fişler' });
+
+    await pick('Fiş türü', 'İptaller');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('kind')).toBe('CANCELLED'));
+    expect(searchOf().get('tur')).toBe('iptal');
+
+    await pick('Ödeme tipi', 'Nakit');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('method')).toBe('CASH'));
+
+    await pick('Şube', 'Kadıköy');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('branchId')).toBe(BRANCH_ID));
+    // Özet de aynı kapsamla yenilenir.
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts/summary').get('branchId')).toBe(BRANCH_ID));
+
+    await pick('Personel', 'Can Demir');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('staffId')).toBe(STAFF_1));
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Fiş no ara' }), '1043');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('q')).toBe('1043'));
+    const q = lastQuery(api, '/sales');
+    expect([q.get('kind'), q.get('method'), q.get('branchId'), q.get('staffId')]).toEqual(['CANCELLED', 'CASH', BRANCH_ID, STAFF_1]);
+    expect(searchOf().toString()).toBe(`sube=${BRANCH_ID}&personel=${STAFF_1}&tur=iptal&odeme=nakit&ara=1043`);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dün' }));
+    const yesterday = rangePresets().find((p) => p.key === 'yesterday')!;
+    await waitFor(() => expect(lastQuery(api, '/sales').get('from')).toBe(yesterday.from));
+    expect(lastQuery(api, '/sales').get('to')).toBe(yesterday.to);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Süzgeçleri temizle' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('kind')).toBeNull());
+    expect(lastQuery(api, '/sales').get('q')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Fiş no ara' })).toHaveValue('');
+    // Tarih aralığı süzgeç temizlenince değişmez.
+    expect(lastQuery(api, '/sales').get('from')).toBe(yesterday.from);
+  });
+
+  it('sayfalama sonraki 50 fişi ister', async () => {
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList(undefined, 120) }) });
+    await screen.findByRole('table', { name: 'Fişler' });
+    expect(screen.getByText('1–50 / 120')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki sayfa' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('offset')).toBe('50'));
+    expect(searchOf().get('sayfa')).toBe('2');
+    // Süzgeç değişince ilk sayfaya dönülür.
+    await pick('Fiş türü', 'İadeler');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('kind')).toBe('RETURN'));
+    expect(lastQuery(api, '/sales').get('offset')).toBeNull();
+  });
+
+  it('boş, hatalı ve geçersiz aralık durumları', async () => {
+    const empty = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList([], 0) }) });
+    expect(await screen.findByText('Bu aralıkta fiş yok')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Satış kaynakları' })).toHaveAttribute('href', '/panel/satis-kaynaklari');
+    empty.unmount();
+
+    const failing = renderApp('/panel/fisler?tur=iade', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': reply(500, { message: 'Internal server error' }) }) });
+    expect(await screen.findByText('Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+    failing.unmount();
+
+    const { api } = renderApp('/panel/fisler?bas=2026-12-10&bit=2026-12-01', { ...signedIn, routes: routes() });
+    expect(await screen.findByText('Başlangıç günü bitişten sonra olamaz.')).toBeInTheDocument();
+    expect(api.find('GET', '/sales')).toHaveLength(0);
+    expect(api.find('GET', '/sales-alerts/summary')).toHaveLength(0);
+  });
+
+  it('fişe dokununca ayrıntı açılır: kalemler, ödemeler, kaynak; kapanınca adres temizlenir', async () => {
+    const paid = detail({ id: SALE_1, externalId: 'K-1042', receiptNo: '1042', status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [], canReview: false, total: 12_000, discountTotal: 3_000, discountPct: 20, paidTotal: 11_000,
+      payments: [{ method: 'CASH', label: 'Nakit', amount: 6_000 }, { method: 'MEAL_CARD', label: 'Multinet', amount: 5_000 }] });
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { [`GET /sales/${SALE_1}`]: paid }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiş 1042 ayrıntısı' }));
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1042/ });
+    expect(searchOf().get('fis')).toBe(SALE_1);
+    await waitFor(() => expect(api.find('GET', `/sales/${SALE_1}`)).toHaveLength(1));
+
+    const items = await within(dialog).findByRole('table', { name: 'Fiş kalemleri' });
+    expect(within(items).getByRole('row', { name: /Latte LT Kahve 2 ₺45,00 %10 ₺90,00/ })).toBeInTheDocument();
+    expect(within(items).getByRole('row', { name: /2 kalem ₺120,00/ })).toBeInTheDocument();
+    const payments = within(dialog).getByRole('table', { name: 'Fiş ödemeleri' });
+    expect(within(payments).getByRole('row', { name: 'Multinet ₺50,00' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Ön kasa');
+    expect(dialog).toHaveTextContent('Kasa bağlantısı (kasa gönderiyor)');
+    expect(dialog).toHaveTextContent('₺30,00 (%20)');
+    expect(dialog).toHaveTextContent('Ödenen tutar fiş toplamından ₺10,00 eksik.');
+    // Şüpheli işlem olmayan fişte inceleme bölümü yok.
+    expect(within(dialog).queryByRole('region', { name: 'İnceleme' })).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(searchOf().get('fis')).toBeNull();
+  });
+});
+
+describe('şüpheli işlemler sekmesi', () => {
+  it('özet kutuları, kırılımlar, liste ve süzgeçler', async () => {
+    const { api } = renderApp('/panel/fisler?sekme=supheli', { ...signedIn, routes: routes() });
+    const table = await screen.findByRole('table', { name: 'Şüpheli işlemler' });
+    expect(within(screen.getByRole('region', { name: 'Şüpheli işlem' })).getByText('2 inceleme bekliyor')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Kapandıktan sonra iptal' })).toHaveTextContent('1₺120,00');
+    expect(screen.getByRole('region', { name: 'İade' })).toHaveTextContent('₺80,00');
+    expect(screen.getByRole('region', { name: 'Yüksek indirim' })).toHaveTextContent('indirim ₺100,00');
+    expect(screen.getByRole('region', { name: 'İnceleme bekleyen' })).toHaveTextContent('2');
+    expect(screen.getByRole('region', { name: 'Sorun yok' })).toHaveTextContent('1');
+    expect(screen.getByRole('region', { name: 'Sorunlu' })).toHaveTextContent('0');
+
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('1043');
+    expect(within(rows[1]).getByText('Kapandıktan sonra iptal')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('İnceleme bekliyor')).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent('₺100,00 (%25)');
+    expect(rows[2]).toHaveTextContent('Ayşe Yılmaz: Personel indirimi');
+    expect(within(rows[2]).getByRole('button', { name: 'Fiş K-1044: incelemeyi değiştir' })).toBeInTheDocument();
+
+    const byStaff = screen.getByRole('table', { name: 'Personele göre' });
+    expect(within(byStaff).getByRole('row', { name: 'Can Demir 2 1 1 0 1 1' })).toBeInTheDocument();
+    expect(within(byStaff).getByRole('row', { name: /Belirtilmemiş/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Şubeye göre' })).getByRole('row', { name: 'Kadıköy 3 1 1 1 1 2' })).toBeInTheDocument();
+
+    await pick('İşlem türü', 'Yüksek indirim');
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts').get('kind')).toBe('HIGH_DISCOUNT'));
+    await pick('İnceleme durumu', 'İnceleme bekleyen');
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts').get('review')).toBe('PENDING'));
+    expect(searchOf().toString()).toBe('sekme=supheli&islem=indirim&inceleme=bekleyen');
+
+    // Kırılımdaki ada dokununca yalnızca o kişinin fişleri.
+    await userEvent.click(within(byStaff).getByRole('button', { name: 'Can Demir' }));
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts').get('staffId')).toBe(STAFF_1));
+    expect(lastQuery(api, '/sales-alerts/summary').get('staffId')).toBe(STAFF_1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'CSV indir' }));
+    await waitFor(() => expect(api.find('GET', '/sales-alerts/export')).toHaveLength(1));
+    const csv = lastQuery(api, '/sales-alerts/export');
+    expect([csv.get('table'), csv.get('kind'), csv.get('review'), csv.get('staffId')]).toEqual(['suspicious', 'HIGH_DISCOUNT', 'PENDING', STAFF_1]);
+  });
+
+  it('şüpheli işlem yoksa boş durum; kurallar yine açılır', async () => {
+    const none: SaleAlertSummary = { period, totals: counts({ total: 0, cancelledCount: 0, lateCancelledCount: 0, returnCount: 0, discountCount: 0, pending: 0, ok: 0 }), branches: [], staff: [] };
+    renderApp('/panel/fisler?sekme=supheli', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales-alerts/summary': none, 'GET /sales-alerts': alerts([]) }) });
+    expect(await screen.findByText('Bu aralıkta şüpheli işlem yok')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CSV indir' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Kuralları gör' }));
+    expect(await screen.findByRole('dialog', { name: 'Şüpheli işlem kuralları' })).toBeInTheDocument();
+  });
+
+  it('inceleme: sorunlu işaretlerken not zorunlu; kaydedince liste yenilenir', async () => {
+    const puts: FakeRequest[] = [];
+    const { api } = renderApp('/panel/fisler?sekme=supheli', {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        [`PUT /sales-alerts/${SALE_2}/review`]: (req: FakeRequest) => {
+          puts.push(req);
+          return { saleId: SALE_2, review: { status: req.body.status, note: req.body.note ?? null, reviewerName: 'Ayşe Yılmaz', reviewedAt: '2026-12-13T09:00:00Z' } };
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiş 1043: incele' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fiş 1043 incelemesi' });
+    expect(dialog).toHaveTextContent('Kadıköy');
+    expect(dialog).toHaveTextContent('Can Demir');
+
+    // Seçim yapmadan kaydetmez.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    expect(within(dialog).getByText('Sorun yok ya da Sorunlu seçin.')).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Sorunlu' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    expect(within(dialog).getByText('Sorunlu işaretlerken ne olduğunu not olarak yazın.')).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Not/ }), '  Kasa kapandıktan sonra iptal edilmiş, sorulacak  ');
+    const before = api.find('GET', '/sales-alerts').length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].body).toEqual({ status: 'ISSUE', note: 'Kasa kapandıktan sonra iptal edilmiş, sorulacak' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(api.find('GET', '/sales-alerts').length).toBeGreaterThan(before));
+    expect(api.find('GET', '/sales-alerts/summary').length).toBeGreaterThan(1);
+  });
+
+  it('inceleme: sorun yok notsuz kaydedilir; var olan inceleme geri alınır', async () => {
+    const calls: FakeRequest[] = [];
+    const record = (req: FakeRequest) => {
+      calls.push(req);
+      return { saleId: SALE_3, review: null };
+    };
+    renderApp('/panel/fisler?sekme=supheli', {
+      ...signedIn,
+      routes: routes(ownerAccess(), { [`PUT /sales-alerts/${SALE_2}/review`]: record, [`DELETE /sales-alerts/${SALE_3}/review`]: record }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiş 1043: incele' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Fiş 1043 incelemesi' });
+    expect(within(dialog).queryByRole('button', { name: 'İncelemeyi geri al' })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Sorun yok' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({ status: 'OK' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fiş K-1044: incelemeyi değiştir' }));
+    dialog = await screen.findByRole('dialog', { name: 'Fiş K-1044 incelemesi' });
+    expect(within(dialog).getByRole('radio', { name: 'Sorun yok' })).toBeChecked();
+    expect(within(dialog).getByRole('textbox', { name: /Not/ })).toHaveValue('Personel indirimi');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi geri al' }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].method).toBe('DELETE');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('kişi kendi fişini inceleyemez; sunucunun hatası gösterilir', async () => {
+    const access = ownerAccess();
+    access.membershipId = STAFF_1;
+    renderApp('/panel/fisler?sekme=supheli', {
+      ...signedIn,
+      routes: routes(access, { [`PUT /sales-alerts/${SALE_3}/review`]: reply(400, { message: 'Bu fiş şüpheli işlem değil; inceleme gerekmiyor.' }) }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiş 1043: incele' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Fiş 1043 incelemesi' });
+    expect(within(dialog).getByText(/kendi fişinizi inceleyemezsiniz/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'İncelemeyi kaydet' })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Personeli eşlenmemiş fiş: form açık; sunucu reddederse mesajı görünür.
+    await userEvent.click(screen.getByRole('button', { name: 'Fiş K-1044: incelemeyi değiştir' }));
+    dialog = await screen.findByRole('dialog', { name: 'Fiş K-1044 incelemesi' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    expect(await within(dialog).findByText('Bu fiş şüpheli işlem değil; inceleme gerekmiyor.')).toBeInTheDocument();
+  });
+
+  it('adresteki fiş ayrıntıyı açar; ayrıntıdan inceleme yapılır', async () => {
+    const puts: FakeRequest[] = [];
+    let current = detail();
+    const { api } = renderApp(`/panel/fisler?sekme=supheli&sube=${BRANCH_ID}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        [`GET /sales/${SALE_2}`]: () => current,
+        [`PUT /sales-alerts/${SALE_2}/review`]: (req: FakeRequest) => {
+          puts.push(req);
+          current = detail({ review: { status: 'OK', note: null, reviewerName: 'Ayşe Yılmaz', reviewedAt: '2026-12-13T09:00:00Z' } });
+          return { saleId: SALE_2, review: current.review };
+        },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    expect(screen.getByRole('tab', { name: /Şüpheli işlemler/, hidden: true })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts').get('branchId')).toBe(BRANCH_ID));
+    expect(await within(dialog).findByText('Bu fiş kasadan önce tamamlanmış olarak geldi, sonra iptal edildi.')).toBeInTheDocument();
+    const review = within(dialog).getByRole('region', { name: 'İnceleme' });
+    expect(review).toHaveTextContent('Şubenin kurallarına göre şüpheli işlem: Kapandıktan sonra iptal.');
+    expect(within(dialog).getByText('Bu fiş için ödeme bilgisi gelmedi.')).toBeInTheDocument();
+
+    await userEvent.click(within(review).getByRole('radio', { name: 'Sorun yok' }));
+    await userEvent.click(within(review).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    // Pencere açık kalır, yeni inceleme görünür ve geri alınabilir.
+    expect(await within(review).findByText(/Ayşe Yılmaz ·/)).toBeInTheDocument();
+    expect(within(review).getByRole('button', { name: 'İncelemeyi geri al' })).toBeInTheDocument();
+  });
+
+  it('bulunamayan fişte hata gösterir', async () => {
+    renderApp(`/panel/fisler?sekme=supheli&fis=${SALE_1}`, { ...signedIn, routes: routes(ownerAccess(), { [`GET /sales/${SALE_1}`]: reply(404, { message: 'Fiş bulunamadı.' }) }) });
+    const dialog = await screen.findByRole('dialog', { name: 'Fiş ayrıntısı' });
+    expect(await within(dialog).findByText('Fiş bulunamadı.')).toBeInTheDocument();
+  });
+});
+
+describe('şube kuralları', () => {
+  it('yetkili kuralları değiştirir ve varsayılana döndürür', async () => {
+    let current = settings();
+    const calls: FakeRequest[] = [];
+    const { api } = renderApp('/panel/fisler?sekme=supheli', {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /sales-alerts/settings': () => current,
+        [`PUT /sales-alerts/settings/${BRANCH_ID}`]: (req: FakeRequest) => {
+          calls.push(req);
+          current = settings({ custom: true, updatedAt: '2026-12-13T09:00:00Z', rules: { ...rules, cancelMinTotal: 25_000, discountMinPct: 30, notifyEnabled: false } });
+          return { branchId: BRANCH_ID, custom: true, rules: current.branches[0].rules };
+        },
+        [`DELETE /sales-alerts/settings/${BRANCH_ID}`]: (req: FakeRequest) => {
+          calls.push(req);
+          current = settings();
+          return { branchId: BRANCH_ID, custom: false, rules };
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kurallar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Şüpheli işlem kuralları' });
+    expect(await within(dialog).findByText(/Bu şube varsayılan kuralları kullanıyor/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Varsayılana döndür' })).not.toBeInTheDocument();
+    const pct = within(dialog).getByRole('textbox', { name: 'İndirim oranı en az' });
+    expect(pct).toHaveValue('20');
+
+    await userEvent.clear(pct);
+    await userEvent.type(pct, '130');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(within(dialog).getByText('1 ile 100 arasında tam sayı yazın.')).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+
+    await userEvent.clear(pct);
+    await userEvent.type(pct, '30');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'En az fiş tutarı' }), '250');
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Şüpheli işlemde bildirim gönder' }));
+    const listsBefore = api.find('GET', '/sales-alerts').length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({ ...rules, notifyEnabled: false, cancelMinTotal: 250, discountMinPct: 30 });
+    expect(await within(dialog).findByText('Kurallar kaydedildi.')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Bu şubeye özel kurallar geçerli/)).toBeInTheDocument();
+    // Kural değişince şüpheli işlem listesi de yenilenir.
+    await waitFor(() => expect(api.find('GET', '/sales-alerts').length).toBeGreaterThan(listsBefore));
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Varsayılana döndür' }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].method).toBe('DELETE');
+    expect(await within(dialog).findByText('Şube varsayılan kurallara döndü.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: 'İndirim oranı en az' })).toHaveValue('20'));
+  });
+
+  it('satış yönetimi yetkisi olmayan kuralları görür ama değiştiremez', async () => {
+    const access = ownerAccess();
+    access.role.isOwner = false;
+    delete access.permissions.SALES_MANAGE;
+    renderApp('/panel/fisler?sekme=supheli', {
+      ...signedIn,
+      routes: routes(access, { 'GET /sales-alerts/settings': settings({ canManage: false, custom: true, rules: { ...rules, discountMinPct: 35, returnEnabled: false } }) }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kurallar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Şüpheli işlem kuralları' });
+    expect(await within(dialog).findByText(/değiştirmek için bu şubede satış yönetimi yetkisi gerekir/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'İndirim oranı en az' })).toHaveValue('35');
+    expect(within(dialog).getByRole('textbox', { name: 'İndirim oranı en az' })).toBeDisabled();
+    expect(within(dialog).getByRole('switch', { name: 'İadeleri şüpheli işlem say' })).not.toBeChecked();
+    expect(within(dialog).getByRole('switch', { name: 'İadeleri şüpheli işlem say' })).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Kaydet' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Varsayılana döndür' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Kapat' })).toBeInTheDocument();
+  });
+});
+
+describe('indirim raporu sekmesi', () => {
+  it('toplamlar, oran dilimleri, kırılımlar, grafik ve CSV', async () => {
+    const { api } = renderApp('/panel/fisler?sekme=indirim', { ...signedIn, routes: routes() });
+    expect(await screen.findByRole('region', { name: 'Toplam indirim' })).toHaveTextContent('₺600,00');
+    expect(screen.getByRole('region', { name: 'Toplam indirim' })).toHaveTextContent('indirimsiz cironun %6,3 kadarı');
+    expect(screen.getByRole('region', { name: 'İndirimli fiş' })).toHaveTextContent('40 fişin %15 kadarı');
+    expect(screen.getByRole('region', { name: 'Ortalama indirim oranı' })).toHaveTextContent('%18,5');
+    expect(screen.getByRole('region', { name: 'Yüksek indirim' })).toHaveTextContent('2');
+    expect(screen.getByText('Günlere göre indirim')).toBeInTheDocument();
+
+    const bands = screen.getByRole('table', { name: 'İndirim oranına göre' });
+    expect(within(bands).getByRole('row', { name: /%20 – %50 2 ₺400,00 %66,7/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Personele göre indirim' })).getByRole('row', { name: 'Can Demir 4 ₺450,00 %22 %75' })).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Şubeye göre indirim' })).getByRole('row', { name: 'Kadıköy 6 ₺600,00 %18,5 %100' })).toBeInTheDocument();
+    const days = screen.getByRole('table', { name: 'Günlere göre indirim' });
+    // İndirim olmayan gün tabloda yer tutmaz; toplam satırı var.
+    expect(within(days).getAllByRole('row')).toHaveLength(3);
+    expect(within(days).getByRole('row', { name: 'Toplam 6 ₺600,00' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Personele göre indirim: CSV indir' }));
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts/export').get('table')).toBe('discount-staff'));
+    await userEvent.click(screen.getByRole('button', { name: 'Günlere göre indirim: CSV indir' }));
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts/export').get('table')).toBe('discount-days'));
+  });
+
+  it('satırdan o kişinin indirimli fişlerine, kutudan şüpheli işlemlere geçilir', async () => {
+    const { api } = renderApp('/panel/fisler?sekme=indirim', { ...signedIn, routes: routes() });
+    const staff = await screen.findByRole('table', { name: 'Personele göre indirim' });
+    await userEvent.click(within(staff).getByRole('button', { name: 'Can Demir' }));
+    await screen.findByRole('table', { name: 'Fişler' });
+    const q = lastQuery(api, '/sales');
+    expect([q.get('kind'), q.get('staffId')]).toEqual(['DISCOUNTED', STAFF_1]);
+    expect(searchOf().toString()).toBe(`personel=${STAFF_1}&tur=indirimli`);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'İndirim raporu' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'şüpheli işlemlerde gör' }));
+    await screen.findByRole('table', { name: 'Şüpheli işlemler' });
+    expect(lastQuery(api, '/sales-alerts').get('kind')).toBe('HIGH_DISCOUNT');
+  });
+
+  it('indirimli fiş yoksa boş durum', async () => {
+    const none = discounts();
+    none.totals = { ...none.totals, discountedReceipts: 0, discountTotal: 0, discountRate: 0, avgDiscountPct: 0, discountedShare: 0, highCount: 0 };
+    renderApp('/panel/fisler?sekme=indirim', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales-alerts/discounts': none }) });
+    expect(await screen.findByText('Bu aralıkta indirimli fiş yok')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'İndirimli fiş' })).toHaveTextContent('40 fişte indirim yok');
+  });
+});
+
+describe('şüpheli işlem bildirimi', () => {
+  it('zildeki bildirim Fişler sayfasında şubeyi ve fişi açar', async () => {
+    const link = `/panel/fisler?sekme=supheli&sube=${BRANCH_ID}&fis=${SALE_2}`;
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /notifications/unread-count': { unread: 1 },
+        'GET /notifications': {
+          unread: 1,
+          items: [{ id: 'n1', kind: 'SALES_SUSPICIOUS', title: 'Kadıköy: kapanmış fiş sonradan iptal edildi', body: 'Fiş 1043 · ₺120,00 · Can Demir', link, entityType: 'SALE', entityId: SALE_2, read: false, createdAt: '2026-12-12T11:01:00Z' }],
+        },
+        'POST /notifications/n1/read': { id: 'n1', read: true },
+        [`GET /sales/${SALE_2}`]: detail(),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
+    await userEvent.click(await screen.findByText('Kadıköy: kapanmış fiş sonradan iptal edildi'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/fisler'));
+    expect(searchOf().toString()).toBe(link.split('?')[1]);
+    expect(await screen.findByRole('dialog', { name: /Fiş 1043/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Şüpheli işlemler/, hidden: true })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(lastQuery(api, '/sales-alerts').get('branchId')).toBe(BRANCH_ID));
+    expect(api.find('POST', '/notifications/n1/read')).toHaveLength(1);
+  });
+});

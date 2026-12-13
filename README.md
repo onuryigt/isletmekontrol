@@ -125,6 +125,11 @@ Yapılanlar:
   çakışan vardiya ve onaylı izin ayrıntısıyla gösterilir, o saatte uygun
   kişiler önerilir; kısa dinlenme (11 saat), haftalık süre aşımı ve
   müsaitlik uyarıları kaydetmeden önce görünür (`docs/asama-36.md`).
+- **37. aşama:** fişler sayfası (tek tek fiş, kalem ve ödeme ayrıntısı);
+  şüpheli işlemler (iptal, kapandıktan sonra iptal, iade, yüksek indirim)
+  şube bazlı kurallarla listelenir, yöneticiye bildirilir ve "sorun yok" ya
+  da "sorunlu" diye incelenir; indirim raporu oran, personel, şube ve güne
+  göre kırılır (`docs/asama-37.md`).
 
 ## Yapı
 

@@ -6,7 +6,11 @@ import { fakeApi, Route } from './fakeApi';
 
 function LocationProbe() {
   const loc = useLocation();
-  return <div data-testid="location">{loc.pathname}</div>;
+  return (
+    <div data-testid="location" data-search={loc.search}>
+      {loc.pathname}
+    </div>
+  );
 }
 
 export function renderApp(path: string, opts: { routes: Record<string, Route>; token?: string; accountId?: string }) {

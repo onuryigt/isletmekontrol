@@ -20,10 +20,12 @@ import { moduleDisabled } from '../modules/errors';
 import { isModuleEnabled } from '../modules/module-state';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { PrismaService } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PushSaleDto, PushSalesDto, PushZReportsDto } from './dto';
 import { addDays } from '../common/clock';
 import { upsertDayClose } from '../pos-hub/pos-hub.service';
 import { NormalizedSale, paymentMethodOf } from './normalized';
+import { notifySuspicious } from './sale-alerts.service';
 import { upsert } from './sales-writer';
 import { API_KEY_PREFIX, hashApiKey } from './sources.service';
 
@@ -87,7 +89,10 @@ function bearer(req: Request): string | null {
 
 @Injectable()
 export class SalesIngestService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /** Anahtarı çözer; geçersizse 401. */
   async resolve(rawKey: string | null): Promise<ResolvedKey> {
@@ -126,7 +131,8 @@ export class SalesIngestService {
         const branch = await tx.branch.findUnique({ where: { id: key.branch_id }, select: { businessId: true, archivedAt: true, business: { select: { currency: true } } } });
         if (!branch || branch.archivedAt) throw new ForbiddenException('Şube kapatılmış; satış kabul edilmiyor.');
         const sales = dto.sales.map((s) => normalizePush(s, key.branch_id));
-        const result = await upsert(tx, { accountId: key.account_id, businessId: branch.businessId, sourceId: key.source_id, currency: branch.business.currency }, sales);
+        const { watch, ...result } = await upsert(tx, { accountId: key.account_id, businessId: branch.businessId, sourceId: key.source_id, currency: branch.business.currency }, sales);
+        await notifySuspicious(tx, this.notifications, key.account_id, watch);
         const k = await tx.salesApiKey.findUnique({ where: { id: key.key_id }, select: { lastUsedAt: true } });
         if (!k?.lastUsedAt || Date.now() - k.lastUsedAt.getTime() > LAST_USED_EVERY_MS) {
           await tx.salesApiKey.update({ where: { id: key.key_id }, data: { lastUsedAt: new Date() } });
