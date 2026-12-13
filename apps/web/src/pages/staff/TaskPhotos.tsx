@@ -58,7 +58,7 @@ function usePhotoUrl(taskId: string, photoId: string) {
   return { url, loading: blob.isPending, error: blob.error };
 }
 
-function PhotoThumb({ task, photo, canRemove }: { task: Task; photo: TaskPhoto; canRemove: boolean }) {
+function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: TaskPhoto; canRemove: boolean; small?: boolean }) {
   const { url, loading } = usePhotoUrl(task.id, photo.id);
   const [open, setOpen] = useState(false);
   const remove = useAccountMutation((api, id: string) => api.delete<Task>(`/tasks/${task.id}/photos/${id}`), ['tasks']);
@@ -68,7 +68,7 @@ function PhotoThumb({ task, photo, canRemove }: { task: Task; photo: TaskPhoto; 
       <ButtonBase
         onClick={() => setOpen(true)}
         aria-label={label}
-        sx={{ width: 72, height: 72, borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover', border: 1, borderColor: 'divider' }}
+        sx={{ width: small ? 48 : 72, height: small ? 48 : 72, borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover', border: 1, borderColor: 'divider' }}
       >
         {url ? (
           <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -109,18 +109,26 @@ function PhotoThumb({ task, photo, canRemove }: { task: Task; photo: TaskPhoto; 
   );
 }
 
-/** Görev kartındaki fotoğraflar: küçük resimler ve (açık görevde) "Fotoğraf ekle". */
-export function TaskPhotos({ task }: { task: Task }) {
+/** Bir maddeye en fazla bu kadar fotoğraf eklenir (43. aşama). */
+export const MAX_ITEM_PHOTOS = 3;
+
+/**
+ * Görev kartındaki fotoğraflar: küçük resimler ve (açık görevde) "Fotoğraf ekle".
+ * `item` verilirse yalnızca o kontrol listesi maddesinin fotoğrafları gösterilir
+ * ve yüklenen fotoğraf o maddeye bağlanır.
+ */
+export function TaskPhotos({ task, item }: { task: Task; item?: { id: string; text: string } }) {
   const input = useRef<HTMLInputElement>(null);
   const upload = useAccountMutation(async (api, file: File) => {
     const form = new FormData();
     const blob = await shrinkPhoto(file);
     form.append('photo', blob, blob === file ? file.name || 'foto.jpg' : 'foto.jpg');
-    return api.upload<Task>(`/tasks/${task.id}/photos`, form);
+    return api.upload<Task>(`/tasks/${task.id}/photos${item ? `?itemId=${encodeURIComponent(item.id)}` : ''}`, form);
   }, ['tasks']);
   const open = task.status === 'OPEN';
-  const canAdd = open && task.canComplete && task.photos.length < MAX_TASK_PHOTOS;
-  if (task.photos.length === 0 && !canAdd) return null;
+  const photos = task.photos.filter((p) => (item ? p.itemId === item.id : !p.itemId));
+  const canAdd = open && task.canComplete && photos.length < (item ? MAX_ITEM_PHOTOS : MAX_TASK_PHOTOS);
+  if (photos.length === 0 && !canAdd) return null;
 
   function onPick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -129,21 +137,22 @@ export function TaskPhotos({ task }: { task: Task }) {
   }
 
   return (
-    <Box sx={{ mt: 1 }}>
+    <Box sx={{ mt: item ? 0.5 : 1 }}>
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-        {task.photos.map((p) => (
-          <PhotoThumb key={p.id} task={task} photo={p} canRemove={open && (p.mine || task.canManage)} />
+        {photos.map((p) => (
+          <PhotoThumb key={p.id} task={task} photo={p} canRemove={open && (p.mine || task.canManage)} small={!!item} />
         ))}
         {canAdd && (
           <>
             <Button
-              variant="outlined"
+              variant={item ? 'text' : 'outlined'}
               size="small"
               startIcon={upload.isPending ? <CircularProgress size={16} /> : <AddAPhotoIcon />}
               disabled={upload.isPending}
               onClick={() => input.current?.click()}
+              aria-label={item ? `${item.text} fotoğraf ekle` : undefined}
             >
-              {upload.isPending ? 'Yükleniyor…' : 'Fotoğraf ekle'}
+              {upload.isPending ? 'Yükleniyor…' : item ? 'Fotoğraf' : 'Fotoğraf ekle'}
             </Button>
             <input
               ref={input}
@@ -151,7 +160,7 @@ export function TaskPhotos({ task }: { task: Task }) {
               accept="image/jpeg,image/png,image/webp,image/*"
               capture="environment"
               hidden
-              data-testid={`foto-${task.id}`}
+              data-testid={item ? `foto-${task.id}-${item.id}` : `foto-${task.id}`}
               onChange={onPick}
             />
           </>

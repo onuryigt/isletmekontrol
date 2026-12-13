@@ -1,8 +1,13 @@
+import AddIcon from '@mui/icons-material/Add';
+import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import PauseIcon from '@mui/icons-material/PauseCircleOutline';
 import PlayIcon from '@mui/icons-material/PlayCircleOutline';
+import RestoreIcon from '@mui/icons-material/UnarchiveOutlined';
 import {
+  Box,
   Button,
   Card,
   CardContent,
@@ -11,26 +16,44 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   Grid,
   IconButton,
-  MenuItem,
   Stack,
-  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, memo, useCallback, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
-import type { RecurrenceFrequency, TaskRecurrence } from '../../api/types';
+import type { RecurrenceFrequency, StaffPerson, TaskRecurrence, TaskRoleOption } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { useAccountMutation, useBranchStaff, useTaskRecurrences } from '../../lib/queries';
+import { useAccountMutation, useBranchStaff, useTaskRecurrenceArchive, useTaskRecurrences, useTaskRoles } from '../../lib/queries';
 import { BranchSelect } from './BranchFilter';
+import {
+  ChecklistFields,
+  checklistBody,
+  checklistFrom,
+  flagBody,
+  FlagFields,
+  targetBody,
+  TargetFields,
+  targetFrom,
+  targetInvalid,
+  type TemplateFill,
+  TextInput,
+} from './taskForm';
+
+const NO_STAFF: StaffPerson[] = [];
+const NO_ROLES: TaskRoleOption[] = [];
+const BranchField = memo(BranchSelect);
+const ROLE_ONLY: ('TEAM' | 'PERSON' | 'ROLE')[] = ['ROLE'];
+const TEAM_OR_PERSON: ('TEAM' | 'PERSON' | 'ROLE')[] = ['TEAM', 'PERSON'];
 
 const DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+export const MAX_DAILY_TIMES = 24;
 
 /** "YYYY-MM-DD" → "12 Ara Cum" */
 function fmtDay(day: string) {
@@ -38,73 +61,145 @@ function fmtDay(day: string) {
   return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', weekday: 'short' }).format(new Date(y, m - 1, d));
 }
 
+/** Günde `count` kez, `first` ile `last` arasına eşit aralıkla dağıtılmış saatler. */
+export function spreadTimes(count: number, first = '09:00', last = '21:00'): string[] {
+  const n = Math.max(1, Math.min(MAX_DAILY_TIMES, Math.floor(count)));
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const a = toMin(first);
+  const b = Math.max(a, toMin(last));
+  const out = new Set<string>();
+  for (let i = 0; i < n; i++) {
+    // Yarım saatlere yuvarlanır; çakışan saat bir sonraki yarım saate kayar.
+    let m = n === 1 ? a : Math.round((a + ((b - a) * i) / (n - 1)) / 30) * 30;
+    while (out.has(fmt(m)) && m < 24 * 60 - 30) m += 30;
+    out.add(fmt(m));
+  }
+  return [...out].sort();
+  function fmt(m: number) {
+    const c = Math.min(m, 23 * 60 + 30);
+    return `${String(Math.floor(c / 60)).padStart(2, '0')}:${String(c % 60).padStart(2, '0')}`;
+  }
+}
+
+/** Kuralın kime açıldığı: eski sunucu yanıtında hedef türü yoktur. */
+export function ruleTargetText(r: TaskRecurrence): string {
+  if (r.targetKind === 'ROLE') return r.roles?.length ? `rol: ${r.roles.map((x) => x.name).join(', ')}` : 'rol tabanlı';
+  if (r.targetKind === 'PERSON' && r.assignees?.length) return r.assignees.length > 3 ? `${r.assignees.length} kişi` : r.assignees.map((a) => a.fullName).join(', ');
+  return r.assigneeName ?? 'şubedeki herkes';
+}
+
 type BranchProps = {
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
 };
 
-/** Tekrarlı görev kuralları: liste, ekle, düzenle, durdur, sil. */
+/** Tekrarlı görev kuralları: liste, ekle, düzenle, durdur, arşivle, geri al, kalıcı sil. */
 export function TaskRecurrencesSection(props: BranchProps & { branchId: string; editing: TaskRecurrence | 'new' | null; setEditing(v: TaskRecurrence | 'new' | null): void }) {
-  const rules = useTaskRecurrences({ branchId: props.branchId || undefined });
+  const [tab, setTab] = useState<'ACTIVE' | 'ARCHIVE'>('ACTIVE');
+  const active = useTaskRecurrences({ branchId: props.branchId || undefined });
+  const archive = useTaskRecurrenceArchive({ branchId: props.branchId || undefined }, tab === 'ARCHIVE');
+  const rules = tab === 'ACTIVE' ? active : archive;
+  const [archiving, setArchiving] = useState<TaskRecurrence | null>(null);
   const [deleting, setDeleting] = useState<TaskRecurrence | null>(null);
-  const toggle = useAccountMutation((api, v: { id: string; paused: boolean }) => api.patch(`/task-recurrences/${v.id}`, { paused: v.paused }), ['task-recurrences', 'tasks']);
-  const remove = useAccountMutation((api, id: string) => api.delete(`/task-recurrences/${id}`), ['task-recurrences', 'tasks']);
+  const keys = ['task-recurrences', 'tasks'];
+  const toggle = useAccountMutation((api, v: { id: string; paused: boolean }) => api.patch(`/task-recurrences/${v.id}`, { paused: v.paused }), keys);
+  const setArchived = useAccountMutation((api, v: { id: string; archived: boolean }) => api.post(`/task-recurrences/${v.id}/${v.archived ? 'archive' : 'restore'}`, {}), keys);
+  const remove = useAccountMutation((api, id: string) => api.delete(`/task-recurrences/${id}`), keys);
 
   return (
     <>
-      <ErrorAlert error={rules.error ?? toggle.error} />
+      <ToggleButtonGroup exclusive size="small" value={tab} onChange={(_, v) => v && setTab(v)} aria-label="Tekrarlı görev listesi" sx={{ mb: 2 }}>
+        <ToggleButton value="ACTIVE">Kullanımda{active.data ? ` (${active.data.length})` : ''}</ToggleButton>
+        <ToggleButton value="ARCHIVE">Arşiv</ToggleButton>
+      </ToggleButtonGroup>
+      <ErrorAlert error={rules.error ?? toggle.error ?? (archiving ? null : setArchived.error)} />
       {rules.isPending ? (
         <Loading />
       ) : (rules.data ?? []).length === 0 ? (
-        <EmptyState
-          title="Tekrarlı görev yok"
-          text="Açılış kontrolü, kapanış temizliği gibi her gün ya da belirli günlerde yapılan işleri bir kez tanımlayın; görev o günler kendiliğinden açılır."
-        />
+        tab === 'ARCHIVE' ? (
+          <EmptyState title="Arşivde tekrarlı görev yok" text="Arşivlenen tekrarlı görevler burada durur; geri alınınca yeniden görev açmaya başlar." />
+        ) : (
+          <EmptyState
+            title="Tekrarlı görev yok"
+            text="Açılış kontrolü, kapanış temizliği gibi her gün, belirli günlerde, ayın belirli günlerinde ya da günde birkaç kez yapılan işleri bir kez tanımlayın; görev o günler kendiliğinden açılır."
+          />
+        )
       ) : (
         <Grid container spacing={2}>
           {rules.data!.map((r) => (
             <Grid key={r.id} size={{ xs: 12, md: 6 }}>
-              <Card component="section" aria-label={r.title} sx={{ opacity: r.paused ? 0.65 : 1 }}>
+              <Card component="section" aria-label={r.title} sx={{ opacity: r.paused || r.archived ? 0.65 : 1 }}>
                 <CardContent>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography fontWeight={700} sx={{ flex: 1 }}>
                       {r.title}
                     </Typography>
-                    {r.paused && <Chip size="small" label="Durduruldu" />}
+                    {r.archived && <Chip size="small" label="Arşivde" />}
+                    {r.paused && !r.archived && <Chip size="small" label="Durduruldu" />}
+                    {r.urgent && <Chip size="small" color="error" label="Acil" />}
                     {r.photoRequired && <Chip size="small" variant="outlined" label="Fotoğraf ister" />}
-                    {r.canManage && (
-                      <>
-                        <Tooltip title={r.paused ? 'Devam ettir' : 'Durdur'}>
-                          <IconButton
-                            size="small"
-                            aria-label={`${r.title} ${r.paused ? 'devam ettir' : 'durdur'}`}
-                            disabled={toggle.isPending}
-                            onClick={() => toggle.mutate({ id: r.id, paused: !r.paused })}
-                          >
-                            {r.paused ? <PlayIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+                    {r.noteRequired && <Chip size="small" variant="outlined" label="Açıklama ister" />}
+                    {r.canManage &&
+                      (r.archived ? (
+                        <>
+                          <Tooltip title="Arşivden geri al">
+                            <IconButton size="small" aria-label={`${r.title} arşivden geri al`} disabled={setArchived.isPending} onClick={() => setArchived.mutate({ id: r.id, archived: false })}>
+                              <RestoreIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Kalıcı olarak sil">
+                            <IconButton size="small" aria-label={`${r.title} kalıcı sil`} onClick={() => setDeleting(r)}>
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </>
+                      ) : (
+                        <>
+                          <Tooltip title={r.paused ? 'Devam ettir' : 'Durdur'}>
+                            <IconButton
+                              size="small"
+                              aria-label={`${r.title} ${r.paused ? 'devam ettir' : 'durdur'}`}
+                              disabled={toggle.isPending}
+                              onClick={() => toggle.mutate({ id: r.id, paused: !r.paused })}
+                            >
+                              {r.paused ? <PlayIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+                            </IconButton>
+                          </Tooltip>
+                          <IconButton size="small" aria-label={`${r.title} düzenle`} onClick={() => props.setEditing(r)}>
+                            <EditIcon fontSize="small" />
                           </IconButton>
-                        </Tooltip>
-                        <IconButton size="small" aria-label={`${r.title} düzenle`} onClick={() => props.setEditing(r)}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" aria-label={`${r.title} sil`} onClick={() => setDeleting(r)}>
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </>
-                    )}
+                          <Tooltip title="Arşivle">
+                            <IconButton size="small" aria-label={`${r.title} arşivle`} onClick={() => setArchiving(r)}>
+                              <ArchiveIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </>
+                      ))}
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {r.label} · {r.branchName} · {r.assigneeName ?? 'şubedeki herkes'}
+                    {r.label} · {r.branchName} · {ruleTargetText(r)}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {r.paused ? 'Yeni görev açılmıyor.' : r.nextOn ? `Sıradaki: ${r.nextOn === r.today ? 'bugün' : fmtDay(r.nextOn)}` : 'Önümüzdeki iki haftada görev yok.'}
+                    {r.archived
+                      ? `Arşivlendi${r.archivedAt ? `: ${fmtDay(r.archivedAt.slice(0, 10))}` : ''}. Yeni görev açılmıyor.`
+                      : r.paused
+                        ? 'Yeni görev açılmıyor.'
+                        : r.nextOn
+                          ? `Sıradaki: ${r.nextOn === r.today ? 'bugün' : fmtDay(r.nextOn)}`
+                          : 'Yakın zamanda açılacak görev yok.'}
                     {r.endsOn && ` · bitiş: ${fmtDay(r.endsOn)}`}
                   </Typography>
-                  {r.checklist.length > 0 && (
-                    <Typography variant="body2" sx={{ mt: 1 }}>
-                      {r.checklist.length} maddelik kontrol listesi
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+                    <Typography variant="body2" sx={{ flex: 1 }}>
+                      {r.checklist.length > 0 ? `${r.checklist.length} maddelik kontrol listesi` : ''}
+                      {r.items?.some((i) => i.photoRequired) ? ` · ${r.items.filter((i) => i.photoRequired).length} madde fotoğraf ister` : ''}
                     </Typography>
-                  )}
+                    {r.reportKey && (
+                      <Button component={RouterLink} to={`/panel/gorevler/rapor/gorev?key=${encodeURIComponent(r.reportKey)}`} size="small" aria-label={`${r.title} geçmişi`}>
+                        Geçmiş
+                      </Button>
+                    )}
+                  </Stack>
                 </CardContent>
               </Card>
             </Grid>
@@ -121,10 +216,20 @@ export function TaskRecurrencesSection(props: BranchProps & { branchId: string; 
         />
       )}
       <ConfirmDialog
+        open={!!archiving}
+        title="Tekrarlı görevi arşivle"
+        text={archiving ? `"${archiving.title}" arşivlensin mi? Bundan sonra yeni görev açılmaz; açılmış görevler ve geçmiş kalır. Arşivden geri alabilirsiniz.` : ''}
+        confirmLabel="Arşivle"
+        busy={setArchived.isPending}
+        error={setArchived.error}
+        onClose={() => setArchiving(null)}
+        onConfirm={() => archiving && setArchived.mutate({ id: archiving.id, archived: true }, { onSuccess: () => setArchiving(null) })}
+      />
+      <ConfirmDialog
         open={!!deleting}
-        title="Tekrarlı görevi sil"
-        text={deleting ? `"${deleting.title}" kuralı silinsin mi? Bundan sonra yeni görev açılmaz; daha önce açılmış görevler kalır.` : ''}
-        confirmLabel="Sil"
+        title="Tekrarlı görevi kalıcı olarak sil"
+        text={deleting ? `"${deleting.title}" kuralı kalıcı olarak silinsin mi? Bu işlem geri alınamaz. Daha önce açılmış görevler kalır ama tek görev raporunda artık bir arada görünmez.` : ''}
+        confirmLabel="Kalıcı olarak sil"
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -140,48 +245,75 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
   const [branchId, setBranchId] = useState(r?.branchId ?? props.defaultBranchId);
   const [title, setTitle] = useState(r?.title ?? '');
   const [description, setDescription] = useState(r?.description ?? '');
-  const [assigneeId, setAssignee] = useState(r?.assigneeId ?? '');
+  const [target, setTarget] = useState(() => targetFrom(r ?? {}));
   const [frequency, setFrequency] = useState<RecurrenceFrequency>(r?.frequency ?? 'DAILY');
-  const [weekdays, setWeekdays] = useState<number[]>(r?.weekdays.length ? r.weekdays : [1]);
+  const [weekdays, setWeekdays] = useState<number[]>(r?.weekdays.length ? r.weekdays : r?.frequency === 'MULTI_DAILY' ? [] : [1]);
+  const [monthDays, setMonthDays] = useState<number[]>(r?.monthDays ?? []);
+  const [times, setTimes] = useState<string[]>(r?.times?.length ? r.times : ['09:00', '13:00', '17:00']);
   const [dueTime, setDueTime] = useState(r?.dueTime ?? '');
   const [endsOn, setEndsOn] = useState(r?.endsOn ?? '');
-  const [checklist, setChecklist] = useState((r?.checklist ?? []).join('\n'));
-  const [photoRequired, setPhotoRequired] = useState(r?.photoRequired ?? false);
+  const [checklist, setChecklist] = useState(checklistFrom(r?.items ?? (r?.checklist ?? []).map((text) => ({ text }))));
+  const [flags, setFlags] = useState({ photoRequired: r?.photoRequired ?? false, noteRequired: r?.noteRequired ?? false, urgent: r?.urgent ?? false });
   const staff = useBranchStaff(branchId || undefined);
+  const roles = useTaskRoles();
   const save = useAccountMutation((api, body: object) => (r ? api.patch(`/task-recurrences/${r.id}`, body) : api.post('/task-recurrences', body)), [
     'task-recurrences',
     'tasks',
   ]);
 
-  const days = frequency === 'DAILY' ? [] : frequency === 'WEEKLY' ? weekdays.slice(0, 1) : weekdays;
-  const invalid = title.trim().length < 2 || !branchId || (frequency !== 'DAILY' && days.length === 0);
+  const onBranch = useCallback((v: string) => {
+    setBranchId(v);
+    setTarget((cur) => ({ ...cur, people: {} }));
+  }, []);
+  const onTemplate = useCallback((tpl: TemplateFill) => {
+    setDescription((d) => (!d.trim() && tpl.description ? tpl.description : d));
+    setFlags((f) => ({ ...f, photoRequired: f.photoRequired || tpl.photoRequired, noteRequired: f.noteRequired || tpl.noteRequired }));
+  }, []);
+  const multi = frequency === 'MULTI_DAILY';
+  const days = frequency === 'DAILY' || frequency === 'MONTHLY' ? [] : frequency === 'WEEKLY' ? weekdays.slice(0, 1) : weekdays;
+  const cleanTimes = [...new Set(times.filter(Boolean))].sort();
+  const timesInvalid = multi && (cleanTimes.length === 0 || cleanTimes.length !== times.length);
+  const invalid =
+    title.trim().length < 2 ||
+    !branchId ||
+    ((frequency === 'WEEKDAYS' || frequency === 'WEEKLY') && days.length === 0) ||
+    (frequency === 'MONTHLY' && monthDays.length === 0) ||
+    timesInvalid ||
+    targetInvalid(target);
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const items = checklist
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const common = { title: title.trim(), checklist: items, photoRequired, frequency, weekdays: days };
+    const common = {
+      title: title.trim(),
+      checklist: checklistBody(checklist),
+      ...flagBody(flags, !!r && r.noteRequired !== undefined),
+      frequency,
+      weekdays: days,
+      ...(frequency === 'MONTHLY' ? { monthDays: [...monthDays].sort((a, b) => a - b) } : {}),
+      ...(multi ? { times: cleanTimes } : {}),
+    };
     if (r) {
+      const t = targetBody(target);
       save.mutate(
-        { ...common, description: description.trim() || null, assigneeId: assigneeId || null, dueTime: dueTime || null, endsOn: endsOn || null },
+        {
+          ...common,
+          description: description.trim() || null,
+          // Rol tabanlı kural rol tabanlı kalır; diğerlerinde kişi listesi boşsa ekip görevidir.
+          ...(r.targetKind === 'ROLE' ? { roles: t.roles ?? [] } : r.targetKind === undefined ? { assigneeId: Object.keys(target.people)[0] ?? null } : { assignees: t.assignees ?? [] }),
+          dueTime: multi ? null : dueTime || null,
+          endsOn: endsOn || null,
+        },
         { onSuccess: props.onClose },
       );
     } else {
       save.mutate(
-        {
-          ...common,
-          branchId,
-          description: description.trim() || undefined,
-          assigneeId: assigneeId || undefined,
-          dueTime: dueTime || undefined,
-          endsOn: endsOn || undefined,
-        },
+        { ...common, branchId, description: description.trim() || undefined, ...targetBody(target), dueTime: multi ? undefined : dueTime || undefined, endsOn: endsOn || undefined },
         { onSuccess: props.onClose },
       );
     }
   }
+
+  const quickDays = (list: number[]) => setWeekdays(list);
 
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
@@ -191,30 +323,32 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!r && (
-              <BranchSelect
-                branches={props.branches}
-                businesses={props.businesses}
-                value={branchId}
-                onChange={(v) => {
-                  setBranchId(v);
-                  setAssignee('');
-                }}
-                fullWidth
-                required
-              />
+              <BranchField branches={props.branches} businesses={props.businesses} value={branchId} onChange={onBranch} fullWidth required />
             )}
-            <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus placeholder="ör. Açılış kontrolü" />
+            <TextInput label="Başlık" value={title} onValue={setTitle} required autoFocus placeholder="ör. Açılış kontrolü" />
             <div>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
                 Ne sıklıkla?
               </Typography>
-              <ToggleButtonGroup exclusive size="small" value={frequency} onChange={(_, v) => v && setFrequency(v)} aria-label="Tekrar">
+              <ToggleButtonGroup exclusive size="small" value={frequency} onChange={(_, v) => v && setFrequency(v)} aria-label="Tekrar" sx={{ flexWrap: 'wrap' }}>
                 <ToggleButton value="DAILY">Her gün</ToggleButton>
                 <ToggleButton value="WEEKDAYS">Seçilen günler</ToggleButton>
                 <ToggleButton value="WEEKLY">Haftada bir</ToggleButton>
+                <ToggleButton value="MONTHLY">Ayın günleri</ToggleButton>
+                <ToggleButton value="MULTI_DAILY">Günde birkaç kez</ToggleButton>
               </ToggleButtonGroup>
             </div>
-            {frequency !== 'DAILY' && (
+            {multi && (
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center">
+                <Typography variant="body2" color="text.secondary">
+                  Günler:
+                </Typography>
+                <Chip size="small" label="Her gün" variant={weekdays.length === 0 || weekdays.length === 7 ? 'filled' : 'outlined'} onClick={() => quickDays([])} />
+                <Chip size="small" label="Hafta içi" variant={weekdays.join() === '1,2,3,4,5' ? 'filled' : 'outlined'} onClick={() => quickDays([1, 2, 3, 4, 5])} />
+                <Chip size="small" label="Hafta sonu" variant={weekdays.join() === '6,7' ? 'filled' : 'outlined'} onClick={() => quickDays([6, 7])} />
+              </Stack>
+            )}
+            {(frequency === 'WEEKDAYS' || frequency === 'WEEKLY' || multi) && (
               <ToggleButtonGroup
                 size="small"
                 exclusive={frequency === 'WEEKLY'}
@@ -229,40 +363,107 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
                 ))}
               </ToggleButtonGroup>
             )}
+            {frequency === 'MONTHLY' && (
+              <div>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 0.75 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Ayın günleri ({monthDays.length} seçili):
+                  </Typography>
+                  <Chip size="small" variant="outlined" label="Ay başı" onClick={() => setMonthDays([1])} />
+                  <Chip size="small" variant="outlined" label="1 ve 15" onClick={() => setMonthDays([1, 15])} />
+                  <Chip size="small" variant="outlined" label="Ay sonu" onClick={() => setMonthDays([31])} />
+                  {monthDays.length > 0 && <Chip size="small" variant="outlined" label="Temizle" onClick={() => setMonthDays([])} />}
+                </Stack>
+                <Box role="group" aria-label="Ayın günleri" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, maxWidth: 360 }}>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
+                    const on = monthDays.includes(d);
+                    return (
+                      <Button
+                        key={d}
+                        size="small"
+                        variant={on ? 'contained' : 'outlined'}
+                        aria-pressed={on}
+                        aria-label={`Ayın ${d}. günü`}
+                        onClick={() => setMonthDays(on ? monthDays.filter((x) => x !== d) : [...monthDays, d])}
+                        sx={{ minWidth: 0, px: 0 }}
+                      >
+                        {d}
+                      </Button>
+                    );
+                  })}
+                </Box>
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                  29, 30 ya da 31 seçilirse daha kısa aylarda görev ayın son günü açılır.
+                </Typography>
+              </div>
+            )}
+            {multi && (
+              <div>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                  <TextField
+                    type="number"
+                    size="small"
+                    label="Günde kaç kez"
+                    value={times.length}
+                    onChange={(e) => {
+                      const n = Math.max(1, Math.min(MAX_DAILY_TIMES, Number(e.target.value) || 1));
+                      setTimes(spreadTimes(n, cleanTimes[0] ?? '09:00', cleanTimes[cleanTimes.length - 1] ?? '21:00'));
+                    }}
+                    slotProps={{ htmlInput: { min: 1, max: MAX_DAILY_TIMES } }}
+                    sx={{ width: 140 }}
+                  />
+                  <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
+                    Sayı değişince saatler ilk ve son saat arasına eşit dağıtılır; her saati ayrıca değiştirebilirsiniz. En fazla {MAX_DAILY_TIMES}.
+                  </Typography>
+                </Stack>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap role="group" aria-label="Saatler">
+                  {times.map((t, i) => (
+                    <Stack key={i} direction="row" alignItems="center">
+                      <TextField
+                        type="time"
+                        size="small"
+                        value={t}
+                        onChange={(e) => setTimes(times.map((x, j) => (j === i ? e.target.value : x)))}
+                        slotProps={{ htmlInput: { 'aria-label': `${i + 1}. saat` } }}
+                        sx={{ width: 118 }}
+                      />
+                      {times.length > 1 && (
+                        <IconButton size="small" aria-label={`${i + 1}. saati kaldır`} onClick={() => setTimes(times.filter((_, j) => j !== i))}>
+                          <CloseIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                    </Stack>
+                  ))}
+                  {times.length < MAX_DAILY_TIMES && (
+                    <Button size="small" startIcon={<AddIcon />} onClick={() => setTimes([...times, ''])}>
+                      Saat ekle
+                    </Button>
+                  )}
+                </Stack>
+                {timesInvalid && (
+                  <Typography variant="caption" color="error" component="p" sx={{ mt: 0.5 }}>
+                    Her saat dolu ve birbirinden farklı olmalı.
+                  </Typography>
+                )}
+              </div>
+            )}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField
-                type="time"
-                label="Son saat"
-                value={dueTime}
-                onChange={(e) => setDueTime(e.target.value)}
-                helperText="Boşsa saat yok. Şubenin saatiyle."
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ flex: 1 }}
-              />
-              <TextField
-                type="date"
-                label="Bitiş günü"
-                value={endsOn}
-                onChange={(e) => setEndsOn(e.target.value)}
-                helperText="Boşsa süresiz."
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ flex: 1 }}
-              />
+              {!multi && (
+                <TextInput type="time" label="Son saat" value={dueTime} onValue={setDueTime} helperText="Boşsa saat yok. Şubenin saatiyle." flex />
+              )}
+              <TextInput type="date" label="Bitiş günü" value={endsOn} onValue={setEndsOn} helperText="Boşsa süresiz." flex />
             </Stack>
-            <TextField select label="Kime" value={assigneeId} onChange={(e) => setAssignee(e.target.value)}>
-              <MenuItem value="">Şubedeki herkes</MenuItem>
-              {(staff.data ?? []).map((p) => (
-                <MenuItem key={p.membershipId} value={p.membershipId}>
-                  {p.fullName}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
-            <TextField label="Kontrol listesi" value={checklist} onChange={(e) => setChecklist(e.target.value)} multiline minRows={3} helperText="Her satır bir madde." />
-            <FormControlLabel
-              control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />}
-              label="Tamamlarken fotoğraf iste"
+            <TargetFields
+              value={target}
+              onChange={setTarget}
+              staff={staff.data ?? NO_STAFF}
+              roles={roles.data ?? NO_ROLES}
+              urgent={flags.urgent}
+              kinds={!r ? undefined : r.targetKind === 'ROLE' ? ROLE_ONLY : TEAM_OR_PERSON}
             />
+            <TextInput label="Açıklama" value={description} onValue={setDescription} multiline minRows={2} />
+            <ChecklistFields value={checklist} onChange={setChecklist} library onTemplate={onTemplate} />
+            <FlagFields value={flags} onChange={setFlags} />
             {r && (
               <Typography variant="caption" color="text.secondary">
                 Değişiklikler sonraki günlerin görevlerine uygulanır; bugün açılmış görev olduğu gibi kalır.

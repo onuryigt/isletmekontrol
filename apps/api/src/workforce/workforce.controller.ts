@@ -501,6 +501,13 @@ export class TasksController {
     return this.service.day(access, q);
   }
 
+  /** Rol tabanlı görevde seçilebilecek roller. */
+  @RequirePermission('TASK_MANAGE')
+  @Get('roles')
+  roles(@CurrentAccess() access: Access) {
+    return this.service.roles(access);
+  }
+
   /** Değerlendirme bekleyen tamamlanmış görevler. */
   @RequirePermission('TASK_MANAGE')
   @Get('review-queue')

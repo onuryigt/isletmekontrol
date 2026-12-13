@@ -794,6 +794,14 @@ describe('görev derinliği (43. aşama)', () => {
 
   // ---------------------------------------------------------------------------
   describe('şube personeli ve veri dökümü', () => {
+    it('rol listesi görev yöneticisine açıktır; personele ve başka hesaba kapalıdır', async () => {
+      const roles = (await api(mgr).get('/tasks/roles').expect(200)).body;
+      expect(roles.map((r: any) => r.id)).toEqual(expect.arrayContaining([roleIds['Personel'], roleIds['Vardiya Sorumlusu']]));
+      await api(ali).get('/tasks/roles').expect(403);
+      const other = (await api(B, B).get('/tasks/roles').expect(200)).body;
+      expect(other.map((r: any) => r.id)).not.toContain(roleIds['Personel']);
+    });
+
     it('şube personeli listesi rol kimliğini verir (rol seçimi için)', async () => {
       const staff = (await api(mgr).get(`/branches/${A.branchId}/staff`).expect(200)).body;
       expect(staff.find((s: any) => s.membershipId === lead.membershipId)).toMatchObject({ roleId: roleIds['Vardiya Sorumlusu'], roleName: 'Vardiya Sorumlusu' });

@@ -1,4 +1,8 @@
 import AddIcon from '@mui/icons-material/Add';
+import AssessmentIcon from '@mui/icons-material/AssessmentOutlined';
+import BoltIcon from '@mui/icons-material/Bolt';
+import LibraryIcon from '@mui/icons-material/LibraryAddCheckOutlined';
+import TodayIcon from '@mui/icons-material/TodayOutlined';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import SearchIcon from '@mui/icons-material/Search';
@@ -9,30 +13,28 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
   MenuItem,
   Stack,
-  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { FormEvent, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { FormEvent, memo, useCallback, useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import type { ChecklistItem, Task, TaskRecurrence } from '../../api/types';
+import type { ChecklistItem, StaffPerson, Task, TaskRecurrence, TaskRoleOption } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTasks } from '../../lib/queries';
+import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskReviewQueue, useTaskRoles, useTasks } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
-import { TaskCard } from '../staff/MyTasksPage';
+import { Stars, TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect } from './BranchFilter';
 import { Row, SimpleTable } from './SalesInsights';
 import {
@@ -50,7 +52,22 @@ import {
   workload,
   type WorkloadRow,
 } from './taskInsights';
+import {
+  ChecklistFields,
+  checklistBody,
+  checklistFrom,
+  checklistLines,
+  emptyTarget,
+  flagBody,
+  FlagFields,
+  targetBody,
+  TargetFields,
+  targetInvalid,
+  type TemplateFill,
+  TextInput,
+} from './taskForm';
 import { TaskRecurrencesSection } from './TaskRecurrences';
+import { ReviewDialog } from './TaskReview';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** ISO → datetime-local alanının yerel değeri. */
@@ -60,13 +77,16 @@ function toLocalInput(iso: string | null) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Satır satır yazılan kontrol listesi; eski maddelerin işaretleri korunur. */
-export function parseChecklist(text: string, previous: ChecklistItem[] = []): ChecklistItem[] {
-  return text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((t) => ({ text: t, done: previous.find((p) => p.text === t)?.done ?? false }));
+/**
+ * Satır satır yazılan kontrol listesi; eski maddelerin işaretleri ve kimlikleri
+ * korunur (kimlik korununca maddenin fotoğrafları da maddede kalır).
+ * `photo`: fotoğraf istenen maddelerin metinleri.
+ */
+export function parseChecklist(text: string, previous: ChecklistItem[] = [], photo?: string[]): ChecklistItem[] {
+  return checklistLines(text).map((t) => {
+    const prev = previous.find((p) => p.text === t);
+    return { ...(prev?.id ? { id: prev.id } : {}), text: t, done: prev?.done ?? false, ...(photo ? { photoRequired: photo.includes(t) } : {}) };
+  });
 }
 
 export function TasksPanelPage() {
@@ -74,11 +94,12 @@ export function TasksPanelPage() {
   const navigate = useNavigate();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [status, setStatus] = useState<'OPEN' | 'DONE' | 'RECURRING'>('OPEN');
+  const [status, setStatus] = useState<'OPEN' | 'DONE' | 'REVIEW' | 'RECURRING'>('OPEN');
   const [editingRule, setEditingRule] = useState<TaskRecurrence | 'new' | null>(null);
   const [branchId, setBranchId] = useSharedBranch(branches.data);
-  const [editing, setEditing] = useState<Task | 'new' | null>(null);
+  const [editing, setEditing] = useState<Task | 'new' | 'urgent' | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
+  const [reviewing, setReviewing] = useState<Task | null>(null);
   const [filter, setFilter] = useState<TaskFilter>({ q: '', assignee: '' });
   const recurring = status === 'RECURRING';
   const branch = branchId || undefined;
@@ -87,7 +108,10 @@ export function TasksPanelPage() {
   // Tamamlanan sekmesi daha eski kayıtları da gösterir.
   const doneAll = useTasks({ status: 'DONE', branchId: branch }, status === 'DONE');
   const remove = useAccountMutation((api, id: string) => api.delete(`/tasks/${id}`), ['tasks']);
+  const remind = useAccountMutation((api, id: string) => api.post(`/tasks/${id}/remind`, {}), ['tasks']);
   const canCreate = can(access, 'TASK_MANAGE');
+  // Değerlendirme bekleyenler: sekme başlığındaki sayı için her zaman okunur.
+  const queue = useTaskReviewQueue({ branchId: branch }, canCreate);
   const now = new Date();
 
   const liveList = live.data ?? [];
@@ -101,6 +125,11 @@ export function TasksPanelPage() {
   const actions = (t: Task) =>
     t.canManage && (
       <>
+        {t.status === 'DONE' && t.canReview && (
+          <Button size="small" variant={t.review ? 'text' : 'outlined'} onClick={() => setReviewing(t)} aria-label={`${t.title} ${t.review ? 'değerlendirmesini düzenle' : 'değerlendir'}`}>
+            {t.review ? 'Puanı düzenle' : 'Değerlendir'}
+          </Button>
+        )}
         <IconButton size="small" aria-label={`${t.title} düzenle`} onClick={() => setEditing(t)}>
           <EditIcon fontSize="small" />
         </IconButton>
@@ -118,13 +147,31 @@ export function TasksPanelPage() {
         subtitle="Şubeye ya da bir kişiye iş verin. Personel telefonundan işaretler, fotoğrafla kanıtlar."
         action={
           canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (recurring ? setEditingRule('new') : setEditing('new'))}>
-              {recurring ? 'Tekrarlı görev ekle' : 'Görev ekle'}
-            </Button>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
+              <Button variant="outlined" color="error" startIcon={<BoltIcon />} onClick={() => setEditing('urgent')}>
+                Yeni acil görev
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => (recurring ? setEditingRule('new') : setEditing('new'))}>
+                {recurring ? 'Tekrarlı görev ekle' : 'Görev ekle'}
+              </Button>
+            </Stack>
           )
         }
       />
-      {!recurring && !live.isPending && !live.error && (
+      {canCreate && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap component="nav" aria-label="Görev sayfaları">
+          <Button component={RouterLink} to="/panel/gorevler/bugun" size="small" startIcon={<TodayIcon />}>
+            Günün görevleri
+          </Button>
+          <Button component={RouterLink} to="/panel/gorevler/rapor" size="small" startIcon={<AssessmentIcon />}>
+            Görev raporu
+          </Button>
+          <Button component={RouterLink} to="/panel/gorevler/sablonlar" size="small" startIcon={<LibraryIcon />}>
+            Şablonlar ve madde havuzu
+          </Button>
+        </Stack>
+      )}
+      {!recurring && status !== 'REVIEW' && !live.isPending && !live.error && (
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="Açık görev" value={String(stats.open)} note={stats.noDue ? `${stats.noDue} tanesinin son zamanı yok` : 'hepsinin son zamanı var'} />
@@ -156,12 +203,13 @@ export function TasksPanelPage() {
         <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label="Durum">
           <ToggleButton value="OPEN">Açık{live.data ? ` (${stats.open})` : ''}</ToggleButton>
           <ToggleButton value="DONE">Tamamlanan</ToggleButton>
+          {canCreate && <ToggleButton value="REVIEW">Değerlendirme bekleyen{queue.data ? ` (${queue.data.summary.pending})` : ''}</ToggleButton>}
           {canCreate && <ToggleButton value="RECURRING">Tekrarlı</ToggleButton>}
         </ToggleButtonGroup>
         {(branches.data?.length ?? 0) > 1 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
         )}
-        {!recurring && (
+        {!recurring && status !== 'REVIEW' && (
           <>
             <TextField select size="small" label="Kime" value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} sx={{ minWidth: 180 }}>
               <MenuItem value="">Herkes</MenuItem>
@@ -199,9 +247,11 @@ export function TasksPanelPage() {
           editing={editingRule}
           setEditing={setEditingRule}
         />
+      ) : status === 'REVIEW' ? (
+        <ReviewQueue queue={queue} onReview={setReviewing} />
       ) : status === 'OPEN' ? (
         <>
-          <ErrorAlert error={live.error ?? remove.error} />
+          <ErrorAlert error={live.error ?? remove.error ?? remind.error} />
           {live.isPending ? (
             <Loading />
           ) : stats.open === 0 && !filtered ? (
@@ -223,7 +273,7 @@ export function TasksPanelPage() {
                           {g.tasks.map((t) => (
                             <Grid key={t.id} size={{ xs: 12, lg: 6 }}>
                               <TaskCard task={t} actions={actions(t)} />
-                              <TaskMeta task={t} now={now} />
+                              <TaskMeta task={t} now={now} onRemind={t.canManage && g.key === 'overdue' ? () => remind.mutate(t.id) : undefined} reminding={remind.isPending} />
                             </Grid>
                           ))}
                         </Grid>
@@ -264,9 +314,11 @@ export function TasksPanelPage() {
           )}
         </>
       )}
+      {reviewing && <ReviewDialog task={reviewing} onClose={() => setReviewing(null)} />}
       {editing && (
         <TaskDialog
-          task={editing === 'new' ? null : editing}
+          task={editing === 'new' || editing === 'urgent' ? null : editing}
+          urgent={editing === 'urgent'}
           defaultBranchId={branchId || branches.data?.[0]?.id || ''}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
@@ -276,7 +328,11 @@ export function TasksPanelPage() {
       <ConfirmDialog
         open={!!deleting}
         title="Görevi sil"
-        text={deleting ? `"${deleting.title}" silinsin mi?` : ''}
+        text={
+          deleting
+            ? `"${deleting.title}" silinsin mi? Görevin fotoğrafları, notları ve değerlendirmesi de silinir; bu işlem geri alınamaz.${deleting.recurrenceId ? ' Tekrar kuralı etkilenmez.' : ''}`
+            : ''
+        }
         confirmLabel="Sil"
         danger
         busy={remove.isPending}
@@ -309,15 +365,16 @@ function GroupHeader({ label, count, status, note }: { label: string; count: num
   );
 }
 
-/** Kartın altındaki ince satır: kontrol listesi ilerlemesi, gecikme, kimin tamamladığı. */
-function TaskMeta({ task, now }: { task: Task; now: Date }) {
+/** Kartın altındaki ince satır: kontrol listesi ilerlemesi, gecikme, kimin tamamladığı, puan, rapor bağlantısı. */
+function TaskMeta({ task, now, onRemind, reminding }: { task: Task; now: Date; onRemind?: () => void; reminding?: boolean }) {
   const ds = useDs();
   const progress = checklistProgress(task);
   const overdueHours = isOverdue(task, now) ? Math.floor((now.getTime() - Date.parse(task.dueAt!)) / 3_600_000) : null;
   const done = task.status === 'DONE' ? doneLine(task) : '';
-  if (!progress && overdueHours === null && !done) return null;
+  const reminded = task.lastRemindedAt ? Math.floor((now.getTime() - Date.parse(task.lastRemindedAt)) / 60_000) : null;
+  if (!progress && overdueHours === null && !done && !task.reportKey) return null;
   return (
-    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ px: 1, pt: 0.75 }} data-testid={`gorev-ozet-${task.id}`}>
+    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ px: 1, pt: 0.75 }} flexWrap="wrap" useFlexGap data-testid={`gorev-ozet-${task.id}`}>
       {progress && task.status === 'OPEN' && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ flex: 1, maxWidth: 140 }}>
@@ -333,12 +390,102 @@ function TaskMeta({ task, now }: { task: Task; now: Date }) {
           {spanText(overdueHours)} gecikti
         </Typography>
       )}
+      {onRemind && overdueHours !== null && (
+        <Button size="small" onClick={onRemind} disabled={reminding || (reminded !== null && reminded < 60)} aria-label={`${task.title} hatırlat`}>
+          {reminded !== null && reminded < 60 ? `${Math.max(1, reminded)} dk önce hatırlatıldı` : 'Hatırlat'}
+        </Button>
+      )}
       {done && (
         <Typography variant="caption" sx={{ color: isLateDone(task) ? ds.warn : 'text.secondary' }}>
           {done}
         </Typography>
       )}
+      {task.status === 'DONE' && task.review && (
+        <Typography variant="caption" color="text.secondary">
+          <Stars rating={task.review.rating} /> {task.review.rating} / 5
+        </Typography>
+      )}
+      {task.status === 'DONE' && !task.review && task.reviewPending && (
+        <Typography variant="caption" sx={{ color: ds.warn, fontWeight: 600 }}>
+          değerlendirme bekliyor
+        </Typography>
+      )}
+      {task.reportKey && task.canManage && (
+        <Button component={RouterLink} to={`/panel/gorevler/rapor/gorev?key=${encodeURIComponent(task.reportKey)}`} size="small" sx={{ ml: 'auto' }} aria-label={`${task.title} geçmişi`}>
+          Geçmiş
+        </Button>
+      )}
     </Stack>
+  );
+}
+
+/** "Değerlendirme bekleyen" sekmesi: özet kutucukları ve en çok bekleyen üstte liste. */
+function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskReviewQueue>; onReview(t: Task): void }) {
+  const ds = useDs();
+  if (queue.isPending) return <Loading />;
+  if (queue.error) return <ErrorAlert error={queue.error} onRetry={() => queue.refetch()} />;
+  const { summary, tasks } = queue.data!;
+  return (
+    <>
+      <Grid container spacing={1.5} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Değerlendirme bekleyen" value={String(summary.pending)} note="son 30 günde tamamlanan" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Geciken değerlendirme"
+            value={String(summary.late)}
+            trend={summary.late ? 'bad' : 'neutral'}
+            note={`${summary.lateAfterHours} saatten uzun bekleyen`}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Son 7 günde değerlendirilen" value={String(summary.reviewed7)} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Ortalama puan"
+            value={summary.averageRating30 === null ? '-' : summary.averageRating30.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}
+            note={summary.averageRating30 === null ? 'son 30 günde puan yok' : '5 üzerinden, son 30 gün'}
+          />
+        </Grid>
+      </Grid>
+      {tasks.length === 0 ? (
+        <EmptyState title="Değerlendirme bekleyen görev yok" text="Tamamlanan görevler burada sıraya girer. Kendi tamamladığınız görevler listeye düşmez." />
+      ) : (
+        <SimpleTable label="Değerlendirme bekleyen görevler" head={['Görev', 'Tamamlayan', 'Tamamlanma', 'Kanıt', 'Bekleme', '']} empty={false} emptyText="">
+          {tasks.map((t) => (
+            <Row
+              key={t.id}
+              cells={[
+                <span key="t">
+                  {t.title}
+                  <Typography component="span" variant="caption" color="text.secondary">
+                    {` · ${t.branchName}`}
+                  </Typography>
+                </span>,
+                t.completedByName ?? '-',
+                <span key="c" style={{ color: t.onTime === false ? ds.warn : undefined }}>
+                  {t.completedAt ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t.completedAt)) : '-'}
+                  {t.onTime === false && ' (geç)'}
+                </span>,
+                [t.photos.length ? `${t.photos.length} fotoğraf` : null, t.completionNote ? 'açıklama' : null, t.checklist.length ? `${t.checklist.filter((i) => i.done).length}/${t.checklist.length} madde` : null]
+                  .filter(Boolean)
+                  .join(' · ') || '-',
+                (t.waitingHours ?? 0) >= summary.lateAfterHours ? (
+                  <StatusBadge key="w" status="critical" label={spanText(t.waitingHours ?? 0)} />
+                ) : (
+                  spanText(t.waitingHours ?? 0)
+                ),
+                <Button key="b" size="small" variant="outlined" onClick={() => onReview(t)} aria-label={`${t.title} değerlendir`}>
+                  Değerlendir
+                </Button>,
+              ]}
+            />
+          ))}
+        </SimpleTable>
+      )}
+    </>
   );
 }
 
@@ -367,8 +514,15 @@ function WorkloadCard({ rows, onOpen }: { rows: WorkloadRow[]; onOpen?: (id: str
   );
 }
 
+const NO_STAFF: StaffPerson[] = [];
+const NO_ROLES: TaskRoleOption[] = [];
+/** Şube seçimi: yalnızca seçim değişince yeniden çizilir. */
+const BranchField = memo(BranchSelect);
+
 function TaskDialog(props: {
   task: Task | null;
+  /** "Yeni acil görev" kısayolu: tek seferlik, ekip görevi, acil; hemen bildirilir. */
+  urgent?: boolean;
   defaultBranchId: string;
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
@@ -379,11 +533,29 @@ function TaskDialog(props: {
   const [title, setTitle] = useState(t?.title ?? '');
   const [description, setDescription] = useState(t?.description ?? '');
   const [assigneeId, setAssignee] = useState(t?.assigneeId ?? '');
+  const [roleIds, setRoleIds] = useState<string[]>(t?.roleIds ?? []);
+  const [target, setTarget] = useState(emptyTarget);
   const [dueAt, setDueAt] = useState(toLocalInput(t?.dueAt ?? null));
-  const [checklist, setChecklist] = useState((t?.checklist ?? []).map((i) => i.text).join('\n'));
-  const [photoRequired, setPhotoRequired] = useState(t?.photoRequired ?? false);
+  const [checklist, setChecklist] = useState(checklistFrom(t?.checklist ?? []));
+  const [flags, setFlags] = useState({ photoRequired: t?.photoRequired ?? false, noteRequired: t?.noteRequired ?? false, urgent: t?.urgent ?? !!props.urgent });
+  const [templateName, setTemplateName] = useState<string | null>(null);
   const staff = useBranchStaff(branchId || undefined);
-  const save = useAccountMutation((api, body: object) => (t ? api.patch(`/tasks/${t.id}`, body) : api.post('/tasks', body)), ['tasks']);
+  const roles = useTaskRoles();
+  const save = useAccountMutation(
+    (api, body: object) => (t ? api.patch(`/tasks/${t.id}`, body) : api.post(props.urgent ? '/tasks/urgent' : '/tasks', body)),
+    ['tasks'],
+  );
+  const onBranch = useCallback((v: string) => {
+    setBranchId(v);
+    setTarget((cur) => ({ ...cur, people: {} }));
+  }, []);
+  const onTemplate = useCallback((tpl: TemplateFill) => {
+    setTemplateName(tpl.name);
+    setDescription((d) => (!d.trim() && tpl.description ? tpl.description : d));
+    setFlags((f) => ({ ...f, photoRequired: f.photoRequired || tpl.photoRequired, noteRequired: f.noteRequired || tpl.noteRequired }));
+  }, []);
+  const isRole = t?.targetKind === 'ROLE';
+  const invalid = title.trim().length < 2 || !branchId || (!t && targetInvalid(target)) || (isRole && roleIds.length === 0);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -393,10 +565,10 @@ function TaskDialog(props: {
         {
           title: title.trim(),
           description: description.trim() || null,
-          assigneeId: assigneeId || null,
+          ...(isRole ? { roleIds } : { assigneeId: assigneeId || null }),
           dueAt: due,
-          checklist: parseChecklist(checklist, t.checklist),
-          photoRequired,
+          checklist: parseChecklist(checklist.text, t.checklist, t.checklist.some((i) => i.id) || checklist.photo.length ? checklist.photo : undefined),
+          ...flagBody(flags, t.noteRequired !== undefined),
         },
         { onSuccess: props.onClose },
       );
@@ -406,10 +578,10 @@ function TaskDialog(props: {
           branchId,
           title: title.trim(),
           description: description.trim() || undefined,
-          assigneeId: assigneeId || undefined,
+          ...targetBody(target),
           dueAt: due ?? undefined,
-          checklist: parseChecklist(checklist).map((i) => i.text),
-          photoRequired,
+          checklist: checklistBody(checklist),
+          ...flagBody(flags, false),
         },
         { onSuccess: props.onClose },
       );
@@ -419,42 +591,61 @@ function TaskDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{t ? 'Görevi düzenle' : 'Görev ekle'}</DialogTitle>
+        <DialogTitle>{t ? 'Görevi düzenle' : props.urgent ? 'Yeni acil görev' : 'Görev ekle'}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
-            {!t && (
-              <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setAssignee(''); }} fullWidth required />
+            {props.urgent && (
+              <Typography variant="body2" color="text.secondary">
+                Acil görev kaydedildiği anda hedefteki herkese bildirilir ve görev listelerinin en üstünde durur. Son zaman yazmazsanız "şimdi" sayılır.
+              </Typography>
             )}
-            <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
-            <TextField label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
-            <TextField select label="Kime" value={assigneeId} onChange={(e) => setAssignee(e.target.value)}>
-              <MenuItem value="">Şubedeki herkes</MenuItem>
-              {(staff.data ?? []).map((p) => (
-                <MenuItem key={p.membershipId} value={p.membershipId}>
-                  {p.fullName}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField type="datetime-local" label="Son zaman" value={dueAt} onChange={(e) => setDueAt(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-            <TextField
-              label="Kontrol listesi"
-              value={checklist}
-              onChange={(e) => setChecklist(e.target.value)}
-              multiline
-              minRows={3}
-              helperText="Her satır bir madde."
-            />
-            <FormControlLabel
-              control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />}
-              label="Tamamlarken fotoğraf iste"
-            />
+            {!t && (
+              <BranchField branches={props.branches} businesses={props.businesses} value={branchId} onChange={onBranch} fullWidth required />
+            )}
+            <TextInput label="Başlık" value={title} onValue={setTitle} required autoFocus />
+            <TextInput label="Açıklama" value={description} onValue={setDescription} multiline minRows={2} />
+            {!t ? (
+              <TargetFields value={target} onChange={setTarget} staff={staff.data ?? NO_STAFF} roles={roles.data ?? NO_ROLES} urgent={flags.urgent} />
+            ) : isRole ? (
+              <TextField
+                select
+                label="Roller"
+                value={roleIds}
+                onChange={(e) => setRoleIds(typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as unknown as string[]))}
+                slotProps={{ select: { multiple: true } }}
+                helperText="Bu rolleri taşıyan, şubede çalışan herkes görür."
+              >
+                {(roles.data ?? (t.roleIds ?? []).map((id, i) => ({ id, name: t.roleNames?.[i] ?? 'Rol' }))).map((r) => (
+                  <MenuItem key={r.id} value={r.id}>
+                    {r.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField select label="Görev kimde" value={assigneeId} onChange={(e) => setAssignee(e.target.value)}>
+                <MenuItem value="">Şubedeki herkes</MenuItem>
+                {(staff.data ?? []).map((p) => (
+                  <MenuItem key={p.membershipId} value={p.membershipId}>
+                    {p.fullName}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            <TextInput type="datetime-local" label="Son zaman" value={dueAt} onValue={setDueAt} />
+            <ChecklistFields value={checklist} onChange={setChecklist} library onTemplate={onTemplate} />
+            {templateName && (
+              <Typography variant="caption" color="text.secondary">
+                "{templateName}" şablonu uygulandı; maddeleri bu görev için değiştirebilirsiniz.
+              </Typography>
+            )}
+            <FlagFields value={flags} onChange={setFlags} />
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || title.trim().length < 2 || !branchId}>
-            Kaydet
+          <Button type="submit" variant="contained" color={flags.urgent && !t ? 'error' : 'primary'} disabled={save.isPending || invalid}>
+            {props.urgent ? 'Kaydet ve bildir' : 'Kaydet'}
           </Button>
         </DialogActions>
       </form>

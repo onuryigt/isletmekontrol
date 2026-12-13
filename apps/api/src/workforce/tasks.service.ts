@@ -235,6 +235,11 @@ export class TasksService {
     return { task, wp };
   }
 
+  /** Hesabın rolleri (rol tabanlı görevde rol seçimi için). Görev yöneticileri. */
+  async roles(access: Access) {
+    return this.db.run(access, (tx) => tx.role.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }));
+  }
+
   async get(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const { task, wp } = await this.one(tx, access, id);
