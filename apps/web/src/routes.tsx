@@ -34,6 +34,11 @@ const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => (
 const PeoplePage = lazy(() => import('./pages/panel/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const ReportsPage = lazy(() => import('./pages/panel/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const CountsPage = lazy(() => import('./pages/panel/CountsPage').then((m) => ({ default: m.CountsPage })));
+const AckDocumentsPage = lazy(() => import('./pages/panel/AckDocumentsPage').then((m) => ({ default: m.AckDocumentsPage })));
+const AckDocumentDetailPage = lazy(() => import('./pages/panel/AckDocumentDetailPage').then((m) => ({ default: m.AckDocumentDetailPage })));
+const AckRecordPrintPage = lazy(() => import('./pages/panel/AckRecordPrintPage').then((m) => ({ default: m.AckRecordPrintPage })));
+const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentsPage })));
+const MyDocumentPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentPage })));
 const BonusPage = lazy(() => import('./pages/panel/BonusPage').then((m) => ({ default: m.BonusPage })));
 const MyBonusPage = lazy(() => import('./pages/staff/MyBonusPage').then((m) => ({ default: m.MyBonusPage })));
 const MyCountPage = lazy(() => import('./pages/staff/MyCountPage').then((m) => ({ default: m.MyCountPage })));
@@ -151,6 +156,14 @@ function RequirePermission({ permission, children }: { permission: PermissionKey
   return <>{children}</>;
 }
 
+/** İzinlerden en az biri olan girer (ör. belgeyi yöneten ya da onay kayıtlarını gören). */
+function RequireAnyPermission({ permissions, children }: { permissions: PermissionKey[]; children: ReactNode }) {
+  const access = useAccess();
+  if (access.isPending) return <Loading />;
+  if (!permissions.some((p) => can(access.data, p))) return <Navigate to="/panel" replace />;
+  return <>{children}</>;
+}
+
 function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) {
   return (
     <Box sx={{ maxWidth: 560 }}>
@@ -217,6 +230,8 @@ export function AppRoutes() {
           <Route path="izinler" element={<LeavesPanelPage />} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
+          <Route path="belge-onaylari" element={<RequireAnyPermission permissions={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentsPage /></RequireAnyPermission>} />
+          <Route path="belge-onaylari/:id" element={<RequireAnyPermission permissions={['DOC_ACK_MANAGE', 'DOC_ACK_VIEW']}><AckDocumentDetailPage /></RequireAnyPermission>} />
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
@@ -268,6 +283,21 @@ export function AppRoutes() {
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
+        <Route path="/m/belgelerim" element={<Staff><MyDocumentsPage /></Staff>} />
+        <Route path="/m/belgelerim/:id" element={<Staff><MyDocumentPage /></Staff>} />
+        <Route
+          path="/belge-onay-kaydi/:id/:membershipId"
+          element={
+            // Yazdırılabilir onay kaydı: kâğıda açık zeminde çıkar.
+            <FixedColorMode mode="light">
+              <Staff>
+                <RequireAnyPermission permissions={['DOC_ACK_VIEW']}>
+                  <AckRecordPrintPage />
+                </RequireAnyPermission>
+              </Staff>
+            </FixedColorMode>
+          }
+        />
         <Route path="/m/verilerim" element={<Staff><MyDataPage /></Staff>} />
         <Route path="/" element={<Root />} />
         <Route path="*" element={<Navigate to="/" replace />} />
