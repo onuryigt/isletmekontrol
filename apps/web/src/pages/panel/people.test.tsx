@@ -207,7 +207,7 @@ describe('personel kartı', () => {
     expect(await screen.findByRole('heading', { name: 'Ayşe Yılmaz', level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/Kıyı Kahve · Kadıköy/)).toBeInTheDocument();
     expect(screen.getByText(/9 aydır ekipte/)).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Çalışılan saat' })).getByText('16 sa')).toBeInTheDocument();
+    expect(within(await screen.findByRole('region', { name: 'Çalışılan saat' })).getByText('16 sa')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Dakiklik' })).getByText('%33,3')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Personel maliyeti' })).getByText('₺1.570')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Satış' })).getByText(/ekipte 2\.\/4/)).toBeInTheDocument();
