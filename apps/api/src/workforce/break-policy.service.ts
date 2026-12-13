@@ -403,12 +403,18 @@ export class BreakPolicyService {
   }
 
   /**
-   * O gün için yönetici onayıyla eklenen süre ve mola sayısı (mola uzatma,
-   * ek mola talepleri). Talepler 3. adımda eklenir; tablo yoksa sıfır döner.
+   * O gün için yönetici onayıyla eklenen süre ve mola sayısı: onaylanan mola
+   * uzatma ve ek mola talepleri (gün içi talepler).
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  protected async dayGrants(_tx: Tx, _membershipId: string, _dayStart: Date, _dayEnd: Date): Promise<{ minutes: number; breaks: number }> {
-    return { minutes: 0, breaks: 0 };
+  protected async dayGrants(tx: Tx, membershipId: string, dayStart: Date, dayEnd: Date): Promise<{ minutes: number; breaks: number }> {
+    const rows = await tx.operationalRequest.findMany({
+      where: { membershipId, status: 'APPROVED', kind: { in: ['BREAK_EXTENSION', 'EXTRA_BREAK'] }, createdAt: { gte: dayStart, lt: dayEnd } },
+      select: { kind: true, grantedMinutes: true },
+    });
+    return {
+      minutes: rows.reduce((s, r) => s + (r.grantedMinutes ?? 0), 0),
+      breaks: rows.filter((r) => r.kind === 'EXTRA_BREAK').length,
+    };
   }
 
   /** Bir kaydın sahibi için mola hakkı bağlamı. */

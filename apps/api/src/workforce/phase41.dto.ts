@@ -161,3 +161,55 @@ export class CodeEntryDto extends PositionDto {
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
   @IsOptional() @IsUUID() breakTypeId?: string;
 }
+
+// ---- 41. aşama: gün içi (operasyonel) talepler ve birleşik onay kutusu ----
+
+export const OPERATIONAL_KINDS = ['BREAK_EXTENSION', 'EXTRA_BREAK', 'EARLY_LEAVE', 'LATE_EXCUSE'] as const;
+export type OperationalKind = (typeof OPERATIONAL_KINDS)[number];
+
+export class CreateOperationalRequestDto {
+  @IsIn(OPERATIONAL_KINDS) kind: OperationalKind;
+  /** Mola uzatma / ek mola: istenen dakika. Erken çıkış / gecikme: kaç dakika. */
+  @IsOptional() @IsInt() @Min(1) @Max(480) minutes?: number;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class OperationalRequestQueryDto {
+  @IsOptional() @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'CANCELLED']) status?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class DecideOperationalRequestDto {
+  @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
+  /** Onaylanan dakika; verilmezse istenen. */
+  @IsOptional() @IsInt() @Min(1) @Max(480) grantedMinutes?: number;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+}
+
+export const APPROVAL_TABS = ['leaves', 'shift-requests', 'open-shifts', 'overtime', 'corrections', 'operational'] as const;
+export type ApprovalTab = (typeof APPROVAL_TABS)[number];
+
+export class ApprovalQueryDto {
+  @IsOptional() @IsIn(APPROVAL_TABS) tab?: ApprovalTab;
+}
+
+export class DecideApprovalDto {
+  @IsIn(APPROVAL_TABS) tab: ApprovalTab;
+  @IsUUID() id: string;
+  @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+  /** Fazla mesai ve gün içi taleplerde onaylanan dakika (düzelterek onay). */
+  @IsOptional() @IsInt() @Min(1) @Max(960) minutes?: number;
+  /** Açık vardiya başvurusunda: başvurunun ait olduğu açık vardiya. */
+  @IsOptional() @IsUUID() openShiftId?: string;
+  /** Açık vardiya: kişi o saatlerde uygun olmadığını bildirmişse yine de seç. */
+  @IsOptional() @IsBoolean() allowUnavailable?: boolean;
+}
+
+export class BulkApprovalDto {
+  @IsIn(APPROVAL_TABS) tab: ApprovalTab;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('4', { each: true }) ids: string[];
+  @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+}
