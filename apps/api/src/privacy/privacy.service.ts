@@ -360,6 +360,9 @@ export class PrivacyService {
       const bonusPlans = await tx.bonusPlan.findMany({ orderBy: { createdAt: 'asc' } });
       const bonusPayouts = await tx.bonusPayout.findMany({ orderBy: { paidAt: 'asc' } });
       const bonusPointAdjustments = await tx.bonusPointAdjustment.findMany({ orderBy: { createdAt: 'asc' } });
+      // Personel ödemeleri (46. aşama): silinenler dahil bütün kayıtlar; belgelerin kendisi değil, türü ve boyutu.
+      const staffLedgerEntries = await tx.staffLedgerEntry.findMany({ orderBy: [{ entryDate: 'asc' }, { createdAt: 'asc' }] });
+      const staffLedgerDocuments = await tx.staffLedgerDocument.findMany({ omit: { storageKey: true }, orderBy: { createdAt: 'asc' } });
       const productCategories = await tx.productCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] });
       const posMappings = await tx.posMapping.findMany({ orderBy: [{ sourceId: 'asc' }, { kind: 'asc' }, { externalKey: 'asc' }] });
       const posDayCloses = await tx.posDayClose.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] });
@@ -436,6 +439,8 @@ export class PrivacyService {
         bonusPlans,
         bonusPayouts,
         bonusPointAdjustments,
+        staffLedgerEntries,
+        staffLedgerDocuments,
         productCategories,
         posMappings,
         posDayCloses,

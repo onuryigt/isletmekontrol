@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { recordBonusAccrual, withdrawBonusAccrual } from '../staff-payments/staff-payments';
 import { dayIn, parseDay } from '../workforce/dates';
 import { expandUnits } from '../workforce/workplace';
 import {
@@ -295,6 +296,20 @@ export class BonusService {
             note: dto.note?.trim() || null,
           },
         });
+        // 46. aşama: ödenen prim kişinin personel ödemeleri defterine hak ediş olarak yazılır.
+        await recordBonusAccrual(tx, {
+          accountId: access.accountId,
+          membershipId: m.membershipId,
+          payoutId: row.id,
+          amount,
+          paidAt: row.paidAt,
+          periodStart: row.periodStart,
+          periodEnd: row.periodEnd,
+          planName: p.name,
+          actorId: access.membershipId,
+          actorName: me,
+          timeZone: p.business.timezone,
+        });
         await audit(tx, access, {
           action: 'bonus.paid',
           entityType: 'BONUS_PAYOUT',
@@ -315,6 +330,7 @@ export class BonusService {
       if (!row) throw new NotFoundException('Ödeme kaydı bulunamadı.');
       const p = await this.loadPlan(tx, access, row.planId);
       await tx.bonusPayout.delete({ where: { id } });
+      await withdrawBonusAccrual(tx, { accountId: access.accountId, payoutId: id, actorId: access.membershipId, actorName: await this.myName(tx, access) });
       await audit(tx, access, {
         action: 'bonus.unpaid',
         entityType: 'BONUS_PAYOUT',

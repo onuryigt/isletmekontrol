@@ -67,20 +67,23 @@ ALTER TABLE "staff_ledger_documents" ADD CONSTRAINT "staff_ledger_documents_acco
 -- Kaynak anahtarı aynı primin ikinci kez yazılmasını engeller.
 ALTER TABLE "bonus_payouts" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "bonus_plans" NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE "businesses" NO FORCE ROW LEVEL SECURITY;
 INSERT INTO "staff_ledger_entries" (
     "id", "account_id", "membership_id", "kind", "category", "amount", "entry_date",
     "period_start", "period_end", "description", "source", "source_key",
     "created_by_id", "created_by_name", "created_at", "updated_at"
 )
-SELECT gen_random_uuid(), bp."account_id", bp."membership_id", 'ACCRUAL', 'BONUS', bp."amount",
-       (bp."paid_at" AT TIME ZONE 'Europe/Istanbul')::date,
+SELECT gen_random_uuid(), bp."account_id", bp."membership_id", 'ACCRUAL', 'BONUS', LEAST(bp."amount", 1000000000),
+       (bp."paid_at" AT TIME ZONE COALESCE(NULLIF(b."timezone", ''), 'Europe/Istanbul'))::date,
        bp."period_start", bp."period_end", 'Prim: ' || pl."name", 'BONUS', 'bonus:' || bp."id"::text,
        NULL, bp."paid_by_name", bp."paid_at", CURRENT_TIMESTAMP
 FROM "bonus_payouts" bp
 JOIN "bonus_plans" pl ON pl."id" = bp."plan_id"
+JOIN "businesses" b ON b."id" = pl."business_id"
 WHERE bp."amount" > 0;
 ALTER TABLE "bonus_payouts" FORCE ROW LEVEL SECURITY;
 ALTER TABLE "bonus_plans" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "businesses" FORCE ROW LEVEL SECURITY;
 
 -- Hesap ayrımı (bkz. ilk migration).
 ALTER TABLE "staff_ledger_entries" ENABLE ROW LEVEL SECURITY;

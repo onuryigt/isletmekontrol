@@ -91,8 +91,8 @@ export const PERMISSIONS = [
   { key: 'STOCK_WASTE', label: 'Atık / zayi kaydı gir', group: 'Stok', scopes: ABR },
   { key: 'STOCK_ADJUST', label: 'Stok miktarını elle düzelt, depo stoğunu sıfırla, açılış miktarı yükle', group: 'Stok', scopes: ABR },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
-  { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini ve personel maliyetini gör', group: 'Ücret', scopes: ABR },
-  { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini gir ve değiştir', group: 'Ücret', scopes: AB },
+  { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
+  { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];
