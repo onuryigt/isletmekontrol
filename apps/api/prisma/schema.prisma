@@ -125,6 +125,8 @@ model Account {
   tasks                 Task[]
   taskRecurrences       TaskRecurrence[]
   taskPhotos            TaskPhoto[]
+  taskTemplates         TaskTemplate[]
+  taskPoolItems         TaskPoolItem[]
   leaveRequests         LeaveRequest[]
   subscription          Subscription?
   billingProfile        BillingProfile?
@@ -966,6 +968,30 @@ model Task {
   /// Tekrar kuralından üretildiyse kural ve günü (31. aşama). Kural silinince boşalır.
   recurrenceId   String?    @map("recurrence_id") @db.Uuid
   occurrenceDate DateTime?  @map("occurrence_date") @db.Date
+  /// Kuralın o günkü örneğinin anahtarı: "gün|sıra|kişi" (43. aşama). Günlük
+  /// çoklu görevde sıra saat dilimidir; kişiye özel kuralda her kişiye ayrı görev açılır.
+  occurrenceKey  String?    @map("occurrence_key")
+  /// Hedef (43. aşama): TEAM şubedeki herkes, PERSON atanan kişi, ROLE seçilen rolleri taşıyanlar.
+  targetKind     TaskTargetKind @default(TEAM) @map("target_kind")
+  /// ROLE hedefinde roller. Kimin gördüğü ve tamamlayabildiği o anki role göre çözülür.
+  roleIds        String[]   @default([]) @map("role_ids") @db.Uuid
+  /// Tamamlarken açıklama yazmak zorunlu mu (43. aşama).
+  noteRequired   Boolean    @default(false) @map("note_required")
+  /// Acil görev: açılır açılmaz hedefteki herkese bildirim gider.
+  urgent         Boolean    @default(false)
+  /// Tamamlayan kişinin yazdığı açıklama.
+  completionNote String?    @map("completion_note")
+  /// Birden çok kişiye birlikte açılan tek seferlik görevlerin ortak kimliği.
+  groupId        String?    @map("group_id") @db.Uuid
+  /// Hangi şablondan açıldı (bilgi amaçlı; şablon arşivlense de kalır).
+  templateId     String?    @map("template_id") @db.Uuid
+  /// Yönetici değerlendirmesi (43. aşama): 1–5 puan ve yorum.
+  rating         Int?
+  reviewComment  String?    @map("review_comment")
+  reviewedById   String?    @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?  @map("reviewed_at")
+  /// Geciken görev için son hatırlatma zamanı.
+  lastRemindedAt DateTime?  @map("last_reminded_at")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
@@ -978,12 +1004,24 @@ model Task {
   photos     TaskPhoto[]
 
   @@unique([accountId, id])
-  /// Bir kural bir gün için tek görev üretir.
-  @@unique([recurrenceId, occurrenceDate])
+  /// Bir kural bir gün, bir saat dilimi ve bir kişi için tek görev üretir.
+  @@unique([recurrenceId, occurrenceKey])
+  @@index([recurrenceId, occurrenceDate])
+  @@index([groupId])
   @@index([accountId])
   @@index([branchId, status])
   @@index([assigneeId])
   @@map("tasks")
+}
+
+/// Görevin hedefi (43. aşama).
+enum TaskTargetKind {
+  /// Ekip görevi: şubede çalışan herkes
+  TEAM
+  /// Bireysel: atanan kişi
+  PERSON
+  /// Rol tabanlı: seçilen rolleri taşıyanlar
+  ROLE
 }
 
 enum TaskRecurrenceFrequency {
@@ -993,6 +1031,10 @@ enum TaskRecurrenceFrequency {
   WEEKDAYS
   /// Haftada bir, seçilen gün
   WEEKLY
+  /// Ayın seçilen günleri (43. aşama)
+  MONTHLY
+  /// Günde birden çok kez, her biri kendi saatinde (43. aşama)
+  MULTI_DAILY
 }
 
 /// Tekrarlı görev kuralı (31. aşama). Zamanlayıcı her gün kurala uyan
@@ -1017,6 +1059,21 @@ model TaskRecurrence {
   /// Doluysa kural durdurulmuştur: yeni görev üretilmez.
   pausedAt        DateTime?               @map("paused_at")
   lastGeneratedOn DateTime?               @map("last_generated_on") @db.Date
+  /// MONTHLY: ayın günleri (1–31). Ay kısaysa ayın son günü sayılır.
+  monthDays       Int[]                   @default([]) @map("month_days")
+  /// MULTI_DAILY: günün saatleri ("SS:DD", 1–24 adet, sıralı).
+  times           String[]                @default([])
+  /// Hedef (43. aşama). PERSON: assigneeIds; ROLE: roleIds.
+  targetKind      TaskTargetKind          @default(TEAM) @map("target_kind")
+  assigneeIds     String[]                @default([]) @map("assignee_ids") @db.Uuid
+  roleIds         String[]                @default([]) @map("role_ids") @db.Uuid
+  /// Bildirim gitmeyecek kişi ve roller (kişi ya da rol kimliği).
+  silentIds       String[]                @default([]) @map("silent_ids") @db.Uuid
+  noteRequired    Boolean                 @default(false) @map("note_required")
+  urgent          Boolean                 @default(false)
+  templateId      String?                 @map("template_id") @db.Uuid
+  /// Doluysa kural arşivdedir: görev üretmez, geri alınabilir.
+  archivedAt      DateTime?               @map("archived_at")
   createdById     String                  @map("created_by_id") @db.Uuid
   createdAt       DateTime                @default(now()) @map("created_at")
   updatedAt       DateTime                @updatedAt @map("updated_at")
@@ -1044,6 +1101,8 @@ model TaskPhoto {
   mimeType     String   @map("mime_type")
   sizeBytes    Int      @map("size_bytes")
   uploadedById String   @map("uploaded_by_id") @db.Uuid
+  /// Kontrol listesi maddesine bağlı fotoğraf (43. aşama). Boşsa görevin geneline aittir.
+  itemId       String?  @map("item_id")
   createdAt    DateTime @default(now()) @map("created_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -1052,6 +1111,51 @@ model TaskPhoto {
   @@index([accountId])
   @@index([taskId])
   @@map("task_photos")
+}
+
+/// Kontrol listesi şablonu (43. aşama): hesabın ortak kitaplığı. Görev
+/// açılırken maddeleri ve ayarları buradan doldurulur; şablon sonradan
+/// değişse de açılmış görevler etkilenmez. Silinmez, arşivlenir.
+model TaskTemplate {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  name          String
+  description   String?
+  /// Maddeler: [{ text, photoRequired }]
+  items         Json      @default("[]")
+  photoRequired Boolean   @default(false) @map("photo_required")
+  noteRequired  Boolean   @default(false) @map("note_required")
+  archivedAt    DateTime? @map("archived_at")
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("task_templates")
+}
+
+/// Madde havuzu (43. aşama): görev ve şablonlarda tekrar kullanılan kontrol
+/// listesi maddeleri. Silinmez, arşivlenir.
+model TaskPoolItem {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  text          String
+  /// İsteğe bağlı grup adı ("Açılış", "Temizlik" gibi).
+  category      String?
+  photoRequired Boolean   @default(false) @map("photo_required")
+  archivedAt    DateTime? @map("archived_at")
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("task_pool_items")
 }
 
 enum LeaveType {

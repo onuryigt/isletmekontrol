@@ -1,7 +1,7 @@
 /** Personelin görevleri: aciliyete göre sıra, özet sayılar, son tarihe kalan süre. */
 import type { Task } from '../../api/types';
 
-type TaskLike = Pick<Task, 'status' | 'dueAt'> & { completedAt?: string | null };
+type TaskLike = Pick<Task, 'status' | 'dueAt'> & { completedAt?: string | null; urgent?: boolean };
 
 export type Urgency = 'overdue' | 'today' | 'later' | 'none';
 
@@ -16,9 +16,20 @@ export function urgencyOf(t: TaskLike, now = new Date()): Urgency {
 
 const RANK: Record<Urgency, number> = { overdue: 0, today: 1, later: 2, none: 3 };
 
-/** Gecikenler, bugün bitenler, sonrakiler (son tarihe göre), tarihsizler. */
+/** Acil görevler en üstte; sonra gecikenler, bugün bitenler, sonrakiler (son tarihe göre), tarihsizler. */
 export function sortByUrgency<T extends TaskLike>(tasks: T[], now = new Date()): T[] {
-  return [...tasks].sort((a, b) => RANK[urgencyOf(a, now)] - RANK[urgencyOf(b, now)] || (a.dueAt ?? '').localeCompare(b.dueAt ?? ''));
+  return [...tasks].sort(
+    (a, b) => Number(!!b.urgent) - Number(!!a.urgent) || RANK[urgencyOf(a, now)] - RANK[urgencyOf(b, now)] || (a.dueAt ?? '').localeCompare(b.dueAt ?? ''),
+  );
+}
+
+/** Tamamlamayı engelleyen ilk eksik: fotoğraf, madde fotoğrafı ya da açıklama. Yoksa null. */
+export function completionGap(task: Pick<Task, 'photoRequired' | 'photos' | 'checklist' | 'noteRequired'>, note: string): string | null {
+  if (task.photoRequired && task.photos.length === 0) return 'Tamamlamak için önce fotoğraf ekleyin.';
+  const missing = task.checklist.find((i) => i.photoRequired && !task.photos.some((p) => p.itemId && p.itemId === i.id));
+  if (missing) return `"${missing.text}" maddesine fotoğraf ekleyin.`;
+  if (task.noteRequired && !note.trim()) return 'Tamamlamak için açıklama yazın.';
+  return null;
 }
 
 export function taskCounts(tasks: TaskLike[], now = new Date()) {

@@ -30,7 +30,15 @@ import type {
   StaffOpenShift,
   StaffPerson,
   Task,
+  TaskDay,
+  TaskGeneralReport,
+  TaskOverdue,
+  TaskPoolItem,
   TaskRecurrence,
+  TaskReviewQueue,
+  TaskRoleOption,
+  TaskSingleReport,
+  TaskTemplate,
   CountReport,
   CountTemplate,
   MyCounts,
@@ -123,6 +131,24 @@ export const useTasks = (params: { status?: 'OPEN' | 'DONE'; branchId?: string }
 /** Tekrarlı görev kuralları (yalnızca görev yöneticileri). */
 export const useTaskRecurrences = (params: { branchId?: string } = {}, enabled = true) =>
   useAccountQuery<TaskRecurrence[]>('task-recurrences', `/task-recurrences${qs(params)}`, enabled, [params]);
+// ---- Görev derinliği (43. aşama). Anahtarların ilki 'tasks': görev değişince hepsi tazelenir. ----
+export const useTaskRecurrenceArchive = (params: { branchId?: string } = {}, enabled = true) =>
+  useAccountQuery<TaskRecurrence[]>('task-recurrences', `/task-recurrences${qs({ ...params, archived: 'true' })}`, enabled, ['archived', params]);
+export const useTaskDay = (params: { day?: string; branchId?: string; targetKind?: string; roleId?: string } = {}, enabled = true) =>
+  useAccountListQuery<TaskDay>('tasks', `/tasks/day${qs(params)}`, enabled);
+export const useTaskReviewQueue = (params: { branchId?: string } = {}, enabled = true) =>
+  useAccountQuery<TaskReviewQueue>('tasks', `/tasks/review-queue${qs(params)}`, enabled, ['review-queue', params]);
+export const useTaskOverdue = (params: { branchId?: string } = {}, enabled = true) =>
+  useAccountQuery<TaskOverdue>('tasks', `/tasks/overdue${qs(params)}`, enabled, ['overdue', params]);
+export const useTaskRoles = (enabled = true) => useAccountQuery<TaskRoleOption[]>('task-roles', '/tasks/roles', enabled);
+export const useTaskTemplates = (archived = false, enabled = true) =>
+  useAccountQuery<TaskTemplate[]>('task-templates', `/task-templates${archived ? '?archived=true' : ''}`, enabled, [archived]);
+export const useTaskPoolItems = (archived = false, enabled = true) =>
+  useAccountQuery<TaskPoolItem[]>('task-pool-items', `/task-pool-items${archived ? '?archived=true' : ''}`, enabled, [archived]);
+export const useTaskGeneralReport = (params: { from?: string; to?: string; branchId?: string }, enabled = true) =>
+  useAccountListQuery<TaskGeneralReport>('tasks', `/task-reports/general${qs(params)}`, enabled);
+export const useTaskSingleReport = (params: { key: string; from?: string; to?: string }, enabled = true) =>
+  useAccountListQuery<TaskSingleReport>('tasks', `/task-reports/single${qs(params)}`, enabled && !!params.key);
 export const useMyLeaves = (enabled = true) => useAccountQuery<Leave[]>('leaves-mine', '/leaves/mine', enabled);
 export const useLeaves = (status?: string, enabled = true) =>
   useAccountQuery<Leave[]>('leaves', `/leaves${qs({ status })}`, enabled, [status]);

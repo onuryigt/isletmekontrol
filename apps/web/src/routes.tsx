@@ -62,6 +62,10 @@ const ShiftRequestsPage = lazy(() => import('./pages/panel/ShiftRequestsPage').t
 const ShiftRequestPage = lazy(() => import('./pages/staff/ShiftRequestPage').then((m) => ({ default: m.ShiftRequestPage })));
 const ShiftPlanPage = lazy(() => import('./pages/panel/ShiftPlanPage').then((m) => ({ default: m.ShiftPlanPage })));
 const TasksPanelPage = lazy(() => import('./pages/panel/TasksPanelPage').then((m) => ({ default: m.TasksPanelPage })));
+const TaskDayPage = lazy(() => import('./pages/panel/TaskDayPage').then((m) => ({ default: m.TaskDayPage })));
+const TaskReportPage = lazy(() => import('./pages/panel/TaskReportPage').then((m) => ({ default: m.TaskReportPage })));
+const TaskSingleReportPage = lazy(() => import('./pages/panel/TaskSingleReportPage').then((m) => ({ default: m.TaskSingleReportPage })));
+const TaskLibraryPage = lazy(() => import('./pages/panel/TaskLibraryPage').then((m) => ({ default: m.TaskLibraryPage })));
 const MyDataPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) => ({ default: m.MyDataPage })));
 const PrivacyPage = lazy(() => import('./pages/privacy/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
 const MyAttendancePage = lazy(() => import('./pages/staff/MyAttendancePage').then((m) => ({ default: m.MyAttendancePage })));
@@ -257,6 +261,10 @@ export function AppRoutes() {
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
+          <Route path="gorevler/bugun" element={<RequirePermission permission="TASK_MANAGE"><TaskDayPage /></RequirePermission>} />
+          <Route path="gorevler/rapor" element={<RequirePermission permission="TASK_MANAGE"><TaskReportPage /></RequirePermission>} />
+          <Route path="gorevler/rapor/gorev" element={<RequirePermission permission="TASK_MANAGE"><TaskSingleReportPage /></RequirePermission>} />
+          <Route path="gorevler/sablonlar" element={<RequirePermission permission="TASK_MANAGE"><TaskLibraryPage /></RequirePermission>} />
           <Route path="izinler" element={<LeavesPanelPage />} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
           <Route path="sayim" element={<RequirePermission permission="COUNT_MANAGE"><CountsPage /></RequirePermission>} />
