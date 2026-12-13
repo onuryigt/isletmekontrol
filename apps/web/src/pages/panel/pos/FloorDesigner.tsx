@@ -74,7 +74,7 @@ import {
   type Sel,
   TABLE_NAME_MAX,
   updateItem,
-} from './floorDesigner';
+} from './floorLayout';
 import { SrOnly } from './Sortable';
 
 // ---- Geçmiş (geri al / yinele) ----
