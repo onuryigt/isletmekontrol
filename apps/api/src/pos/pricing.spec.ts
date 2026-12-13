@@ -1,4 +1,4 @@
-import { discountAmount, percentOf, priceTicket, serviceChargeAmount } from './pricing';
+import { cappedDiscount, discountAmount, percentOf, priceTicket, serviceChargeAmount } from './pricing';
 
 const line = (id: string, unitPrice: number, quantity = 1, extra: object = {}) => ({ id, parentLineId: null, unitPrice, quantity, taxRateBp: 1000, ...extra });
 
@@ -50,10 +50,22 @@ describe('POS-4 fiyatlama', () => {
     expect(p.serviceChargeTax).toBe(136 + 250);
   });
 
-  it('kişi sayısı yokken kişi başı servis ücreti 1 kişi sayılır ve işaretlenir', () => {
+  // POS-4b: kişi sayısı bilinmeden kişi başı ücret uygulanmaz (eskiden 1 kişi sayılıyordu); kişi sayısı girilince uygulanır.
+  it('kişi sayısı yokken kişi başı servis ücreti 0 kalır ve "kişi sayısı gerekli" işaretlenir', () => {
     const p = priceTicket([line('a', 10_000)], { serviceChargeType: 'PER_GUEST', serviceChargeValue: 1_000 });
-    expect(p.serviceCharge).toBe(1_000);
+    expect(p.serviceCharge).toBe(0);
+    expect(p.total).toBe(10_000);
     expect(p.guestCountMissing).toBe(true);
+    expect(serviceChargeAmount(20_000, 'PER_GUEST', 1_000, null)).toBe(0);
+    expect(priceTicket([line('a', 10_000)], { serviceChargeType: 'PER_GUEST', serviceChargeValue: 1_000, guestCount: 2 }).serviceCharge).toBe(2_000);
+  });
+
+  it('indirim türünün en çok tutarı yüzde indirimi sınırlar', () => {
+    expect(cappedDiscount(50_000, 'PERCENT', 2_000, 5_000)).toEqual({ amount: 5_000, capped: true });
+    expect(cappedDiscount(10_000, 'PERCENT', 2_000, 5_000)).toEqual({ amount: 2_000, capped: false });
+    expect(cappedDiscount(50_000, 'PERCENT', 2_000, null)).toEqual({ amount: 10_000, capped: false });
+    // Tutar türünde sınır anlamsız: tutar zaten sabittir.
+    expect(cappedDiscount(50_000, 'AMOUNT', 7_000, 5_000)).toEqual({ amount: 7_000, capped: false });
   });
 
   it('yüzde oranı yukarı yuvarlanır (limit karşılaştırması)', () => {

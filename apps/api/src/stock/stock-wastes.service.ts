@@ -181,7 +181,11 @@ export class StockWastesService {
       cancelledAt: w.cancelledAt,
       cancelledByName: w.cancelledByName,
       cancelReason: w.cancelReason,
-      canCancel: w.status === 'ACTIVE' && !!branch && access.coversBranch('STOCK_WASTE', branch),
+      canCancel: w.status === 'ACTIVE' && !w.posTicketId && !!branch && access.coversBranch('STOCK_WASTE', branch),
+      // POS-4b: satış ekranı zayisi adisyon numarasıyla (stoktan iptal edilmez; adisyondan geri alınır).
+      source: w.posTicketId ? ('POS' as const) : ('MANUAL' as const),
+      posTicketId: w.posTicketId,
+      posTicketNumber: w.posTicketNumber,
     };
   }
 
@@ -281,6 +285,7 @@ export class StockWastesService {
       if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
       const { warehouse, branch } = await coveredWarehouse(tx, access, w.warehouseId, ['STOCK_WASTE']);
       if (w.status !== 'ACTIVE') throw new ConflictException('Bu kayıt zaten iptal edilmiş.');
+      if (w.posTicketId) throw new ConflictException(`Satış ekranı zayisi stoktan iptal edilmez; adisyondan${w.posTicketNumber ? ` (#${w.posTicketNumber})` : ''} geri alınır.`);
       const name = await actorName(tx, access);
       await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, [
         {

@@ -4931,6 +4931,11 @@ model StockWaste {
   cancelledById   String?           @map("cancelled_by_id") @db.Uuid
   cancelledByName String?           @map("cancelled_by_name")
   cancelReason    String?           @map("cancel_reason")
+  /// POS-4b: satış ekranı zayisi — adisyon, adisyon no ve satış kaydı. Stok hareketi satış kaydının
+  /// zayi uzlaştırmasıyla (`SALE_WASTE`) yazılır; bu satır o hareketin belgesidir ve stoktan iptal edilmez.
+  posTicketId     String?           @map("pos_ticket_id") @db.Uuid
+  posTicketNumber Int?              @map("pos_ticket_number")
+  saleId          String?           @map("sale_id") @db.Uuid
   createdById     String?           @map("created_by_id") @db.Uuid
   createdByName   String            @map("created_by_name")
   createdAt       DateTime          @default(now()) @map("created_at")
@@ -4945,6 +4950,7 @@ model StockWaste {
   @@index([accountId])
   @@index([branchId, wasteDate])
   @@index([productId])
+  @@index([saleId])
   @@map("stock_wastes")
 }
 
@@ -7469,6 +7475,8 @@ model PosTicketLine {
   treatReason           String?   @map("treat_reason")
   treatNote             String?   @map("treat_note")
   treatedByName         String?   @map("treated_by_name")
+  /// POS-4b: ikram edilen adedin reçete maliyeti (kuruş; opsiyon ve menü bileşenleri dahil). Boş: reçete yok.
+  treatCost             Int?      @map("treat_cost")
   /// Kalem indirimi: PERCENT (on binde) ya da AMOUNT (kuruş, kalemin tamamına).
   discountType          String?   @map("discount_type")
   discountValue         Int?      @map("discount_value")
@@ -7911,6 +7919,15 @@ model PosDiscount {
   /// ANY, LINE, TICKET
   scope      String    @default("ANY")
   sortOrder  Int       @default(0) @map("sort_order")
+  // ---- POS-4b ----
+  /// Yüzde türünde tek işlemde en çok indirim tutarı (kuruş); boş: sınırsız.
+  maxAmount    Int?     @map("max_amount")
+  /// Bu tür seçilince açıklama zorunlu.
+  noteRequired Boolean  @default(false) @map("note_required")
+  /// Bu türü kullanabilecek roller; boş: herkes.
+  roleIds      String[] @default([]) @map("role_ids") @db.Uuid
+  /// Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı).
+  active       Boolean  @default(true)
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")

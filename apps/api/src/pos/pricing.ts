@@ -72,7 +72,7 @@ export interface Pricing {
   serviceChargeTax: number;
   total: number;
   taxTotal: number;
-  /** Kişi başı servis ücretinde kişi sayısı girilmemiş (1 sayıldı). */
+  /** Kişi başı servis ücretinde kişi sayısı girilmemiş (ücret 0; kişi sayısı girilince uygulanır). */
   guestCountMissing: boolean;
 }
 
@@ -84,12 +84,23 @@ export function discountAmount(base: number, type: string | null | undefined, va
   return 0;
 }
 
+/**
+ * POS-4b: indirim türünün "en çok tutarı" (yüzde türünde tek işlemde en çok
+ * indirim). Sınır aşılırsa uygulanan indirim sınıra iner.
+ */
+export function cappedDiscount(base: number, type: string, value: number, maxAmount: number | null | undefined): { amount: number; capped: boolean } {
+  const amount = discountAmount(base, type, value);
+  if (type === 'PERCENT' && maxAmount !== null && maxAmount !== undefined && maxAmount > 0 && amount > maxAmount) return { amount: maxAmount, capped: true };
+  return { amount, capped: false };
+}
+
 /** Servis ücreti tutarı (net tutar üzerinden). */
 export function serviceChargeAmount(net: number, type: string | null | undefined, value: number | null | undefined, guestCount: number | null | undefined): number {
   if (!type || !value || value <= 0) return 0;
   if (type === 'FIXED') return net > 0 ? value : 0;
   if (type === 'PERCENT') return Math.round((net * Math.min(value, BP)) / BP);
-  if (type === 'PER_GUEST') return net > 0 ? value * Math.max(1, guestCount ?? 1) : 0;
+  // POS-4b: kişi sayısı bilinmiyorsa kişi başı ücret uygulanmaz (eskiden 1 kişi sayılıyordu); adisyon "kişi sayısı gerekli" işaretlenir.
+  if (type === 'PER_GUEST') return net > 0 && guestCount && guestCount > 0 ? value * guestCount : 0;
   return 0;
 }
 

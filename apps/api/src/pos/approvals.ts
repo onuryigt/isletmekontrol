@@ -179,7 +179,9 @@ export function suspiciousFlags(e: { type: string; amount: number | null; payloa
   const flags: SuspiciousFlag[] = [];
   if (e.type === 'CANCEL_TICKET' && e.amount) flags.push('CANCEL_SENT');
   if (e.type === 'DISCOUNT' && typeof p.percent === 'number' && p.percent >= 30) flags.push('LARGE_DISCOUNT');
-  if (e.type === 'PRICE_OVERRIDE' && typeof p.from === 'number' && typeof p.to === 'number' && p.from > 0 && (p.from - p.to) * 100 >= 30 * p.from) flags.push('PRICE_DROP');
+  // Çoklu kalemde fiyat değişikliği (POS-4b) `lines`, tek kalemde `from`/`to` taşır.
+  const drops = Array.isArray(p.lines) ? (p.lines as { from: number; to: number }[]) : typeof p.from === 'number' && typeof p.to === 'number' ? [{ from: p.from, to: p.to }] : [];
+  if (e.type === 'PRICE_OVERRIDE' && drops.some((d) => d.from > 0 && (d.from - d.to) * 100 >= 30 * d.from)) flags.push('PRICE_DROP');
   if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && repeatedVoids >= 5) flags.push('REPEATED_VOID');
   return flags;
 }
