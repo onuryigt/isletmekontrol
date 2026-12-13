@@ -45,6 +45,10 @@ const item = (over: Partial<PosMenuItem> = {}): PosMenuItem => ({
   recipe: { id: 'r1', name: 'Latte reçetesi', cost: 2000, incomplete: false },
   marginBp: 7412,
   branchPrices: [],
+  kind: 'ITEM',
+  optionGroupIds: [],
+  setSlots: [],
+  setCost: null,
   ...over,
 });
 
@@ -125,6 +129,8 @@ const routes = (a: MyAccess, extra: Record<string, unknown> = {}) => ({
   'GET /pos/terminals': [terminal()],
   'GET /pos/staff': [staffRow(), staffRow({ membershipId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Ece Demir', hasPin: true, locked: true, lockedUntil: '2026-12-13T10:00:00.000Z', pinSetAt: '2026-12-01T09:00:00.000Z' })],
   'GET /pos/me/pin': { hasPin: false, pinSetAt: null, lastUsedAt: null, locked: false },
+  'GET /pos/option-groups': { groups: [] },
+  'GET /pos/set-slots': { slots: [] },
   ...extra,
 });
 
@@ -156,7 +162,7 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Ödeme yöntemleri', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', "Terminaller ve PIN'ler", "PIN'im"]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
