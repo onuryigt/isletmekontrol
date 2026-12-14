@@ -14,7 +14,7 @@ import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from '.
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
-export interface AttendanceQr { shift: string; pause: string; refreshMs: number }
+export interface AttendanceQr { shift: string; pause: string | null; refreshMs: number }
 export interface TerminalWork {
   timezone?: string;
   completed?: { id: string; title: string; dueAt: string | null; by: string | null; at: string }[];
@@ -95,6 +95,9 @@ export function createPosApi(deps: PosApiDeps) {
     withdraw: (id: string) => api.post('/pos/terminal/approvals/' + id + '/withdraw', {}, staff()),
     decide: (id: string, decision: string, note: string) => api.post('/pos/terminal/approvals/' + id + '/decision', { decision, note }, staff()),
     pinDecision: (id: string, approval: { membershipId: string; pin: string }) => api.post('/pos/terminal/approvals/' + id + '/pin', approval, staff()),
+    deviceCode: () => api.post<{ code: string; proof: string; expiresAt: string }>('/pos/terminal/device-code', {}, NO_ACCOUNT),
+    deviceTarget: (proof: string) => api.post<{ name: string; branchName: string; businessName: string }>('/pos/terminal/device-target', { proof }, NO_ACCOUNT),
+    devicePair: (proof: string) => api.post<{ deviceToken: string }>('/pos/terminal/device-pair', { proof }, NO_ACCOUNT),
     pair: (code: string) => api.post<{ deviceToken: string; terminal: { id: string; name: string; branchName: string; businessName: string } }>('/pos/terminal/pair', { code }, NO_ACCOUNT),
     home: () => api.get<TerminalHome>('/pos/terminal', NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),

@@ -9,6 +9,7 @@ import { PrismaService } from '../db/prisma.service';
 import { appUrl } from '../mail/mail';
 import { recordDurations } from '../workforce/breaks';
 import { qrKeyFromEnv, signQr } from '../workforce/kiosk-qr';
+import { effectiveSettings } from './settings';
 import { startOfLocalDay } from './approvals';
 import { AttendanceService } from '../workforce/attendance.service';
 import { PositionDto, TaskDoneDto } from '../workforce/dto';
@@ -102,13 +103,17 @@ export class TerminalAccessController {
   @Post('attendance-qr')
   @HttpCode(200)
   async attendanceQr(@Headers() h: PosHeaders) {
-    const { terminalId } = await this.auth.terminal(h.authorization, { write: true });
+    const { accountId, businessId, terminalId } = await this.auth.terminal(h.authorization, { write: true });
+    const row = await this.db.run({ accountId }, tx => tx.posSettings.findFirst({
+      where: { accountId, businessId }, select: { settings: true },
+    }));
+    const { breakQr } = effectiveSettings({ business: row?.settings }).values;
     const now = Date.now();
     const key = qrKeyFromEnv();
     const shift = signQr(key, terminalId, now, 'shift');
-    const pause = signQr(key, terminalId, now, 'break');
+    const pause = breakQr && signQr(key, terminalId, now, 'break');
     const draw = (token: string) => QRCode.toString(appUrl() + '/m/qr#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
-    return { shift: await draw(shift.token), pause: await draw(pause.token), refreshMs: shift.refreshAt.getTime() - now };
+    return { shift: await draw(shift.token), pause: pause ? await draw(pause.token) : null, refreshMs: shift.refreshAt.getTime() - now };
   }
 
   @Public()

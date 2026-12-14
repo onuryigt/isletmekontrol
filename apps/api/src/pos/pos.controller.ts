@@ -10,6 +10,8 @@ import { PosCatalogService } from './catalog.service';
 import { PosOptionsService } from './options.service';
 import { PosPaymentMethodsService } from './payment-methods.service';
 import {
+  AttachDeviceDto,
+  DeviceProofDto,
   BranchPriceDto,
   CreateNotePresetDto,
   CreateOptionGroupDto,
@@ -283,6 +285,13 @@ export class PosAdminController {
     return this.terminals.list(access, q.branchId);
   }
 
+  @Post('terminals/attach')
+  @RequirePermission('POS_MANAGE')
+  @RateLimit(...LIMITS.kioskPair)
+  attachDevice(@CurrentAccess() access: Access, @Body() dto: AttachDeviceDto) {
+    return this.terminals.attachDevice(access, dto);
+  }
+
   @Post('terminals')
   @RequirePermission('POS_MANAGE')
   createTerminal(@CurrentAccess() access: Access, @Body() dto: CreateTerminalDto) {
@@ -448,6 +457,26 @@ export class PosTerminalController {
     private readonly floor: PosFloorTerminalService,
     private readonly events: PosEventsService,
   ) {}
+
+  @Post('terminal/device-code')
+  @RateLimit(...LIMITS.kioskPair)
+  deviceCode() {
+    return this.terminals.deviceCode();
+  }
+
+  @Post('terminal/device-target')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.kioskPair)
+  deviceTarget(@Body() dto: DeviceProofDto) {
+    return this.terminals.deviceTarget(dto.proof);
+  }
+
+  @Post('terminal/device-pair')
+  @HttpCode(200)
+  @RateLimit(...LIMITS.kioskPair)
+  devicePair(@Body() dto: DeviceProofDto) {
+    return this.terminals.devicePair(dto.proof);
+  }
 
   @Post('terminal/pair')
   @HttpCode(200)

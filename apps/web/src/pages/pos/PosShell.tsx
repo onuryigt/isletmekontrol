@@ -19,12 +19,13 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import SyncProblemIcon from '@mui/icons-material/SyncProblem';
 import WifiIcon from '@mui/icons-material/Wifi';
 import WifiOffIcon from '@mui/icons-material/WifiOff';
-import { Box, Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
-import { createContext, type ReactNode, useContext, useId, useState } from 'react';
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
+import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
 
 import { APP_VERSION, SUPPORT_PHONE } from '../../config';
 import { useDs } from '../../design/ds';
 import { type StatusParts, statusSummary } from '../../lib/posD1a';
+import { useOfflineOptional } from './offline/OfflineContext';
 import { useLanguage } from './terminalLanguage';
 
 export interface PosShell {
@@ -67,28 +68,30 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   const ds = useDs();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
+  const [shortcuts, show] = useState(false);
   const close = () => setAnchor(null);
-  const items: Item[] = [];
-  if (!locked && shell?.onHistory) items.push({ key: 'history', label: 'Önceki adisyonlar', icon: <HistoryIcon />, run: shell.onHistory });
-  if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: 'Adisyon işlemleri', hint: 'F6 · taşı, birleştir, indirim, ikram, iptal', icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
-  if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: 'Ürün satış durumu (tükendi)', icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
-  if (!locked && shell?.onLimits) items.push({ key: 'limits', label: 'Günlük satış sınırı', icon: <FactCheckOutlinedIcon />, run: shell.onLimits });
   const { t: tr } = useLanguage();
+  const items: Item[] = [];
+  if (!locked) items.push({ key: 'keys', label: tr('Klavye kısayolları', 'Keyboard shortcuts'), icon: <HelpOutlineIcon />, run: () => show(true) });
+  if (!locked && shell?.onHistory) items.push({ key: 'history', label: tr('Önceki adisyonlar', 'Previous tickets'), icon: <HistoryIcon />, run: shell.onHistory });
+  if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: tr('Adisyon işlemleri', 'Ticket actions'), hint: tr('F6 · taşı, birleştir, indirim, ikram, iptal', 'F6 · move, merge, discount, comp, void'), icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
+  if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: tr('Ürün satış durumu (tükendi)', 'Product availability (sold out)'), icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
+  if (!locked && shell?.onLimits) items.push({ key: 'limits', label: tr('Günlük satış sınırı', 'Daily sales limit'), icon: <FactCheckOutlinedIcon />, run: shell.onLimits });
   if (!locked && shell?.onDrawer) items.push(
     { key: 'cash', label: tr('Kasa ve vardiya','Register and shift'), icon: <CreditCardOutlinedIcon />, run: () => shell.onDrawer?.('cash') },
     { key: 'expenses', label: tr('Giderler','Expenses'), icon: <ReceiptLongOutlinedIcon />, run: () => shell.onDrawer?.('expense') },
     { key: 'end', label: tr('Gün sonu ve raporlar','Day end and reports'), icon: <FactCheckOutlinedIcon />, run: () => shell.onDrawer?.('close') },
   );
   items.push(...extra);
-  if (locked || shell?.canManage) items.push({ key: 'terminal', label: 'Terminal ayarları', hint: 'Panelde açılır', icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
-  if (!locked && shell?.canManage) items.push({ key: 'opslog', label: 'İşlem günlüğü', hint: 'Panelde açılır', icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
-  items.push({ key: 'panel', label: 'Panele dön', icon: <DashboardOutlinedIcon />, run: () => shellNav.go(PANEL_HOME) });
-  items.push({ key: 'help', label: 'Yardım ve destek', icon: <HelpOutlineIcon />, run: () => shellNav.go(PANEL_HELP) });
+  if (locked || shell?.canManage) items.push({ key: 'terminal', label: tr('Terminal ayarları', 'Terminal settings'), hint: tr('Panelde açılır', 'Opens in the panel'), icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
+  if (!locked && shell?.canManage) items.push({ key: 'opslog', label: tr('İşlem günlüğü', 'Activity log'), hint: tr('Panelde açılır', 'Opens in the panel'), icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
+  items.push({ key: 'panel', label: tr('Panele dön', 'Back to panel'), icon: <DashboardOutlinedIcon />, run: () => shellNav.go(PANEL_HOME) });
+  items.push({ key: 'help', label: tr('Yardım ve destek', 'Help and support'), icon: <HelpOutlineIcon />, run: () => shellNav.go(PANEL_HELP) });
 
   return (
     <>
       <IconButton
-        aria-label="Diğer işlemler"
+        aria-label={tr('Diğer işlemler', 'More actions')}
         aria-haspopup="menu"
         aria-expanded={anchor ? 'true' : undefined}
         aria-controls={anchor ? id : undefined}
@@ -104,7 +107,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
         onClose={close}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { minWidth: 280, mt: 0.5 } } }}
+        slotProps={{ paper: { sx: { minWidth: 'min(280px, 90vw)', mt: 0.5, overflowWrap: 'anywhere', '& li': { whiteSpace: 'normal' } } } }}
       >
         {items.map((it) => (
           <MenuItem
@@ -125,16 +128,32 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
             <ListItemIcon>
               <PhoneOutlinedIcon />
             </ListItemIcon>
-            <ListItemText primary="Destek hattı" secondary={SUPPORT_PHONE} />
+            <ListItemText primary={tr('Destek hattı', 'Support phone')} secondary={SUPPORT_PHONE} />
           </MenuItem>
         )}
         <Box sx={{ px: 2, py: 1 }}>
           {shell?.status && !locked && <StatusList status={shell.status} bridgeName={shell.bridgeName} />}
-          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: shell?.status && !locked ? 1 : 0 }} aria-label={`Sürüm ${APP_VERSION}`}>
-            Sürüm {APP_VERSION}
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: shell?.status && !locked ? 1 : 0 }} aria-label={`${tr('Sürüm', 'Version')} ${APP_VERSION}`}>
+            {tr('Sürüm', 'Version')} {APP_VERSION}
           </Typography>
         </Box>
       </Menu>
+      {shortcuts && <Dialog open onClose={() => show(false)} aria-labelledby="pos-keys">
+        <DialogTitle id="pos-keys">{tr('Klavye kısayolları', 'Keyboard shortcuts')}</DialogTitle>
+        <DialogContent>
+          {[
+            ['Alt + L', tr('Ekranı kilitle', 'Lock screen')],
+            ['Alt + B', tr('Satışta bekleyen adisyonlar', 'Open tickets during sale')],
+            ['F2', tr('Satışta ürün ara', 'Search products')],
+            ['F4', tr('Masalarda hızlı satış, satışta kalem işlemleri', 'Quick sale on floor, item actions in sale')],
+            ['F6', tr('Adisyon işlemleri', 'Ticket actions')],
+            ['F7', tr('Yetkiniz varsa ödeme ekranı', 'Payment screen if authorized')],
+            ['Esc', tr('Satıştan masalara dön', 'Return to tables')],
+            ['1–9 / Enter', tr('Seçenek seç / ekle', 'Choose option / add')],
+          ].map(([keys, text]) => <Typography key={keys} sx={{ mb: 1 }}><kbd>{keys}</kbd> · {text}</Typography>)}
+        </DialogContent>
+        <DialogActions><Button onClick={() => show(false)}>{tr('Kapat', 'Close')}</Button></DialogActions>
+      </Dialog>}
     </>
   );
 }
@@ -143,12 +162,35 @@ const shortAlert = (t: string) => t.replace(/ · kuyrukta (\d+) işlem$/, ' · $
 
 const ICON = { internet: WifiIcon, bridge: PrintOutlinedIcon, device: CreditCardOutlinedIcon } as const;
 
+function useStatusText(status: StatusParts, bridgeName?: string | null) {
+  const { language } = useLanguage();
+  const sum = statusSummary(status, { bridge: bridgeName });
+  if (language === 'tr') return sum;
+  const state = { ok: 'connected', down: 'disconnected', none: 'not configured', unknown: 'not monitored', offline: 'offline', degraded: 'weak connection' };
+  for (const p of sum.parts) {
+    p.label = { internet: 'Internet', bridge: 'Bridge', device: 'Payment device' }[p.key];
+    p.text = state[p.state];
+  }
+  if (sum.alert?.part === 'bridge') sum.alert.text = 'Bridge offline';
+  if (sum.alert?.part === 'device') sum.alert.text = 'Payment device offline';
+  if (sum.alert?.part === 'internet') sum.alert.text = status.internet === 'offline'
+    ? 'Offline' + (status.queued ? ` · ${status.queued} queued` : '') : 'Reconnecting';
+  return sum;
+}
+
 function StatusList({ status, bridgeName }: { status: StatusParts; bridgeName?: string | null }) {
   const ds = useDs();
-  const sum = statusSummary(status, { bridge: bridgeName });
+  const sum = useStatusText(status, bridgeName);
+  const conn = useOfflineOptional()?.conn;
+  const { t } = useLanguage();
   return (
-    <Stack component="ul" spacing={0.5} aria-label="Bağlantı durumu" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-      {sum.parts.map((p) => {
+    <Stack component="ul" spacing={0.5} aria-label={t('Bağlantı durumu', 'Connection status')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      {conn && <>
+        <Typography component="li" variant="caption">{t('İnternet · Tarayıcı ağı', 'Internet · Browser network')} · {conn.browserOnline ? t('Bağlı', 'Connected') : t('Bağlantı yok', 'Offline')}</Typography>
+        <Typography component="li" variant="caption">{t('Sunucu', 'Server')} · {conn.testMode ? t('Kesinti denemesi', 'Offline test') : !conn.browserOnline ? t('Yoklanamıyor', 'Unavailable') : conn.state === 'offline' ? t('Ulaşılamıyor', 'Unreachable') : conn.lastOnlineAt ? t('Yanıt alındı', 'Response received') : t('Yoklanıyor', 'Checking')}</Typography>
+        <Typography component="li" variant="caption">{t('Canlı akış', 'Live stream')} · {conn.live === 'live' ? t('Bağlı', 'Connected') : conn.live === 'polling' ? t('Aralıklı yenileme', 'Polling') : t('Bekleniyor', 'Waiting')}</Typography>
+      </>}
+      {sum.parts.filter(p => !conn || p.key !== 'internet').map((p) => {
         const Icon = ICON[p.key];
         const bad = p.state === 'offline' || p.state === 'down' || p.state === 'degraded';
         return (
@@ -172,9 +214,9 @@ export function StatusIndicator({ status, bridgeName, internet }: { status: Stat
   if (internet) {
     // İnternet durumu, kuyruk ve çakışmalar bağlantı göstergesinde; burada yalnız köprü ve cihaz (uyarı ya da simge).
     return (
-      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flex: 'none' }}>
+      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
         {internet}
-        <StatusIndicatorParts status={{ ...status, internet: 'ok', queued: 0 }} bridgeName={bridgeName} devicesOnly />
+        <StatusIndicatorParts status={status} bridgeName={bridgeName} devicesOnly />
       </Stack>
     );
   }
@@ -183,11 +225,11 @@ export function StatusIndicator({ status, bridgeName, internet }: { status: Stat
 
 function StatusIndicatorParts({ status, bridgeName, devicesOnly = false }: { status: StatusParts; bridgeName?: string | null; devicesOnly?: boolean }) {
   const ds = useDs();
-  const { en, t } = useLanguage();
-  const sum = statusSummary(status, { bridge: bridgeName });
+  const { t } = useLanguage();
+  const sum = useStatusText(status, bridgeName);
   if (devicesOnly) sum.parts = sum.parts.filter((p) => p.key !== 'internet');
   const title = sum.parts.map((p) => `${p.label}: ${p.text}`).join(' · ');
-  if (sum.alert) {
+  if (sum.alert && (!devicesOnly || sum.alert.part !== 'internet')) {
     const Icon = sum.alert.part === 'internet' ? (status.internet === 'offline' ? WifiOffIcon : SyncProblemIcon) : ICON[sum.alert.part];
     const err = sum.alert.severity === 'error';
     return (
@@ -196,9 +238,7 @@ function StatusIndicatorParts({ status, bridgeName, devicesOnly = false }: { sta
           <Icon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600} noWrap>
             {/* Dar üst çubukta kısa metin: "Çevrimdışı · 3" */}
-            {en && sum.alert.part === 'internet' ? (
-              status.internet === 'offline' ? 'Offline' + (status.queued ? ` · ${status.queued} queued` : '') : 'Reconnecting'
-            ) : sum.alert.text === shortAlert(sum.alert.text) ? (
+            {sum.alert.text === shortAlert(sum.alert.text) ? (
               sum.alert.text
             ) : (
               <>
@@ -225,4 +265,31 @@ function StatusIndicatorParts({ status, bridgeName, devicesOnly = false }: { sta
       </Stack>
     </Tooltip>
   );
+}
+
+/** Uyarı sekmelerin kendi satırında kalır. İçerik ve sayaç değişimleri süreyi uzatmaz. */
+export function ConnectionNotice() {
+  const shell = usePosShell();
+  const off = useOfflineOptional();
+  const { t } = useLanguage();
+  const ds = useDs();
+  const part = shell?.status && statusSummary(shell.status).alert?.part;
+  const issue = part === 'internet' ? shell?.status?.internet : part;
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    setExpired(false);
+    if (!issue) return;
+    const timer = setTimeout(() => setExpired(true), 60_000);
+    return () => clearTimeout(timer);
+  }, [issue]);
+  if (!part || expired) return null;
+  const queued = off?.pending ?? shell?.status?.queued ?? 0;
+  const label = part === 'bridge' ? t('Köprüden yanıt yok', 'No bridge response')
+    : part === 'device' ? t('Ödeme cihazı yanıt vermiyor', 'Payment device unavailable')
+    : issue === 'degraded' ? t('Bağlantı zayıf', 'Weak connection')
+    : off?.conn.testMode ? t('Kesinti denemesi', 'Offline test')
+    : off?.conn.browserOnline ? t('Sunucuya ulaşılamıyor', 'Server unreachable') : t('Ağ bağlantısı yok', 'Network offline');
+  return <Typography role="status" variant="body2" sx={{ gridColumn: '1 / -1', bgcolor: ds.warnSoft, color: ds.warn, textAlign: 'center', px: 1, py: 0.5 }}>
+    {label}{queued > 0 && <> · {t('Gönderilmeyen işlem', 'Unsent operations')} {queued}</>}
+  </Typography>;
 }

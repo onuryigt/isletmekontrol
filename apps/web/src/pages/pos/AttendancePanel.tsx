@@ -21,6 +21,7 @@ export function AttendanceCode({ api }: { api: PosApi }) {
       try {
         const code = await api.attendanceQr();
         if (!active) return;
+        if (!code.pause) setPause(false);
         setQr(code);
         setFailed(false);
         timer = setTimeout(refresh, Math.max(1000, code.refreshMs));
@@ -38,13 +39,13 @@ export function AttendanceCode({ api }: { api: PosApi }) {
   const pauseLabel = t('Mola', 'Break');
   return <Stack alignItems="center" spacing={1}>
     <Stack direction="row">
-      {[shiftLabel, pauseLabel].map((label, i) =>
+      {(qr?.pause ? [shiftLabel, pauseLabel] : [shiftLabel]).map((label, i) =>
         <Button key={label} sx={{ minHeight: 48 }} aria-pressed={pause === !!i} variant={pause === !!i ? 'contained' : 'text'} onClick={() => setPause(!!i)}>{label}</Button>)}
     </Stack>
     {!online ? <Alert severity="warning">{t('Çevrimdışı', 'Offline')}</Alert> :
       failed ? <Alert severity="warning">{t('Mesai kodu yenilenemedi.', 'Attendance QR unavailable.')}</Alert> :
       qr && <Box component="img" width={192} height={192} alt={(pause ? pauseLabel : shiftLabel) + ' QR'}
-        src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pause ? qr.pause : qr.shift)} />}
+        src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pause && qr.pause ? qr.pause : qr.shift)} />}
   </Stack>;
 }
 

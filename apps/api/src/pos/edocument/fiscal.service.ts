@@ -9,6 +9,7 @@ import { KitchenHookArgs, setKitchenHook } from '../kitchen/kitchen-hook';
 import { PosKitchenService } from '../kitchen/kitchen.service';
 import { membersWithAccess } from '../members';
 import { StaffCtx } from '../pos-auth.service';
+import { bridgeStatus } from '../bridge-status';
 import { PosBridgeRegistry } from '../printing/bridge-registry';
 import { terminalSettings } from '../profiles.service';
 import { undoPeer } from '../ticket-ops';
@@ -49,6 +50,10 @@ export class FiscalService implements OnApplicationBootstrap {
   // POS-6 kancasının sözleşmesini koru. Hata olursa ikisi de geri alınır.
   onApplicationBootstrap() {
     setKitchenHook(async a => { await this.onTicket(a); await this.kitchen.hook(a); });
+  }
+
+  bridgeStatus(tx: Tx, c: Actor) {
+    return bridgeStatus(tx, this.bridges, c);
   }
 
   async route(tx:Tx, c:Actor, cfg:PosFiscalConfig, state:State = null) {

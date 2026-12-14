@@ -4,6 +4,7 @@
  * dosya paneldeki düzenleyicinin hesaplarıdır (sunucu `pos/settings.ts` ile
  * aynı birleştirme ve tutarlılık kuralları).
  */
+import { languageNames } from '../../pos/terminalLanguage';
 import { POS_TILE_COLORS } from '../../../design/tokens';
 import {
   AFTER_ORDER_LABEL,
@@ -92,6 +93,8 @@ export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => 
 export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
   if (typeof value === 'boolean') return value ? 'Açık' : 'Kapalı';
   switch (key) {
+    case 'languages':
+      return (value as PosSettingsValues['languages']).map(code => languageNames[code]).join(', ');
     case 'startPage':
       return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
     case 'afterPayment':

@@ -12,7 +12,7 @@ export type Office = {id:string; name:string; city:string; version:number};
 export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
 export type FiscalState = {ticketId:string; state:string; owner?:string; number?:string; single?:boolean; copy?:boolean; decision?:string};
 type Detail = {lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
-type Heartbeat = {bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
+type Heartbeat = {bridgeMs?:number|null; bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
 type Lookup = {taxId:string; taxpayer:boolean; party?:{name:string; city?:string; taxOffice?:string}};
 export type Post = <T>(path:string,body:unknown)=>Promise<T>;
 const Context = createContext<{api:PosApi['fiscal']; beat:Heartbeat|null; refresh:()=>void}|null>(null);
@@ -20,17 +20,24 @@ const Context = createContext<{api:PosApi['fiscal']; beat:Heartbeat|null; refres
 export function FiscalBoundary({api,live,children}:{api:PosApi;live?:LiveHub;children:ReactNode}) {
   const shell = usePosShell();
   const [beat,setBeat] = useState<Heartbeat|null>(null);
+  const [bridgeDown, setBridgeDown] = useState(false);
   const [tick,refresh] = useState(0);
   useEffect(() => {
     if (!api.fiscal) return;
     let active = true;
     let sequence = 0;
     let expiry: ReturnType<typeof setTimeout>;
+    let bridgeExpiry: ReturnType<typeof setTimeout>;
     const read = () => {
       const seq = ++sequence;
       void api.fiscal.post<Heartbeat>('heartbeat',{}).then(b => {
         if (!active || seq !== sequence || !Array.isArray(b?.states)) return;
         setBeat(b);
+        clearTimeout(bridgeExpiry);
+        setBridgeDown(b.bridgeMs === 0);
+        if (b.bridgeMs || (b.bridgeMs === undefined && b.bridgeOnline)) {
+          bridgeExpiry = setTimeout(() => setBridgeDown(true), b.bridgeMs ?? 6000);
+        }
         clearTimeout(expiry);
         expiry = setTimeout(() => setBeat({...b,online:false}),6000);
       }).catch(() => undefined);
@@ -38,10 +45,12 @@ export function FiscalBoundary({api,live,children}:{api:PosApi;live?:LiveHub;chi
     read();
     const timer = setInterval(read,3000);
     const off = live?.subscribe(e => { if (['pos_device_command','settings','reconnected'].includes(e.type)) read(); });
-    return () => {active=false;clearInterval(timer);clearTimeout(expiry);off?.();};
+    return () => {active=false;clearInterval(timer);clearTimeout(expiry);clearTimeout(bridgeExpiry);off?.();};
   },[api,live,tick]);
-  const bridge = beat?.bridgeOnline == null ? shell?.status?.bridge ?? 'none' : beat.bridgeOnline ? 'ok' as const : 'down' as const;
-  const value = beat?.enabled && shell?.status ? {...shell,status:{...shell.status,bridge,device:beat.online ? 'ok' as const:'down' as const}}:shell;
+  const connected = beat?.bridgeMs == null ? beat?.bridgeOnline : beat.bridgeMs > 0;
+  const bridge = connected == null ? shell?.status?.bridge ?? 'none' : connected && !bridgeDown ? 'ok' as const : 'down' as const;
+  const device = beat?.enabled ? (beat.online ? 'ok' as const : 'down' as const) : shell?.status?.device ?? 'none';
+  const value = shell?.status ? { ...shell, status: { ...shell.status, bridge, device } } : shell;
   return <Context.Provider value={{api:api.fiscal,beat,refresh:()=>refresh(n=>n+1)}}>
     <PosShellContext.Provider value={value}>{children}</PosShellContext.Provider>
   </Context.Provider>;

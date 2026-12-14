@@ -194,3 +194,18 @@ it('E·S-14/04 · hazır numarası aynı oturuma gelir, yirmi saniyede ekran tem
     expect(reset).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
+
+it('X-08/12 · sunucunun bahşiş önerisi sepet toplamını değiştirmez, kapalıyken görünmez', async () => {
+  const { api, post } = guest();
+  post.mockImplementation(async (path: string, body: { lines?: unknown[] }) => path !== '/quote' ? {} :
+    body.lines?.length === 1 ? { total: 1000, amounts: [1000], tips: [{ percent: 10, amount: 100 }] }
+      : { total: 1800, discount: 200, amounts: [900, 900] });
+  render(<GuestMenu menu={menu} api={api} />);
+  click('Çay · Sepete ekle');
+  fireEvent.click(await screen.findByText('Bahşiş seçenekleri'));
+  expect(screen.getByText(/%10/)).toHaveTextContent('1,00');
+  expect(screen.getByText(/Sepet toplamı/)).toHaveTextContent('10,00');
+  click('Su · Sepete ekle');
+  expect(await screen.findByText(/Promosyon/)).toBeVisible();
+  expect(screen.queryByText('Bahşiş seçenekleri')).toBeNull();
+});
