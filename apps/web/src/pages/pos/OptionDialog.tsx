@@ -145,7 +145,12 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const tabsId = useId();
   const gs = useMemo(() => itemGroups(item, groups), [item, groups]);
   const fresh = useCallback((): UnitDraft => ({ sel: defaultOptionSelection(gs), note: '' }), [gs]);
-  const [units, setUnits] = useState<UnitDraft[]>(() => [{ sel: initial?.selection ?? defaultOptionSelection(gs), note: initial?.note ?? '' }]);
+  const canSplit = mode === 'add' && item.saleUnit !== 'KG' && !!item.splitOptionsPerUnit;
+  const [units, setUnits] = useState<UnitDraft[]>(() => {
+    const first = { sel: initial?.selection ?? defaultOptionSelection(gs), note: initial?.note ?? '' };
+    // Çarpanla açılışta da her adet için bir seçim gerekir. Sunucu tek komutta 50 adet alır.
+    return canSplit ? resizeUnits([first], Math.min(initial?.quantity ?? 1, 50), () => ({ ...first })) : [first];
+  });
   const [cur, setCur] = useState(0);
   const [qty, setQty] = useState(initial?.quantity ?? 1);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
@@ -155,7 +160,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Adet boyunca dağıt: yalnız eklemede ve adet > 1 iken.
-  const canSplit = mode === 'add' && !!item.splitOptionsPerUnit;
+  const overLimit = canSplit && qty > 50;
   const split = canSplit && qty > 1 && Number.isInteger(qty);
   const shown = split ? units.slice(0, qty) : units.slice(0, 1);
   const idx = split ? Math.min(cur, shown.length - 1) : 0;
@@ -167,7 +172,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const vs = useMemo(() => shown.map((u) => validateOptions(gs, u.sel)), [gs, shown]);
   const v = vs[idx];
   const badUnit = vs.findIndex((x) => !x.valid);
-  const valid = badUnit < 0;
+  const valid = !overLimit && badUnit < 0;
   const active = useMemo(() => activeGroupIds(gs, sel), [gs, sel]);
   const visibleGroups = gs.filter((g) => active.has(g.id));
   const announce = useConditionAnnouncer(gs, active);
@@ -178,7 +183,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const lastUsable = lastChoice?.options ? lastChoice : null;
   const lastSame = !!lastUsable && selectionKey(lastUsable) === selectionKey({ options: picks });
   const unitLabel = (k: number) => `${k + 1}. adet`;
-  const missingText = !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
+  const missingText = overLimit ? 'Adetlere dağıtırken tek seferde en çok 50 adet ekleyebilirsiniz.' : !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
 
   // Açılış: eksik grup varsa ona, yoksa Ekle'ye odak (Enter hemen ekler).
   useEffect(() => {
@@ -235,7 +240,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
 
   const changeQty = (q: number) => {
     setQty(q);
-    if (canSplit) setUnits((u) => resizeUnits(u, Math.max(u.length, q), fresh));
+    if (canSplit && q <= 50) setUnits((u) => resizeUnits(u, Math.max(u.length, q), fresh));
   };
 
   const applyToAll = () => {
@@ -244,7 +249,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   };
 
   const submit = () => {
-    if (busy) return;
+    if (busy || overLimit) return;
     if (!valid) {
       setTried(true);
       if (split && badUnit !== idx) setCur(badUnit);

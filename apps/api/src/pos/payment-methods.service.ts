@@ -5,7 +5,7 @@
  * gün sonu kapanış kalemine bağlanır; kalem yalnız belirli adları sayıyorsa
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
 import type { SalePaymentMethod } from '@prisma/client';
 
@@ -43,6 +43,7 @@ export interface MethodFlags {
   fastPayment: boolean;
   /** Klavye kısayolu (F1–F12), işletmede tekil. */
   shortcutKey: string | null;
+  shortcut: string | null;
   /** Sadakat kullanılan adisyonda bu yöntemle ödeme alınabilir. */
   loyaltyAllowed: boolean;
   allowTip: boolean;
@@ -61,6 +62,7 @@ export function methodFlags(m: {
   provider?: string | null;
   fastPayment?: boolean;
   shortcutKey?: string | null;
+  shortcut?: string | null;
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
 }): MethodFlags & { terminal: boolean; permission: string | null } {
@@ -73,13 +75,22 @@ export function methodFlags(m: {
     allowCloseWithoutIntegration: m.allowCloseWithoutIntegration,
     provider: m.provider ?? null,
     fastPayment: m.fastPayment ?? false,
-    shortcutKey: m.shortcutKey ?? null,
+    shortcutKey: m.shortcut ?? m.shortcutKey ?? null,
+    shortcut: m.shortcut ?? m.shortcutKey ?? null,
     loyaltyAllowed: m.loyaltyAllowed ?? true,
     allowTip: m.allowTip ?? false,
     /** Ödeme cihazına gider (kart, yemek kartı uygulaması, mobil, banka QR). */
     terminal: ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(terminalType),
     permission: (m.kind && METHOD_PERMISSION[m.kind]) || null,
   };
+}
+
+/** D1a ve POS-5 istemcileri aynı kısayolu farklı adlarla gönderir. */
+function shortcutOf(dto: Partial<MethodFlags>) {
+  if (dto.shortcut !== undefined && dto.shortcutKey !== undefined && dto.shortcut !== dto.shortcutKey) {
+    throw new BadRequestException('Ödeme yöntemi için iki farklı kısayol verilemez.');
+  }
+  return dto.shortcut !== undefined ? dto.shortcut : dto.shortcutKey;
 }
 
 const flagData = (dto: Partial<MethodFlags>) => ({
@@ -91,7 +102,7 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   // POS-5
   ...(dto.provider !== undefined ? { provider: dto.provider?.trim().toUpperCase() || null } : {}),
   ...(dto.fastPayment !== undefined ? { fastPayment: dto.fastPayment } : {}),
-  ...(dto.shortcutKey !== undefined ? { shortcutKey: dto.shortcutKey } : {}),
+  shortcut: shortcutOf(dto),
   ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),
   ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
 });
@@ -172,16 +183,38 @@ export class PosPaymentMethodsService {
     }
   }
 
-  /** POS-5: kısayol (F1–F12) işletmenin açık yöntemleri arasında tekil. */
-  private async assertUniqueShortcut(tx: Tx, businessId: string, key: string | null | undefined, exceptId?: string) {
-    if (!key) return;
-    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, shortcutKey: key, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
-    if (hit) throw new BadRequestException({ statusCode: 400, code: 'POS_SHORTCUT_TAKEN', message: `${key} kısayolu "${hit.name}" yönteminde kullanılıyor.` });
-  }
-
   private async assertUniqueName(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (hit) throw new BadRequestException('Bu adla bir ödeme yöntemi zaten var.');
+  }
+
+  /** D1-10: kısayol tuşu işletmenin açık yöntemlerinde tekil (aynı tuş iki yönteme verilemez → 409). */
+  private async assertUniqueShortcut(tx: Tx, businessId: string, shortcut: string | null | undefined, legacy: boolean, exceptId?: string) {
+    if (!shortcut) return;
+    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, shortcut, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    // POS-5 istemcisinde aynı hata 400, D1a istemcisinde 409 döner.
+    if (hit && legacy) throw new BadRequestException({ statusCode: 400, code: 'POS_SHORTCUT_TAKEN', message: `${shortcut} kısayolu "${hit.name}" yönteminde kullanılıyor.` });
+    if (hit) throw new ConflictException({ statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: `${shortcut} tuşu "${hit.name}" yöntemine verilmiş. Başka bir tuş seçin ya da önce oradan kaldırın.` });
+  }
+
+  /** D1-4: yöntemlerin sırası (panelde sürükle-bırak / klavye). Satış ekranı bu sırayı izler. */
+  reorder(access: Access, dto: PaymentMethodOrderDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await ensureBusiness(tx, dto.businessId);
+      const rows = await tx.posPaymentMethod.findMany({ where: { accountId: access.accountId, businessId: dto.businessId }, select: { id: true, sortOrder: true }, orderBy: [{ archivedAt: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const known = new Set(rows.map((r) => r.id));
+      const foreign = dto.ids.filter((id) => !known.has(id));
+      if (foreign.length) throw new BadRequestException({ statusCode: 400, code: 'POS_PAYMENT_METHOD_INVALID', message: 'Listede bu işletmeye ait olmayan ödeme yöntemi var.', ids: foreign });
+      if (new Set(dto.ids).size !== dto.ids.length) throw new BadRequestException('Sıra listesi bu işletmenin ödeme yöntemleriyle uyuşmuyor.');
+      // Listede olmayanlar (ör. arşivdekiler) sona, kendi sıralarıyla.
+      const order = [...dto.ids, ...rows.map((r) => r.id).filter((id) => !dto.ids.includes(id))];
+      for (const [i, id] of order.entries()) {
+        if (rows.find((r) => r.id === id)?.sortOrder !== i) await tx.posPaymentMethod.update({ where: { id }, data: { sortOrder: i } });
+      }
+      await audit(tx, access, { action: 'pos.payment_methods_reordered', entityType: 'Business', entityId: dto.businessId, meta: { count: dto.ids.length, reordered: order } });
+      return order;
+    }).then(async (ids) => ({ ok: true, ids, ...await this.list(access, dto.businessId) }));
   }
 
   create(access: Access, dto: CreatePaymentMethodDto) {
@@ -190,30 +223,15 @@ export class PosPaymentMethodsService {
       await ensureBusiness(tx, dto.businessId);
       await activePaymentMethods(tx, access.accountId, dto.businessId);
       await this.assertUniqueName(tx, dto.businessId, dto.name);
-      await this.assertUniqueShortcut(tx, dto.businessId, dto.shortcutKey);
+      await this.assertUniqueShortcut(tx, dto.businessId, shortcutOf(dto), dto.shortcut === undefined);
       await this.linkClosingLine(tx, dto.businessId, dto.kind, dto.name, dto.closingLineId);
       const max = await tx.posPaymentMethod.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const m = await tx.posPaymentMethod.create({
         data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, closingLineId: dto.closingLineId ?? null, ...defaultFlags(dto.kind), ...flagData(dto), sortOrder: (max._max.sortOrder ?? -1) + 1 },
       });
       await audit(tx, access, { action: 'pos.payment_method_created', entityType: 'PosPaymentMethod', entityId: m.id, meta: { kind: m.kind, name: m.name } });
-      return m;
+      return { ...m, shortcutKey: m.shortcut };
     });
-  }
-
-  /** POS-5: sıralama. Kimlikler işletmenin yöntemleri olmalı (başka işletmenin kimliği 400); listede olmayanlar sona kalır. */
-  reorder(access: Access, dto: PaymentMethodOrderDto) {
-    this.assertBusiness(access, dto.businessId);
-    const done = this.db.run(access, async (tx) => {
-      const rows = await tx.posPaymentMethod.findMany({ where: { businessId: dto.businessId }, select: { id: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-      const own = new Set(rows.map((r) => r.id));
-      const foreign = dto.ids.filter((id) => !own.has(id));
-      if (foreign.length) throw new BadRequestException({ statusCode: 400, code: 'POS_PAYMENT_METHOD_INVALID', message: 'Listede bu işletmeye ait olmayan ödeme yöntemi var.', ids: foreign });
-      const order = [...dto.ids, ...rows.map((r) => r.id).filter((id) => !dto.ids.includes(id))];
-      for (const [i, id] of order.entries()) await tx.posPaymentMethod.update({ where: { id }, data: { sortOrder: i } });
-      await audit(tx, access, { action: 'pos.payment_method_updated', entityType: 'Business', entityId: dto.businessId, meta: { reordered: order } });
-    });
-    return done.then(() => this.list(access, dto.businessId));
   }
 
   update(access: Access, id: string, dto: UpdatePaymentMethodDto) {
@@ -224,7 +242,10 @@ export class PosPaymentMethodsService {
       const name = dto.name ?? m.name;
       const kind = dto.kind ?? m.kind;
       if (dto.name !== undefined || dto.archived === false) await this.assertUniqueName(tx, m.businessId, name, id);
-      if (dto.shortcutKey !== undefined || dto.archived === false) await this.assertUniqueShortcut(tx, m.businessId, dto.shortcutKey !== undefined ? dto.shortcutKey : m.shortcutKey, id);
+      const key = shortcutOf(dto);
+      if ((key !== undefined || dto.archived === false) && dto.archived !== true) {
+        await this.assertUniqueShortcut(tx, m.businessId, key !== undefined ? key : m.shortcut, dto.shortcut === undefined && dto.shortcutKey !== undefined, id);
+      }
       if (dto.archived === true) {
         const left = await tx.posPaymentMethod.count({ where: { businessId: m.businessId, archivedAt: null, id: { not: id } } });
         if (!left) throw new BadRequestException('En az bir ödeme yöntemi açık kalmalı.');
@@ -242,7 +263,7 @@ export class PosPaymentMethodsService {
         },
       });
       await audit(tx, access, { action: dto.archived ? 'pos.payment_method_archived' : 'pos.payment_method_updated', entityType: 'PosPaymentMethod', entityId: id, meta: { before: { kind: m.kind, name: m.name, ...methodFlags(m) }, after: { kind, name, ...methodFlags(row) } } });
-      return row;
+      return { ...row, shortcutKey: row.shortcut };
     });
   }
 }

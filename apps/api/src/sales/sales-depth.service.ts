@@ -27,7 +27,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { DepthQueryDto, DepthReport } from './dto';
-import { OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
+import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
 
@@ -107,10 +107,10 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'discounts', title: 'İndirimler', group: GROUPS.audit, description: 'İndirimler adına, sebebine ya da garsona göre: kaç fişte, ne kadar.', filters: ['range', 'groupBy'] },
   { slug: 'treats', title: 'İkramlar', group: GROUPS.audit, description: 'İkram edilen ürünler: ürüne, garsona ya da güne göre adet ve liste değeri.', filters: ['range', 'groupBy'] },
   // POS-2 (satış ekranı): seçim grubu, ürün opsiyonu, menü bileşeni ve seçim grubu özeti.
-  { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'q'] },
-  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'q'] },
-  { slug: 'set-components', title: 'Menü bileşenleri', group: GROUPS.options, description: 'Set menülerde hangi bölümde hangi bileşen seçildi: adet, bölüm içi pay, fiyat farkı ve paylaştırılan ciro.', filters: ['range', 'q'] },
-  { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'q'] },
+  { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
+  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
+  { slug: 'set-components', title: 'Menü bileşenleri', group: GROUPS.options, description: 'Set menülerde hangi bölümde hangi bileşen seçildi: adet, bölüm içi pay, fiyat farkı ve paylaştırılan ciro.', filters: ['range', 'optionArchive', 'q'] },
+  { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
   { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı; seçtiğiniz ürünlerle de.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
 ];
 
@@ -131,7 +131,11 @@ const localOf = (col: Sql) => sql`((${col} AT TIME ZONE 'UTC') AT TIME ZONE COAL
 const stamp = (expr: Sql) => sql`to_char(${expr}, 'YYYY-MM-DD HH24:MI')`;
 const DONE = sql`s.status = 'COMPLETED'`;
 const SALE = sql`s.status = 'COMPLETED' AND s.type = 'SALE'`;
-const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
+// Fiş ve KDV dökümlerinde tahsil edilen tutar, ciro kırılımlarında ciroya bağlı tutar.
+const RECEIPT_AMOUNT = sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
+const REVENUE = sql`(s.total - s.non_revenue_total)`;
+const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
+const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
 const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
@@ -156,6 +160,14 @@ const orderTypeText = (v: unknown) => (v ? ((ORDER_TYPE_LABEL as Record<string, 
 const methodText = (v: unknown) => (PAYMENT_LABEL as Record<string, string>)[String(v)] ?? String(v);
 
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
+
+/** d1c: seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
+export function optionGroupIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const ids = [...new Set(raw.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  if (!ids.length || ids.length > 100 || ids.some((x) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))) throw new BadRequestException('Seçim grubu süzgeci okunamadı.');
+  return ids;
+}
 
 /** Çoklu ürün süzgeci: "a,b%2Cc" → ["a", "b,c"]. En fazla 100 ürün. */
 export function productKeys(raw: string | undefined): string[] {
@@ -269,7 +281,7 @@ export class SalesDepthService {
     return e;
   }
 
-  private build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
+  private async build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
     switch (slug) {
       case 'items':
         return this.items(ctx);
@@ -314,24 +326,32 @@ export class SalesDepthService {
       case 'staff-matrix':
         return this.staffMatrix(ctx);
       case 'option-sales':
-        return optionSales(this.optionCtx(ctx));
+        return optionSales(await this.optionCtx(ctx));
       case 'product-options':
-        return productOptions(this.optionCtx(ctx));
+        return productOptions(await this.optionCtx(ctx));
       case 'set-components':
-        return setComponents(this.optionCtx(ctx));
+        return setComponents(await this.optionCtx(ctx));
       case 'option-groups':
-        return optionGroups(this.optionCtx(ctx));
+        return optionGroups(await this.optionCtx(ctx));
     }
   }
 
   /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). */
-  private optionCtx(ctx: Ctx): OptionReportCtx {
+  private async optionCtx(ctx: Ctx): Promise<OptionReportCtx> {
+    const businessIds = [...new Set(ctx.scope.branches.map((b) => b.businessId))];
+    const groupIds = optionGroupIds(ctx.q.optionGroups);
+    if (groupIds.length) {
+      const count = await ctx.tx.posOptionGroup.count({ where: { businessId: { in: businessIds }, id: { in: groupIds } } });
+      if (count !== groupIds.length) throw new NotFoundException('Seçim grubu bulunamadı.');
+    }
     return {
       tx: ctx.tx,
-      where: and([this.ids(ctx.scope), this.days(this.range(ctx)), DONE]),
-      businessIds: [...new Set(ctx.scope.branches.map((b) => b.businessId))],
+      where: and([this.ids(ctx.scope), this.days(this.range(ctx, OPTION_REPORT_MAX_DAYS)), DONE]),
+      businessIds,
       groupBy: ctx.q.groupBy,
       q: ctx.q.q,
+      groupIds,
+      activeOnly: ctx.q.optionArchive === 'active',
       limit: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS,
     };
   }
@@ -414,6 +434,12 @@ export class SalesDepthService {
         tables: tables.map((t) => ({ value: t.key, label: [t.section, t.name].filter(Boolean).join(' / '), branch: t.branch })),
         groups,
         methods: METHODS.map((m) => ({ value: m, label: PAYMENT_LABEL[m] })),
+        // d1c: seçenek raporlarının seçim grubu süzgeci (arşivdekiler sonda).
+        optionGroups: (
+          await tx.posOptionGroup.findMany({ where: { businessId: { in: [...new Set(ctx.scope.branches.map((b) => b.businessId))] } }, select: { id: true, name: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 300 })
+        )
+          .sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))
+          .map((g) => ({ value: g.id, label: g.archivedAt ? `${g.name} (arşivde)` : g.name })),
       };
     });
   }
@@ -534,8 +560,8 @@ export class SalesDepthService {
         SELECT ${key} AS k,
           COUNT(*) FILTER (WHERE ${SALE})::int AS receipts,
           COALESCE(SUM(s.guest_count) FILTER (WHERE ${SALE}), 0)::int AS guests,
-          COALESCE(SUM(s.total) FILTER (WHERE ${SALE}), 0)::float8 AS gross,
-          COALESCE(SUM(s.total) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns,
+          COALESCE(SUM(${REVENUE}) FILTER (WHERE ${SALE}), 0)::float8 AS gross,
+          COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns,
           COALESCE(SUM(s.discount_total) FILTER (WHERE ${DONE}), 0)::float8 AS discount,
           COALESCE(SUM(s.treat_total) FILTER (WHERE ${DONE}), 0)::float8 AS treat,
           COALESCE(SUM(s.service_charge) FILTER (WHERE ${DONE}), 0)::float8 AS service,
@@ -640,7 +666,7 @@ export class SalesDepthService {
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))}`;
     const [rows, [n]] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT s.id::text AS sale_id, ${stamp(LOCAL)} AS at, br.name AS branch, ${RECEIPT} AS receipt, s.table_name, s.guest_count, s.staff_name, s.channel, ${SIGNED} AS total, s.discount_total,
+        SELECT s.id::text AS sale_id, ${stamp(LOCAL)} AS at, br.name AS branch, ${RECEIPT} AS receipt, s.table_name, s.guest_count, s.staff_name, s.channel, ${RECEIPT_AMOUNT} AS total, s.discount_total,
           s.status::text AS status, s.type::text AS type,
           (SELECT string_agg(COALESCE(p.label, p.method::text), ', ' ORDER BY p.amount DESC) FROM sale_payments p WHERE p.sale_id = s.id) AS pays
         ${FROM} WHERE ${W} ORDER BY s.sold_at, s.id ${this.page(ctx)}`),
@@ -842,7 +868,7 @@ export class SalesDepthService {
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_qty,
         COALESCE(SUM(ROUND(bx.per_unit * i.quantity)) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_extra,
         COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount,
-        COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS revenue,
+        COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue,
         COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat_value,
         COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id ${join}
@@ -934,7 +960,7 @@ export class SalesDepthService {
       value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : sql`COALESCE(SUM(${signed(sql`p.amount`)}), 0)`;
     } else if (itemLevel) {
       join = sql`JOIN sale_items i ON i.sale_id = s.id`;
-      value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : measure === 'quantity' ? sql`COALESCE(SUM(${signed(sql`i.quantity`)}), 0)` : sql`COALESCE(SUM(${signed(sql`i.total`)}), 0)`;
+      value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : measure === 'quantity' ? sql`COALESCE(SUM(${signed(sql`i.quantity`)}), 0)` : sql`COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)`;
     } else {
       value = measure === 'receipts' ? sql`COUNT(*) FILTER (WHERE s.type = 'SALE')` : sql`COALESCE(SUM(${SIGNED}), 0)`;
     }
@@ -1000,7 +1026,7 @@ export class SalesDepthService {
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
     const load = (r: DayRange) =>
       ctx.tx.$queryRaw<{ label: string; quantity: number; revenue: number }[]>(sql`
-        SELECT ${key} AS label, COALESCE(SUM(${signed(sql`i.quantity`)}), 0)::float8 AS quantity, COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS revenue
+        SELECT ${key} AS label, COALESCE(SUM(${signed(sql`i.quantity`)}), 0)::float8 AS quantity, COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue
         ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${and([this.ids(ctx.scope), this.days(r), DONE, ...this.itemFilters(ctx.q)])} GROUP BY 1`);
     const [ra, rb] = await Promise.all([load(a), load(b)]);
     const map = new Map<string, { label: string; qtyA: number; revA: number; qtyB: number; revB: number }>();
@@ -1102,7 +1128,7 @@ export class SalesDepthService {
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${K} AS k, COALESCE(SUM(${SIGNED}) FILTER (WHERE ${DONE}), 0)::float8 AS net, COUNT(*) FILTER (WHERE ${SALE})::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE ${SALE}), 0)::int AS guests,
           COALESCE(SUM(s.discount_total) FILTER (WHERE ${DONE}), 0)::float8 AS discount, COALESCE(SUM(s.treat_total) FILTER (WHERE ${DONE}), 0)::float8 AS treat,
-          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'CANCELLED'), 0)::float8 AS cancelled, COALESCE(SUM(s.total) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'CANCELLED'), 0)::float8 AS cancelled, COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns
         ${FROM} WHERE ${W} GROUP BY 1`),
       ctx.tx.$queryRaw<Row[]>(sql`SELECT ${K} AS k, p.method::text AS label, COALESCE(SUM(${signed(sql`p.amount`)}), 0)::float8 AS amount ${FROM} JOIN sale_payments p ON p.sale_id = s.id WHERE ${W} AND ${DONE} GROUP BY 1, 2`),
       ctx.tx.$queryRaw<Row[]>(sql`SELECT ${K} AS k, COALESCE(s.channel, 'Kanal bilgisi yok') AS label, COALESCE(SUM(${SIGNED}), 0)::float8 AS amount ${FROM} WHERE ${W} AND ${DONE} GROUP BY 1, 2`),
@@ -1131,7 +1157,7 @@ export class SalesDepthService {
     if (by) {
       const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
       const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
-      const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(sql`i.total`);
+      const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(ITEM_REVENUE);
       const IW = and([this.ids(ctx.scope), sql`s.business_date = ANY(${days}::date[])`, this.untilFilter(ctx.q.until), DONE, ...this.itemFilters(ctx.q)]);
       const raw = await ctx.tx.$queryRaw<{ k: string; d: string; v: number }[]>(sql`
         SELECT ${K} AS k, ${key} AS d, COALESCE(SUM(${value}), 0)::float8 AS v ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${IW} GROUP BY 1, 2`);
@@ -1171,7 +1197,7 @@ export class SalesDepthService {
     const HAS = sql`s.guest_count IS NOT NULL AND s.guest_count > 0`;
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${bk.key} AS k, COUNT(*)::int AS receipts, COUNT(*) FILTER (WHERE ${HAS})::int AS with_guests, COALESCE(SUM(s.guest_count) FILTER (WHERE ${HAS}), 0)::int AS guests,
-        COALESCE(SUM(s.total), 0)::float8 AS gross, COALESCE(SUM(s.total) FILTER (WHERE ${HAS}), 0)::float8 AS gross_guests
+        COALESCE(SUM(${REVENUE}), 0)::float8 AS gross, COALESCE(SUM(${REVENUE}) FILTER (WHERE ${HAS}), 0)::float8 AS gross_guests
       ${FROM} WHERE ${W} GROUP BY 1 ORDER BY 1 DESC`);
     const rows = raw.map((r) => ({
       period: bk.label(String(r.k)), guests: num(r.guests), receipts: num(r.with_guests), gross: num(r.gross_guests), perGuest: num(r.guests) ? Math.round(num(r.gross_guests) / num(r.guests)) : null,
@@ -1269,7 +1295,7 @@ export class SalesDepthService {
     const [rows, [t], types, chans, [all]] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT s.id::text AS sale_id, ${stamp(LOCAL)} AS at, to_char(s.business_date, 'YYYY-MM-DD') AS day, br.name AS branch, ${RECEIPT} AS receipt, s.order_type, s.channel,
-          s.guest_count, COALESCE(s.staff_name, ${NO_STAFF}) AS staff, ${SIGNED} AS total, s.discount_total, s.type::text AS type, s.status::text AS status,
+          s.guest_count, COALESCE(s.staff_name, ${NO_STAFF}) AS staff, ${RECEIPT_AMOUNT} AS total, s.discount_total, s.type::text AS type, s.status::text AS status,
           (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id)::int AS items,
           (SELECT string_agg(COALESCE(p.label, p.method::text), ', ' ORDER BY p.amount DESC) FROM sale_payments p WHERE p.sale_id = s.id) AS pays
         ${FROM} WHERE ${W} ORDER BY s.sold_at DESC, s.id ${this.page(ctx)}`),
@@ -1324,7 +1350,7 @@ export class SalesDepthService {
     const [rows, [t]] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT s.id::text AS sale_id, ${stamp(localOf(sql`COALESCE(s.opened_at, s.sold_at)`))} AS opened, ${stamp(localOf(sql`COALESCE(s.closed_at, s.sold_at)`))} AS closed, ${MIN} AS minutes,
-          br.name AS branch, s.table_name, s.table_section, ${RECEIPT} AS receipt, s.guest_count, s.staff_name, ${SIGNED} AS total, s.discount_total, s.status::text AS status, s.type::text AS type,
+          br.name AS branch, s.table_name, s.table_section, ${RECEIPT} AS receipt, s.guest_count, s.staff_name, ${RECEIPT_AMOUNT} AS total, s.discount_total, s.status::text AS status, s.type::text AS type,
           (SELECT string_agg(COALESCE(p.label, p.method::text), ', ' ORDER BY p.amount DESC) FROM sale_payments p WHERE p.sale_id = s.id) AS pays
         ${FROM} WHERE ${W} ORDER BY s.sold_at DESC, s.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
@@ -1516,7 +1542,7 @@ export class SalesDepthService {
     const by = ctx.q.groupBy === 'product' ? 'product' : 'category';
     const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
-    const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(sql`i.total`);
+    const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(ITEM_REVENUE);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.itemFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<{ staff: string; d: string; v: number }[]>(sql`
       SELECT ${ITEM_STAFF} AS staff, ${key} AS d, COALESCE(SUM(${value}), 0)::float8 AS v ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1, 2`);

@@ -40,10 +40,11 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import type { PosPaymentMethodRow, PosPaymentMethodsResponse } from '../../../lib/pos';
 import { POS_METHODS_INVALIDATE, usePosPaymentMethods } from '../../../lib/posPanel';
-import { MEAL_PROVIDERS, type MethodPos5, PAY_KINDS, payKindText, type PosPayKind, providerText, SHORTCUT_KEYS, shortcutOwner, SPECIAL_KIND_HINT, TERMINAL_KEYS, TERMINAL_TEXT } from '../../../lib/posPayments';
+import { MEAL_PROVIDERS, type MethodPos5, PAY_KINDS, payKindText, type PosPayKind, providerText, shortcutOwner, SPECIAL_KIND_HINT, TERMINAL_KEYS, TERMINAL_TEXT } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { draggingSx, useSortable } from './Sortable';
+import { PAYMENT_SHORTCUTS } from '../../../lib/posD1a';
 
 /** Liste satırı: POS-5 alanları eski sunucuda gelmeyebilir. */
 type MethodRow = Omit<PosPaymentMethodRow, 'kind' | 'terminalType'> & MethodPos5 & { kind: string; terminalType?: string };
@@ -84,7 +85,9 @@ function FlagBadges({ m }: { m: MethodRow }) {
   const badges: { key: string; label: string; status: 'info' | 'ontrack' | 'behind' }[] = [];
   if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TEXT[m.terminalType]?.label ?? m.terminalType}`, status: 'info' });
   if (m.provider) badges.push({ key: 'pr', label: providerText(m.provider)!, status: 'info' });
-  if (m.shortcutKey) badges.push({ key: 'k', label: `Kısayol ${m.shortcutKey}`, status: 'info' });
+  const key = m.shortcutKey ?? m.shortcut;
+  if (key === 'F7') badges.push({ key: 'k', label: 'F7 ödeme ekranına ayrıldı', status: 'behind' });
+  else if (key) badges.push({ key: 'k', label: m.shortcutKey ? `Kısayol ${key}` : `Tuş ${key}`, status: 'info' });
   if (m.fastPayment) badges.push({ key: 'f', label: 'Hızlı ödeme', status: 'ontrack' });
   if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
   if (m.openDrawer) badges.push({ key: 'd', label: 'Çekmece', status: 'ontrack' });
@@ -110,10 +113,10 @@ export function PosPaymentMethodsPage() {
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/payment-methods/${v.id}`, { archived: v.archived }), POS_METHODS_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const narrow = useNarrow();
-
+  // D1-4: yalnız açık yöntemler sıralanır.
   const all = (methods.data?.methods ?? []) as MethodRow[];
   const active = all.filter((m) => !m.archived).sort((a, b) => a.sortOrder - b.sortOrder);
-  const sort = useSortable<MethodRow>({ items: active, getId: (m) => m.id, getLabel: (m) => m.name, onReorder: (ids) => reorder.mutateAsync(ids), disabled: view !== 'active' || active.length < 2 });
+  const sort = useSortable<MethodRow>({ items: active, getId: (m) => m.id, getLabel: (m) => m.name, onReorder: (ids) => reorder.mutateAsync(ids), disabled: !businessId || view !== 'active' || active.length < 2 });
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -163,7 +166,12 @@ export function PosPaymentMethodsPage() {
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
           <ErrorAlert error={methods.error ?? archive.error ?? reorder.error} />
-          {sort.live}
+          {sortable && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Satış ekranındaki düğmeler bu sırayla dizilir; ilk yöntem öne çıkar. Sıralamak için tutamaçtan sürükleyin ya da tutamaca gelip Boşluk ve oklarla taşıyın.
+            </Typography>
+          )}
+          {sortable && sort.live}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
               Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.{' '}
@@ -177,7 +185,7 @@ export function PosPaymentMethodsPage() {
           ) : narrow ? (
             <Stack spacing={1} component="ul" aria-label="Ödeme yöntemleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {rows.map((m) => (
-                <Card key={m.id} component="li" variant="outlined" sx={{ p: 1.5, ...draggingSx }} aria-label={m.name} {...(sortable ? sort.rowProps(m) : {})}>
+                <Card key={m.id} component="li" variant="outlined" {...(sortable ? sort.rowProps(m) : {})} sx={{ p: 1.5, ...draggingSx }} aria-label={m.name}>
                   <Stack direction="row" spacing={1} alignItems="center">
                     {sortable && sort.handle(m)}
                     <Typography fontWeight={600}>{m.name}</Typography>
@@ -201,13 +209,7 @@ export function PosPaymentMethodsPage() {
                 <Table size="small" aria-label="Ödeme yöntemleri">
                   <TableHead>
                     <TableRow>
-                      {sortable && (
-                        <TableCell padding="checkbox">
-                          <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-                            Sıra
-                          </Box>
-                        </TableCell>
-                      )}
+                      {sortable && <TableCell sx={{ width: 48 }} aria-label="Sıra" />}
                       <TableCell>Ad</TableCell>
                       <TableCell>Tür</TableCell>
                       <TableCell>Kasadaki karşılık</TableCell>
@@ -218,7 +220,7 @@ export function PosPaymentMethodsPage() {
                   <TableBody>
                     {rows.map((m) => (
                       <TableRow key={m.id} {...(sortable ? sort.rowProps(m) : {})} sx={draggingSx}>
-                        {sortable && <TableCell padding="checkbox">{sort.handle(m)}</TableCell>}
+                        {sortable && <TableCell sx={{ width: 48, pr: 0 }}>{sort.handle(m)}</TableCell>}
                         <TableCell sx={{ fontWeight: 600 }}>{m.name}</TableCell>
                         <TableCell>{kindCell(m)}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
@@ -241,6 +243,7 @@ export function PosPaymentMethodsPage() {
 }
 
 function flagsOf(m: MethodRow): MethodFlags {
+  const key = m.shortcutKey ?? m.shortcut;
   return {
     terminalType: m.terminalType ?? 'NONE',
     printReceipt: !!m.printReceipt,
@@ -249,7 +252,7 @@ function flagsOf(m: MethodRow): MethodFlags {
     allowCloseWithoutIntegration: m.allowCloseWithoutIntegration !== false,
     provider: m.provider ?? null,
     fastPayment: !!m.fastPayment,
-    shortcutKey: m.shortcutKey ?? null,
+    shortcutKey: key === 'F7' ? null : key ?? null,
     loyaltyAllowed: m.loyaltyAllowed !== false,
     allowTip: !!m.allowTip,
   };
@@ -276,7 +279,12 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (keyOwner) return;
-    save.mutate({ kind, name: name.trim(), closingLineId: lineId || null, ...flags, provider: mealish ? flags.provider?.trim() || null : null }, { onSuccess: onClose });
+    const changed = flags.shortcutKey !== (method?.shortcutKey ?? method?.shortcut ?? null);
+    save.mutate({
+      kind, name: name.trim(), closingLineId: lineId || null, ...flags,
+      ...(changed ? { shortcut: flags.shortcutKey } : {}),
+      provider: mealish ? flags.provider?.trim() || null : null,
+    }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
@@ -362,28 +370,40 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 checked={flags.allowCloseWithoutIntegration}
                 onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
               />
-              <FlagSwitch label="Hızlı ödeme" hint="Adisyonda tek dokunuşla kalanın tamamını bu yöntemle alan düğme gösterilir." checked={flags.fastPayment} onChange={(v) => setFlag('fastPayment', v)} />
               <FlagSwitch label="Bahşiş alınabilir" hint="Bu yöntemle ödemede bahşiş eklenebilir (satış ekranı ayarlarında bahşiş açıksa)." checked={flags.allowTip} onChange={(v) => setFlag('allowTip', v)} />
               <FlagSwitch label="Sadakatli adisyonda kullanılabilir" hint="Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları)." checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
             </Box>
-            <TextField
-              select
-              label="Kısayol tuşu"
-              value={flags.shortcutKey ?? ''}
-              onChange={(e) => setFlag('shortcutKey', e.target.value || null)}
-              error={!!keyOwner}
-              helperText={keyOwner ? `${flags.shortcutKey} tuşu "${keyOwner}" yönteminde kullanılıyor. Başka bir tuş seçin.` : 'Kasada klavyeyle tek tuşla bu yöntemle ödeme alınır. Her tuş işletmede bir yönteme verilir.'}
-            >
-              <MenuItem value="">Yok</MenuItem>
-              {SHORTCUT_KEYS.map((k) => {
-                const owner = shortcutOwner(all, k, method?.id);
-                return (
-                  <MenuItem key={k} value={k}>
-                    {owner ? `${k} (${owner})` : k}
-                  </MenuItem>
-                );
-              })}
-            </TextField>
+            <Box role="group" aria-label="Satış ekranında hız">
+              <FlagSwitch
+                label="Hızlı ödeme"
+                hint="Adisyon panelinde kalanın tamamını alır. Ödeme onayı ve nakit hesaplayıcı ayarları geçerlidir."
+                checked={!!flags.fastPayment}
+                onChange={(v) => setFlag('fastPayment', v)}
+              />
+              {(method?.shortcutKey ?? method?.shortcut) === 'F7' && !flags.shortcutKey && (
+                <Alert severity="warning">F7 artık ödeme ekranını açıyor. Yeni bir tuş seçmezseniz kaydederken eski kısayol kaldırılacak.</Alert>
+              )}
+              <TextField
+                select
+                fullWidth
+                label="Kısayol tuşu"
+                value={flags.shortcutKey ?? ''}
+                onChange={(e) => setFlag('shortcutKey', e.target.value || null)}
+                error={!!keyOwner}
+                helperText={keyOwner ? `${flags.shortcutKey} tuşu "${keyOwner}" yönteminde kullanılıyor. Başka bir tuş seçin.` : 'Her tuş tek yönteme verilir. F2 aramaya, F4 ve F6 adisyon işlemlerine, F7 ödeme ekranına ayrılmıştır.'}
+                sx={{ mt: 1 }}
+              >
+                <MenuItem value="">Yok</MenuItem>
+                {PAYMENT_SHORTCUTS.map((k) => {
+                  const owner = shortcutOwner(all, k, method?.id);
+                  return (
+                    <MenuItem key={k} value={k} disabled={!!owner}>
+                      <ListItemText primary={k} secondary={owner ? `${owner} yönteminde` : undefined} />
+                    </MenuItem>
+                  );
+                })}
+              </TextField>
+            </Box>
             <Alert severity="info" icon={false}>
               Fiş çıktısı ve çekmece, cihaz bağlantıları geldiğinde çalışmaya başlar; ayarlarınız şimdiden kaydedilir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında hemen geçerlidir.
             </Alert>

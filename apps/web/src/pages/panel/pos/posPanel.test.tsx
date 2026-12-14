@@ -175,7 +175,7 @@ describe('satış ekranı yardımcıları', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
     expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
       'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
-      'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
+      'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
       'QR ve mobil menü', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
       'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
@@ -303,6 +303,19 @@ describe('satış kataloğu', () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'PUT /pos/menu/categories/order': { ok: true } }) });
     await user.click(await screen.findByRole('button', { name: 'Tatlılar yukarı taşı' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/menu/categories/order')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/menu/categories/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [CAT2_ID, CAT_ID] });
+  });
+
+  it('kategorileri klavyeyle sıralar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'PUT /pos/menu/categories/order': { ok: true } }) });
+    // D1-7: tutamakta Boşluk ile alınır, okla taşınır, Boşluk ile bırakılır.
+    const handle = await screen.findByRole('button', { name: 'Tatlılar: sırasını değiştir' });
+    handle.focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard(' ');
     await waitFor(() => expect(api.find('PUT', '/pos/menu/categories/order')).toHaveLength(1));
     expect(api.find('PUT', '/pos/menu/categories/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [CAT2_ID, CAT_ID] });
   });

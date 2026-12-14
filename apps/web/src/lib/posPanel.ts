@@ -35,6 +35,8 @@ export const POS_PATHS = {
   staffWallets: '/panel/satis-ekrani/personel-indirimleri',
   /** POS-5: ödemeler, bahşiş, iade, ödenmez, bekleyen, puanla satış, personel tüketimi, sadakat ürünleri, cari bakiyeleri. */
   paymentReports: '/panel/satis-ekrani/odeme-raporlari',
+  /** POS-3 geriye dönük (D3-8): şubenin tükendi listesi. */
+  stockOuts: '/panel/satis-ekrani/tukenenler',
   /** POS-4b: onay geçmişi (yerinde PIN onayları; uzaktan talepler POS-10). */
   approvals: '/panel/satis-ekrani/onaylar/gecmis',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
@@ -149,7 +151,7 @@ export const usePosPaymentMethods = (businessId: string | undefined) =>
   usePosQuery<PosPaymentMethodsResponse>('pos-payment-methods', `/pos/payment-methods${financeQs({ businessId })}`, !!businessId);
 export const usePosTerminals = (branchId: string | undefined) => usePosQuery<PosTerminal[]>('pos-terminals', `/pos/terminals${financeQs({ branchId })}`);
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
-export const useMyPin = () => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin');
+export const useMyPin = (enabled = true) => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin', enabled);
 export const usePosOptionGroups = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ groups: OptionGroupAdmin[] }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosStockOptions = (businessId: string | undefined, enabled = true) =>
@@ -161,7 +163,7 @@ export const usePosNotePresets = (businessId: string | undefined, enabled = true
 
 /** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
 export const usePosFloorPlan = (branchId: string | undefined) =>
-  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true })}`, !!branchId);
+  usePosQuery<FloorPlanAdmin>('pos-floor-plan', `/pos/floor-plan${financeQs({ branchId, archived: true, archivedTables: true })}`, !!branchId);
 /** POS-3: işletme geneli ayarlar ve terminal profilleri. */
 export const usePosSettings = (businessId: string | undefined) => usePosQuery<PosSettingsAdmin>('pos-settings', `/pos/settings${financeQs({ businessId })}`, !!businessId);
 

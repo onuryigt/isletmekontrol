@@ -56,9 +56,10 @@ export function normalizePackage(pkg: SalePackage): SalePackage {
       groupIds: i.groupIds ?? [],
       // POS-2b
       conditions: i.conditions ?? {},
+      hiddenOptions: i.hiddenOptions ?? {},
       splitOptionsPerUnit: i.splitOptionsPerUnit ?? false,
       printAsSingleLine: i.printAsSingleLine ?? false,
-      slots: (i.slots ?? []).map((s) => ({ ...s, components: (s.components ?? []).map((c) => ({ ...c, groupIds: c.groupIds ?? [], conditions: c.conditions ?? {} })) })),
+      slots: (i.slots ?? []).map((s) => ({ ...s, components: (s.components ?? []).map((c) => ({ ...c, groupIds: c.groupIds ?? [], conditions: c.conditions ?? {}, hiddenOptions: c.hiddenOptions ?? {} })) })),
     })),
   };
 }
@@ -70,10 +71,13 @@ export type GroupMap = ReadonlyMap<string, SaleOptionGroup>;
  * grubu öne alınır. POS-2b: ürünün (ya da bileşenin) koşulları verilirse
  * koşullu gruba `showWhen` yazılır.
  */
-export function resolveGroups(ids: readonly string[] | undefined, groups: GroupMap, conditions?: Readonly<Record<string, readonly string[]>>): SaleOptionGroup[] {
+export function resolveGroups(ids: readonly string[] | undefined, groups: GroupMap, conditions?: Readonly<Record<string, readonly string[]>>, hidden?: Readonly<Record<string, readonly string[]>>): SaleOptionGroup[] {
   const list = (ids ?? [])
     .map((id) => {
-      const g = groups.get(id);
+      const base = groups.get(id);
+      // Ürün bağında gizlenen seçenekler bu üründe gösterilmez.
+      const off = hidden?.[id];
+      const g = base && off?.length ? { ...base, options: base.options.filter((o) => !off.includes(o.id)) } : base;
       const when = conditions?.[id];
       return g && when?.length ? { ...g, showWhen: [...when] } : g;
     })
@@ -379,14 +383,14 @@ function slotLive(slot: SaleSlot, sel: SetSelection): boolean {
 
 function componentGroups(slot: SaleSlot, menuItemId: string, groups: GroupMap): SaleOptionGroup[] {
   const comp = slot.components.find((c) => c.menuItemId === menuItemId);
-  return resolveGroups(comp?.groupIds, groups, comp?.conditions);
+  return resolveGroups(comp?.groupIds, groups, comp?.conditions, comp?.hiddenOptions);
 }
 
 /** Bileşenin seçim grupları (koşullarıyla). */
-export const componentGroupsOf = (comp: SaleSlot['components'][number] | undefined, groups: GroupMap) => resolveGroups(comp?.groupIds, groups, comp?.conditions);
+export const componentGroupsOf = (comp: SaleSlot['components'][number] | undefined, groups: GroupMap) => resolveGroups(comp?.groupIds, groups, comp?.conditions, comp?.hiddenOptions);
 
 /** Ürünün seçim grupları (koşullarıyla). */
-export const itemGroups = (item: Pick<SaleItem, 'groupIds' | 'conditions'>, groups: GroupMap) => resolveGroups(item.groupIds, groups, item.conditions);
+export const itemGroups = (item: Pick<SaleItem, 'groupIds' | 'conditions' | 'hiddenOptions'>, groups: GroupMap) => resolveGroups(item.groupIds, groups, item.conditions, item.hiddenOptions);
 
 function newChoice(slot: SaleSlot, menuItemId: string, groups: GroupMap): ComponentChoice {
   return { menuItemId, quantity: 1, options: defaultOptionSelection(componentGroups(slot, menuItemId, groups)) };
@@ -409,7 +413,10 @@ export function defaultSetSelection(item: Pick<SaleItem, 'slots'>, groups: Group
     sel.slots[s.id] = picks.map((c) => newChoice(s, c.menuItemId, groups));
     if (picks.length && s.alternativeGroup) sel.alt[s.alternativeGroup] = s.id;
   }
-  // Hiçbiri dolmayan alternatif grupta ilk bölüm seçili görünür.
+  // Varsayılanı olmayan alternatif grupta tükenmiş dalı atla.
+  for (const s of item.slots) {
+    if (s.alternativeGroup && !sel.alt[s.alternativeGroup] && s.components.length >= (s.allowRepeat ? 1 : Math.max(1, s.minSelect))) sel.alt[s.alternativeGroup] = s.id;
+  }
   for (const s of item.slots) if (s.alternativeGroup && !sel.alt[s.alternativeGroup]) sel.alt[s.alternativeGroup] = s.id;
   return sel;
 }
@@ -509,6 +516,9 @@ export function validateSet(item: Pick<SaleItem, 'slots'>, sel: SetSelection, gr
     if (!s.satisfied && !firstMissing) firstMissing = { stepKey: step.key, message: s.message! };
   }
   if (!item.slots.length) firstMissing = { stepKey: '', message: 'Bu menüde bölüm tanımlı değil.' };
+  if (!firstMissing && !Object.values(states).some((s) => s.count > 0)) {
+    firstMissing = { stepKey: Object.keys(states)[0], message: 'En az bir menü bileşeni seçin.' };
+  }
   return { valid: !firstMissing, states, firstMissing };
 }
 
@@ -655,10 +665,23 @@ export function readKeepOpen(): boolean {
   }
 }
 
+/**
+ * d1c: kasiyerin bu terminaldeki açık tercihi; hiç değiştirmediyse `null`
+ * (terminal profilinin varsayılanı geçer).
+ */
+export function readKeepOpenPref(): boolean | null {
+  try {
+    const v = window.localStorage.getItem(KEEP_OPEN_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 export function writeKeepOpen(on: boolean) {
   try {
-    if (on) window.localStorage.setItem(KEEP_OPEN_KEY, '1');
-    else window.localStorage.removeItem(KEEP_OPEN_KEY);
+    // Kapalı tercih de yazılır: profil varsayılanı açıkken kasiyerin kapatması kalıcı olsun.
+    window.localStorage.setItem(KEEP_OPEN_KEY, on ? '1' : '0');
   } catch {
     /* depolama kapalı: tercih bu oturumda kalır */
   }

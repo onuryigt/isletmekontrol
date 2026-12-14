@@ -14,8 +14,6 @@ export type ItemKind = (typeof ITEM_KINDS)[number];
 const SALE_UNITS = ['PIECE', 'KG'] as const;
 export type SaleUnit = (typeof SALE_UNITS)[number];
 // POS-5: BANK_QR (banka QR ödemesi; sağlayıcı arayüzünde yer tutucu, sahte sürücüyle).
-/** POS-5: hızlı ödeme kısayolları. */
-export const SHORTCUT_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 export const TERMINAL_TYPES = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP', 'BANK_QR'] as const;
 export type TerminalType = (typeof TERMINAL_TYPES)[number];
 const BARCODE = /^[0-9A-Za-z\-.]{3,40}$/;
@@ -64,6 +62,10 @@ export class PinLoginDto {
 
 // ---- Katalog ----
 
+/** D1b: kategori tipi. EXCLUDED kategorinin satışı ciroya girmez. */
+export const CATEGORY_KINDS = ['MAIN', 'EXTRA', 'EXCLUDED'] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
 export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
@@ -78,6 +80,8 @@ export class CreateCategoryDto {
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   /** POS-1b: { "en": "...", ... }; boş metin o dili siler. */
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** D1b: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı). */
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class UpdateCategoryDto {
@@ -88,11 +92,18 @@ export class UpdateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class ReorderDto {
   @IsUUID() businessId!: string;
   @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+/** Paket servisinde boş fiyat, şube fiyatına dönüş demektir. */
+export class ItemDeliveryPriceDto {
+  @IsUUID() branchId!: string;
+  @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) price!: number | null;
 }
 
 export class CreateItemDto {
@@ -123,6 +134,7 @@ export class CreateItemDto {
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
 }
 
 export class UpdateItemDto {
@@ -147,6 +159,7 @@ export class UpdateItemDto {
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
@@ -223,6 +236,10 @@ export class ImportItemsDto {
 
 // ---- Ödeme yöntemleri ----
 
+/** D1-10: ödeme yöntemi kısayol tuşları. F2 aramaya, F4/F6 POS-4 işlem menülerine, F7 ödeme ekranına ayrılmıştır. */
+export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+export type PaymentShortcut = (typeof PAYMENT_SHORTCUTS)[number];
+
 export class CreatePaymentMethodDto {
   @IsUUID() businessId!: string;
   @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
@@ -237,9 +254,10 @@ export class CreatePaymentMethodDto {
   // POS-5: sağlayıcı, hızlı ödeme ve kısayol, sadakat izni, bahşiş
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(1, 40) provider?: string | null;
   @IsOptional() @IsBoolean() fastPayment?: boolean;
-  @IsOptional() @ValidateIf(nullable) @IsIn(SHORTCUT_KEYS) shortcutKey?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcutKey?: string | null;
   @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
   @IsOptional() @IsBoolean() allowTip?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
 }
 
 export class UpdatePaymentMethodDto {
@@ -255,10 +273,12 @@ export class UpdatePaymentMethodDto {
   // POS-5: sağlayıcı, hızlı ödeme ve kısayol, sadakat izni, bahşiş
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(1, 40) provider?: string | null;
   @IsOptional() @IsBoolean() fastPayment?: boolean;
-  @IsOptional() @ValidateIf(nullable) @IsIn(SHORTCUT_KEYS) shortcutKey?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcutKey?: string | null;
   @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
   @IsOptional() @IsBoolean() allowTip?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
 }
+
 
 // ---- POS-2: seçim grupları, set menü slotları, hazır notlar ----
 
@@ -345,6 +365,19 @@ export class ItemOptionGroupsDto {
   @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
   /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
+  /** Ürün bağında gizlenen seçenekler (verilmezse var olan gizlemeler korunur; boş liste hepsini açar). */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+}
+
+/** Ürün bağında seçenek gizleme: bu grubun bu seçenekleri bu üründe sorulmaz. */
+export class GroupHiddenDto {
+  @IsUUID() groupId!: string;
+  @IsArray() @ArrayMaxSize(60) @IsUUID('all', { each: true }) optionIds!: string[];
+}
+
+/** Kopyalarken yeni ad (boşsa "… (kopya)"). */
+export class CopyNameDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
 }
 
 export class SlotItemInputDto {
@@ -377,6 +410,8 @@ export class UpdateSlotDto {
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Geçici kapalı: arşivlemeden satıştan çekilir. */
+  @IsOptional() @IsBoolean() paused?: boolean;
 }
 
 export class SetSlotLinkDto {

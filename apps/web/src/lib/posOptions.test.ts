@@ -174,6 +174,13 @@ describe('seçim grupları', () => {
 });
 
 describe('set menü', () => {
+  it('ilk alternatif tükenince dolu dalı açar, boş menüyle satış başlatmaz', () => {
+    const slots = [{ ...menu.slots[1], components: [] }, menu.slots[2]];
+    expect(defaultSetSelection({ slots }, groups).alt.Yan).toBe('s-tatli');
+    const optional = { slots: [menu.slots[3]] };
+    expect(validateSet(optional, defaultSetSelection(optional, groups), groups).valid).toBe(false);
+  });
+
   it('alternatif bölümler tek adım olur', () => {
     expect(setSteps(menu.slots).map((s) => [s.key, s.title])).toEqual([
       ['s-ana', 'Ana yemek'],

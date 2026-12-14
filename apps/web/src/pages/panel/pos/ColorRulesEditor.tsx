@@ -7,7 +7,7 @@ import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { Box, Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import { useId } from 'react';
+import { type ChangeEvent, useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { type ColorRule, colorFor } from '../../../lib/posFloor';
@@ -49,6 +49,7 @@ function SwatchPicker({ value, onChange, label }: { value: string; onChange(c: s
     onChange(options[(Math.max(0, i) + dir + options.length) % options.length]);
   };
   return (
+    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="flex-start">
     <Stack
       direction="row"
       spacing={0.5}
@@ -99,6 +100,69 @@ function SwatchPicker({ value, onChange, label }: { value: string; onChange(c: s
         );
       })}
     </Stack>
+    <CustomColor value={current} onChange={onChange} label={label} />
+    </Stack>
+  );
+}
+
+/** #RRGGBB (başında # olmasa da) ise büyük harfle döner; değilse null. */
+export function parseHex(text: string): string | null {
+  const t = text.trim();
+  const m = /^#?([0-9A-Fa-f]{6})$/.exec(t);
+  return m ? `#${m[1].toUpperCase()}` : null;
+}
+
+/** D3-3: hazır renkler dışında özel renk: renk seçici ve #RRGGBB alanı (geçersiz yazı reddedilir). */
+function CustomColor({ value, onChange, label }: { value: string; onChange(c: string): void; label: string }) {
+  const ds = useDs();
+  const errId = useId();
+  const [text, setText] = useState(value);
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setText(value);
+    setBad(false);
+  }, [value]);
+  const commit = () => {
+    const hex = parseHex(text);
+    if (!hex) {
+      setBad(true);
+      return;
+    }
+    setBad(false);
+    if (hex !== value) onChange(hex);
+    else setText(hex);
+  };
+  return (
+    <Stack direction="row" spacing={0.75} alignItems="flex-start">
+      <Box
+        component="input"
+        type="color"
+        value={(parseHex(value) ?? RULE_COLORS[0]).toLowerCase()}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value.toUpperCase())}
+        aria-label={`${label}: özel renk seç`}
+        title="Özel renk"
+        sx={{ width: 44, height: 40, p: 0.25, border: `1px solid ${ds.line2}`, borderRadius: 2, bgcolor: ds.surface, cursor: 'pointer' }}
+      />
+      <TextField
+        size="small"
+        value={text}
+        error={bad}
+        helperText={bad ? '#RRGGBB biçiminde yazın' : ' '}
+        onChange={(e) => {
+          setText(e.target.value.slice(0, 7));
+          if (bad) setBad(false);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        slotProps={{ htmlInput: { 'aria-label': `${label}: renk kodu (#RRGGBB)`, 'aria-invalid': bad || undefined, 'aria-describedby': bad ? errId : undefined, spellCheck: false, autoCapitalize: 'characters' }, formHelperText: { id: errId } }}
+        sx={{ width: 120, '& input': { fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase' } }}
+      />
+    </Stack>
   );
 }
 
@@ -127,7 +191,7 @@ export function ColorRulesEditor({ value, onChange, disabled }: { value: ColorRu
               set(i, { minutes: digits ? Number(digits) : 0 });
             }}
             slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-describedby': problem ? problemId : undefined } }}
-            helperText="Açıldıktan sonra (dk)"
+            helperText="Geçen süre (dk)"
             sx={{ width: { sm: 150 } }}
           />
           <Box sx={{ flex: 1 }}>

@@ -457,6 +457,8 @@ export interface Invitation {
   units: Unit[];
   expiresAt: string;
   createdAt: string;
+  /** D1b: davette satış ekranı PIN'i belirlendi. */
+  hasPosPin?: boolean;
 }
 
 export interface CreatedInvitation {
@@ -1601,6 +1603,8 @@ export interface SalesTotals {
   cancelledCount: number;
   cancelledTotal: number;
   returnCount: number;
+  /** D1b: satış ekranının ciro dışı kategorilerinden satış (fişe dahil, ciroya girmez). */
+  nonRevenue?: number;
 }
 
 export interface SalesUnitRow extends SalesTotals {

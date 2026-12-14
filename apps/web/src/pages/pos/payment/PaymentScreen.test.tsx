@@ -497,11 +497,28 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(srv.pays()[0].mode).toBe('FULL');
   });
 
+  it('kısmi nakitten sonra hızlı kart yalnız kalanı ister, cihaz yanıtından önce kapatmaz', async () => {
+    const srv = payServer({ cardPending: true });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.keyboard('{F8}');
+    const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.type(within(cash).getByLabelText('Alınan nakit'), '50');
+    await userEvent.click(within(cash).getByRole('button', { name: /₺50,00 al, kalanı bırak/ }));
+    await waitFor(() => expect(cash).not.toBeInTheDocument());
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Terminal bekleniyor' })).toBeInTheDocument();
+    expect(srv.pays()).toHaveLength(2);
+    expect(srv.pays()[1]).toMatchObject({ mode: 'FULL', paymentMethodId: PM_CARD, amount: 2500 });
+    expect(srv.ticket).toMatchObject({ status: 'OPEN', paidTotal: 5000, pendingTotal: 2500, remaining: 0 });
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).not.toBeInTheDocument();
+  });
+
   it('confirmPayment açıksa hızlı ödeme "Emin misiniz?" sorar', async () => {
     const srv = payServer({ cfg: cfgOf({ confirmPayment: true }) });
     renderPos(srv.routes);
     await addItems(srv, ['Tost']);
-    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
     const dlg = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
     expect(within(dlg).getByText('Emin misiniz? Bu ödeme kayda geçer.')).toBeInTheDocument();
     expect(srv.pays()).toHaveLength(0);
@@ -511,7 +528,7 @@ describe('ödeme ekranı (POS-5)', () => {
     const srv = payServer({ cfg: cfgOf({ autoCloseOnPaid: false }) });
     renderPos(srv.routes);
     await addItems(srv, ['Çay']);
-    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
     await waitFor(() => expect(srv.pays()).toHaveLength(1));
     const close = await screen.findByRole('button', { name: 'Adisyonu kapat' });
     await userEvent.click(close);
@@ -532,7 +549,7 @@ describe('ödeme ekranı (POS-5)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
     expect(within(dialog).getByText(/Tatlı için 1 kalem/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Kredi kartı ile öde' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
     const again = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
     await userEvent.click(within(again).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'FIRE_COURSE', course: 2 }));
@@ -553,7 +570,7 @@ describe('ödeme ekranı (POS-5)', () => {
       }) as typeof fetch,
     );
     await addItems(srv, ['Çay']);
-    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     const pays = srv.cmds.filter((c) => c.body.type === 'PAY');
     expect(pays).toHaveLength(2);
@@ -567,7 +584,7 @@ describe('kapanmış adisyon', () => {
     const srv = payServer();
     renderPos(srv.routes);
     await addItems(srv, ['Çay']);
-    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
     const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     await userEvent.click(within(paid).getByRole('button', { name: 'İade' }));
     const dlg = await screen.findByRole('dialog', { name: 'Adisyon #12: iade' });

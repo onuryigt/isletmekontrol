@@ -9,7 +9,8 @@ import { Fragment, useEffect, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { COLOR_BASE_LABEL, SETTING_SOON, STALE_CHOICES, staleText } from '../../../lib/posFloor';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
 
@@ -66,6 +67,8 @@ export function SettingsEditor({
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':
         return <EnumField label={label} value={value('afterOrder')} options={AFTER_ORDER_LABEL} disabled={disabled} onChange={(v) => set('afterOrder', v)} />;
+      case 'afterPayment':
+        return <EnumField label={label} value={value('afterPayment')} options={AFTER_PAYMENT_LABEL} disabled={disabled} onChange={(v) => set('afterPayment', v)} />;
       case 'layout':
         return <EnumField label={label} value={value('layout')} options={LAYOUT_LABEL} disabled={disabled} onChange={(v) => set('layout', v)} />;
       case 'autoLockSec': {
@@ -81,6 +84,21 @@ export function SettingsEditor({
           </TextField>
         );
       }
+      case 'staleMinutes': {
+        const cur = value('staleMinutes');
+        const choices = (STALE_CHOICES as readonly number[]).includes(cur) ? [...STALE_CHOICES] : [...STALE_CHOICES, cur].sort((a, b) => a - b);
+        return (
+          <TextField select size="small" label="Eşik" value={String(cur)} disabled={disabled} onChange={(e) => set('staleMinutes', Number(e.target.value))} sx={{ minWidth: 200 }}>
+            {choices.map((m) => (
+              <MenuItem key={m} value={String(m)}>
+                {staleText(m)}
+              </MenuItem>
+            ))}
+          </TextField>
+        );
+      }
+      case 'colorBase':
+        return <EnumField label="Sayım tabanı" value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       case 'defaultPaymentAmount':
@@ -88,7 +106,7 @@ export function SettingsEditor({
       case 'tipPresets':
         return <TipPresetsField label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules' | 'defaultPaymentAmount' | 'tipPresets'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -132,6 +150,17 @@ export function SettingsEditor({
                   </Stack>
                 );
               })}
+              {SETTING_SOON.filter((m) => m.group === g).map((m) => (
+                <Stack key={m.key} data-setting-soon={m.key} direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5 }}>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <FormControlLabel control={<Switch checked={false} disabled inputProps={{ 'aria-describedby': `soon-${m.key}` }} />} label={m.label} sx={{ mr: 0 }} />
+                    <Typography id={`soon-${m.key}`} sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
+                      {m.hint}
+                    </Typography>
+                  </Box>
+                  <StatusBadge status="info" label={`Yakında · ${m.stage}`} />
+                </Stack>
+              ))}
             </Stack>
           </Box>
         );

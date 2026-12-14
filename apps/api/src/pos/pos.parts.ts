@@ -13,6 +13,8 @@ import { PosEventsService } from './events.service';
 import { PosFloorAdminService } from './floor-admin.service';
 import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
+import { PosOptionExtrasController } from './options-extra.controller';
+import { PosOptionRecipesService } from './option-recipes.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
 // POS-5: kart terminali sürücüsü (CARD_TERMINAL_DRIVER=fake|none).
@@ -22,6 +24,11 @@ import { cardTerminalFromEnv } from './card-terminal-drivers';
 import { PosPanelTicketsController } from './panel-tickets.controller';
 import { PosPanelTicketsService } from './panel-tickets.service';
 import { PosPaymentReportsService } from './payment-reports.service';
+import { PosCatalogD1bController } from './catalog-d1b.controller';
+import { PosCatalogD1bService } from './catalog-d1b.service';
+import { PosD1aAdminController, PosD1aTerminalController } from './d1a.controller';
+import { PosDailyLimitsService } from './daily-limits.service';
+import { PosReceiptsService } from './receipts.service';
 import { PosApprovalsService } from './ops-approvals.service';
 import { PosPromoAdminController, PosPromoTerminalController } from './promo.controller';
 import { PosPromoService } from './promo-admin';
@@ -40,9 +47,10 @@ import { ApprovalPanelController, ApprovalTerminalController } from './remote-ap
 import { RemoteApprovalService } from './remote-approval.service';
 import { ApprovalDevices } from './remote-policy';
 import { TerminalAccessController } from './terminal-access.controller';
+import { PosStockOutAdminService } from './stock-out-admin.service';
 
-export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, DeliveryAdminController, DeliveryTerminalController, QrController, PosPanelTicketsController];
-export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosPanelTicketsService, PosPaymentReportsService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
+export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController];
+export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
 import { PosAccountsService } from './accounts.service';

@@ -24,9 +24,18 @@ function ring() {
   tone.onended = () => void audio.close();
 }
 
-export function ServiceNotices({ api, onFatal, onPhone, children }: { children?: React.ReactNode; onPhone?: (phone: string) => void } & Props) {
+export function ServiceNotices({ api, onFatal, onPhone, children, onOrderBell = ring }: { children?: React.ReactNode; onPhone?: (phone: string) => void; onOrderBell?: () => void } & Props) {
   const { data, refresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
   const seen = useRef(new Set<string>());
+  const lastOrders = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    // İlk açılışta önceki siparişler için zil çalma. Aynı yenilemede tek uyarı yeter.
+    const before = lastOrders.current;
+    const ids = data.orderBellIds ?? [];
+    lastOrders.current = new Set(ids);
+    if (before && ids.some(id => !before.has(id))) onOrderBell();
+  }, [data, onOrderBell]);
   useEffect(() => {
     void api.delivery.post('/push', { token: 'deneme-' + newOpId() }).catch(onFatal);
   }, [api]);

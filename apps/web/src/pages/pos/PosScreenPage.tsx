@@ -15,6 +15,7 @@ import { usePosLive } from './floorHooks';
 import { PairScreen } from './PairScreen';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
+import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { TerminalApp } from './TerminalApp';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
@@ -50,15 +51,32 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
     [fetchImpl],
   );
 
-  const lock = useCallback(() => {
-    if (sessionRef.current) void api.logout().catch(() => undefined);
+  const lock = useCallback((userInitiated = false) => {
+    if (!userInitiated && sessionRef.current) void api.logout().catch(() => undefined);
     writeStaffSession(null);
     sessionRef.current = null;
     setSession(null);
     setReload((n) => n + 1); // personel listesi (kilitli PIN'ler) tazelensin
   }, [api]);
 
+  // D1-13: "Kilitle" ve hareketsizlik kilidi oturumu sunucuda da bitirir;
+  // ağ yoksa ekran yine kilitlenir, bitirme isteği ilk bağlantıda gönderilir.
+  const isNetwork = useCallback((err: unknown) => classifyPosError(err) === 'network', []);
+  const userLock = useCallback(() => {
+    const token = sessionRef.current;
+    lock(true);
+    if (token) void endSession(token, api.endSession, isNetwork);
+  }, [lock, api, isNetwork]);
+  useEffect(() => {
+    if (!deviceToken) return;
+    const flush = () => void flushSessionEnds(api.endSession, isNetwork);
+    flush();
+    window.addEventListener('online', flush);
+    return () => window.removeEventListener('online', flush);
+  }, [api, deviceToken, isNetwork]);
+
   const unpair = useCallback(() => {
+    clearSessionEnds();
     writeTerminalToken(null);
     writeStaffSession(null);
     tokenRef.current = null;
@@ -157,8 +175,8 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
   }
 
   if (!session) {
-    return <PinScreen api={api} key={reload} home={home} login={api.login} onSession={onSession} onFatal={onFatal} />;
+    return <PinScreen api={api} key={reload} home={home} login={api.login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} />;
   }
 
-  return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={lock} idleMs={idleMs} retryDelays={retryDelays} />;
+  return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
 }

@@ -17,6 +17,7 @@ import {
   START_PAGE_LABEL,
   type TerminalRole,
 } from '../../../lib/posFloor';
+import { AFTER_PAYMENT_LABEL, COLOR_BASE_LABEL, staleText } from '../../../lib/posFloor';
 
 export type Layer = Partial<PosSettingsValues>;
 
@@ -93,6 +94,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
   switch (key) {
     case 'startPage':
       return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
+    case 'afterPayment':
+      return AFTER_PAYMENT_LABEL[value as PosSettingsValues['afterPayment']];
     case 'afterOrder':
       return AFTER_ORDER_LABEL[value as PosSettingsValues['afterOrder']];
     case 'layout':
@@ -105,6 +108,10 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
     case 'tipPresets':
       return tipPresetsText(value as number[]);
+    case 'staleMinutes':
+      return staleText(value as number);
+    case 'colorBase':
+      return COLOR_BASE_LABEL[value as PosSettingsValues['colorBase']];
     default:
       return String(value);
   }

@@ -11,7 +11,7 @@ import { json, settings } from '../delivery/settings';
 import { loadMenuDefs } from '../option-defs';
 import { sha256, StaffCtx } from '../pos-auth.service';
 import { applyPromotions } from '../promotions';
-import { resolveSelection, SelectionError, type CatalogGroup } from '../selection';
+import { resolveSelection, SelectionError, setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { PosTicketsService } from '../tickets.service';
 import { checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
 
@@ -62,7 +62,7 @@ export class QrService {
       const promos = await tx.posPromotion.findMany({ where: { businessId, active: true, archivedAt: null } });
       const now = new Date();
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
-      const groups = (values: CatalogGroup[]) => values.map(g => ({
+      const groups = (values: CatalogGroup[]) => visibleGroups(values).map(({ hidden: _hidden, ...g }) => ({
         ...g, options: g.options.map(o => ({
           id: o.id, name: o.name, priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
         }))
@@ -72,6 +72,7 @@ export class QrService {
         const def = defs.items.get(row.id);
         const meta = qr.products.find(p => p.itemId === row.id);
         if (!def || meta?.hidden || !effectivePrice(row, row.prices[0]).available) return [];
+        if (def.kind === 'SET' && !setSellable(def.slots)) return [];
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
           { branchId: s.branchId, hasCustomer: false, now, timezone, orderType: 'DINE_IN' });
@@ -80,7 +81,7 @@ export class QrService {
           id: row.id, name: row.name, names: row.nameI18n, category: row.menuCategory?.name, imageUrl: imageUrlOf(row.imageKey),
           rank: meta?.rank ?? row.sortOrder, description: meta?.description, allergens: meta?.allergens, calories: meta?.calories,
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
-          groups: groups(def.groups), slots: def.slots.map(slot => ({
+          groups: groups(def.groups), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
               menuItemId: c.menuItemId, name: c.name, isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups),
             }))

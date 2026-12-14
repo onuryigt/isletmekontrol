@@ -53,7 +53,6 @@ export const MEAL_PROVIDERS: { key: string; label: string }[] = [
 ];
 export const providerText = (p: string | null | undefined) => (p ? (MEAL_PROVIDERS.find((x) => x.key === p)?.label ?? p) : null);
 
-export const SHORTCUT_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 
 /** POS ödeme tipleri (BANK_QR POS-5 ile). Satış ekranı tablosu önceliklidir. */
 const TERMINAL_FALLBACK: Record<string, { label: string; hint: string }> = {
@@ -72,9 +71,9 @@ export interface MethodPos5 {
 }
 
 /** Kısayol işletmede tekil: aynı tuş başka açık yöntemdeyse onun adı. */
-export function shortcutOwner(methods: readonly { id: string; name: string; archived: boolean; shortcutKey?: string | null }[], key: string | null, exceptId?: string | null): string | null {
+export function shortcutOwner(methods: readonly { id: string; name: string; archived: boolean; shortcut?: string | null; shortcutKey?: string | null }[], key: string | null, exceptId?: string | null): string | null {
   if (!key) return null;
-  return methods.find((m) => !m.archived && m.id !== exceptId && m.shortcutKey === key)?.name ?? null;
+  return methods.find((m) => !m.archived && m.id !== exceptId && (m.shortcutKey ?? m.shortcut) === key)?.name ?? null;
 }
 
 // ---- İşletme ödeme ayarları (PosOpsPolicy POS-5 alanları) ----

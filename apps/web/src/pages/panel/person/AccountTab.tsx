@@ -33,6 +33,7 @@ import { useAccountMutation, useRoles } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
+import { PosPinSection } from '../pos/PosPinSection';
 import { Fact, FactGrid, type PersonTabProps } from './parts';
 
 export function AccountTab({ id, card }: PersonTabProps) {
@@ -66,6 +67,9 @@ export function AccountTab({ id, card }: PersonTabProps) {
       </SectionCard>
 
       <Employment id={id} person={p} canManage={card.can.manageAccount} />
+
+      {/* D1-9: satış ekranı PIN'i (yalnız durum; PIN gösterilmez). */}
+      <PosPinSection membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} />
 
       {can(access, 'PAYROLL_VIEW') && p.state !== 'DEPARTED' && (
         <SectionCard title="Ücret" subtitle="Saatlik ya da aylık ücret ve geçerlilik tarihleri." action={<Button onClick={() => setDialog('wage')}>Ücreti aç</Button>}>

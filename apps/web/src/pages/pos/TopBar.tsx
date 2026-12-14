@@ -9,15 +9,16 @@ import WifiOffIcon from '@mui/icons-material/WifiOff';
 import SyncProblemIcon from '@mui/icons-material/SyncProblem';
 import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import { Badge, Box, Button, type ButtonProps, IconButton, Menu, MenuItem, Stack, Typography } from '@mui/material';
-import { type ReactNode, useState } from 'react';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
+import { type ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useClock } from './hooks';
 import { displayNumberSx, Initials } from './ui';
+import { MoreMenu, StatusIndicator, usePosShell } from './PosShell';
 
 /** 1100 px altında (tablet) yalnız simge + sayaç; ad `aria-label`da. */
 const NARROW = '@media (max-width: 1099.95px)';
@@ -79,7 +80,8 @@ export function TopBar({
 }) {
   const ds = useDs();
   const now = useClock();
-  const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
+  // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
+  const shell = usePosShell();
   const { t } = useLanguage();
   return (
     <Box
@@ -92,8 +94,8 @@ export function TopBar({
         minHeight: 60,
         bgcolor: ds.surface,
         borderBottom: `1px solid ${ds.line}`,
-        flexWrap: { xs: 'wrap', md: 'nowrap' },
-        py: { xs: 0.75, md: 0 },
+        flexWrap: 'wrap',
+        py: 0.75,
       }}
     >
       <Box sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
@@ -104,8 +106,9 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
-      {online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
-      {!online && (
+      {shell?.status && <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} />}
+      {!shell?.status && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
+      {!shell?.status && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -113,7 +116,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      {online && liveStatus === 'polling' && (
+      {!shell?.status && online && liveStatus === 'polling' && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -138,7 +141,7 @@ export function TopBar({
             sx={{ borderColor: ds.line2 }}
             label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`}
           />
-          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2 }} label={t('Son satışlar', 'Recent sales')} />
+          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: { md: 1 } }}>
@@ -155,28 +158,8 @@ export function TopBar({
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
-      {!!menu?.length && (
-        <>
-          <IconButton aria-label="Diğer işlemler" aria-haspopup="menu" onClick={(e) => setMenuEl(e.currentTarget)} sx={{ width: 44, height: 44 }}>
-            <MoreVertIcon />
-          </IconButton>
-          <Menu anchorEl={menuEl} open={!!menuEl} onClose={() => setMenuEl(null)}>
-            {menu.map((m) => (
-              <MenuItem
-                key={m.label}
-                onClick={() => {
-                  setMenuEl(null);
-                  m.onClick();
-                }}
-                sx={{ minHeight: 48 }}
-              >
-                {m.label}
-              </MenuItem>
-            ))}
-          </Menu>
-        </>
-      )}
-      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label="Ekranı kilitle" label={t('Kilitle', 'Lock')} />
+      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
+      {(shell || !!menu?.length) && <MoreMenu extra={menu?.map((m) => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> }))} />}
     </Box>
   );
 }

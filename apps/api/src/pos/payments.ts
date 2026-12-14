@@ -94,6 +94,8 @@ const round3 = (q: number) => Math.round(q * 1000) / 1000;
 
 export { priceOf };
 
+export const PAID_STATUSES = ['SUCCESS', 'PENDING_DEVICE_VOID'];
+
 /** Ödemelerin toplamları: ödenen (bahşiş hariç), bekleyen, bahşiş, para üstü. Cihazda iptali beklenen ödeme hâlâ ödenmiş sayılır. */
 export function paymentSums(payments: { status: string; amount: number; tip: number; change: number }[]) {
   let paid = 0;
@@ -101,7 +103,7 @@ export function paymentSums(payments: { status: string; amount: number; tip: num
   let tip = 0;
   let change = 0;
   for (const p of payments) {
-    if (p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID') {
+    if (PAID_STATUSES.includes(p.status)) {
       paid += p.amount;
       tip += p.tip;
       change += p.change;

@@ -7,6 +7,7 @@
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
+import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
 import { parseMoneyInput } from '../ticketModel';
@@ -332,25 +333,14 @@ export function splitDirect<T>(list: readonly T[], max = 4): { direct: T[]; more
   return { direct: list.slice(0, max - 1), more: list.slice(max - 1) };
 }
 
-/** Satış ekranının kendi tuşları; yöntem kısayolu bunları ezmez. F7: ödeme ekranı. */
-export const RESERVED_KEYS = new Set(['F2', 'F4', 'F6', 'F7']);
-const F_KEY = /^F([1-9]|1[0-2])$/;
-
-/**
- * F1–F12 → yöntem. Yöntemin `shortcutKey`'i önce gelir; F8 ilk nakit, F9
- * ilk kart (o tuş başka yönteme verilmemişse). Ayrılmış tuşlar atlanır.
- */
+// Kısayol ve yedek tuşlar adisyon ve ödeme ekranlarında aynı yöntemlere gider.
 export function fKeyMap(methods: readonly Method[]): Map<string, Method> {
+  const keys = methodKeys(methods);
   const map = new Map<string, Method>();
-  for (const m of methods) {
-    const k = m.shortcutKey?.toUpperCase();
-    if (k && F_KEY.test(k) && !RESERVED_KEYS.has(k) && !map.has(k)) map.set(k, m);
+  for (const method of methods) {
+    const key = keys.get(method.id);
+    if (key) map.set(key, method);
   }
-  const has = (m: Method) => [...map.values()].includes(m);
-  const cash = methods.find((m) => m.kind === 'CASH');
-  const card = methods.find((m) => m.kind === 'CARD');
-  if (cash && !map.has('F8') && !has(cash)) map.set('F8', cash);
-  if (card && !map.has('F9') && !has(card)) map.set('F9', card);
   return map;
 }
 
@@ -361,7 +351,7 @@ export function fastMethods(methods: readonly Method[], s: Pick<PaySettings, 'fa
   const legacy = methods.every((m) => m.fastPayment === undefined);
   if (legacy) return [...methods];
   if (!s.fastPayment) return [];
-  return methods.filter((m) => m.fastPayment === true && !SPECIAL_KINDS.has(m.kind));
+  return methods.filter((m) => m.fastPayment !== false && !SPECIAL_KINDS.has(m.kind));
 }
 
 // ---- Durum ----

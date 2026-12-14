@@ -16,8 +16,8 @@ import { uploadRoot } from '../workforce/task-photo-storage';
 // Çok dilli ad
 // ---------------------------------------------------------------------------
 
-/** Türkçe asıl addır (`name`); bunlar ek dillerdir (Kardo'nun yedi dilinden altısı). */
-export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Türkçe asıl addır (`name`); bunlar ek dillerdir (Kardo'nun yedi dilinden altısı; D1b: Hollandaca). */
+export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
 export type I18nLang = (typeof I18N_LANGS)[number];
 export type I18nNames = Partial<Record<I18nLang, string>>;
 

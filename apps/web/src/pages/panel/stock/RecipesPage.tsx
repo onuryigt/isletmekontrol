@@ -132,9 +132,11 @@ function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): 
   );
 }
 
+export type RecipeTarget = Target;
 type Target = { kind: RecipeKind; recipeId: string | null; productKey?: string | null; name?: string; category?: string | null; stockProductId?: string | null; salePrice?: number | null };
 
-function RecipeDialog({ target, businessId, onClose }: { target: Target; businessId: string; onClose(): void }) {
+/** D1b: satış kataloğunun ürün sayfası da bu pencereyi kullanır (reçete satırları üründen düzenlenir). */
+export function RecipeDialog({ target, businessId, onClose }: { target: Target; businessId: string; onClose(): void }) {
   const existing = useRecipe(target.recipeId);
   if (target.recipeId && existing.isPending) {
     return (

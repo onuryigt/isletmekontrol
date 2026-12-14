@@ -18,6 +18,8 @@ import { cashSuggestions, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, ty
 import { cashChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
+import { useSystemKeyboardHidden } from './OnScreenKeyboard';
+import { applyKey, Numpad } from './QuantityDialogs';
 
 type Method = SalePackage['paymentMethods'][number];
 
@@ -69,6 +71,8 @@ export function PaymentDialog({
   const method = s?.method ?? null;
   const cash = !!method && usesCashStep(method);
   const key = s ? `${s.method.id}|${s.amount}|${s.mode}|${s.tip}` : '';
+  // A·S-13: nakitte ekran tuş takımı; dokunmatik kasada sistem klavyesi açılmaz.
+  const noSystemKeyboard = useSystemKeyboardHidden();
 
   useEffect(() => {
     setText('');
@@ -109,7 +113,7 @@ export function PaymentDialog({
       open={!!s}
       onClose={submitting ? undefined : onClose}
       fullWidth
-      maxWidth="xs"
+      maxWidth={cash ? 'sm' : 'xs'}
       aria-labelledby="pos-pay-title"
       // Ödeme ekranının (tam ekran pencere) üstünde açılınca autoFocus kaybolabiliyor: odak geçişten sonra
       // nakitte alınan tutar alanına, diğerlerinde onay düğmesine verilir (Enter ile ödeme).
@@ -147,63 +151,66 @@ export function PaymentDialog({
             )}
 
             {cash ? (
-              <>
-                <TextField
-                  label="Alınan nakit"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  autoFocus
-                  inputRef={cashRef}
-                  fullWidth
-                  autoComplete="off"
-                  placeholder={fmtMoney(need).replace('₺', '')}
-                  error={invalid || blockedShort}
-                  helperText={
-                    invalid
-                      ? 'Tutarı rakamla yazın (ör. 200 ya da 152,50).'
-                      : blockedShort
-                        ? `Eksik: ${fmtMoney(short)}`
-                        : partial
-                          ? `Kısmi ödeme: ${fmtMoney(partial.amount)} alınır.`
-                          : 'Boş bırakılırsa tam tutar alınmış sayılır.'
-                  }
-                  slotProps={{
-                    htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
-                    input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
-                  }}
-                />
-                <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mt: 1.5 }}>
-                  {cashSuggestions(need).map((v) => (
-                    <Button
-                      key={v}
-                      variant={tendered === v && text.trim() ? 'contained' : 'outlined'}
-                      color="inherit"
-                      onClick={() => {
-                        setText(String(v / 100).replace('.', ','));
-                        confirmRef.current?.focus();
-                      }}
-                      aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
-                      sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {v === need ? 'Tam' : fmtMoney(v).replace(',00', '')}
-                    </Button>
-                  ))}
-                </Box>
-                {partial ? (
-                  <Alert severity="warning" sx={{ mt: 2.5, fontSize: 16 }} role="status" aria-live="polite">
-                    Alınan tutar eksik: <b>{fmtMoney(partial.amount)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter)} kalacak</b>.
-                  </Alert>
-                ) : (
-                  <Box sx={{ mt: 2.5, p: 2, borderRadius: '12px', bgcolor: change > 0 ? ds.goodSoft : ds.surface2, border: `1px solid ${ds.line}` }}>
-                    <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
-                      Para üstü
-                    </Typography>
-                    <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
-                      {short ? '—' : fmtMoney(change)}
-                    </Typography>
+              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) 216px' }, alignItems: 'start' }}>
+                <Box>
+                  <TextField
+                    label="Alınan nakit"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    autoFocus
+                    inputRef={cashRef}
+                    fullWidth
+                    autoComplete="off"
+                    placeholder={fmtMoney(need).replace('₺', '')}
+                    error={invalid || blockedShort}
+                    helperText={
+                      invalid
+                        ? 'Tutarı rakamla yazın (ör. 200 ya da 152,50).'
+                        : blockedShort
+                          ? `Eksik: ${fmtMoney(short)}`
+                          : partial
+                            ? `Kısmi ödeme: ${fmtMoney(partial.amount)} alınır.`
+                            : 'Boş bırakılırsa tam tutar alınmış sayılır.'
+                    }
+                    slotProps={{
+                      htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
+                      input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
+                    }}
+                  />
+                  <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mt: 1.5 }}>
+                    {cashSuggestions(need).map((v) => (
+                      <Button
+                        key={v}
+                        variant={tendered === v && text.trim() ? 'contained' : 'outlined'}
+                        color="inherit"
+                        onClick={() => {
+                          setText(String(v / 100).replace('.', ','));
+                          confirmRef.current?.focus();
+                        }}
+                        aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
+                        sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {v === need ? 'Tam' : fmtMoney(v).replace(',00', '')}
+                      </Button>
+                    ))}
                   </Box>
-                )}
-              </>
+                  {partial ? (
+                    <Alert severity="warning" sx={{ mt: 2.5, fontSize: 16 }} role="status" aria-live="polite">
+                      Alınan tutar eksik: <b>{fmtMoney(partial.amount)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter)} kalacak</b>.
+                    </Alert>
+                  ) : (
+                    <Box sx={{ mt: 2.5, p: 2, borderRadius: '12px', bgcolor: change > 0 ? ds.goodSoft : ds.surface2, border: `1px solid ${ds.line}` }}>
+                      <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
+                        Para üstü
+                      </Typography>
+                      <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
+                        {short ? '—' : fmtMoney(change)}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+              </Box>
             ) : (
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'

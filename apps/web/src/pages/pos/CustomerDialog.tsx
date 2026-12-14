@@ -3,6 +3,7 @@ import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextFiel
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { useOskField } from './OnScreenKeyboard';
 
 export function CustomerDialog({
   open,
@@ -43,6 +44,8 @@ export function CustomerDialog({
     e.preventDefault();
     if (text.trim()) void save(text.trim());
   };
+  // D1-12: ekran klavyesi (terminal ayarı açıksa).
+  const osk = useOskField({ value: text, onChange: (v) => setText(v.slice(0, 40)), onEnter: () => text.trim() && void save(text.trim()), label: 'Müşteri', maxLength: 40 });
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-customer-title">
@@ -65,7 +68,7 @@ export function CustomerDialog({
             autoComplete="off"
             placeholder="05xx xxx xx xx"
             helperText="Sadakat üyesiyse puan bu satışa yazılır."
-            slotProps={{ htmlInput: { maxLength: 40, style: { fontSize: 20, height: 36 } } }}
+            slotProps={{ htmlInput: { maxLength: 40, style: { fontSize: 20, height: 36 }, ...osk } }}
           />
           {!!error && (
             <Alert severity="error" sx={{ mt: 2 }}>

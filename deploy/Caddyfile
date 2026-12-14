@@ -82,6 +82,12 @@ Sitemap: https://{$SITE_ADDRESS}/sitemap.xml
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 
+		# Satış ekranı (Y-16): yalnız kendi alanımızdan betik; üçüncü taraf betik
+		# (analitik, reklam) çalışamaz. Hata raporu `/runtime-config.js` ile kendi
+		# alanından gelir; satır içi betik yoktur (apps/web/index.html).
+		@pos path /satis /satis/*
+		header @pos Content-Security-Policy "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
 		# Tek sayfalık uygulama: bilinmeyen yollar index.html'e düşer.
 		try_files {path} /index.html
 		file_server

@@ -12,6 +12,7 @@
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
+import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
@@ -239,11 +240,14 @@ export function usePayments(d: PaymentDeps) {
       const st = states.find((x) => x.method.id === m.id);
       if (!st) return;
       if (st.disabled) return dd.notify({ severity: 'warning', text: st.disabled });
-      // İşaretli yöntem ve F-kısayolu tek dokunuş; eski pakette (bayrak yok) kart onay penceresiyle.
-      choose(m, fullIntent(), 0, { oneTouch: m.fastPayment === true || (viaKey && m.fastPayment !== undefined) || (m.kind === 'CASH' && !usesCashStep(m)) });
-      if (dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+      // Hızlı tahsilat da onay, nakit ve özel yöntem denetimlerinden geçer.
+      // Ayarsız eski terminalde nakit hesaplayıcısız alınır, kart onay ister.
+      const oneTouch = payDirectly(m, dd.settings?.confirmPayment ?? true) || (viaKey && m.fastPayment !== undefined);
+      choose(m, fullIntent(), 0, { oneTouch });
+      const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
+      if (dialog && dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
     },
-    [paying, blocked, states, choose],
+    [paying, blocked, states, choose, s.confirmPayment],
   );
 
   const openScreen = useCallback(() => {
@@ -311,21 +315,6 @@ export function usePayments(d: PaymentDeps) {
       ref.current.onPaid(res);
     }
   }, [runCmd, closeAll]);
-
-  // ---- Kapanmış adisyon: iade, yeniden açma ----
-  const direct = useCallback(
-    async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
-      const dd = ref.current;
-      // Listedeki sürüm eski olabilir: güncel hal okunur.
-      ticket = await dd.api.getTicket(ticket.id).catch(() => ticket);
-      return approval.run((a) => sendDirect(dd.api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays: dd.retryDelays }), `${label} · #${ticket.number}`).catch((err) => {
-        // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
-        if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(dd.api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays: dd.retryDelays }), label, APPROVAL(action, label, amount));
-        throw err;
-      });
-    },
-    [approval],
-  );
 
   const reasonsOps = d.ops as unknown as { reasons?: Record<string, { name: string }[] | undefined> } | null;
   const hint = (has: boolean) => (has ? null : 'Yetkiniz yok: yönetici onayı gerekir.');
@@ -441,43 +430,10 @@ export function usePayments(d: PaymentDeps) {
       setSpecial(null);
       dd.notify({ severity: 'success', text: 'Ödeme yöntemi düzeltildi.' });
     }} />;
-  } else if (sp?.kind === 'refund') {
-    const tk = sp.ticket;
-    specialLayer = (
-      <RefundDialog
-        ticket={tk}
-        reasons={reasonsFor(reasonsOps, 'REFUND')}
-        hint={hint(can.refund)}
-        onClose={() => setSpecial(null)}
-        onSubmit={async (v: RefundInput) => {
-          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
-          if (!res) return;
-          setSpecial(null);
-          ref.current.notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${res.refundedTotal ? ` (${fmtMoney(res.refundedTotal)})` : ''}.` });
-        }}
-      />
-    );
-  } else if (sp?.kind === 'reopen') {
-    const tk = sp.ticket;
-    specialLayer = (
-      <ReasonPrompt
-        title={`Adisyon #${tk.number}: yeniden aç`}
-        subtitle="Adisyon açılır; ödemeler kalır, satış kaydı açık duruma döner."
-        reasons={reasonsFor(reasonsOps, 'REOPEN')}
-        confirmLabel="Yeniden aç"
-        hint={hint(can.reopen)}
-        onClose={() => setSpecial(null)}
-        onSubmit={async (v) => {
-          const res = await direct(tk, { type: 'REOPEN', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) }, 'REOPEN', 'Yeniden açma', tk.total);
-          if (!res) return;
-          setSpecial(null);
-          ref.current.onReopened(res);
-          ref.current.notify({ severity: 'success', text: `Adisyon #${res.number} yeniden açıldı.` });
-        }}
-      />
-    );
+  } else if (sp?.kind === 'refund' || sp?.kind === 'reopen') {
+    specialLayer = <ClosedTicketAction action={sp} api={d.api} retryDelays={d.retryDelays} ops={d.ops} can={can}
+      onClose={() => setSpecial(null)} onReopened={d.onReopened} notify={d.notify} />;
   }
-
 
   const layer = (
     <>
@@ -558,6 +514,72 @@ export function usePayments(d: PaymentDeps) {
     openAccounts: () => setAccountsOpen(true),
     layer,
   };
+}
+
+export type ClosedAction = Extract<Special, { kind: 'refund' | 'reopen' }>;
+
+/** Son satışlar, ödeme sonucu ve önceki adisyonlar aynı gerekçe ve onay akışını kullanır. */
+export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, notify }:
+  Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'notify'> & {
+    action: ClosedAction;
+    can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
+    onClose(): void;
+  }) {
+  const approval = useApproval(api);
+  const reasonsOps = ops as unknown as { reasons?: Record<string, { name: string }[] | undefined> } | null;
+  const hint = (has: boolean) => (has ? null : 'Yetkiniz yok: yönetici onayı gerekir.');
+  // ---- Kapanmış adisyon: iade, yeniden açma ----
+  const direct = useCallback(
+    async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
+      // Listedeki sürüm eski olabilir: güncel hal okunur.
+      ticket = await api.getTicket(ticket.id).catch(() => ticket);
+      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`).catch((err) => {
+        // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
+        if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays }), label, APPROVAL(action, label, amount));
+        throw err;
+      });
+    },
+    [api, retryDelays, approval],
+  );
+
+  let specialLayer: ReactNode;
+  if (sp.kind === 'refund') {
+    const tk = sp.ticket;
+    specialLayer = (
+      <RefundDialog
+        ticket={tk}
+        reasons={reasonsFor(reasonsOps, 'REFUND')}
+        hint={hint(can.refund)}
+        onClose={onClose}
+        onSubmit={async (v: RefundInput) => {
+          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
+          if (!res) return;
+          onClose();
+          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${res.refundedTotal ? ` (${fmtMoney(res.refundedTotal)})` : ''}.` });
+        }}
+      />
+    );
+  } else {
+    const tk = sp.ticket;
+    specialLayer = (
+      <ReasonPrompt
+        title={`Adisyon #${tk.number}: yeniden aç`}
+        subtitle="Adisyon açılır; ödemeler kalır, satış kaydı açık duruma döner."
+        reasons={reasonsFor(reasonsOps, 'REOPEN')}
+        confirmLabel="Yeniden aç"
+        hint={hint(can.reopen)}
+        onClose={onClose}
+        onSubmit={async (v) => {
+          const res = await direct(tk, { type: 'REOPEN', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) }, 'REOPEN', 'Yeniden açma', tk.total);
+          if (!res) return;
+          onClose();
+          onReopened(res);
+          notify({ severity: 'success', text: `Adisyon #${res.number} yeniden açıldı.` });
+        }}
+      />
+    );
+  }
+  return <>{specialLayer}{approval.layer}</>;
 }
 
 /** Yöntemi düzelt: aynı tutar, başka yöntem (özel türler hariç) + sebep. */

@@ -60,7 +60,7 @@ describe('yardımcılar', () => {
 });
 
 describe('ödeme yöntemleri (POS-5)', () => {
-  it('yeni bayraklar gönderilir; kullanılan kısayol tuşu seçilince uyarır ve kaydı durdurur', async () => {
+  it('yeni bayraklar gönderilir; kullanılan kısayolun sahibini gösterir ve seçimi engeller', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'POST /pos/payment-methods': reply(201, { id: 'pm3' }) }) });
     const table = await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
@@ -78,10 +78,10 @@ describe('ödeme yöntemleri (POS-5)', () => {
     await user.click(within(dialog).getByLabelText('Yemek kartı sağlayıcısı'));
     await user.click(await screen.findByRole('option', { name: 'Pluxee (Sodexo)' }));
     await user.click(within(dialog).getByLabelText('Kısayol tuşu'));
-    await user.click(await screen.findByRole('option', { name: 'F1 (Nakit)' }));
-    expect(within(dialog).getByText(/F1 tuşu "Nakit" yönteminde kullanılıyor/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Ekle' })).toBeDisabled();
-    await user.click(within(dialog).getByLabelText('Kısayol tuşu'));
+    const taken = await screen.findByRole('option', { name: /F1 Nakit yönteminde/ });
+    expect(taken).toHaveAttribute('aria-disabled', 'true');
+    expect(api.find('POST', '/pos/payment-methods')).toHaveLength(0);
+    for (const key of ['F2', 'F4', 'F6', 'F7']) expect(screen.queryByRole('option', { name: key })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('option', { name: 'F3' }));
     await user.click(within(dialog).getByRole('switch', { name: 'Bahşiş alınabilir' }));
     await user.click(within(dialog).getByRole('switch', { name: 'Sadakatli adisyonda kullanılabilir' }));
@@ -102,14 +102,14 @@ describe('ödeme yöntemleri (POS-5)', () => {
     const user = userEvent.setup();
     renderApp('/panel/satis-ekrani/odeme-yontemleri', {
       ...signedIn,
-      routes: routes({ 'PATCH /pos/payment-methods/pm2': reply(409, { code: 'SHORTCUT_TAKEN', message: 'F2 kısayolu başka bir yöntemde kullanılıyor.' }) }),
+      routes: routes({ 'PATCH /pos/payment-methods/pm2': reply(409, { code: 'SHORTCUT_TAKEN', message: 'F5 kısayolu başka bir yöntemde kullanılıyor.' }) }),
     });
     await user.click(await screen.findByRole('button', { name: 'Kredi kartı yöntemini düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
     await user.click(within(dialog).getByLabelText('Kısayol tuşu'));
-    await user.click(await screen.findByRole('option', { name: 'F2' }));
+    await user.click(await screen.findByRole('option', { name: 'F5' }));
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    expect(await within(dialog).findByText('F2 kısayolu başka bir yöntemde kullanılıyor.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('F5 kısayolu başka bir yöntemde kullanılıyor.')).toBeInTheDocument();
   });
 });
 

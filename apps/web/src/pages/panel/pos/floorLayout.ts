@@ -15,6 +15,7 @@ import {
   type LayoutTable,
   overlaps,
 } from '../../../lib/posFloor';
+import { fixtureClash } from '../../../lib/posFloor';
 
 export type Rotation = 0 | 90 | 180 | 270;
 export type Grid = { cols: number; rows: number };
@@ -68,7 +69,7 @@ export function layoutBody(d: Draft, layoutVersion: number) {
   return {
     layoutVersion,
     tables: d.tables.map((t) => ({ ...(t.id ? { id: t.id } : {}), name: t.name.trim(), shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats })),
-    fixtures: d.fixtures.map((f) => ({ id: f.id, kind: f.kind, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation, ...(f.label?.trim() ? { label: f.label.trim() } : {}) })),
+    fixtures: d.fixtures.map((f) => ({ id: f.id, kind: f.kind, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation, ...(f.label?.trim() ? { label: f.label.trim() } : {}), ...(f.shape === 'ROUND' ? { shape: 'ROUND' as const } : {}) })),
   };
 }
 
@@ -167,8 +168,11 @@ export function newKey(prefix: string): string {
 
 const boxesOf = (d: Draft, withFixtures: boolean): Box[] => [...d.tables.map(footprint), ...(withFixtures ? d.fixtures.map(footprint) : [])];
 
-/** Boş yer: önce aksesuarlardan da uzak, olmazsa yalnız masalardan uzak. */
-function spotFor(d: Draft, grid: Grid, w: number, h: number, near?: { x: number; y: number }): Box | null {
+/**
+ * Boş yer: önce aksesuarlardan da uzak; aksesuar için olmazsa yalnız
+ * masalardan uzak. Masa aksesuarın altına düşmez (aksesuar–masa çakışması).
+ */
+function spotFor(d: Draft, grid: Grid, w: number, h: number, near?: { x: number; y: number }, kind: ItemKind = 'fixture'): Box | null {
   if (near) {
     const candidates = [
       { x: near.x, y: near.y },
@@ -180,11 +184,11 @@ function spotFor(d: Draft, grid: Grid, w: number, h: number, near?: { x: number;
       if (b.x >= 0 && b.y >= 0 && b.x + w <= grid.cols && b.y + h <= grid.rows && !boxesOf(d, true).some((t) => overlaps(t, b))) return b;
     }
   }
-  return freeSpot(grid, boxesOf(d, true), w, h) ?? freeSpot(grid, boxesOf(d, false), w, h);
+  return freeSpot(grid, boxesOf(d, true), w, h) ?? (kind === 'fixture' ? freeSpot(grid, boxesOf(d, false), w, h) : null);
 }
 
 export function addTable(d: Draft, grid: Grid, opts: { seats?: number; prefix?: string } = {}): { draft: Draft; sel: Sel } | null {
-  const spot = spotFor(d, grid, 1, 1);
+  const spot = spotFor(d, grid, 1, 1, undefined, 'table');
   if (!spot) return null;
   const key = newKey('t');
   const t: DraftTable = { key, name: nextTableName(d.tables.map((x) => x.name), opts.prefix), shape: 'RECT', x: spot.x, y: spot.y, w: 1, h: 1, rotation: 0, seats: opts.seats ?? 4 };
@@ -208,7 +212,7 @@ export function duplicateItem(d: Draft, sel: Sel, grid: Grid): { draft: Draft; s
   const it = getItem(d, sel);
   if (!it) return null;
   const f = footprint(it);
-  const spot = spotFor(d, grid, f.w, f.h, { x: it.x + f.w, y: it.y });
+  const spot = spotFor(d, grid, f.w, f.h, { x: it.x + f.w, y: it.y }, sel.kind);
   if (!spot) return null;
   if (sel.kind === 'table') {
     const src = it as DraftTable;
@@ -238,10 +242,20 @@ export function conflictKeys(d: Draft, grid: Grid): Set<string> {
     }
   });
   for (const f of d.fixtures) if (outside(footprint(f))) out.add(f.id);
+  // C·P3-04: masanın üstüne binen aksesuar ve altında kalan masa.
+  for (const f of d.fixtures) {
+    const fb = footprint(f);
+    for (const b of boxes) {
+      if (overlaps(fb, b.f)) {
+        out.add(f.id);
+        out.add(b.key);
+      }
+    }
+  }
   return out;
 }
 
-export const draftProblem = (d: Draft, grid: Grid) => layoutProblem(grid, d.tables, d.fixtures);
+export const draftProblem = (d: Draft, grid: Grid) => layoutProblem(grid, d.tables, d.fixtures) ?? fixtureClash(d.tables, d.fixtures);
 
 /** İşaretçinin üstünde olduğu hücre (ızgara içine sıkıştırılmış). */
 export function cellAt(clientX: number, clientY: number, rect: { left: number; top: number; width: number; height: number }, grid: Grid) {

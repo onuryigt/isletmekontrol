@@ -2,17 +2,40 @@
  * Ürün penceresindeki POS-2 bölümleri: ürünün seçim grupları ve menü
  * ürününün bölümleri (sıralı; alternatif grup adıyla). Değişiklik pencere
  * kaydedilince gönderilir. POS-2b: grupların koşulları ("Şu seçilince sor").
+ * d1c (Kardo çizelgesi B·P59/P59b/REA): "Yeni bölüm" ve "Bu ürüne özel
+ * seçenek" kısa yolları (açılınca listeye eklenir, pencere kaydedilince
+ * ürüne bağlanır), bağlı grup/bölüm adından detay sayfasına (yeni sekmede)
+ * geçiş ve ürün bağında seçenek gizleme ("Bu üründe gizle").
  */
+import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
-import { Alert, Autocomplete, Box, Card, IconButton, Link, Stack, TextField, Typography } from '@mui/material';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import { Alert, Autocomplete, Box, Button, Card, IconButton, Link, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import type { OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
-import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
+import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
+import { optionGroupPath, setSlotPath } from '../../../lib/posOptionPages';
+import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
+
+/** Ürün penceresinin içinde açılan pencerenin gönderimi ürün formuna taşmasın (React olayları portal üzerinden kabarır). */
+const isolate = { onSubmit: (e: { stopPropagation(): void }) => e.stopPropagation(), onKeyDown: (e: { stopPropagation(): void }) => e.stopPropagation() };
+
+/** Dokunmatik hedef (44 px). */
+const iconSx = { width: 44, height: 44 } as const;
+
+/** Bağlı grup/bölüm adı: detay sayfası yeni sekmede (pencere ve kaydedilmemiş değişiklikler kaybolmaz). */
+function DetailLink({ to, name, noun }: { to: string; name: string; noun: string }) {
+  return (
+    <Link component={RouterLink} to={to} target="_blank" rel="noopener" underline="hover" color="inherit" aria-label={`${name} ${noun} ayrıntısı (yeni sekmede açılır)`}>
+      {name}
+    </Link>
+  );
+}
 
 export type SlotLink = { slotId: string; alternativeGroup: string | null };
 
@@ -42,16 +65,27 @@ export function OptionGroupLinks({
   onChange,
   conditions = {},
   onConditions,
+  hidden = {},
+  onHidden,
+  itemName,
 }: {
   businessId: string;
   value: string[];
   onChange(ids: string[]): void;
   conditions?: Record<string, string[]>;
   onConditions?(c: Record<string, string[]>): void;
+  /** d1c: bu üründe gizlenen seçenekler (grup → seçenekler). */
+  hidden?: Record<string, string[]>;
+  onHidden?(h: Record<string, string[]>): void;
+  /** d1c: "Bu ürüne özel seçenek" önerisi için ürünün adı. */
+  itemName?: string;
 }) {
   const q = usePosOptionGroups(businessId);
+  const menuQ = usePosMenu(businessId);
   const [picker, setPicker] = useState(0);
   const [notice, setNotice] = useState('');
+  const [ownGroup, setOwnGroup] = useState(false);
+  const [hiding, setHiding] = useState<string | null>(null);
   const groups = q.data?.groups ?? [];
   const byId = new Map(groups.map((g) => [g.id, g]));
   const optionGroup = new Map(groups.flatMap((g) => g.options.map((o) => [o.id, g.id] as const)));
@@ -65,6 +99,8 @@ export function OptionGroupLinks({
     const next = pruneConditions(ids, conditions, optionGroup);
     const lost = ids.filter((id) => (conditions[id]?.length ?? 0) > (next[id]?.length ?? 0));
     if (lost.length || Object.keys(conditions).some((k) => !ids.includes(k))) onConditions(next);
+    // Üründen kalkan grubun gizlemesi de kalkar.
+    if (onHidden && Object.keys(hidden).some((k) => !ids.includes(k))) onHidden(Object.fromEntries(Object.entries(hidden).filter(([k]) => ids.includes(k))));
     if (lost.length)
       setNotice(
         lost
@@ -84,6 +120,21 @@ export function OptionGroupLinks({
   return (
     <Box>
       <SectionHead id="pos-item-groups" title="Seçim grupları" to={POS_PATHS.options} linkText="Grupları yönet →" />
+      {ownGroup && menuQ.data && (
+        <Box {...isolate}>
+          <OptionGroupDialog
+            menu={menuQ.data}
+            group={null}
+            title={itemName ? `${itemName}: bu ürüne özel seçenek` : 'Bu ürüne özel seçenek'}
+            template={{ kind: 'OPTION', name: itemName ? `${itemName} seçenekleri`.slice(0, 60) : '', prompt: '', options: [{ name: '', priceDelta: 0, isDefault: false }] }}
+            onClose={() => setOwnGroup(false)}
+            onSaved={(id) => {
+              if (!value.includes(id)) change([...value, id]);
+              setNotice('Grup açıldı ve listeye eklendi; ürünü kaydedince bağlanır.');
+            }}
+          />
+        </Box>
+      )}
       <ErrorAlert error={q.error} />
       {q.isPending ? (
         <Loading rows={1} />
@@ -109,6 +160,7 @@ export function OptionGroupLinks({
                   .filter((x): x is OptionGroupAdmin => !!x?.options)
                   .flatMap((pg) => pg.options.map((o) => ({ ...o, groupName: pg.name })));
                 const chosen = conditions[g.id] ?? [];
+                const off = hidden[g.id] ?? [];
                 const chosenOpts = chosen.map((id) => earlier.find((o) => o.id === id) ?? ({ id, name: optName(id), groupName: '' } as GroupOption));
                 return (
                   <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ px: 1, py: 0.5, ...draggingSx }}>
@@ -116,21 +168,64 @@ export function OptionGroupLinks({
                       {sort.handle(g)}
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography variant="body2" fontWeight={600} noWrap>
-                          {g.name}
+                          {g.options ? <DetailLink to={optionGroupPath(g.id)} name={g.name} noun="grubunun" /> : g.name}
                           {g.archived ? ' (arşivde)' : ''}
                         </Typography>
                         {g.options && (
                           <Typography variant="caption" color="text.secondary" noWrap component="p" sx={{ m: 0 }}>
-                            {selectionText(g)} · {g.options.map((o) => o.name).join(', ')}
+                            {selectionText(g)} · {g.options.map((o) => (off.includes(o.id) ? `${o.name} (gizli)` : o.name)).join(', ')}
                           </Typography>
                         )}
                       </Box>
+                      {off.length > 0 && <StatusBadge status="behind" label={`${off.length} gizli`} />}
                       {chosen.length > 0 && <StatusBadge status="info" label="Koşullu" />}
                       {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[groupTab(g)]} />}
-                      <IconButton size="small" aria-label={`${g.name} grubunu üründen kaldır`} onClick={() => change(value.filter((id) => id !== g.id))}>
+                      {onHidden && g.options && (
+                        <IconButton
+                          size="small"
+                          aria-label={`${g.name}: bu üründe gizlenecek seçenekler`}
+                          aria-expanded={hiding === g.id}
+                          onClick={() => setHiding(hiding === g.id ? null : g.id)}
+                          sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
+                        >
+                          <VisibilityOffOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                      <IconButton size="small" aria-label={`${g.name} grubunu üründen kaldır`} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
                         <CloseIcon fontSize="small" />
                       </IconButton>
                     </Stack>
+                    {onHidden && g.options && (hiding === g.id || off.length > 0) && (
+                      <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.25 }}>
+                        <Autocomplete
+                          multiple
+                          size="small"
+                          options={g.options}
+                          value={g.options.filter((o) => off.includes(o.id))}
+                          getOptionLabel={(o) => o.name}
+                          isOptionEqualToValue={(a, b) => a.id === b.id}
+                          disableCloseOnSelect
+                          filterSelectedOptions
+                          onChange={(_, v) => {
+                            const next = { ...hidden };
+                            if (v.length) next[g.id] = v.map((o) => o.id);
+                            else delete next[g.id];
+                            onHidden(next);
+                          }}
+                          noOptionsText="Gizlenecek seçenek kalmadı"
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              label="Bu üründe gizle"
+                              placeholder={off.length ? undefined : 'Hepsi görünür'}
+                              helperText={off.length ? 'Bu seçenekler bu üründe sorulmaz; grubu kullanan diğer ürünlerde görünür (ör. bu üründe yulaf sütü yok).' : 'Boş: grubun bütün seçenekleri sorulur.'}
+                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': `${g.name}: bu üründe gizle` } }}
+                            />
+                          )}
+                          sx={{ maxWidth: 480 }}
+                        />
+                      </Box>
+                    )}
                     {onConditions && at > 0 && (
                       <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.25 }}>
                         <Autocomplete
@@ -206,6 +301,9 @@ export function OptionGroupLinks({
               sx={{ maxWidth: 420 }}
             />
           )}
+          <Button size="small" startIcon={<AddIcon />} onClick={() => setOwnGroup(true)} disabled={!menuQ.data} sx={{ mt: 1, minHeight: 44 }}>
+            Bu ürüne özel seçenek
+          </Button>
         </>
       )}
     </Box>
@@ -215,7 +313,10 @@ export function OptionGroupLinks({
 /** Menü ürününün bölümleri; aynı alternatif grup adını taşıyan bölümlerden biri doldurulur. */
 export function SetSlotLinks({ businessId, value, onChange, tried }: { businessId: string; value: SlotLink[]; onChange(v: SlotLink[]): void; tried: boolean }) {
   const q = usePosSetSlots(businessId);
+  const menuQ = usePosMenu(businessId);
   const [picker, setPicker] = useState(0);
+  const [newSlot, setNewSlot] = useState(false);
+  const [notice, setNotice] = useState('');
   const slots = q.data?.slots ?? [];
   const byId = new Map(slots.map((s) => [s.id, s]));
   const lonely = new Set(lonelyAlternatives(value));
@@ -228,6 +329,24 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
   return (
     <Box>
       <SectionHead id="pos-item-slots" title="Menü bölümleri" to={`${POS_PATHS.options}?sekme=bolumler`} linkText="Bölümleri yönet →" />
+      {newSlot && menuQ.data && (
+        <Box {...isolate}>
+          <SetSlotDialog
+            menu={menuQ.data}
+            slot={null}
+            onClose={() => setNewSlot(false)}
+            onSaved={(id) => {
+              if (!value.some((v) => v.slotId === id)) onChange([...value, { slotId: id, alternativeGroup: null }]);
+              setNotice('Bölüm açıldı ve menüye eklendi; ürünü kaydedince bağlanır.');
+            }}
+          />
+        </Box>
+      )}
+      {notice && (
+        <Alert severity="success" role="status" onClose={() => setNotice('')} sx={{ mb: 1 }}>
+          {notice}
+        </Alert>
+      )}
       <ErrorAlert error={q.error} />
       {q.isPending ? (
         <Loading rows={1} />
@@ -250,9 +369,10 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                         {sort.handle(r)}
                         <Box sx={{ minWidth: 0 }}>
                           <Typography variant="body2" fontWeight={600} noWrap>
-                            {name}
+                            {r.slot ? <DetailLink to={setSlotPath(r.slotId)} name={name} noun="bölümünün" /> : name}
                             {r.slot?.archived ? ' (arşivde)' : ''}
                           </Typography>
+                          {r.slot?.paused && !r.slot.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
                           {r.slot && (
                             <Typography variant="caption" color="text.secondary">
                               {summary(r.slot)}
@@ -271,7 +391,7 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                           slotProps={{ htmlInput: { maxLength: 40, list: 'pos-alt-groups', 'aria-label': `${name} alternatif grubu` } }}
                           sx={{ width: { xs: '100%', sm: 220 } }}
                         />
-                        <IconButton size="small" aria-label={`${name} bölümünü menüden kaldır`} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={{ mt: 0.5 }}>
+                        <IconButton size="small" aria-label={`${name} bölümünü menüden kaldır`} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={iconSx}>
                           <CloseIcon fontSize="small" />
                         </IconButton>
                       </Stack>
@@ -323,6 +443,9 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
               sx={{ maxWidth: 420 }}
             />
           )}
+          <Button size="small" startIcon={<AddIcon />} onClick={() => setNewSlot(true)} disabled={!menuQ.data} sx={{ mt: 1, minHeight: 44 }}>
+            Yeni bölüm
+          </Button>
         </>
       )}
     </Box>

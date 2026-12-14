@@ -1,5 +1,80 @@
 # POS-5: Ödeme, hesap bölme, iade
 
+## D1 birleşimi için uygulama planı
+
+1. A·P-87/88 ve D·A1 için yöntem sırasını, kısayol tekilliğini, arşivi ve ödeme ayarlarını birleştir.
+2. A·S-12…14, D·E7…10 için hızlı ve parçalı ödemeyi, onayı, cihaz sonucunu ve ödeme sonrası yönlendirmeyi birlikte sına.
+3. A·S-03/11 ve D·S1…4 için cari menüsünü, geçmişte ödenen tutarı ve yetkili yeniden açmayı bağla.
+4. D·E1…6 ve C·P3-17 için ödenmiş adedi, günlük sınırı, ciro dışı ürünleri ve masa ayarlarını koru.
+5. Çizelge ve göç bantlarını karşılaştır. Tür denetimlerini, POS birim ve bileşen testlerini çalıştır.
+
+## D1 birleşimi sonucu
+
+- A·P-87/88 ve D·A1 için panel ve satış paketi aynı sırayı kullanır.
+  Sıralama isteği hesap, işletme, yetki ve yöntemleri doğrular.
+  `pos.payment_methods_reordered` kaydında sayı ve yeni sıra bulunur.
+  Arşivden dönüşte de kısayol tekilliği denetlenir.
+- A·S-12…14 ve D·E7…10 için hızlı ödeme ve tuşlar aynı POS-5 komutuna gider.
+  Kısmi nakit sonrası F9 yalnız kalanı ister. Bekleyen cihaz sonucu adisyonu
+  kapatmaz. Onay açıksa hızlı yöntemde de sorulur. Marş, nakit hesaplayıcı,
+  terminal rolü ve ödeme sonrası PIN veya masa seçimi korunur.
+- A·S-03/11 ve D·S1…4 için cari menüsü ve geçmiş bağlandı. Silinen, başarısız
+  ve bekleyen ödemeler tahsilata eklenmez. Cihazda iptali beklenen tutar
+  sonuç gelene kadar sayılır. Bahşiş ve iadeler ayrıca görünür. Gerekçeli
+  yeniden açma ve iade POS-5 komutlarını, kopya fiş POS-6 kuyruğunu kullanır.
+  Kardo'ya göre fazlamız, adreste saklanan süzgeçler, ödeme farkı ve yetki
+  denetimiyle birlikte geçmişten işlem yapabilmek.
+- D·E1…6 ve C·P3-17 kapsamında ödenmiş kalem koruması ile günlük sınır,
+  ciro dışı ürünler ve masa ayarları birlikte korunur.
+
+### Varsayımlar ve devir
+
+D1a önce gireceği için `fast_payment` ve `shortcut` sütunlarını yalnız
+`0800` göçü ekler. Yeni göç yok. POS-5'in `0700` göçünün henüz uygulanmadığı
+varsayıldı. Önceki sürüm uygulanmış bir ortam varsa geçişten önce göç özetini
+ve `shortcut_key` verisini kontrol edin. İki API adı aynı sütuna bağlıdır.
+F7 ödeme ekranına ayrıldı. Eski F7 ataması düzenlenirken panel uyarır,
+kaydedilirse seçilen yeni tuşu yazar veya atamayı kaldırır.
+
+Ödeme onayının varsayılanı POS-5'teki gibi kapalıdır. Açık ayar hızlı
+ödemeye de uygulanır. Eski pakette ayarlar ve yöntem bayrakları yoksa
+F9 kart penceresini açar. Hızlı düğmeler işaretli yöntemleri gösterir.
+Tüm kullanılabilir yöntemlere F7 ile ulaşılır.
+
+### D1 birleşimi için denetim
+
+```sh
+PRISMA_GENERATE_SKIP_AUTOINSTALL=1 CHECKPOINT_DISABLE=1 npm run prisma:generate -w apps/api
+npm run typecheck
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects unit --testPathPattern='src/pos/')
+(cd apps/web && npx --offline vitest run src/pages/pos/ src/pages/panel/pos/ src/lib/pos src/pages/panel/receipts.test.tsx src/pages/staff/myStaffPoints.test.tsx --maxWorkers=3)
+```
+
+Prisma istemcisi üretildi. API ve web tür denetimleri geçti. API'de 39 dosyada
+335 birim testi, web'de 36 dosyada 565 test geçti. Çakışma işareti taraması
+ve `git diff --check` temiz. Git dizininde çözüm işaretleme yöneticiye bırakıldı.
+
+### Birleşimde çözülen dosyalar
+
+- `apps/api/src/pos/` `payment-methods.service.ts`, `pos.dto.ts`, `pos.parts.ts`, `settings.ts`, `tickets.service.ts`
+- `apps/api/test/` `pos-catalog-extras.e2e-spec.ts`
+- `apps/web/src/lib/` `posFloor.ts`, `posPanel.ts`
+- `apps/web/src/pages/panel/pos/` `PosPaymentMethodsPage.tsx`, `SettingsEditor.tsx`, `posPanel.test.tsx`, `settingsLayers.ts`
+- `apps/web/src/pages/pos/` `PaymentDialog.tsx`, `SaleScreen.tsx`, `TicketPanel.tsx`, `TopBar.tsx`
+- `docs/` `pos-devir.md`, `pos-kardo-cizelge.md`
+
+### Bağlantı, test ve belge için ayrıca değişen dosyalar
+
+- `apps/api/prisma/` `schema.prisma`
+- `apps/api/prisma/migrations/20270301000700_pos_5_odeme/` `migration.sql`
+- `apps/api/src/pos/` `d1a.controller.ts`, `d1a.spec.ts`, `payments.ts`, `pos.controller.ts`, `receipts.service.ts`
+- `apps/api/test/` `pos-d1a.e2e-spec.ts`
+- `apps/web/src/lib/` `posD1a.ts`, `posPayments.ts`
+- `apps/web/src/pages/panel/pos/` `posPaymentOrder.test.tsx`, `posPayments.test.tsx`, `posSalonExtras.test.tsx`
+- `apps/web/src/pages/pos/` `HistoryScreen.tsx`, `PosD1a.test.tsx`, `TerminalApp.tsx`
+- `apps/web/src/pages/pos/payment/` `PaymentScreen.test.tsx`, `paymentModel.ts`, `usePayments.tsx`
+- `docs/` `pos-5.md`, `pos-d1a.md`, `pos-plan.md`
+
 ## Ana dal birleşimi için uygulama planı
 
 1. D·P2, D·S7, D·A1 ve A·P-87 için iki dalın şema, yetki, onay, ayar ve menü kayıtlarını birleştir.
@@ -137,7 +212,7 @@ Bekleyen marş şartı ana dal birleşiminde POS-6 ile bağlandı.
 
 `PosTicketLine`: `paidQuantity`, `paidAmount`, `refundedQuantity`.
 
-`PosPaymentMethod`: `provider`, `fastPayment`, `shortcutKey` (F1–F12, işletmede tekil), `loyaltyAllowed`, `allowTip`.
+`PosPaymentMethod`: `provider`, `fastPayment`, `shortcut` (API ayrıca `shortcutKey` döndürür, işletmede tekil), `loyaltyAllowed`, `allowTip`.
 
 `LedgerParty`: `posAccount`, `allowNegative`, `creditLimit`.
 
@@ -496,6 +571,15 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 
 ## Yapılmayanlar
 
+D1 birleşiminde PostgreSQL ve port gerektiren uçtan uca testler çalıştırılmadı.
+Hesap yalıtımı ve iki kısayol adının ortak davranışı `pos-d1a.e2e-spec.ts`
+içinde sınanır. Yönetici `TEST_ADMIN_URL` tanımlayarak aşağıdaki komutu çalıştırabilir.
+Gerçek cihaz, mali belge ve dış servis kullanılmadı. Diğer POS-5 açıkları tabloda.
+
+```sh
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects db --testPathPattern='test/pos-.*[.]e2e-spec[.]ts$')
+```
+
 | Madde | Neden | Nerede kapanacak |
 | --- | --- | --- |
 | Cari tahsilatın kasa kapanışına "cari tahsilat" kalemi olarak düşmesi | Kasa oturumu ve kapanışın POS verisiyle dolması POS-8'in işi; tahsilat `PosAccountEntry`'de yöntemiyle hazır. | POS-8 |
@@ -511,7 +595,6 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 | Ortalamadan cari/ikram hariç tutma | Ayar saklanıyor; adisyon ortalaması raporu POS-8'de. | POS-8 |
 | Tükendi sayacı (kalan adet) | Panelde kalem geri alınınca sayaç geri düşmez. | Sonraki tur |
 | Sadakat kazanımının iadede geri alınması | Asıl kazanım silinmez; iade fişine bağlı `ADJUST` hareketiyle düşülür. | Bilinçli |
-| Yeni denetim (audit) işlem adları | Eklenmedi; yöntem sırası `pos.payment_method_updated`, rapor dışa aktarma `report.exported` ile yazılıyor. POS işlemleri olay günlüğünde. | Gerekirse sonraki tur |
 | "Puan ile satışlar" raporunda müşteri puanı | Rapor yalnız personel puanı (Kardo'da da Çalışan Raporları altında); müşteri puanı kullanımı sadakat hareketlerinde ve "Loyalty ürünleri"nde. | Bilinçli |
 | D·A1 "POS entegrasyon tipi" (Yok/Ingenico/Hugin) | ÖKC entegrasyonu. | POS-9 |
 | Yöntemin `printReceipt` bayrağıyla bağımsız çıktı | POS-6 kapanış kuralıyla önceliği tanımlı değil. Çift fiş üretmemek için masa ve hızlı satış kuralları korunuyor. | Yazdırma politikası netleşince |
@@ -519,7 +602,6 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 | Pakette yönteme göre çekmece, parçalı tahsilat, cari ve iade | Paket sürücüsü tek kanal ve tek doğrulanmış toplam sağlıyor. Yöntem eşlemesi ve iade sözleşmesi yok. | POS-7 |
 | Paket mutfağı, kurye ve mali belge sürücüleri | Paket ödeme kaydı bağlandı. Bu dış bağlantılar ödeme birleşiminin kapsamını aşıyor. | POS-6/7/9 |
 | Veritabanı ve test sitesi doğrulaması | Bu çalışma ortamında bağlantı ve port açma yok. Komut ve adımlar yukarıda. | Yönetici |
-| Adisyon panelinde hızlı ödeme düğmelerinin panel sırasına uyması | Ödeme ekranı paket sırasını izliyor; adisyon panelindeki düğmeler hâlâ türe göre dizili (`TicketPanel.tsx`). | Sonraki tur |
 | Hazır "Ödenmez" ve "Sadakat" sistem yöntemleri, adı kilitli | Türler var, yöntem panelde eklenir (demo verisi ekler); hazır gelmez, adı değiştirilebilir. | Sonraki tur |
 
 ## POS-6 ve sonraki aşamalar için notlar

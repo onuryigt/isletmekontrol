@@ -23,10 +23,9 @@ ALTER TABLE "pos_menu_item_prices" ADD COLUMN     "staff_points" INTEGER;
 
 -- AlterTable
 ALTER TABLE "pos_payment_methods" ADD COLUMN     "allow_tip" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN     "fast_payment" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN     "loyalty_allowed" BOOLEAN NOT NULL DEFAULT true,
-ADD COLUMN     "provider" TEXT,
-ADD COLUMN     "shortcut_key" TEXT;
+ADD COLUMN     "provider" TEXT;
+-- fast_payment ve tekil shortcut sütunları D1a (0800) göçünde.
 
 -- AlterTable
 ALTER TABLE "pos_tickets" ADD COLUMN     "party_id" UUID,
