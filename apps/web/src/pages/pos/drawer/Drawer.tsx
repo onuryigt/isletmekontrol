@@ -4,7 +4,8 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
-import { OpenList, Report, Result, Timeline, wrap, ZReport } from './Report';
+import { DrawerHistory } from './DrawerHistory';
+import { OpenList, Report, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
@@ -142,7 +143,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
           </Box>
           {stats && <Report data={stats}/>}
         </Stack>}
-        {view === 'history' && <Timeline rows={state.timeline} tz={state.timezone}/>}
+        {view === 'history' && <DrawerHistory rows={state.timeline} tz={state.timezone}/>}
         {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
           <Stack spacing={2}>
             {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport z={state.fiscalZ}/> :

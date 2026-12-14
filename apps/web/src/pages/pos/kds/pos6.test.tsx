@@ -9,7 +9,7 @@ import { device } from '../deviceScreen';
 import { KgDialog } from '../QuantityDialogs';
 import { PinScreen } from '../PinScreen';
 import type { PosSettingsValues } from '../../../lib/posFloor';
-import { KitchenEvents, DrawerShortcut, KitchenTools, type Summary } from './TerminalKitchen';
+import { CallBadge, useKitchenTicket, KitchenEvents, DrawerShortcut, KitchenTools, type Summary } from './TerminalKitchen';
 import type { PosApi } from '../posApi';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
 import { KdsPage } from './KdsPage';
@@ -229,7 +229,7 @@ it('elle zil numarası ve hesap fişi doğrudan kasadan, belirsiz teslim uyarıs
 it('masa ve adisyon çekmece kısayolu yetkiyle açılır ve gerekçeyi gönderir', async () => {
   const post = vi.fn().mockResolvedValue({ ok: true });
   const get = vi.fn().mockResolvedValue({ printers: [], canOpenDrawer: true });
-  const api = { kitchenGet: get, kitchenPost: post, streamHeaders: () => ({}) } as unknown as PosApi;
+  const api = { kitchenGet: get, kitchenPost: async (...args: unknown[]) => post(...args), streamHeaders: () => ({}) } as unknown as PosApi;
   render(<KitchenEvents api={api} settings={{} as PosSettingsValues}><DrawerShortcut /></KitchenEvents>);
   expect(screen.queryByText('Çekmece aç')).toBeNull();
   await tick();
@@ -247,4 +247,77 @@ it('PIN öncesi mutfak kısayolunu yalnız KDS terminalinde gösterir', async ()
   expect(screen.getByText('Mutfak ekranını aç')).toHaveAttribute('href', '/mutfak');
   view.rerender(<MemoryRouter><PinScreen {...props} home={{ ...home, settings: undefined }} /></MemoryRouter>);
   expect(screen.queryByText('Mutfak ekranını aç')).toBeNull();
+});
+
+it('X-06/15 · bildirimin kartı son seçimden itibaren tam iki saniye vurgulanır', async () => {
+  vi.spyOn(device, 'get').mockResolvedValue({ ...state, notifications: [{ itemId: item.id, orderId: order.id, name: item.name, number: '15', kind: 'CHANGE' }] });
+  render(<KdsPage />);
+  await tick();
+  fireEvent.click(screen.getByText(/Bildirimler/));
+  const focus = () => fireEvent.click(screen.getByText(/Değişti/));
+  focus();
+  await tick(900);
+  focus();
+  await tick(1999);
+  expect(document.getElementById('kart')).toHaveAttribute('aria-current', 'true');
+  await tick(1);
+  expect(document.getElementById('kart')).not.toHaveAttribute('aria-current');
+});
+
+it('X-19/05 · kesintide kaçan bir değişikliği ve yeni kartı sayar, tekrarında çift bildirim üretmez', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  render(<KdsPage />);
+  await tick();
+  silent = true;
+  const note = { itemId: item.id, orderId: order.id, at: '2026-06-01T12:00:05Z', name: item.name, number: '15', kind: 'CHANGE' };
+  get.mockResolvedValue({ ...state, notifications: [note], orders: [order, { ...order, id: 'iki', number: '16' }] });
+  await tick(8000);
+  expect(screen.getByText(/Kesintide bulunan bildirim: 2/)).toHaveTextContent('Çorba değişti · Yeni sipariş · #16');
+  fireEvent.click(screen.getByRole('button', { name: /close|kapat/i }));
+  await tick(6000);
+  event('hello');
+  await tick();
+  expect(screen.queryByText(/Kesintide bulunan/)).toBeNull();
+});
+
+it('B·S8/12 · masayı açınca yalnız o masanın hazır rozeti kalkar', async () => {
+  const api = { kitchenGet: async () => ({}), kitchenPost: async () => ({}), streamHeaders: () => ({}) } as unknown as PosApi;
+  function Table({ open }: { open: boolean }) {
+    useKitchenTicket(api, open ? { id: 't', tableId: 'm', lines: [] } as unknown as Ticket : null, false, null);
+    return <><CallBadge id="m" /><CallBadge id="n" /></>;
+  }
+  const page = (open: boolean) => <KitchenEvents api={api} settings={{} as PosSettingsValues}><Table open={open} /></KitchenEvents>;
+  const view = render(page(false));
+  await tick();
+  event('course_ready', { data: { tableId: 'm', courseName: 'Çorba' } });
+  event('course_ready', { data: { tableId: 'n', courseName: 'Tatlı' } });
+  await tick();
+  expect(screen.getByText('Çorba hazır')).toBeVisible();
+  view.rerender(page(true));
+  await tick();
+  expect(screen.queryByText('Çorba hazır')).toBeNull();
+  expect(screen.getByText('Tatlı hazır')).toBeVisible();
+});
+
+it('B·S8/11 ve E·S-02/08 · marşsız grup önce gelir, adisyon seçili ekrana gönderilir', async () => {
+  const post = vi.fn().mockResolvedValue({});
+  const api = { kitchenGet: async () => ({ displays: [{ id: 'ekran', name: 'Tezgâh' }] }), kitchenPost: async (...args: unknown[]) => post(...args), streamHeaders: () => ({}) } as unknown as PosApi;
+  const ticket = { id: 't', tableId: 'm', lines: [] } as unknown as Ticket;
+  function Table() {
+    useKitchenTicket(api, ticket, false, null);
+    return <KitchenTools api={api} ticket={ticket} send={vi.fn()} disabled={false} open toggle={vi.fn()} summary={{
+      ticketId: 't', coursesEnabled: true, courses: [], courseNames: ['İlk'], callNumberMode: 'AUTO',
+      print: { pending: 0, printed: 0, failed: 0, noBridge: false, failures: [] }, lines: [
+        { lineId: 'a', quantity: 1, name: 'Su', course: null, status: 'SENT', sent: true },
+        { lineId: 'b', quantity: 1, name: 'Çorba', course: 1, status: 'SENT', sent: true },
+      ]
+    }} />;
+  }
+  render(<KitchenEvents api={api} settings={{} as PosSettingsValues}><Table /></KitchenEvents>);
+  await tick();
+  expect(screen.getByText('Marşsız').compareDocumentPosition(screen.getByText('İlk'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: /Müşteri ekranı/ }));
+  fireEvent.click(screen.getByRole('option', { name: 'Tezgâh' }));
+  await tick(100);
+  expect(post).toHaveBeenCalledWith('customer-display/push', { mode: 'CART', ticketId: 't', displayId: 'ekran' });
 });

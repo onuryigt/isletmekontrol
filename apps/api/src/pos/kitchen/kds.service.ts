@@ -362,7 +362,7 @@ export class PosKdsService {
   /** Garsonun adisyon mutfak özeti: kalem durumu, marşlar, zil numarası, yazdırma rozeti. */
   async ticketKitchen(ctx: StaffCtx, ticketId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
+      const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ course: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };
       const ids = t.lines.map((l) => l.id);

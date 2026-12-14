@@ -1,4 +1,4 @@
-import { checkLocation, kitchenOpen, menuPdf, menuToken, readToken, ticketToken, validTicketToken } from './menu';
+import { businessToken, readBusiness, checkLocation, kitchenOpen, menuPdf, menuToken, readToken, ticketToken, validTicketToken } from './menu';
 
 describe('Masa menüsü', () => {
   const before = process.env.JWT_SECRET;
@@ -10,6 +10,12 @@ describe('Masa menüsü', () => {
     expect(token).toBe(menuToken(s));
     expect(readToken(token)).toEqual(s);
     for (const part of Object.values(s)) expect(() => readToken(token.replace(part, 'başka'))).toThrow();
+  });
+  it('X-23/01 · işletme kodu şube ve masa kodlarından ayrıdır, başka hesaba taşınamaz', () => {
+    const token = businessToken('hesap', 'işletme');
+    expect(readBusiness(token)).toEqual({ accountId: 'hesap', businessId: 'işletme' });
+    expect(() => readBusiness(token.replace('hesap', 'başka'))).toThrow();
+    expect(() => readToken(token)).toThrow();
   });
   it('adisyon değişir veya süre dolarsa eski menü sipariş gönderemez', () => {
     const token = ticketToken('masa-1', 1000);

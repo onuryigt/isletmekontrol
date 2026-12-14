@@ -281,8 +281,9 @@ function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
       <DocumentList rows={d.documents.filter(r=>!id || r.ticketId===id)}/>
     </Section>
     <Section title="Vergi daireleri">
-      <form onSubmit={submit(v=>void save('office',{city:v('city'),name:v('name'),version:Number(v('version'))},'post'))}>
+      <form onSubmit={submit(v=>void save('office',{code:v('code') || undefined,city:v('city'),name:v('name'),version:Number(v('version'))},'post'))}>
         <Box sx={grid}><TextField required label="Şehir" name="city"/><TextField required label="Vergi dairesi" name="name"/>
+          <TextField label="Vergi dairesi kodu" name="code" slotProps={{htmlInput:{pattern:"[0-9]{1,12}"}}}/>
           <TextField required type="number" label="Sürüm" name="version"/><Button type="submit">Daire ekle</Button></Box>
       </form>
     </Section>

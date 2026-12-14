@@ -15,7 +15,7 @@ type Item = {
   tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   slots: { id: string; name: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
-export type Menu = { session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
+export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
@@ -68,14 +68,33 @@ function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; se
       {quick && <button id="quick-order" disabled={busy}>Garson onayına gönder</button>}</div>
   </form>;
 }
+type BranchMenu = { name: string; branches: { name: string; token: string }[] };
+export function BranchChoices({ menu }: { menu: BranchMenu }) {
+  return <main className="p7 full"><div className="guest stack">
+    <h1>{menu.name}</h1><h2>Şube seçin</h2>
+    {menu.branches.map(b => <a className="link card" key={b.token} href={'#' + b.token}>{b.name}</a>)}
+    <p>Sipariş için masadaki kodu okutun.</p>
+  </div></main>;
+}
 export default function MobileMenu() {
+  const [token, setToken] = useState(() => window.location.hash.slice(1));
+  useEffect(() => {
+    const changed = () => setToken(window.location.hash.slice(1));
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  return <LinkedMenu key={token} token={token} />;
+}
+
+function LinkedMenu({ token }: { token: string }) {
   const api = useMemo<Client>(() => {
     const client = createApi({ getAccountId: () => null, getToken: () => null });
-    const init = { account: false, headers: { 'x-menu-token': window.location.hash.slice(1) } };
+    const init = { account: false, headers: { 'x-menu-token': token } };
     return { get: path => client.get('/pos/qr' + path, init), post: (path, body) => client.post('/pos/qr' + path, body, init) };
-  }, []);
-  const { data, error, refresh } = useRead<Menu>(api, '');
+  }, [token]);
+  const { data, error, refresh } = useRead<Menu | BranchMenu>(api, '');
   if (!data) return <main className="p7 full"><h1>Menü</h1>{error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p> : 'Yükleniyor…'}</main>;
+  if ('branches' in data) return <BranchChoices menu={data} />;
   return <GuestMenu menu={data} api={api} />;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
@@ -150,6 +169,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}
+      {canOrder && !!m.minimum && q.showRequestPrice && <p>En az sepet tutarı · {fmtMoney(m.minimum)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 4 }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!cart.length && <section className="card stack basket">

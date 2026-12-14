@@ -271,6 +271,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosFiscalDocument: 'accountId',
   PosTaxGroup: 'accountId',
   PosTaxOffice: 'accountId',
+  PosFiscalBuyer: 'accountId',
   PosReceiptTemplate: 'accountId',
   PosReceiptTemplateVersion: 'accountId',
   PosPrintSettings: 'accountId',

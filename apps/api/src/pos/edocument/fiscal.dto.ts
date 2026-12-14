@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsIP, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsIP, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 export const brands = ['Ingenico', 'Pavo', 'inPos', 'Beko', 'Hugin', 'PayGo', 'Beko Cloud', 'Pay.nl'];
 const modes = ['auto', 'ask', 'skip'];
@@ -54,6 +54,7 @@ export class LinkDto {
   @IsOptional() @IsUUID() groupId?: string;
 }
 export class OfficeDto {
+  @IsOptional() @IsString() @Matches(/^\d{1,12}$/) code?: string;
   @IsString() @Matches(/\S/) @Length(1,80) city!: string;
   @IsString() @Matches(/\S/) @Length(1,100) name!: string;
   @IsInt() @Min(1) @Max(99999999) version!: number;
@@ -61,10 +62,23 @@ export class OfficeDto {
 export class BuyerDto {
   @IsString() @Length(0,40) taxId!: string;
 }
-export class DocumentDto extends BuyerDto {
-  @IsIn(['ARCHIVE','INVOICE','ADDITION']) kind!: string;
-  @IsOptional() @IsString() @Length(0,140) name?: string;
+export class RecipientDto extends BuyerDto {
+  @IsOptional() @IsString() @Length(1,60) firstName?: string;
+  @IsOptional() @IsString() @Length(1,60) middleName?: string;
+  @IsOptional() @IsString() @Length(1,60) lastName?: string;
+  @IsOptional() @IsString() @Length(1,140) title?: string;
+  @IsOptional() @IsString() @Matches(/^0[2-5]\d{9}$/) phone?: string;
+  @IsOptional() @IsEmail() @Length(3,254) email?: string;
+  @IsOptional() @IsString() @Length(1,80) city?: string;
+  @IsOptional() @IsString() @Length(1,80) district?: string;
+  @IsOptional() @IsString() @Length(1,80) country?: string;
+  @IsOptional() @IsString() @Length(1,400) address?: string;
   @IsOptional() @IsUUID() officeId?: string;
+}
+export class DocumentDto extends RecipientDto {
+  @IsIn(['ARCHIVE','INVOICE','ADDITION']) kind!: string;
+  // Önceki terminal sürümlerinin şirket unvanı.
+  @IsOptional() @IsString() @Length(0,140) name?: string;
 }
 class ExceptionLine {
   @IsUUID() id!: string;

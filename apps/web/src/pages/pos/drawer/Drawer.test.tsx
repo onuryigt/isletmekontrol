@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Drawer, type DrawerView } from './Drawer';
-import { PulseCard, paymentsCsv } from './Panel';
+import { ClosingLink, PulseCard, paymentsCsv } from './Panel';
 import { Report, Timeline, ZReport } from './Report';
 import { FiscalZ, kurus, localInput, Pulse, State, Stats } from './types';
 import type { PosApi } from '../posApi';
@@ -147,4 +147,21 @@ describe('Kasa ekranı', () => {
     expect(kurus('0,29')).toBe(29);
     expect(() => kurus('1.999')).toThrow();
   });
+});
+
+it('D·S5/12 · Z kaydı sayımın iş gününü saat dilimi dönüşümü olmadan finans formuna taşır', () => {
+  render(<ClosingLink branchId="sube" businessDate="2026-01-02T00:00:00.000Z" />);
+  expect(screen.getByRole('link')).toHaveAttribute('href', '/panel/finans/kasa-kapanisi?sube=sube&gun=2026-01-02');
+});
+
+it('D·S6/02 · satışsız istekler süzülür, başarısız istek açılmış sayılmaz', async () => {
+  show('history', { timeline: [
+    { id: '1', kind: 'OPEN', actor: 'İlk görevli', createdAt: from, amount: 0 },
+    { id: '2', kind: 'NO_SALE', actor: 'İkinci görevli', createdAt: from, amount: 0, terminal: 'Ön kasa', status: 'OK', note: 'Bozuk para' },
+    { id: '3', kind: 'NO_SALE', actor: 'İkinci görevli', createdAt: from, amount: 0, status: 'NO_BRIDGE' },
+  ] });
+  fireEvent.click(await screen.findByText(/1 açılış \/ 2 istek/));
+  expect(screen.getByText('Ön kasa · Bozuk para · Açıldı')).toBeVisible();
+  expect(screen.getByText('Köprü yok')).toBeVisible();
+  expect(screen.queryByText('İlk görevli')).toBeNull();
 });

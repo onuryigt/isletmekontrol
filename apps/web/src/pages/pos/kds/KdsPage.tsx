@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { POS_KDS_NIGHT } from '../../../design/tokens';
 import { DeviceScreen, device, ring, useClock } from '../deviceScreen';
@@ -19,12 +19,19 @@ function Kitchen() {
   const [sound, setSound] = useState<boolean>();
   const [individual, setIndividual] = useState(true);
   const [panel, setPanel] = useState(false);
-  const [focus, setFocus] = useState('');
+  const [focus, setFocus] = useState<{ id: string }>();
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<{ ids: string[]; status: string }>();
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
   const { data, error: readError, offline, received, reload, notice, dismiss } = useKitchen(station, done, sound);
+  const visible = !!focus && data?.orders.some(o => o.id === focus.id);
+  useEffect(() => {
+    if (!focus || !visible) return;
+    document.getElementById(focus.id)?.scrollIntoView?.({ block: 'center' });
+    const timer = setTimeout(() => setFocus(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [focus, visible]);
   async function mark(items: Item[], status: string, order?: Order) {
     if (pending) return;
     setPending({ ids: items.map(i => i.id), status });
@@ -87,9 +94,7 @@ function Kitchen() {
       <Button onClick={() => setPanel(false)}>Kapat</Button>
       {data?.notifications.map(n => <Button color="error" key={n.itemId} onClick={() => {
         if (n.kind === 'VOID' && !data.orders.some(o => o.id === n.orderId)) setDone(true);
-        setFocus(n.orderId);
-        setTimeout(() => document.getElementById(n.orderId)?.scrollIntoView?.({ block: 'center' }), 250);
-        setTimeout(() => setFocus(''), 2250);
+        setFocus({ id: n.orderId });
       }}>#{n.number} · {n.name} · {n.kind === 'VOID' ? 'İptal' : 'Değişti'} {n.note}</Button>)}
     </Paper>}
     {data?.heldCourses.map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
@@ -101,7 +106,7 @@ function Kitchen() {
         const color = age === null ? 'success.main' : age >= (s?.targetMinutes ?? 10) * 60 ? 'error.main' : age >= (s?.warnMinutes ?? 5) * 60 ? 'warning.main' : 'primary.main';
         const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
-        return <Paper key={o.id} id={o.id} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
+        return <Paper key={o.id} id={o.id} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
           <Stack {...toolbar} justifyContent="space-between">
             <Typography variant="h5">#{o.number} {o.tableName}</Typography>
             {age !== null && <Typography variant="h6">{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}

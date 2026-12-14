@@ -41,6 +41,7 @@ describe('POS-8 gün sonu ve finans kapanışı', () => {
     expect(result.system).toMatchObject({ card: 2000, cash: 8800, expenses: 500, collections: 300 });
     const form = (await panel.get('/finance/closings/form').query({ branchId: A.branchId, businessDate: state.day }).expect(200)).body;
     expect(form.closing).toMatchObject({ openingFloat: 10000, countedCash: 8800, system: { total: 2000 }, totalDiff: 0 });
+    expect(form.closing.lines).toContainEqual(expect.objectContaining({ kind: 'CARD', declared: 2000 }));
     expect(form.cashExpensesTotal).toBe(500);
     const path = '/finance/closings/' + result.closingId;
     await panel.post(path + '/approve').send({}).expect(200);

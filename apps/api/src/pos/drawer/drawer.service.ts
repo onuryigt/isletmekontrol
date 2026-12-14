@@ -33,13 +33,19 @@ async function log(tx: Tx, ctx: StaffCtx, session: PosDrawerSession | null, kind
     kind, amount, reason: note, reference, detail: detail ? json(detail) : undefined } });
 }
 
-async function history(tx: Tx, branchId: string, from: Date, to: Date) {
+async function history(tx: Tx, accountId: string, branchId: string, from: Date, to: Date) {
   const createdAt = { gte: from, lt: to };
   const moves = await tx.posCashMovement.findMany({ where: { branchId, createdAt },
     select: { id: true, kind: true, amount: true, actor: true, reason: true, createdAt: true } });
-  const commands = await tx.posDeviceCommand.findMany({ where: { branchId, createdAt, reason: 'NO_SALE', type: 'DRAWER_OPEN' } });
+  const commands = await tx.posDeviceCommand.findMany({ where: { accountId, branchId, createdAt, reason: 'NO_SALE', type: 'DRAWER_OPEN' } });
+  const terminals = await tx.posTerminal.findMany({
+    where: { accountId, branchId, id: { in: commands.flatMap(c => c.requestedTerminalId ? [c.requestedTerminalId] : []) } },
+    select: { id: true, name: true },
+  });
+  const names = new Map(terminals.map(t => [t.id, t.name]));
   return [...moves, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
-    reason: [c.note, c.status].join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
+    status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),
+    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
 }
 
 @Injectable()
@@ -95,7 +101,7 @@ export class DrawerService {
         canReport, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
         terminals, control: { ...control, issues: issues.length, offline: await offlineChecks(tx, p) }, expenses, categories, denominations: DENOMINATIONS,
-        timeline: canReport ? await history(tx, branchId, p.from, p.to) : [] };
+        timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [] };
     });
   }
 
@@ -305,7 +311,7 @@ export class DrawerService {
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       return { stats, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
-        timeline: await history(tx, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
+        timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
     }, { timeoutMs: 20000 });
   }
 

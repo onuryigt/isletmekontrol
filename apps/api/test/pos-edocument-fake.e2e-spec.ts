@@ -68,6 +68,33 @@ describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
     expect((await f.api.post(url).send(body).expect(201)).body.number).toBe(doc.number);
   });
 
+  it('A10 · ad ve soyad ayrı zorunlu, iletişim ve adres belge olmadan saklanır, başka hesap görmez', async () => {
+    const identity = { taxId: '19090909018' };
+    const office = (await f.api.post(f.url + '/office').send({ city: 'Örnek', name: 'Deneme', code: '000115', version: 2 }).expect(201)).body;
+    const data = { ...identity, firstName: 'Deneme', middleName: 'İkinci', lastName: 'Alıcı',
+      city: 'Örnek', district: 'Deneme', country: 'Türkiye', address: 'Örnek sokak', officeId: office.id,
+      phone: '05000000000', email: 'deneme@example.invalid' };
+    const save = (body: object) => k.M().post(root + 'buyer/save').send(body);
+    await save({ ...data, lastName: ' ' }).expect(422);
+    await save({ ...data, firstName: undefined }).expect(422);
+    await save({ ...data, email: 'hatalı' }).expect(400);
+    await save({ ...data, phone: '555' }).expect(400);
+    const saved = (await save(data).expect(201)).body.saved;
+    expect(saved).toMatchObject({ ...data, officeCode: '000115', name: 'Deneme İkinci Alıcı' });
+    expect((await f.api.post(f.url + '/buyer').send(identity).expect(201)).body.saved).toEqual(saved);
+    const foreign = await deliveryKit(k.app, 'Başka belge hesabı');
+    expect((await foreign.t.post(root + 'buyer').send(identity).expect(201)).body.saved).toBeNull();
+    await foreign.t.post(root + 'buyer/save').send(data).expect(404);
+    await foreign.api.post(f.url + '/buyer/save').send(data).expect(403);
+    await foreign.api.post('/pos/fiscal/' + foreign.branchId + '/buyer/save').send({ ...data, officeId: undefined, firstName: 'Farklı' }).expect(201);
+    expect((await k.M().post(root + 'buyer').send(identity).expect(201)).body.saved).toEqual(saved);
+    const t = await f.sale();
+    await k.M().post(root + 'document/' + t.id).send({ ...identity, name: 'Tek kutu', kind: 'ADDITION' }).expect(422);
+    await k.M().post(root + 'document/' + t.id).send({ ...data, kind: 'ADDITION' }).expect(201);
+    const result = await k.db.query('SELECT payload FROM pos_fiscal_documents WHERE account_id=$1 AND ticket_id=$2 AND kind=$3', [k.A.accountId, t.id, 'ADDITION']);
+    expect(result.rows[0].payload.buyer).toEqual(saved);
+  });
+
   it('anlık aktarım eksik eşlemede kuyruğa girer, 48 saatlik toplu deneme belge kesmez',async()=>{
     await f.cfg({accounting:'WEGS'});
     const t=await f.sale();await f.pay(t);
