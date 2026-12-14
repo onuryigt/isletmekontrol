@@ -51,7 +51,9 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
   return (
     <>
       {conn.testMode && (
-        <Box sx={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', top: 68, zIndex: (t) => t.zIndex.snackbar + 1, width: 'min(640px, calc(100% - 24px))' }}>
+        // Sol altta (katalog / masa planı üstünde) şerit: üstteki araç çubuklarını ve sağdaki adisyon panelinin düğmelerini örtmez;
+        // Bağlantı paneli ve diyaloglar şeridin üstünde açılır (zIndex: appBar).
+        <Box sx={{ position: 'fixed', left: 16, bottom: 16, zIndex: (t) => t.zIndex.appBar, width: 'min(560px, calc(100vw - 32px))', maxWidth: { md: '60vw' } }}>
           <Alert
             severity="warning"
             variant="filled"
@@ -62,7 +64,7 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
                 Denemeyi bitir
               </Button>
             }
-            sx={{ alignItems: 'center', fontSize: 15 }}
+            sx={{ alignItems: 'center', fontSize: 15, py: 0.25, boxShadow: 3 }}
           >
             Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor
           </Alert>
@@ -75,13 +77,16 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
         onClose={(_, r) => r !== 'clickaway' && closeToast()}
         // Sol altta (katalog üstünde): adisyon panelinin ödeme / Beklet düğmelerini örtmez.
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        // Deneme şeridi alttayken bildirim onun üstünde durur.
+        sx={conn.testMode ? { bottom: { xs: 112, sm: 112 } } : undefined}
       >
         {toast ? (
           <Alert
             severity={toast.severity}
             variant="filled"
             onClose={closeToast}
-            sx={{ minWidth: 320, maxWidth: 560, fontSize: 15, alignItems: 'center' }}
+            // Tablette dar: ortadaki PIN tuş takımını ve sağdaki adisyon panelini örtmesin.
+            sx={{ minWidth: { xs: 0, md: 280 }, maxWidth: { xs: 'calc(100vw - 32px)', md: 300, lg: 560 }, fontSize: 15, alignItems: 'center' }}
             action={
               toast.action === 'conflicts' ? (
                 <Button

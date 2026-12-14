@@ -4,7 +4,7 @@ import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import LockIcon from '@mui/icons-material/Lock';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import { Alert, Box, Button, ButtonBase, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -128,8 +128,10 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
               aria-label={`${s.locked ? `${s.name} (PIN kilitli)` : s.name}${avail ? (avail.ok ? ', çevrimdışı girebilir' : `, çevrimdışı giremez: ${avail.reason}`) : ''}`}
               sx={{
                 width: '100%',
+                height: '100%', // aynı satırdaki kartlar eşit boyda (çevrimdışı notu satır sayısı farklı olabilir)
                 minHeight: 132,
                 flexDirection: 'column',
+                justifyContent: 'flex-start',
                 gap: 1.25,
                 p: 2,
                 borderRadius: '14px',
@@ -154,12 +156,11 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
                 </Stack>
               )}
               {avail && (
-                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: avail.ok ? ds.good : ds.ink3 }}>
-                  {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14 }} />}
-                  <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center' }}>
-                    {avail.ok ? 'Çevrimdışı girebilir' : avail.reason}
-                  </Typography>
-                </Stack>
+                // Simge metnin içinde: uzun neden birkaç satıra bölününce simge ilk satırda kalır, metin ortalanır.
+                <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.35, color: avail.ok ? ds.good : ds.ink3 }}>
+                  {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} />}
+                  {avail.ok ? 'Çevrimdışı girebilir' : avail.reason}
+                </Typography>
               )}
             </ButtonBase>
           </li>
@@ -189,6 +190,7 @@ function PinPad({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const short = useMediaQuery('(max-height: 860px)');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -242,7 +244,8 @@ function PinPad({
   }, [press, onBack]);
 
   return (
-    <Stack alignItems="center" spacing={2.5} sx={{ width: '100%', maxWidth: 380 }}>
+    // Kısa ekranda (768 px tablet + çevrimdışı şeridi) tuş takımı katlanmanın altına düşmesin: aralık ve tuş boyu küçülür.
+    <Stack alignItems="center" spacing={short ? 1.25 : 2.5} sx={{ width: '100%', maxWidth: 380 }}>
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
         {onBack && (
           <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label="Personel seçimine dön" sx={{ minHeight: 44 }}>
@@ -294,6 +297,7 @@ function PinPad({
               aria-label={isOk ? 'Giriş' : isBack ? 'Son haneyi sil' : k}
               sx={{
                 height: 72,
+                '@media (max-height: 860px)': { height: 60 },
                 borderRadius: '14px',
                 fontFamily: FONT_DISPLAY,
                 fontSize: isOk ? 18 : 28,

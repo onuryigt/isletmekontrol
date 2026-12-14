@@ -90,6 +90,13 @@ const EMPTY: TicketView = {
 
 /** Kalemin ekranda gösterilen toplamı (seçimlerle); eski yanıtta yoksa üst satırın toplamı. */
 export const shownTotal = (l: Pick<TicketLine, 'total' | 'displayTotal'>) => l.displayTotal ?? l.total;
+
+/**
+ * Adet yerelde (kuyrukta / gönderilirken) değişince sunucunun net tutarı da ölçeklenir; yoksa eski
+ * net brütten farklı kalır ve ekranda indirim varmış gibi üstü çizili tutar görünür.
+ */
+const scaledNet = (l: Pick<TicketLine, 'netTotal' | 'quantity'>, quantity: number) =>
+  l.netTotal == null ? l.netTotal : l.quantity > 0 ? Math.round((l.netTotal * quantity) / l.quantity) : undefined;
 export const shownUnitPrice = (l: Pick<TicketLine, 'unitPrice' | 'displayUnitPrice'>) => l.displayUnitPrice ?? l.unitPrice;
 
 const NO_GROUPS: ReadonlyMap<string, SaleOptionGroup> = new Map();
@@ -224,9 +231,9 @@ export function applyOptimistic(
         // Seçim değiştiyse ad, fiyat ve alt satırlar yeniden; yalnız adet değiştiyse ölçeklenir.
         if (item && (cmd.options || cmd.components)) {
           const p = configuredLine(item, cmd, groups, quantity);
-          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity) };
+          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity), netTotal: undefined };
         }
-        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), children: scaleChildren(l.children ?? [], quantity) };
+        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), netTotal: scaledNet(l, quantity), children: scaleChildren(l.children ?? [], quantity) };
       });
       touched = true;
     } else if (cmd.type === 'SET_NOTE') {
@@ -238,7 +245,7 @@ export function applyOptimistic(
           ? lines.filter((l) => l.id !== cmd.lineId)
           : lines.map((l) =>
               l.id === cmd.lineId
-                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
+                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity), netTotal: scaledNet(l, cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
                 : l,
             );
       touched = true;

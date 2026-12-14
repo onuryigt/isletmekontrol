@@ -84,7 +84,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
           <Typography fontWeight={700}>{name}</Typography>
           <Typography sx={{ fontWeight: 600 }}>{c.message}</Typography>
           <Typography variant="body2" color="text.secondary">
-            Ne oldu: {entry.staffName}, {timeOf(entry.createdAt)} saatinde "{rt.describe(entry)}" yaptı; sunucu bunu uygulamadı{c.code ? ` (${c.code})` : ''}.
+            Ne oldu: {entry.staffName}, {timeOf(entry.createdAt)} saatinde "{rt.describe(entry)}" yaptı; sunucu bunu uygulamadı.
           </Typography>
         </Box>
       </Stack>
