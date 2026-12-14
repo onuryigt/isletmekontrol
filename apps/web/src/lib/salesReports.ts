@@ -182,7 +182,7 @@ export const FILTER_PARAMS = [
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
-  'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
+  'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -307,7 +307,9 @@ export const productsParam = (keys: string[]) => keys.map(encodeURIComponent).jo
 /** Masa raporunun sekmeleri: masalı ve masasız satışlar. */
 export const TABLE_TABS = [
   { slug: 'tables', label: 'Masalar' },
+  { slug: 'table-history', label: 'Masa geçmişi' },
   { slug: 'tables-none', label: 'Masasız' },
+  { slug: 'takeaway', label: 'Gel-al (Take Away)' },
 ] as const;
 
 /** "Günler yan yana" için hazır gün kümeleri: son 4 haftanın bugünkü günü, son 7 gün. */

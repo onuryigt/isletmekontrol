@@ -28,25 +28,57 @@ export function taxParts(f: ReceiptTax) {
 
 // Aynı satıştaki satır türlerini birleştirirken iptal, zayi ve taslaklardan ciro oluşmaz.
 // Taşınan ve geri alınan satırlar eski masada tekrar sayılmaz.
-export const receiptLines = sql`JOIN LATERAL (
+function linesFor(ticket: Prisma.Sql) {
+  return sql`JOIN LATERAL (
   SELECT l.id, l.name, l.product_key, l.product_code, l.category, l.quantity, l.unit_price,
     l.total, l.gross_total, l.discount_total, l.discount_name, l.discount_reason, l.tax_rate_bp,
     l.treat, l.in_bundle, l.non_revenue, l.staff_ref, l.staff_name, l.note,
-    false AS deleted, false AS waste, NULL::boolean AS sent, NULL::text AS removed_by
+    false AS deleted, false AS waste, NULL::boolean AS sent, NULL::text AS removed_by, false AS draft
   FROM sale_items l WHERE l.account_id=s.account_id AND l.sale_id=s.id
   UNION ALL
   SELECT r.id, r.name, r.product_key, r.product_code, r.category, r.quantity, r.unit_price,
     0, r.total, 0, NULL, NULL, NULL, false, false, false, r.staff_ref, r.staff_name, COALESCE(r.note,r.reason),
-    true, r.waste, r.sent_to_kitchen, r.removed_by_name
+    true, r.waste, r.sent_to_kitchen, r.removed_by_name, false
   FROM sale_removed_items r WHERE r.account_id=s.account_id AND r.sale_id=s.id
   UNION ALL
   SELECT l.id, l.name, l.product_key, l.code, l.category_name, l.quantity, l.unit_price,
     0, l.total, 0, NULL, NULL, l.tax_rate_bp, false, false, false, 'i:' || l.added_by_membership_id::text, l.added_by_name, l.remove_note,
-    true, false, false, l.removed_by_name
+    true, false, false, l.removed_by_name, true
   FROM pos_tickets t JOIN pos_ticket_lines l ON l.account_id=t.account_id AND l.ticket_id=t.id
-  WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id
+  WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND ${ticket}
     AND l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND l.remove_kind='DRAFT'
 ) i ON true`;
+}
+
+export const receiptLines = linesFor(sql`t.sale_id=s.id`);
+
+// Son taslak silinince satış yansıması da kalkar. Fiş kimliği uydurmadan yalnız
+// silinmiş taslakları, adisyonun iş gününde ve aynı kalem süzgeçleriyle göster.
+export function withDraftTickets(account: string, branches: string[], channelKey: string | null) {
+  return sql`FROM (
+    SELECT id, account_id, branch_id, business_id, business_date, sold_at, type::text, status::text,
+      table_key, table_name, receipt_no, external_id, order_type, channel, channel_key, device_key,
+      staff_ref, staff_name, discount_total, discount_name, discount_reason, NULL::uuid AS draft_id
+    FROM sales WHERE account_id=${account}::uuid AND branch_id=ANY(${branches}::uuid[])
+    UNION ALL
+    SELECT NULL::uuid, t.account_id, t.branch_id, t.business_id,
+      COALESCE(t.business_date, (((t.opened_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone,b.timezone,'Europe/Istanbul'))
+        - make_interval(hours => COALESCE(br.day_cutoff_hour, CASE WHEN target.close_hour<target.open_hour THEN target.close_hour END,0)))::date),
+      t.opened_at, 'SALE', CASE t.status WHEN 'PAID' THEN 'COMPLETED' ELSE t.status::text END,
+      'pos:' || t.table_id::text, m.name, 'Taslak ' || t.number::text, t.id::text, t.order_type, 'Satış ekranı', ${channelKey}::text, NULL,
+      'i:' || COALESCE(t.waiter_membership_id,t.opened_by_membership_id)::text,
+      COALESCE(t.waiter_name,t.opened_by_name), 0, NULL, NULL, t.id
+    FROM pos_tickets t
+    JOIN branches br ON br.account_id=t.account_id AND br.id=t.branch_id AND br.business_id=t.business_id
+    JOIN businesses b ON b.account_id=t.account_id AND b.id=t.business_id
+    LEFT JOIN branch_sales_targets target ON target.account_id=t.account_id AND target.branch_id=t.branch_id
+    LEFT JOIN pos_tables m ON m.account_id=t.account_id AND m.branch_id=t.branch_id AND m.id=t.table_id
+    WHERE t.account_id=${account}::uuid AND t.branch_id=ANY(${branches}::uuid[])
+      AND t.sale_id IS NULL AND t.status <> 'MERGED'
+  ) s JOIN branches br ON br.account_id=s.account_id AND br.id=s.branch_id
+      JOIN businesses b ON b.account_id=s.account_id AND b.id=s.business_id
+  ${linesFor(sql`(t.sale_id=s.id OR (t.id=s.draft_id AND t.sale_id IS NULL))`)}`;
+}
 
 export function kitchenLabel(deleted: boolean, sent: boolean | null) {
   if (!deleted) return 'Onaylandı';
