@@ -13,7 +13,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import type { PosSettingsValues } from '../../lib/posFloor';
-import { errorCode, noteRequired, opsErrorText, type OpsReason, reasonError, type ReasonKind } from '../../lib/posTicketOps';
+import { coveredByTicketNote, errorCode, noteRequired, opsErrorText, type OpsReason, reasonError, type ReasonKind } from '../../lib/posTicketOps';
 import { Kbd, QtyStepper, useFocusRing } from './ui';
 
 export interface ReasonMode {
@@ -38,6 +38,7 @@ export function ReasonDialog({
   initialKind,
   reasons,
   settings,
+  ticketNote,
   reasonOptional,
   quantity,
   effect,
@@ -54,6 +55,8 @@ export function ReasonDialog({
   initialKind?: ReasonKind;
   reasons: Partial<Record<ReasonKind, OpsReason[]>>;
   settings?: Partial<PosSettingsValues>;
+  /** d1c: adisyon notu (varsa ayarın açıklama zorunluluğunu karşılar). */
+  ticketNote?: string | null;
   /** Sebep isteğe bağlı mı (gönderilmemiş kalemin iptali, taslak adisyonun iptali). */
   reasonOptional?(kind: ReasonKind): boolean;
   /** Kısmi adet: tam sayı adetli kalemde. */
@@ -88,7 +91,8 @@ export function ReasonDialog({
   const options = useMemo(() => override[kind] ?? reasons[kind] ?? [], [override, reasons, kind]);
   const optional = !!reasonOptional?.(kind);
   // Sebep verilmezse sunucu açıklamayı da sormaz (isteğe bağlı sebepte).
-  const needsNote = (reason !== null || !optional) && (forceNote.has(kind) || noteRequired(kind, reason, options, settings));
+  const needsNote = (reason !== null || !optional) && (forceNote.has(kind) || noteRequired(kind, reason, options, settings, ticketNote));
+  const viaTicketNote = !forceNote.has(kind) && !note.trim() && coveredByTicketNote(kind, reason, options, settings, ticketNote);
   const missingReason = !optional && !reason;
   const missingNote = needsNote && !note.trim();
   const q = quantity ? qty : 1;
@@ -238,6 +242,11 @@ export function ReasonDialog({
             error={tried && missingNote}
             helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : `${note.length}/200`}
           />
+          {viaTicketNote && (
+            <Typography role="note" aria-label="Açıklama yerine adisyon notu" variant="body2" sx={{ color: 'text.secondary', mt: -1 }}>
+              Açıklama zorunlu; boş bırakırsanız adisyon notu açıklama olarak yazılır: “{ticketNote!.trim()}”
+            </Typography>
+          )}
 
           {fx && (
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>

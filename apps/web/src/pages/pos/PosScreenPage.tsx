@@ -26,6 +26,7 @@ import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
+import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { TerminalApp } from './TerminalApp';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
@@ -100,18 +101,57 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const lock = useCallback(() => {
-    // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa (ya da kesikse)
-    // iptal ertelenir: jeton kuyruk gönderilince / bağlantı gelince iptal edilir. Kuyruk ve jeton kaydı kalır.
-    if (sessionRef.current && rt.staff) rt.revokeOnLock(rt.staff.membershipId, sessionRef.current);
+  const lock = useCallback((userInitiated = false) => {
+    // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa iptal ertelenir
+    // (kuyruk o jetonla gönderilince / bağlantı gelince yapılır); kuyruk ve jeton kaydı kalır.
+    const token = sessionRef.current;
+    const member = rt.staff?.membershipId;
+    if (token && member && rt.hasQueuedFor(member)) rt.revokeOnLock(member, token);
+    else if (!userInitiated && token) void api.logout().catch(() => undefined);
     writeStaffSession(null);
     sessionRef.current = null;
     rt.onLock(); // kuyrukta işi olmayan personelin jetonu da silinir
     setSession(null);
     setReload((n) => n + 1); // personel listesi (kilitli PIN'ler) tazelensin
-  }, [rt]);
+  }, [rt, api]);
+
+  // D1-13: "Kilitle" ve hareketsizlik kilidi oturumu sunucuda da bitirir;
+  // ağ yoksa ekran yine kilitlenir, bitirme isteği ilk bağlantıda gönderilir.
+  const isNetwork = useCallback((err: unknown) => classifyPosError(err) === 'network', []);
+  const userLock = useCallback(() => {
+    const token = sessionRef.current;
+    const member = rt.staff?.membershipId;
+    // POS-10a: kuyrukta işi varsa iptali çalışma ortamı erteler (lock içinde); yoksa D1-13 yolu.
+    const deferred = !!(token && member && rt.hasQueuedFor(member));
+    lock(true);
+    if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
+  }, [lock, api, isNetwork, rt]);
+  const flushing = useRef<Promise<unknown> | null>(null);
+  useEffect(() => {
+    if (!deviceToken) return;
+    // Tek uçuş: tarayıcının "online" olayı ve bağlantı izleyicisi aynı anda tetikleyebilir.
+    const flush = () => {
+      if (flushing.current) return;
+      flushing.current = flushSessionEnds(api.endSession, isNetwork).finally(() => {
+        flushing.current = null;
+      });
+    };
+    flush();
+    window.addEventListener('online', flush);
+    // POS-10a: "Wi-Fi var internet yok" sonrası dönüş de (tarayıcının online olayı gelmez).
+    let was = rt.conn.state;
+    const off = rt.conn.subscribe((s) => {
+      if (was === 'offline' && s.state !== 'offline') flush();
+      was = s.state;
+    });
+    return () => {
+      window.removeEventListener('online', flush);
+      off();
+    };
+  }, [api, deviceToken, isNetwork, rt]);
 
   const unpair = useCallback(() => {
+    clearSessionEnds();
     writeTerminalToken(null);
     writeStaffSession(null);
     tokenRef.current = null;
@@ -286,9 +326,9 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
   } else if (!session) {
-    screen = <PinScreen api={api} key={reload} home={home} login={login} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
+    screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {
-    screen = <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={lock} idleMs={idleMs} retryDelays={retryDelays} />;
+    screen = <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
   return (

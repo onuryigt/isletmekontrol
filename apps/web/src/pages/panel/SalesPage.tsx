@@ -321,7 +321,12 @@ function Kpis({ data }: { data: SalesSummary }) {
       </Typography>
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label="Net ciro" value={fmtMoney(t.net)} {...changeProps(c?.change.net, cmpNote)} note={changeNote(c?.change.net, cmpNote, t.returns ? `iadeler ${fmtMoney(t.returns)}` : undefined)} />
+          <StatTile
+            label="Net ciro"
+            value={fmtMoney(t.net)}
+            {...changeProps(c?.change.net, cmpNote)}
+            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns)}` : '', t.nonRevenue ? `ciro dışı ${fmtMoney(t.nonRevenue)} hariç` : ''].filter(Boolean).join(' · ') || undefined)}
+          />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile label="Fiş sayısı" value={t.receipts.toLocaleString('tr-TR')} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />

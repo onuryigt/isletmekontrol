@@ -17,6 +17,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useClock } from './hooks';
 import { displayNumberSx, Initials } from './ui';
+import { MoreMenu, StatusIndicator, usePosShell } from './PosShell';
 
 /** 1100 px altında (tablet) yalnız simge + sayaç; ad `aria-label`da. */
 const NARROW = '@media (max-width: 1099.95px)';
@@ -78,6 +79,8 @@ export function TopBar({
 }) {
   const ds = useDs();
   const now = useClock();
+  // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
+  const shell = usePosShell();
   const { t } = useLanguage();
   return (
     <Box
@@ -90,10 +93,8 @@ export function TopBar({
         minHeight: 60,
         bgcolor: ds.surface,
         borderBottom: `1px solid ${ds.line}`,
-        // POS-10a: bağlantı göstergesi (sayaçla) eklenince tek satır ancak geniş ekranda sığar; düğme metinleri bölünmez.
-        flexWrap: { xs: 'wrap', lg: 'nowrap' },
-        py: { xs: 0.75, lg: 0 },
-        '& .MuiButton-root': { whiteSpace: 'nowrap', flexShrink: 0 },
+        flexWrap: 'wrap',
+        py: 0.75,
       }}
     >
       <Box sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
@@ -104,9 +105,10 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
-      {connection}
-      {!connection && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
-      {!connection && !online && (
+      {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
+      {shell?.status ? <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} internet={connection} /> : connection}
+      {!shell?.status && !connection && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
+      {!shell?.status && !connection && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -114,7 +116,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      {!connection && online && liveStatus === 'polling' && (
+      {!shell?.status && !connection && online && liveStatus === 'polling' && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -122,7 +124,14 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+      {online ? (
+        <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+      ) : (
+        // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
+        <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
+          <TopButton disabled color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} aria-label={t('Paket servis (İnternet gerekli)', 'Delivery (internet required)')} />
+        </Box>
+      )}
       {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} />}
       {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
       {!hideTicketButtons && (
@@ -139,7 +148,7 @@ export function TopBar({
             sx={{ borderColor: ds.line2 }}
             label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`}
           />
-          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2 }} label={t('Son satışlar', 'Recent sales')} />
+          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: { md: 1 } }}>
@@ -156,7 +165,8 @@ export function TopBar({
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
-      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label="Ekranı kilitle" label={t('Kilitle', 'Lock')} />
+      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
+      {shell && <MoreMenu />}
     </Box>
   );
 }

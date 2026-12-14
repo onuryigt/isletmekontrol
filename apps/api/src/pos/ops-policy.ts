@@ -177,6 +177,14 @@ export const NOTE_SETTING: Record<ReasonKind, 'noteOnVoid' | 'noteOnWaste' | 'no
   PRICE: 'noteOnPriceChange',
 };
 
+/**
+ * d1c (Kardo çizelgesi §6.4.1, K kod/A:82, 87): adisyon notu varken ayardan
+ * gelen açıklama zorunluluğu bu işlemlerde karşılanmış sayılır (ikram, iptal,
+ * zayi, adisyon iptali). Sebebin kendisi açıklama isterse ("Diğer") sayılmaz;
+ * indirim ve fiyat değiştirmede de sayılmaz (tutara özgü gerekçe ister).
+ */
+export const TICKET_NOTE_COVERS: readonly ReasonKind[] = ['TREAT', 'VOID', 'WASTE', 'CANCEL'];
+
 /** İşlem türü → olay günlüğündeki komut türleri (günlük limit sayımı). */
 export const DAILY_EVENT_TYPES: Partial<Record<ApprovalAction, string[]>> = {
   TREAT: ['TREAT'],

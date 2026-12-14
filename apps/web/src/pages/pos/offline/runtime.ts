@@ -276,6 +276,11 @@ export class OfflineRuntime {
    * bağlantı yoksa iptal ertelenir; kuyruk o jetonla gönderilince / bağlantı
    * gelince yapılır (yoksa kuyruk PIN beklerdi).
    */
+  /** Personelin kuyrukta gönderilmemiş işi var mı. */
+  hasQueuedFor(membershipId: string): boolean {
+    return this.outbox.entries().some((e) => e.membershipId === membershipId);
+  }
+
   revokeOnLock(membershipId: string, token: string) {
     this.revokes.set(token, membershipId);
     void this.flushRevokes();
@@ -286,7 +291,8 @@ export class OfflineRuntime {
     for (const [token, membershipId] of [...this.revokes]) {
       if (this.outbox.entries().some((e) => e.membershipId === membershipId)) continue;
       try {
-        await this.api(token).logout();
+        // D1-13 ucu: `DELETE /pos/session` (jeton başlıkta).
+        await this.api(null).endSession(token);
       } catch (err) {
         if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) continue; // sonra yeniden
       }

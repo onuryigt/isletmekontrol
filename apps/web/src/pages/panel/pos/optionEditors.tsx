@@ -175,7 +175,23 @@ function OptionCostHint({ cost, delta, taxBp }: { cost: number | null; delta: nu
   );
 }
 
-export function OptionGroupDialog({ menu, group, template, onClose }: { menu: MenuAdmin; group: OptionGroupAdmin | null; template?: GroupTemplate; onClose(): void }) {
+export function OptionGroupDialog({
+  menu,
+  group,
+  template,
+  onClose,
+  onSaved,
+  title,
+}: {
+  menu: MenuAdmin;
+  group: OptionGroupAdmin | null;
+  template?: GroupTemplate;
+  onClose(): void;
+  /** d1c: kaydedilince grubun kimliği (ürün penceresinden açılınca ürüne bağlamak için). */
+  onSaved?(id: string): void;
+  /** d1c: başlık (ör. "Bu ürüne özel seçenek"). */
+  title?: string;
+}) {
   const narrow = useNarrow();
   const businessId = menu.business.id;
   const stockQ = usePosStockOptions(businessId);
@@ -283,7 +299,16 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
       return o;
     });
     const names = i18nPayload(i18n, group?.nameI18n ?? {});
-    save.mutate({ name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), kind, ...rules, options }, { onSuccess: onClose });
+    save.mutate(
+      { name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), kind, ...rules, options },
+      {
+        onSuccess: () => {
+          const id = group?.id ?? createdId.current;
+          if (id) onSaved?.(id);
+          onClose();
+        },
+      },
+    );
   };
 
   const stockOptionsFor = (r: OptionRow) => (r.stock && !stockChoices.some((c) => c.id === r.stock!.id) ? [r.stock, ...stockChoices] : stockChoices);
@@ -291,7 +316,7 @@ export function OptionGroupDialog({ menu, group, template, onClose }: { menu: Me
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-group-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-group-title">{group ? 'Seçim grubunu düzenle' : 'Seçim grubu ekle'}</DialogTitle>
+        <DialogTitle id="pos-group-title">{title ?? (group ? 'Seçim grubunu düzenle' : 'Seçim grubu ekle')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <KindPicker
@@ -547,7 +572,7 @@ interface SlotRow {
 
 const MANUAL = '__manual__';
 
-export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: SetSlotAdmin | null; onClose(): void }) {
+export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmin; slot: SetSlotAdmin | null; onClose(): void; /** d1c: kaydedilince bölümün kimliği. */ onSaved?(id: string): void }) {
   const narrow = useNarrow();
   const businessId = menu.business.id;
   const [name, setName] = useState(slot?.name ?? '');
@@ -571,7 +596,7 @@ export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: 
   const category = menu.categories.find((c) => c.id === source);
   const categoryItems = category ? menu.items.filter((i) => i.menuCategoryId === category.id && i.kind !== 'SET' && !i.archived) : [];
 
-  const save = useAccountMutation((api, body: Record<string, unknown>) => (slot ? api.patch(`/pos/set-slots/${slot.id}`, body) : api.post('/pos/set-slots', { businessId, ...body })), POS_SLOTS_INVALIDATE);
+  const save = useAccountMutation((api, body: Record<string, unknown>) => (slot ? api.patch<{ id: string }>(`/pos/set-slots/${slot.id}`, body) : api.post<{ id: string }>('/pos/set-slots', { businessId, ...body })), POS_SLOTS_INVALIDATE);
   const setRow = (key: string, patch: Partial<SlotRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : patch.isDefault && maxN === 1 ? { ...r, isDefault: false } : r)));
   const sort = useSortable({ items: rows, getId: (r: SlotRow) => r.key, getLabel: (r: SlotRow) => r.name, onReorder: (ids) => setRows((prev) => ids.map((id) => prev.find((r) => r.key === id)!)) });
@@ -604,7 +629,12 @@ export function SetSlotDialog({ menu, slot, onClose }: { menu: MenuAdmin; slot: 
         sourceCategoryId: manual ? null : source,
         items: manual ? rows.map((r, i) => ({ menuItemId: r.menuItemId, priceDelta: prices[i], isDefault: r.isDefault, active: r.active })) : [],
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: (r) => {
+          onSaved?.(slot?.id ?? r.id);
+          onClose();
+        },
+      },
     );
   };
 

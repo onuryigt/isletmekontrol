@@ -75,6 +75,18 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- D1a ----
+  /** Ödemede onay penceresi sorulsun mu (kapalıysa nakit hesaplayıcısız ve kart yöntemleri tek dokunuşla kapatır). */
+  confirmPayment: boolean;
+  /** Ödeme bitince: AUTO (masadan geldiyse masa planı, değilse yeni satış), TABLES ya da PIN ekranı. */
+  afterPayment: 'AUTO' | 'TABLES' | 'PIN';
+  /** Dokunmatik terminalde uygulamanın ekran klavyesi (arama, müşteri, tutar alanları). */
+  onScreenKeyboard: boolean;
+  // ---- POS-2b → profil varsayılanı (d1c): Kardo'da satış ayarı ----
+  /** Seçenek penceresi eklemeden sonra açık kalsın (kasiyer terminalde değiştirirse onun tercihi geçer). */
+  keepChoiceOpen: boolean;
+  /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt (kapalıysa ürün bayrağı geçer). */
+  splitOptionsPerUnit: boolean;
   // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
   noteOnTreat: boolean;
   noteOnVoid: boolean;
@@ -82,7 +94,20 @@ export interface PosSettingsValues {
   noteOnCancel: boolean;
   noteOnDiscount: boolean;
   noteOnPriceChange: boolean;
+  /**
+   * Renk zamanlayıcısının tabanı (D3-13): LAST_ORDER son siparişten (Kardo ile
+   * aynı, K kod/A:145), OPENED masanın açılışından. Bölüm kendi tabanını seçebilir.
+   */
+  colorBase: ColorBase;
+  /**
+   * C·P3-17 / Y-7 ilk parça: "uzun süre açık" adisyon eşiği (dakika). Masa
+   * kartında ve açık adisyonlarda uyarı rozeti; panel dikkat listesi POS-8.
+   */
+  staleMinutes: number;
 }
+
+export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
+export type ColorBase = (typeof COLOR_BASES)[number];
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
   tableSales: true,
@@ -109,12 +134,19 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  confirmPayment: true,
+  afterPayment: 'AUTO',
+  onScreenKeyboard: false,
+  keepChoiceOpen: false,
+  splitOptionsPerUnit: false,
   noteOnTreat: false,
   noteOnVoid: false,
   noteOnWaste: false,
   noteOnCancel: false,
   noteOnDiscount: false,
   noteOnPriceChange: false,
+  colorBase: 'LAST_ORDER',
+  staleMinutes: 720,
 };
 
 export type SettingKey = keyof PosSettingsValues;
@@ -128,6 +160,9 @@ export class SettingsError extends Error {
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const MAX_LOCK_SEC = 3600;
+/** Uzun açık adisyon eşiği sınırları (dk): 1–48 saat. */
+export const STALE_MIN = 60;
+export const STALE_MAX = 2880;
 
 /** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
 export function normalizeColorRules(raw: unknown): ColorRule[] {
@@ -149,6 +184,8 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
+  afterPayment: ['AUTO', 'TABLES', 'PIN'],
+  colorBase: COLOR_BASES,
 };
 
 /**
@@ -169,6 +206,9 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.');
       }
+      out[key] = v;
+    } else if (key === 'staleMinutes') {
+      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.');
       out[key] = v;
     } else if (ENUMS[key]) {
       if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(`Geçersiz değer: ${k}`);

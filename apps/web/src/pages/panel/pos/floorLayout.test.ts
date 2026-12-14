@@ -17,7 +17,7 @@ import {
   resizeBy,
   rotate,
   sameDraft,
-} from './floorDesigner';
+} from './floorLayout';
 import { colorRulesProblem, dropKey, effectiveOf, rulesText, setKey, valueText } from './settingsLayers';
 
 const grid = { cols: 5, rows: 4 };

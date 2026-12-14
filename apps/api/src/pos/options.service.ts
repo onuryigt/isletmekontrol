@@ -21,6 +21,7 @@ import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import {
+  CopyNameDto,
   CreateNotePresetDto,
   CreateOptionGroupDto,
   CreateSlotDto,
@@ -242,20 +243,37 @@ export class PosOptionsService {
           await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
         }
       }
+      // Düzenlenen grup, ürün başına gizleme yüzünden seçilemez hâle gelmemeli.
+      if (dto.options || dto.minSelect !== undefined || dto.kind || dto.allowRepeat !== undefined) {
+        const links = await tx.posMenuItemOptionGroup.findMany({
+          where: { accountId: access.accountId, groupId: id, hiddenOptionIds: { isEmpty: false } },
+          select: { itemId: true, hiddenOptionIds: true },
+        });
+        if (links.length) {
+          const options = await tx.posOption.findMany({ where: { accountId: access.accountId, groupId: id, archivedAt: null }, select: { id: true, active: true } });
+          for (const link of links) {
+            const hidden = link.hiddenOptionIds.filter((oid) => options.some((o) => o.id === oid));
+            if (hidden.length) checkVisible({ ...rules, name: g.name, options }, hidden);
+            if (hidden.length !== link.hiddenOptionIds.length) {
+              await tx.posMenuItemOptionGroup.update({ where: { itemId_groupId: { itemId: link.itemId, groupId: id } }, data: { hiddenOptionIds: hidden } });
+            }
+          }
+        }
+      }
       await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name } });
       return { id };
     });
   }
 
   /** Grubun kopyası (seçenekler ve stok bağlarıyla; ürün bağları kopyalanmaz). */
-  copyGroup(access: Access, id: string) {
+  copyGroup(access: Access, id: string, dto: CopyNameDto = {}) {
     return this.db.run(access, async (tx) => {
       const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null }, orderBy: { sortOrder: 'asc' } } } });
       if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
       this.assertBusiness(access, g.businessId);
       const max = await tx.posOptionGroup.aggregate({ where: { businessId: g.businessId }, _max: { sortOrder: true } });
       const copy = await tx.posOptionGroup.create({
-        data: { accountId: access.accountId, businessId: g.businessId, name: `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, nameI18n: g.nameI18n ?? Prisma.DbNull, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: g.businessId, name: dto.name?.trim() || `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, nameI18n: g.nameI18n ?? Prisma.DbNull, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       // Barkod kopyalanmaz (tekil olmalı).
       for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
@@ -286,11 +304,36 @@ export class PosOptionsService {
       if (groups.length !== new Set(dto.groupIds).size) throw bad('Listede bu işletmeye ait olmayan grup var.');
       const ordered = [...new Set(dto.groupIds)];
       const conditions = await this.checkConditions(tx, ordered, dto.conditions ?? []);
+      // Gizlenen seçenekler: verilmezse var olan bağlardaki gizlemeler korunur (eski istemci silmesin).
+      const before = new Map((await tx.posMenuItemOptionGroup.findMany({ where: { itemId, accountId: access.accountId }, select: { groupId: true, hiddenOptionIds: true } })).map((l) => [l.groupId, l.hiddenOptionIds]));
+      const hidden = await this.checkHidden(tx, ordered, dto.hidden ?? ordered.filter((g) => before.get(g)?.length).map((g) => ({ groupId: g, optionIds: before.get(g)! })));
       await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
-      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [] } });
-      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size } });
-      return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions) };
+      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [], hiddenOptionIds: hidden.get(groupId) ?? [] } });
+      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size, hidden: [...hidden.values()].reduce((a, v) => a + v.length, 0) } });
+      return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions), hidden: Object.fromEntries(hidden) };
     });
+  }
+
+  /**
+   * Ürün bağında seçenek gizleme (Kardo `product_variants/override_activity`
+   * karşılığı): gizlenen seçenek bu üründe sorulmaz, başka üründe görünür.
+   * Zorunlu grupta en az seçim kadar açık seçenek kalmalı.
+   */
+  private async checkHidden(tx: Tx, ordered: string[], input: { groupId: string; optionIds: string[] }[]) {
+    const out = new Map<string, string[]>();
+    if (!input.length) return out;
+    const groups = await tx.posOptionGroup.findMany({ where: { id: { in: ordered } }, include: { options: { where: { archivedAt: null }, select: { id: true, active: true } } } });
+    for (const h of input) {
+      if (!ordered.includes(h.groupId)) throw bad('Gizleme, ürüne bağlı olmayan bir grup için verilmiş.');
+      if (out.has(h.groupId)) throw bad('Bir grubun gizlemesi iki kez verilmiş.');
+      const g = groups.find((x) => x.id === h.groupId)!;
+      const ids = [...new Set(h.optionIds)];
+      if (ids.some((id) => !g.options.some((o) => o.id === id))) throw bad('Gizlenen seçenek bu grupta yok.');
+      if (!ids.length) continue;
+      checkVisible(g, ids);
+      out.set(h.groupId, ids);
+    }
+    return out;
   }
 
   /**
@@ -427,6 +470,8 @@ export class PosOptionsService {
           nameI18n: i18nOf(s.nameI18n),
           sortOrder: s.sortOrder,
           archived: !!s.archivedAt,
+          paused: !!s.pausedAt,
+          pausedAt: s.pausedAt,
           updatedByName: s.updatedByName,
           items: s.items.map((i) => ({ menuItemId: i.menuItemId, name: i.menuItem.name, listPrice: i.menuItem.price, archived: !!i.menuItem.archivedAt, priceDelta: i.priceDelta, isDefault: i.isDefault, active: i.active })),
           usedBy: links.filter((l) => l.slotId === s.id && !l.setItem.archivedAt).map((l) => ({ id: l.setItem.id, name: l.setItem.name, alternativeGroup: l.alternativeGroup })),
@@ -494,23 +539,24 @@ export class PosOptionsService {
           ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),
           sourceCategoryId: f.sourceCategoryId,
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (s.archivedAt ?? new Date()) : null } : {}),
+          ...(dto.paused !== undefined ? { pausedAt: dto.paused ? (s.pausedAt ?? new Date()) : null } : {}),
           updatedByName: await actorName(tx, access),
         },
       });
       if (dto.items) await this.syncSlotItems(tx, access, id, dto.items);
-      await audit(tx, access, { action: dto.archived ? 'pos.set_slot_archived' : 'pos.set_slot_updated', entityType: 'PosSetMenuSlot', entityId: id, meta: { name: dto.name ?? s.name } });
+      await audit(tx, access, { action: dto.archived ? 'pos.set_slot_archived' : dto.paused !== undefined && dto.paused !== !!s.pausedAt ? (dto.paused ? 'pos.set_slot_paused' : 'pos.set_slot_resumed') : 'pos.set_slot_updated', entityType: 'PosSetMenuSlot', entityId: id, meta: { name: dto.name ?? s.name } });
       return { id };
     });
   }
 
-  copySlot(access: Access, id: string) {
+  copySlot(access: Access, id: string, dto: CopyNameDto = {}) {
     return this.db.run(access, async (tx) => {
       const s = await tx.posSetMenuSlot.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: 'asc' } } } });
       if (!s) throw new NotFoundException('Menü bölümü bulunamadı.');
       this.assertBusiness(access, s.businessId);
       const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: s.businessId }, _max: { sortOrder: true } });
       const copy = await tx.posSetMenuSlot.create({
-        data: { accountId: access.accountId, businessId: s.businessId, name: `${s.name} (kopya)`.slice(0, 60), prompt: s.prompt, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, sourceCategoryId: s.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: s.businessId, name: dto.name?.trim() || `${s.name} (kopya)`.slice(0, 60), prompt: s.prompt, nameI18n: s.nameI18n ?? Prisma.DbNull, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, sourceCategoryId: s.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       await this.syncSlotItems(tx, access, copy.id, s.items);
       await audit(tx, access, { action: 'pos.set_slot_copied', entityType: 'PosSetMenuSlot', entityId: copy.id, meta: { from: s.id, name: copy.name } });
@@ -605,6 +651,13 @@ export class PosOptionsService {
       return { ok: true };
     });
   }
+}
+
+function checkVisible(g: GroupRules & { name: string; options: { id: string; active: boolean }[] }, ids: string[]) {
+  const live = g.options.filter((o) => o.active && !ids.includes(o.id)).length;
+  const min = g.kind === 'PORTION' ? 1 : g.minSelect;
+  if (min > 0 && (g.allowRepeat ? live === 0 : live < min)) throw bad(`${g.name} zorunlu; bu üründe en az ${min} seçenek açık kalmalı.`);
+  if (ids.length >= g.options.length) throw bad(`${g.name}: bütün seçenekler gizlenemez; grubu üründen kaldırın.`);
 }
 
 function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {

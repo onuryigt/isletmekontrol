@@ -225,9 +225,10 @@ export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 's
 
 // ---- Diller ----
 
-export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** D1b: Hollandaca (nl) eklendi; Kardo'nun yedi dilinin hepsi ve Türkçe. */
+export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: 'İngilizce', ru: 'Rusça', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça' };
+export const LANG_LABEL: Record<Lang, string> = { en: 'İngilizce', ru: 'Rusça', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça', nl: 'Hollandaca' };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

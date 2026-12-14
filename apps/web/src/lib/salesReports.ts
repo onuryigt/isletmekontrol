@@ -92,6 +92,8 @@ export interface ReportOptions {
   tables: { value: string; label: string; branch: string }[];
   groups: { id: string; name: string; accountingCode: string | null }[];
   methods: { value: string; label: string }[];
+  /** d1c: seçenek raporlarının seçim grubu süzgeci (eski sunucuda yok). */
+  optionGroups?: { value: string; label: string }[];
 }
 
 export interface ReportGroup {
@@ -172,6 +174,8 @@ export function sortRows(rows: ReportRow[], key: string, dir: 'asc' | 'desc'): R
 export const FILTER_PARAMS = [
   'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
+  // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
+  'optionGroups', 'optionArchive',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {

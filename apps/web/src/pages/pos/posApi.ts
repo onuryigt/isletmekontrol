@@ -8,6 +8,7 @@ import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
 import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
+import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 import type { OpenBody, ReplayOp, ReplayResult } from './offline/sync';
 import type { SyncReport } from './offline/syncLog';
@@ -95,6 +96,14 @@ export function createPosApi(deps: PosApiDeps) {
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
     setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
       api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    // ---- D1a ----
+    /** Personel oturumunu sunucuda bitirir (verilen jetonla; o anki oturumdan bağımsız). */
+    endSession: (sessionToken: string) => api.delete<{ ok: true; ended: boolean }>('/pos/session', undefined, { ...NO_ACCOUNT, headers: { 'X-Pos-Session': sessionToken } }),
+    /** Ad seçmeden PIN'le giriş. */
+    directLogin: (pin: string) => api.post<StaffSession>('/pos/session/pin', { pin }, NO_ACCOUNT),
+    setDailyLimits: (id: string, limits: number[]) => api.put('/pos/daily-limits/' + encodeURIComponent(id), { limits }, staff()),
+    receipts: (query: string) => api.get<ReceiptPage>(`/pos/receipts?${query}`, staff()),
+    receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     // ---- POS-4 ----
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),

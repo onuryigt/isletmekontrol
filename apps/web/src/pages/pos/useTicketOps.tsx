@@ -148,6 +148,8 @@ export interface TicketOpsDeps {
   onWaiter(): void;
   /** Adisyon iptal edildi: yeni satışa ya da masa planına. */
   onCancelled(t: Ticket): void;
+  /** d1c: adisyon notu penceresinde hazır notlar. */
+  notePresets?: { id: string; text: string }[];
 }
 
 export function useTicketOps(d: TicketOpsDeps) {
@@ -633,6 +635,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         initialKind={sp.initialKind}
         reasons={ops?.reasons ?? {}}
         settings={s}
+        ticketNote={server?.ticketNote ?? null}
         reasonOptional={sp.reasonOptional}
         quantity={sp.quantity}
         effect={sp.effect}
@@ -670,6 +673,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       <TicketNoteDialog
         number={server.number}
         initial={server.ticketNote ?? null}
+        presets={d.notePresets}
         onClose={close}
         onSubmit={async (note) => {
           const t = await exec({ type: 'SET_TICKET_NOTE', ticketNote: note }).catch((err) => {
@@ -925,6 +929,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     isDraft,
     dialogOpen: !!flow || !!pending,
     openLine: (line: ViewLine) => setFlow({ kind: 'line', line }),
+    openTicketNote: () => setFlow({ kind: 'note' }),
     openTicketMenu: () => setFlow({ kind: 'ticket' }),
     openRemove,
     cancelTicket,

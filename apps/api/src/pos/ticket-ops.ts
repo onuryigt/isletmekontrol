@@ -33,7 +33,7 @@ import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, ReasonKind, ReasonOption, RoleLimitValues, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
@@ -163,7 +163,7 @@ export async function reasonOptions(tx: Tx, businessId: string, kind: ReasonKind
 
 /** Sebep listeden seçilmeli; ayar ya da sebep ("Diğer") açıklama isteyebilir: 422 NOTE_REQUIRED. */
 async function takeReason(env: OpsEnv, kind: ReasonKind, opts: { optional?: boolean; fallback?: string } = {}): Promise<{ reason: string | null; note: string | null; reasonId?: string | null }> {
-  const note = env.dto.reasonNote?.trim() || null;
+  let note = env.dto.reasonNote?.trim() || null;
   const raw = env.dto.reason?.trim() || opts.fallback || '';
   if (!raw) {
     if (opts.optional) return { reason: null, note };
@@ -173,6 +173,9 @@ async function takeReason(env: OpsEnv, kind: ReasonKind, opts: { optional?: bool
   const options = await reasonOptions(env.tx, env.ctx.businessId, kind);
   const hit = options.find((o) => o.name.toLocaleLowerCase('tr-TR') === raw.toLocaleLowerCase('tr-TR'));
   if (!hit && !opts.fallback) throw bad('POS_REASON_INVALID', 'Sebep listede yok; listeden seçin.', { kind, options });
+  // d1c: ayarın açıklama zorunluluğunu adisyon notu karşılar (Kardo kuralı); açıklama olarak not yazılır.
+  const ticketNote = env.t.ticketNote?.trim() || null;
+  if (!note && ticketNote && !hit?.needsNote && env.settings[NOTE_SETTING[kind]] && TICKET_NOTE_COVERS.includes(kind)) note = `Adisyon notu: ${ticketNote}`.slice(0, 200);
   if (!note && (env.settings[NOTE_SETTING[kind]] || hit?.needsNote)) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'NOTE_REQUIRED', kind, message: hit?.needsNote ? `"${hit.name}" seçildiğinde açıklama yazın.` : 'Bu işlemde açıklama zorunlu.' });
   }

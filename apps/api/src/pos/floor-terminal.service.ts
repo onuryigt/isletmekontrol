@@ -12,7 +12,8 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from './events.service';
-import { readFixtures, readRules } from './floor-admin.service';
+import { discardEmptyTickets } from './empty-ticket';
+import { readColorBase, readFixtures, readRules } from './floor-admin.service';
 import { minutesOpen, tableState } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { StockOutDto } from './pos3.dto';
@@ -33,9 +34,17 @@ export class PosFloorTerminalService {
   }
 
   /** Salon: bölümler (sıralı), masalar ve açık adisyon özetleri. */
-  floor(ctx: StaffCtx) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+  async floor(ctx: StaffCtx) {
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const now = Date.now();
+      // D3-4: kirası dolmuş (terminal kapandı, bağlantı koptu), hiç kalemsiz masa adisyonu açık kalmaz.
+      const swept = await discardEmptyTickets(
+        tx,
+        { accountId: ctx.accountId, branchId: ctx.branchId },
+        'lease_expired',
+        { name: 'Sistem' },
+        new Date(now),
+      );
       const [cfg, areas, tickets] = await Promise.all([
         terminalSettings(tx, ctx.terminalId),
         tx.posArea.findMany({
@@ -85,6 +94,7 @@ export class PosFloorTerminalService {
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
       return {
+        swept: swept.length,
         serverNow: new Date(now).toISOString(),
         settingsVersion: cfg.version,
         areas: areas.map((a) => ({
@@ -94,6 +104,8 @@ export class PosFloorTerminalService {
           gridRows: a.gridRows,
           showPlan: a.showPlan,
           colorRules: readRules(a.colorRules) ?? cfg.settings.colorRules,
+          /** D3-13: renk zamanlayıcısı tabanı (bölüm ya da işletme ayarı). */
+          colorBase: readColorBase(a.colorBase) ?? cfg.settings.colorBase,
           fixtures: readFixtures(a.fixtures),
           tables: a.tables.map((t) => {
             const open = byTable.get(t.id) ?? [];
@@ -110,6 +122,9 @@ export class PosFloorTerminalService {
         quickTickets: quick,
       };
     });
+    const { swept, ...view } = res;
+    if (swept) this.events.publish(ctx.branchId, { type: 'floor' });
+    return view;
   }
 
   /** Masayı temizlendi yap ("temizlenecek" → boş). */
@@ -147,7 +162,8 @@ export class PosFloorTerminalService {
       const existing = await tx.posStockOut.findFirst({ where });
       // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
       const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
-      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id }, data: { remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
+      // Elle yeniden işaretlemede kişi ve saat aynı işleme ait olsun. Satışla azalan sayaç bu bilgiyi değiştirmez.
+      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { remaining, createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
       const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
       if (!created?.count && !removed?.count && !updated?.count) return { changed: false, name };
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}) } });

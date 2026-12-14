@@ -184,7 +184,7 @@ planda var ama ayrıntısı yanlış/eksikti: 26**. (a): KP-02, 03, 04, 06, 07,
   (doğrulandı: pos/14 — 4 sn kalp atışı, devralma, `423` sebebi personel /
   ÖKC-TSM / kapanmış adisyon [K pos/14:40-43]; ayrıntı KP-100.)
 - KP-13 Ürün ve KDV: KDV bir **grup** (%0/%1/%10/%20/özel; ÖKC departman
-  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama, etiket yazdır,
+  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama (etiket yazdırma yalnız KP-75, POS-6),
   kategori tipi (ana ürün/ekstra/dahil edilmeyecek), "POS ekranında göster"
   [K pos/01:22; KK 01:33-44, 64-67; KK 05:109-125]. → POS-1b, POS-9.
 - KP-14 Opsiyonlar: grup **tekli/çoklu**, zorunlu/opsiyonel, min/maks,
@@ -501,6 +501,9 @@ Sale → rapor" zinciri.
   - *Test:* e2e `pos-catalog` genişler (alt kategori, ek barkod, kg,
     zamanlı fiyat, Excel içe alma hatalı satır raporu); birim `money.spec.ts`
     kg yuvarlama; web katalog formu.
+- **Katalog düzeltmeleri (D1b)** için [kapsam ve testler](pos-d1b.md).
+  Ürün formu POS-4 açık fiyatını ve POS-7 şube bazlı paket fiyatını kullanır.
+  Kategori tipi ve görseli D1b-1 ile, toplu fiyatı geri alma D1b-3 ile geldi.
 - **Kardo'dan iyi (somut):** menü değişikliği Kardo'daki gibi elle
   "POS'a aktar" gerektirmez, kaydedilince ETag ile terminale iner (unutulan
   yayın yok); ileri tarihli fiyat Kardo'da yok; fiyat değişikliği nedeniyle
@@ -593,12 +596,22 @@ Sale → rapor" zinciri.
   güncelleme; adisyonu olmayan masaların listesi.
 - **Kardo:** KP-01, KP-02, KP-03, KP-06, KP-11 (cihazlar arası kısım).
 - **Veri:** `PosArea`, `PosTable` (konum, şekil, kapasite), `PosTicket.tableId`,
-  `guestCount`, `waiterMembershipId`, `lockedByTerminalId`, `lockExpiresAt`.
+  `guestCount`, `waiterMembershipId`, kira alanları `lockMembershipId`,
+  `lockTerminalId`, `lockSince`, `lockExpiresAt` (kilit personel bazlı).
   `Sale.tableKey` artık gerçek masa kimliğinden.
-- **API:** `/pos/areas`, `/pos/tables`, `GET /pos/stream` (SSE, şube başına;
-  Nest `@Sse`, yeni bağımlılık yok; bağlantı koparsa 5 sn yoklamaya düşer),
-  `POST /pos/tickets/:id/lock|unlock`.
-- **Ekran:** `/satis/salon` plan görünümü, `/panel/satis-ekrani/salon` düzenleyici.
+- **API:** `/pos/areas` (bölüm; `PUT /pos/areas/:id/layout` yerleşim kaydı:
+  tekil masa ekleme/silme/taşıma bununla; `POST /pos/areas/:id/tables` toplu
+  masa; `PUT /pos/areas/:id/tables/order` masa sırası), `PATCH /pos/tables/:id`
+  (masa arşivi / geri alma), `POST /pos/tables/:id/clean` (terminal: masa
+  temizlendi). Ayrı bir genel `/pos/tables` CRUD ucu yok: masalar krokiyle
+  birlikte kaydedilir. `GET /pos/stream` (SSE, şube başına; `@Res()` ile elle
+  yazılır, `@Sse` yerine — başlıkla kimlik ve 15 sn ping için; yeni bağımlılık
+  yok; bağlantı koparsa 5 sn yoklamaya düşer; çok süreçte PostgreSQL
+  LISTEN/NOTIFY köprüsü), `POST /pos/tickets/:id/lock|unlock`.
+- **Ekran:** masa planı `/satis` içinde bir görünümdür (ayrı `/satis/salon`
+  rotası yok: PIN sonrası açılış sayfası ve "Masalar" düğmesiyle açılır),
+  `/panel/satis-ekrani/salon` düzenleyici, `/panel/satis-ekrani/tukenenler`
+  şubenin tükendi listesi.
 - **Kabul:** iki terminal aynı adisyonu aynı anda değiştiremez (ikincisi
   "X'te açık, salt okunur" görür, kira 60 sn sonra düşer); masa durumu
   diğer terminale 2 sn içinde yansır; masa raporu gerçek masa listesini
@@ -646,7 +659,8 @@ Sale → rapor" zinciri.
   Kardo kayıtlarında olup bu bölümde yazılmayanlar POS-3'e alındı: bölüm
   başına "POS'ta kroki/liste" anahtarı; Kardo'nun ızgara boyutları (5×8 …
   13×21) ve on aksesuarın tam listesi; toplu masa ("Masa Adedi"); bölüm ve
-  masa sürükle sıralama ve arşivi; açılışta kişi sayısının *zorunlu*
+  masa sürükle sıralama ve arşivi (masa sırası ve masa arşivinin geri alınması
+  geriye dönük düzeltmede geldi: bölüm detayında "Masalar (n)" listesi); açılışta kişi sayısının *zorunlu*
   olabilmesi ve müşteri adı (`customerName`); masa kartında garson adı
   anahtarı; köprü terminal ("Bağlı bulunduğu terminal"), görünüm seçeneğinde
   "ekrana göre", garson çağrısında zil; `POS_ASSIGN_WAITER` (Kardo "masayı
@@ -698,6 +712,16 @@ Sale → rapor" zinciri.
     limiti 20 olan ürünün 21. eklemesi `POS_ITEM_UNAVAILABLE`, ertesi iş
     günü açılır; renk tabanı "son sipariş" seçiliyken yeni kalem rengi
     sıfırlar (saat sahte).
+
+- **[D1d doğrulaması](pos-d1d.md)** — C·P3-01…19 ve D3-1…13 için
+  kanıtlar, Kardo farkları ve kalan bağımlılıklar burada izlenir. Onay
+  rozeti POS-10c taleplerinden gelir. ÖKC durumu POS-9'a bağlıdır.
+- **[D1a ve D1d ortak kabulü](pos-d1a.md)** — Günlük sınır dolunca satış
+  durur. Salonda ve satışta tükendi anahtarı yalnız elle konan işareti
+  gösterir. Masa adında terminal klavyesi açıkken dokunmayla tek klavye
+  açılır ve seçili metin değiştirilebilir.
+  POS-6'nın sağladığı `billPrintedAt` ile renk eşiği beş dakika gizlenir.
+  Bu saat yazdırma kuyruğuna ekleme anıdır.
 
 ### POS-4: Adisyon işlemleri ve yerinde onay
 - **Kapsam:** masa taşıma, masa birleştirme, kalem taşıma (adisyonlar arası),
@@ -884,6 +908,9 @@ Sale → rapor" zinciri.
 - **Kabul:** kuruş kaybı olmadan bölme (kalan kuruş son parçaya);
   geçmeyen kart ödemesi fişi kapatmaz ve ciroya girmez; iade stoğu
   (`restockReturns`) ve sadakati geri alır; cari ödemede cari bakiyesi artar.
+  D1-4 ve D1-10 korunur. Yöntemler paneldeki sırada görünür. Hızlı yöntem
+  tek dokunuşta ya da kendi kısayoluyla tam tutarı alır. F2, F4 ve F6
+  ayrılmıştır. Cihaz onayı gerekiyorsa satış başarılı yanıt gelince kapanır.
 - **Testler:** birim `split.spec.ts` (özellik tabanlı: toplamlar her zaman
   eşit), e2e `pos-payments`, `pos-refund`, `pos-split`; web ödeme ekranı.
 - **Bağımlılık:** POS-1; hesap bölme kaleme göre için POS-3.
@@ -987,6 +1014,18 @@ Sale → rapor" zinciri.
 - **Kabul:** her kalem tek kez ve doğru istasyona gider; mutfağa gitmiş kalem
   silinince iptal fişi çıkar ve kalem zayi sorulur; basılamayan iş yeniden
   denenir ve terminalde uyarı olur.
+- **Kabul (Kardo çizelgesi B·S8 ve §7):** marş açılıp kapatılabilir (işletme
+  ayarı `coursesEnabled`) ve marş adları işletmeye göre özelleştirilir
+  (`courseNames`, ör. "Başlangıç, Ana yemek, Tatlı"); satış ekranı, KDS ve mutfak
+  fişi bu adları gösterir. e2e `pos-kitchen` "marş adları".
+- **Kabul (Kardo çizelgesi B·A1, D2b-2):** `printAsSingleLine` işaretli menü
+  ürünü adisyon/ön hesap fişinde tek satır basılır ("Öğle Menüsü ×2 · tutar";
+  bileşenler ve seçenekleri yazılmaz, KDV dökümü bileşen oranlarıyla kalır);
+  işaretsiz menüde bileşenler girintili alt satırdır. Mutfakta (KDS ve mutfak
+  fişi) menü bileşeni kendi istasyonuna **ayrı kart** olarak gider (menü adı
+  kartın üst bilgisinde), aynı menünün bileşenleri birlikte "hazır" sayılmaz.
+  e2e `pos-kitchen` "tek satır menü fişi" ve "bileşen kartı" testleri; birim
+  fiş şablonunun anlık görüntüsü iki biçimi de kapsar.
 - **Testler:** e2e `pos-kitchen` (yönlendirme, iptal fişi), birim fiş
   şablonu (metin çıktısı anlık görüntü); web KDS.
 - **Bağımlılık:** POS-1 (POS-2 ile opsiyonlar fişe yazılır, POS-4 ile iptal fişi).

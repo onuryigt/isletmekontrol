@@ -34,6 +34,8 @@ export interface UseTicket {
   busy: boolean;
   /** POS-10a: bu adisyonun kuyrukta bekleyen işlem sayısı. */
   queued: number;
+  /** D1-15: kuyrukta (gönderilmeyi bekleyen) komut sayısı. */
+  pendingCount?: number;
   run(cmd: TicketCommand): Promise<Ticket>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
@@ -272,5 +274,7 @@ export function useTicket(
   const view = useMemo(() => applyOptimistic(base, pendingOps, items, groups), [base, pendingOps, items, groups]);
   const busy = direct.length > 0 || ticketEntries.some(inFlight);
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
-  return useMemo(() => ({ view, server: base, busy, queued, run, switchTo, adopt }), [view, base, busy, queued, run, switchTo, adopt]);
+  // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
+  const pendingCount = ticketEntries.length + direct.length;
+  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, switchTo, adopt]);
 }

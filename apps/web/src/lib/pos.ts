@@ -28,6 +28,10 @@ export interface PaymentMethodFlags {
   showChangeCalculator: boolean;
   /** Entegrasyon (POS cihazı) yanıtı olmadan da adisyon kapatılabilsin. */
   allowCloseWithoutIntegration: boolean;
+  /** D1-10: adisyon panelinde tek dokunuşla tam ödeme (eski pakette yok). */
+  fastPayment?: boolean;
+  /** D1-10: satış ekranında kısayol tuşu (F1–F12) ya da boş. */
+  shortcut?: string | null;
 }
 
 export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'];
@@ -127,7 +131,15 @@ export interface MenuCategory {
   showOnPos: boolean;
   /** Dil → ad (yalnız dolu diller; Türkçe asıl `name`). */
   nameI18n: Record<string, string>;
+  // ---- D1b ----
+  /** MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı: satışı ciroya girmez). */
+  kind?: CategoryKind;
+  /** Kategori görseli (API göreli yol). */
+  imageUrl?: string | null;
 }
+
+/** D1b: kategori tipi. */
+export type CategoryKind = 'MAIN' | 'EXTRA' | 'EXCLUDED';
 
 /** Bekleyen ileri tarihli fiyat (uygulanmamış, iptal edilmemiş). */
 export interface ScheduledPrice {
@@ -206,6 +218,7 @@ export interface MenuItem {
   /** Net fiyata göre kâr marjı, on binde (2500 = %25). */
   marginBp: number | null;
   branchPrices: MenuItemBranchPrice[];
+  deliveryPrices?: { branchId: string; price: number }[];
   // ---- POS-2 ----
   /** ITEM: ürün; SET: menü ürünü (fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden). */
   kind: ItemKind;
@@ -230,6 +243,8 @@ export interface MenuItem {
   splitOptionsPerUnit?: boolean;
   /** Menü ürünü fişte tek satır basılır (yalnız SET; basım POS-6). */
   printAsSingleLine?: boolean;
+  /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
+  optionGroupHidden?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
 }
@@ -319,6 +334,9 @@ export interface SetSlotAdmin {
   usedBy: { id: string; name: string; alternativeGroup: string | null }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
+  /** Geçici kapalı (arşivlemeden satıştan çekildi). */
+  paused?: boolean;
+  pausedAt?: string | null;
 }
 
 /** POST /pos/option-groups/from-stock yanıtı (POS-2b: stok kartından ürünlere seçenek). */
@@ -398,7 +416,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
@@ -443,6 +461,10 @@ export interface SaleItem {
   soldOut?: boolean;
   /** POS-3: kalan adet sayacı (sıfıra inince tükendi olur). */
   remaining?: number;
+  /** A·S-06. Pazartesiden pazara sınırlar ve şubede bugün kalan miktar. */
+  dailyLimits?: number[];
+  dailyRemaining?: number | null;
+  manualSoldOut?: boolean;
   // ---- POS-1b (eski önbellekteki pakette yok) ----
   saleUnit?: SaleUnit;
   imageUrl?: string | null;
@@ -455,6 +477,8 @@ export interface SaleItem {
   splitOptionsPerUnit?: boolean;
   /** Menü ürünü fişte tek satır (basım POS-6). */
   printAsSingleLine?: boolean;
+  /** Bu üründe gizlenen seçenekler: grup → seçenekler (yalnız gizlisi olan grup). */
+  hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
 }
@@ -488,7 +512,7 @@ export interface SaleSlot {
   maxSelect: number;
   allowRepeat: boolean;
   alternativeGroup: string | null;
-  components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]> }[];
+  components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
@@ -818,3 +842,33 @@ export const taxLabel = (rateBp: number) => `%${(rateBp / 100).toLocaleString('t
 
 /** Net fiyata göre marj metni: "%32" ya da "—". */
 export const marginText = (bp: number | null) => (bp === null ? '—' : `%${Math.round(bp / 100)}`);
+
+// ---- POS-2 geriye dönük (d1c) ----
+
+/** POS_BARCODE_AMBIGUOUS gövdesindeki aday: boy barkodu birden çok üründe. */
+export interface BarcodeCandidate {
+  menuItemId: string;
+  name: string;
+  portionName: string;
+  /** O boyla birim fiyat (kuruş). */
+  unitPrice: number;
+}
+
+/** GET /pos/option-groups/:id/recipes: seçeneklerin malzemeleri. */
+export interface OptionRecipes {
+  group: { id: string; name: string; kind: OptionGroupKind };
+  /** Grubu kullanan ürünler (malzeme bunların reçetelerine yazılır). */
+  items: { id: string; name: string }[];
+  options: {
+    optionId: string;
+    name: string;
+    priceDelta: number;
+    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string }[];
+    /** Malzemesi yazılı ürün reçetesi sayısı. */
+    covered: number;
+    /** Ürün reçeteleri arasında malzeme farkı var. */
+    varies: boolean;
+    /** Grubu kullanmayan ama bu seçeneği taşıyan reçeteler. */
+    elsewhere: string[];
+  }[];
+}

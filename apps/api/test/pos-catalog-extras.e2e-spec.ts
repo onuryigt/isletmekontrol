@@ -86,6 +86,9 @@ describe('POS-1b katalog ekleri', () => {
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: false,
+      // D1-10: hızlı ödeme ve kısayol (varsayılan kapalı)
+      fastPayment: false,
+      shortcut: null,
     });
     expect(pkg.paymentMethods.find((m: any) => m.kind === 'CASH')).toMatchObject({ showChangeCalculator: false, openDrawer: true });
     await api(A).patch(`/pos/payment-methods/${cash.id}`).send({ showChangeCalculator: true }).expect(200);
@@ -226,7 +229,7 @@ describe('POS-1b katalog ekleri', () => {
     expect((await T().get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === tost.id).price).toBe(10_000);
     const etag = (await T().get('/pos/menu/terminal').expect(200)).headers.etag;
 
-    // Zaman ilerlesin: kayıtların zamanı geçmişe çekilir.
+    // Zaman ilerlesin: kayıtların zamanı geçmişe çekilir (sütun saat dilimsiz UTC: ISO metin gönderilir, yerel saat değil).
     const past = new Date(Date.now() - 60_000);
     await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $2::timestamptz AT TIME ZONE 'UTC' WHERE item_id = $1 AND cancelled_at IS NULL`, [tost.id, past.toISOString()]);
     const t = await openTicket();
@@ -269,7 +272,7 @@ describe('POS-1b katalog ekleri', () => {
         .send({ businessId: A.businessId, priceReason: 'Yıllık zam', items: [{ id: a.id, price: 1_750 }, { id: b.id, taxRateBp: 2000 }, { id: c.id, price: 5_000, taxRateBp: 1000 }] })
         .expect(200)
     ).body;
-    expect(r).toEqual({ updated: 2, scheduled: 0, unchanged: 1 });
+    expect(r).toEqual({ updated: 2, scheduled: 0, unchanged: 1, batchId: expect.any(String) });
     const m = await menu();
     expect(m.items.find((i: any) => i.id === a.id)).toMatchObject({ price: 1_750 });
     expect(m.items.find((i: any) => i.id === b.id)).toMatchObject({ price: 2_000, taxRateBp: 2000 });
@@ -279,7 +282,7 @@ describe('POS-1b katalog ekleri', () => {
     ]);
     const later = new Date(Date.now() + 86_400_000).toISOString();
     const s = (await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, effectiveFrom: later, items: [{ id: c.id, price: 5_500 }] }).expect(200)).body;
-    expect(s).toEqual({ updated: 0, scheduled: 1, unchanged: 0 });
+    expect(s).toEqual({ updated: 0, scheduled: 1, unchanged: 0, batchId: expect.any(String) });
     expect((await menu()).items.find((i: any) => i.id === c.id)).toMatchObject({ price: 5_000, scheduledPrices: [expect.objectContaining({ price: 5_500, branchId: null })] });
     const bItem = (await api(B, B).post('/pos/menu/items').send({ businessId: B.businessId, name: 'Yabancı', price: 100 }).expect(201)).body;
     await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, items: [{ id: bItem.id, price: 1 }] }).expect(400);

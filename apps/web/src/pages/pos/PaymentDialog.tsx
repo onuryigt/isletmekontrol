@@ -10,6 +10,8 @@ import { fmtMoney } from '../../lib/format';
 import { cashSuggestions, PAYMENT_KIND_LABEL, type SalePackage, type Ticket, usesChangeCalculator } from '../../lib/pos';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
+import { useSystemKeyboardHidden } from './OnScreenKeyboard';
+import { applyKey, Numpad } from './QuantityDialogs';
 
 type Method = SalePackage['paymentMethods'][number];
 
@@ -32,6 +34,8 @@ export function PaymentDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   // Para üstü adımı yalnız nakitte ve yöntemin "Para üstü hesaplayıcı" bayrağı açıksa (POS-1b).
   const cash = !!method && usesChangeCalculator(method);
+  // A·S-13: nakitte ekran tuş takımı; dokunmatik kasada sistem klavyesi açılmaz.
+  const noSystemKeyboard = useSystemKeyboardHidden();
 
   useEffect(() => {
     setText('');
@@ -60,7 +64,7 @@ export function PaymentDialog({
   }
 
   return (
-    <Dialog open={!!method} onClose={submitting ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-title">
+    <Dialog open={!!method} onClose={submitting ? undefined : onClose} fullWidth maxWidth={cash ? 'sm' : 'xs'} aria-labelledby="pos-pay-title">
       {method && (
         <Box component="form" onSubmit={submit} noValidate>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
@@ -78,7 +82,8 @@ export function PaymentDialog({
             </Stack>
 
             {cash ? (
-              <>
+              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) 216px' }, alignItems: 'start' }}>
+              <Box>
                 <TextField
                   label="Alınan nakit"
                   value={text}
@@ -90,7 +95,7 @@ export function PaymentDialog({
                   error={invalid || short}
                   helperText={invalid ? 'Tutarı rakamla yazın (ör. 200 ya da 152,50).' : short ? `Eksik: ${fmtMoney(total - (tendered ?? 0))}` : 'Boş bırakılırsa tam tutar alınmış sayılır.'}
                   slotProps={{
-                    htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
+                    htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
                     input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
                   }}
                 />
@@ -119,7 +124,9 @@ export function PaymentDialog({
                     {short ? '—' : fmtMoney(change)}
                   </Typography>
                 </Box>
-              </>
+              </Box>
+              <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+              </Box>
             ) : (
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'

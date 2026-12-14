@@ -1,0 +1,584 @@
+/**
+ * D1-2: "Önceki adisyonlar" (Kardo `/receipt_history`). Şubenin kapanmış
+ * adisyonları sayfalı; tarih aralığı, durum, masa, personel, ödeme yöntemi
+ * ve numara süzgeçleri adreste durur (yenilemede ve paylaşılan bağlantıda
+ * korunur). Sütunlar: Adisyon No, Masa, Ürünler, Ürün toplamı, Tutar,
+ * Ödeme toplamı, Kapanma, İşlemler. Satır detayı fiş görünümü; açan ve
+ * kapatan, fiyat değişiklikleri, ödemeler, çıkarılan kalemler, işlem
+ * geçmişi. "Tekrar yazdır" (POS-6) ve "Yeniden aç" (POS-5) yetkiye göre
+ * görünür, aşamaları gelene kadar kapalıdır. Fazlamız: ödeme ≠ tutar rozeti.
+ */
+import CloseIcon from '@mui/icons-material/Close';
+import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
+import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  Divider,
+  Drawer,
+  IconButton,
+  MenuItem,
+  Pagination,
+  Skeleton,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+} from '@mui/material';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { errorText } from '../../components/common';
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { fmtMoney } from '../../lib/format';
+import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
+import { childRows } from './TicketPanel';
+import { displayNumberSx } from './ui';
+
+export const HISTORY_PAGE_SIZE = 20;
+/** Boş değerde "Tümü" görünsün, etiket yukarıda dursun. */
+const SELECT_SLOT = { inputLabel: { shrink: true }, select: { displayEmpty: true } } as const;
+
+export interface HistoryOptions {
+  staff: { membershipId: string; name: string }[];
+  tables: { id: string; name: string }[];
+  methods: { id: string; name: string }[];
+}
+
+const dateTime = (iso: string | null, timeZone?: string) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('tr-TR', { timeZone, day: '2-digit', month: '2-digit' })} ${branchTime(iso, timeZone)}`;
+};
+
+export function HistoryScreen({
+  open,
+  filter,
+  detailId,
+  options,
+  timeZone,
+  load,
+  loadDetail,
+  onFilter,
+  onDetail,
+  onClose,
+}: {
+  open: boolean;
+  filter: ReceiptFilter;
+  detailId: string | null;
+  options: HistoryOptions;
+  /** Şubenin saat dilimi ("bugün" ve varsayılan süzgeç). */
+  timeZone?: string;
+  load(query: string): Promise<ReceiptPage>;
+  loadDetail(id: string): Promise<ReceiptDetail>;
+  onFilter(f: ReceiptFilter): void;
+  onDetail(id: string | null): void;
+  onClose(): void;
+}) {
+  const ds = useDs();
+  // Dar ekranda kart liste, genişte tablo (ölçüm yoksa tablo).
+  const wide = !useMediaQuery('(max-width:899.95px)');
+  const [data, setData] = useState<ReceiptPage | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
+  const seq = useRef(0);
+  const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE), [filter]);
+
+  useEffect(() => {
+    if (!open) return;
+    const mine = ++seq.current;
+    setLoading(true);
+    setError(null);
+    load(query).then(
+      (d) => {
+        if (mine !== seq.current) return;
+        setData(d);
+        setLoading(false);
+      },
+      (err) => {
+        if (mine !== seq.current) return;
+        setError(err);
+        setLoading(false);
+      },
+    );
+  }, [open, query, load, tick]);
+
+  const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
+  const filtered = useMemo(() => {
+    const d = defaultFilter(new Date(), timeZone);
+    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number);
+  }, [filter, timeZone]);
+
+  return (
+    <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+      <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto auto minmax(0,1fr) auto' }}>
+        <Stack direction="row" alignItems="center" spacing={1} component="header" sx={{ px: { xs: 1.5, sm: 2 }, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+          <ReceiptLongOutlinedIcon sx={{ color: ds.ink2 }} />
+          <Typography id="pos-history-title" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }} noWrap>
+            Önceki adisyonlar
+          </Typography>
+          <Button variant="outlined" color="inherit" startIcon={<RefreshIcon />} onClick={() => setTick((n) => n + 1)} disabled={loading} sx={{ borderColor: ds.line2, minHeight: 44 }}>
+            Yenile
+          </Button>
+          <IconButton onClick={onClose} aria-label="Kapat" sx={{ width: 44, height: 44 }}>
+            <CloseIcon />
+          </IconButton>
+        </Stack>
+
+        <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(4, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
+          <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
+          <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+          <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
+            <MenuItem value="">Tümü</MenuItem>
+            <MenuItem value="PAID">Ödenen</MenuItem>
+            <MenuItem value="CANCELLED">İptal</MenuItem>
+          </TextField>
+          <TextField size="small" select label="Masa" slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
+            <MenuItem value="">Tümü</MenuItem>
+            <MenuItem value="QUICK">Masasız (hızlı satış)</MenuItem>
+            {filter.table && filter.table !== 'QUICK' && !options.tables.some(v => v.id === filter.table) && <MenuItem value={filter.table}>Kayıtlı masa</MenuItem>}
+            {options.tables.map((t) => (
+              <MenuItem key={t.id} value={t.id}>
+                {t.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField size="small" select label="Personel" slotProps={SELECT_SLOT} value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
+            <MenuItem value="">Tümü</MenuItem>
+            {filter.staff && !options.staff.some(v => v.membershipId === filter.staff) && <MenuItem value={filter.staff}>Kayıtlı personel</MenuItem>}
+            {options.staff.map((s) => (
+              <MenuItem key={s.membershipId} value={s.membershipId}>
+                {s.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField size="small" select label="Ödeme yöntemi" slotProps={SELECT_SLOT} value={filter.method} onChange={(e) => set({ method: e.target.value })}>
+            <MenuItem value="">Tümü</MenuItem>
+            {filter.method && !options.methods.some(v => v.id === filter.method) && <MenuItem value={filter.method}>Kayıtlı yöntem</MenuItem>}
+            {options.methods.map((m) => (
+              <MenuItem key={m.id} value={m.id}>
+                {m.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            size="small"
+            label="Adisyon no"
+            value={filter.number}
+            onChange={(e) => set({ number: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+            slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+          />
+          <Button color="inherit" startIcon={<FilterAltOffOutlinedIcon />} disabled={!filtered} onClick={() => onFilter(defaultFilter(new Date(), timeZone))} sx={{ minHeight: 40, justifySelf: 'start' }}>
+            Temizle
+          </Button>
+        </Box>
+
+        <Box sx={{ minHeight: 0, overflow: 'auto', px: { xs: 1, sm: 2 }, py: 1.5 }} aria-busy={loading || undefined}>
+          {error ? (
+            <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>Yeniden dene</Button>}>
+              Adisyonlar yüklenemedi: {errorText(error)}
+            </Alert>
+          ) : !data ? (
+            <Stack spacing={1}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} variant="rounded" height={wide ? 48 : 96} />
+              ))}
+            </Stack>
+          ) : !data.rows.length ? (
+            <Box sx={{ textAlign: 'center', py: 8, color: ds.ink3 }}>
+              <ReceiptLongOutlinedIcon sx={{ fontSize: 48, mb: 1 }} />
+              <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
+                Bu süzgeçle kapanmış adisyon yok.
+              </Typography>
+              <Typography variant="body2">Tarih aralığını genişletin ya da süzgeçleri temizleyin.</Typography>
+            </Box>
+          ) : wide ? (
+            <ReceiptTable timeZone={timeZone} rows={data.rows} onOpen={onDetail} />
+          ) : (
+            <ReceiptCards timeZone={timeZone} rows={data.rows} onOpen={onDetail} />
+          )}
+        </Box>
+
+        <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" spacing={1} sx={{ px: 2, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
+          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} aria-live="polite">
+            {data ? `${data.total.toLocaleString('tr-TR')} adisyon · ödenen ${data.summary.paidCount.toLocaleString('tr-TR')} adisyon, ${fmtMoney(data.summary.total)}` : ' '}
+          </Typography>
+          {data && data.pages > 1 && (
+            <Pagination
+              count={data.pages}
+              page={Math.min(filter.page, data.pages)}
+              onChange={(_, p) => onFilter({ ...filter, page: p })}
+              shape="rounded"
+              size="large"
+              getItemAriaLabel={(type, page) => (type === 'page' ? `${page}. sayfa` : type === 'next' ? 'Sonraki sayfa' : type === 'previous' ? 'Önceki sayfa' : type === 'first' ? 'İlk sayfa' : 'Son sayfa')}
+            />
+          )}
+        </Stack>
+      </Box>
+      <ReceiptDrawer timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+    </Dialog>
+  );
+}
+
+function StatusChips({ row }: { row: ReceiptRow }) {
+  const badge = diffBadge(row.paymentDiff);
+  return (
+    <>
+      {row.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
+      {badge && (
+        <Tooltip title={`Ödeme toplamı ${fmtMoney(row.paymentTotal)}, tutar ${fmtMoney(row.total)}`}>
+          <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${fmtMoney(Math.abs(row.paymentDiff))}`} />
+        </Tooltip>
+      )}
+    </>
+  );
+}
+
+const tableText = (r: ReceiptRow) => (r.tableName ? `${r.areaName ? `${r.areaName} · ` : ''}${r.tableName}` : 'Hızlı satış');
+
+function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
+  const ds = useDs();
+  const num = { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' as const };
+  return (
+    <Table size="small" aria-label="Önceki adisyonlar" sx={{ bgcolor: ds.surface, borderRadius: '12px', overflow: 'hidden', '& th': { fontWeight: 700, color: ds.ink2, bgcolor: ds.surface2 }, '& td, & th': { borderColor: ds.line } }}>
+      <TableHead>
+        <TableRow>
+          <TableCell>Adisyon No</TableCell>
+          <TableCell>Masa</TableCell>
+          <TableCell>Ürünler</TableCell>
+          <TableCell sx={num}>Ürün toplamı</TableCell>
+          <TableCell sx={num}>Tutar</TableCell>
+          <TableCell sx={num}>Ödeme toplamı</TableCell>
+          <TableCell>Kapanma</TableCell>
+          <TableCell align="right">İşlemler</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.id} hover sx={{ cursor: 'pointer', opacity: r.status === 'CANCELLED' ? 0.75 : 1 }} onClick={() => onOpen(r.id)}>
+            <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+              <Stack direction="row" spacing={0.75} alignItems="center">
+                <span>#{r.number}</span>
+                <StatusChips row={r} />
+              </Stack>
+            </TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{tableText(r)}</TableCell>
+            <TableCell sx={{ maxWidth: 360 }}>
+              <Typography variant="body2" noWrap title={itemsText(r.items, 50)}>
+                {itemsText(r.items) || '—'}
+              </Typography>
+            </TableCell>
+            <TableCell sx={num}>{fmtMoney(r.productTotal)}</TableCell>
+            <TableCell sx={{ ...num, fontWeight: 700, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtMoney(r.total)}</TableCell>
+            <TableCell sx={num}>
+              {fmtMoney(r.paymentTotal)}
+              {r.paymentNames.length > 0 && (
+                <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
+                  {r.paymentNames.join(', ')}
+                </Typography>
+              )}
+            </TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+              {dateTime(r.closedAt, timeZone)}
+              <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
+                {r.closedByName ?? ''}
+              </Typography>
+            </TableCell>
+            <TableCell align="right">
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpen(r.id);
+                }}
+                aria-label={`Adisyon #${r.number} ayrıntısı`}
+                sx={{ borderColor: ds.line2, minHeight: 36 }}
+              >
+                Ayrıntı
+              </Button>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
+  const ds = useDs();
+  return (
+    <Stack component="ul" spacing={1} aria-label="Önceki adisyonlar" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      {rows.map((r) => (
+        <Box
+          component="li"
+          key={r.id}
+          sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5, cursor: 'pointer' }}
+          onClick={() => onOpen(r.id)}
+        >
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Typography fontWeight={700}>#{r.number}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {tableText(r)}
+            </Typography>
+            <StatusChips row={r} />
+            <Box sx={{ flex: 1 }} />
+            <Typography sx={{ ...displayNumberSx, fontSize: 18, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtMoney(r.total)}</Typography>
+          </Stack>
+          <Typography variant="body2" noWrap sx={{ mt: 0.5 }}>
+            {itemsText(r.items) || '—'}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · ürün {fmtMoney(r.productTotal)} · ödeme {fmtMoney(r.paymentTotal)}
+            {r.paymentNames.length ? ` (${r.paymentNames.join(', ')})` : ''}
+          </Typography>
+          <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={`Adisyon #${r.number} ayrıntısı`}>
+            Ayrıntı
+          </Button>
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
+/** Satır detayı: fiş görünümü ve geçmiş. */
+function ReceiptDrawer({ timeZone, id, load, onClose }: { timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+  const ds = useDs();
+  const [d, setD] = useState<ReceiptDetail | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    let stop = false;
+    setD(null);
+    setError(null);
+    load(id).then(
+      (x) => !stop && setD(x),
+      (e) => !stop && setError(e),
+    );
+    return () => {
+      stop = true;
+    };
+  }, [id, load, tick]);
+
+  return (
+    <Drawer anchor="right" open={!!id} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
+      <Stack direction="row" alignItems="center" sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+        <Typography id="pos-receipt-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
+          {d ? `Adisyon #${d.number}` : 'Adisyon'}
+        </Typography>
+        <IconButton onClick={onClose} aria-label="Ayrıntıyı kapat" sx={{ width: 44, height: 44 }}>
+          <CloseIcon />
+        </IconButton>
+      </Stack>
+      <Box sx={{ p: 2, overflow: 'auto' }}>
+        {error ? (
+          <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>Yeniden dene</Button>}>
+            {errorText(error)}
+          </Alert>
+        ) : !d ? (
+          <Stack spacing={1}>
+            <Skeleton variant="rounded" height={220} />
+            <Skeleton variant="rounded" height={120} />
+          </Stack>
+        ) : (
+          <ReceiptBody timeZone={timeZone} d={d} />
+        )}
+      </Box>
+    </Drawer>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const ds = useDs();
+  return (
+    <Box component="section" aria-label={title} sx={{ mt: 2 }}>
+      <Typography variant="overline" sx={{ color: ds.ink2, fontWeight: 700, letterSpacing: '0.06em' }}>
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
+
+function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
+  const ds = useDs();
+  const t = d.ticket;
+  const badge = diffBadge(d.paymentDiff);
+  const row = (label: string, value: React.ReactNode, strong = false) => (
+    <Stack direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
+      <Typography variant="body2" color="text.secondary">
+        {label}
+      </Typography>
+      <Typography variant="body2" sx={{ fontWeight: strong ? 700 : 500, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
+        {value}
+      </Typography>
+    </Stack>
+  );
+  return (
+    <>
+      {/* Fiş görünümü */}
+      <Box sx={{ bgcolor: ds.surface, border: `1px dashed ${ds.line2}`, borderRadius: '12px', p: 2, fontVariantNumeric: 'tabular-nums' }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Typography fontWeight={700}>Fiş #{d.number}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {tableText(d)}
+            {d.guestCount ? ` · ${d.guestCount} kişi` : ''}
+          </Typography>
+          <Box sx={{ flex: 1 }} />
+          {d.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
+        </Stack>
+        {t.lines.length ? (
+          <Box component="ul" aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {t.lines.map((l) => (
+              <Box component="li" key={l.id} sx={{ py: 0.5, borderBottom: `1px dotted ${ds.line}` }}>
+                <Stack direction="row" justifyContent="space-between" spacing={1}>
+                  <Typography variant="body2" fontWeight={600}>
+                    {String(l.quantity).replace('.', ',')} × {l.name}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {fmtMoney(l.displayTotal ?? l.total)}
+                  </Typography>
+                </Stack>
+                {childRows(l.children ?? []).map((c, i) => (
+                  <Typography key={i} variant="caption" component="p" sx={{ pl: 1.5 + c.depth * 1.5, color: ds.ink3 }}>
+                    {c.text}
+                  </Typography>
+                ))}
+                {l.note && (
+                  <Typography variant="caption" component="p" sx={{ pl: 1.5, fontStyle: 'italic', color: ds.ink2 }}>
+                    Not: {l.note}
+                  </Typography>
+                )}
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Kalem yok.
+          </Typography>
+        )}
+        <Divider sx={{ my: 1 }} />
+        {row('Ürün toplamı', fmtMoney(d.productTotal))}
+        {!!t.treatTotal && row('İkram', fmtMoney(-t.treatTotal))}
+        {!!t.discountTotal && row('İndirim', fmtMoney(-t.discountTotal))}
+        {!!t.promoTotal && row('Promosyon', fmtMoney(-t.promoTotal))}
+        {!!t.serviceChargeTotal && row('Servis ücreti', fmtMoney(t.serviceChargeTotal))}
+        {row('KDV', fmtMoney(t.taxTotal))}
+        {row('Tutar', fmtMoney(d.total), true)}
+        {row('Ödeme toplamı', fmtMoney(d.paymentTotal), true)}
+        {d.status === 'PAID' && row('Kalan', fmtMoney(Math.max(0, -d.paymentDiff)))}
+        {d.changeGiven > 0 && row('Para üstü', fmtMoney(d.changeGiven))}
+        {badge && (
+          <Alert severity={badge.kind === 'over' ? 'warning' : 'error'} sx={{ mt: 1 }}>
+            {badge.label}: {fmtMoney(Math.abs(d.paymentDiff))}
+          </Alert>
+        )}
+        {d.customerLabel && row('Müşteri', d.customerLabel)}
+      </Box>
+
+      <Section title="Açan ve kapatan">
+        {row('Açan', `${d.openedByName} · ${dateTime(d.openedAt, timeZone)}`)}
+        {d.waiterName && d.waiterName !== d.openedByName && row('Garson', d.waiterName)}
+        {row(d.status === 'CANCELLED' ? 'İptal eden' : 'Kapatan', `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone)}`)}
+        {d.terminalName && row('Terminal', d.terminalName)}
+      </Section>
+
+      <Section title="Ödemeler">
+        {t.payments.length ? (
+          t.payments.map((p) => (
+            <Box key={p.id}>
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)}`, fmtMoney(p.amount))}
+              {p.tendered ? row('Alınan / para üstü', `${fmtMoney(p.tendered)} / ${fmtMoney(p.change)}`) : null}
+            </Box>
+          ))
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Ödeme yok.
+          </Typography>
+        )}
+      </Section>
+
+      <Section title="Fiyat değişiklikleri">
+        {d.priceChanges.length ? (
+          d.priceChanges.map((e) => {
+            const change = e.payload as { name?: string; reason?: string; from?: unknown; to?: unknown } | null;
+            const prices = e.type === 'PRICE_OVERRIDE' && typeof change?.from === 'number' && typeof change.to === 'number'
+              ? `${fmtMoney(change.from)} → ${fmtMoney(change.to)}` : e.amount != null ? fmtMoney(e.amount) : '';
+            return (
+              <Box key={e.id}>
+                {row([e.label, change?.name, e.actorName].filter(Boolean).join(' · '), branchTime(e.createdAt, timeZone))}
+                {prices && <Typography variant="body2" fontWeight={600}>{prices}</Typography>}
+                {change?.reason && <Typography variant="caption">{change.reason}</Typography>}
+              </Box>
+            );
+          })
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Fiyat değişikliği yok (indirim, ikram ve fiyat değiştirme kayıtları burada görünür).
+          </Typography>
+        )}
+      </Section>
+
+      {d.removedLines.length > 0 && (
+        <Section title="Çıkarılan kalemler">
+          {d.removedLines.map((l) => (
+            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, fmtMoney(l.total))}</Box>
+          ))}
+        </Section>
+      )}
+
+      <Section title="İşlem geçmişi">
+        <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
+          {d.events.map((e) => (
+            <Typography component="li" variant="body2" key={e.id} sx={{ py: 0.25 }}>
+              <b>{branchTime(e.createdAt, timeZone)}</b> {e.label} · {e.actorName}
+            </Typography>
+          ))}
+        </Box>
+      </Section>
+
+      {(d.can.reprint || d.can.reopen) && (
+        <Section title="İşlemler">
+          <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+            {d.can.reprint && (
+              <Tooltip title="Fiş yazdırma POS-6 (yazıcı) ile gelir.">
+                <span>
+                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} disabled sx={{ minHeight: 44 }}>
+                    Tekrar yazdır
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+            {d.can.reopen && (
+              <Tooltip title="Kapanmış adisyonu yeniden açma POS-5 (ödeme ve iade) ile gelir.">
+                <span>
+                  <Button variant="outlined" color="inherit" startIcon={<LockOpenOutlinedIcon />} disabled sx={{ minHeight: 44 }}>
+                    Yeniden aç
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+          </Stack>
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+            Bu işlemler sonraki aşamalarda (yazıcı POS-6, yeniden açma POS-5) etkinleşir.
+          </Typography>
+        </Section>
+      )}
+    </>
+  );
+}

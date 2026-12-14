@@ -1,15 +1,32 @@
 /**
  * POS-1b "Satış ekranı görünümü": seçilen şubenin satış ekranındaki kategori,
- * alt kategori ve ürün ızgarası (görsel, renk, şube fiyatı) salt okunur.
- * Satış ekranının kendi parçaları kullanılır; görünüm birebir aynıdır.
+ * alt kategori ve ürün ızgarası (görsel, renk, şube fiyatı). Satış ekranının
+ * kendi parçaları kullanılır; görünüm birebir aynıdır.
+ *
+ * D1b-2: ön izleme etkileşimli. Kutucuğa dokununca ürün penceresi açılır.
+ * "Düzenleme kipi"nde seçili kategorinin kutucukları sürüklenerek ya da
+ * klavyeyle (tutamakta Boşluk, oklar, Boşluk) sıralanır; "+ Ürün" ve
+ * "+ Alt kategori" kutucukları vardır. Kip tercihi hatırlanır.
  */
-import { Alert, Box, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import { Alert, Box, Button, ButtonBase, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useMemo, useRef, useState } from 'react';
 
 import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
+import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, SaleCategory, SaleItem } from '../../../lib/pos';
-import { ALL, CatalogPane, catalogNav, CategoryRail, filterItems } from '../../pos/CatalogPane';
+import { readCatalogPref, useCatalogPrefKey, writeCatalogPref } from '../../../lib/posD1b';
+import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { useAccountMutation } from '../../../lib/queries';
+import { ErrorAlert } from '../../../components/common';
+import { RowMenu, useArchiveUndo } from './CatalogD1b';
+import { ALL, CatalogPane, catalogNav, CategoryRail, filterItems, imageSrc, SubcategoryChips } from '../../pos/CatalogPane';
+import { useFocusRing } from '../../pos/ui';
+import { draggingSx, useSortable } from './Sortable';
 
 /** Panel kataloğundan şubenin satış paketindeki görünüm (sunucunun paket kuralları). */
 export function previewPackage(menu: MenuAdmin, branchId: string | undefined): { categories: SaleCategory[]; items: SaleItem[] } {
@@ -46,24 +63,70 @@ export function previewPackage(menu: MenuAdmin, branchId: string | undefined): {
 
 const NO_TICKET: ReadonlyMap<string, number> = new Map();
 
-export function PosPreviewTab({ menu }: { menu: MenuAdmin }) {
+export function PosPreviewTab({
+  menu,
+  canEdit = false,
+  onEditItem,
+  onAddItem,
+  onAddSubcategory,
+  onReorder,
+  onAddCategory,
+  onEditCategory,
+  onCopyCategory,
+  onArchiveCategory,
+}: {
+  menu: MenuAdmin;
+  canEdit?: boolean;
+  /** Kutucuğa dokununca ürün penceresi. */
+  onEditItem?(id: string): void;
+  /** "+ Ürün": seçili (alt) kategoriye yeni ürün. */
+  onAddItem?(categoryId: string | null): void;
+  /** "+ Alt kategori": seçili kök kategorinin altına. */
+  onAddSubcategory?(parentId: string): void;
+  /** Kutucuk sırası (yalnız görünen kategorinin ürünleri). */
+  onReorder?(ids: string[]): Promise<unknown>;
+  /** "+ Kategori" ve seçili kategoriyi düzenleme/taşıma (üst kategori). */
+  onAddCategory?(): void;
+  onEditCategory?(id: string): void;
+  onCopyCategory?(c: MenuAdmin['categories'][number]): void;
+  onArchiveCategory?(c: MenuAdmin['categories'][number]): void;
+}) {
   const ds = useDs();
+  const copy = useAccountMutation((api, id: string) => api.post(`/pos/menu/items/${id}/copy`, {}), POS_MENU_INVALIDATE);
+  const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
+  const undo = useArchiveUndo('item');
   const [branchId, setBranchId] = useState(menu.branches[0]?.id ?? '');
   const [category, setCategory] = useState(ALL);
   const [sub, setSub] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const prefKey = useCatalogPrefKey();
+  const [editMode, setEditMode] = useState(() => canEdit && !!readCatalogPref(prefKey).editPreview);
   const searchRef = useRef<HTMLInputElement>(null);
   const pkg = useMemo(() => previewPackage(menu, branchId || undefined), [menu, branchId]);
   const nav = useMemo(() => catalogNav(pkg.categories), [pkg]);
   const names = useMemo(() => new Map(pkg.categories.map((c) => [c.id, c.name])), [pkg]);
   const visible = useMemo(() => filterItems(pkg.items, category, query, { sub, hidden: nav.hidden }), [pkg, category, query, sub, nav]);
   const hiddenCount = nav.hidden.size;
+  const selected = menu.categories.find((c) => c.id === (sub ?? category) && !c.archived);
+  const editing = canEdit && editMode;
+  const toggleEdit = (v: boolean) => {
+    setQuery('');
+    setEditMode(v);
+    writeCatalogPref(prefKey, { editPreview: v });
+  };
 
   return (
-    <SectionCard title="Satış ekranı görünümü" subtitle="Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır. Burada değişiklik yapılmaz.">
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
+    <SectionCard
+      title="Satış ekranı görünümü"
+      subtitle={
+        canEdit
+          ? 'Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır. Kutucuğa dokununca ürün açılır; düzenleme kipinde sürükleyerek sıralayın.'
+          : 'Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır.'
+      }
+    >
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
         {menu.branches.length > 0 && (
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>
             {menu.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -71,12 +134,38 @@ export function PosPreviewTab({ menu }: { menu: MenuAdmin }) {
             ))}
           </TextField>
         )}
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }}>
           {pkg.items.length} ürün satışta{hiddenCount ? ` · ${hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)` : ''}
         </Typography>
+        {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label="Düzenleme kipi" />}
       </Stack>
-      {pkg.items.length === 0 ? (
-        <Alert severity="info">Bu şubede satışta ürün yok.</Alert>
+      {editing && (
+        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+          {onAddCategory && (
+            <Button variant="outlined" startIcon={<AddIcon />} onClick={onAddCategory} sx={{ minHeight: 40 }}>
+              Kategori
+            </Button>
+          )}
+          {onEditCategory && selected && (
+            <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => onEditCategory(sub ?? category)} sx={{ minHeight: 40 }}>
+              {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
+            </Button>
+          )}
+          {selected && onCopyCategory && onArchiveCategory && (
+            <RowMenu label={`${selected.name} kategorisi işlemleri`} actions={[
+              { label: 'Kopyala', onClick: () => onCopyCategory(selected) },
+              { label: 'Arşivle', danger: true, onClick: () => {
+                onArchiveCategory(selected);
+                setSub(null);
+                setCategory(ALL);
+              } },
+            ]} />
+          )}
+        </Stack>
+      )}
+      <ErrorAlert error={copy.error ?? archive.error} />
+      {pkg.items.length === 0 && !editing ? (
+        <Alert severity="info">Bu şubede satışta ürün yok.{canEdit ? ' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.' : ''}</Alert>
       ) : (
         <Box
           role="region"
@@ -86,7 +175,7 @@ export function PosPreviewTab({ menu }: { menu: MenuAdmin }) {
             display: 'grid',
             gridTemplateColumns: { xs: '1fr', md: '176px minmax(0,1fr)' },
             gridTemplateRows: { xs: 'auto minmax(0,1fr)', md: 'minmax(0,1fr)' },
-            border: `1px solid ${ds.line}`,
+            border: `1px solid ${editing ? ds.accent : ds.line}`,
             borderRadius: 2,
             overflow: 'hidden',
             bgcolor: ds.bg,
@@ -102,27 +191,157 @@ export function PosPreviewTab({ menu }: { menu: MenuAdmin }) {
               setQuery('');
             }}
           />
-          <CatalogPane
-            items={visible}
-            allItems={pkg.items}
-            colors={nav.colors}
-            categoryNames={names}
-            query={query}
-            onQuery={setQuery}
-            onAdd={() => undefined}
-            onSearchEnter={() => undefined}
-            searchRef={searchRef}
-            inTicket={NO_TICKET}
-            loading={false}
-            error={null}
-            nav={nav}
-            category={category}
-            sub={sub}
-            onSub={setSub}
-            readOnly
-          />
+          {editing ? (
+            <EditGrid
+              key={`${category}:${sub ?? ''}`}
+              items={visible}
+              nav={nav}
+              category={category}
+              sub={sub}
+              onSub={setSub}
+              onEdit={(id) => onEditItem?.(id)}
+              onAdd={() => onAddItem?.(category === ALL ? null : (sub ?? category))}
+              onAddSub={category !== ALL && onAddSubcategory ? () => onAddSubcategory(category) : undefined}
+              onReorder={onReorder}
+              itemActions={(item) => [
+                { label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEditItem?.(item.id) },
+                { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(item.id) },
+                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) }) },
+              ]}
+            />
+          ) : (
+            <CatalogPane
+              items={visible}
+              allItems={pkg.items}
+              colors={nav.colors}
+              categoryNames={names}
+              query={query}
+              onQuery={setQuery}
+              onAdd={(item) => onEditItem?.(item.id)}
+              onSearchEnter={() => undefined}
+              searchRef={searchRef}
+              inTicket={NO_TICKET}
+              loading={false}
+              error={null}
+              nav={nav}
+              category={category}
+              sub={sub}
+              onSub={setSub}
+              readOnly={!canEdit || !onEditItem}
+            />
+          )}
         </Box>
       )}
+      {undo.element}
     </SectionCard>
+  );
+}
+
+/**
+ * Düzenleme kipi: seçili kategorinin kutucukları sürüklenerek sıralanır,
+ * kutucuğa dokununca ürün penceresi açılır; sonda "+ Ürün" ve (kök
+ * kategoride) "+ Alt kategori" kutucukları.
+ */
+function EditGrid({
+  items,
+  nav,
+  category,
+  sub,
+  onSub,
+  onEdit,
+  onAdd,
+  onAddSub,
+  onReorder,
+  itemActions,
+}: {
+  items: SaleItem[];
+  nav: ReturnType<typeof catalogNav>;
+  category: string;
+  sub: string | null;
+  onSub(id: string | null): void;
+  onEdit(id: string): void;
+  onAdd(): void;
+  onAddSub?(): void;
+  onReorder?(ids: string[]): Promise<unknown>;
+  itemActions?(item: SaleItem): Parameters<typeof RowMenu>[0]['actions'];
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const sortable = category !== ALL && !!onReorder;
+  const sort = useSortable<SaleItem>({ items, getId: (i) => i.id, getLabel: (i) => i.name, onReorder: (ids) => onReorder?.(ids), disabled: !sortable });
+  const parent = category !== ALL ? nav.roots.find((c) => c.id === category) : undefined;
+  const subs = parent ? (nav.children.get(parent.id) ?? []) : [];
+  const fallback = ds.line2;
+  const tileSx = {
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+    minHeight: 104,
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    textAlign: 'left',
+    gap: 1,
+    p: 1.5,
+    pl: 2,
+    borderRadius: '12px',
+    bgcolor: ds.surface,
+    border: `1px solid ${ds.line}`,
+    '&:hover': { borderColor: ds.line2 },
+    ...ring,
+  } as const;
+  const addSx = { ...tileSx, alignItems: 'center', justifyContent: 'center', border: `1.5px dashed ${ds.line2}`, color: ds.ink2, fontWeight: 700, bgcolor: 'transparent', pl: 1.5 } as const;
+  return (
+    <Box component="section" aria-label="Ürün kutucukları (düzenleme)" sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <Box sx={{ p: 1.5, pb: 1 }}>
+        <Typography variant="body2" color="text.secondary">
+          {sortable ? 'Kutucukları tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın. Kutucuğa dokununca ürün açılır.' : 'Sıralamak için soldan bir kategori seçin. Kutucuğa dokununca ürün açılır.'}
+        </Typography>
+      </Box>
+      {parent && subs.length > 0 && (
+        <Box sx={{ px: 1.5 }}>
+          <SubcategoryChips parent={parent} subcategories={subs} value={sub} colors={nav.colors} onChange={onSub} />
+        </Box>
+      )}
+      {sortable && sort.live}
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>
+        <Box component="ul" aria-label="Ürünler" sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gridAutoRows: 'minmax(104px, auto)', listStyle: 'none', m: 0, p: 0 }}>
+          {sort.ordered.map((item) => {
+            const color = item.categoryId ? (nav.colors.get(item.categoryId) ?? fallback) : fallback;
+            return (
+              <Box component="li" key={item.id} {...sort.rowProps(item)} sx={{ position: 'relative', borderRadius: '12px', ...draggingSx }}>
+                <ButtonBase onClick={() => onEdit(item.id)} aria-label={`${item.name}, ${fmtMoney(item.price)}: ürünü düzenle`} aria-haspopup="dialog" sx={{ ...tileSx, boxShadow: `inset 5px 0 0 ${color}`, pr: sortable ? 5 : 1.5 }}>
+                  <Box>
+                    {item.imageUrl && <Box component="img" src={imageSrc(item.imageUrl)} alt="" sx={{ display: 'block', width: '100%', height: 56, objectFit: 'cover', borderRadius: '8px', mb: 0.75 }} />}
+                    <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{item.name}</Typography>
+                  </Box>
+                  <Typography sx={{ fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums', pr: itemActions ? 4 : 0 }}>{fmtMoney(item.price)}</Typography>
+                </ButtonBase>
+                {sortable && <Box sx={{ position: 'absolute', top: 4, right: 4 }}>{sort.handle(item)}</Box>}
+                {itemActions && (
+                  <Box sx={{ position: 'absolute', bottom: 2, right: 2 }}>
+                    <RowMenu label={`${item.name} kutucuğu işlemleri`} actions={itemActions(item)} />
+                  </Box>
+                )}
+              </Box>
+            );
+          })}
+          <li>
+            <ButtonBase onClick={onAdd} sx={addSx} aria-haspopup="dialog" aria-label="Yeni ürün ekle">
+              <AddIcon aria-hidden />
+              Ürün
+            </ButtonBase>
+          </li>
+          {onAddSub && !sub && (
+            <li>
+              <ButtonBase onClick={onAddSub} sx={addSx} aria-haspopup="dialog" aria-label="Yeni alt kategori ekle">
+                <AddIcon aria-hidden />
+                Alt kategori
+              </ButtonBase>
+            </li>
+          )}
+        </Box>
+      </Box>
+    </Box>
   );
 }

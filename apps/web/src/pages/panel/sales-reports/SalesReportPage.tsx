@@ -11,6 +11,8 @@ import {
   Box,
   Button,
   Chip,
+  Checkbox,
+  FormControlLabel,
   GlobalStyles,
   MenuItem,
   Stack,
@@ -189,6 +191,27 @@ function ProductsPicker({ value, onChange }: { value: string; onChange(v: string
   );
 }
 
+/** d1c: seçenek raporlarında seçim grubu çoklu süzgeci; adreste `optionGroups=a,b`. */
+function OptionGroupsPicker({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange(v: string | undefined): void }) {
+  const ids = value ? value.split(',').filter(Boolean) : [];
+  const selected = ids.map((id) => options.find((o) => o.value === id) ?? { value: id, label: 'Bilinmeyen grup' });
+  return (
+    <Autocomplete
+      multiple
+      size="small"
+      options={options}
+      value={selected}
+      disableCloseOnSelect
+      isOptionEqualToValue={(a, b) => a.value === b.value}
+      getOptionLabel={(o) => o.label}
+      onChange={(_, next) => onChange(next.length ? next.slice(0, 100).map((o) => o.value).join(',') : undefined)}
+      noOptionsText="Seçim grubu yok"
+      renderInput={(p) => <TextField {...p} label="Seçim grupları" placeholder={ids.length ? '' : 'Bütün gruplar'} />}
+      sx={{ minWidth: 240, maxWidth: 520 }}
+    />
+  );
+}
+
 function Filters({ entry, params, set, options }: { entry: CatalogEntry; params: URLSearchParams; set: Setter; options: ReportOptions | undefined }) {
   const branches = useBranches();
   const has = (f: string) => entry.filters.includes(f);
@@ -220,6 +243,10 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
         {has('staff') && <Pick label="Garson" value={v('staff')} onChange={one('staff')} all="Hepsi" options={options?.staff ?? []} />}
         {has('category') && <Pick label="Kategori" value={v('category')} onChange={one('category')} all="Hepsi" options={text(options?.categories)} />}
         {has('products') && <ProductsPicker value={v('products')} onChange={(value) => set({ products: value })} />}
+        {has('optionArchive') && (
+          <FormControlLabel label="Arşivdekileri göster" control={<Checkbox checked={v('optionArchive') !== 'active'} onChange={(e) => set({ optionArchive: e.target.checked ? undefined : 'active' })} />} />
+        )}
+        {has('optionGroups') && <OptionGroupsPicker value={v('optionGroups')} options={options?.optionGroups ?? []} onChange={(value) => set({ optionGroups: value })} />}
         {has('orderType') && <Pick label="Satış türü" value={v('orderType')} onChange={one('orderType')} all="Hepsi" options={ORDER_TYPES} width={150} />}
         {has('group') && <Pick label="Rapor grubu" value={v('groupId')} onChange={one('groupId')} all="Hepsi" options={(options?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))} />}
         {has('channel') && <Pick label="Kanal" value={v('channel')} onChange={one('channel')} all="Hepsi" options={text(options?.channels)} width={140} />}
@@ -327,7 +354,7 @@ export function SalesReportPage() {
   const qs = reportQs(params);
   const report = useSalesReport(slug, qs, !!entry);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, branchId: params.get('branchId') ?? undefined });
-  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method'].includes(f));
+  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method', 'optionGroups'].includes(f));
   const options = useSalesReportOptions(optionQs, needsOptions);
   const [saleId, setSaleId] = useState<string | null>(null);
 

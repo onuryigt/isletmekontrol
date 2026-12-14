@@ -9,7 +9,8 @@ import { useOnline } from './hooks';
 import type { PosApi, TerminalWork } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
-export function TerminalTools({ api, live, ticketId, onFatal, onPending }: {
+export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendingTickets }: {
+  onPendingTickets?(ids: ReadonlySet<string>): void;
   onPending?(ids: string[]): void;
   api: PosApi; live: LiveHub; ticketId?: string; onFatal(e: unknown): boolean;
 }) {
@@ -62,6 +63,9 @@ export function TerminalTools({ api, live, ticketId, onFatal, onPending }: {
       .flatMap(r => r.snapshot?.lines.filter(l => l.selected).map(l => l.id) ?? []);
     onPending?.(ids);
   }, [rows, ticketId, onPending]);
+  useEffect(() => {
+    onPendingTickets?.(new Set(rows.filter(r => r.decision === 'PENDING').map(r => r.ticketId)));
+  }, [rows, onPendingTickets]);
   const pending = rows.filter(r => r.decision === 'PENDING');
   const current = pending.filter(r => r.ticketId === ticketId);
   const list = tab === 0 ? current : tab === 1 ? rows.filter(r => r.own) : pending;

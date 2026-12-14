@@ -230,8 +230,9 @@ export function TicketMenuDialog({
     items.push({ action: 'MERGE', label: 'Masa birleştir', hint: 'Bu adisyonu başka bir adisyona kat', icon: <MergeTypeOutlinedIcon />, needsApproval: lacks(ops, 'mergeTable'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon birleştirilemez' : hasLines ? null : 'Adisyon boş') });
     items.push({ action: 'MOVE_LINES', label: 'Ürünleri taşı', hint: 'Seçilen ürünleri başka masaya', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
+  // d1c: adisyon notu hızlı satışta da (Kardo'da hızlı satış adisyonunda da var, K pos/12:25).
+  items.push({ action: 'NOTE', label: 'Adisyon notu', hint: ticket.ticketNote ? ticket.ticketNote.slice(0, 60) : 'Yok', icon: <StickyNote2OutlinedIcon />, disabled: off });
   if (ticket.tableId) {
-    items.push({ action: 'NOTE', label: 'Adisyon notu', hint: ticket.ticketNote ? ticket.ticketNote.slice(0, 60) : 'Yok', icon: <StickyNote2OutlinedIcon />, disabled: off });
     items.push({ action: 'GUESTS', label: 'Kişi sayısı', hint: ticket.guestCount ? `${ticket.guestCount} kişi` : 'Girilmedi', icon: <PeopleOutlineIcon />, disabled: off });
     items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? (canAssignWaiter ? `Garson: ${ticket.waiterName}` : ticket.waiterName) : undefined, icon: <BadgeOutlinedIcon />, disabled: off });
   }
