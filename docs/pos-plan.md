@@ -839,6 +839,7 @@ Sale → rapor" zinciri.
     çakışmasında öncelik kuralı ve "neden" açıklaması görünür.
 
 ### POS-5: Ödeme, hesap bölme, iade
+- **Durum:** yapıldı (`docs/pos-5.md`); yapılmayanlar orada. Kardo oylaması `docs/pos-kardo-cizelge.md` §8.
 - **Kapsam:** parçalı ödeme (karışık yöntem), hesap bölme (eşit, kişiye,
   kaleme göre; bölünmüş parçaların ayrı ödenmesi), kısmi ödeme ve kalan,
   bahşiş, para üstü, yemek kartları, açık hesap (cari: `LedgerParty`),

@@ -291,6 +291,14 @@ Yapılanlar:
   zorunluluğu, ayrıntılı yetkiler, rol limitleri, onay kuralları ve
   yöneticinin yerinde PIN'i; değiştirilemez olay günlüğü ve şüpheli işlem
   günlüğü (`docs/pos-4.md`).
+- **POS-5:** ödeme, hesap bölme ve iade: parçalı ödeme (tam, tutar, kalem,
+  1/n 2–999 kişi; kuruş son kişide), kişiye/kaleme göre bölme, bahşiş ve
+  para üstü kaydı, tutar eşitliği olmadan kapanmaz, ödenmiş kalem koruması;
+  kart terminali arayüzü (sahte sürücü, bekleyen ödeme 10/90 sn, banka QR
+  60 sn), ödeme silme, düzeltme, yeniden açma ve iade (onay kurallı); cari
+  hesap (limit, tahsilat), sadakatle ödeme, personel puanıyla ürün (QR ve
+  `/m/puanim`), ödenmez; panelden adisyon düzeltme ve ödeme raporları
+  (`docs/pos-5.md`).
 
 ## Yapı
 
