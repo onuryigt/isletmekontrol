@@ -6,7 +6,8 @@
  *
  * POS-4 komutları sunucu kararı ister (sebep, yetki, limit, onay): komut
  * kuyruğuna girer ama yalnız çevrimiçiyken gönderilir; bağlantı yokken
- * düğmeler açıklamayla kapalıdır. 403 POS_APPROVAL_REQUIRED gelince onay
+ * düğmeler "İnternet gerekli" açıklamasıyla kapalıdır (POS-10a: kalıcı
+ * kuyruğa yazılmazlar). 403 POS_APPROVAL_REQUIRED gelince onay
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
@@ -82,7 +83,7 @@ type Undo =
 /** Onay penceresinde kalan (PIN, kişi) hatalar; diğerleri pencereyi kapatıp işleme döner. */
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
-const OFFLINE_TEXT = 'Bağlantı yok: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
+const OFFLINE_TEXT = 'İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
 const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 
 let flowSeq = 0;

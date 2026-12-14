@@ -1,0 +1,131 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it } from 'vitest';
+
+import { createPosDb, memoryDb } from './idb';
+import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OutboxFullError, tmpOwner } from './outbox';
+import { Snapshots } from './snapshots';
+import { SyncLog, SYNC_LOG_LIMIT } from './syncLog';
+
+const OP = '11111111-1111-4111-8111-111111111111';
+
+const entry = (over: Partial<NewOutboxEntry> = {}): NewOutboxEntry => ({
+  opId: crypto.randomUUID(),
+  terminalId: 'term-1',
+  ticketId: 't1',
+  kind: 'COMMAND',
+  cmd: { type: 'ADD_ITEM', menuItemId: 'i1' },
+  membershipId: 'm-ayse',
+  staffName: 'Ayşe',
+  createdAt: '2026-12-13T10:00:00.000Z',
+  offline: true,
+  ...over,
+});
+
+describe('kalıcı kuyruk (outbox, IndexedDB)', () => {
+  it('kayıtlar sırayla yazılır ve depo yeniden açılınca (sayfa yenilendi) aynı sırayla döner', async () => {
+    const factory = new IDBFactory();
+    const a = new Outbox(createPosDb(factory));
+    const e1 = await a.add(entry({ cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    const e2 = await a.add(entry({ cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    const e3 = await a.add(entry({ ticketId: 't2', cmd: { type: 'SET_CUSTOMER', customer: 'Ali' } }));
+    expect(e1.seq).toBeLessThan(e2.seq);
+    expect(e2.seq).toBeLessThan(e3.seq);
+    expect(e1.state).toBe('queued');
+    a.markSending([e2.seq], true);
+    expect(a.entries().find((e) => e.seq === e2.seq)!.state).toBe('sending');
+
+    const b = new Outbox(createPosDb(factory));
+    await b.ready;
+    expect(b.entries().map((e) => e.opId)).toEqual([e1.opId, e2.opId, e3.opId]);
+    // Gönderilirken kapandıysa yeniden kuyrukta (aynı clientOpId).
+    expect(b.entries().every((e) => e.state === 'queued')).toBe(true);
+    expect(b.forTicket('t1')).toHaveLength(2);
+  });
+
+  it('güncelleme, silme, geçici kalem ve adisyon kimliği yeniden yazımı kalıcıdır', async () => {
+    const factory = new IDBFactory();
+    const a = new Outbox(createPosDb(factory));
+    const add = await a.add(entry({ opId: OP }));
+    const qty = await a.add(entry({ cmd: { type: 'SET_QUANTITY', lineId: `tmp-${OP}`, quantity: 3 }, base: { lineId: `tmp-${OP}`, quantity: 1, fromTmp: true } }));
+    const other = await a.add(entry({ ticketId: 'local-1', cmd: { type: 'SET_NOTE', lineId: `tmp-${OP}`, note: 'x' } }));
+    expect(tmpOwner(`tmp-${OP}`)).toBe(OP);
+    expect(tmpOwner(`tmp-${OP}-2`)).toBe(OP);
+    await a.rewriteLineIds('t1', { [`tmp-${OP}`]: 'line-9' });
+    await a.rewriteTicketId('local-1', 't7');
+    await a.update(add.seq, { attempts: 2, nextAt: 123 });
+    await a.remove(add.seq);
+    const b = new Outbox(createPosDb(factory));
+    await b.ready;
+    expect(b.entries()).toHaveLength(2);
+    expect(b.find(qty.seq)!.cmd).toMatchObject({ lineId: 'line-9', quantity: 3 });
+    expect(b.find(qty.seq)!.base!.lineId).toBe('line-9');
+    // Başka adisyonun kaydı eşlenmez; kimliği yeniden yazılır.
+    expect(b.find(other.seq)!.cmd).toMatchObject({ lineId: `tmp-${OP}` });
+    expect(b.find(other.seq)!.ticketId).toBe('t7');
+  });
+
+  it('en çok 500 kayıt: doluyken yeni komut açık bir hatayla reddedilir, eski kayıtlar atılmaz', async () => {
+    const box = new Outbox(memoryDb());
+    for (let i = 0; i < OUTBOX_LIMIT; i++) await box.add(entry());
+    await expect(box.add(entry())).rejects.toBeInstanceOf(OutboxFullError);
+    await expect(box.add(entry())).rejects.toThrow(/Kuyruk dolu/);
+    expect(box.size).toBe(OUTBOX_LIMIT);
+  });
+
+  it('IndexedDB yoksa bellekte çalışır ve kalıcı olmadığını söyler', async () => {
+    const db = createPosDb(null);
+    expect(db.persistent).toBe(false);
+    const box = new Outbox(db);
+    await box.add(entry());
+    expect(box.size).toBe(1);
+  });
+});
+
+describe('anlık görüntüler ve eşitleme günlüğü', () => {
+  it('son bilinen haller yeniden açılışta okunur; kapanan adisyon düşer, eski sürüm yenisini ezmez', async () => {
+    const factory = new IDBFactory();
+    const a = new Snapshots(createPosDb(factory));
+    const t = (id: string, version: number, status = 'OPEN') => ({ id, version, status, number: 1, lines: [] }) as never;
+    await a.save('home', { terminal: { id: 'term-1' }, staff: [] } as never);
+    await a.saveTicket(t('a', 3));
+    await a.saveTicket(t('a', 2));
+    await a.saveTicket(t('b', 1));
+    await a.saveTicket(t('b', 2, 'PAID'));
+    const b = new Snapshots(createPosDb(factory));
+    expect((await b.load('home'))!.terminal.id).toBe('term-1');
+    expect(await b.savedAt('home')).toMatch(/^\d{4}-/);
+    expect((await b.openTickets()).map((x) => [x.id, x.version])).toEqual([['a', 3]]);
+    await b.saveOpenTickets([]);
+    expect(await b.openTickets()).toEqual([]);
+    expect(await b.load('floor')).toBeNull();
+  });
+
+  it('günlük son 500 kaydı tutar; kesinti sayaçları kalıcıdır ve rapor üretir', async () => {
+    const factory = new IDBFactory();
+    let now = Date.parse('2026-12-13T10:00:00Z');
+    const log = new SyncLog(createPosDb(factory), () => now);
+    await log.ready;
+    log.beginOutage(false);
+    await log.add('offline', 'Bağlantı koptu.');
+    await log.add('queued', 'Çay kuyruğa alındı.');
+    await log.add('queued', 'Tost kuyruğa alındı.');
+    await log.add('conflict', 'Çakışma.');
+
+    // Sayfa yenilendi: sayaçlar sürer.
+    const again = new SyncLog(createPosDb(factory), () => now);
+    await again.ready;
+    expect(again.currentOutage()).toMatchObject({ queued: 2, conflicts: 1, test: false });
+    now += 60_000;
+    await again.add('sent', 'Çay gönderildi.');
+    await again.add('discarded', 'Vazgeçildi: Tost.');
+    const report = again.endOutage()!;
+    expect(report).toMatchObject({ startedAt: '2026-12-13T10:00:00.000Z', endedAt: '2026-12-13T10:01:00.000Z', queued: 2, sent: 1, conflicts: 1, discarded: 1, test: false });
+    expect(report.detail.map((d) => d.kind)).toEqual(['offline', 'queued', 'queued', 'conflict', 'sent', 'discarded']);
+    expect(again.currentOutage()).toBeNull();
+
+    for (let i = 0; i < SYNC_LOG_LIMIT + 20; i++) void again.add('sent', `#${i}`);
+    await again.add('sent', 'son');
+    expect(again.entries()).toHaveLength(SYNC_LOG_LIMIT);
+    expect(await createPosDb(factory).count('synclog')).toBe(SYNC_LOG_LIMIT);
+  });
+});

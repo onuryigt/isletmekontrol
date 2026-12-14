@@ -379,12 +379,13 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 2000 })).toBeInTheDocument();
   });
 
-  it('akış yokken (bağlantı kurulamıyor) "yeniden bağlanıyor" görünür ve 5 sn yoklama yapılır', async () => {
+  it('akış yokken (bağlantı kurulamıyor) "Bağlantı zayıf" görünür ve 5 sn yoklama yapılır', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({})]))); // akış 404
       expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ })).toBeInTheDocument();
-      expect(await screen.findByText('Yeniden bağlanıyor')).toBeInTheDocument();
+      // POS-10a: üç durumlu gösterge; canlı akış kopuk ama sunucu yanıt veriyor → "Bağlantı zayıf".
+      expect(await screen.findByRole('button', { name: /^Bağlantı: Bağlantı zayıf/ })).toBeInTheDocument();
       const n = api.find('GET', '/pos/floor').length;
       await vi.advanceTimersByTimeAsync(5_100);
       await waitFor(() => expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(n));

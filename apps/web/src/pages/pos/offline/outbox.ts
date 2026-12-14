@@ -141,6 +141,11 @@ export class Outbox {
     };
   }
 
+  /** Sıradaki yazımlar bitene kadar bekler. */
+  async flush(): Promise<void> {
+    await this.chain;
+  }
+
   /** Dinleyicilere yeniden haber ver (bekleme durumu değişti). */
   touch() {
     this.emit();

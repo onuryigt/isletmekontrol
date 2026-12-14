@@ -1,0 +1,81 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it } from 'vitest';
+
+import { ApiError } from '../../../api/client';
+import { createPosDb } from './idb';
+import { NO_RECORD_TEXT, offlineAvailability, offlineLogin, PIN_LOCK_MS, PIN_RECORD_TTL_MS, type PinRecord, rememberPin } from './offlinePin';
+
+const ayse = { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' };
+const TOKEN = 'pss_gizli_oturum_jetonu_123';
+const session = { sessionToken: TOKEN, expiresAt: '2026-12-14T06:00:00.000Z', staff: ayse };
+const T0 = Date.parse('2026-12-13T10:00:00Z');
+
+async function setup() {
+  const db = createPosDb(new IDBFactory());
+  await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+  return db;
+}
+
+const failWith = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (err) {
+    return err as ApiError;
+  }
+  throw new Error('hata beklendi');
+};
+
+describe('çevrimdışı PIN (§6)', () => {
+  it('kayıtta düz PIN ve düz jeton yoktur; tuz 16, iv 12 bayt; doğrulayıcı 256 bit', async () => {
+    const db = await setup();
+    const rec = (await db.get<PinRecord>('pins', 'term-1:m-ayse'))!;
+    const raw = JSON.stringify(rec);
+    expect(raw).not.toContain('4826');
+    expect(raw).not.toContain(TOKEN);
+    expect(raw).not.toContain(btoa(TOKEN).slice(0, 12));
+    expect(atob(rec.salt)).toHaveLength(16);
+    expect(atob(rec.iv)).toHaveLength(12);
+    expect(atob(rec.verifier)).toHaveLength(32);
+    expect(rec).toMatchObject({ membershipId: 'm-ayse', name: 'Ayşe Yılmaz', iterations: 1000, fails: 0, lockedUntil: null, lastOnlineLoginAt: '2026-12-13T10:00:00.000Z' });
+  });
+
+  it('doğru PIN jetonu çözer ve oturum döner; yanlış PIN sunucu gibi kalan hakkı söyler', async () => {
+    const db = await setup();
+    const s = await offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + 60_000 });
+    expect(s).toMatchObject({ sessionToken: TOKEN, expiresAt: session.expiresAt, staff: ayse, offline: true });
+    const err = await failWith(offlineLogin(db, 'term-1', ayse, '1111', { now: T0 }));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 401, code: 'POS_PIN_INVALID', message: 'PIN hatalı. 4 deneme hakkınız kaldı.', details: { attemptsLeft: 4 } });
+  });
+
+  it('5 hatalı denemede 15 dk kilit; sayaç depoda (yeniden açılış sıfırlamaz); süre geçince yeniden denenir', async () => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+    for (let i = 0; i < 4; i++) await failWith(offlineLogin(db, 'term-1', ayse, '0000', { now: T0 }));
+    const reopened = createPosDb(factory);
+    const locked = await failWith(offlineLogin(reopened, 'term-1', ayse, '0000', { now: T0 }));
+    expect(locked).toMatchObject({ status: 423, code: 'POS_OFFLINE_PIN_LOCKED' });
+    expect(locked.message).toMatch(/çevrimdışı giriş .* kilitli/);
+    // Kilitliyken doğru PIN de girmez.
+    expect(await failWith(offlineLogin(reopened, 'term-1', ayse, '4826', { now: T0 + 60_000 }))).toMatchObject({ code: 'POS_OFFLINE_PIN_LOCKED' });
+    expect((await offlineAvailability(reopened, 'term-1', T0 + 60_000))['m-ayse']).toMatchObject({ ok: false });
+    await expect(offlineLogin(reopened, 'term-1', ayse, '4826', { now: T0 + PIN_LOCK_MS + 1000 })).resolves.toMatchObject({ sessionToken: TOKEN });
+  });
+
+  it('kayıt son çevrimiçi girişten 7 gün sonra geçersiz; bu cihazda hiç girmemiş personel açıklamayla reddedilir', async () => {
+    const db = await setup();
+    expect(await failWith(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + PIN_RECORD_TTL_MS + 1 }))).toMatchObject({ code: 'POS_OFFLINE_PIN_EXPIRED' });
+    const none = await failWith(offlineLogin(db, 'term-1', { membershipId: 'm-ali', name: 'Ali', initials: 'A' }, '4826', { now: T0 }));
+    expect(none).toMatchObject({ code: 'POS_OFFLINE_PIN_NONE', message: NO_RECORD_TEXT });
+    expect(await offlineAvailability(db, 'term-1', T0)).toEqual({ 'm-ayse': { ok: true } });
+    expect(await offlineAvailability(db, 'term-2', T0)).toEqual({});
+  });
+
+  it('jetonun süresi geçmişse yerel oturum açılır (kuyruk gönderilirken PIN istenir)', async () => {
+    const db = await setup();
+    const later = Date.parse(session.expiresAt) + 3600_000;
+    const s = await offlineLogin(db, 'term-1', ayse, '4826', { now: later });
+    expect(Date.parse(s.expiresAt)).toBeGreaterThan(later);
+  });
+});

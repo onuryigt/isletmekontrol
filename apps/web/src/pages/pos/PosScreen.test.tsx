@@ -461,25 +461,30 @@ describe('satış ekranı (/satis)', () => {
     expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
   });
 
-  it('409 sürüm çatışmasında sunucudaki adisyon alınır', async () => {
+  it('409 sürüm çatışması: kalem değişmediyse güncel sürümle yeniden uygulanır; kalem değiştiyse sunucudaki adisyon alınır', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
     await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
     await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
 
-    // Başka cihaz adisyona tost ekledi; bu ekran eski sürümle gönderir.
+    // Başka cihaz adisyona tost ekledi; bu ekran eski sürümle gönderir → 409. Çay kalemi değişmediği için
+    // aynı clientOpId güncel sürümle yeniden gider (POS-10a, docs/pos-cevrimdisi.md §3).
     server.bumpElsewhere((t) => ({ ...t, lines: [...t.lines, { ...server.mkLine(ITEM_TOST, 1), addedByName: 'Ali' }] }));
     await userEvent.click(screen.getByRole('button', { name: 'Çay adedini artır' }));
-
-    expect(await screen.findByText('Adisyon başka bir işlemle değişti; güncel hali yüklendi.')).toBeInTheDocument();
+    await waitFor(() => expect(server.commands.at(-1)!.body).toMatchObject({ type: 'SET_QUANTITY', quantity: 2, version: 5 }));
+    const [first, again] = server.commands.slice(-2);
+    expect(first.body).toMatchObject({ type: 'SET_QUANTITY', quantity: 2, version: 2 });
+    expect(again.body.clientOpId).toBe(first.body.clientOpId);
     const lines = screen.getByRole('list', { name: 'Kalemler' });
     expect(within(lines).getByText('Kaşarlı tost')).toBeInTheDocument();
-    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00');
-    expect(server.commands.at(-1)!.body).toMatchObject({ type: 'SET_QUANTITY', quantity: 2, version: 2 });
-    // Sonraki komut sunucunun sürümüyle gider.
-    await userEvent.click(screen.getByRole('button', { name: 'Çay adedini artır' }));
-    await waitFor(() => expect(server.commands.at(-1)!.body).toMatchObject({ type: 'SET_QUANTITY', quantity: 2, version: 5 }));
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺90,00'));
+
+    // Başka cihaz aynı kalemin adedini değiştirdi: değişiklik uygulanmaz, sunucudaki hal gelir ve söylenir.
+    server.bumpElsewhere((t) => ({ ...t, lines: t.lines.map((l) => (l.menuItemId === ITEM_CAY ? server.mkLine(ITEM_CAY, 5) : l)) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Çay adedini artır' }));
+    expect(await screen.findByText('Adisyon başka bir işlemle değişti; güncel hali yüklendi.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺135,00'));
+    expect(server.ticket!.lines.find((l) => l.menuItemId === ITEM_CAY)!.quantity).toBe(5);
   });
 
   it('ağ hatasında komut aynı clientOpId ile yeniden denenir ve tek uygulanır', async () => {

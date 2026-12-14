@@ -96,7 +96,7 @@ export function useTicket(
           setTicketId(e.to);
           const known = rt.engine.knownTicket(e.to);
           const open = rt.outbox.entries().find((x) => x.ticketId === e.to && x.kind === 'OPEN');
-          setServer(known ?? (open ? rt.localTicket(open) : null));
+          setServer((prev) => known ?? (open ? rt.localTicket(open) : prev ? { ...prev, id: e.to } : null));
         }
       }),
     [rt, setTicketId],
@@ -176,6 +176,9 @@ export function useTicket(
 
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
+      if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
+        throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
+      }
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -256,7 +259,7 @@ export function useTicket(
 
   // Yerel adisyonun kuyruğu tümden vazgeçildiyse ekran boş satışa döner.
   useEffect(() => {
-    if (server?.localOnly && !ticketEntries.some((e) => e.kind === 'OPEN') && !rt.engine.knownTicket(server.id)) {
+    if (server?.localOnly && !ticketEntries.some((e) => e.kind === 'OPEN') && !rt.engine.knownTicket(server.id) && rt.engine.ticketAlias(server.id) === server.id) {
       setTicketId(null);
       setServer(null);
     }

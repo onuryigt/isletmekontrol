@@ -48,7 +48,7 @@ export function ConnectionIndicator() {
           </Typography>
         )}
         {conflicts.length > 0 && (
-          <Typography component="span" variant="body2" fontWeight={700} noWrap sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, px: 0.75, py: 0.125, borderRadius: '6px', bgcolor: ds.crit, color: '#fff' }}>
+          <Typography component="span" variant="body2" fontWeight={700} noWrap sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, px: 0.75, py: 0.125, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, border: `1px solid ${ds.crit}` }}>
             <ReportProblemOutlinedIcon sx={{ fontSize: 16 }} aria-hidden />
             {conflicts.length} çakışma
           </Typography>

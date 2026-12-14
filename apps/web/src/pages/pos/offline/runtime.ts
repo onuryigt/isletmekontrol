@@ -472,6 +472,7 @@ export class OfflineRuntime {
     if (s.state === 'offline' && prev !== 'offline') {
       if (!this.log.currentOutage()) this.resetTempIfIdle();
       this.log.beginOutage(s.testMode);
+      void this.engine.markOffline();
       void this.log.add('offline', s.testMode ? 'Deneme: bağlantı yapay olarak kesildi.' : `Bağlantı koptu. ${s.reason}`);
       this.ui({ type: 'toast', severity: 'warning', text: 'Çevrimdışı: satış sürüyor, işlemler kuyruğa yazılıyor. Tükendi bilgisi eski olabilir.' });
     } else if (prev === 'offline' && s.state !== 'offline') {

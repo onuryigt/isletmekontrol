@@ -128,6 +128,7 @@ export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private replaySupported = true;
   private stopped = false;
+  private markChain: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly d: SyncDeps) {}
 
@@ -170,8 +171,21 @@ export class SyncEngine {
   }
 
   /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
+  /** Kuyruğa girerken: sunucu kimliği, kesikse `offline` işareti ve açılışın geçici numarası. */
+  private async prepare(entry: NewOutboxEntry): Promise<NewOutboxEntry> {
+    const offline = entry.offline || this.d.isOffline();
+    let open = entry.open;
+    if (entry.kind === 'OPEN' && open && !open.tempNumber && offline) open = { ...open, tempNumber: await this.d.assignTempNumber() };
+    return { ...entry, ticketId: this.ticketAlias(entry.ticketId), offline, open };
+  }
+
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
-    const stored = await this.d.outbox.add({ ...entry, ticketId: this.ticketAlias(entry.ticketId) });
+    let stored = await this.d.outbox.add(await this.prepare(entry));
+    // Yazılırken bağlantı koptuysa çevrimdışı işaretlenir.
+    if (this.d.isOffline() && !stored.offline) {
+      await this.markOffline();
+      stored = this.d.outbox.find(stored.seq) ?? stored;
+    }
     const outcome = new Promise<SendOutcome>((resolve, reject) => this.waiters.set(stored.opId, { resolve, reject }));
     this.d.outbox.touch();
     if (this.d.isOffline()) this.settle(stored.opId, { status: 'queued', entry: stored });
@@ -181,7 +195,11 @@ export class SyncEngine {
 
   /** Beklemeden kuyruğa yazar. */
   async enqueue(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    const stored = await this.d.outbox.add({ ...entry, ticketId: this.ticketAlias(entry.ticketId) });
+    let stored = await this.d.outbox.add(await this.prepare(entry));
+    if (this.d.isOffline() && !stored.offline) {
+      await this.markOffline();
+      stored = this.d.outbox.find(stored.seq) ?? stored;
+    }
     if (!this.d.isOffline()) this.kick();
     return stored;
   }
@@ -198,6 +216,21 @@ export class SyncEngine {
   kick() {
     if (this.stopped) return;
     void Promise.resolve().then(() => this.drain());
+  }
+
+  /** Bağlantı koptu: gönderilemeyen kayıtlar çevrimdışı işaretlenir (açılışlar geçici numara alır). */
+  markOffline(): Promise<void> {
+    // Tek sıra: aynı açılış iki kez numara almasın.
+    const run = this.markChain.then(async () => {
+      await this.d.outbox.flush();
+      for (const e of this.d.outbox.entries()) {
+        if (e.offline || e.state === 'sending') continue;
+        const open = e.kind === 'OPEN' && e.open && !e.open.tempNumber ? { ...e.open, tempNumber: await this.d.assignTempNumber() } : e.open;
+        await this.d.outbox.update(e.seq, { offline: true, open });
+      }
+    });
+    this.markChain = run.catch(() => undefined);
+    return run;
   }
 
   /** Bağlantı geldi: beklemeler sıfırlanır, hemen gönderilir. */
@@ -476,7 +509,7 @@ export class SyncEngine {
   }
 
   private async markAuth(membershipId: string, staffName: string, err?: unknown) {
-    const targets = this.d.outbox.entries().filter((x) => x.membershipId === membershipId && x.state === 'queued');
+    const targets = this.d.outbox.entries().filter((x) => x.membershipId === membershipId && (x.state === 'queued' || x.state === 'sending'));
     if (!targets.length) return;
     await this.d.outbox.updateMany(targets.map((x) => x.seq), () => ({ state: 'auth' }));
     this.d.onEvent({ type: 'auth', membershipId, staffName, count: targets.length });

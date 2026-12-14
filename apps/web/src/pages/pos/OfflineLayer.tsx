@@ -16,6 +16,9 @@ import { useOffline } from './offline/OfflineContext';
 import { pinErrorText } from './PinScreen';
 
 type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' };
+
+/** Bağlantı durumu bildirimleri birbirinin yerine geçer (eski "koptu" beklemesin). */
+const isConn = (t: Toast) => /^(Çevrimdışı:|Bağlantı geldi)/.test(t.text);
 let toastSeq = 0;
 
 export function OfflineLayer({ login }: { login(membershipId: string, pin: string): Promise<StaffSession> }) {
@@ -28,9 +31,13 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
   useEffect(
     () =>
       rt.onUi((e) => {
-        if (e.type === 'toast') setToasts((t) => [...t, { key: ++toastSeq, severity: e.severity, text: e.text }]);
-        else if (e.type === 'conflict')
-          setToasts((t) => [...t.filter((x) => x.action !== 'conflicts'), { key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, action: 'conflicts' }]);
+        if (e.type === 'toast') {
+          const next: Toast = { key: ++toastSeq, severity: e.severity, text: e.text };
+          // Bağlantı bildirimi kalıcı göstergede de yazılı: daha önemli bildirim gelince bekletmez.
+          setToasts((t) => [...t.filter((x) => !isConn(x)), next]);
+        } else if (e.type === 'conflict')
+          // Çakışma öne alınır ve kişi kapatana kadar durur.
+          setToasts((t) => [{ key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, action: 'conflicts' }, ...t.filter((x) => x.action !== 'conflicts')]);
         else if (e.type === 'auth' && e.membershipId) askAuth(e.membershipId);
       }),
     [rt, askAuth],
@@ -38,7 +45,8 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
 
   const toast = toasts[0];
   const closeToast = () => setToasts((t) => t.slice(1));
-  const authStaff = off.auth.find((a) => a.membershipId === authFor) ?? (authFor ? { membershipId: authFor, staffName: off.entries.find((e) => e.membershipId === authFor)?.staffName ?? 'Personel', count: 0 } : null);
+  // PIN bekleyen işlem kalmadıysa (ör. kişi PIN ekranından girdi) pencere kendiliğinden kapanır.
+  const authStaff = off.auth.find((a) => a.membershipId === authFor) ?? null;
 
   return (
     <>
