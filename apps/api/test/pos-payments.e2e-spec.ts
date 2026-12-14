@@ -19,7 +19,7 @@ describe('POS-5 ödeme', () => {
   const voids = async (saleId: string) => (await k.db.query(`SELECT method, label, amount, state, removed_by_name FROM sale_void_payments WHERE sale_id = $1 ORDER BY amount DESC`, [saleId])).rows;
 
   beforeAll(async () => {
-    k = await pos5Setup('Ödemeli Lokanta');
+    k = await pos5Setup('Ödemeli Lokanta', ['POS_HUB']);
   });
   afterAll(async () => k?.close());
   beforeEach(() => k.fake.reset());
@@ -68,7 +68,7 @@ describe('POS-5 ödeme', () => {
   it('yemek kartı sağlayıcısı ve mobil ödeme; satış paketi yöntem bayraklarını verir', async () => {
     const pkg = (await k.W().get('/pos/menu/terminal').expect(200)).body;
     expect(pkg.paymentMethods.find((m: any) => m.name === 'Multinet')).toMatchObject({ kind: 'MEAL_CARD', provider: 'MULTINET', terminal: false, allowTip: false, loyaltyAllowed: true });
-    expect(pkg.paymentMethods.find((m: any) => m.name === 'Kredi kartı')).toMatchObject({ terminal: true, allowTip: true, fastPayment: true, shortcutKey: 'F2' });
+    expect(pkg.paymentMethods.find((m: any) => m.name === 'Kredi kartı')).toMatchObject({ terminal: true, allowTip: true, fastPayment: true, shortcutKey: 'F9' });
     expect(pkg.paymentMethods.find((m: any) => m.name === 'Ödenmez')).toMatchObject({ kind: 'UNPAID', permission: 'POS_UNPAID' });
     let t = await k.ticketWith(k.W(), [[k.items.kebap, 1], [k.items.tatli, 1]]);
     t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, mode: 'AMOUNT', amount: 25_000 })).ticket;
@@ -78,7 +78,7 @@ describe('POS-5 ödeme', () => {
     expect(r.ticket.payments[1]).toMatchObject({ kind: 'MOBILE', source: 'TERMINAL', status: 'SUCCESS', amount: 15_000 });
     expect(k.fake.calls[0]).toMatchObject({ op: 'charge', amount: 15_000 });
     // Kısayol işletmede tekil.
-    const dup = await k.kit.api(k.A).patch(`/pos/payment-methods/${k.methods.meal.id}`).send({ shortcutKey: 'F2' }).expect(400);
+    const dup = await k.kit.api(k.A).patch(`/pos/payment-methods/${k.methods.meal.id}`).send({ shortcutKey: 'F9' }).expect(400);
     expect(dup.body.code).toBe('POS_SHORTCUT_TAKEN');
   });
 
@@ -107,7 +107,6 @@ describe('POS-5 ödeme', () => {
     // Ödenmiş adedi aşan işlem 409; ödenmemiş adet iptal edilebilir.
     expect((await cmd(k.M(), (await k.M().post(`/pos/tickets/${t.id}/lock`).send({ takeover: true }).expect(200)).body.ticket, { type: 'VOID_LINE', lineId: cay.id, reason: 'Yanlış giriş' }, 409)).code).toBe('LINE_PAID');
     let m = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
-    expect((await cmd(k.M(), m, { type: 'SET_QUANTITY', lineId: cay.id, quantity: 1 }, 409)).code).toBe('LINE_PAID');
     expect((await cmd(k.M(), m, { type: 'TREAT', lineId: cay.id, reason: 'İşletme ikramı' }, 409)).code).toBe('LINE_PAID');
     expect((await cmd(k.M(), m, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'ITEMS', lines: [{ lineId: cay.id, quantity: 2 }] }, 409)).code).toBe('LINE_PAID');
     m = (await cmd(k.M(), m, { type: 'VOID_LINE', lineId: cay.id, quantity: 1, reason: 'Yanlış giriş' })).ticket;

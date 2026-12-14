@@ -86,6 +86,14 @@ describe('POS-1b katalog ekleri', () => {
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: false,
+      // POS-5: sağlayıcı, hızlı ödeme, kısayol, sadakat, bahşiş; cihaza gider mi, ek yetki.
+      provider: null,
+      fastPayment: false,
+      shortcutKey: null,
+      loyaltyAllowed: true,
+      allowTip: false,
+      terminal: true,
+      permission: null,
     });
     expect(pkg.paymentMethods.find((m: any) => m.kind === 'CASH')).toMatchObject({ showChangeCalculator: false, openDrawer: true });
     await api(A).patch(`/pos/payment-methods/${cash.id}`).send({ showChangeCalculator: true }).expect(200);

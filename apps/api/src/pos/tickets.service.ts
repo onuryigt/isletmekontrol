@@ -596,10 +596,12 @@ export class PosTicketsService {
       // İade belgesinde ödemenin cihaz iadesi sonucu (geçmezse kasiyer elle iade eder; belge durur).
       const ok = r.outcome === 'APPROVED';
       if (!ok) refundIssues.push({ paymentId: rf.paymentId, amount: rf.amount, failureCode: r.failureCode ?? r.outcome, message: r.message ?? null });
+      // Belgenin son cihaz iadesiyle satış kaydı bağı da yazılır (bağlanan belge değiştirilemez).
+      const last = !after.refunds.slice(after.refunds.indexOf(rf) + 1).some((x) => x.refundId === rf.refundId);
       await this.db.run({ accountId: ctx.accountId }, async (tx) => {
         const row = await tx.posRefund.findUnique({ where: { id: rf.refundId }, select: { payments: true } });
         const list = ((row?.payments ?? []) as { paymentId: string; status: string }[]).map((x) => (x.paymentId === rf.paymentId && x.status === 'PENDING' ? { ...x, status: ok ? 'SUCCESS' : 'FAILED', ...(ok ? {} : { failureCode: r.failureCode ?? r.outcome }) } : x));
-        await tx.posRefund.update({ where: { id: rf.refundId }, data: { payments: list as unknown as Prisma.InputJsonValue } });
+        await tx.posRefund.update({ where: { id: rf.refundId }, data: { payments: list as unknown as Prisma.InputJsonValue, ...(last && rf.saleId ? { saleId: rf.saleId } : {}) } });
       });
     }
     if (after.refunds.length) ticket = await this.get(ctx, id);

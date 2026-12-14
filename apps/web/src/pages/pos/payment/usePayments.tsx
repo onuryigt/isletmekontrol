@@ -175,7 +175,7 @@ export function usePayments(d: PaymentDeps) {
         type: 'PAY' as const,
         paymentMethodId: method.id,
         amount: intent.amount,
-        ...(intent.mode !== 'FULL' ? { mode: intent.mode } : {}),
+        mode: intent.mode,
         ...(intent.lines?.length ? { lines: intent.lines } : {}),
         ...extra,
         ...(extra.tip ? { tip: extra.tip } : {}),
@@ -366,7 +366,7 @@ export function usePayments(d: PaymentDeps) {
           if (!cur) return;
           const before = new Set(cur.payments.map((p) => p.id));
           const res = await approval.run(
-            (a) => dd.run({ type: 'PAY', paymentMethodId: sp.method.id, amount: sp.intent.amount, ...(sp.intent.mode !== 'FULL' ? { mode: sp.intent.mode } : {}), ...(sp.intent.lines?.length ? { lines: sp.intent.lines } : {}), partyId: acc.id, ...(a ? { approval: a } : {}) }),
+            (a) => dd.run({ type: 'PAY', paymentMethodId: sp.method.id, amount: sp.intent.amount, mode: sp.intent.mode, ...(sp.intent.lines?.length ? { lines: sp.intent.lines } : {}), partyId: acc.id, ...(a ? { approval: a } : {}) }),
             `${acc.name} · ${fmtMoney(sp.intent.amount)}`,
             APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
           );

@@ -24,8 +24,8 @@ export class PaymentMethodOrderDto {
 }
 
 export const DEFAULT_METHODS: ({ kind: SalePaymentMethod; name: string } & Partial<MethodFlags>)[] = [
-  { kind: 'CASH', name: 'Nakit', terminalType: 'CASH', openDrawer: true, showChangeCalculator: true, allowTip: true, fastPayment: true, shortcutKey: 'F1' },
-  { kind: 'CARD', name: 'Kredi kartı', terminalType: 'CARD', printReceipt: true, allowTip: true, fastPayment: true, shortcutKey: 'F2' },
+  { kind: 'CASH', name: 'Nakit', terminalType: 'CASH', openDrawer: true, showChangeCalculator: true, allowTip: true, fastPayment: true, shortcutKey: 'F8' },
+  { kind: 'CARD', name: 'Kredi kartı', terminalType: 'CARD', printReceipt: true, allowTip: true, fastPayment: true, shortcutKey: 'F9' },
   { kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ];
 
@@ -89,7 +89,7 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.showChangeCalculator !== undefined ? { showChangeCalculator: dto.showChangeCalculator } : {}),
   ...(dto.allowCloseWithoutIntegration !== undefined ? { allowCloseWithoutIntegration: dto.allowCloseWithoutIntegration } : {}),
   // POS-5
-  ...(dto.provider !== undefined ? { provider: dto.provider?.trim().toLocaleUpperCase('tr-TR') || null } : {}),
+  ...(dto.provider !== undefined ? { provider: dto.provider?.trim().toUpperCase() || null } : {}),
   ...(dto.fastPayment !== undefined ? { fastPayment: dto.fastPayment } : {}),
   ...(dto.shortcutKey !== undefined ? { shortcutKey: dto.shortcutKey } : {}),
   ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),

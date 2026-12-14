@@ -69,7 +69,7 @@ export interface ChargeJob {
 export interface AfterOps {
   charges: ChargeJob[];
   voids: { paymentId: string; txId: string | null }[];
-  refunds: { refundId: string; paymentId: string; txId: string | null; amount: number }[];
+  refunds: { refundId: string; paymentId: string; txId: string | null; amount: number; saleId?: string | null }[];
 }
 export const emptyAfter = (): AfterOps => ({ charges: [], voids: [], refunds: [] });
 
@@ -693,7 +693,10 @@ async function refund(env: PayEnv) {
 
   // Satış kaydı: ayrı RETURN fişi. Stoğa alınmayan iadede adet 0 yazılır (stok dönmez; para iadesi raporda kalır).
   const saleId = await writeReturnSale(env, { seq, amount, lines, parts, restock, reason: [r.reason, r.note].filter(Boolean).join(' · ') });
-  await tx.posRefund.update({ where: { id: refundId }, data: { saleId } });
+  // İade belgesi satış kaydı bağlanınca değiştirilemez: cihaz iadesi bekleyen belgede bağ, cihaz sonuçlarıyla birlikte yazılır (tickets.service).
+  const jobs = env.after.refunds.filter((j) => j.refundId === refundId);
+  if (jobs.length) for (const j of jobs) j.saleId = saleId;
+  else await tx.posRefund.update({ where: { id: refundId }, data: { saleId } });
   await reverseLoyaltyEarn(env, amount, saleId, seq);
   env.event.amount = amount;
   return { refundId, seq, kind: full ? 'FULL' : 'PARTIAL', amount, restock, reason: r.reason, ...(r.note ? { note: r.note } : {}), lines: lines.map(({ lineId, name, quantity, amount: a }) => ({ lineId, name, quantity, amount: a })), payments: parts };

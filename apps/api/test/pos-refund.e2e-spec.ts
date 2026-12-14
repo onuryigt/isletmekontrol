@@ -93,7 +93,8 @@ describe('POS-5 iade', () => {
     const ret2 = await k.saleOf(`${t.id}:refund:2`);
     expect(ret2.total).toBe(32_000);
     const items2 = (await k.db.query(`SELECT name, quantity::float8 AS q FROM sale_items WHERE sale_id = $1 ORDER BY name`, [ret2.id])).rows;
-    expect(items2).toEqual([{ name: 'Çay', q: 0 }, { name: 'Kebap', q: 0 }]);
+    expect(items2).toEqual(expect.arrayContaining([{ name: 'Çay', q: 0 }, { name: 'Kebap', q: 0 }]));
+    expect(items2).toHaveLength(2);
     expect(await level()).toBe(99);
     expect(await balance()).toBe(0);
     // Tahsilat kalmadı.
