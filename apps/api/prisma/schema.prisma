@@ -76,6 +76,7 @@ model User {
 
 /// Hesap (abone): ürünü satın alan taraf. Plan ve şube sayısı burada sayılır.
 model Account {
+  posBalanceRequests PosBalanceRequest[]
   id                   String             @id @default(uuid()) @db.Uuid
   name                 String
   status               AccountStatus      @default(TRIAL)
@@ -6840,6 +6841,8 @@ model LoyaltyProgram {
 
 /// Sadakat üyesi. Telefon kişisel veridir: açık rıza tarihi zorunlu; üye silinince kayıt anonimleşir.
 model LoyaltyMember {
+  posRejections PosLoyaltyRejection[]
+  posWallet PosMemberWallet?
   id             String    @id @default(uuid()) @db.Uuid
   accountId      String    @map("account_id") @db.Uuid
   businessId     String    @map("business_id") @db.Uuid
@@ -7474,6 +7477,7 @@ enum PosTicketStatus {
 
 /// Adisyon. Her komut sürümü bir artırır; istemci bildiği sürümü gönderir.
 model PosTicket {
+  loyaltySnapshot Json? @map("loyalty_snapshot")
   channel              String?
   deliveries           PosDelivery[]
   qrRequests           PosQrRequest[]
@@ -7873,6 +7877,8 @@ model PosAccountEntry {
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
 model PosStaffPoints {
+  drinkItemId String? @map("drink_item_id") @db.Uuid
+  drinkDate DateTime? @map("drink_date") @db.Date
   id            String    @id @default(uuid()) @db.Uuid
   accountId     String    @map("account_id") @db.Uuid
   businessId    String    @map("business_id") @db.Uuid
@@ -7897,6 +7903,7 @@ model PosStaffPoints {
 
 /// POS-5: personel puan hareketi (yükleme, harcama, geri alma, düzeltme).
 model PosStaffPointTx {
+  drinkItemId String? @map("drink_item_id") @db.Uuid
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   businessId   String    @map("business_id") @db.Uuid
@@ -7953,6 +7960,7 @@ model PosStaffPointLog {
 /// POS-5: personel alımı QR akışı. Satış ekranı QR gösterir; personel kendi
 /// telefonunda (/m/puanim) okutup puanıyla onaylar.
 model PosStaffPurchase {
+  approvedPoints Int? @map("approved_points")
   id              String    @id @default(uuid()) @db.Uuid
   accountId       String    @map("account_id") @db.Uuid
   businessId      String    @map("business_id") @db.Uuid
@@ -8435,6 +8443,8 @@ model PosDiscount {
 
 /// İşletmenin işlem kuralları: servis ücreti, izinli indirim oranları.
 model PosOpsPolicy {
+  loyaltyRules Json? @map("loyalty_rules")
+  qrTopUp Boolean @default(false) @map("qr_top_up")
   id                      String   @id @default(uuid()) @db.Uuid
   accountId               String   @map("account_id") @db.Uuid
   businessId              String   @unique @map("business_id") @db.Uuid
@@ -9691,4 +9701,47 @@ model PosLoyaltyEmailConsent {
 
   @@id([accountId, memberId])
   @@map("pos_loyalty_email_consents")
+}
+
+/// Kasada oluşturulan yükleme talebi. Ödeme kanıtı olmadan cari hareket üretmez.
+model PosBalanceRequest {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  partyId    String   @map("party_id") @db.Uuid
+  amount     Int
+  status     String   @default("PENDING")
+  expiresAt  DateTime @map("expires_at")
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("pos_balance_requests")
+}
+
+/// İletişim izni üye rızasından ayrıdır. Üye anonimleşince kayıt silinir.
+model PosMemberWallet {
+  accountId  String   @map("account_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  email      String?
+  verifiedAt DateTime? @map("verified_at")
+  consentAt  DateTime? @map("consent_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, memberId])
+  @@map("pos_member_wallets")
+}
+
+/// Reddedilen kullanım deftere yazılmaz. Aynı terminal komutunun tekrarı tek kayıttır.
+model PosLoyaltyRejection {
+  accountId  String   @map("account_id") @db.Uuid
+  clientOpId String   @map("client_op_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, clientOpId])
+  @@index([accountId, memberId, createdAt])
+  @@map("pos_loyalty_rejections")
 }

@@ -13,6 +13,7 @@ import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
 import { usePosShell } from '../PosShell';
+import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
@@ -199,6 +200,11 @@ export function usePayments(d: PaymentDeps) {
     async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}): Promise<Ticket | null> => {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
+      // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
+      if (viaQueue && !offlineOk(method)) {
+        if (!dd.online) throw new ApiError(0, 'Bağlantı gelince yeniden deneyin.', 'OFFLINE');
+        throw new ApiError(409, 'Kuyruktaki işlemler gönderildikten sonra yeniden deneyin.', 'POS_QUEUE_PENDING');
+      }
       const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
       const before = new Set(cur.payments.map((p) => p.id));
@@ -461,6 +467,10 @@ export function usePayments(d: PaymentDeps) {
         loadQuote={t ? () => d.api.loyaltyQuote(t.id) : undefined}
         onClose={() => setSpecial(null)}
         onPay={async (v) => {
+          if (v.lineId) {
+            await pay(sp.method, { mode: 'ITEMS', amount: v.amount, lines: [{ lineId: v.lineId, quantity: 1 }] }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
+            return;
+          }
           const mode: PayMode = v.amount === amounts.remaining ? 'FULL' : sp.intent.mode === 'ITEMS' && v.amount === sp.intent.amount ? 'ITEMS' : 'AMOUNT';
           await pay(sp.method, { mode, amount: v.amount, lines: mode === 'ITEMS' ? sp.intent.lines : undefined }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
         }}

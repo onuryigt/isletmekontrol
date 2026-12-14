@@ -4,7 +4,7 @@
  * süzgeci adreste. "Kategoriye uygula" önce etkilenecek ürünleri gösterir,
  * sonra yazar. Değişiklik geçmişi ayrı sekmede (kim, ne zaman, önce/sonra).
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography, useMediaQuery } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Typography, useMediaQuery } from '@mui/material';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -45,14 +45,21 @@ export function PosStaffPointsPage() {
   }, [search]);
 
   const compact = useMediaQuery('(max-width:599px)');
-  const items = useStaffPointItems(businessId, categoryId, q);
+  const branches = units.branches.filter((b) => b.businessId === businessId);
+  const [selected, select] = useState('');
+  const branchId = branches.find((b) => b.id === selected)?.id;
+  const items = useStaffPointItems(businessId, categoryId, q, branchId);
   const menu = usePosMenu(businessId);
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(25);
+  useEffect(() => setPage(0), [businessId, categoryId, q, size, branchId]);
   const [applying, setApplying] = useState(false);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   const categories = items.data?.categories ?? (menu.data?.categories ?? []).filter((c) => !c.archived).map((c) => ({ id: c.id, name: c.name }));
   const rows = items.data?.items ?? [];
+  const current = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1));
 
   return (
     <>
@@ -61,7 +68,7 @@ export function PosStaffPointsPage() {
         subtitle="Personelin puanıyla ücretsiz alabileceği ürünler ve kaç puan gerektiği. Personel satış ekranında PIN'iyle ya da telefonundan QR ile onaylayarak alır; kalan puanları Personel indirimleri sayfasında."
         action={
           businessId && (
-            <Button variant="contained" onClick={() => setApplying(true)} disabled={!categories.length}>
+            <Button variant="contained" onClick={() => setApplying(true)} disabled={!categories.length || !!branchId}>
               Kategoriye uygula
             </Button>
           )
@@ -73,6 +80,10 @@ export function PosStaffPointsPage() {
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            {(items.data?.branchStaffPoints || branchId) && tab === 'urunler' && <TextField select size="small" label="Puan kapsamı" value={branchId ?? 'all'} onChange={(e) => select(e.target.value)} sx={{ minWidth: 200 }}>
+              <MenuItem value="all">İşletme geneli</MenuItem>
+              {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+            </TextField>}
           </Stack>
           <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'urunler' ? '' : v)} aria-label="Personel puanı bölümleri" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             <Tab value="urunler" label="Ürünler" id="sp-tab-urunler" aria-controls="sp-panel" />
@@ -96,7 +107,7 @@ export function PosStaffPointsPage() {
                 </Stack>
                 {items.data?.branchStaffPoints && (
                   <Alert severity="info" sx={{ mb: 2 }}>
-                    Şube personel puanı açık: şubede ayrıca tanımlanan puan bu puanın yerine geçer.
+                    {branchId ? 'Boş bırakırsanız işletme puanı geçer. Personel izni ve kategori işlemleri işletme genelinden düzenlenir.' : 'Şube personel puanı açık. Şubede tanımlanan puan işletme puanının yerine geçer.'}
                   </Alert>
                 )}
                 <ErrorAlert error={items.error} />
@@ -117,16 +128,27 @@ export function PosStaffPointsPage() {
                             {!compact && <TableCell>Kategori</TableCell>}
                             {!compact && <TableCell align="right">Satış fiyatı</TableCell>}
                             <TableCell>Personel alabilir</TableCell>
-                            <TableCell>Puan</TableCell>
+                            <TableCell>{branchId ? 'Şube puanı' : 'Puan'}</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {rows.map((i) => (
-                            <ItemRow key={i.id} item={i} compact={compact} />
+                          {rows.slice(current * size, (current + 1) * size).map((i) => (
+                            <ItemRow key={i.id + (branchId ?? '')} item={i} branchId={branchId} compact={compact} />
                           ))}
                         </TableBody>
                       </Table>
                     </TableContainer>
+                    <TablePagination component="div" count={rows.length} page={current} rowsPerPage={size}
+                      sx={compact ? {
+                        '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'center', px: 0.5 },
+                        '& .MuiTablePagination-spacer': { display: 'none' },
+                        '& .MuiTablePagination-actions': { ml: 0 },
+                      } : undefined}
+                      rowsPerPageOptions={[10, 25, 50, 100]} labelRowsPerPage="Sayfa başına satır"
+                      labelDisplayedRows={({ from, to, count }) => from + '–' + to + ' / ' + count}
+                      showFirstButton showLastButton onPageChange={(_, n) => setPage(n)}
+                      onRowsPerPageChange={(e) => setSize(Number(e.target.value))}
+                      getItemAriaLabel={(key) => ({ first: 'İlk sayfa', previous: 'Önceki sayfa', next: 'Sonraki sayfa', last: 'Son sayfa' })[key]} />
                   </SectionCard>
                 )}
               </>
@@ -140,20 +162,21 @@ export function PosStaffPointsPage() {
 }
 
 /** Satır içi düzenleme: anahtar hemen kaydedilir; puan Enter ya da alandan çıkınca. */
-function ItemRow({ item, compact }: { item: StaffPointItem; compact: boolean }) {
-  const [text, setText] = useState(item.staffPoints === null ? '' : String(item.staffPoints));
+function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?: string; compact: boolean }) {
+  const current = branchId ? item.branchPoints ?? null : item.staffPoints;
+  const [text, setText] = useState(current === null ? '' : String(current));
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const save = useAccountMutation((api, body: { staffAllowed?: boolean; staffPoints?: number | null }) => api.put(`/pos-admin/staff-points/items/${item.id}`, body), STAFF_POINTS_INVALIDATE);
+  const save = useAccountMutation((api, body: { branchId?: string; staffAllowed?: boolean; staffPoints?: number | null }) => api.put(`/pos-admin/staff-points/items/${item.id}`, body), STAFF_POINTS_INVALIDATE);
   const hintId = useId();
-  useEffect(() => setText(item.staffPoints === null ? '' : String(item.staffPoints)), [item.staffPoints]);
+  useEffect(() => setText(current === null ? '' : String(current)), [current]);
   const commit = () => {
     const v = pointsOf(text);
     if (v === undefined) return setProblem('0 ile 100.000 arasında tam sayı yazın.');
     setProblem(null);
-    if (v === item.staffPoints) return;
+    if (v === current) return;
     setSaved(false);
-    save.mutate({ staffPoints: v }, { onSuccess: () => setSaved(true) });
+    save.mutate(branchId ? { branchId, staffPoints: v } : { staffPoints: v }, { onSuccess: () => setSaved(true) });
   };
   return (
     <TableRow>
@@ -166,7 +189,7 @@ function ItemRow({ item, compact }: { item: StaffPointItem; compact: boolean }) 
       <TableCell>
         <Switch
           checked={item.staffAllowed}
-          disabled={save.isPending}
+          disabled={save.isPending || !!branchId}
           onChange={(e) => {
             setSaved(false);
             save.mutate({ staffAllowed: e.target.checked }, { onSuccess: () => setSaved(true) });
@@ -179,7 +202,7 @@ function ItemRow({ item, compact }: { item: StaffPointItem; compact: boolean }) 
           <TextField
             size="small"
             value={text}
-            placeholder="—"
+            placeholder={branchId && item.staffPoints !== null ? String(item.staffPoints) : '—'}
             onChange={(e) => {
               setText(e.target.value);
               setSaved(false);
@@ -190,7 +213,7 @@ function ItemRow({ item, compact }: { item: StaffPointItem; compact: boolean }) 
                 e.preventDefault();
                 commit();
               } else if (e.key === 'Escape') {
-                setText(item.staffPoints === null ? '' : String(item.staffPoints));
+                setText(current === null ? '' : String(current));
                 setProblem(null);
               }
             }}

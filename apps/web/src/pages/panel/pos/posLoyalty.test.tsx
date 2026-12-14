@@ -1,0 +1,260 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { fmtMoney } from '../../../lib/format';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import type { Ticket } from '../../../lib/pos';
+import { TicketPanel } from '../../pos/TicketPanel';
+import { TicketMenuDialog } from '../../pos/OpsMenus';
+import { AccountsScreen } from '../../pos/payment/AccountsScreen';
+import { LoyaltyPay } from '../../pos/payment/LoyaltyPay';
+import { type PosApi } from '../../pos/posApi';
+
+const signedIn = { token: 'oturum', accountId: ACCOUNT_ID };
+const owner = ownerAccess();
+const access = { ...owner, modules: { POS: true, LOYALTY: true }, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT', LOYALTY_MANAGE: 'ACCOUNT' } } as MyAccess;
+const businessId = BUSINESS_ID;
+const items = ['Çay', 'Su'].map((name, i) => ({ name, id: 'u' + i, menuCategoryId: 'k', menuCategory: { name: 'İçecek' }, price: 1000, staffPoints: 10, staffAllowed: true }));
+const routes = {
+  ...signedInRoutes(access),
+  'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId, businessName: 'Deneme' }],
+  'GET /loyalty/scope': { businesses: [{ id: businessId, name: 'Deneme' }], items: [] },
+  'GET /loyalty/program': { businessId, type: 'POINTS', name: 'Üyelik', active: true, stampThreshold: 10, earnRateBp: 500, discountRateBp: 1000, codeFormat: 'QR' },
+  'GET /pos-admin/loyalty': { items, canEdit: true, qr: 'data:image/png;base64,AA==', methods: [{ id: 'y', name: 'Nakit', loyaltyAllowed: true }], count: 7, balance: 123, qrTopUp: false },
+  'PUT /pos-admin/loyalty': { saved: true },
+  'GET /pos-admin/staff-points/items': { items },
+};
+const setup = (extra = {}) => renderApp('/panel/sadakat/kasa', { ...signedIn, routes: { ...routes, ...extra } });
+
+describe('Kasada sadakat', () => {
+  it('X-L01 ve X-L02 turu, ürün ve kategoriyi ekleme, ayrı ödül listesi, yöntem ve kurulum', async () => {
+    const user = userEvent.setup();
+    const { api } = setup();
+    expect(await screen.findByText('7 etkin üye')).toBeVisible();
+    await user.click(screen.getByText('Nasıl kullanılır?'));
+    await user.click(screen.getByText('İleri'));
+    await user.click(screen.getByText('Geri'));
+    for (let i = 1; i < 8; i++) fireEvent.click(screen.getByText('İleri'));
+    fireEvent.click(screen.getByText('Tamamla'));
+    await user.click(screen.getByLabelText('Nakit'));
+    await user.click(screen.getByLabelText(/Cari hesapta QR/));
+    await user.click(screen.getByText('Puan kazandıracak ürünler'));
+    await user.click(screen.getByLabelText('Kategori'));
+    await user.click(await screen.findByRole('option', { name: 'İçecek' }));
+    await user.click(screen.getByText('Kategoriyi ekle'));
+    expect(screen.getByText(/2 ürün seçili/)).toBeVisible();
+    await user.click(screen.getByText('Ödül ürünleri'));
+    await user.click(screen.getByText('Tüm ürünleri ekle'));
+    await user.click(screen.getByRole('checkbox', { name: /Su/ }));
+    fireEvent.change(screen.getByLabelText('Çay puanı'), { target: { value: '500' } });
+    await user.click(screen.getByText('Kurulumu tamamla'));
+    await screen.findByText('Program kaydedildi.');
+    expect(api.find('PUT', '/pos-admin/loyalty')[0].body).toMatchObject({
+      businessId, productMode: true, type: 'POINTS', qrTopUp: true, excluded: ['y'],
+      earn: [{ itemId: 'u0', points: 100 }, { itemId: 'u1', points: 100 }], rewards: [{ itemId: 'u0', points: 500 }],
+    });
+    await user.click(screen.getByText('Kurulumu sıfırla'));
+    await user.click(screen.getByText('İptal'));
+    expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1);
+  }, 20000);
+
+  it('X-L03 kart görünümü, üç önizleme, temalar, simgeler, konum, doğrulama ve QR', async () => {
+    const user = userEvent.setup();
+    const { api } = setup();
+    await user.click(await screen.findByText('Kart görünümü'));
+    await user.click(screen.getByLabelText('Tema'));
+    expect(screen.getAllByRole('option')).toHaveLength(7);
+    await user.click(screen.getByRole('option', { name: 'Nane' }));
+    await user.click(screen.getByLabelText('Damga simgesi'));
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+    await user.click(screen.getByRole('option', { name: /Pizza/ }));
+    for (const [label, value] of [['Örnek kart kodu', '12345678'], ['Apple logo metni', 'Bir'], ['Samsung logo metni', 'İki'], ['Kartta işletme konumu', 'Kat 1'], ['Samsung arka planı', '#445566']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    await user.click(screen.getByLabelText('E-posta doğrulaması iste'));
+    for (const name of ['Apple Wallet', 'Samsung Wallet', 'Web']) {
+      await user.click(screen.getByRole('tab', { name }));
+      if (name !== 'Web') {
+        const brand = name.split(' ')[0];
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+        await user.upload(screen.getByLabelText(brand + ' logo dosyası'), new File([png], 'kart.png', { type: 'image/png' }));
+        expect(await screen.findByAltText(brand + ' kart logosu')).toBeVisible();
+      }
+      expect(screen.getByLabelText('Damga ızgarası')).toHaveTextContent('🍕');
+      expect(screen.getByText(/ÜYE · 12345678/)).toBeVisible();
+      expect(screen.getByText(/ÖDÜL · 4/)).toBeVisible();
+    }
+    expect(screen.getByText(/İşletme QR kodunu indir/).closest('a')).toHaveAttribute('download');
+    await user.click(screen.getByText('Kurulumu tamamla'));
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/loyalty')[0].body).toMatchObject({ icon: 'Pizza', theme: 'Nane', location: 'Kat 1', verifyEmail: true, samsungColor: '#445566' }));
+  }, 20000);
+
+  it('X-L04–06 fiş ayrıntısı, hareket durumu, arama ve kart izni', async () => {
+    const user = userEvent.setup();
+    const { api } = setup({
+      'GET /pos-admin/loyalty/records': (r: FakeRequest) => ({ items: [{
+        id: 'üye', name: 'Üye 1', number: 17, createdAt: '2026-01-01T12:00:00Z', total: 3000, amount: 1000, refundedTotal: 100,
+        status: r.query.get('status') || 'PAID', mode: 'PRODUCT', kind: 'EARN', balance: 14, code: '00000001',
+      }] }),
+      'PUT /pos-admin/loyalty/wallet': { saved: true },
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Sadakat adisyonları' }));
+    expect(await screen.findByText('#17')).toBeVisible();
+    expect(screen.getByText('Ürün puanı')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Adisyon no veya müşteri'), { target: { value: '17' } });
+    await user.click(await screen.findByText('Ayrıntı'));
+    expect(screen.getByText(/İade/)).toHaveTextContent(fmtMoney(100));
+    await user.click(screen.getByText('Kapat'));
+    await user.click(screen.getByRole('tab', { name: 'Hareketler' }));
+    for (const name of [/Beklemede/, /Reddedildi/]) {
+      await user.click(screen.getByLabelText('Durum'));
+      await user.click(screen.getByRole('option', { name }));
+      expect(await within(await screen.findByRole('table')).findByText(name)).toBeVisible();
+    }
+    fireEvent.change(screen.getByLabelText('Müşteri adı veya telefon'), { target: { value: '555' } });
+    await user.click(screen.getByRole('tab', { name: 'Kartlar' }));
+    fireEvent.change(screen.getByLabelText(/izinli e-posta/), { target: { value: 'uye@deneme.invalid' } });
+    for (const key of ['E-posta doğrulaması', 'Kampanya izni']) {
+      await user.click(screen.getByRole('combobox', { name: key }));
+      await user.click(screen.getByRole('option', { name: 'Var' }));
+    }
+    await user.click(await screen.findByText('Cüzdana kaydet'));
+    fireEvent.change(screen.getByLabelText('E-posta'), { target: { value: 'uye@deneme.invalid' } });
+    await user.click(screen.getByLabelText(/Üye kampanya/));
+    await user.click(screen.getByText('Kaydet'));
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/loyalty/wallet')[0].body.consent).toBe(true));
+    expect(api.find('GET', '/pos-admin/loyalty/records').some((r) => r.query.get('consent') === 'yes' && r.query.get('verified') === 'yes')).toBe(true);
+  }, 20000);
+
+  it('A·S-07/09 ve D·E2/08 adisyonda tek dokunuş ve işlem menüsünden sadakat', () => {
+    const pick = vi.fn();
+    const noop = vi.fn();
+    const panel = render(<TicketPanel ticket={null} methods={[]} selectedLineId={null} onSelectLine={noop} onQuantity={noop}
+      onRemove={noop} onPay={noop} onCustomer={noop} onLoyalty={pick} onHold={noop} onClear={noop} busy={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sadakat kullan' }));
+    expect(pick).toHaveBeenCalledOnce();
+    panel.unmount();
+    const ticket = { lines: [], payments: [], number: 1, total: 0 } as unknown as Ticket;
+    render(<TicketMenuDialog ticket={ticket} ops={null} tableSales={false} canAssignWaiter={false} onPick={pick} onClose={noop} />);
+    fireEvent.click(screen.getByText('Sadakat kullan'));
+    expect(pick).toHaveBeenLastCalledWith('LOYALTY');
+  });
+
+  it('X-04 tek ödül seçimi, kademe ve işlem sonrası bakiye', async () => {
+    const pay = vi.fn().mockResolvedValue(undefined);
+    render(<LoyaltyPay customer="Üye" amount={1000} onPay={pay} onClose={vi.fn()} loadQuote={async () => ({
+      member: { balance: 500 }, program: { type: 'POINTS' }, tier: { name: 'Gümüş', next: 'Altın', left: 25 },
+      rewards: [{ lineId: 'a', amount: 900, cost: 250, name: 'Çay' }, { lineId: 'b', amount: 500, cost: 800, name: 'Su' }],
+    })} />);
+    expect(await screen.findByText('Gümüş')).toBeVisible();
+    expect(screen.getByText(/Altın için 25/)).toBeVisible();
+    expect(screen.getByText(/İşlem sonrası/)).toHaveTextContent('250 puan');
+    expect(screen.getByRole('button', { name: /Su ·/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: /puanla öde/ }));
+    expect(pay).toHaveBeenCalledWith({ lineId: 'a', amount: 900 });
+  });
+
+  it('D·P8 ve X-03 cari zorunlu alanları, baş harfi, net tahsilatı ve QR kısayolları', async () => {
+    const user = userEvent.setup();
+    const account = { id: 'a', name: 'Örnek Cari', balance: -10000, canDiscount: true, qrTopUp: true };
+    const api = { accounts: vi.fn().mockResolvedValue({ items: [account] }), account: async () => ({ account, entries: [] }),
+      collect: vi.fn().mockResolvedValue({}), topUp: vi.fn().mockResolvedValue({ id: 'r', amount: 50000, status: 'PENDING', qr: 'data:image/png;base64,AA==' }) };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await user.click(screen.getByText('Yeni müşteri'));
+    for (const name of [/^Ad$/, /Soyad/]) fireEvent.change(screen.getByRole('textbox', { name }), { target: { value: 'Örnek' } });
+    expect(screen.getByText('Ekle')).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Telefon/ }), { target: { value: '0000000000' } });
+    expect(screen.getByText('Ekle')).toBeEnabled();
+    await user.click(screen.getByText('Vazgeç'));
+    await user.click(screen.getByLabelText('Baş harf'));
+    await user.click(screen.getByRole('option', { name: 'Ö' }));
+    await waitFor(() => expect(api.accounts).toHaveBeenCalledWith('', 'Ö'));
+    await user.click(await screen.findByText('Örnek Cari'));
+    fireEvent.change(await screen.findByLabelText('Tutar'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('İndirim (TL)'), { target: { value: '10' } });
+    expect(screen.getByText(/Net tahsilat/)).toHaveTextContent(fmtMoney(9000));
+    await user.click(screen.getByText('Tahsil et'));
+    expect(api.collect).toHaveBeenCalledWith('a', { method: 'CASH', amount: 10000, discount: 1000 });
+    for (const n of [100, 250, 500]) {
+      await user.click(screen.getByText(n + ' TL'));
+      expect(screen.getByLabelText('Yükleme tutarı')).toHaveValue(String(n));
+    }
+    await user.click(screen.getByText('QR oluştur'));
+    expect(await screen.findByAltText('Yükleme QR kodu')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Ödeme bekleniyor');
+  }, 15000);
+});
+
+describe('Personel alımı', () => {
+  it('D·P11 odak kaybı, satır sayısı ve dört sayfa düğmesi', async () => {
+    const user = userEvent.setup();
+    const products = Array.from({ length: 52 }, (_, n) => ({ ...items[0], id: String(n), name: 'Ürün ' + n }));
+    const { api } = renderApp('/panel/satis-ekrani/personel-puanlari', { ...signedIn, routes: {
+      ...routes, 'GET /pos-admin/staff-points/items': { items: products }, 'PUT /pos-admin/staff-points/items/0': {},
+    } });
+    const field = await screen.findByLabelText('Ürün 0 puanı');
+    fireEvent.change(field, { target: { value: '42' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/staff-points/items/0')[0].body).toEqual({ staffPoints: 42 }));
+    for (const [name, first] of [['Sonraki sayfa', 25], ['Son sayfa', 50], ['Önceki sayfa', 25], ['İlk sayfa', 0]] as const) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(screen.getByText('Ürün ' + first)).toBeVisible();
+    }
+    await user.click(screen.getByRole('combobox', { name: /Sayfa başına satır/ }));
+    await user.click(screen.getByRole('option', { name: '10' }));
+    expect(screen.queryByText('Ürün 10')).toBeNull();
+  }, 15000);
+
+  it('Y-20 şube puanını değiştirirken işletme izni değişmez, boş değer işletme puanına döner', async () => {
+    const user = userEvent.setup();
+    const path = '/pos-admin/staff-points/items';
+    const { api } = renderApp('/panel/satis-ekrani/personel-puanlari', { ...signedIn, routes: {
+      ...routes,
+      ['GET ' + path]: (r: FakeRequest) => ({ branchStaffPoints: true, items: [{ ...items[0], branchPoints: r.query.get('branchId') === BRANCH_ID ? 7 : null }] }),
+      ['PUT ' + path + '/u0']: {},
+    } });
+    await user.click(await screen.findByLabelText('Puan kapsamı'));
+    await user.click(screen.getByRole('option', { name: 'Şube' }));
+    const field = await screen.findByDisplayValue('7');
+    expect(screen.getByLabelText('Çay: personel alabilir')).toBeDisabled();
+    expect(screen.getByText('Kategoriye uygula')).toBeDisabled();
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(api.find('PUT', path + '/u0')[0].body).toEqual({ branchId: BRANCH_ID, staffPoints: null }));
+  });
+
+  it('A·P-129/05 personelin günlük içeceği ayrı kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/personel-indirimleri', { ...signedIn, routes: {
+      ...routes, 'GET /pos-admin/staff-points/wallets': { items: [{ membershipId: 'm', name: 'Personel', dailyPoints: 8, balance: 0, usedToday: 0 }] },
+      'PUT /pos-admin/staff-points/wallets/m': {},
+    } });
+    await user.click(await screen.findByLabelText('İçecek'));
+    await user.click(screen.getByRole('option', { name: 'Çay' }));
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/staff-points/wallets/m')[0].body).toEqual({ businessId, dailyPoints: 8, drinkItemId: 'u0' }));
+  });
+
+  const qr = '/m/puanim/onay/' + 'x'.repeat(32);
+  const path = '/me/staff-points/purchases/' + 'x'.repeat(32);
+  const purchase = { required: 0, drinkSaving: 12, items: [{ name: 'Çay', points: 12, quantity: 1 }], wallet: { available: 4 }, status: 'PENDING' };
+
+  it('X-M02/01–08 taranan QR alım sayfasını açar, ret kasaya yazılır', async () => {
+    const { api } = renderApp('/m/qr?alim=1#' + qr, { ...signedIn, routes: {
+      ...routes, ['GET ' + path]: purchase, ['POST ' + path + '/reject']: { status: 'REJECTED' },
+    } });
+    expect(await screen.findByText(/Günlük ücretsiz içecek hakkı/)).toBeVisible();
+    expect(screen.getByText(/Puanla öde/)).toBeVisible();
+    fireEvent.click(screen.getByText('Reddet'));
+    expect(await screen.findByText(/Alımı reddettiniz/)).toBeVisible();
+    expect(api.find('POST', path + '/reject')).toHaveLength(1);
+    expect(api.find('POST', '/attendance/qr')).toHaveLength(0);
+  });
+
+  it('X-M02/09 kasadan tamamlandı bilgisi gelince kalan puanı gösterir', async () => {
+    renderApp(qr, { ...signedIn, routes: { ...routes, ['GET ' + path]: { ...purchase, status: 'COMPLETED' } } });
+    expect(await screen.findByText('Ödeme tamamlandı. Kalan 4 puan.')).toBeVisible();
+  });
+});

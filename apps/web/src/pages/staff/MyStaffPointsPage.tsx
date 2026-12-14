@@ -4,8 +4,9 @@
  * yetmiyorsa "kaç puan eksik", son hareketler. Satış ekranında gösterilen
  * personel alımı QR'ı okutulunca onay ekranı (/m/puanim/onay/:token) açılır.
  */
-import { Box, Card, CardContent, Chip, LinearProgress, Stack, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Chip, LinearProgress, Stack, Typography } from '@mui/material';
 
+import { Link } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
@@ -47,6 +48,7 @@ function Body({ data }: { data: MyStaffPoints }) {
   const items = [...data.items].sort((a, b) => a.points - b.points);
   return (
     <Stack spacing={2}>
+      <Button variant="contained" component={Link} to="/m/qr?alim=1">Personel alımı QR’ını tara</Button>
       <Card>
         <CardContent>
           {data.business && (data.businesses?.length ?? 0) > 1 && (
@@ -94,7 +96,8 @@ function Body({ data }: { data: MyStaffPoints }) {
         ) : (
           <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Puanla alınabilen ürünler">
             {items.map((i) => {
-              const missing = i.missing ?? Math.max(0, i.points - total);
+              const drink = i.menuItemId === data.drinkItemId;
+              const missing = drink && !data.drinkUsed ? 0 : i.missing ?? Math.max(0, i.points - total);
               return (
                 <Card component="li" key={i.menuItemId} variant="outlined" aria-label={i.name}>
                   <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
@@ -109,7 +112,8 @@ function Body({ data }: { data: MyStaffPoints }) {
                       </Box>
                       <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
                         <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {pts(i.points)}
+                          {drink && !data.drinkUsed ? 'Bugün bir adet ücretsiz' : pts(i.points)}
+                          {drink && data.drinkUsed && ' · Günlük hak kullanıldı'}
                         </Typography>
                         {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString('tr-TR')} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}
                       </Stack>

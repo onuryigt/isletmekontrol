@@ -12,7 +12,6 @@ import { useMediaQuery } from '@mui/material';
 import { TerminalTools, type Tool } from './TerminalTools';
 import { localize, useLanguage } from './terminalLanguage';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
-import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip } from '@mui/material';
@@ -363,6 +362,7 @@ export function SaleScreen({
     markLocked: lease.markLocked,
     notify: setNotice,
     removeDraft: (line) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail),
+    onLoyalty: () => openLoyalty(),
     onGuests: () => {
       setGuestError(null);
       setGuestOpen(true);
@@ -1192,8 +1192,12 @@ export function SaleScreen({
     setNotice({ severity: 'warning', text: `İnternet gerekli: ${what} bağlantı gelince yapılabilir.` });
   };
   const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
+  const loyalty = payAllowed && methods.find((m) => m.kind === 'LOYALTY');
+  function openLoyalty() {
+    if (view?.customerLabel && loyalty) quickPay(loyalty);
+    else setCustomerOpen(true);
+  }
   const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
-  const loyalty = payAllowed && methods.find(m => m.kind === 'LOYALTY');
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
@@ -1394,6 +1398,7 @@ export function SaleScreen({
           onEditQuantity={editKg}
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
+          onLoyalty={loyalty && ticket.server?.status === 'OPEN' && lines.length && (ticket.server.remaining ?? 1) > 0 ? openLoyalty : undefined}
           onHold={basket.length ? () => requestLeave(hold) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}
@@ -1407,16 +1412,11 @@ export function SaleScreen({
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
           headerAction={<>
-            {ticket.server?.status === 'OPEN' && <>
+            {ticket.server?.status === 'OPEN' && (
               <IconButton aria-label={tr('Yazdır', 'Print')} aria-haspopup="dialog" disabled={!online || ticket.server.localOnly || readOnly || ticket.busy} onClick={() => setKitchenOpen(true)} sx={{ width: 44, height: 44 }}>
                 <PrintOutlinedIcon />
               </IconButton>
-              {loyalty && !!lines.length && (ticket.server.remaining ?? 1) > 0 &&
-                <IconButton aria-label={tr('Sadakat kullan', 'Use loyalty')} aria-haspopup="dialog" disabled={readOnly || ticket.busy || !!payHint}
-                  onClick={() => ticket.server?.customerLabel ? quickPay(loyalty) : setCustomerOpen(true)} sx={{ width: 44, height: 44 }}>
-                  <CardGiftcardOutlinedIcon />
-                </IconButton>}
-            </>}
+            )}
             {opsOn && (
               <>
                 <IconButton aria-label={ticket.server?.ticketNote ? 'Adisyon notunu düzenle' : 'Adisyon notu ekle'} aria-haspopup="dialog"

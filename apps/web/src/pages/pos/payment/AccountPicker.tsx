@@ -17,6 +17,8 @@ import { listOf } from './directCommand';
 import { payErrorText } from './paymentModel';
 
 export interface PosAccount {
+  qrTopUp?: boolean;
+  canDiscount?: boolean;
   id: string;
   name: string;
   phone?: string | null;
@@ -61,8 +63,6 @@ export function AccountPicker({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ text: string; account: PosAccount; limit: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -100,22 +100,6 @@ export function AccountPicker({
     }
   };
 
-  const create = async () => {
-    if (!name.trim()) return;
-    setBusy('new');
-    setError(null);
-    try {
-      const res = (await api.createAccount({ name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}) })) as PosAccount | { account: PosAccount };
-      const acc = 'account' in res ? res.account : res;
-      setCreating(false);
-      setRows((r) => [acc, ...(r ?? [])]);
-    } catch (err) {
-      setLoadError(payErrorText(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
@@ -128,15 +112,10 @@ export function AccountPicker({
             Yeni cari
           </Button>
         </Stack>
-        {creating && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5, p: 1.5, borderRadius: '12px', bgcolor: ds.surface2 }}>
-            <TextField label="Ad soyad / firma" value={name} onChange={(e) => setName(e.target.value)} fullWidth size="small" />
-            <TextField label="Telefon" value={phone} onChange={(e) => setPhone(e.target.value)} fullWidth size="small" slotProps={{ htmlInput: { inputMode: 'tel' } }} />
-            <Button variant="contained" onClick={() => void create()} disabled={!name.trim() || busy === 'new'} sx={{ minHeight: 44, flex: 'none' }}>
-              Ekle
-            </Button>
-          </Stack>
-        )}
+        {creating && <NewAccount api={api} onCreated={(acc) => {
+          setCreating(false);
+          setRows((r) => [acc, ...(r ?? [])]);
+        }} />}
         {loadError && (
           <Alert severity="error" sx={{ mb: 1 }}>
             {loadError}
@@ -208,4 +187,34 @@ export function AccountPicker({
       </DialogContent>
     </Dialog>
   );
+}
+
+export function NewAccount({ api, onCreated }: { api: PosApi; onCreated(account: PosAccount): void }) {
+  const [name, setName] = useState('');
+  const [surname, setSurname] = useState('');
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const valid = name.trim() && surname.trim() && /^\d{7,15}$/.test(phone.replace(/\D/g, ''));
+  async function create() {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      const result = await api.createAccount({ name: name.trim(), surname: surname.trim(), phone: phone.trim() }) as PosAccount | { account: PosAccount };
+      onCreated('account' in result ? result.account : result);
+    } catch (e) {
+      setError(payErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Stack spacing={1} sx={{ my: 1 }}>
+    <Stack direction="row" spacing={1}>
+      <TextField label="Ad" required value={name} onChange={(e) => setName(e.target.value)} size="small" />
+      <TextField label="Soyad" required value={surname} onChange={(e) => setSurname(e.target.value)} size="small" />
+    </Stack>
+    <TextField label="Telefon" required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} size="small" />
+    {error && <Alert severity="error">{error}</Alert>}
+    <Button variant="contained" onClick={() => void create()} disabled={!valid || busy}>Ekle</Button>
+  </Stack>;
 }

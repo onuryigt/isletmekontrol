@@ -15,6 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import {
   ApplyCategoryDto,
   CollectDto,
+  TopUpDto,
   CreatePosAccountDto,
   GrantPointsDto,
   MyStaffPointsQueryDto,
@@ -51,7 +52,7 @@ export class PosPaymentExtrasTerminalController {
 
   @Get('accounts')
   async accountList(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Query() q: PosAccountsQueryDto) {
-    return this.accounts.list(await this.auth.staff(a, s), q.q);
+    return this.accounts.list(await this.auth.staff(a, s), q.q, q.initial);
   }
 
   @Get('accounts/:id')
@@ -63,6 +64,17 @@ export class PosPaymentExtrasTerminalController {
   @HttpCode(200)
   async createAccount(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Body() dto: CreatePosAccountDto) {
     return this.accounts.create(await this.auth.staff(a, s, { write: true }), dto);
+  }
+
+  @Post('accounts/:id/top-up')
+  @HttpCode(200)
+  async topUp(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string, @Body() dto: TopUpDto) {
+    return this.accounts.topUp(await this.auth.staff(a, s, { write: true }), id, dto.amount);
+  }
+
+  @Get('balance-requests/:id')
+  async topUpStatus(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string) {
+    return this.accounts.topUpStatus(await this.auth.staff(a, s), id);
   }
 
   @Post('accounts/:id/collect')
@@ -119,6 +131,12 @@ export class MyStaffPointsController {
   @Get('purchases/:token')
   purchase(@CurrentAccess() access: Access, @Param('token') token: string) {
     return this.staff.myPurchase(access, token);
+  }
+
+  @Post('purchases/:token/reject')
+  @HttpCode(200)
+  reject(@CurrentAccess() access: Access, @Param('token') token: string) {
+    return this.staff.confirm(access, token, true);
   }
 
   @Post('purchases/:token/confirm')

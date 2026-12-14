@@ -47,7 +47,7 @@ export interface KindInput {
   allocation: AllocationRow[];
   /** Ödeme kaydının kimliği (önceden üretilir; hareketler buna bağlanır). */
   paymentId: string;
-  dto: { partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null };
+  dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null };
   /** Yerinde onay veren yönetici (cari limit aşımı). */
   approver: MemberAccess | null;
 }
@@ -61,6 +61,7 @@ export interface KindResult {
 }
 
 export interface PaymentRef {
+  refundedAmount?: number;
   id: string;
   kind: string;
   amount: number;

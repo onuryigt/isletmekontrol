@@ -256,6 +256,39 @@ describe('E08 · terminal', () => {
 });
 
 describe('E08 · satış ekranı', () => {
+  it('D·E2/08, D·E8 · ödül seçildikten sonra bağlantı koparsa yalnız nakit kuyruğa girer ve para üstü tam tutardan hesaplanır', async () => {
+    const linked = { ...ticket, customerLabel: 'Deneme üyesi', payingAt: now };
+    const api = mount({
+      'GET /pos/menu/terminal': { version: 'v', terminal, items: [], categories: [], paymentMethods: [
+        { id: 'p', kind: 'CASH', name: 'Nakit' }, { id: 'sadakat', kind: 'LOYALTY', name: 'Puan' },
+      ] },
+      'POST /pos/tickets': { ticket: linked },
+      'POST /pos/tickets/tk/lock': { ticket: linked },
+      'GET /pos/tickets/tk/loyalty': { member: { balance: 50 }, program: { type: 'POINTS' },
+        rewards: [{ lineId: old.id, name: old.name, amount: 1500, cost: 10 }] },
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Sadakat kullan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sadakat puanıyla öde' });
+    expect(await within(dialog).findByRole('button', { name: /10 puan/ })).toHaveAttribute('aria-pressed', 'true');
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await userEvent.click(within(dialog).getByRole('button', { name: /puanla öde$/ }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Bağlantı yok/);
+    await userEvent.click(within(dialog).getByText('Vazgeç'));
+    expect(await screen.findByRole('button', { name: 'Sadakat kullan' })).toBeDisabled();
+    const cash = screen.getByRole('button', { name: 'Nakit ile öde' });
+    expect(cash).toBeEnabled();
+    await userEvent.click(cash);
+    const payment = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await userEvent.click(payment.getByRole('button', { name: '₺100,00 alındı' }));
+    expect(payment.getByLabelText('Para üstü')).toHaveTextContent('₺40,00');
+    await userEvent.click(payment.getByRole('button', { name: /Ödemeyi al \(kuyruğa\)/ }));
+    const paid = within(await screen.findByRole('dialog', { name: 'Ödeme alındı' }));
+    expect(paid.getByText(/Kapandı \(kuyrukta\)/)).toBeVisible();
+    expect(paid.getByLabelText('Verilecek para üstü')).toHaveTextContent('₺40,00');
+    expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);
+  });
+
   it('A·S-07/06,09 ve D·E2/08 · yazdırma ve sadakat kısayolları açık onay olmadan işlem yapmaz', async () => {
     const api = mount({ 'GET /pos/menu/terminal': { version: 'v', terminal, items: [], categories: [],
       paymentMethods: [{ id: 'sadakat', kind: 'LOYALTY', name: 'Puan' }] } });

@@ -14,7 +14,7 @@ import { fmtMoney, timeOf } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
-import { limitText, type PosAccount } from './AccountPicker';
+import { limitText, NewAccount, type PosAccount } from './AccountPicker';
 import { listOf } from './directCommand';
 import { parseAmount, payErrorText } from './paymentModel';
 
@@ -43,28 +43,41 @@ interface Entry {
 export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: boolean; onClose(): void }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const [initial, setInitial] = useState('');
+  const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<PosAccount[] | null>(null);
   const [error, setError] = useState<{ message: string; blocked: boolean } | null>(null);
   const [sel, setSel] = useState<PosAccount | null>(null);
 
-  const load = useCallback(async (query: string) => {
-    try {
-      setRows(listOf<PosAccount>(await api.accounts(query), 'accounts', 'items', 'rows'));
-      setError(null);
-    } catch (err) {
-      setRows(null);
-      setSel(null);
-      const code = errorCode(err);
-      setError({ message: payErrorText(err), blocked: code === 'ACCOUNTS_DISABLED' || code === 'POS_ACCOUNT_NOT_ALLOWED' });
-    }
-  }, [api]);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision((n) => n + 1);
 
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => void load(q.trim()), 250);
-    return () => clearTimeout(t);
-  }, [open, q, load]);
+    // Önceki süzgecin geç gelen yanıtı yeni sorgunun yetki hatasını kaldırmasın.
+    let active = true;
+    const t = setTimeout(async () => {
+      try {
+        const result = await api.accounts(q.trim(), initial);
+        if (!active) return;
+        setRows(listOf<PosAccount>(result, 'accounts', 'items', 'rows'));
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        setRows(null);
+        setSel(null);
+        const code = errorCode(err);
+        const blocked = code === 'ACCOUNTS_DISABLED' || code === 'POS_ACCOUNT_NOT_ALLOWED';
+        if (blocked) setCreating(false);
+        setError({ message: payErrorText(err), blocked });
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [api, open, q, initial, revision]);
 
   return (
     <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-accounts-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
@@ -85,6 +98,16 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
         <Box sx={{ display: { xs: sel ? 'none' : 'flex', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderRight: { md: `1px solid ${ds.line}` } }}>
           {!error?.blocked && <Box sx={{ p: 1.5 }}>
             <TextField label="Ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" />
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <TextField select fullWidth size="small" label="Baş harf" value={initial} onChange={(e) => setInitial(e.target.value)}>
+                <MenuItem value="">Tümü</MenuItem>
+                {[...'ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ'].map((l) => <MenuItem key={l} value={l}>{l}</MenuItem>)}
+              </TextField>
+              <Button onClick={() => setCreating(!creating)} sx={{ flexShrink: 0 }}>{creating ? 'Vazgeç' : 'Yeni müşteri'}</Button>
+            </Stack>
+            {creating && <NewAccount api={api} onCreated={(a) => {
+              setCreating(false); setSel(a); setQ(''); setInitial(''); refresh();
+            }} />}
           </Box>}
           {error && (
             <Alert severity="error" sx={{ mx: 1.5 }}>
@@ -127,7 +150,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
         </Box>
         <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
           {error ? null : sel ? (
-            <AccountDetail key={sel.id} api={api} account={sel} onChanged={() => void load(q.trim())} />
+            <AccountDetail key={sel.id} api={api} account={sel} onChanged={refresh} />
           ) : (
             <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
               Bir cari seçin.
@@ -145,6 +168,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
+  const [discount, setDiscount] = useState('');
   const [method, setMethod] = useState<string>('CASH');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,15 +190,19 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   }, [load]);
 
   const value = parseAmount(amount);
+  const cut = discount ? parseAmount(discount) : 0;
+  const net = value && cut !== null ? value - cut : 0;
+  const invalid = net <= 0 || (!!cut && (value ?? 0) > -acc.balance);
   const collect = async () => {
-    if (!value || value <= 0 || busy) return;
+    if (!value || invalid || busy) return;
     setBusy(true);
     setError(null);
     setOk(null);
     try {
-      await api.collect(account.id, { amount: value, method, ...(note.trim() ? { note: note.trim() } : {}) });
-      setOk(`${fmtMoney(value)} tahsil edildi.`);
+      await api.collect(account.id, { amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}) });
+      setOk(`${fmtMoney(net)} tahsil edildi.`);
       setAmount('');
+      setDiscount('');
       setNote('');
       await load();
       onChanged();
@@ -204,6 +232,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <TextField label="Tutar" value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={!!amount && value === null} />
+          {acc.canDiscount && <TextField label="İndirim (TL)" value={discount} onChange={(e) => setDiscount(e.target.value)} error={!!discount && invalid} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />}
           <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
@@ -212,10 +241,13 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
             ))}
           </TextField>
           <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
-          <Button type="submit" variant="contained" disabled={!value || busy} sx={{ minHeight: 56, flex: 'none' }}>
+          <Button type="submit" variant="contained" disabled={!value || invalid || busy} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>
         </Stack>
+        {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
+          {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
+        </Typography>}
         {ok && (
           <Alert severity="success" sx={{ mt: 1 }}>
             {ok}
@@ -227,6 +259,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           </Alert>
         )}
       </Box>
+      {acc.qrTopUp && <TopUp api={api} accountId={account.id} />}
       <Box>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
         {!entries ? (
@@ -258,4 +291,53 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       </Box>
     </Stack>
   );
+}
+
+function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
+  const [text, setText] = useState('');
+  const [request, setRequest] = useState<Awaited<ReturnType<PosApi['topUp']>>>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const amount = parseAmount(text);
+  async function start() {
+    if (!amount || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      setRequest(await api.topUp(accountId, amount));
+    } catch (err) {
+      setError(payErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (request?.status !== 'PENDING') return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const result = await api.topUpStatus(request.id);
+        if (active && result.status !== request.status) setRequest({ ...request, ...result });
+      } catch (err) {
+        if (active) setError(payErrorText(err));
+      }
+    }, 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, [request, api]);
+  return <Stack spacing={1}>
+    <Typography fontWeight={700}>QR ile bakiye yükle</Typography>
+    <Alert severity="info">Ödeme bağlantısı kurulmadı. Bu QR bakiyeyi değiştirmez.</Alert>
+    {request ? <>
+      <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />
+      <Typography role="status">{fmtMoney(request.amount)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
+      <Button onClick={() => setRequest(undefined)}>Yeni talep</Button>
+    </> : <>
+      <Stack direction="row" spacing={1}>
+        {[100, 250, 500].map((n) => <Button key={n} variant="outlined" onClick={() => setText(String(n))}>{n} TL</Button>)}
+      </Stack>
+      <TextField label="Yükleme tutarı" value={text} onChange={(e) => setText(e.target.value)} />
+      <Button variant="contained" disabled={!amount || busy} onClick={() => void start()}>QR oluştur</Button>
+    </>}
+    {error && <Alert severity="error">{error}</Alert>}
+  </Stack>;
 }

@@ -401,6 +401,8 @@ export interface StaffPointLog {
 
 /** GET /pos-admin/staff-points/wallets → `items` */
 export interface StaffWallet {
+  drinkItemId?: string | null;
+  drinkUsed?: boolean;
   membershipId: string;
   name: string;
   /** Biriken (yüklenen) puan. */
@@ -424,6 +426,8 @@ export interface ApplyPreview {
 
 /** Personel telefonu: GET /me/staff-points */
 export interface MyStaffPoints {
+  drinkItemId?: string | null;
+  drinkUsed?: boolean;
   business: { id: string; name: string } | null;
   businesses?: { id: string; name: string }[];
   balance: number;
@@ -437,6 +441,7 @@ export interface MyStaffPoints {
 
 /** GET /me/staff-points/purchases/:token */
 export interface StaffPurchase {
+  drinkSaving?: number;
   id: string;
   status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED' | string;
   businessName?: string;
@@ -710,8 +715,8 @@ function useSimple<T>(name: string, path: string, enabled: boolean) {
   return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled, placeholderData: keepPreviousData });
 }
 
-export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string) =>
-  useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim() })}`, !!businessId);
+export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string, branchId?: string) =>
+  useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim(), branchId })}`, !!businessId);
 export const useStaffPointLogs = (businessId: string | undefined, enabled: boolean) =>
   useSimple<{ items: StaffPointLog[] }>('pos-staff-points-log', `/pos-admin/staff-points/logs${financeQs({ businessId })}`, !!businessId && enabled);
 export const useStaffWallets = (businessId: string | undefined) =>

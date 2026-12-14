@@ -44,6 +44,8 @@ import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/cu
 import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
+import { LoyaltyRefusal } from './loyalty-pay';
+import { settleProductEarn } from './loyalty-products';
 import { removedTrees, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
@@ -715,6 +717,12 @@ export class PosTicketsService {
       if (dto.type === 'ADD_ITEM' && !livePayments(res.ticket).length) return { ...announced, campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
       return announced;
     } catch (e) {
+      if (e instanceof LoyaltyRefusal) {
+        // Ödeme işlemi geri alındı. Yalnız reddi, komut başına bir kez kaydet.
+        await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posLoyaltyRejection.createMany({
+          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId }], skipDuplicates: true,
+        }));
+      }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
       throw e;
@@ -1323,6 +1331,9 @@ export class PosTicketsService {
         break;
       }
       case 'SET_CUSTOMER': {
+        if (t.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS')) {
+          throw new ConflictException('Üyeyi değiştirmeden önce sadakat ödemesini kaldırın.');
+        }
         const raw = dto.customer?.trim() || null;
         if (!raw) {
           ticketData.customerRef = null;
@@ -1517,6 +1528,9 @@ export class PosTicketsService {
         },
         { existingSaleId: updated.saleId },
       );
+      if (res.saleId && updated.status === 'PAID' && updated.customerRef) {
+        await settleProductEarn(tx, updated, res.saleId, after, pricing, payments);
+      }
       if (res.saleId !== updated.saleId || (res.businessDate?.getTime() ?? null) !== (updated.businessDate?.getTime() ?? null)) {
         await tx.posTicket.update({ where: { id: t.id }, data: { saleId: res.saleId, businessDate: res.businessDate } });
       }

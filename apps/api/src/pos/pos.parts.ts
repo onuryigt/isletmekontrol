@@ -84,3 +84,7 @@ import { DrawerService } from './drawer/drawer.service';
 import { FiscalEnd } from './drawer/fiscal';
 (POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController);
 (POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+
+// POS sadakat programı, kartlar ve ürün kuralları
+import { PosLoyaltyController } from './pos-loyalty.controller';
+(POS_CONTROLLERS as unknown[]).push(PosLoyaltyController);

@@ -276,6 +276,25 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(screen.queryByLabelText('Yükleniyor')).toBeNull();
     expect(screen.queryByText('Bir cari seçin.')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByLabelText('Baş harf')).toBeNull();
+    expect(screen.queryByText('Yeni müşteri')).toBeNull();
+  });
+
+  it('D·P8 · baş harf sorgusu yetki hatası verince geç gelen eski liste cari ekranını yeniden açmaz', async () => {
+    let resolveList!: (value: unknown) => void;
+    const first = new Promise((resolve) => { resolveList = resolve; });
+    const accounts = vi.fn().mockReturnValueOnce(first)
+      .mockRejectedValue(new ApiError(403, 'Cari yetkisi yok.', 'POS_ACCOUNT_NOT_ALLOWED'));
+    render(<ThemeProvider theme={makeTheme('light')}><AccountsScreen api={{ accounts } as never} open onClose={vi.fn()} /></ThemeProvider>);
+    await waitFor(() => expect(accounts).toHaveBeenCalledWith('', ''));
+    await userEvent.click(screen.getByLabelText('Baş harf'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ö' }));
+    await screen.findByRole('alert');
+    expect(accounts).toHaveBeenLastCalledWith('', 'Ö');
+    await act(async () => { resolveList({ items: [{ id: 'c', name: 'Örnek Cari', balance: 0 }] }); });
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByText('Örnek Cari')).toBeNull();
+    expect(screen.queryByText('Yeni müşteri')).toBeNull();
   });
 
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
