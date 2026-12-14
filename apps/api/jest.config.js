@@ -6,8 +6,9 @@ const base = {
 };
 module.exports = {
   // db testlerinin ilk dosyası uygulamayı derleyip ayağa kaldırır ve parola
-  // özetler; CI makinesinde bu 5 saniyelik varsayılanı aşabiliyor.
-  testTimeout: 30_000,
+  // özetler; CI makinesinde bu 5 saniyelik varsayılanı aşabiliyor. POS-5 ile
+  // derlenen kod büyüdü: CI'da ilk dosyanın beforeAll'ı 30 sn'yi aştı (finance).
+  testTimeout: 90_000,
   projects: [
     { ...base, displayName: 'unit', rootDir: 'src', testRegex: '.*\\.spec\\.ts$' },
     {
