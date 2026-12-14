@@ -12,6 +12,7 @@ import { errorText } from '../../components/common';
 import { Box } from '@mui/material';
 import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
+import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
 import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { FloorScreen } from './FloorScreen';
@@ -75,8 +76,25 @@ export function TerminalApp({
     void rt.snapshots.load('ops').then((o) => setCanTest(o ? !!o.can.approve : true));
   }, [rt, session.staff.membershipId, session.staff.name, setCanTest]);
 
-  // D1-14 (kuyruk kısmı): kuyrukta işlem varken hareketsizlik kilidi beklemez.
-  useIdleLock(onLock, idleMs ?? settings.autoLockSec * 1000, off.pending === 0);
+  // D1-14 (kuyruk kısmı): kuyruktaki işlem gönderilirken hareketsizlik kilidi bekler. Kesikte kuyruk
+  // boşalamaz: kilit yine düşer (§6), yoksa kesinti boyunca cihaz açık kalırdı.
+  useIdleLock(onLock, idleMs ?? settings.autoLockSec * 1000, off.pending === 0 || off.conn.state === 'offline');
+
+  // POS-10a: satış paketi cihazda yoksa açılışta (masa planındayken de) bir kez indirilir; yoksa
+  // satış ekranı hiç açılmadan kesinti başlarsa çevrimdışı katalog boş kalır (§5 anlık görüntüler).
+  useEffect(() => {
+    if (readCachedPackage(home.terminal.id)) return;
+    let stopped = false;
+    api.menu().then(
+      (p) => {
+        if (!stopped && p && Array.isArray(p.items) && !readCachedPackage(home.terminal.id)) writeCachedPackage(p);
+      },
+      () => undefined,
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [api, home.terminal.id]);
 
   const [view, setView] = useState<View>(() => (tableSales && settings.startPage === 'TABLES' ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
   // Ayar sonradan gelirse (ilk açılış) açılış sayfası bir kez uygulanır.

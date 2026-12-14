@@ -49,7 +49,8 @@ export interface ConnectivityOptions {
   requestTimeoutMs?: number;
 }
 
-const DEFAULTS = { failRetryMs: 1500, offlineProbeMs: 3000, onlineProbeMs: 30_000, slowMs: 2000, mixedWindowMs: 30_000, requestTimeoutMs: 10_000 };
+// Çevrimiçiyken 3 sn'de bir yoklanır: boşta duran terminalde de "Wi-Fi var internet yok" ≤ 5 sn'de yakalanır (3 + 1,5 sn).
+const DEFAULTS = { failRetryMs: 1500, offlineProbeMs: 3000, onlineProbeMs: 3000, slowMs: 2000, mixedWindowMs: 30_000, requestTimeoutMs: 10_000 };
 
 export class Connectivity {
   private o: Required<Omit<ConnectivityOptions, 'probe' | 'now' | 'browserOnline'>> & Pick<ConnectivityOptions, 'probe' | 'now'>;
