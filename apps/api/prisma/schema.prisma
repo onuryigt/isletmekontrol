@@ -2125,6 +2125,7 @@ model SalePriceChange {
 /// Ürün rapor grubu (38. aşama): özel ürün kümesi ve muhasebe grup kodu. Ürün
 /// raporlarında süzgeç ve kırılım olarak kullanılır.
 model ProductReportGroup {
+  reportType     String     @default("PRODUCT") @map("report_type")
   id             String    @id @default(uuid()) @db.Uuid
   accountId      String    @map("account_id") @db.Uuid
   name           String
@@ -7207,6 +7208,7 @@ model PosStaffPin {
 
 /// Satış ekranındaki kategori (sol sütun). Rapor kategorisi ayrı (`product_categories`).
 model PosMenuCategory {
+  printLabel Boolean? @map("print_label")
   id                String    @id @default(uuid()) @db.Uuid
   accountId         String    @map("account_id") @db.Uuid
   businessId        String    @map("business_id") @db.Uuid
@@ -7249,6 +7251,7 @@ model PosMenuCategory {
 /// (bkz. sales/normalized.ts productKeyOf): reçete ve raporlar buna bağlanır,
 /// ad değişse de anahtar değişmez.
 model PosMenuItem {
+  printLabel Boolean? @map("print_label")
   fiscalTaxGroupId String? @map("fiscal_tax_group_id") @db.Uuid
   id                  String    @id @default(uuid()) @db.Uuid
   accountId           String    @map("account_id") @db.Uuid

@@ -316,12 +316,15 @@ describe('ürün rapor grupları', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Yeni grup' })[0]);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByLabelText('Rapor türü'));
+    for (const label of ['Ürün sayısı', 'Opsiyon sayısı', 'Her ikisi']) expect(screen.getByRole('option', { name: label })).toBeVisible();
+    await userEvent.click(screen.getByRole('option', { name: 'Her ikisi' }));
     await userEvent.type(within(dialog).getByLabelText(/Grup adı/), 'Sıcak içecekler');
     await userEvent.type(within(dialog).getByLabelText('Muhasebe grup kodu'), '600.01');
     await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Çay/ }));
     expect(within(dialog).getByText('Gruptaki ürünler (1)')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    await waitFor(() => expect(body).toEqual({ name: 'Sıcak içecekler', accountingCode: '600.01', items: [{ name: 'Çay' }] }));
+    await waitFor(() => expect(body).toEqual({ reportType: 'BOTH', name: 'Sıcak içecekler', accountingCode: '600.01', items: [{ name: 'Çay' }] }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.find('GET', '/sales-report-groups').length).toBeGreaterThan(1);
   });

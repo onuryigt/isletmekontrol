@@ -41,6 +41,7 @@ import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
+import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { removedTrees, ticketToSale } from './mirror';
@@ -1094,6 +1095,7 @@ export class PosTicketsService {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION', items: { some: { itemId: item.id } } } }, select: { id: true } });
       if (opt) portionPick = opt.id;
     }
+    checkNights(item.saleUnit, qty);
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
@@ -1265,6 +1267,7 @@ export class PosTicketsService {
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
@@ -1296,6 +1299,7 @@ export class PosTicketsService {
           break;
         }
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         await this.setLineQuantity(tx, line, live, qty);
         payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: qty };
         break;

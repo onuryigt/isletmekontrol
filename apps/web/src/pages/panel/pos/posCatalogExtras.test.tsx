@@ -175,6 +175,8 @@ describe('ürün kartı (POS-1b)', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Ürün ekle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
+    await user.click(within(dialog).getByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Şarküteri' }));
     await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Kaşar');
     await user.click(within(dialog).getByRole('button', { name: 'Kilogram' }));
     expect(within(dialog).getByText(/Fiyat 1 kg içindir/)).toBeInTheDocument();
@@ -439,6 +441,7 @@ describe('Excel ile fiyat (POS-1b)', () => {
 
     const csv = ['Kimlik;Ürün;Fiyat (TL);KDV (%)', `${LATTE};Latte;95,50;10`, `${FILTRE};Filtre kahve;45,20;10`, `${PEYNIR};Beyaz peynir;on iki;1`, ';Simit;20;10'].join('\n');
     fireEvent.change(within(dialog).getByLabelText('Fiyat dosyası'), { target: { files: [new File([csv], 'fiyatlar.csv', { type: 'text/csv' })] } });
+    await user.click(await screen.findByRole('button', { name: 'Devam et' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/price-import')).toHaveLength(1));
     const dry = api.find('POST', '/pos/menu/price-import')[0].body;
     expect(dry.dryRun).toBe(true);
@@ -475,6 +478,7 @@ describe('Excel ile fiyat (POS-1b)', () => {
     fireEvent.drop(zone, { dataTransfer: { files: [file, file] } });
     expect(await screen.findByText('Her seferinde bir fiyat dosyası bırakın.')).toBeInTheDocument();
     fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    await user.click(await screen.findByRole('button', { name: 'Devam et' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/price-import')).toHaveLength(1));
     expect(api.find('POST', '/pos/menu/price-import')[0].body).toMatchObject({ dryRun: true, rows: [{ name: 'Latte', price: '95,50' }] });
   });
@@ -514,4 +518,21 @@ describe('satış ekranı görünümü (POS-1b)', () => {
     expect(within(region).getByRole('button', { name: /^Latte, ₺90,00/ })).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: /^Filtre kahve,/ })).not.toBeInTheDocument();
   });
+});
+
+it('A·P-60/12 anlık kayıt açıkken satırdan çıkınca yalnız o satırı gönderir', async () => {
+  const { api } = renderApp(PATH + '?gorunum=toplu', {
+    ...signedIn, routes: routes({ 'PUT /pos/menu/items/bulk': { updated: 1, scheduled: 0, unchanged: 0 } }),
+  });
+  fireEvent.click(await screen.findByLabelText('Satırdan çıkınca kaydet'));
+  const input = screen.getByLabelText('Latte: fiyat');
+  fireEvent.change(input, { target: { value: '95,25' } });
+  const next = screen.getByLabelText('Filtre kahve: fiyat');
+  fireEvent.blur(input, { relatedTarget: next });
+  fireEvent.change(next, { target: { value: '56' } });
+  fireEvent.blur(next);
+  await waitFor(() => expect(api.find('PUT', '/pos/menu/items/bulk').map(r => r.body)).toEqual([
+    { businessId: BUSINESS_ID, items: [{ id: LATTE, price: 9525 }] },
+    { businessId: BUSINESS_ID, items: [{ id: FILTRE, price: 5600 }] },
+  ]));
 });

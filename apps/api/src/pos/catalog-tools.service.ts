@@ -163,6 +163,7 @@ export class PosCatalogToolsService {
       let later = false;
       const entry: PriceBatchEntry = { itemId: item.id, name: item.name, price: item.price, taxRateBp: item.taxRateBp };
       if (taxRateBp !== undefined && taxRateBp !== item.taxRateBp) {
+        if (item.fiscalTaxGroupId) throw bad('POS_TAX_GROUP', item.name + ' için KDV grubunu ürün formundan değiştirin.');
         await tx.posMenuItem.update({ where: { id: item.id }, data: { taxRateBp, updatedByName: a.changedByName } });
         touched = true;
         entry.newTaxRateBp = taxRateBp;
@@ -199,13 +200,13 @@ export class PosCatalogToolsService {
     return this.db.run(access, async (tx) => {
       const business = await this.ownBusiness(tx, q.businessId);
       await applyDuePrices(tx, access.accountId, q.businessId);
-      const cats = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, parentId: true, sortOrder: true } });
+      const cats = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, parentId: true, sortOrder: true, archivedAt: true, showOnPos: true } });
       const catOf = new Map(cats.map((c) => [c.id, c]));
       const scope = q.categoryId ? new Set([q.categoryId, ...cats.filter((c) => c.parentId === q.categoryId).map((c) => c.id)]) : null;
       const items = await tx.posMenuItem.findMany({
         where: { businessId: q.businessId, archivedAt: null, ...(scope ? { menuCategoryId: { in: [...scope] } } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, code: true, barcode: true, price: true, taxRateBp: true, saleUnit: true, menuCategoryId: true },
+        select: { id: true, name: true, code: true, barcode: true, price: true, taxRateBp: true, saleUnit: true, menuCategoryId: true, sortOrder: true, active: true },
       });
       const catName = (id: string | null) => {
         const c = id ? catOf.get(id) : undefined;
@@ -230,7 +231,7 @@ export class PosCatalogToolsService {
         { header: 'Ürün', value: (r) => r.name },
         { header: 'Kod', value: (r) => r.code },
         { header: 'Barkod', value: (r) => r.barcode },
-        { header: 'Birim', value: (r) => (r.saleUnit === 'KG' ? 'kg' : 'adet') },
+        { header: 'Birim', value: (r) => (r.saleUnit === 'KG' ? 'kg' : r.saleUnit === 'LODGING' ? 'gece' : 'adet') },
         { header: 'Fiyat (TL)', value: (r) => r.price / 100 },
         { header: 'KDV (%)', value: (r) => r.taxRateBp / 100 },
       ];
@@ -238,7 +239,28 @@ export class PosCatalogToolsService {
       await audit(tx, access, { action: 'pos.price_list_exported', entityType: 'Business', entityId: q.businessId, meta: { rows: rows.length, categoryId: q.categoryId ?? null } });
       if ((q.format ?? 'xlsx') === 'xlsx') {
         const cells = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as string | number | null))];
-        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Fiyatlar', rows: cells, widths: [38, 24, 36, 10, 16, 8, 12, 8] }]) as Buffer | string };
+        // İçe alma ilk sayfayı kullanır. İkinci sayfada boş kategoriler de yer alır.
+        const tree: (string | number | null)[][] = [['Üst kategori', 'Alt kategori', 'Ürün', 'Sıra', 'Durum', 'Kimlik']];
+        const children = new Map<string | null, typeof items>();
+        for (const i of rows) {
+          const list = children.get(i.menuCategoryId) ?? [];
+          list.push(i);
+          children.set(i.menuCategoryId, list);
+        }
+        const add = (id: string | null, root: string, sub: string) => {
+          for (const i of children.get(id) ?? []) tree.push([root, sub, i.name, i.sortOrder, i.active ? 'Satışta' : 'Kapalı', i.id]);
+        };
+        for (const c of cats.filter(c => !scope || scope.has(c.id)).sort((a, b) => {
+          const x = order(a.id), y = order(b.id);
+          return x[0] - y[0] || x[1] - y[1];
+        })) {
+          const root = c.parentId ? catOf.get(c.parentId)?.name ?? '' : c.name;
+          const sub = c.parentId ? c.name : '';
+          tree.push([root, sub, null, c.sortOrder, c.archivedAt ? 'Arşivde' : c.showOnPos ? 'Görünür' : 'Gizli', c.id]);
+          add(c.id, root, sub);
+        }
+        if (!scope) add(null, 'Kategorisiz', '');
+        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Fiyatlar', rows: cells, widths: [38, 24, 36, 10, 16, 8, 12, 8] }, { name: 'Katalog', rows: tree, widths: [28, 28, 36, 10, 16, 38] }]) as Buffer | string };
       }
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string };
     });
@@ -307,6 +329,10 @@ export class PosCatalogToolsService {
         }
         if (tax === null) {
           out.message = `KDV okunamadı: "${String(r.taxPercent)}". Örnek: 10`;
+          continue;
+        }
+        if (item.fiscalTaxGroupId && tax !== undefined && tax !== item.taxRateBp) {
+          out.message = 'KDV grubunu ürün formundan değiştirin.';
           continue;
         }
         out.newPrice = price ?? item.price;

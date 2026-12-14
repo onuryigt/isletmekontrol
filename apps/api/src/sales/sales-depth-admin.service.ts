@@ -74,10 +74,11 @@ export class SalesDepthAdminService {
     if (access.scopeOf(MANAGE) !== 'ACCOUNT') throw new ForbiddenException('Rapor grupları hesap genelindedir; düzenlemek için satış yönetimi yetkisinin hesap kapsamında olması gerekir.');
   }
 
-  private view(g: { id: string; name: string; accountingCode: string | null; description: string | null; archivedAt: Date | null; updatedAt: Date; items: { productKey: string; productName: string }[] }) {
+  private view(g: { reportType: string; id: string; name: string; accountingCode: string | null; description: string | null; archivedAt: Date | null; updatedAt: Date; items: { productKey: string; productName: string }[] }) {
     return {
       id: g.id,
       name: g.name,
+      reportType: g.reportType,
       accountingCode: g.accountingCode,
       description: g.description,
       archived: !!g.archivedAt,
@@ -117,7 +118,7 @@ export class SalesDepthAdminService {
     return this.db.run(access, async (tx) => {
       await this.assertFreeName(tx, data.name);
       const g = await tx.productReportGroup.create({
-        data: { accountId: access.accountId, name: data.name, accountingCode: data.accountingCode, description: data.description, createdById: access.userId, items: { create: data.items.map((i) => ({ account: { connect: { id: access.accountId } }, ...i })) } },
+        data: { accountId: access.accountId, name: data.name, reportType: dto.reportType ?? undefined, accountingCode: data.accountingCode, description: data.description, createdById: access.userId, items: { create: data.items.map((i) => ({ account: { connect: { id: access.accountId } }, ...i })) } },
         include: { items: true },
       });
       await audit(tx, access, { action: 'sales.report_group_created', entityType: 'PRODUCT_REPORT_GROUP', entityId: g.id, meta: { name: g.name, items: data.items.length } });
@@ -141,7 +142,7 @@ export class SalesDepthAdminService {
       await tx.productReportGroupItem.deleteMany({ where: { groupId: id } });
       const g = await tx.productReportGroup.update({
         where: { id },
-        data: { name: data.name, accountingCode: data.accountingCode, description: data.description, items: { create: data.items.map((i) => ({ account: { connect: { id: access.accountId } }, ...i })) } },
+        data: { name: data.name, reportType: dto.reportType ?? undefined, accountingCode: data.accountingCode, description: data.description, items: { create: data.items.map((i) => ({ account: { connect: { id: access.accountId } }, ...i })) } },
         include: { items: true },
       });
       await audit(tx, access, { action: 'sales.report_group_updated', entityType: 'PRODUCT_REPORT_GROUP', entityId: id, meta: { name: g.name, items: data.items.length, itemsBefore: before.items.length } });

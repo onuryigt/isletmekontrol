@@ -61,6 +61,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [percent, setPercent] = useState('');
   const [step, setStep] = useState<number>(50);
   const [percentProblem, setPercentProblem] = useState<string | null>(null);
+  const [instant, setInstant] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
@@ -112,9 +113,16 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     if (rename) await api.patch(`/pos/menu/items/${id}`, { name: rename.name, barcode: rename.barcode });
     if (change) await api.put('/pos/menu/items/bulk', { businessId: menu.business.id, items: [change] });
   }, [...POS_MENU_INVALIDATE, 'pos-price-batch']);
-  const saveOne = (i: PosMenuItem) => {
+  // Yavaş yanıtta bir sonraki satırın kaydı atlanmasın.
+  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
+  const [rowErrors, setRowErrors] = useState<Map<string, unknown>>(new Map());
+  const saveOne = async (i: PosMenuItem) => {
+    if (savingIds.has(i.id)) return;
     const before = drafts.get(i.id);
-    saveRow.mutate(i.id, { onSuccess: () => {
+    setSavingIds(prev => new Set(prev).add(i.id));
+    setRowErrors(prev => { const next = new Map(prev); next.delete(i.id); return next; });
+    try {
+      await saveRow.mutateAsync(i.id);
       setDrafts((prev) => {
         if (prev.get(i.id) !== before) return prev;
         const next = new Map(prev);
@@ -122,7 +130,11 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
         return next;
       });
       setResult(`${i.name} kaydedildi.`);
-    } });
+    } catch (error) {
+      setRowErrors(prev => new Map(prev).set(i.id, error));
+    } finally {
+      setSavingIds(prev => { const next = new Set(prev); next.delete(i.id); return next; });
+    }
   };
 
   const togglePick = (id: string) =>
@@ -154,7 +166,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const setCategoryTax = (items: PosMenuItem[], bp: number) =>
     setDrafts((prev) => {
       const next = new Map(prev);
-      for (const i of items) if (i.kind !== 'SET') next.set(i.id, { ...(next.get(i.id) ?? initialDraft(i)), taxRateBp: bp });
+      for (const i of items) if (i.kind !== 'SET' && !i.fiscalTaxGroupId) next.set(i.id, { ...(next.get(i.id) ?? initialDraft(i)), taxRateBp: bp });
       return next;
     });
 
@@ -171,6 +183,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
       >
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField size="small" label="Ara" placeholder="Ad, kod ya da barkod" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+          <FormControlLabel control={<Checkbox checked={instant} onChange={e => setInstant(e.target.checked)} />} label="Satırdan çıkınca kaydet" />
           <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivdekileri göster" />
         </Stack>
         <Stack
@@ -218,7 +231,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
             </Alert>
           )}
         </Box>
-        <ErrorAlert error={saveRow.error} />
+        {[...rowErrors].map(([id, error]) => <ErrorAlert key={id} error={error} />)}
         {groups.length === 0 ? (
           <EmptyState title={showArchived ? 'Arşivde ürün yok' : 'Ürün bulunamadı'} text={t ? 'Aramayı değiştirin.' : undefined} />
         ) : (
@@ -228,7 +241,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
                 key={g.id}
                 title={g.title}
                 onSave={saveOne}
-                saving={saveRow.isPending}
+                instant={instant}
+                savingIds={savingIds}
                 items={g.items}
                 draftOf={draftOf}
                 onDraft={setDraft}
@@ -260,7 +274,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           <Button onClick={reset} disabled={!drafts.size}>
             Değişiklikleri geri al
           </Button>
-          <Button variant="contained" onClick={() => setConfirm(true)} disabled={saveRow.isPending || !changed.length || invalid.length > 0}>
+          <Button variant="contained" onClick={() => setConfirm(true)} disabled={!!savingIds.size || !changed.length || invalid.length > 0}>
             Kaydet
           </Button>
         </Stack>
@@ -294,10 +308,12 @@ function CategoryBlock({
   onPickAll,
   onCategoryTax,
   onSave,
-  saving,
+  instant,
+  savingIds,
 }: {
   onSave(item: PosMenuItem): void;
-  saving: boolean;
+  instant: boolean;
+  savingIds: Set<string>;
   title: string;
   items: PosMenuItem[];
   draftOf(i: PosMenuItem): RowDraft;
@@ -362,16 +378,20 @@ function CategoryBlock({
               const d = draftOf(i);
               const priceK = kurusOf(d.price);
               const dirty = d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceK !== i.price || d.taxRateBp !== i.taxRateBp;
+              const saving = savingIds.has(i.id);
               const isSet = i.kind === 'SET';
               const taxChoices = (TAX_CHOICES as readonly number[]).includes(d.taxRateBp) ? TAX_CHOICES : [...TAX_CHOICES, d.taxRateBp];
               return (
-                <TableRow key={i.id} data-changed={dirty || undefined} sx={{ bgcolor: dirty ? ds.accentSoft : undefined, boxShadow: dirty ? `inset 3px 0 0 ${ds.accent}` : undefined }}>
+                <TableRow key={i.id} onBlur={e => {
+                  if (instant && !saving && dirty && priceK !== null && d.name.trim() && !e.currentTarget.contains(e.relatedTarget)) onSave(i);
+                }} data-changed={dirty || undefined} sx={{ bgcolor: dirty ? ds.accentSoft : undefined, boxShadow: dirty ? `inset 3px 0 0 ${ds.accent}` : undefined }}>
                   <TableCell padding="checkbox">
                     <Checkbox checked={picked.has(i.id)} onChange={() => onPick(i.id)} disabled={isSet} slotProps={{ input: { 'aria-label': `${i.name} seç` } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 180 }}>
                     <TextField
                       size="small"
+                      disabled={saving}
                       value={d.name}
                       onChange={(e) => onDraft(i, { name: e.target.value })}
                       error={!d.name.trim()}
@@ -386,11 +406,12 @@ function CategoryBlock({
                     )}
                   </TableCell>
                   <TableCell sx={{ minWidth: 150 }}>
-                    <TextField size="small" value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': `${i.name}: barkod`, maxLength: 40 } }} />
+                    <TextField size="small" disabled={saving} value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': `${i.name}: barkod`, maxLength: 40 } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 130 }}>
                     <TextField
                       size="small"
+                      disabled={saving}
                       value={d.price}
                       onChange={(e) => onDraft(i, { price: e.target.value })}
                       error={priceK === null}
@@ -404,7 +425,7 @@ function CategoryBlock({
                         Bileşenlerden
                       </Typography>
                     ) : (
-                      <TextField select size="small" value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': `${i.name}: KDV` } }}>
+                      <TextField select size="small" disabled={saving || !!i.fiscalTaxGroupId} helperText={i.fiscalTaxGroupId ? 'KDV grubuna bağlı' : undefined} value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': `${i.name}: KDV` } }}>
                         {taxChoices.map((bp) => (
                           <MenuItem key={bp} value={String(bp)}>
                             {taxLabel(bp)}

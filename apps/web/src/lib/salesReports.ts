@@ -98,6 +98,7 @@ export interface ReportOptions {
 }
 
 export interface ReportGroup {
+  reportType?: 'PRODUCT' | 'OPTION' | 'BOTH';
   id: string;
   name: string;
   accountingCode: string | null;

@@ -108,7 +108,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'treats', title: 'İkramlar', group: GROUPS.audit, description: 'İkram edilen ürünler: ürüne, garsona ya da güne göre adet ve liste değeri.', filters: ['range', 'groupBy'] },
   // POS-2 (satış ekranı): seçim grubu, ürün opsiyonu, menü bileşeni ve seçim grubu özeti.
   { slug: 'option-sales', title: 'Seçim grubu satışları', group: GROUPS.options, description: 'Hangi seçenek kaç kez seçildi: boy, pişme, süt, sos… Grup içi payı ve seçeneklerden gelen ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
-  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
+  { slug: 'product-options', title: 'Ürün opsiyonları', group: GROUPS.options, description: 'Ürün ürün seçenekler: adet, ürünün satılan adedine göre seçilme oranı ve ek ciro.', filters: ['range', 'group', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
   { slug: 'set-components', title: 'Menü bileşenleri', group: GROUPS.options, description: 'Set menülerde hangi bölümde hangi bileşen seçildi: adet, bölüm içi pay, fiyat farkı ve paylaştırılan ciro.', filters: ['range', 'optionArchive', 'q'] },
   { slug: 'option-groups', title: 'Seçim grupları', group: GROUPS.options, description: 'Seçim gruplarının özeti: tür, tekli/çoklu, en az/en çok, kaç üründe kullanıldığı ve dönemde kaç kez seçildiği.', filters: ['range', 'groupBy', 'optionGroups', 'optionArchive', 'q'] },
   { slug: 'staff-matrix', title: 'Personel satış tablosu', group: GROUPS.staff, description: 'Hangi garson hangi kategoriden ya da üründen ne kadar sattı; seçtiğiniz ürünlerle de.', filters: ['range', 'groupBy', 'measure', 'category', 'products', 'group'] },
@@ -352,6 +352,7 @@ export class SalesDepthService {
       groupBy: ctx.q.groupBy,
       q: ctx.q.q,
       groupIds,
+      reportGroupId: ctx.q.groupId,
       activeOnly: ctx.q.optionArchive === 'active',
       limit: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS,
     };

@@ -431,6 +431,7 @@ export class ReportGroupItemDto {
 }
 
 export class SaveReportGroupDto {
+  @IsOptional() @IsIn(['PRODUCT', 'OPTION', 'BOTH']) reportType?: string;
   @IsString() @MinLength(1) @MaxLength(80) name!: string;
   /** Muhasebe grup kodu (ör. "600.01"). */
   @IsOptional() @IsString() @MaxLength(40) accountingCode?: string;

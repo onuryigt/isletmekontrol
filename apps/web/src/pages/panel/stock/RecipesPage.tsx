@@ -63,6 +63,7 @@ const STATUS_TONE = { RECIPE: 'ahead', MISSING: 'behind', IGNORED: 'info', OPTIO
 // ---------------------------------------------------------------------------
 
 interface LineDraft {
+  locked?: boolean;
   key: number;
   productId: string;
   quantity: string;
@@ -85,16 +86,20 @@ interface GroupDraft {
 }
 
 let seq = 0;
-const line = (l?: { productId: string; quantity: number; unitId: string }): LineDraft => ({ key: ++seq, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '' });
+const line = (l?: { productId: string; quantity: number; unitId: string }): LineDraft => ({ key: ++seq, locked: !!l, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '' });
 const option = (isDefault = false): OptionDraft => ({ key: ++seq, name: '', saleKey: null, saleName: null, isDefault, extraPrice: '', lines: [line()] });
 const group = (): GroupDraft => ({ key: ++seq, name: '', required: true, options: [option(true), option()] });
 
 /** Ürün satırları: ürün, miktar, birim. Satır sayısı 1'den azsa boş satır eklenir. */
-function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; label: string; exclude?: string }) {
+function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; label: string; exclude?: string }) {
+  const [remove, setRemove] = useState<LineDraft>();
+  const drop = (l: LineDraft) => props.onChange(props.lines.length > 1 ? props.lines.filter(x => x.key !== l.key) : [line()]);
   const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const products = props.exclude ? props.products.filter((p) => p.id !== props.exclude) : props.products;
   return (
     <Stack spacing={1} role="group" aria-label={props.label}>
+      <ConfirmDialog open={!!remove} title="Malzeme çıkarılsın mı?" text={(products.find(p => p.id === remove?.productId)?.name ?? 'Malzeme') + ' reçeteden çıkarılacak. Değişiklik kaydettiğinizde uygulanır.'}
+        confirmLabel="Satırı sil" onClose={() => setRemove(undefined)} onConfirm={() => { if (remove) drop(remove); setRemove(undefined); }} />
       {props.lines.map((l, i) => {
         const p = products.find((x) => x.id === l.productId);
         const options = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
@@ -103,6 +108,7 @@ function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): 
             <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
               <ProductPicker
                 products={products}
+                disabled={props.catalog && l.locked}
                 value={l.productId}
                 onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '' })}
                 label={`${props.label}: ${i + 1}. malzeme`}
@@ -117,7 +123,7 @@ function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): 
                 </MenuItem>
               ))}
             </TextField>
-            <IconButton size="small" aria-label={`${props.label}: ${i + 1}. satırı sil`} onClick={() => props.onChange(props.lines.length > 1 ? props.lines.filter((x) => x.key !== l.key) : [line()])} sx={{ mt: 0.25 }}>
+            <IconButton size="small" aria-label={`${props.label}: ${i + 1}. satırı sil`} onClick={() => props.catalog && l.productId ? setRemove(l) : drop(l)} sx={{ mt: 0.25 }}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </Box>
@@ -133,7 +139,7 @@ function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): 
 }
 
 export type RecipeTarget = Target;
-type Target = { kind: RecipeKind; recipeId: string | null; productKey?: string | null; name?: string; category?: string | null; stockProductId?: string | null; salePrice?: number | null };
+type Target = { catalog?: boolean; kind: RecipeKind; recipeId: string | null; productKey?: string | null; name?: string; category?: string | null; stockProductId?: string | null; salePrice?: number | null };
 
 /** D1b: satış kataloğunun ürün sayfası da bu pencereyi kullanır (reçete satırları üründen düzenlenir). */
 export function RecipeDialog({ target, businessId, onClose }: { target: Target; businessId: string; onClose(): void }) {
@@ -282,7 +288,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
                 {kind === 'MENU' ? 'Ana malzemeler' : 'Malzemeler (verim miktarı için)'}
               </Typography>
-              <LinesEditor lines={lines} onChange={setLines} products={products} units={units} label="Ana malzemeler" exclude={recipe?.stockProductId ?? (stockProductId || undefined)} />
+              <LinesEditor catalog={target.catalog} lines={lines} onChange={setLines} products={products} units={units} label="Ana malzemeler" exclude={recipe?.stockProductId ?? (stockProductId || undefined)} />
             </div>
             {kind === 'MENU' && (
               <div>
@@ -330,7 +336,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                                 <DeleteOutlineIcon fontSize="small" />
                               </IconButton>
                             </Stack>
-                            <LinesEditor lines={o.lines} onChange={(ls) => setOption(g.key, o.key, { lines: ls })} products={products} units={units} label={`${g.name || `${gi + 1}. grup`} / ${o.name || `${oi + 1}. seçenek`}`} />
+                            <LinesEditor catalog={target.catalog} lines={o.lines} onChange={(ls) => setOption(g.key, o.key, { lines: ls })} products={products} units={units} label={`${g.name || `${gi + 1}. grup`} / ${o.name || `${oi + 1}. seçenek`}`} />
                           </Box>
                         ))}
                       </Stack>

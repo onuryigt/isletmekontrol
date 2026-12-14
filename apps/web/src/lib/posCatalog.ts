@@ -13,7 +13,7 @@ export const KG_DECIMALS = 3;
 /** Bir kalemde en çok miktar (sunucu üst sınırı). */
 export const MAX_QUANTITY = 9999;
 
-export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: 'Adet', KG: 'Kilogram' };
+export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: 'Adet', KG: 'Kilogram', LODGING: 'Konaklama' };
 
 /**
  * Kg girişi → kilogram. "0,350" ve "0.35" → 0.35; "350 g" → 0.35;
