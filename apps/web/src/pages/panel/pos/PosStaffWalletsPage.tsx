@@ -4,7 +4,7 @@
  * değiştirilir; "Puan yükle" ile artı ya da eksi puan açıklamayla yazılır.
  * Personel kendi puanını telefonda (/m/puanim) görür.
  */
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -12,7 +12,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
 import { POS_PATHS } from '../../../lib/posPanel';
-import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffWallet, useStaffWallets } from '../../../lib/posPayments';
+import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffWallet, useStaffPointItems, useStaffWallets } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 
@@ -22,6 +22,8 @@ const fmtPts = (n: number) => n.toLocaleString('tr-TR');
 export function PosStaffWalletsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
   const wallets = useStaffWallets(businessId);
+  const products = useStaffPointItems(businessId, '', '');
+  const drinks = products.data?.items.filter((i) => i.active !== false && i.staffAllowed && (i.staffPoints ?? 0) > 0) ?? [];
   const [granting, setGranting] = useState<StaffWallet | null>(null);
 
   if (units.query.isPending) return <Loading />;
@@ -64,6 +66,7 @@ export function PosStaffWalletsPage() {
                       <TableRow>
                         <TableCell>Personel</TableCell>
                         <TableCell align="right">Kalan puan</TableCell>
+                        <TableCell>Günlük ücretsiz içecek</TableCell>
                         <TableCell>Günlük puan</TableCell>
                         <TableCell align="right">Bugün kalan</TableCell>
                         <TableCell align="right">Harcanabilir</TableCell>
@@ -72,7 +75,7 @@ export function PosStaffWalletsPage() {
                     </TableHead>
                     <TableBody>
                       {rows.map((w) => (
-                        <WalletRow key={w.membershipId} businessId={businessId} w={w} onGrant={() => setGranting(w)} />
+                        <WalletRow drinks={drinks} key={w.membershipId} businessId={businessId} w={w} onGrant={() => setGranting(w)} />
                       ))}
                     </TableBody>
                   </Table>
@@ -91,10 +94,11 @@ export function PosStaffWalletsPage() {
   );
 }
 
-function WalletRow({ businessId, w, onGrant }: { businessId: string; w: StaffWallet; onGrant(): void }) {
+function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[]; businessId: string; w: StaffWallet; onGrant(): void }) {
   const [text, setText] = useState(String(w.dailyPoints));
   const [problem, setProblem] = useState<string | null>(null);
   const save = useAccountMutation((api, dailyPoints: number) => api.put(`/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints }), STAFF_POINTS_INVALIDATE);
+  const drink = useAccountMutation((api, id: string) => api.put('/pos-admin/staff-points/wallets/' + w.membershipId, { businessId, dailyPoints: w.dailyPoints, drinkItemId: id || null }), STAFF_POINTS_INVALIDATE);
   const hintId = useId();
   useEffect(() => setText(String(w.dailyPoints)), [w.dailyPoints]);
   const commit = () => {
@@ -116,6 +120,14 @@ function WalletRow({ businessId, w, onGrant }: { businessId: string; w: StaffWal
       </TableCell>
       <TableCell align="right" sx={numeric}>
         {fmtPts(w.balance)}
+      </TableCell>
+      <TableCell>
+        <TextField size="small" select label="İçecek" sx={{ minWidth: 160 }} value={drinks.some((d) => d.id === w.drinkItemId) ? w.drinkItemId : ''}
+          onChange={(e) => drink.mutate(e.target.value)} disabled={drink.isPending || save.isPending}
+          helperText={drink.error ? 'Kaydedilemedi' : w.drinkItemId ? w.drinkUsed ? 'Kullanıldı' : 'Günde bir adet' : undefined}>
+          <MenuItem value="">Hak yok</MenuItem>
+          {drinks.map((d) => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
+        </TextField>
       </TableCell>
       <TableCell>
         <TextField

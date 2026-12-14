@@ -1,3 +1,4 @@
+import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { useLanguage } from './terminalLanguage';
 import AddIcon from '@mui/icons-material/Add';
@@ -53,6 +54,7 @@ export function TicketPanel({
   onEditQuantity,
   onPay,
   onCustomer,
+  onLoyalty,
   onHold,
   onClear,
   busy,
@@ -93,6 +95,7 @@ export function TicketPanel({
   onEditQuantity?(line: ViewLine): void;
   onPay(method: Method): void;
   onCustomer(): void;
+  onLoyalty?(): void;
   onHold(): void;
   onClear(): void;
   busy: boolean;
@@ -207,6 +210,9 @@ export function TicketPanel({
             {ticket?.customerLabel ?? t('Müşteri ekle', 'Add customer')}
           </Box>
         </Button>
+        {onLoyalty && <IconButton aria-label="Sadakat kullan" disabled={locked} onClick={onLoyalty} sx={{ minHeight: 44, minWidth: 44 }}>
+          <LoyaltyIcon />
+        </IconButton>}
         {headerAction}
       </Stack>
       {context}

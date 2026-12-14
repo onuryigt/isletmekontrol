@@ -27,7 +27,8 @@ import { membersWithAccess } from './members';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import type { ApplyCategoryDto, GrantPointsDto, PutStaffItemDto, PutWalletDto, StaffItemsQueryDto, StaffPurchaseDto } from './pos5-extras.dto';
-import { effectivePoints, staffItems, StaffItem, walletToday } from './staff-points';
+import { lineShare } from './split';
+import { drinkPlan, effectivePoints, staffItems, StaffItem, walletToday } from './staff-points';
 import { PosTicketsService } from './tickets.service';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
@@ -38,11 +39,11 @@ const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 export function unpaidShare(unpaidNet: number, unpaidQty: number, qty: number): number {
   if (unpaidQty <= 0 || unpaidNet <= 0) return 0;
   if (qty >= unpaidQty - 0.0005) return unpaidNet;
-  return Math.floor((unpaidNet * qty) / unpaidQty);
+  return lineShare(unpaidNet, unpaidQty, qty);
 }
 
 const purchaseStatus = (p: { status: string; expiresAt: Date; paymentId: string | null }, now = Date.now()) =>
-  p.status === 'PENDING' && p.expiresAt.getTime() < now ? 'EXPIRED' : p.paymentId && p.status === 'CONFIRMED' ? 'COMPLETED' : p.status;
+  !p.paymentId && ['PENDING', 'CONFIRMED'].includes(p.status) && p.expiresAt.getTime() <= now ? 'EXPIRED' : p.paymentId && p.status === 'CONFIRMED' ? 'COMPLETED' : p.status;
 
 @Injectable()
 export class PosStaffPointsService {
@@ -142,7 +143,8 @@ export class PosStaffPointsService {
         throw new ConflictException({ statusCode: 409, code: 'STAFF_POINTS_METHOD_MISSING', message: 'İşletmede "Personel puanı" ödeme yöntemi tanımlı değil.' });
       }
       // Aynı adisyonun bekleyen eski istekleri düşer.
-      await tx.posStaffPurchase.updateMany({ where: { ticketId, status: 'PENDING' }, data: { status: 'CANCELLED', decidedAt: new Date() } });
+      await tx.$queryRawUnsafe('SELECT id FROM pos_tickets WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, ticketId);
+      await tx.posStaffPurchase.updateMany({ where: { ticketId, paymentId: null, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED', decidedAt: new Date() } });
       const token = randomBytes(24).toString('base64url');
       const points = items.reduce((a, x) => a + x.points, 0);
       const amount = items.reduce((a, x) => a + x.amount, 0);
@@ -174,7 +176,7 @@ export class PosStaffPointsService {
       id: p.id,
       ticketId: p.ticketId,
       status: purchaseStatus(p),
-      points: p.points,
+      points: p.approvedPoints ?? p.points,
       amount: p.amount,
       items: p.items,
       membershipId: p.membershipId,
@@ -201,6 +203,7 @@ export class PosStaffPointsService {
   cancel(ctx: StaffCtx, id: string) {
     this.requirePay(ctx);
     return this.run(ctx, async (tx) => {
+      await tx.$queryRawUnsafe('SELECT id FROM pos_staff_purchases WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, id);
       const p = await this.purchaseOf(tx, ctx, id);
       if (p.paymentId) throw new ConflictException({ statusCode: 409, code: 'STAFF_PURCHASE_DONE', message: 'İstek ödemeye dönüştü; ödemeyi silin.' });
       if (p.status === 'PENDING' || p.status === 'CONFIRMED') {
@@ -272,6 +275,7 @@ export class PosStaffPointsService {
         business: current,
         businesses,
         ...w,
+        drinkItemId: wallet?.drinkItemId, drinkUsed: wallet?.drinkDate?.toISOString().slice(0, 10) === today,
         items: items.map((i) => ({ menuItemId: i.id, name: i.name, categoryName: i.menuCategory?.name ?? null, price: i.price, points: i.staffPoints as number, affordable: w.available >= (i.staffPoints as number), missing: Math.max(0, (i.staffPoints as number) - w.available) })),
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, dailyPoints: t.dailyPoints, ticketNumber: t.ticketNumber, items: t.items, amount: t.amount, note: t.note, byName: t.byName, reversed: !!t.reversedAt, createdAt: t.createdAt })),
       };
@@ -290,15 +294,19 @@ export class PosStaffPointsService {
       tx.posTicket.findUnique({ where: { id: p.ticketId }, select: { number: true } }),
       tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: p.businessId, membershipId: access.membershipId } } }),
     ]);
-    const w = walletToday(wallet, dayIn(new Date(), branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul'));
+    const today = dayIn(new Date(), branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul');
+    if (p.membershipId && p.membershipId !== access.membershipId) throw new NotFoundException('İstek bulunamadı.');
+    const w = walletToday(wallet, today);
+    const plan = drinkPlan(wallet, today, p.items as unknown as StaffItem[]);
+    const required = p.approvedPoints ?? plan.required;
     return {
       ...this.view(p),
       businessName: branch?.business.name ?? '',
       branchName: branch?.name ?? '',
       ticketNumber: ticket?.number ?? null,
       wallet: { balance: w.balance, dailyLeft: w.dailyLeft, available: w.available },
-      required: p.points,
-      short: Math.max(0, p.points - w.available),
+      required, drinkSaving: p.points - required,
+      short: Math.max(0, required - w.available),
       mine: p.membershipId === access.membershipId,
     };
   }
@@ -309,8 +317,9 @@ export class PosStaffPointsService {
   }
 
   /** Personel puanıyla onaylar; satış ekranı yoklamada görüp ödemeyi tamamlar. */
-  confirm(access: Access, token: string) {
+  confirm(access: Access, token: string, reject = false) {
     return this.db.run(access, async (tx) => {
+      await tx.$queryRawUnsafe('SELECT id FROM pos_staff_purchases WHERE account_id=$1::uuid AND token_hash=$2 FOR UPDATE', access.accountId, sha256(token));
       const p = await this.byToken(tx, token);
       const status = purchaseStatus(p);
       if (status === 'EXPIRED') {
@@ -318,17 +327,18 @@ export class PosStaffPointsService {
         throw new ConflictException({ statusCode: 409, code: 'STAFF_PURCHASE_EXPIRED', message: 'İsteğin süresi doldu. Kasadan yeni QR isteyin.' });
       }
       if (status !== 'PENDING') {
-        if (p.status === 'CONFIRMED' && p.membershipId === access.membershipId) return this.purchaseForMe(tx, access, p);
+        if (!reject && p.status === 'CONFIRMED' && p.membershipId === access.membershipId) return this.purchaseForMe(tx, access, p);
         throw new ConflictException({ statusCode: 409, code: 'STAFF_PURCHASE_CLOSED', message: 'Bu istek artık onaylanamaz.', status });
       }
-      const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: p.businessId, membershipId: access.membershipId } } });
-      const branch = await tx.branch.findUnique({ where: { id: p.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
-      const w = walletToday(wallet, dayIn(new Date(), branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul'));
-      if (w.available < p.points) {
-        throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: `Yetersiz puan: gerekli ${p.points}, mevcut ${w.available}.`, required: p.points, available: w.available });
+      const view = await this.purchaseForMe(tx, access, p);
+      if (!reject && view.short > 0) {
+        throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: 'Yetersiz puan.', required: view.required, available: view.wallet.available });
       }
       const name = await actorName(tx, access);
-      const updated = await tx.posStaffPurchase.update({ where: { id: p.id }, data: { status: 'CONFIRMED', membershipId: access.membershipId, staffName: name, decidedAt: new Date() } });
+      const updated = await tx.posStaffPurchase.update({ where: { id: p.id }, data: {
+        status: reject ? 'REJECTED' : 'CONFIRMED', approvedPoints: reject ? null : view.required,
+        membershipId: access.membershipId, staffName: name, decidedAt: new Date(),
+      } });
       return this.purchaseForMe(tx, access, updated);
     });
   }
@@ -473,7 +483,7 @@ export class PosStaffPointsService {
           .map((m) => {
             const w = walletOf.get(m.membershipId) ?? null;
             const s = walletToday(w, today);
-            return { membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
+            return { drinkItemId: w?.drinkItemId, drinkUsed: w?.drinkDate?.toISOString().slice(0, 10) === today, membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
       };
@@ -491,10 +501,13 @@ export class PosStaffPointsService {
       this.assertBusiness(access, dto.businessId);
       const m = await this.member(tx, access, membershipId);
       const by = await actorName(tx, access);
+      if (dto.drinkItemId && !await tx.posMenuItem.findFirst({ where: { id: dto.drinkItemId, businessId: dto.businessId, staffAllowed: true, staffPoints: { gt: 0 }, active: true, archivedAt: null } })) {
+        throw new NotFoundException('Personelin alabileceği puanlı bir içecek seçin.');
+      }
       const w = await tx.posStaffPoints.upsert({
         where: { businessId_membershipId: { businessId: dto.businessId, membershipId } },
-        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, dailyPoints: dto.dailyPoints, updatedByName: by },
-        update: { dailyPoints: dto.dailyPoints, updatedByName: by },
+        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, dailyPoints: dto.dailyPoints, updatedByName: by },
+        update: { drinkItemId: dto.drinkItemId, dailyPoints: dto.dailyPoints, updatedByName: by },
       });
       const s = walletToday(w, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };

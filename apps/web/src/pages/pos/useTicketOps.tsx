@@ -144,6 +144,7 @@ export interface TicketOpsDeps {
   notify(n: Notice): void;
   /** Gönderilmemiş kalemi çıkar (POS-1 REMOVE_LINE). */
   removeDraft(line: ViewLine): void;
+  onLoyalty?(): void;
   onGuests(): void;
   onWaiter(): void;
   /** Adisyon iptal edildi: yeni satışa ya da masa planına. */
@@ -535,6 +536,9 @@ export function useTicketOps(d: TicketOpsDeps) {
           return setFlow({ kind: 'pick', mode: 'MOVE_LINES', lines: [] });
         case 'NOTE':
           return setFlow({ kind: 'note' });
+        case 'LOYALTY':
+          setFlow(null);
+          return depsRef.current.onLoyalty?.();
         case 'GUESTS':
           setFlow(null);
           return depsRef.current.onGuests();

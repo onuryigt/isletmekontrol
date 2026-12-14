@@ -29,6 +29,7 @@ function scanErrorText(err: unknown): string {
  */
 export function QrScanPage() {
   const location = useLocation();
+  const shopping = new URLSearchParams(location.search).get('alim') === '1';
   const navigate = useNavigate();
   const [result, setResult] = useState<QrScanResult | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -41,6 +42,15 @@ export function QrScanPage() {
 
   const submit = useCallback(
     (text: string) => {
+      const purchase = text.match(/\/m\/puanim\/onay\/([A-Za-z0-9_-]{32})$/);
+      if (purchase) {
+        navigate('/m/puanim/onay/' + purchase[1]);
+        return;
+      }
+      if (shopping) {
+        setLocalError('Kasadaki personel alımı QR kodunu okutun.');
+        return;
+      }
       const terminal = text.match(/\/m\/pos-giris#([A-Za-z0-9_-]{43})$/);
       if (terminal) {
         navigate('/m/pos-giris#' + terminal[1]);
@@ -59,7 +69,7 @@ export function QrScanPage() {
       // Şube doğrulaması jetonla yapılır (QR yalnızca o şubenin kioskunda görünür); konum istenmez.
       scan.mutate({ token }, { onSuccess: (r) => setResult(r), onError: (e) => setNeed(confirmRequired(e)) });
     },
-    [scan, navigate],
+    [scan, navigate, shopping],
   );
 
   // Kamera uygulamasından gelen bağlantı: jetonu adresten alıp hemen gönder, sonra adresten sil.
@@ -73,7 +83,7 @@ export function QrScanPage() {
   }, []);
 
   return (
-    <StaffShell title="QR ile giriş-çıkış" back="/m/giris-cikis">
+    <StaffShell title={shopping ? 'Personel alımı' : 'QR ile giriş-çıkış'} back={shopping ? '/m/puanim' : '/m/giris-cikis'}>
       <Card>
         <CardContent sx={{ textAlign: 'center', py: 3 }}>
           {result ? (
@@ -149,7 +159,7 @@ export function QrScanPage() {
                 <Stack spacing={2} alignItems="center">
                   <QrCodeScannerIcon sx={{ fontSize: 64 }} color="primary" />
                   <Typography color="text.secondary">
-                    Şubedeki kiosk ekranında görünen QR'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır.
+                    {shopping ? 'Kasada gösterilen personel alımı QR kodunu okutun.' : "Şubedeki kiosk ekranında görünen QR'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır."}
                   </Typography>
                   <Button size="large" variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => setScanning(true)}>
                     Kamerayı aç
@@ -157,7 +167,7 @@ export function QrScanPage() {
                   <Typography variant="body2" color="text.secondary">
                     Telefonunuzun kendi kamerasıyla da okutabilirsiniz; açılan bağlantı sizi buraya getirir.
                   </Typography>
-                  <CodeEntry onResult={(r) => setResult(r)} />
+                  {!shopping && <CodeEntry onResult={(r) => setResult(r)} />}
                 </Stack>
               )}
             </>

@@ -460,6 +460,10 @@ export function usePayments(d: PaymentDeps) {
         loadQuote={t ? () => d.api.loyaltyQuote(t.id) : undefined}
         onClose={() => setSpecial(null)}
         onPay={async (v) => {
+          if (v.lineId) {
+            await pay(sp.method, { mode: 'ITEMS', amount: v.amount, lines: [{ lineId: v.lineId, quantity: 1 }] }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
+            return;
+          }
           const mode: PayMode = v.amount === amounts.remaining ? 'FULL' : sp.intent.mode === 'ITEMS' && v.amount === sp.intent.amount ? 'ITEMS' : 'AMOUNT';
           await pay(sp.method, { mode, amount: v.amount, lines: mode === 'ITEMS' ? sp.intent.lines : undefined }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
         }}

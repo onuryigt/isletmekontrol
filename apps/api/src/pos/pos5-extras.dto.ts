@@ -13,16 +13,23 @@ const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 
 // ---- Cari (satış ekranı) ----
 
+export class TopUpDto {
+  @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
+}
+
 export class PosAccountsQueryDto {
+  @IsOptional() @Matches(/^[A-Za-zÇĞİÖŞÜçğıöşü]$/) initial?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 80) q?: string;
 }
 
 export class CreatePosAccountDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) surname?: string;
   @Transform(trim) @IsString() @Length(1, 120) name!: string;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) phone?: string | null;
 }
 
 export class CollectDto {
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) discount?: number;
   @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
   @IsIn(COLLECT_METHODS) method!: (typeof COLLECT_METHODS)[number];
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) note?: string | null;
@@ -80,6 +87,7 @@ export class WalletsQueryDto {
 }
 
 export class PutWalletDto {
+  @IsOptional() @IsUUID() drinkItemId?: string | null;
   @IsUUID() businessId!: string;
   @IsInt() @Min(0) @Max(1_000_000) dailyPoints!: number;
 }

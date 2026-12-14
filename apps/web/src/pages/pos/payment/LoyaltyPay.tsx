@@ -12,6 +12,9 @@ import { errorCode } from '../../../lib/posTicketOps';
 import { amountText, parseAmount, payErrorText } from './paymentModel';
 
 interface Quote {
+  tier?: { name: string; next: string | null; left: number };
+  reserved?: number;
+  rewards?: { lineId: string; name: string; amount: number; cost: number }[];
   program?: { type?: string; name?: string } | null;
   member?: { name?: string; balance?: number } | null;
   verification?: 'CARD' | 'SMS_OR_STAFF' | null;
@@ -35,11 +38,12 @@ export function LoyaltyPay({
   available?: number | null;
   /** GET /pos/tickets/:id/loyalty: üye, program, önerilen tutar, doğrulama. */
   loadQuote?(): Promise<unknown>;
-  onPay(v: { amount: number; loyaltyCode?: string }): Promise<void>;
+  onPay(v: { lineId?: string; amount: number; loyaltyCode?: string }): Promise<void>;
   onClose(): void;
 }) {
   const titleId = useId();
   const initial = typeof available === 'number' ? Math.min(amount, available) : amount;
+  const [lineId, setLineId] = useState('');
   const [text, setText] = useState(amountText(initial));
   const [code, setCode] = useState('');
   const [needCode, setNeedCode] = useState(false);
@@ -59,25 +63,30 @@ export function LoyaltyPay({
         if (!live || !q || typeof q !== 'object') return;
         const v = q as Quote;
         setQuote(v);
+        setLineId(v.rewards?.find((r) => r.cost <= (v.member?.balance ?? 0))?.lineId ?? '');
         if (typeof v.suggestedAmount === 'number' && v.suggestedAmount > 0) setText(amountText(Math.min(amount, v.suggestedAmount)));
         if (v.verification === 'SMS_OR_STAFF') setNeedCode(false);
       },
-      () => undefined,
+      () => { if (live) setError('Sadakat bilgisi alınamadı. Pencereyi kapatıp yeniden deneyin.'); },
     );
     return () => {
       live = false;
     };
   }, []);
-  const value = parseAmount(text);
+  const reward = quote?.rewards?.find((r) => r.lineId === lineId);
+  const value = reward?.amount ?? parseAmount(text);
+  const points = quote?.program?.type === 'POINTS' && quote.member?.balance !== undefined ? quote.member.balance : null;
+  const after = points === null ? null : points - (quote?.rewards ? reward?.cost ?? 0 : value ?? 0);
+  const units = (n: number) => quote?.rewards ? n.toLocaleString('tr-TR') + ' puan' : fmtMoney(n);
   const over = value !== null && value > amount;
-  const ok = value !== null && value > 0 && !over && (!needCode || code.trim().length >= 4);
+  const ok = (!loadRef.current || !!quote) && quote?.canPay !== false && (!quote?.rewards || !!reward) && (after === null || after >= 0) && value !== null && value > 0 && !over && (!needCode || code.trim().length >= 4);
 
   const submit = async () => {
     if (!ok || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await onPay({ amount: value!, ...(code.trim() ? { loyaltyCode: code.trim() } : {}) });
+      await onPay({ amount: value!, ...(reward ? { lineId: reward.lineId } : {}), ...(code.trim() ? { loyaltyCode: code.trim() } : {}) });
     } catch (err) {
       const c = errorCode(err) ?? '';
       if (/CODE/.test(c)) setNeedCode(true);
@@ -95,10 +104,17 @@ export function LoyaltyPay({
       <DialogContent>
         <Typography color="text.secondary" sx={{ mb: 1 }}>
           Müşteri: <b>{quote?.member?.name ?? customer ?? '—'}</b>
-          {typeof available === 'number' ? ` · kullanılabilir ${fmtMoney(available)}` : ''}
+          {!quote && typeof available === 'number' ? ` · kullanılabilir ${fmtMoney(available)}` : ''}
           {quote?.program?.name ? ` · ${quote.program.name}` : ''}
-          {quote?.program?.type === 'POINTS' && typeof quote.member?.balance === 'number' ? ` · kullanılabilir ${fmtMoney(quote.member.balance)}` : ''}
+          {quote?.program?.type === 'POINTS' && typeof quote.member?.balance === 'number' ? ` · kullanılabilir ${units(quote.member.balance)}` : ''}
         </Typography>
+        {loadRef.current && !quote && !error && <Typography role="status">Bakiye kontrol ediliyor…</Typography>}
+        {quote?.tier && <Alert severity="info" sx={{ mb: 1.5 }}>
+          <b>{quote.tier.name}</b> · {quote.tier.next ? quote.tier.next + ' için ' + quote.tier.left + (quote.program?.type === 'STAMP' ? ' damga' : ' puan') : 'En üst kademe'}
+        </Alert>}
+        {after !== null && <Typography sx={{ mb: 1.5 }} color={after < 0 ? 'error' : 'text.secondary'}>
+          Ayrılmış {units(quote?.reserved ?? 0)} · {after < 0 ? 'Eksik ' : 'İşlem sonrası '}{units(Math.abs(after))}
+        </Typography>}
         {quote && quote.canPay === false && quote.reason && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
             {quote.reason}
@@ -110,7 +126,12 @@ export function LoyaltyPay({
           </Typography>
         )}
         <Stack spacing={1.5} component="form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <TextField
+          {quote?.rewards ? quote.rewards.map((r) => (
+            <Button key={r.lineId} aria-pressed={r.lineId === lineId} variant={r.lineId === lineId ? 'contained' : 'outlined'}
+              disabled={busy || r.cost > (points ?? 0) || r.amount > amount} onClick={() => setLineId(r.lineId)} sx={{ minHeight: 48 }}>
+              {r.name} · {r.cost} puan · {fmtMoney(r.amount)}
+            </Button>
+          )) : <TextField
             label="Puanla ödenecek tutar"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -118,7 +139,7 @@ export function LoyaltyPay({
             error={over || (text !== '' && value === null)}
             helperText={over ? `Kalan tutardan (${fmtMoney(amount)}) fazla olamaz.` : 'Puan sunucuda doğrulanır; programa göre tutar düzeltilebilir.'}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
-          />
+          />}
           <TextField
             label={needCode ? 'SMS doğrulama kodu (zorunlu)' : 'SMS doğrulama kodu (gerekirse)'}
             value={code}

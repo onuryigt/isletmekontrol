@@ -342,6 +342,7 @@ export function SaleScreen({
     markLocked: lease.markLocked,
     notify: setNotice,
     removeDraft: (line) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail),
+    onLoyalty: () => openLoyalty(),
     onGuests: () => {
       setGuestError(null);
       setGuestOpen(true);
@@ -1131,6 +1132,11 @@ export function SaleScreen({
     setNotice({ severity: 'warning', text: `İnternet gerekli: ${what} bağlantı gelince yapılabilir.` });
   };
   const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
+  function openLoyalty() {
+    const method = methods.find((m) => m.kind === 'LOYALTY');
+    if (view?.customerLabel && method && payAllowed) quickPay(method);
+    else setCustomerOpen(true);
+  }
   const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
@@ -1331,6 +1337,7 @@ export function SaleScreen({
           onEditQuantity={editKg}
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
+          onLoyalty={openLoyalty}
           onHold={hold}
           onClear={askClear}
           busy={ticket.busy}

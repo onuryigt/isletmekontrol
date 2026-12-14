@@ -251,6 +251,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosStaffPointTx: 'accountId',
   PosStaffPointLog: 'accountId',
   PosStaffPurchase: 'accountId',
+  PosBalanceRequest: 'accountId',
+  PosMemberWallet: 'accountId',
+  PosLoyaltyRejection: 'accountId',
   // POS-6: mutfak, istasyon, KDS, yazıcı, yazdırma kuyruğu, köprü, fiş şablonu (docs/pos-6.md).
   PosStation: 'accountId',
   PosPrinter: 'accountId',
