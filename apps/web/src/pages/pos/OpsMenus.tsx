@@ -33,7 +33,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO';
+export type TicketAction = 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI';
 
 /** İpucu cümle başı büyük harf ("kişi başı …" → "Kişi başı …"). */
 const cap = (t: string) => (t ? t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1) : t);
@@ -206,6 +206,9 @@ export function TicketMenuDialog({
     if (ticket.serviceCharge) items.push({ action: 'SERVICE_REMOVE', label: 'Servis ücretini kaldır', hint: `${cap(serviceChargeText(ticket.serviceCharge))} · ${fmtMoney(ticket.serviceCharge.amount)}`, icon: <RoomServiceOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
     else items.push({ action: 'SERVICE_APPLY', label: 'Servis ücreti uygula', hint: cap(serviceChargeText(policy)), icon: <RoomServiceOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
+  // POS-4b: birden çok kaleme tek fiyat (düşürme ve artırma ayrı yetki).
+  const priceable = ticket.lines.filter((l) => l.kind !== 'SET' && !l.treat).length;
+  items.push({ action: 'PRICE_MULTI', label: 'Fiyat değiştir (çoklu)', hint: 'Seçilen kalemlere tek fiyat', icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride'), disabled: off ?? (priceable > 1 ? null : 'En az iki kalem gerekir') });
   // POS-4b: elle kampanya ve kupon.
   const picked = (ticket.promotions ?? []).filter((n) => n.selected);
   items.push({ action: 'PROMO', label: 'Kampanya / kupon', hint: picked.length ? `Seçili: ${picked.map((n) => n.name).join(', ').slice(0, 60)}` : 'Elle kampanya seç ya da kupon kodu gir', icon: <SellOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });

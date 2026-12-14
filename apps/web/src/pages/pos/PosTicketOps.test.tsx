@@ -147,6 +147,10 @@ function opsServer(
     coupons?: Record<string, string>;
     /** POS-4b: ürün → ADD_ITEM yanıtındaki kampanya seçenekleri. */
     campaignFor?: Record<string, ManualPromotion[]>;
+    /** POS-4b: kalem işlemleri sunucusu (geri alma önerileri, UNDO_REMOVE/UNDO_MOVE, kişi başı servis, çoklu fiyat). */
+    kalem?: boolean;
+    /** UNDO_* komutuna verilecek hata kodu. */
+    undoError?: string;
   } = {},
 ) {
   const tickets: Record<string, Ticket> = {
@@ -155,6 +159,7 @@ function opsServer(
   };
   const cmds: FakeRequest[] = [];
   let mergeState: { source: Ticket; lineIds: string[] } | null = null;
+  const events: Record<string, { ticket: Ticket }> = {};
   const bad = (status: number, body: object) => reply(status, { statusCode: status, ...body });
 
   function apply(id: string, b: Record<string, any>) {
@@ -174,8 +179,48 @@ function opsServer(
       if (b.approval.pin !== '2468') return bad(403, { code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: 4, message: "Onay PIN'i hatalı. 4 deneme hakkı kaldı." });
     }
     let next: Ticket = { ...t, lines: [...t.lines] };
+    let undo: object | undefined;
+    let result: Record<string, unknown> | undefined;
+    const offer = (type: 'UNDO_REMOVE' | 'UNDO_MOVE', ms: number, extra: object = {}) => {
+      const eventId = `ev-${cmds.length}`;
+      undo = { type, eventId, ticketId: id, expiresAt: new Date(Date.now() + ms).toISOString(), ...extra };
+      events[eventId] = { ticket: t };
+    };
+    if (opts.kalem && (b.type === 'UNDO_REMOVE' || b.type === 'UNDO_MOVE')) {
+      if (opts.undoError) return bad(409, { code: opts.undoError, message: opts.undoError === 'POS_UNDO_STALE' ? 'Kalem o arada değişti; geri alınamaz.' : 'Bilgileri kontrol edin.' });
+      const before = events[b.eventId]?.ticket;
+      if (!before) return bad(400, { code: 'POS_UNDO_INVALID', message: 'Bu işlem geri alınamaz.' });
+      delete events[b.eventId];
+      next = { ...next, lines: before.lines, tableId: before.tableId, tableName: before.tableName, removed: before.removed };
+    }
     const find = () => next.lines.findIndex((l) => l.id === b.lineId);
     switch (b.type) {
+      case 'REMOVE_LINE': {
+        const l = next.lines[find()];
+        next.lines = next.lines.filter((x) => x.id !== b.lineId);
+        if (opts.kalem) {
+          offer('UNDO_REMOVE', 15_000, { buttonSeconds: 5 });
+          result = { lineId: l.id, name: l.name, quantity: l.quantity };
+        }
+        break;
+      }
+      case 'PRICE_OVERRIDE': {
+        const ids: string[] = b.lineIds ?? [b.lineId];
+        const skippedLines: object[] = [];
+        let changed = 0;
+        for (const lid of ids) {
+          const i = next.lines.findIndex((l) => l.id === lid);
+          const l = next.lines[i];
+          if (l.kind === 'SET') skippedLines.push({ lineId: lid, name: l.name, reason: 'SET', message: 'Menü ürününün fiyatı değiştirilemez.' });
+          else if (l.unitPrice === b.unitPrice) skippedLines.push({ lineId: lid, name: l.name, reason: 'SAME_PRICE', message: 'Fiyat zaten aynı.' });
+          else {
+            changed++;
+            next.lines[i] = { ...l, unitPrice: b.unitPrice, displayUnitPrice: b.unitPrice, displayTotal: b.unitPrice * l.quantity, listUnitPrice: l.listUnitPrice ?? l.unitPrice, priceReason: b.reason };
+          }
+        }
+        result = { changed, skipped: skippedLines.length, skippedLines };
+        break;
+      }
       case 'SET_QUANTITY': {
         const i = find();
         if (next.lines[i].sent && b.quantity < next.lines[i].quantity) return bad(400, { code: 'POS_LINE_SENT', lineId: b.lineId, message: 'Kayda geçti.' });
@@ -191,6 +236,10 @@ function opsServer(
         const q = b.quantity ?? l.quantity;
         if (q < l.quantity) next.lines[i] = { ...l, quantity: l.quantity - q, displayTotal: l.unitPrice * (l.quantity - q) };
         else next.lines.splice(i, 1);
+        if (opts.kalem) {
+          offer('UNDO_REMOVE', 15_000, { buttonSeconds: 5 });
+          result = { lineId: l.id, name: l.name, quantity: q };
+        }
         next.removed = [...(next.removed ?? []), { id: `r${cmds.length}`, name: l.name, quantity: q, total: l.unitPrice * q, kind: b.type === 'WASTE_LINE' ? 'WASTE' : 'VOID', reason: b.reason, note: b.reasonNote ?? null, byName: 'Ayşe Yılmaz', at: new Date().toISOString() }];
         break;
       }
@@ -208,7 +257,16 @@ function opsServer(
         next.ticketNote = b.ticketNote ?? null;
         break;
       case 'SERVICE_CHARGE':
+        if (opts.kalem && (opts.ops ?? baseOps()).policy.serviceChargeType === 'PER_GUEST') {
+          const g = b.guestCount ?? t.guestCount;
+          if (!g) return bad(400, { code: 'POS_GUEST_COUNT_REQUIRED', message: 'Kişi başı servis ücreti için kişi sayısını girin.' });
+          next.guestCount = g;
+        }
         next.serviceCharge = { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false };
+        break;
+      case 'SET_INFO':
+        if (b.guestCount !== undefined) next.guestCount = b.guestCount;
+        next.needsGuestCount = false;
         break;
       case 'ADD_ITEM': {
         const item = pkg.items.find((x) => x.id === b.menuItemId)!;
@@ -218,6 +276,7 @@ function opsServer(
       }
       case 'MOVE_TABLE': {
         if (b.tableId === 'tb-2') return bad(409, { code: 'TABLE_OCCUPIED', message: 'Masa 2 masasında açık adisyon var (#40); birleştirmeyi seçebilirsiniz.', tickets: [{ id: 'tk-2', number: 40, total: tickets['tk-2'].total }] });
+        if (opts.kalem) offer('UNDO_MOVE', 30 * 60_000);
         next.tableId = b.tableId;
         next.tableName = b.tableId === 'tb-3' ? 'Masa 3' : 'Masa 1';
         break;
@@ -270,7 +329,7 @@ function opsServer(
     }
     tickets[id] = priced({ ...next, version: t.version + 1 });
     const choices = b.type === 'ADD_ITEM' ? opts.campaignFor?.[b.menuItemId] : undefined;
-    return { ticket: tickets[id], duplicate: false, ...(choices ? { campaignChoices: choices } : {}) };
+    return { ticket: tickets[id], duplicate: false, eventId: `ev-${cmds.length}`, ...(choices ? { campaignChoices: choices } : {}), ...(undo ? { undo } : {}), ...(result ? { result } : {}) };
   }
 
   const cfg = opts.cfg ?? cfgOf();
@@ -901,7 +960,7 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
     await drop(card(/^Masa 3, Boş/));
     let confirm = await screen.findByRole('dialog', { name: 'Masa taşıma' });
     expect(within(confirm).getByLabelText('Özet')).toHaveTextContent('Masa 3');
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Vazgeç' === 'x' ? 'x' : 'Geri' }));
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Geri' }));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(masa1).toBeInTheDocument();
@@ -931,5 +990,129 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
     expect(target).not.toHaveAttribute('data-drop');
     await wait(50);
     expect(screen.queryByRole('dialog', { name: 'Masa taşıma' })).not.toBeInTheDocument();
+  });
+});
+
+describe('kalem işlemleri ekleri (POS-4b)', () => {
+  it('taslak kalem silinince 5 sn "Geri al" bildirimi; Geri al UNDO_REMOVE {eventId} gönderir ve kalem döner', async () => {
+    const srv = opsServer({ kalem: true, lines: [line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000, sent: false, createdAt: new Date().toISOString() })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Tost kalemini sil' }));
+    expect(await screen.findByText(/1 × Tost çıkarıldı\./)).toBeInTheDocument();
+    expect(screen.getByText(/· \d sn/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'UNDO_REMOVE')?.body).toMatchObject({ eventId: expect.stringMatching(/^ev-/) }));
+    expect(await screen.findByRole('button', { name: /^Tost, 1 adet/ })).toBeInTheDocument();
+    expect(await screen.findByText('Geri alındı: kalem adisyona döndü.')).toBeInTheDocument();
+  });
+
+  it('iptal sonrası "Geri al" klavyeyle (Ctrl+Z) çalışır; süre dolmuşsa anlaşılır mesaj', async () => {
+    const srv = opsServer({ kalem: true, undoError: 'POS_UNDO_EXPIRED' });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: /^İptal et/ }));
+    expect(await screen.findByText(/2 × Çay iptal edildi\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Geri al' })).toHaveAttribute('aria-keyshortcuts', 'Control+Z');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(srv.cmds.some((c) => c.body.type === 'UNDO_REMOVE')).toBe(true));
+    expect(await screen.findByText('Geri alma süresi doldu.')).toBeInTheDocument();
+  });
+
+  it('masa taşıma geri alma sunucunun önerisiyle UNDO_MOVE {eventId} gönderir', async () => {
+    const srv = opsServer({ kalem: true });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa taşı/ }));
+    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' })).findByRole('button', { name: /^Masa 3, Boş/ }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Masa taşıma' })).getByRole('button', { name: 'Taşı' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 3 · #41' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'UNDO_MOVE')?.body).toMatchObject({ eventId: expect.stringMatching(/^ev-/) }));
+    expect(srv.cmds.filter((c) => c.body.type === 'MOVE_TABLE')).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+  });
+
+  it('kişi başı servis: kişi sayısı yoksa tuş takımıyla sorulur ve SERVICE_CHARGE guestCount ile gider; needsGuestCount uyarısından kişi sayısı girilir', async () => {
+    const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
+    const srv = opsServer({ kalem: true, ops });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null, needsGuestCount: true };
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    expect(screen.getByText('Kişi sayısı girilmedi, servis ücreti uygulanmadı.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Kişi sayısını gir' }));
+    let dlg = await screen.findByRole('dialog', { name: 'Kişi sayısı' });
+    await userEvent.click(within(dlg).getByRole('button', { name: '3 kişi' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'SET_INFO')?.body).toMatchObject({ guestCount: 3 }));
+    await waitFor(() => expect(screen.queryByText('Kişi sayısı girilmedi, servis ücreti uygulanmadı.')).not.toBeInTheDocument());
+
+    // Servis ücreti uygula: sunucu kişi sayısı isterse pencere açılır, sayı ile yeniden gider.
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null, version: srv.tickets['tk-1'].version };
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Servis ücreti uygula/ }));
+    dlg = await screen.findByRole('dialog', { name: 'Kişi sayısı' });
+    await userEvent.keyboard('{Backspace}{Backspace}12');
+    expect(within(dlg).getByRole('status', { name: 'Kişi sayısı: 12' })).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Servis ücretini uygula' }));
+    await waitFor(() => expect(srv.cmds.filter((c) => c.body.type === 'SERVICE_CHARGE').at(-1)?.body).toMatchObject({ serviceCharge: 'APPLY', guestCount: 12 }));
+  });
+
+  it('çoklu fiyat: kalemler seçilir, tek fiyat; sonuç tek bildirimde "N kalem değişti, M atlandı (neden)"; artış yetkisi yoksa "Onay iste"', async () => {
+    const srv = opsServer({
+      kalem: true,
+      ops: baseOps({ can: { ...baseOps().can, priceIncrease: false } }),
+      lines: [line({ quantity: 2 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 }), line({ id: 'l-cay2', name: 'Çay (büyük)', unitPrice: 2000 })],
+    });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Fiyat değiştir \(çoklu\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Fiyat değiştir (çoklu)' });
+    await userEvent.type(within(dlg).getByLabelText('Yeni birim fiyat'), '20');
+    // Çay ₺15 → ₺20 artış: yetki yok.
+    expect(within(dlg).getByText('Fiyat artırma yetkiniz yok: yönetici onayı gerekir.')).toBeInTheDocument();
+    expect(within(dlg).getByRole('button', { name: 'Onay iste · Fiyatı değiştir' })).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('checkbox', { name: 'Çay' }));
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Fiyat hatalı' }));
+    expect(within(dlg).queryByText('Fiyat artırma yetkiniz yok: yönetici onayı gerekir.')).not.toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Fiyatı değiştir (2 kalem)' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'PRICE_OVERRIDE')?.body).toMatchObject({ lineIds: ['l-tost', 'l-cay2'], unitPrice: 2000, reason: 'Fiyat hatalı' }));
+    expect(await screen.findByText('1 kalem değişti (₺20,00), 1 atlandı (Çay (büyük): Fiyat zaten aynı).')).toBeInTheDocument();
+  });
+
+  it('indirim türleri: pasif/arşivli görünmez; üst sınır önizlemede uygulanır; not zorunlu tür açıklama ister; rol kısıtlı tür rozetle onaya düşeceğini söyler', async () => {
+    const ops = baseOps({
+      discounts: [
+        { id: 'd-cap', name: 'Personel', type: 'PERCENT', value: 5000, scope: 'ANY', maxAmount: 1000, noteRequired: true },
+        { id: 'd-mgr', name: 'Müdür', type: 'PERCENT', value: 2000, scope: 'ANY', restricted: true },
+        { id: 'd-off', name: 'Eski kampanya', type: 'PERCENT', value: 1000, scope: 'ANY', active: false },
+      ],
+    });
+    const srv = opsServer({ ops });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tanımlı' }));
+    expect(within(dlg).queryByRole('radio', { name: /^Eski kampanya/ })).not.toBeInTheDocument();
+    expect(within(dlg).getByRole('radio', { name: /^Müdür.*Rol kısıtı/ })).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('radio', { name: /^Personel/ }));
+    // ₺30 × %50 = ₺15, üst sınır ₺10.
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−₺10,00');
+    expect(within(dlg).getByText(/Üst sınır uygulandı/)).toBeInTheDocument();
+    expect(within(dlg).getByLabelText(/^Açıklama \(zorunlu\)/)).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('radio', { name: /^Müdür/ }));
+    expect(within(dlg).getByText('Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.')).toBeInTheDocument();
+  });
+
+  it('onay penceresinde ROLE gerekçesi "Rol kısıtı" diye yazılır', async () => {
+    const { APPROVAL_REASON_LABEL } = await import('../../lib/posTicketOps');
+    expect(APPROVAL_REASON_LABEL.ROLE).toBe('Rol kısıtı');
   });
 });

@@ -272,6 +272,7 @@ export function SaleScreen({
   });
   opsRef.current = opsCtl;
   onResultRef.current = (cmd, res) => {
+    opsRef.current?.onResult(cmd, res);
     if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || 'Ürün';
     opsRef.current.offerCampaigns(name, res.campaignChoices);
@@ -732,6 +733,8 @@ export function SaleScreen({
       ticket.switchTo(null);
       return;
     }
+    // Toplu çıkarmada kalem kalem "Geri al" önerilmez.
+    opsRef.current?.suppressRemoveUndo(true);
     try {
       for (const l of current.lines) await send({ type: 'REMOVE_LINE', lineId: l.id });
       await send({ type: 'DISCARD' });
@@ -740,6 +743,8 @@ export function SaleScreen({
       void loadOpen();
     } catch (err) {
       fail(err);
+    } finally {
+      opsRef.current?.suppressRemoveUndo(false);
     }
   }, [ticket, send, fail, loadOpen]);
   clearRef.current = clear;
@@ -1008,6 +1013,23 @@ export function SaleScreen({
               )}
               {lease.readOnly && (
                 <LockBanner reason={lease.readOnly} canTakeover={!!cfg?.can?.takeover} busy={lease.takingOver} onTakeover={() => void lease.takeover().catch(fail)} onRetry={() => void lease.retry()} />
+              )}
+              {ticket.server?.needsGuestCount && ticket.server.status === 'OPEN' && (
+                // POS-4b: kişi başı servis ücreti kişi sayısı girilmediği için uygulanmadı.
+                <Alert
+                  severity="warning"
+                  role="status"
+                  sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
+                  action={
+                    opsCtl.available && !readOnly ? (
+                      <Button color="inherit" size="small" variant="outlined" onClick={opsCtl.askGuestCount} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
+                        Kişi sayısını gir
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Kişi sayısı girilmedi, servis ücreti uygulanmadı.
+                </Alert>
               )}
               {tableMode && ticket.server && (
                 <TableContext

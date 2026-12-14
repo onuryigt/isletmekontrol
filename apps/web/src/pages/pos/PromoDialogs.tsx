@@ -20,6 +20,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import type { ManualPromotion, Ticket, TicketCommand } from '../../lib/pos';
 import { opsErrorText } from '../../lib/posTicketOps';
+import { moneyText } from './TicketOpsView';
 import { Kbd, srOnly, useFocusRing } from './ui';
 
 const endText = (iso: string | null) => {
@@ -34,7 +35,7 @@ function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: Manua
   const ring = useFocusRing();
   const ok = p.eligible !== false;
   const effect = p.eligible && p.amount > 0 ? `−${fmtMoney(p.amount)}` : null;
-  const why = !ok ? (p.reason ?? 'Koşul sağlanmadı.') : null;
+  const why = !ok ? moneyText(p.reason ?? 'Koşul sağlanmadı.') : null;
   return (
     <Box component="li" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.25, borderRadius: '12px', border: `1px solid ${ds.line2}`, bgcolor: p.selected ? ds.goodSoft : ds.surface, opacity: disabled && !p.selected ? 0.6 : 1 }}>
       <SellOutlinedIcon sx={{ color: p.selected ? ds.good : ok ? ds.accent : ds.ink3 }} aria-hidden />
@@ -338,7 +339,7 @@ export function CampaignChoiceDialog({
                     )}
                     {!ok && (
                       <Typography variant="body2" sx={{ color: ds.warn }}>
-                        Şimdilik uygulanmıyor: {p.reason ?? 'koşul sağlanmadı'}. Seçilirse koşul sağlanınca uygulanır.
+                        Şimdilik uygulanmıyor: {moneyText(p.reason ?? 'koşul sağlanmadı')}. Seçilirse koşul sağlanınca uygulanır.
                       </Typography>
                     )}
                   </Box>

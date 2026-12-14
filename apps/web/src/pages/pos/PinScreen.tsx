@@ -97,7 +97,7 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
       <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
         Kim satış yapıyor?
       </Typography>
-      <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
+      <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
         {staff.map((s) => (
           <li key={s.membershipId}>
             <ButtonBase

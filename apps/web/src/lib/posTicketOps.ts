@@ -30,6 +30,8 @@ export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
 export interface OpsReason {
   name: string;
   needsNote: boolean;
+  /** POS-4b: kayıt kimliği (zayide stoktaki zayi nedeni). */
+  id?: string | null;
 }
 
 export type DiscountScope = 'ANY' | 'LINE' | 'TICKET';
@@ -41,6 +43,16 @@ export interface OpsDiscount {
   /** PERCENT: on binde; AMOUNT: kuruş. */
   value: number;
   scope: DiscountScope;
+  // ---- POS-4b ----
+  /** Yüzde indirimin en çok tutarı (kuruş). */
+  maxAmount?: number | null;
+  /** Seçilince açıklama zorunlu. */
+  noteRequired?: boolean;
+  /** Pasif tür (terminal paketinde normalde gelmez). */
+  active?: boolean;
+  archived?: boolean;
+  /** Rolüne kapalı tür: seçilebilir ama yönetici onayına düşer (403, reasons 'ROLE'). */
+  restricted?: boolean;
 }
 
 export interface OpsPolicy {
@@ -75,6 +87,8 @@ export interface OpsCan {
   mergeTable: boolean;
   moveLines: boolean;
   approve: boolean;
+  /** POS-4b: fiyat artırma (POS_PRICE_INCREASE); yoksa eski sunucu: fiyat değiştirme yetkisi geçer. */
+  priceIncrease?: boolean;
 }
 
 export interface TerminalOps {
@@ -85,6 +99,9 @@ export interface TerminalOps {
   limit: OpsRoleLimit | null;
   can: OpsCan;
   mergeUndoMinutes: number;
+  // ---- POS-4b ----
+  undo?: { removeSeconds: number; removeButtonSeconds: number; moveMinutes: number };
+  serviceChargeNeedsGuestCount?: boolean;
 }
 
 export interface Approver {
@@ -97,7 +114,7 @@ export interface ApprovalRequest {
   action: ApprovalAction;
   actionLabel: string;
   amount: number;
-  reasons: ('PERMISSION' | 'LIMIT' | 'RULE')[];
+  reasons: ('PERMISSION' | 'LIMIT' | 'RULE' | 'ROLE')[];
   details: string[];
   approvers: Approver[] | null;
   /** POS-4b: isteğin zamanı (ISO); onaylı yeniden gönderimde `approval.requestedAt` olarak geri gider. */
@@ -108,6 +125,7 @@ export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], s
   PERMISSION: 'Yetki',
   LIMIT: 'Rol limiti',
   RULE: 'İşletme kuralı',
+  ROLE: 'Rol kısıtı',
 };
 
 // ---- Taslak kalem ----
@@ -330,6 +348,11 @@ const FIXED: Record<string, string> = {
   POS_PROMO_NOT_MANUAL: 'Bu promosyon otomatik uygulanır; seçmeye gerek yok.',
   POS_PROMO_ALREADY_SELECTED: 'Bu promosyon adisyonda zaten seçili.',
   POS_PROMO_NOT_SELECTED: 'Bu promosyon adisyonda seçili değil.',
+  POS_UNDO_NOT_YOURS: 'Yalnız işlemi yapan kişi geri alabilir.',
+  POS_GUEST_COUNT_REQUIRED: 'Kişi başı servis ücreti için kişi sayısını girin.',
+  POS_DISCOUNT_INACTIVE: 'Bu indirim türü pasif; liste güncellendi.',
+  POS_DISCOUNT_ROLE: 'Bu indirim türünü rolünüz kullanamaz; bu türe yetkili biri uygulamalı.',
+  POS_PRICE_INCREASE_NOT_ALLOWED: 'Fiyat artırma yetkiniz yok.',
 };
 
 /** POS-4b: 400 POS_COUPON_INVALID / POS_PROMO_UNAVAILABLE `reason` → Türkçe. */
@@ -362,7 +385,11 @@ export function opsErrorText(err: unknown): string {
     case 'NOTE_REQUIRED':
       return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Bu işlemde açıklama zorunlu.';
     case 'POS_UNDO_EXPIRED':
-      return err.message || 'Geri alma süresi doldu.';
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Geri alma süresi doldu.';
+    case 'POS_UNDO_STALE':
+    case 'POS_DISCOUNT_ROLE':
+      // Sunucu nedenini söyler (kalem değişti, taşındı, masa doldu…).
+      return err.message && !/^(Bilgileri kontrol edin\.|Bu işlem için yetkiniz yok\.)$/.test(err.message) ? err.message : FIXED[err.code];
     case 'POS_NO_APPROVER':
       return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : FIXED.POS_NO_APPROVER;
     case 'POS_COUPON_INVALID':
@@ -395,7 +422,7 @@ export const REASON_ACTION: Record<ReasonKind, keyof typeof ACTION_CAN> = {
 };
 
 /** Sunucu kararı isteyen (kuyruğa alınmayan, çevrimiçi gönderilen) POS-4 komutları. */
-export const ONLINE_COMMANDS = new Set<TicketCommand['type']>(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
+export const ONLINE_COMMANDS = new Set<TicketCommand['type']>(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'APPLY_PROMOTION', 'REMOVE_PROMOTION', 'UNDO_REMOVE', 'UNDO_MOVE']);
 
 /** Kalemin adedi tam sayı mı (kısmi adet seçilebilir mi). */
 export const wholeQuantity = (q: number) => Number.isInteger(q) && q > 1;

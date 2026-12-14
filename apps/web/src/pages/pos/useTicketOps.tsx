@@ -10,12 +10,12 @@
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
-import { Alert, Button, Snackbar } from '@mui/material';
+import { Alert, Box, Button, Snackbar } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { fmtMoney } from '../../lib/format';
-import type { ManualPromotion, SaleItem, Ticket, TicketCommand } from '../../lib/pos';
+import type { ManualPromotion, SaleItem, Ticket, TicketCommand, TicketResult, UndoOffer } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import {
   approvalHint,
@@ -39,6 +39,7 @@ import type { PosApi } from './posApi';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
+import { GuestCountDialog } from './GuestCountDialog';
 import { qtyText, type ViewLine } from './ticketModel';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 
@@ -70,7 +71,10 @@ type Flow =
   | { kind: 'note' }
   // ---- POS-4b ----
   | { kind: 'promo' }
-  | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] };
+  | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] }
+  /** Kişi başı servis ücreti için kişi sayısı; `cmd` verilirse sayı ile yeniden gönderilir, yoksa SET_INFO. */
+  | { kind: 'guests'; cmd?: TicketCommand }
+  | { kind: 'priceMulti'; ids?: string[] };
 
 interface Pending {
   req: ApprovalRequest;
@@ -83,10 +87,19 @@ interface Pending {
 /** "M5 (#4)" ya da masasızsa "#4". */
 export const ticketPlace = (name: string | null | undefined, number: number) => (name ? `${name} (#${number})` : `#${number}`);
 
+/** POS-4b: çoklu fiyat değişikliğinin tek bildirimi: "3 kalem değişti, 1 atlandı (Menü ürünü: Kahvaltı tabağı)". */
+export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number): string {
+  const r = (result ?? {}) as { changed?: number; skipped?: number; skippedLines?: { name: string; message?: string; reason?: string }[] };
+  const changed = typeof r.changed === 'number' ? r.changed : asked;
+  const skipped = r.skippedLines ?? [];
+  const why = skipped.map((x) => `${x.name}: ${(x.message ?? x.reason ?? '').replace(/\.$/, '')}`).join('; ');
+  return `${changed} kalem değişti (${fmtMoney(price)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
+}
+
 /** Geri alma bildirimi ve menü metni. */
 export function undoTexts(u: UndoEntry): { done: string; menu: string } {
   if (u.kind === 'merge') return { done: `${ticketPlace(u.sourceTable, u.sourceNumber)} → ${ticketPlace(u.targetTable, u.targetNumber)} birleştirildi.`, menu: `Birleştirmeyi geri al (#${u.sourceNumber})` };
-  if (u.kind === 'move') return { done: `Adisyon #${u.number} ${u.toName} masasına taşındı.`, menu: u.tableName ? `Masa taşımayı geri al (${u.tableName})` : 'Masaya aktarmayı geri al' };
+  if (u.kind === 'move') return { done: `Adisyon #${u.number} ${u.toName} masasına ${u.tableName ? 'taşındı' : 'aktarıldı'}.`, menu: u.tableName ? `Masa taşımayı geri al (${u.tableName})` : 'Masaya aktarmayı geri al' };
   return { done: `${u.count} kalem ${u.toName} hedefine taşındı.`, menu: `Ürün taşımayı geri al (${u.count} kalem)` };
 }
 
@@ -128,6 +141,8 @@ export function useTicketOps(d: TicketOpsDeps) {
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
   const opsState = useTerminalOps(d.api, d.live, fatal, true);
   const ops = opsState.ops;
+  const opsRef = useRef(ops);
+  opsRef.current = ops;
   const available = opsState.supported && !!ops;
 
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -155,6 +170,33 @@ export function useTicketOps(d: TicketOpsDeps) {
     },
     [refreshUndo],
   );
+
+  // ---- POS-4b: komut yanıtları (geri alma önerisi, sonuç) ----
+  const lastRef = useRef<{ cmd: TicketCommand; res: TicketResult } | null>(null);
+  const suppressRemoveUndo = useRef(false);
+  const [removeUndo, setRemoveUndo] = useState<{ offer: UndoOffer; text: string; until: number } | null>(null);
+  const [, setTick] = useState(0);
+  const onResult = useCallback((cmd: TicketCommand, res: TicketResult) => {
+    lastRef.current = { cmd, res };
+    const u = res.undo;
+    if (u?.type !== 'UNDO_REMOVE' || suppressRemoveUndo.current) return;
+    const r = (res.result ?? {}) as { name?: string; quantity?: number };
+    const verb = cmd.type === 'WASTE_LINE' ? 'zayi olarak düşüldü' : cmd.type === 'VOID_LINE' ? 'iptal edildi' : 'çıkarıldı';
+    const secs = u.buttonSeconds ?? opsRef.current?.undo?.removeButtonSeconds ?? 5;
+    setRemoveUndo({ offer: u, text: `${typeof r.quantity === 'number' ? `${qtyText(r.quantity)} × ` : ''}${r.name ?? 'Kalem'} ${verb}.`, until: Date.now() + secs * 1000 });
+  }, []);
+  /** Son komutun geri alma önerisi (komut türü tutuyorsa). */
+  const lastOffer = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.undo ?? null) : null);
+  const lastResult = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.result ?? null) : null);
+  // Geri sayım: süre dolunca bildirim kalkar.
+  useEffect(() => {
+    if (!removeUndo) return;
+    const t = setInterval(() => {
+      if (Date.now() >= removeUndo.until) setRemoveUndo(null);
+      else setTick((n) => n + 1);
+    }, 250);
+    return () => clearInterval(t);
+  }, [removeUndo]);
 
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
   const floor = useFloor(d.api, d.live, fatal, floorOn);
@@ -221,7 +263,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         subtitle: `${qtyText(line.quantity)} adet · ${draft ? 'henüz gönderilmedi' : 'kayda geçti'}`,
         modes: [
           { kind: 'VOID', label: 'İptal', hint: 'Hazırlanmadı: ürün satıştan çıkar, kalan adet sayacı geri döner.' },
-          { kind: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk): tüketim olarak kaydedilir.' },
+          { kind: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk): stokta zayi olarak kaydedilir. Nedenler stoktaki zayi nedenleriyle ortaktır.' },
         ],
         initialKind: kind,
         quantity: whole ? { max: line.quantity, initial: Math.min(qty ?? line.quantity, line.quantity) } : undefined,
@@ -238,6 +280,8 @@ export function useTicketOps(d: TicketOpsDeps) {
           );
           if (!t) return;
           setFlow(null);
+          // Geri alma önerisi geldiyse bildirim onunla (5 sn "Geri al").
+          if (lastOffer(r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE')?.type === 'UNDO_REMOVE') return;
           o.notify({ severity: 'success', text: `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.` });
         },
       });
@@ -358,6 +402,26 @@ export function useTicketOps(d: TicketOpsDeps) {
           const back = await dd.api.getTicket(u.sourceId).catch(() => null);
           if (back) depsRef.current.switchTo(back);
           depsRef.current.notify({ severity: 'success', text: `Birleştirme geri alındı: adisyon #${u.sourceNumber} yeniden açık.` });
+        } else if (u.kind === 'move' && u.eventId) {
+          // POS-4b: UNDO_MOVE (hızlı satıştan aktarımda adisyon yeniden masasız olur).
+          if (dd.server?.id !== u.ticketId) dd.switchTo(await dd.api.getTicket(u.ticketId));
+          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, u.tableName ? `${u.toName} → ${u.tableName}` : `${u.toName} → hızlı satış`);
+          if (!t) return;
+          forget(u);
+          depsRef.current.notify({ severity: 'success', text: u.tableName ? `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` : 'Masaya aktarma geri alındı: adisyon yeniden hızlı satışta.' });
+        } else if (u.kind === 'lines') {
+          // Kaynak ya da hedef adisyona gönderilebilir; kaynak kapandıysa hedefe (u.ticketId).
+          const here = dd.server && dd.server.status === 'OPEN' && (dd.server.id === u.ticketId || dd.server.id === u.targetId);
+          if (!here) dd.switchTo(await dd.api.getTicket(u.ticketId));
+          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, `${u.count} kalem ← ${u.toName}`);
+          if (!t) return;
+          forget(u);
+          const back = (lastResult('UNDO_MOVE') as { to?: { ticketId?: string } } | null)?.to?.ticketId;
+          if (back && back !== t.id) {
+            const fresh = await dd.api.getTicket(back).catch(() => null);
+            if (fresh) depsRef.current.switchTo(fresh);
+          }
+          depsRef.current.notify({ severity: 'success', text: `Ürün taşıma geri alındı: ${u.count} kalem yerine döndü.` });
         } else if (u.kind === 'move' && u.tableId) {
           if (dd.server?.id !== u.ticketId) dd.switchTo(await dd.api.getTicket(u.ticketId));
           const t = await exec({ type: 'MOVE_TABLE', tableId: u.tableId }, `${u.toName} → ${u.tableName}`);
@@ -377,6 +441,50 @@ export function useTicketOps(d: TicketOpsDeps) {
     [undoBusy, exec, report, forget],
   );
 
+  /** Kalem çıkarma/iptal/zayiyi geri al (5 sn düğmesi; sunucu 15 sn kabul eder). */
+  const runRemoveUndo = useCallback(async () => {
+    const ru = removeUndo;
+    if (!ru || undoBusy) return;
+    setRemoveUndo(null);
+    setUndoBusy(true);
+    try {
+      const t = await exec({ type: 'UNDO_REMOVE', eventId: ru.offer.eventId }, 'Silmeyi geri al');
+      if (t) depsRef.current.notify({ severity: 'success', text: 'Geri alındı: kalem adisyona döndü.' });
+    } catch (err) {
+      report(err);
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [removeUndo, undoBusy, exec, report]);
+  // Klavye: bildirim açıkken Ctrl+Z (Cmd+Z) geri alır.
+  useEffect(() => {
+    if (!removeUndo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        void runRemoveUndo();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [removeUndo, runRemoveUndo]);
+
+  /** Servis ücreti uygula: kişi başı ücrette kişi sayısı yoksa önce sorulur; sunucu isterse (POS_GUEST_COUNT_REQUIRED) de. */
+  const applyService = useCallback(async () => {
+    const t = depsRef.current.server;
+    const cmd: TicketCommand = { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' };
+    const perGuest = opsRef.current?.serviceChargeNeedsGuestCount ?? opsRef.current?.policy.serviceChargeType === 'PER_GUEST';
+    if (perGuest && !t?.guestCount) return setFlow({ kind: 'guests', cmd });
+    setFlow(null);
+    try {
+      const r = await exec(cmd);
+      if (r) depsRef.current.notify({ severity: 'success', text: 'Servis ücreti uygulandı.' });
+    } catch (err) {
+      if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd });
+      report(err);
+    }
+  }, [exec, report]);
+
   const pickTicket = useCallback(
     (a: TicketAction) => {
       const t = depsRef.current.server;
@@ -388,8 +496,9 @@ export function useTicketOps(d: TicketOpsDeps) {
           setFlow(null);
           return void direct({ type: 'REMOVE_DISCOUNT' }, 'Adisyon indirimi kaldırıldı.');
         case 'SERVICE_APPLY':
-          setFlow(null);
-          return void direct({ type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' }, 'Servis ücreti uygulandı.');
+          return void applyService();
+        case 'PRICE_MULTI':
+          return setFlow({ kind: 'priceMulti' });
         case 'SERVICE_REMOVE':
           return removeServiceCharge();
         case 'MOVE_TABLE':
@@ -414,7 +523,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           return setFlow({ kind: 'promo' });
       }
     },
-    [direct, removeServiceCharge, cancelTicket, runUndo],
+    [direct, removeServiceCharge, cancelTicket, runUndo, applyService],
   );
 
   // ---- Taşıma / birleştirme ----
@@ -428,10 +537,13 @@ export function useTicketOps(d: TicketOpsDeps) {
         const t = await exec({ type: 'MOVE_TABLE', tableId: target.table!.id }, `#${src.number} → ${to}`);
         if (!t) return;
         setFlow(null);
-        dd.notify({ severity: 'success', text: `Adisyon #${t.number} ${to} masasına taşındı.` });
-        if (src.tableId && src.tableName) {
+        const offer = lastOffer('MOVE_TABLE');
+        // POS-4b: UNDO_MOVE önerisi (hızlı satıştan aktarım dahil); eski sunucuda eski masaya geri taşıma.
+        if (offer?.type === 'UNDO_MOVE') {
+          remember({ kind: 'move', ticketId: offer.ticketId, number: t.number, tableId: src.tableId ?? null, tableName: src.tableName ?? null, toName: to, expiresAt: Date.parse(offer.expiresAt) || Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000, eventId: offer.eventId });
+        } else if (src.tableId && src.tableName) {
           remember({ kind: 'move', ticketId: t.id, number: t.number, tableId: src.tableId, tableName: src.tableName, toName: to, expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000 });
-        }
+        } else dd.notify({ severity: 'success', text: `Adisyon #${t.number} ${to} masasına taşındı.` });
         return;
       }
       if (mode === 'MERGE') {
@@ -459,7 +571,11 @@ export function useTicketOps(d: TicketOpsDeps) {
       const t = await exec({ type: 'MOVE_LINES', lines: picks, ...(tid ? { targetTicketId: tid } : { tableId: target.table!.id }) }, `${picks.length} kalem → ${to}`);
       if (!t) return;
       setFlow(null);
-      dd.notify({ severity: 'success', text: `${picks.length} kalem ${to}${target.table ? ' masasına' : ' adisyonuna'} taşındı.` });
+      const offer = lastOffer('MOVE_LINES');
+      const dest = (lastResult('MOVE_LINES') as { to?: { ticketId?: string } } | null)?.to?.ticketId ?? tid ?? null;
+      if (offer?.type === 'UNDO_MOVE') {
+        remember({ kind: 'lines', ticketId: offer.ticketId, number: src.number, targetId: dest, count: picks.length, toName: `${to}${target.table ? ' masası' : ' adisyonu'}`, expiresAt: Date.parse(offer.expiresAt) || Date.now() + 30 * 60_000, eventId: offer.eventId });
+      } else dd.notify({ severity: 'success', text: `${picks.length} kalem ${to}${target.table ? ' masasına' : ' adisyonuna'} taşındı.` });
       if (t.status === 'MERGED' && t.mergedIntoId) {
         const fresh = await dd.api.getTicket(t.mergedIntoId).catch(() => null);
         if (fresh) depsRef.current.switchTo(fresh);
@@ -479,7 +595,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = <LineActionsDialog line={flow.line} ops={ops} draft={isDraft(flow.line)} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
-    const undoItem = u && (u.kind !== 'move' || u.tableId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
+    const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
     layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'reason') {
     const sp = flow.spec;
@@ -538,6 +654,43 @@ export function useTicketOps(d: TicketOpsDeps) {
           if (!t) return;
           setFlow(null);
           depsRef.current.notify({ severity: 'success', text: note ? 'Adisyon notu kaydedildi.' : 'Adisyon notu kaldırıldı.' });
+        }}
+      />
+    );
+  } else if (flow?.kind === 'guests' && server) {
+    const f = flow;
+    layer = (
+      <GuestCountDialog
+        title="Kişi sayısı"
+        text={f.cmd ? 'Kişi başı servis ücreti için kişi sayısını girin.' : 'Kişi sayısı girilince kişi başı servis ücreti uygulanır.'}
+        initial={server.guestCount ?? null}
+        submitLabel={f.cmd ? 'Servis ücretini uygula' : 'Kaydet'}
+        onClose={close}
+        onSubmit={async (n) => {
+          const t = await exec(f.cmd ? ({ ...f.cmd, guestCount: n } as TicketCommand) : { type: 'SET_INFO', guestCount: n });
+          if (!t) return;
+          setFlow(null);
+          depsRef.current.notify({ severity: 'success', text: f.cmd ? `Servis ücreti uygulandı (${n} kişi).` : `Kişi sayısı ${n} oldu.` });
+        }}
+      />
+    );
+  } else if (flow?.kind === 'priceMulti' && server) {
+    layer = (
+      <PriceDialog
+        mode="override"
+        name="Kalemler"
+        current={0}
+        lines={server.lines.map((l) => ({ id: l.id, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, kind: l.kind, treat: !!l.treat }))}
+        initialIds={flow.ids}
+        ops={ops}
+        settings={s}
+        blocked={blocked}
+        onClose={close}
+        onSubmit={async (price, why, note, ids) => {
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price)}`);
+          if (!t) return;
+          setFlow(null);
+          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price) });
         }}
       />
     );
@@ -694,6 +847,30 @@ export function useTicketOps(d: TicketOpsDeps) {
     </Snackbar>
   );
 
+  const ru = removeUndo && Date.now() < removeUndo.until ? removeUndo : null;
+  const removeSnack = (
+    <Snackbar open={!!ru} onClose={(_, r) => r !== 'clickaway' && setRemoveUndo(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+      {ru ? (
+        <Alert
+          severity="info"
+          variant="filled"
+          onClose={() => setRemoveUndo(null)}
+          sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
+          action={
+            <Button color="inherit" size="small" variant="outlined" onClick={() => void runRemoveUndo()} disabled={undoBusy} aria-keyshortcuts="Control+Z" sx={{ minHeight: 44, minWidth: 88, fontWeight: 700 }}>
+              Geri al
+            </Button>
+          }
+        >
+          {ru.text}{' '}
+          <Box component="span" aria-hidden sx={{ opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
+            · {Math.max(1, Math.ceil((ru.until - Date.now()) / 1000))} sn
+          </Box>
+        </Alert>
+      ) : undefined}
+    </Snackbar>
+  );
+
   return {
     ops,
     available,
@@ -710,11 +887,20 @@ export function useTicketOps(d: TicketOpsDeps) {
       if (choices.length) setFlow((f) => f ?? { kind: 'campaign', itemName, choices });
     },
     openPromotions: () => setFlow({ kind: 'promo' }),
+    /** POS-4b: komut yanıtı (SaleScreen'in kuyruğundan). */
+    onResult,
+    /** "Temizle" gibi toplu çıkarmada tek tek "Geri al" önerilmesin. */
+    suppressRemoveUndo: (on: boolean) => {
+      suppressRemoveUndo.current = on;
+    },
+    /** Adisyonda "kişi sayısı girilmedi" uyarısından. */
+    askGuestCount: () => setFlow({ kind: 'guests' }),
     layer: (
       <>
         {layer}
         {approval}
         {snack}
+        {removeSnack}
       </>
     ),
   };

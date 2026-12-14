@@ -139,7 +139,7 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
       {svc > 0 &&
         row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge)})` : ''}`, `+${fmtMoney(svc)}`, {
           aria: 'Servis ücreti',
-          hint: ticket.serviceCharge?.guestCountMissing ? 'Kişi sayısı girilmedi; 1 kişi sayıldı.' : null,
+          hint: ticket.serviceCharge?.guestCountMissing ? 'Kişi sayısı girilmedi; servis ücreti uygulanmadı.' : null,
         })}
       {row('KDV (dahil)', fmtMoney(ticket.taxTotal), { aria: 'KDV' })}
       {!!ticket.promotions?.length && (
@@ -150,6 +150,9 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
     </Box>
   );
 }
+
+/** Sunucu metnindeki sonek para biçimini ("20,00 ₺") ekranın tek biçimine ("₺20,00") çevirir. */
+export const moneyText = (t: string) => t.replace(/(\d{1,3}(?:\.\d{3})*,\d{2})\s?(?:₺|TL)/g, '₺$1');
 
 /** "Neden bu indirim?": uygulanan promosyonlar tutarıyla, uygulanmayanlar nedeniyle (soluk). */
 export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']> }) {
@@ -180,7 +183,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
                 <Box component="span" sx={{ fontWeight: 700 }}>
                   {n.name}
                 </Box>
-                {n.text ? ` · ${n.text}` : ''}
+                {n.text ? ` · ${moneyText(n.text)}` : ''}
                 {!n.applied && (
                   <Box component="span" sx={srOnly}>
                     {' '}(uygulanmadı)
@@ -211,12 +214,12 @@ export function SelectedPromotions({ notes, onOpen }: { notes: NonNullable<Ticke
         const text = `${kind}: ${n.name}${on ? ` −${fmtMoney(n.amount)}` : ' (uygulanmadı)'}`;
         return (
           <li key={n.promotionId}>
-            <Tooltip title={n.text || text}>
+            <Tooltip title={n.text ? moneyText(n.text) : text}>
               <Chip
                 icon={<SellOutlinedIcon sx={{ fontSize: 16 }} />}
                 label={text}
                 onClick={onOpen}
-                aria-label={`${text}${!on && n.text ? `: ${n.text}` : ''}${onOpen ? ', değiştir' : ''}`}
+                aria-label={`${text}${!on && n.text ? `: ${moneyText(n.text)}` : ''}${onOpen ? ', değiştir' : ''}`}
                 variant={on ? 'filled' : 'outlined'}
                 sx={{ height: 36, fontWeight: 700, maxWidth: '100%', bgcolor: on ? ds.goodSoft : undefined, color: on ? ds.good : ds.ink2, borderColor: on ? undefined : ds.line2, '& .MuiChip-icon': { color: 'inherit' }, ...(onOpen ? { '&::after': { content: '""', position: 'absolute', inset: -4 } , position: 'relative' } : {}) }}
               />

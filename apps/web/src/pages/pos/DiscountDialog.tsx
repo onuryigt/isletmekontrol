@@ -6,7 +6,7 @@
  * oranlar tanımlıysa yüzde yalnız o oranlardan seçilir.
  */
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -30,7 +30,7 @@ import {
   type TerminalOps,
 } from '../../lib/posTicketOps';
 import { applyKey, Numpad } from './QuantityDialogs';
-import { parseMoneyInput } from './ticketModel';
+import { parseMoneyInput, qtyText } from './ticketModel';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 type DiscountTab = 'PERCENT' | 'AMOUNT' | 'DEFINED';
@@ -45,8 +45,19 @@ const widePaper = { sx: { [SHORT]: { maxWidth: 860 } } } as const;
 export type DiscountChoice = { discountId: string } | { discountType: DiscountType; discountValue: number };
 
 /** Sekmeler: yalnız tanımlı indirimde tek sekme; tanımlı indirim yoksa o sekme yok. */
+/** POS-4b: pencerede görünen tanımlı türler: pasif ve arşivli türler görünmez. */
+export const shownDiscounts = (ops: Pick<TerminalOps, 'discounts'>, scope: 'LINE' | 'TICKET') => definedDiscountsFor(ops, scope).filter((d) => d.active !== false && !d.archived);
+
+/** POS-4b: türün üst sınırıyla indirim tutarı (yüzde türünde `maxAmount`). */
+export function cappedPreview(base: number, d: { type: DiscountType; value: number; maxAmount?: number | null }) {
+  const p = discountPreview(base, d.type, d.value);
+  if (d.type !== 'PERCENT' || d.maxAmount == null || p.amount <= d.maxAmount) return { ...p, capped: false };
+  const amount = Math.min(base, d.maxAmount);
+  return { amount, after: base - amount, percent: base > 0 ? (amount * 100) / base : 0, capped: true };
+}
+
 export function discountTabs(ops: Pick<TerminalOps, 'policy' | 'discounts'>, scope: 'LINE' | 'TICKET'): DiscountTab[] {
-  const defined = definedDiscountsFor(ops, scope).length > 0;
+  const defined = shownDiscounts(ops, scope).length > 0;
   if (ops.policy.onlyDefinedDiscounts) return ['DEFINED'];
   return defined ? ['PERCENT', 'AMOUNT', 'DEFINED'] : ['PERCENT', 'AMOUNT'];
 }
@@ -112,7 +123,7 @@ export function DiscountDialog({
   const titleId = useId();
   const noteRef = useRef<HTMLInputElement>(null);
   const tabs = discountTabs(ops, scope);
-  const defined = definedDiscountsFor(ops, scope);
+  const defined = shownDiscounts(ops, scope);
   const rates = ops.policy.allowedDiscountRates ?? [];
   const [tab, setTab] = useState<DiscountTab>(tabs[0]);
   const [pctText, setPercentText] = useState('');
@@ -139,16 +150,17 @@ export function DiscountDialog({
     return d ? { type: d.type, value: d.value, def: d } : null;
   }, [tab, pctText, amountText, definedId, defined]);
 
-  const preview = picked ? discountPreview(base, picked.type, picked.value) : null;
+  const preview = picked ? (picked.def ? cappedPreview(base, picked.def) : { ...discountPreview(base, picked.type, picked.value), capped: false }) : null;
   const tooBig = !!picked && picked.type === 'AMOUNT' && picked.value > base;
   const percentNotAllowed = tab === 'PERCENT' && !!picked && rates.length > 0 && (picked.value % 100 !== 0 || !rates.includes(picked.value / 100));
   // Tanımlı indirim kendi sebebidir; elle indirimde sebep zorunlu.
   const reasonOptional = tab === 'DEFINED';
-  const needsNote = forceNote || noteRequired('DISCOUNT', reason, options, settings);
+  // POS-4b: tür "açıklama zorunlu" ise.
+  const needsNote = forceNote || !!picked?.def?.noteRequired || noteRequired('DISCOUNT', reason, options, settings);
   const missingReason = !reasonOptional && !reason;
   const missingNote = needsNote && !note.trim();
   const percentWhole = preview && base > 0 ? Math.ceil((preview.amount * 100) / base - 1e-9) : 0;
-  const hint = preview ? approvalHint(ops, 'DISCOUNT', preview.amount, percentWhole) : null;
+  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', preview.amount, percentWhole) : null;
   const invalid = !picked || !preview || preview.amount <= 0 || tooBig || percentNotAllowed;
 
   const submit = async () => {
@@ -279,20 +291,37 @@ export function DiscountDialog({
               <Box role="radiogroup" aria-label="Tanımlı indirimler" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 1 }}>
                 {defined.map((d) => {
                   const on = d.id === definedId;
-                  const amt = discountPreview(base, d.type, d.value).amount;
+                  const amt = cappedPreview(base, d).amount;
+                  // Rolüne kapalı tür seçilebilir; uygulanınca yönetici onayı istenir.
+                  const locked = !!d.restricted;
+                  const limits = [d.type === 'PERCENT' && d.maxAmount != null ? `en çok ${fmtMoney(d.maxAmount)}` : null, d.noteRequired ? 'açıklama zorunlu' : null].filter(Boolean).join(' · ');
+                  const who = locked ? 'Rol kısıtı: yönetici onayı gerekir' : null;
                   return (
                     <ButtonBase
                       key={d.id}
                       role="radio"
                       aria-checked={on}
-                      aria-label={`${d.name}, ${d.type === 'PERCENT' ? percentText(d.value) : fmtMoney(d.value)}, indirim ${fmtMoney(amt)}`}
+                      aria-label={`${d.name}, ${d.type === 'PERCENT' ? percentText(d.value) : fmtMoney(d.value)}, indirim ${fmtMoney(amt)}${limits ? `, ${limits}` : ''}${who ? `, ${who}` : ''}`}
                       onClick={() => setDefinedId(d.id)}
                       sx={{ display: 'block', textAlign: 'left', p: 1.25, minHeight: 64, borderRadius: '10px', border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, ...ring }}
                     >
-                      <Typography fontWeight={700}>{d.name}</Typography>
+                      <Typography fontWeight={700}>
+                        {d.name}
+                        {locked && <LockOutlinedIcon sx={{ fontSize: 15, ml: 0.5, verticalAlign: '-2px', color: ds.warn }} aria-hidden />}
+                      </Typography>
                       <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {d.type === 'PERCENT' ? percentText(d.value) : fmtMoney(d.value)} · −{fmtMoney(amt)}
                       </Typography>
+                      {limits && (
+                        <Typography variant="caption" sx={{ display: 'block', color: ds.ink3, lineHeight: 1.3 }}>
+                          {limits}
+                        </Typography>
+                      )}
+                      {who && (
+                        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', mt: 0.5, px: 0.75, height: 22, borderRadius: '6px', fontSize: 12, fontWeight: 700, bgcolor: ds.warnSoft, color: ds.warn }}>
+                          Rol kısıtı · onay
+                        </Box>
+                      )}
                     </ButtonBase>
                   );
                 })}
@@ -315,6 +344,11 @@ export function DiscountDialog({
               {preview?.amount ? `−${fmtMoney(preview.amount)}` : '—'}
               {preview?.amount && picked?.type === 'AMOUNT' && base > 0 ? ` (%${(preview.percent).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
             </Typography>
+            {preview?.capped && picked?.def?.maxAmount != null && (
+              <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: ds.warn }} role="note">
+                Üst sınır uygulandı: {picked.def.name} en çok {fmtMoney(picked.def.maxAmount)}.
+              </Typography>
+            )}
             <Typography color="text.secondary">Yeni tutar</Typography>
             <Typography aria-label="Yeni tutar" sx={{ ...displayNumberSx, fontSize: 24, textAlign: 'right' }}>
               {fmtMoney(preview ? preview.after : base)}
@@ -393,6 +427,22 @@ export const priceReasons = (list: OpsReason[]) => list.filter((r) => !/^açık 
  * Fiyat penceresi: kalemin fiyatını değiştirme (sebep ister; düşüş onay
  * kuralına tabi) ya da açık fiyatlı ürünü eklerken fiyat girişi.
  */
+/** POS-4b: çoklu fiyat değişikliğinde seçilebilecek kalem. */
+export interface PriceLine {
+  id: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  kind?: string;
+  treat?: boolean;
+}
+
+/** Kalem neden atlanır (sunucudaki planla aynı: menü ürünü, ikram). */
+export const priceSkip = (l: PriceLine): string | null => (l.kind === 'SET' ? 'Menü ürünü' : l.treat ? 'İkram' : null);
+
+/** Fiyat artırma yetkisi (eski sunucuda bayrak yok: fiyat değiştirme yetkisi geçer). */
+export const canIncrease = (ops: Pick<TerminalOps, 'can'>) => ops.can.priceIncrease ?? ops.can.priceOverride;
+
 export function PriceDialog({
   mode,
   name,
@@ -402,6 +452,8 @@ export function PriceDialog({
   ops,
   settings,
   blocked,
+  lines,
+  initialIds,
   onSubmit,
   onClose,
 }: {
@@ -415,7 +467,10 @@ export function PriceDialog({
   ops?: TerminalOps | null;
   settings?: Partial<PosSettingsValues>;
   blocked?: string | null;
-  onSubmit(unitPrice: number, reason: string | null, note: string | null): Promise<void>;
+  /** POS-4b: verilirse çoklu kalem kipi (seçilen kalemlere tek fiyat). */
+  lines?: PriceLine[];
+  initialIds?: string[];
+  onSubmit(unitPrice: number, reason: string | null, note: string | null, lineIds?: string[]): Promise<void>;
   onClose(): void;
 }) {
   const ds = useDs();
@@ -430,16 +485,28 @@ export function PriceDialog({
   // "Açık fiyatlı ürün" sebebi yalnız açık fiyatlı ürünün fiyatı içindir; elle fiyat değişiminde anlamsız.
   const [options, setOptions] = useState<OpsReason[]>(() => priceReasons(ops?.reasons.PRICE ?? []));
   const [forceNote, setForceNote] = useState(false);
+  const multi = mode === 'override' && !!lines;
+  const [ids, setIds] = useState<string[]>(() => (lines ?? []).filter((l) => !priceSkip(l) && (!initialIds || initialIds.includes(l.id))).map((l) => l.id));
   const price = parseMoneyInput(text);
   const override = mode === 'override';
-  const same = override && price === current;
-  const drop = override && price !== null && price < current ? current - price : 0;
-  const dropPercent = drop && current > 0 ? Math.ceil((drop * 100) / current - 1e-9) : 0;
+  // Hedef kalemler: tek kalemde kendisi; çoklu kipte seçilenler.
+  const targets: PriceLine[] = multi ? (lines ?? []).filter((l) => ids.includes(l.id)) : [{ id: '', name, unitPrice: current, quantity }];
+  const changing = price === null ? [] : targets.filter((l) => l.unitPrice !== price);
+  const same = override && price !== null && !changing.length;
+  const drops = price === null ? [] : changing.filter((l) => price < l.unitPrice);
+  const increase = override && price !== null && changing.some((l) => price > l.unitPrice);
+  const dropAmount = drops.reduce((a, l) => a + lineTotal(l.unitPrice, l.quantity) - lineTotal(price!, l.quantity), 0);
+  const dropPercent = drops.reduce((m, l) => Math.max(m, l.unitPrice > 0 ? Math.ceil(((l.unitPrice - price!) * 100) / l.unitPrice - 1e-9) : 0), 0);
+  const drop = !multi && price !== null && price < current ? current - price : 0;
   const needsNote = override && (forceNote || noteRequired('PRICE', reason, options, settings));
   const missingReason = override && !reason;
   const missingNote = needsNote && !note.trim();
-  const invalid = price === null || (mode === 'add' && price <= 0) || same;
-  const hint = override && ops && price !== null && !same ? (drop ? approvalHint(ops, 'PRICE_DROP', lineTotal(current, quantity) - lineTotal(price, quantity), dropPercent) : !ops.can.priceOverride ? 'Yetkiniz yok: yönetici onayı gerekir.' : null) : null;
+  const invalid = price === null || (mode === 'add' && price <= 0) || same || (multi && !ids.length);
+  // POS-4b: düşürme (POS_PRICE_OVERRIDE) ve artırma (POS_PRICE_INCREASE) ayrı yetki; yetkisizse "Onay iste".
+  const dropHint = override && ops && drops.length ? approvalHint(ops, 'PRICE_DROP', dropAmount, dropPercent) : null;
+  const upHint = override && ops && increase && !canIncrease(ops) ? 'Fiyat artırma yetkiniz yok: yönetici onayı gerekir.' : null;
+  const hint = dropHint ?? upHint;
+  const askApproval = !!hint;
 
   const submit = async () => {
     setTried(true);
@@ -450,7 +517,7 @@ export function PriceDialog({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(price!, reason, note.trim() || null);
+      await onSubmit(price!, reason, note.trim() || null, multi ? ids : undefined);
     } catch (err) {
       const re = reasonError(err);
       if (re?.options.length) setOptions(priceReasons(re.options));
@@ -481,11 +548,13 @@ export function PriceDialog({
       }}
     >
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
-        {override ? `${name}: fiyat değiştir` : `${name}: fiyat`}
+        {multi ? 'Fiyat değiştir (çoklu)' : override ? `${name}: fiyat değiştir` : `${name}: fiyat`}
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {override ? (
+          {multi ? (
+            <>Seçtiğiniz kalemlerin birim fiyatı tek fiyata değişir. Menü ürünü ve ikram kalemler atlanır.</>
+          ) : override ? (
             <>
               Şimdiki birim fiyat {fmtMoney(current)}
               {listPrice && listPrice !== current ? ` · liste fiyatı ${fmtMoney(listPrice)}` : ''}
@@ -495,6 +564,31 @@ export function PriceDialog({
             <>Açık fiyatlı ürün: satış fiyatını girin{current > 0 ? ` (önerilen ${fmtMoney(current)})` : ''}.</>
           )}
         </Typography>
+        {multi && (
+          <Box component="ul" aria-label="Fiyatı değişecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, mb: 2, maxHeight: '26dvh', overflow: 'auto', border: `1px solid ${ds.line}`, borderRadius: '10px' }}>
+            {(lines ?? []).map((l) => {
+              const skip = priceSkip(l);
+              const on = ids.includes(l.id);
+              return (
+                <Box component="li" key={l.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.25, borderBottom: `1px solid ${ds.line}`, '&:last-child': { borderBottom: 0 }, opacity: skip ? 0.55 : 1 }}>
+                  <Checkbox
+                    checked={on}
+                    disabled={!!skip}
+                    onChange={(e) => setIds((cur) => (e.target.checked ? [...cur, l.id] : cur.filter((x) => x !== l.id)))}
+                    slotProps={{ input: { 'aria-label': `${l.name}${skip ? ` (${skip}: atlanır)` : ''}` } }}
+                    sx={{ width: 44, height: 44 }}
+                  />
+                  <Typography fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>
+                    {l.name}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    {skip ?? `${qtyText(l.quantity)} × ${fmtMoney(l.unitPrice)}`}
+                  </Typography>
+                </Box>
+              );
+            })}
+          </Box>
+        )}
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
             <TextField
@@ -505,7 +599,7 @@ export function PriceDialog({
               fullWidth
               autoComplete="off"
               error={(text.trim() !== '' && price === null) || (tried && invalid)}
-              helperText={text.trim() !== '' && price === null ? 'Fiyatı yazın (ör. 45 ya da 42,50).' : same ? 'Fiyat aynı.' : drop ? `−${fmtMoney(drop)} (%${dropPercent}) düşüş` : ' '}
+              helperText={text.trim() !== '' && price === null ? 'Fiyatı yazın (ör. 45 ya da 42,50).' : same ? 'Fiyat aynı.' : drop ? `−${fmtMoney(drop)} (%${dropPercent}) düşüş` : multi && changing.length ? `${changing.length} kalem değişecek${drops.length ? ` · toplam −${fmtMoney(dropAmount)}` : ''}` : ' '}
               onFocus={(e) => e.target.select()}
               slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>₺</Box> } }}
             />
@@ -530,7 +624,7 @@ export function PriceDialog({
               helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
             />
           )}
-          {override && price !== null && !same && (
+          {override && !multi && price !== null && !same && (
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
               <Typography color="text.secondary">Yeni kalem tutarı</Typography>
               <Typography aria-label="Yeni kalem tutarı" sx={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>
@@ -557,7 +651,7 @@ export function PriceDialog({
           Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
         <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
-          {override ? 'Fiyatı değiştir' : 'Adisyona ekle'}
+          {override ? (askApproval ? 'Onay iste · Fiyatı değiştir' : multi && ids.length ? `Fiyatı değiştir (${ids.length} kalem)` : 'Fiyatı değiştir') : 'Adisyona ekle'}
         </Button>
       </DialogActions>
     </Dialog>
