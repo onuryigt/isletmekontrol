@@ -246,6 +246,17 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosStaffPointTx: 'accountId',
   PosStaffPointLog: 'accountId',
   PosStaffPurchase: 'accountId',
+  // POS-7: paket, platform, kurye ve masa istekleri.
+  PosDeliverySettings: 'accountId',
+  PosChannelPrice: 'accountId',
+  PosCustomer: 'accountId',
+  PosAddress: 'accountId',
+  PosCourierShift: 'accountId',
+  PosDelivery: 'accountId',
+  PosExternalOrder: 'accountId',
+  PosQrRequest: 'accountId',
+  PosQrVisit: 'accountId',
+  PosServiceCall: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
