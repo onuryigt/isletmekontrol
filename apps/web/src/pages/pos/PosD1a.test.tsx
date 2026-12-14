@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
 import type { ReceiptDetail, ReceiptRow } from '../../lib/posD1a';
+import type { TerminalOps } from '../../lib/posTicketOps';
 import { DEFAULT_SETTINGS, type TerminalSettings } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
@@ -472,5 +473,51 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(within(drawer).getByText('#12')).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Adisyon #12 devam et' }));
     expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeInTheDocument();
+  });
+});
+
+const opsOf = (can: Partial<TerminalOps['can']> = {}): TerminalOps => ({
+  reasons: { CANCEL: [{ name: 'Müşteri ayrıldı', needsNote: false }], DISCOUNT: [{ name: 'Sadık müşteri', needsNote: false }] },
+  discounts: [],
+  policy: { serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false },
+  rules: [],
+  limit: null,
+  can: { treat: false, void: false, waste: false, discount: false, priceOverride: false, moveTable: false, mergeTable: false, moveLines: false, approve: false, ...can },
+  mergeUndoMinutes: 30,
+});
+
+describe('⋮ menüde POS-4 adisyon işlemleri', () => {
+  it('işlem yetkisi varken açık adisyonda görünür ve F6 ile aynı pencereyi açar', async () => {
+    const s = server();
+    s.routes['GET /pos/terminal/ops'] = opsOf({ treat: true, discount: true, moveTable: true });
+    const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/terminal/ops').length).toBeGreaterThan(0));
+    await addTea();
+    const more = screen.getByRole('button', { name: 'Diğer işlemler' });
+    await userEvent.click(more);
+    await userEvent.click(within(await screen.findByRole('menu')).getByText('Adisyon işlemleri'));
+    const fromMenu = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
+    expect(within(fromMenu).getByRole('menu', { name: 'Adisyon işlemleri' })).toBeInTheDocument();
+    const items = within(fromMenu).getAllByRole('menuitem').map((m) => m.getAttribute('aria-label'));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Adisyon işlemleri' })).not.toBeInTheDocument());
+    await userEvent.keyboard('{F6}');
+    const fromKey = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
+    expect(within(fromKey).getAllByRole('menuitem').map((m) => m.getAttribute('aria-label'))).toEqual(items);
+  });
+
+  it('işlem yetkisi yokken ya da adisyon yokken görünmez', async () => {
+    const s = server();
+    s.routes['GET /pos/terminal/ops'] = opsOf();
+    const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/terminal/ops').length).toBeGreaterThan(0));
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    expect(within(await screen.findByRole('menu')).queryByText('Adisyon işlemleri')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await addTea();
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByText('Önceki adisyonlar')).toBeInTheDocument();
+    expect(within(menu).queryByText('Adisyon işlemleri')).not.toBeInTheDocument();
   });
 });

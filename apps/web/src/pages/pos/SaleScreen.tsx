@@ -658,7 +658,9 @@ export function SaleScreen({
   const parentShell = usePosShell();
   const queued = ticket.pendingCount ?? 0;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
-  const ticketOpsOn = opsCtl.available && ticket.server?.status === 'OPEN' && !readOnly;
+  const opsCan = opsCtl.ops?.can;
+  const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
+  const ticketOpsOn = opsCtl.available && anyOpsRight && ticket.server?.status === 'OPEN' && !readOnly;
   const shell = useMemo(
     () =>
       parentShell
