@@ -1,0 +1,58 @@
+import { fmtMoney } from '../../lib/format';
+import type { ApprovalAction } from '../../lib/posTicketOps';
+
+export const actions: Record<ApprovalAction, string> = {
+  TREAT: 'İkram', DISCOUNT: 'İndirim', WASTE: 'Zayi', LINE_VOID: 'Kalem iptali', TICKET_CANCEL: 'Adisyon iptali',
+  PRICE_DROP: 'Fiyat düşürme', PAYMENT_DELETE: 'Ödeme silme', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
+};
+export const states: Record<string, string> = {
+  PENDING: 'Bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', WITHDRAWN: 'Geri çekildi', CANCELED: 'İptal edildi',
+  EXPIRED: 'Süresi doldu', APPLIED: 'Uygulandı', FAILED: 'Uygulanamadı', WAITING_POS: "POS'tan iptal bekleniyor",
+};
+export const failures: Record<string, string> = {
+  targets_changed: 'Adisyon değişti', receipt_closed: 'Adisyon kapandı', receipt_locked: 'Adisyon kilitli', apply_error: 'İşlem tamamlanamadı',
+  not_approver: 'Yetki yok', already_decided: 'Karar verildi', paid_amount_exceeded: 'Ödenen tutar aşılıyor', note_required: 'Not gerekli',
+  price_change_failed: 'Fiyat değişmedi', payment_removal_failed: 'Ödeme silinemedi', expired: 'Süre doldu',
+};
+export const channels: Record<string, string> = { APP: 'Telefon', PANEL: 'İşletme paneli', VENUE_PANEL: 'Şube paneli', SMS_LINK: 'SMS', POS_PIN: 'Yerinde PIN', TERMINAL: 'Terminal' };
+
+interface Daily { count: number; amount: number }
+export interface RequestRow {
+  id: string; ticketId: string; action: ApprovalAction; summary: string; amount: number; expiresAt: string; decision: string;
+  result?: string; failureCode?: string; branchId?: string; createdAt?: string; requesterName?: string; requesterId?: string;
+  local?: boolean; scheduled?: boolean;
+  own?: boolean; canDecide?: boolean; decidedAt?: string; decidedName?: string; decidedVia?: string; decisionNote?: string;
+  smsAt?: string; smsSentAt?: string;
+  snapshot?: {
+    number: number; branchName: string; tableName?: string; terminalName: string; version: number; total: number; discountTotal: number;
+    reason?: string; note?: string; unitPrice?: number; discountType?: string; discountValue?: number; suspicious: boolean;
+    voids: Daily; treats: Daily; payments: { id: string; name: string; amount: number }[];
+    lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean }[];
+  };
+}
+export interface RequestList {
+  rows: RequestRow[];
+  branches: { id: string; name: string; manage?: boolean }[];
+}
+export type Decide = (id: string, decision: string, note: string) => Promise<void>;
+export const dailyText = (value: Daily) => value.count + ' işlem · ' + fmtMoney(value.amount);
+
+export function metrics(rows: RequestRow[]) {
+  const times = rows.flatMap(r => r.decidedAt && r.createdAt && ['APPROVED', 'REJECTED'].includes(r.decision) ?
+    [(Date.parse(r.decidedAt) - Date.parse(r.createdAt)) / 1000] : []).sort((a, b) => a - b);
+  const n = times.length;
+  return {
+    seconds: n ? Math.round((times[Math.floor(n / 2)] + times[Math.floor((n - 1) / 2)]) / 2) : null,
+    expired: rows.length ? Math.round(100 * rows.filter(r => r.decision === 'EXPIRED').length / rows.length) : 0,
+  };
+}
+
+export function pushHandler(accountId: string, show: (id: string) => void) {
+  const seen = new Map<string, number>();
+  return (data: { kind?: string; id?: string; accountId?: string }, now = Date.now()) => {
+    if (data?.kind !== 'POS_APPROVAL' || !data.id || data.accountId !== accountId) return;
+    if (now - (seen.get(data.id) ?? -Infinity) < 3000) return;
+    seen.set(data.id, now);
+    show(data.id);
+  };
+}

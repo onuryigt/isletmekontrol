@@ -41,6 +41,11 @@ export function QrScanPage() {
 
   const submit = useCallback(
     (text: string) => {
+      const terminal = text.match(/\/m\/pos-giris#([A-Za-z0-9_-]{43})$/);
+      if (terminal) {
+        navigate('/m/pos-giris#' + terminal[1]);
+        return;
+      }
       const token = extractQrToken(text);
       if (!token) {
         setLocalError(QR_ERROR_TEXT.QR_INVALID);
@@ -54,7 +59,7 @@ export function QrScanPage() {
       // Şube doğrulaması jetonla yapılır (QR yalnızca o şubenin kioskunda görünür); konum istenmez.
       scan.mutate({ token }, { onSuccess: (r) => setResult(r), onError: (e) => setNeed(confirmRequired(e)) });
     },
-    [scan],
+    [scan, navigate],
   );
 
   // Kamera uygulamasından gelen bağlantı: jetonu adresten alıp hemen gönder, sonra adresten sil.

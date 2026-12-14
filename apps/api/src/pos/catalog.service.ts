@@ -70,6 +70,12 @@ export class PosCatalogService {
     if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
   }
 
+  /** İşletme bu hesapta ve açık mı (başka hesabınki RLS yüzünden görünmez: 404). */
+  private async ensureBusiness(tx: Tx, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+    if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+  }
+
   private async business(tx: Tx, access: Access, businessId: string) {
     const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, archivedAt: true, currency: true } });
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
@@ -241,6 +247,7 @@ export class PosCatalogService {
   linkOptions(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       this.assertBusiness(access, businessId);
+      await this.ensureBusiness(tx, businessId);
       const used = new Set((await tx.posMenuItem.findMany({ where: { businessId }, select: { productKey: true } })).map((i) => i.productKey));
       const recipes = await tx.stockRecipe.findMany({ where: { businessId, kind: 'MENU', archivedAt: null, ignored: false, productKey: { not: null } }, select: { id: true, name: true, productKey: true, salePrice: true, category: true }, orderBy: { name: 'asc' } });
       const sold = await saleProducts(tx, businessId, 180);
@@ -357,6 +364,7 @@ export class PosCatalogService {
   reorderCategories(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.ensureBusiness(tx, dto.businessId);
       const rows = await tx.posMenuCategory.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw new BadRequestException('Sıralamada bu işletmeye ait olmayan kategori var.');
       for (const [i, id] of dto.ids.entries()) await tx.posMenuCategory.update({ where: { id }, data: { sortOrder: i } });
@@ -517,6 +525,7 @@ export class PosCatalogService {
   reorderItems(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.ensureBusiness(tx, dto.businessId);
       const rows = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw new BadRequestException('Sıralamada bu işletmeye ait olmayan ürün var.');
       for (const [i, id] of dto.ids.entries()) await tx.posMenuItem.update({ where: { id }, data: { sortOrder: i } });
@@ -630,6 +639,7 @@ export class PosCatalogService {
           id: i.id,
           categoryId: i.menuCategoryId && live.has(i.menuCategoryId) ? i.menuCategoryId : null,
           name: i.name,
+          nameI18n: i18nOf(i.nameI18n),
           code: i.code,
           barcode: i.barcode,
           price: defs.items.get(i.id)?.price ?? e.price,
@@ -652,7 +662,7 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
         items: sellable,
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
         optionGroups: [...optionGroups.values()],

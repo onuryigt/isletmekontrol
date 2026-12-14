@@ -283,6 +283,9 @@ model Account {
   posRoleLimits           PosRoleLimit[]
   posApprovalRules        PosApprovalRule[]
   posApprovals            PosApproval[]
+  posApprovalRequests     PosApprovalRequest[]
+  posRemotePolicies       PosRemotePolicy[]
+  posAccessGrants         PosAccessGrant[]
   posPromotions           PosPromotion[]
 
   @@map("accounts")
@@ -8290,4 +8293,67 @@ model PosServiceCall {
 
   @@index([accountId, branchId])
   @@map("pos_service_calls")
+}
+
+/// Karar ve uygulama ayrı izlenir. Uygulanınca aynı kimlik değiştirilemez PosApproval günlüğüne girer.
+model PosApprovalRequest {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  terminalId    String    @map("terminal_id") @db.Uuid
+  ticketId      String    @map("ticket_id") @db.Uuid
+  clientOpId    String    @map("client_op_id") @db.Uuid
+  requesterId   String    @map("requester_id") @db.Uuid
+  requesterName String    @map("requester_name")
+  action        String
+  amount        Int
+  summary       String
+  command       Json
+  snapshot      Json
+  recipients    String[]
+  decision      String    @default("PENDING")
+  decidedBy     String?   @map("decided_by") @db.Uuid
+  decidedName   String?   @map("decided_name")
+  decidedVia    String?   @map("decided_via")
+  decisionNote  String?   @map("decision_note")
+  decidedAt     DateTime? @map("decided_at")
+  result        String?
+  failureCode   String?   @map("failure_code")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  smsAt         DateTime  @map("sms_at")
+  smsSentAt     DateTime? @map("sms_sent_at")
+  expiresAt     DateTime  @map("expires_at")
+
+  account       Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, clientOpId])
+  @@index([accountId, branchId, createdAt])
+  @@index([decision, expiresAt])
+  @@map("pos_approval_requests")
+}
+
+model PosRemotePolicy {
+  branchId  String  @id @map("branch_id") @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  settings  Json
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("pos_remote_policies")
+}
+
+/// Kısa ömürlü terminal girişleri. Ham oturum ve QR saklanmaz.
+model PosAccessGrant {
+  digest       String   @id
+  accountId    String   @map("account_id") @db.Uuid
+  terminalId   String   @map("terminal_id") @db.Uuid
+  membershipId String?  @map("membership_id") @db.Uuid
+  kind         String
+  expiresAt    DateTime @map("expires_at")
+
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, terminalId, expiresAt])
+  @@map("pos_access_grants")
 }
