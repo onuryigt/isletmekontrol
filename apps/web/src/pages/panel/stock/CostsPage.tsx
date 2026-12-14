@@ -17,7 +17,7 @@ import { BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, so
 const pct = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString('tr-TR')}`);
 
 function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
-  if (lines.length === 0) return null;
+  if (lines.length === 0) return <Typography variant="body2" color="text.secondary">Bu reçetede malzeme yok.</Typography>;
   return (
     <Table size="small" aria-label={label}>
       <TableHead>
@@ -89,6 +89,8 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
         {detail.isPending && <Loading rows={3} />}
         {d && (
           <Stack spacing={2}>
+            <StatTile label="Ürün tipi" value={d.kind === 'SEMI' ? 'Yarı mamul' : 'Menü ürünü'}
+              note={d.kind === 'SEMI' ? `Verim ${fmtQty(d.yieldQuantity)} ${d.yieldUnit ?? ''}` : d.category ?? undefined} />
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label="Maliyet" value={fmtMoney(d.cost)} note={d.costMax !== d.costMin ? `${fmtMoney(d.costMin)} – ${fmtMoney(d.costMax)}` : undefined} />
@@ -107,9 +109,16 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
             <SectionCard title="Ana malzemeler" padding={1.5}>
               <LinesTable lines={d.lines} label="Ana malzemeler" />
             </SectionCard>
+            {!d.groups.length && <SectionCard title="Seçenekler" padding={1.5}>
+              <Typography variant="body2" color="text.secondary">Bu reçetede seçenek grubu yok.</Typography>
+            </SectionCard>}
+            {!d.groups.some(g => g.options.length) && <SectionCard title="Opsiyonlar" padding={1.5}>
+              <Typography variant="body2" color="text.secondary">Bu reçetede opsiyon yok.</Typography>
+            </SectionCard>}
             {d.groups.map((g) => (
               <SectionCard key={g.id} title={`${g.name}${g.required ? ' (zorunlu)' : ''}`} padding={1.5}>
                 <Stack spacing={1.5}>
+                  {!g.options.length && <Typography variant="body2" color="text.secondary">Bu grupta seçenek yok.</Typography>}
                   {g.options.map((o) => (
                     <Box key={o.id}>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>

@@ -476,6 +476,7 @@ export const AUDIT_ACTIONS = {
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
   'pos.promotion_saved': 'Promosyon kaydedildi',
+  'pos.promotion_deleted': 'Promosyon kalıcı silindi',
   'pos.promotion_archived': 'Promosyon arşivlendi',
   // POS-4b: promosyon
   'pos.promotion_toggled': 'Promosyon açıldı/kapatıldı',

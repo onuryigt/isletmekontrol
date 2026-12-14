@@ -43,7 +43,7 @@ export interface UnitDef {
   ratio: number;
 }
 
-/** Her hesaba bir kez eklenen on hazır birim. */
+/** Her hesaba bir kez eklenen hazır birim. */
 export const DEFAULT_UNITS: UnitDef[] = [
   { key: 'G', name: 'Gram', abbreviation: 'g', family: 'WEIGHT', ratio: 1 },
   { key: 'KG', name: 'Kilogram', abbreviation: 'kg', family: 'WEIGHT', ratio: 1000 },
@@ -55,6 +55,8 @@ export const DEFAULT_UNITS: UnitDef[] = [
   { key: 'DOZEN', name: 'Düzine', abbreviation: 'dz', family: 'PIECE', ratio: 12 },
   { key: 'CM', name: 'Santimetre', abbreviation: 'cm', family: 'LENGTH', ratio: 1 },
   { key: 'M', name: 'Metre', abbreviation: 'm', family: 'LENGTH', ratio: 100 },
+  { key: 'MG', name: 'Miligram', abbreviation: 'mg', family: 'WEIGHT', ratio: 0.001 },
+  { key: 'MM', name: 'Milimetre', abbreviation: 'mm', family: 'LENGTH', ratio: 0.1 },
 ];
 
 export const MAX_UNITS = 60;

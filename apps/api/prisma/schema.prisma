@@ -8584,6 +8584,8 @@ model PosApproval {
 
 /// Tek promosyon motoru (kampanya, happy hour, süreli indirim aynı modelde): koşul + zaman + etki + öncelik.
 model PosPromotion {
+  /// Paneldeki görünüm. Eski tanımlarda program ve dönemden belirlenir.
+  kind               String?
   id                 String    @id @default(uuid()) @db.Uuid
   accountId          String    @map("account_id") @db.Uuid
   businessId         String    @map("business_id") @db.Uuid

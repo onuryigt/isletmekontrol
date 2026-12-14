@@ -70,6 +70,10 @@ export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
 
+export class BarcodeQueryDto extends MenuQueryDto {
+  @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
+}
+
 export class CreateCategoryDto {
   @IsOptional() @IsBoolean() printLabel?: boolean | null;
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];

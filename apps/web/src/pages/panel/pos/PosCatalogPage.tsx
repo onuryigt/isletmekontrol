@@ -1249,6 +1249,7 @@ export function ItemDialog({
     if (!name.trim()) return setProblem('Ürünün adını yazın.');
     if (!categoryId) return setProblem('Ürün kategorisini seçin.');
     if (priceK === null) return setProblem('Fiyatı TL olarak yazın (ör. 85 ya da 85,50).');
+    if (extras.some((b) => !b.trim())) return setProblem('Ek barkod boş olamaz. Barkod girin veya boş satırı silin.');
     if (taxBp === null) return setProblem('KDV oranını yüzde olarak yazın (ör. 8).');
     if (lonely.length) return setProblem(`"${lonely[0]}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.`);
     setProblem(null);

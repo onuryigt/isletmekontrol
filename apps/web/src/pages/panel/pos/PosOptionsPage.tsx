@@ -712,7 +712,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
           )}
         </>
       )}
-      {editing && <SetSlotDialog menu={menu} slot={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <SetSlotDialog menu={menu} slot={editing === 'new' ? null : editing} onSaved={() => setNotice(editing === 'new' ? 'Menü bölümü eklendi.' : 'Menü bölümü güncellendi.')} onClose={() => setEditing(null)} />}
       {copying && (
         <CopyNameDialog
           kind="slot"

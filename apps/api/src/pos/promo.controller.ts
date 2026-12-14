@@ -3,7 +3,7 @@
  * `PosOpsAdminController`dan önce kayıtlı olmalı (`PUT promotions/order`,
  * `PUT promotions/:id`ten önce eşleşsin; bkz. pos.parts.ts).
  */
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -40,6 +40,12 @@ export class PosPromoAdminController {
   @RequirePermission('POS_MANAGE')
   summary(@CurrentAccess() access: Access, @Id() id: string, @Query() q: PromotionSummaryQueryDto) {
     return this.promos.summary(access, id, q.days);
+  }
+
+  @Delete(':id')
+  @RequirePermission('POS_MANAGE')
+  remove(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.promos.remove(access, id);
   }
 
   @Patch(':id')

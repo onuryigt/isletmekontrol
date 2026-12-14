@@ -134,6 +134,16 @@ describe('POS-1b katalog ekleri', () => {
     await cmd(T(), after.ticket, { type: 'REMOVE_LINE', lineId: after.ticket.lines[0].id });
   });
 
+  it('A·P-58/56–57 kısa barkod yalnız kendi işletmesinde üretilir, boş ek barkod yazılmaz', async () => {
+    const path = '/pos/menu/barcodes/generate';
+    const q = { businessId: A.businessId, format: 'S10' };
+    const { body } = await api(A).post(path).query(q).expect(200);
+    expect(body.barcode).toMatch(/^S\d{9}$/);
+    await api(B, B).post(path).query(q).expect(404);
+    const product = await item({ name: 'Kısa kodlu ürün', price: 100, barcode: body.barcode });
+    await api(A).patch('/pos/menu/items/' + product.id).send({ barcodes: [' '] }).expect(400);
+  });
+
   it('ek barkod: ikinci barkod okutulunca aynı ürün eklenir; aynı barkod iki üründe olamaz (409 BARCODE_TAKEN); iç barkod EAN-13', async () => {
     const gen = (await api(A).post('/pos/menu/barcodes/generate').query({ businessId: A.businessId }).expect(200)).body.barcode;
     expect(gen).toMatch(/^20\d{11}$/);

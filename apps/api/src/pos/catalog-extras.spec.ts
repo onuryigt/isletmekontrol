@@ -1,4 +1,4 @@
-import { cleanBarcodes, ean13CheckDigit, i18nOf, imageKeyFor, imageUrlOf, internalBarcode, isValidEan13, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { cleanBarcodes, ean13CheckDigit, i18nOf, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, isValidEan13, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 
 describe('POS-1b katalog yardımcıları', () => {
   describe('çok dilli ad', () => {
@@ -19,6 +19,10 @@ describe('POS-1b katalog yardımcıları', () => {
   });
 
   describe('barkod', () => {
+    it('A·P-58/56 S dahil on karakter üretir, baştaki sıfırları korur', () => {
+      expect(shortBarcode(() => 7)).toBe('S000000007');
+      expect(shortBarcode(max => max - 1)).toBe('S999999999');
+    });
     it('EAN-13 kontrol hanesi', () => {
       expect(ean13CheckDigit('400638133393')).toBe(1);
       expect(isValidEan13('4006381333931')).toBe(true);

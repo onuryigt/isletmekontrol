@@ -263,6 +263,19 @@ describe('işlem kuralları sayfası', () => {
     expect(api.find('PATCH', '/pos/ops/reasons/r3')[0].body).toEqual({ archived: false });
   });
 
+  it('D·P7/12–13 ad ve türe göre sıralar', async () => {
+    const user = userEvent.setup();
+    const base = ops().discounts[0];
+    const data = ops({ discounts: [{ ...base, name: 'Z grubu', type: 'AMOUNT' }, { ...base, id: 'd2', name: 'A grubu' }] });
+    renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: routes({ 'GET /pos/ops': data }) });
+    const table = await screen.findByRole('table', { name: 'İndirim türleri' });
+    for (const [order, first] of [['Ad A–Z', 'A grubu'], ['Tür · önce tutar', 'Z grubu']]) {
+      await user.click(screen.getByLabelText('İndirim sırası'));
+      await user.click(await screen.findByRole('option', { name: order }));
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent(first);
+    }
+  });
+
   it('indirim türü eklenir, düzenlenir (yalnız değişen alan) ve arşivlenir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=indirimler`, {
