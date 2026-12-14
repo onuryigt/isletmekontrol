@@ -66,6 +66,18 @@ export class PosProfilesService {
     if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı ayarlarını yönetme yetkiniz yok.');
   }
 
+  /**
+   * İşletme bu hesapta mı? Hesap kapsamlı izin (`ACCOUNT`) her kimliği
+   * kapsar; başka hesabın işletmesi satır düzeyi güvenlik yüzünden burada
+   * görünmez ve 404 olur. Bu denetim olmadan yazma, veritabanının RLS/FK
+   * reddine çarpıp 500 dönüyordu.
+   */
+  private async business(tx: Tx, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, archivedAt: true } });
+    if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+    return b;
+  }
+
   private async branchIds(tx: Tx, businessId: string) {
     return (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   }
@@ -78,8 +90,7 @@ export class PosProfilesService {
   get(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
-      const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, archivedAt: true } });
-      if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+      const b = await this.business(tx, businessId);
       const [row, profiles] = await Promise.all([
         tx.posSettings.findUnique({ where: { businessId } }),
         tx.posTerminalProfile.findMany({ where: { businessId }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }], include: { _count: { select: { terminals: { where: { revokedAt: null } } } } } }),
@@ -121,6 +132,7 @@ export class PosProfilesService {
     const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
+      await this.business(tx, dto.businessId);
       const before = await tx.posSettings.findUnique({ where: { businessId: dto.businessId } });
       const by = await actorName(tx, access);
       const offlineBefore = readOffline(before?.offline);
@@ -160,6 +172,7 @@ export class PosProfilesService {
     const settings = parseLayer(dto.settings);
     const id = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
+      await this.business(tx, dto.businessId);
       await this.assertName(tx, dto.businessId, dto.name);
       const p = await tx.posTerminalProfile.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, role: dto.role, settings: settings as Prisma.InputJsonValue, updatedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: 'pos.profile_created', entityType: 'PosTerminalProfile', entityId: p.id, meta: { name: p.name, role: p.role } });

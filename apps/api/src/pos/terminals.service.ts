@@ -110,6 +110,8 @@ export class PosTerminalsService {
 
   list(access: Access, branchId?: string) {
     return this.db.run(access, async (tx) => {
+      // Başka hesabın şubesi RLS yüzünden görünmez: boş liste yerine 404.
+      if (branchId) await loadBranch(tx, branchId);
       const rows = await tx.posTerminal.findMany({ where: { revokedAt: null, ...(branchId ? { branchId } : {}) }, include: INCLUDE, orderBy: [{ createdAt: 'asc' }] });
       return rows.filter((t) => access.coversBranch(PERM, { id: t.branchId, businessId: t.branch.businessId })).map(view);
     });

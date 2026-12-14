@@ -89,7 +89,7 @@ describe('POS-1 terminal ve PIN', () => {
     expect(row.rows[0].pairing_code_hash).toBeNull();
     // Süresi geçmiş kod.
     const other = await api(A).post('/pos/terminals').send({ branchId: A.branchId, name: 'Kasa 2' }).expect(201);
-    await db.query(`UPDATE pos_terminals SET pairing_expires_at = now() - interval '1 minute' WHERE id = $1`, [other.body.terminal.id]);
+    await db.query(`UPDATE pos_terminals SET pairing_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE id = $1`, [other.body.terminal.id]);
     const expired = await request(app.getHttpServer()).post('/pos/terminal/pair').send({ code: other.body.pairingCode }).expect(400);
     expect(expired.body.code).toBe('POS_PAIRING_INVALID');
     // Kaldırma: anahtar o anda geçersiz.

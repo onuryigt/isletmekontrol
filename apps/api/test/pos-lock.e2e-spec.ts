@@ -146,7 +146,7 @@ describe('POS-3 düzenleme kirası', () => {
     let t = await open();
     t = (await cmd(AliT1(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
     await send(VeliT2(), t, { type: 'ADD_ITEM', menuItemId: cayId }).expect(409);
-    await db.query(`UPDATE pos_tickets SET lock_expires_at = now() - interval '1 second' WHERE id = $1`, [t.id]);
+    await db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second' WHERE id = $1`, [t.id]);
     expect((await get(t.id)).lock).toBeNull();
     t = (await cmd(VeliT2(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
     expect(t.lock).toMatchObject({ membershipId: veli.membershipId, terminalId: t2.id });
