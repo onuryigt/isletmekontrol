@@ -101,7 +101,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0600`, `…0610` | POS-4 | main'de |
 | `…0700` | POS-5 | dalda |
 | `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`, d1b `0820`, d1c `0840`, d1d `0860` | dalda |
-| `…0900` | POS-4b | ayrıldı |
+| `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
 | `…1000` | POS-6 | ayrıldı |
 | `…1100` | POS-10a | dalda |
 | `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |

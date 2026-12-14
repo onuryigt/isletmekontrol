@@ -370,7 +370,7 @@ describe('satış ekranı (/satis)', () => {
     // Satış
     const cay = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
     expect(screen.getByText('Kadıköy · Kasa 1')).toBeInTheDocument();
-    expect(screen.getByLabelText('Kasiyer: Ayşe Yılmaz')).toBeInTheDocument();
+    expect(screen.getByLabelText('Personel: Ayşe Yılmaz')).toBeInTheDocument();
     await userEvent.click(cay);
     await waitFor(() => expect(server.commands).toHaveLength(1));
     const cash = payButton('Nakit ile öde');

@@ -1,0 +1,182 @@
+/**
+ * POS-4b: promosyonun adisyon tarafı.
+ *
+ * - APPLY_PROMOTION {promotionId | couponCode}: elle (MANUAL) ya da kupon
+ *   koduyla (COUPON) promosyon seçilir; seçim adisyonda saklanır
+ *   (`selectedPromoIds`). Koşulu tutmayan promosyon uygulanmaz ama seçili
+ *   kalır ve promosyon notlarında nedeni görünür. Hatalı/bitmiş/kapalı/sınırı
+ *   dolmuş kupon `400 POS_COUPON_INVALID` (`reason` ile). Otomatik promosyon
+ *   gibi onay kuralına düşmez (Kardo'daki gibi): satış yetkisi yeter.
+ * - REMOVE_PROMOTION {promotionId}: seçimi kaldırır.
+ * - Kullanım sayacı: ödenmiş adisyonların promosyon notlarından (uygulandı
+ *   olarak işaretli) sayılır; `usageLimit` buna göre denetlenir.
+ * - Elle kampanya listesi (terminal) ve ürün eklerken kampanya seçenekleri
+ *   (Kardo "Kampanya seçiniz"): her MANUAL promosyon için adisyonda seçilse
+ *   uygulanır mı, uygulanmazsa neden.
+ */
+import { BadRequestException } from '@nestjs/common';
+import { Prisma, type PosPromotion } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { lineTotal } from './money';
+import type { StaffCtx } from './pos-auth.service';
+import { applyPromotions, PromoLine, promoTouches, type PromotionDef } from './promotions';
+import type { OpsEnv } from './ticket-ops';
+
+const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
+
+export type CouponReason = 'NOT_FOUND' | 'CODE_REQUIRED' | 'ARCHIVED' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'LIMIT_REACHED' | 'WRONG_BRANCH';
+/** 400 POS_COUPON_INVALID: ayrıntılı neden (`reason`) ve Türkçe metin. */
+export const couponError = (reason: CouponReason, message: string) => bad('POS_COUPON_INVALID', message, { reason });
+
+const day = (d: Date, timezone: string) => d.toLocaleString('tr-TR', { timeZone: timezone, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** Satırdan motor tanımı: arşivdeki promosyon "kapalı" sayılır. */
+export const promoDefOf = (p: PosPromotion): PromotionDef => ({ ...p, active: p.active && !p.archivedAt });
+
+/** Promosyon → ödenmiş adisyonlarda uygulandığı adisyon sayısı. */
+export async function usageCounts(tx: Tx, businessId: string, ids: string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows = await tx.$queryRaw<{ id: string; n: number }[]>(Prisma.sql`
+    SELECT p.id::text AS id,
+           (SELECT count(*)::int FROM pos_tickets t
+             WHERE t.business_id = ${businessId}::uuid AND t.status = 'PAID'
+               AND t.promo_notes @> jsonb_build_array(jsonb_build_object('promotionId', p.id::text, 'applied', true))) AS n
+    FROM unnest(${ids}::uuid[]) AS p(id)`);
+  return new Map(rows.map((r) => [r.id, Number(r.n)]));
+}
+
+/** Adisyonun değerlendireceği promosyonlar: etkinler + seçili olanlar (kapalı/arşivde olsa da nedeni yazılsın). */
+export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: string[]) {
+  const rows = await tx.posPromotion.findMany({ where: { businessId, OR: [{ active: true, archivedAt: null }, ...(selectedIds.length ? [{ id: { in: selectedIds } }] : [])] } });
+  const usage = await usageCounts(
+    tx,
+    businessId,
+    rows.filter((r) => r.usageLimit != null).map((r) => r.id),
+  );
+  return { rows, promos: rows.map(promoDefOf), usage };
+}
+
+/** Şubenin saat dilimi (yoksa işletmeninki). */
+export async function branchTimezone(tx: Tx, branchId: string): Promise<string> {
+  const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  return b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul';
+}
+
+/** Adisyonun üst kalemleri promosyon motoru biçiminde (alt ağacın brüt tutarıyla). */
+export async function ticketPromoLines(tx: Tx, ticketId: string) {
+  const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null } });
+  const tops = lines.filter((l) => !l.parentLineId);
+  const itemIds = [...new Set(tops.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+  const cats = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, menuCategoryId: true } }) : [];
+  const catOf = new Map(cats.map((c) => [c.id, c.menuCategoryId]));
+  const kids = new Map<string, typeof lines>();
+  for (const l of lines) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+  const subtreeGross = (l: (typeof lines)[number]): number => lineTotal(l.unitPrice, Number(l.quantity)) + (kids.get(l.id) ?? []).reduce((a, c) => a + subtreeGross(c), 0);
+  const promoLines: PromoLine[] = tops.map((l) => {
+    const gross = subtreeGross(l);
+    const q = Number(l.quantity);
+    return { id: l.id, menuItemId: l.menuItemId, categoryId: l.menuItemId ? (catOf.get(l.menuItemId) ?? null) : null, quantity: q, unitGross: q > 0 ? Math.round(gross / q) : gross, gross, at: l.createdAt, excluded: l.treat || !!l.discountType };
+  });
+  return { tops, promoLines, catOf };
+}
+
+// ---- Komutlar ----
+
+/** APPLY_PROMOTION: elle ya da kupon koduyla promosyon seçer. */
+export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknown>> {
+  const { tx, ctx, t, dto, now } = env;
+  const selected = t.selectedPromoIds ?? [];
+  const tz = await branchTimezone(tx, ctx.branchId);
+  let p: PosPromotion | null = null;
+  const viaCoupon = !!dto.couponCode;
+  if (dto.couponCode) {
+    p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: dto.couponCode.trim(), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
+    if (!p) throw couponError('NOT_FOUND', 'Kupon kodu bulunamadı.');
+  } else if (dto.promotionId) {
+    p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });
+    if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', 'Promosyon bulunamadı.');
+    if (p.applyMode === 'AUTO') throw bad('POS_PROMO_NOT_MANUAL', `${p.name} otomatik uygulanır; seçmeye gerek yok.`);
+    if (p.applyMode === 'COUPON') throw couponError('CODE_REQUIRED', `${p.name} kupon koduyla uygulanır; kodu girin.`);
+  } else {
+    throw bad('POS_COMMAND_INVALID', 'Promosyonu seçin ya da kupon kodunu girin.');
+  }
+  const what = viaCoupon ? 'Kupon' : p.name;
+  const unavailable = (reason: CouponReason, message: string) => (viaCoupon ? couponError(reason, message) : bad('POS_PROMO_UNAVAILABLE', message, { reason }));
+  if (p.archivedAt) throw unavailable('ARCHIVED', `${what} artık geçerli değil.`);
+  if (!p.active) throw unavailable('INACTIVE', `${what} şu an kapalı.`);
+  if (p.endsAt && now > p.endsAt) throw unavailable('EXPIRED', `${what} süresi ${day(p.endsAt, tz)} tarihinde bitti.`);
+  if (p.startsAt && now < p.startsAt) throw unavailable('NOT_STARTED', `${what} ${day(p.startsAt, tz)} tarihinde başlıyor.`);
+  if (p.branchIds.length && !p.branchIds.includes(ctx.branchId)) throw unavailable('WRONG_BRANCH', `${what} bu şubede geçerli değil.`);
+  if (p.usageLimit != null) {
+    const used = (await usageCounts(tx, ctx.businessId, [p.id])).get(p.id) ?? 0;
+    if (used >= p.usageLimit) throw unavailable('LIMIT_REACHED', `${what} kullanım sınırı doldu (${used}/${p.usageLimit}).`);
+  }
+  if (selected.includes(p.id)) throw bad('POS_PROMO_ALREADY_SELECTED', `${p.name} bu adisyonda zaten seçili.`);
+  env.ticketData.selectedPromoIds = [...selected, p.id];
+  return { promotionId: p.id, name: p.name, applyMode: p.applyMode, ...(viaCoupon ? { couponCode: p.couponCode } : {}) };
+}
+
+/** REMOVE_PROMOTION: seçimi kaldırır. */
+export async function removePromotion(env: OpsEnv): Promise<Record<string, unknown>> {
+  const { tx, t, dto } = env;
+  const selected = t.selectedPromoIds ?? [];
+  if (!dto.promotionId) throw bad('POS_COMMAND_INVALID', 'Kaldırılacak promosyonu seçin.');
+  if (!selected.includes(dto.promotionId)) throw bad('POS_PROMO_NOT_SELECTED', 'Bu promosyon adisyonda seçili değil.');
+  const p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: env.ctx.businessId }, select: { name: true, applyMode: true } });
+  env.ticketData.selectedPromoIds = selected.filter((id) => id !== dto.promotionId);
+  return { promotionId: dto.promotionId, name: p?.name ?? null, applyMode: p?.applyMode ?? null };
+}
+
+// ---- Terminal: elle kampanya listesi ----
+
+export interface ManualChoice {
+  timezone: string;
+  id: string;
+  name: string;
+  description: string | null;
+  /** Adisyonda seçili mi. */
+  selected: boolean;
+  /** Adisyonda seçilse (ya da seçiliyken) uygulanır mı; adisyon yoksa null. */
+  eligible: boolean | null;
+  /** Uygulanırsa indirim (kuruş). */
+  amount: number;
+  /** Uygulanmazsa neden (Türkçe). */
+  reason: string | null;
+  itemIds: string[];
+  categoryIds: string[];
+  endsAt: Date | null;
+}
+
+/**
+ * Şubede seçilebilir MANUAL promosyonlar; `ticketId` verilirse her biri için
+ * adisyonda uygulanır mı ve neden. `touch` verilirse yalnız o ürünü kapsayan
+ * ya da tetikleyenler (ürün eklerken kampanya seçimi), seçili olanlar hariç.
+ */
+export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | null, touch?: { menuItemId: string } | null): Promise<ManualChoice[]> {
+  const now = new Date();
+  const rows = (
+    await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, applyMode: 'MANUAL', active: true, archivedAt: null }, orderBy: [{ priority: 'desc' }, { name: 'asc' }] })
+  ).filter((p) => (!p.branchIds.length || p.branchIds.includes(ctx.branchId)) && !(p.endsAt && now > p.endsAt) && !(p.startsAt && now < p.startsAt));
+  const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId, businessId: ctx.businessId, branchId: ctx.branchId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true } }) : null;
+  if (ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw bad('POS_TICKET_NOT_FOUND', 'Adisyon bulunamadı.');
+  if (!rows.length) return [];
+  let list = rows;
+  if (touch) {
+    const item = await tx.posMenuItem.findUnique({ where: { id: touch.menuItemId, businessId: ctx.businessId }, select: { id: true, menuCategoryId: true } });
+    if (!item) return [];
+    list = rows.filter((p) => !ticket?.selectedPromoIds.includes(p.id) && promoTouches(promoDefOf(p), { menuItemId: item.id, categoryId: item.menuCategoryId }));
+    if (!list.length) return [];
+  }
+  const timezone = await branchTimezone(tx, ctx.branchId);
+  const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
+  if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
+  const { promos, usage } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds);
+  const { promoLines } = await ticketPromoLines(tx, ticket.id);
+  return list.map((p) => {
+    const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
+    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage });
+    const note = res.notes.find((n) => n.promotionId === p.id);
+    return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : (note?.text ?? 'Koşul sağlanmadı.') };
+  });
+}

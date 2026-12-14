@@ -15,7 +15,7 @@ import { displayNumberSx, Kbd, useFocusRing } from './ui';
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'] as const;
 
 /** Dokunmatik tuş takımı (her tuş ≥ 56 px). */
-export function Numpad({ onKey, label }: { onKey(k: string): void; label: string }) {
+export function Numpad({ onKey, label, compact }: { onKey(k: string): void; label: string; /** Bu medya sorgusunda tuşlar 44 px'e iner (kısa ekran). */ compact?: string }) {
   const ds = useDs();
   const ring = useFocusRing();
   return (
@@ -28,7 +28,7 @@ export function Numpad({ onKey, label }: { onKey(k: string): void; label: string
           color="inherit"
           onClick={() => onKey(k)}
           aria-label={k === '⌫' ? 'Son haneyi sil' : k === ',' ? 'Virgül' : k}
-          sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', ...ring }}
+          sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', ...(compact ? { [compact]: { minHeight: 44, fontSize: 20 } } : {}), ...ring }}
         >
           {k === '⌫' ? <BackspaceOutlinedIcon /> : k}
         </Button>
