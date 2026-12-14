@@ -9,6 +9,7 @@
  */
 import { Prisma, SalePaymentMethod } from '@prisma/client';
 
+import { noticeRecipients } from '../access/notice-access';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { notifySuspicious } from '../sales/sale-alerts.service';
@@ -88,10 +89,28 @@ export async function writeMirror(
     }
     return { saleId: null, businessDate: null };
   }
+  const notices: ('POS_ORDER_NOTIFY' | 'POS_PAYMENT_NOTIFY')[] = [];
+  if (notifications && sale.type === 'SALE' && sale.status !== 'CANCELLED') {
+    if (!opts.existingSaleId && sale.items.length) notices.push('POS_ORDER_NOTIFY');
+    const paid = sale.payments.filter((p) => !p.removed && (!p.state || p.state === 'SUCCESS')).length;
+    if (paid && (!opts.existingSaleId || paid > await tx.salePayment.count({ where: { accountId: t.accountId, saleId: opts.existingSaleId } }))) {
+      notices.push('POS_PAYMENT_NOTIFY');
+    }
+  }
   await seedMappings(tx, t.accountId, sourceId, seed);
   const res = await upsert(tx, { accountId: t.accountId, businessId: t.businessId, sourceId, currency: t.currency }, [sale]);
   if (notifications) await notifySuspicious(tx, notifications, t.accountId, res.watch);
   const row = await tx.sale.findUniqueOrThrow({ where: { accountId_sourceId_externalId: { accountId: t.accountId, sourceId, externalId: sale.externalId } }, select: { id: true, businessDate: true } });
+  if (notifications && notices.length) {
+    const branch = await tx.branch.findFirstOrThrow({ where: { accountId: t.accountId, id: t.branchId, businessId: t.businessId }, select: { id: true, businessId: true, name: true } });
+    for (const kind of notices) {
+      await notifications.notify(tx, t.accountId, {
+        kind, branchId: branch.id, inAppOnly: true, entityType: 'SALE', entityId: row.id,
+        title: (kind === 'POS_ORDER_NOTIFY' ? 'Yeni sipariş · ' : 'Ödeme alındı · ') + branch.name,
+        recipients: await noticeRecipients(tx, t.accountId, branch, kind),
+      });
+    }
+  }
   return { saleId: row.id, businessDate: row.businessDate };
 }
 

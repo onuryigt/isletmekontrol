@@ -16,7 +16,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useS
 import { API_BASE } from '../../config';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { readStaffSession, readTerminalToken, writeStaffSession, writeTerminalToken } from '../../lib/posTerminal';
-import { useSession } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+import { PanelMember } from './assistantAccess';
 import { usePosLive } from './floorHooks';
 import type { ConnectivityOptions } from './offline/connectivity';
 import { OfflineProvider } from './offline/OfflineContext';
@@ -36,8 +37,11 @@ import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreen
 
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
-  const { fetchImpl } = useSession();
-  return <PosScreen fetchImpl={fetchImpl} />;
+  const { fetchImpl, token } = useSession();
+  const { data: access } = useAccess();
+  return <PanelMember.Provider value={token ? access?.membershipId : null}>
+    <PosScreen fetchImpl={fetchImpl} />
+  </PanelMember.Provider>;
 }
 
 export interface PosScreenProps {

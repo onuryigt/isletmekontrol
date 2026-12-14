@@ -11,7 +11,7 @@ import type { ApprovalSummary } from '../../api/phase41';
 import { useDs } from '../../design/ds';
 import { fmtMoneyWhole, timeOf } from '../../lib/format';
 import type { PanoPulse } from '../../lib/pano';
-import { canAny } from '../../lib/permissions';
+import { can, canAny } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 
 const REFRESH_MS = 60_000;
@@ -44,20 +44,21 @@ export function PulseStrip() {
   const ds = useDs();
   const { api, accountId } = useSession();
   const { data: access } = useAccess();
+  const allowed = access?.role.isOwner || can(access, 'BOSS_VIEW');
   const pulse = useQuery({
     queryKey: ['pano-pulse', accountId, 'strip'],
     queryFn: () => api.get<PanoPulse>('/overview/pulse'),
-    enabled: !!accountId,
+    enabled: !!accountId && allowed,
     refetchInterval: REFRESH_MS,
     retry: false,
   });
   const approvals = useQuery({
     queryKey: ['approvals', accountId, 'summary'],
     queryFn: () => api.get<ApprovalSummary>('/approvals/summary'),
-    enabled: !!accountId && !!pulse.data && canAny(access, ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']),
+    enabled: !!accountId && allowed && !!pulse.data && canAny(access, ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']),
   });
   const p = pulse.data;
-  if (!p || (p.inside === null && p.todayNet === null)) return null;
+  if (!allowed || !p || (p.inside === null && p.todayNet === null)) return null;
   const waiting = (approvals.data?.tabs ?? []).filter((t) => t.available && t.count > 0);
   return (
     <Box

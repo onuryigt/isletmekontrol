@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -29,18 +29,22 @@ interface Row {
   kind: string;
   balance: number;
   code: string;
+  archivedAt?: string | null;
   posWallet?: { email: string | null; verifiedAt: string | null; consentAt: string | null };
 }
 const headers = {
-  cards: ['Müşteri', 'Kod', 'Bakiye', 'E-posta', 'Kampanya izni', 'İşlemler'],
+  cards: ['Müşteri', 'Kod', 'Bakiye', 'E-posta', 'Kampanya izni', 'Kart durumu', 'İşlemler'],
   history: ['Tarih', 'Müşteri', 'Tür', 'Puan', 'Tutar', 'Durum'],
   tickets: ['Adisyon no', 'Tarih', 'Müşteri', 'Mod', 'İndirim', 'İşlemler'],
 };
 
 export function PosLoyaltyRecords({ businessId, view }: { businessId: string; view: string }) {
   const { api, accountId } = useSession();
-  const [filters, setFilters] = useState({ q: '', consent: '', verified: '', status: '', offset: 0 });
+  const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', offset: 0 });
   const [selected, select] = useState<Row | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; row: Row } | null>(null);
+  const archive = useAccountMutation((api, row: Row) => api.post('/loyalty/members/' + row.id + (row.archivedAt ? '/restore' : '/archive')),
+    ['pos-loyalty-records', 'pos-loyalty', 'loyalty-members']);
   const cards = view === 'cards';
   const tickets = view === 'tickets';
   const path = '/pos-admin/loyalty/records' + financeQs({ businessId, view, ...filters });
@@ -48,7 +52,11 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
   const rows = records.data?.items ?? [];
   const cells = (r: Row) => {
     if (cards) return [r.name, r.code, r.balance, r.posWallet?.email ? r.posWallet.email + (r.posWallet.verifiedAt ? ' ✓' : ' · Doğrulanmadı') : '—', r.posWallet?.consentAt ? 'Var' : 'Yok',
-      <Button onClick={() => select(r)}>{r.posWallet ? 'Düzenle' : 'Cüzdana kaydet'}</Button>];
+      r.archivedAt ? 'Arşivde' : 'Etkin',
+      <Stack direction="row">
+        {!r.archivedAt && <Button onClick={() => select(r)}>{r.posWallet ? 'Düzenle' : 'Cüzdana kaydet'}</Button>}
+        <Button aria-haspopup="menu" aria-label={r.name + ' kart işlemleri'} onClick={(e) => setMenu({ anchor: e.currentTarget, row: r })}>⋮</Button>
+      </Stack>];
     const amount = r.amount === null ? '—' : fmtMoney(r.amount);
     if (tickets) return ['#' + r.number, fmtDateTime(r.createdAt), r.name, r.mode ? labels[r.mode] : '—', amount, <Button onClick={() => select(r)}>Ayrıntı</Button>];
     return [fmtDateTime(r.createdAt), r.name, labels[r.kind], r.points, amount, labels[r.status]];
@@ -58,6 +66,10 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
         <TextField fullWidth size="small" label={tickets ? 'Adisyon no veya müşteri' : cards ? 'Ad, telefon, kod veya izinli e-posta' : 'Müşteri adı veya telefon'}
           value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value, offset: 0 })} />
+        {cards && <TextField select size="small" sx={{ minWidth: 145 }} label="Kart durumu" value={filters.cardState} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+          onChange={(e) => setFilters({ ...filters, cardState: e.target.value, offset: 0 })}>
+          <MenuItem value="">Etkin</MenuItem><MenuItem value="archived">Arşivde</MenuItem><MenuItem value="all">Tümü</MenuItem>
+        </TextField>}
         {cards && (['verified', 'consent'] as const).map((key) => (
           <TextField select size="small" sx={{ minWidth: 185 }} key={key} value={filters[key]} label={key === 'verified' ? 'E-posta doğrulaması' : 'Kampanya izni'}
             onChange={(e) => setFilters({ ...filters, [key]: e.target.value, offset: 0 })}>
@@ -69,7 +81,13 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
           {['PENDING', 'SUCCESS', 'REJECTED', 'REVERSED'].map((s) => <MenuItem key={s} value={s}>{labels[s]}</MenuItem>)}
         </TextField>}
       </Stack>
-      <ErrorAlert error={records.error} />
+      <ErrorAlert error={records.error ?? archive.error} />
+      <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(null)}>
+        {menu && !menu.row.archivedAt && <MenuItem onClick={() => { select(menu.row); setMenu(null); }}>Cüzdanı düzenle</MenuItem>}
+        {menu && <MenuItem disabled={archive.isPending} onClick={() => { archive.mutate(menu.row); setMenu(null); }}>
+          {menu.row.archivedAt ? 'Kartı etkinleştir' : 'Kartı arşivle'}
+        </MenuItem>}
+      </Menu>
       {records.isPending ? <Loading /> : !rows.length ? <Typography>Kayıt bulunamadı.</Typography> : (
         <TableContainer>
           <Table size="small">

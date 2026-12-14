@@ -167,7 +167,7 @@ export class AttendanceService {
       return {
         open: open ? recordView(open) : null,
         breakAllowance,
-        policy: policy ? { breakBlockOnExhausted: policy.breakBlockOnExhausted, secondConfirmEnabled: policy.secondConfirmEnabled, codeEntryEnabled: policy.codeEntryEnabled } : null,
+        policy: policy ? { breaksEnabled: policy.breaksEnabled, breakBlockOnExhausted: policy.breakBlockOnExhausted, secondConfirmEnabled: policy.secondConfirmEnabled, codeEntryEnabled: policy.codeEntryEnabled } : null,
         breakTypes: breakTypes.map(breakTypeView),
         branches: wp.branches.map((b) => ({
           id: b.id,

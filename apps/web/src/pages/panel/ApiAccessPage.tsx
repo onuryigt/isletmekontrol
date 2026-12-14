@@ -138,7 +138,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
               <StatTile label="Bugünkü istek" value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString('tr-TR')} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="İstek sınırı" value={`${data.limits.perMinute} / dk`} note="anahtar başına; aşılınca 429 döner" />
+              <StatTile label="İstek sınırı" value={data.limits.perMinute ? `${data.limits.perMinute} / dk` : 'Sınırsız'} note="API kredisi her anahtar için dakikada yenilenir." />
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
@@ -203,6 +203,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       </TableCell>
                       <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : 'hiç'}</TableCell>
                       <TableCell align="right">
+                        {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
+                          API kredisi · {k.remainingRequests === null ? 'Sınırsız' : k.remainingRequests + ' istek kaldı'}
+                        </Typography>}
                         {k.today.requests.toLocaleString('tr-TR')}
                         {k.today.rejected ? ` (${k.today.rejected} ret)` : ''}
                       </TableCell>

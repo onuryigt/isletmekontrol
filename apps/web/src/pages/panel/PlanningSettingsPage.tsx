@@ -567,6 +567,11 @@ function RulesTab({ businessId }: { businessId: string }) {
         <Stack spacing={3}>
           <ErrorAlert error={save.error} />
           {locked && <Alert severity="info">Bu kuralları yalnız işletme ayarlarını düzenleme yetkisi olanlar değiştirebilir.</Alert>}
+          <Alert severity="info">
+            Günlük saat sınırı · Uyar<br />
+            Haftalık saat sınırı · Uyar<br />
+            Kişi, rol veya işletme sınırı aşılırsa vardiyayı kaydetmeden önce onay istenir.
+          </Alert>
           {!data.saved && <Alert severity="info">Henüz kural kaydedilmedi; varsayılanlar geçerli: {data.defaults.minRestHours} saat dinlenme uyarısı, ardışık gün denetimi kapalı.</Alert>}
           <Box>
             <Typography variant="subtitle1" component="h2" fontWeight={600}>

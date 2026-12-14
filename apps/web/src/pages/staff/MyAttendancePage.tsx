@@ -157,6 +157,8 @@ export function MyAttendancePage() {
                   <Button size="large" variant="contained" startIcon={<PlayArrowIcon />} onClick={() => endBreak.mutate(undefined)} disabled={busy} sx={{ px: 6, py: 1.5 }}>
                     Molayı bitir
                   </Button>
+                ) : me.data.policy?.breaksEnabled === false ? (
+                  <Typography>Bu işletmede yeni mola başlatma kapalı.</Typography>
                 ) : (
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center" alignItems="center">
                     {typesHere.length > 0 && (

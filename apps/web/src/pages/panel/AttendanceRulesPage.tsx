@@ -440,10 +440,11 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
 
 type PolicyForm = Pick<
   AttendancePolicy,
-  'breakNotifyEnabled' | 'breakBlockOnExhausted' | 'secondConfirmEnabled' | 'codeEntryEnabled'
+  'breaksEnabled' | 'breakNotifyEnabled' | 'breakBlockOnExhausted' | 'secondConfirmEnabled' | 'codeEntryEnabled'
 > & { forgottenBreakMinutes: string; earlyCheckInMinutes: string; lateCheckOutMinutes: string; earlyCheckOutMinutes: string; codeMaxAttempts: string; codeLockSeconds: string };
 
 const formOf = (p: AttendancePolicy): PolicyForm => ({
+  breaksEnabled: p.breaksEnabled ?? true,
   breakNotifyEnabled: p.breakNotifyEnabled,
   breakBlockOnExhausted: p.breakBlockOnExhausted,
   secondConfirmEnabled: p.secondConfirmEnabled,
@@ -487,7 +488,7 @@ function PolicySection({ businessId }: { businessId: string }) {
       sx={{ width: 210 }}
     />
   );
-  const toggle = (k: 'breakNotifyEnabled' | 'breakBlockOnExhausted' | 'secondConfirmEnabled' | 'codeEntryEnabled', label: string) => (
+  const toggle = (k: 'breaksEnabled' | 'breakNotifyEnabled' | 'breakBlockOnExhausted' | 'secondConfirmEnabled' | 'codeEntryEnabled', label: string) => (
     <FormControlLabel control={<Switch checked={form[k]} onChange={(e) => set(k, e.target.checked)} disabled={!p.canManage} />} label={label} />
   );
   function submit(e: FormEvent) {
@@ -495,6 +496,7 @@ function PolicySection({ businessId }: { businessId: string }) {
     save.mutate(
       {
         businessId,
+        breaksEnabled: form!.breaksEnabled,
         breakNotifyEnabled: form!.breakNotifyEnabled,
         breakBlockOnExhausted: form!.breakBlockOnExhausted,
         secondConfirmEnabled: form!.secondConfirmEnabled,
@@ -517,6 +519,8 @@ function PolicySection({ businessId }: { businessId: string }) {
           <Box>
             <Typography variant="subtitle2">Mola uyarıları</Typography>
             <Stack spacing={1} sx={{ mt: 1 }}>
+              {toggle('breaksEnabled', 'Mola kullanımını aç')}
+              {!form.breaksEnabled && <Alert severity="info">Yeni mola başlatılamaz. Açık molalar bitirilebilir, tanımlı haklar korunur.</Alert>}
               {toggle('breakNotifyEnabled', 'Mola hakkı aşılınca çalışana ve yöneticisine bildirim gönder')}
               {toggle('breakBlockOnExhausted', 'Mola hakkı bitince yeni mola için yönetici onayı iste (ek mola talebi)')}
               {numField('forgottenBreakMinutes', 'Unutulan mola uyarısı (dk)')}

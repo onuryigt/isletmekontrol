@@ -189,6 +189,12 @@ export function RolesPage() {
   );
 }
 
+export function initialMoves(catalog: PermissionDef[], access?: MyAccess): Record<string, Scope> {
+  if (!access) return {};
+  const keys = ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES'];
+  return Object.fromEntries(catalog.filter((d) => keys.includes(d.key) && scopeOptions(d, access).includes('BRANCH')).map((d) => [d.key, 'BRANCH']));
+}
+
 export function RoleDialog({
   role,
   catalog,
@@ -208,9 +214,9 @@ export function RoleDialog({
   const [name, setName] = useState(role?.name ?? (startFrom ? `${startFrom.name} (kopya)` : ''));
   const [description, setDescription] = useState(role?.description ?? startFrom?.description ?? '');
   const [perms, setPerms] = useState<Record<string, Scope | ''>>(() =>
-    startFrom ? copyOf(startFrom).perms : Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])),
+    startFrom ? copyOf(startFrom).perms : !role ? initialMoves(catalog, access) : Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])),
   );
-  const [base, setBase] = useState(startFrom?.id ?? '');
+  const [base, setBase] = useState(startFrom?.id ?? (!role && Object.keys(initialMoves(catalog, access)).length ? 'moves' : ''));
   const [copyNote, setCopyNote] = useState<string | null>(() => (startFrom ? copyNoteOf(copyOf(startFrom)) : null));
   const bases = roles.filter((r) => !r.isOwner);
   if (!role && catalog.some(d => d.key === 'POS_SELL')) {
@@ -218,6 +224,11 @@ export function RoleDialog({
   }
   function startWith(id: string) {
     setBase(id);
+    if (id === 'moves') {
+      setPerms(initialMoves(catalog, access));
+      setCopyNote(null);
+      return;
+    }
     const source = bases.find((r) => r.id === id);
     if (!source) {
       setPerms({});
@@ -246,9 +257,10 @@ export function RoleDialog({
       <DialogContent dividers>
         <ErrorAlert error={save.error} />
         <Stack spacing={2}>
-          {!role && bases.length > 0 && (
+          {!role && (bases.length > 0 || Object.keys(initialMoves(catalog, access)).length > 0) && (
             <TextField select label="Şu rolden başla" value={base} onChange={(e) => startWith(e.target.value)} helperText="İzinleri bir rolden kopyalayıp değiştirin.">
               <MenuItem value="">Boş başla</MenuItem>
+              {!!Object.keys(initialMoves(catalog, access)).length && <MenuItem value="moves">Şubede taşıma ve birleştirme</MenuItem>}
               {bases.map((r) => (
                 <MenuItem key={r.id} value={r.id}>
                   {r.name}
