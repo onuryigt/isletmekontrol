@@ -1,0 +1,43 @@
+import { Alert, Button, Checkbox, Container, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useLocation } from 'react-router-dom';
+
+import { ErrorAlert, Loading } from '../../components/common';
+import { SectionCard } from '../../components/ui';
+import { useSession } from '../../lib/session';
+
+export default function LoyaltyJoinPage() {
+  const { hash } = useLocation();
+  return <JoinForm key={hash} token={hash.slice(1)} />;
+}
+
+function JoinForm({ token }: { token: string }) {
+  const { api } = useSession();
+  const [name, setName] = useState('');
+  const [consent, setConsent] = useState(false);
+  const path = '/pos/loyalty-join';
+  const init = { account: false, headers: { 'x-join-token': token } };
+  const info = useQuery({
+    queryKey: ['sadakat-katilim', token], retry: false, gcTime: 0,
+    queryFn: () => api.get<{ business: string; program: string }>(path, init),
+  });
+  const join = useMutation({ mutationFn: () => api.post<{ code: string }>(path, { name: name.trim(), consent }, init) });
+  return <Container maxWidth="sm" sx={{ py: 4 }}>
+    {info.isPending ? <Loading /> : info.data && <SectionCard title={info.data.program} subtitle={info.data.business}>
+      {join.data ? <Stack spacing={2}>
+        <Alert severity="success">Kartınız hazır. Kodu kaydedin ve kasada gösterin.</Alert>
+        <Typography variant="h4" align="center">{join.data.code}</Typography>
+      </Stack> : <Stack spacing={2} component="form" onSubmit={(e) => {
+        e.preventDefault();
+        if (consent && name.trim().length >= 2 && !join.isPending) join.mutate();
+      }}>
+        <TextField required label="Ad veya takma ad" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
+        <FormControlLabel control={<Checkbox checked={consent} onChange={(_, value) => setConsent(value)} />}
+          label="Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum." />
+        <Button type="submit" variant="contained" disabled={!consent || name.trim().length < 2 || join.isPending}>Kartımı oluştur</Button>
+      </Stack>}
+    </SectionCard>}
+    <ErrorAlert error={info.error ?? join.error} />
+  </Container>;
+}

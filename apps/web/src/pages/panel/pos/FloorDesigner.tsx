@@ -20,6 +20,10 @@ import {
   Box,
   Button,
   Card,
+  Chip,
+  FormControlLabel,
+  MenuItem,
+  Switch,
   Dialog,
   DialogActions,
   DialogContent,
@@ -50,7 +54,9 @@ import {
   cellAt,
   cellDelta,
   conflictKeys,
-  type Draft,
+  type Draft as LayoutDraft,
+  nextTableName,
+  newKey,
   draftOf,
   draftProblem,
   type DraftTable,
@@ -79,6 +85,13 @@ import {
 import { SrOnly } from './Sortable';
 
 // ---- Geçmiş (geri al / yinele) ----
+
+// Bekleyen masalar geri al/yinele geçmişinde kalır. Sunucuya eksik masa
+// listesi göndermek masayı arşivleyeceği için havuz boşalana kadar kayıt kapalı.
+type Draft = LayoutDraft & { waiting?: DraftTable[] };
+type Cell = { x: number; y: number };
+type Placement = { fixture: FixtureKind } | { table: string };
+const coordinates = ({ x, y }: Cell) => `sütun ${x + 1}, satır ${y + 1}`;
 
 interface Hist {
   past: Draft[];
@@ -128,12 +141,21 @@ type PaletteDrag = { kind: FixtureKind; pointerId: number; startX: number; start
 /** D3-2: seçili öğenin sağ alt köşe tutamağıyla boyutlandırma. */
 type ResizeDrag = { sel: Sel; pointerId: number; startX: number; startY: number; from: Draft; moved: boolean };
 
-export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirtyChange(dirty: boolean): void }) {
+export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan }: {
+  area: AreaAdmin; onDirtyChange(dirty: boolean): void; onPlanChange(showPlan: boolean): void; changingPlan: boolean;
+}) {
   const ds = useDs();
   const grid: Grid = { cols: area.gridCols, rows: area.gridRows };
   const [base, setBase] = useState(() => ({ version: area.layoutVersion, draft: draftOf(area) }));
   const [hist, dispatch] = useReducer(histReducer, base.draft, (d): Hist => ({ past: [], present: d, future: [], group: null }));
   const draft = hist.present;
+  const waiting = draft.waiting ?? [];
+  const [manual, setManual] = useState(false);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [target, setTarget] = useState<Cell | null>(null);
+  const [cursor, setCursor] = useState(0);
+  const pending = placement && 'table' in placement ? waiting.find(t => t.key === placement.table) : null;
+  const placing = placement && 'fixture' in placement ? FIXTURE_LABEL[placement.fixture] : pending?.name;
   const [sel, setSel] = useState<Sel | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
@@ -151,7 +173,14 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
   const helpId = useId();
   const problemId = useId();
 
-  const dirty = !sameDraft(draft, base.draft);
+  const dirty = waiting.length > 0 || !sameDraft(draft, base.draft);
+  const cancelPlacement = () => {
+    setTarget(null);
+    setPlacement(null);
+  };
+  useEffect(() => {
+    if (placement && 'table' in placement && !pending) setPlacement(null);
+  }, [placement, pending]);
   const problem = draftProblem(draft, grid);
   const bad = conflictKeys(draft, grid);
   const openOf = (t: DraftTable) => (t.id ? (area.tables.find((x) => x.id === t.id)?.openTickets ?? 0) : 0);
@@ -164,6 +193,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const adopt = (a: AreaAdmin) => {
+    cancelPlacement();
     const d = draftOf(a);
     setBase({ version: a.layoutVersion, draft: d });
     dispatch({ type: 'reset', draft: d });
@@ -211,12 +241,21 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
     gridRef.current?.focus();
   };
 
+  const avoidWaitingName = (result: { draft: Draft; sel: Sel }) => {
+    if (result.sel.kind !== 'table' || !waiting.length) return;
+    const table = result.draft.tables.find(t => t.key === result.sel.key);
+    if (table && waiting.some(t => t.name === table.name)) {
+      table.name = nextTableName([...draft.tables, ...waiting].map(t => t.name));
+    }
+  };
+
   const duplicate = (s: Sel) => {
     const r = duplicateItem(draft, s, grid);
     if (!r) {
       setNotice('Izgarada boş yer yok; ızgarayı büyütün.');
       return;
     }
+    avoidWaitingName(r);
     set(r.draft);
     select(r.sel, true);
     announce(r.draft, r.sel, 'Çoğaltıldı: ');
@@ -251,6 +290,13 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
   };
 
   const onRootKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape' && (placement || target)) {
+      e.preventDefault();
+      cancelPlacement();
+      setMsg('Yerleştirme iptal edildi.');
+      gridRef.current?.focus();
+      return;
+    }
     if (isTyping(e.target) || !(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) {
@@ -360,9 +406,46 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
       setNotice('Izgarada boş yer yok; ızgarayı büyütün.');
       return;
     }
+    cancelPlacement();
     set(r.draft);
     select(r.sel, true);
     announce(r.draft, r.sel, 'Eklendi: ');
+  };
+
+  const queue = (table?: DraftTable) => {
+    const next = table ?? {
+      key: newKey('t'), name: nextTableName([...draft.tables, ...waiting].map(t => t.name)),
+      shape: 'RECT' as const, w: 1, h: 1, seats: 4, rotation: 0, x: 0, y: 0,
+    };
+    set({ ...draft, tables: draft.tables.filter(t => t.key !== next.key), waiting: [...waiting, next] });
+    setSel(null);
+    cancelPlacement();
+    setMsg(`${next.name} yerleştirme bekliyor.`);
+  };
+
+  const bind = (table: DraftTable, at: Cell) => {
+    const placed = { ...table, ...at };
+    const next = { ...draft,
+      tables: waiting.includes(table) ? [...draft.tables, placed] : draft.tables.map(t => t.key === table.key ? placed : t),
+      waiting: waiting.filter(t => t.key !== table.key),
+    };
+    const issues = conflictKeys(next, grid);
+    if (issues.has(table.key)) {
+      setNotice('Masa bu konuma sığmıyor veya adı başka masayla aynı. Başka bir hücre seçin ya da geri alın.');
+      return;
+    }
+    setNotice(null);
+    cancelPlacement();
+    set(next);
+    select({ kind: 'table', key: table.key }, true);
+    setMsg(`${table.name} yerleştirildi, ${coordinates(at)}.`);
+  };
+
+  const chooseCell = (at: Cell) => {
+    setSel(null);
+    if (placement && 'fixture' in placement) placeFixture(placement.fixture, at);
+    else if (pending) bind(pending, at);
+    else setTarget(at);
   };
 
   const insideGrid = (x: number, y: number) => {
@@ -394,7 +477,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
 
   // ---- Sunucu işlemleri ----
   const doSave = () => {
-    if (!dirty || problem) return;
+    if (!dirty || problem || waiting.length || placement) return;
     setNotice(null);
     save.mutate(layoutBody(draft, base.version), {
       onSuccess: (a) => {
@@ -414,6 +497,8 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
       setNotice('Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.');
       return;
     }
+    avoidWaitingName(r);
+    cancelPlacement();
     set(r.draft);
     select(r.sel, true);
     announce(r.draft, r.sel, 'Eklendi: ');
@@ -421,6 +506,14 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
 
   const cell = (n: number, of: number) => `${(n / of) * 100}%`;
   const tables = draft.tables;
+  const occupied = new Set<number>();
+  for (const item of [...tables, ...draft.fixtures]) {
+    const box = footprint(item);
+    for (let y = box.y; y < box.y + box.h; y++)
+      for (let x = box.x; x < box.x + box.w; x++) occupied.add(y * grid.cols + x);
+  }
+  const cells = Array.from({ length: grid.cols * grid.rows }, (_, n) => n).filter(n => !occupied.has(n));
+  const focusCell = cells.includes(cursor) ? cursor : cells[0];
   const seats = tables.reduce((s, t) => s + t.seats, 0);
 
   return (
@@ -434,6 +527,8 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
 
       {/* Araç çubuğu */}
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 1.5 }}>
+        <FormControlLabel label="POS’ta tasarım modu" control={<Switch checked={area.showPlan} disabled={changingPlan}
+          onChange={e => onPlanChange(e.target.checked)}/>}/>
         <Button variant="outlined" startIcon={<AddIcon />} onClick={addOne} data-tour="salon-add-table">
           Masa ekle
         </Button>
@@ -466,14 +561,35 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
         </Tooltip>
         <Box sx={{ flex: 1 }} />
         {dirty && <StatusBadge status="behind" label="Kaydedilmemiş değişiklik var" />}
-        <Button disabled={!dirty || save.isPending} onClick={() => { dispatch({ type: 'reset', draft: base.draft }); setSel(null); setMsg('Değişikliklerden vazgeçildi.'); }}>
+        <Button disabled={!dirty || save.isPending} onClick={() => { cancelPlacement(); dispatch({ type: 'reset', draft: base.draft }); setSel(null); setMsg('Değişikliklerden vazgeçildi.'); }}>
           Vazgeç
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={doSave} aria-describedby={problem ? problemId : undefined} data-tour="salon-save">
+        <Button variant="contained" disabled={!dirty || !!problem || !!waiting.length || !!placement || save.isPending} onClick={doSave} aria-describedby={problem ? problemId : undefined} data-tour="salon-save">
           {save.isPending ? 'Kaydediliyor' : 'Kaydet'}
         </Button>
       </Stack>
 
+      <Stack data-tour="bolum-havuz" direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 1.5 }}>
+        <Typography variant="subtitle2">Yerleşmemiş masalar ({waiting.length})</Typography>
+        <Button size="small" onClick={() => queue()} disabled={waiting.length >= cells.length || tables.length + waiting.length >= 200}>Bekleyen masa ekle</Button>
+        {waiting.map(t => <Chip key={t.key} label={t.name} color={pending === t ? 'primary' : 'default'}
+          aria-label={t.name + ' yerleştir'} onClick={() => {
+            if (target) bind(t, target);
+            else { setPlacement({ table: t.key }); setSel(null); }
+          }}/>)}
+        {!!waiting.length && <Typography variant="caption">Kaydetmek için her masayı bir hücreye bağlayın.</Typography>}
+        {placing && <Typography role="status">{placing} için hücre seçin.</Typography>}
+        {target && <TextField select size="small" label={`Hücreye masa bağla, ${coordinates(target)}`} value="" sx={{ width: 290, maxWidth: '100%' }}
+          onChange={e => {
+            const table = [...waiting, ...tables].find(t => t.key === e.target.value);
+            if (table) bind(table, target);
+          }}>
+          {!waiting.length && !tables.length && <MenuItem disabled value="">Önce bir masa ekleyin</MenuItem>}
+          {waiting.map(t => <MenuItem key={t.key} value={t.key}>{t.name}</MenuItem>)}
+          {tables.map(t => <MenuItem key={t.key} value={t.key}>{t.name} · {coordinates(t)}</MenuItem>)}
+        </TextField>}
+        {(placement || target) && <Button onClick={cancelPlacement}>Yerleştirmeyi iptal et</Button>}
+      </Stack>
       {problem && (
         <Alert severity="error" id={problemId} sx={{ mb: 1.5 }}>
           Kaydedilemez: {problem}
@@ -537,7 +653,34 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
                   }}
                 />
               )}
-              {!tables.length && !draft.fixtures.length && (
+              {Array.from({ length: grid.rows }, (_, y) => (
+                <Box key={y} role="row" aria-rowindex={y + 1} sx={{ display: 'contents' }}>
+                  {Array.from({ length: grid.cols }, (_, x) => {
+                    const n = y * grid.cols + x;
+                    if (occupied.has(n)) return null;
+                    const active = target?.x === x && target.y === y;
+                    return <Box key={n} component="button" type="button" role="gridcell" aria-colindex={x + 1}
+                      data-cell={n} tabIndex={n === focusCell ? 0 : -1} aria-selected={active}
+                      aria-label={`Hücre, ${coordinates({ x, y })}`} onClick={() => chooseCell({ x, y })}
+                      onFocus={() => setCursor(n)} onKeyDown={e => {
+                        const arrow = ARROWS[e.key];
+                        if (!arrow) return;
+                        e.preventDefault();
+                        let col = x + arrow[0], row = y + arrow[1];
+                        while (col >= 0 && col < grid.cols && row >= 0 && row < grid.rows) {
+                          const next = gridRef.current?.querySelector<HTMLElement>(`[data-cell="${row * grid.cols + col}"]`);
+                          if (next) { next.focus(); break; }
+                          col += arrow[0];
+                          row += arrow[1];
+                        }
+                      }}
+                      sx={{ position: 'absolute', left: cell(x, grid.cols), top: cell(y, grid.rows), width: cell(1, grid.cols), height: cell(1, grid.rows),
+                        p: 0, border: 0, cursor: placing ? 'crosshair' : 'pointer', bgcolor: active ? ds.accentSoft : 'transparent',
+                        '&:hover': { bgcolor: ds.accentSoft }, '&:focus-visible': { outline: `2px solid ${ds.accent}`, outlineOffset: -2 } }}/>;
+                  })}
+                </Box>
+              ))}
+              {!tables.length && !draft.fixtures.length && !waiting.length && !placing && !target && (
                 // C·P3-03: açıklamalı boş durum (ızgaranın üstünde, dokunuşu engellemez).
                 <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', p: 2, pointerEvents: 'none', zIndex: 1 }}>
                   <Box sx={{ textAlign: 'center', maxWidth: 420, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: 2, px: 2.5, py: 2, pointerEvents: 'auto' }}>
@@ -704,9 +847,11 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
           </Typography>
 
           {/* Aksesuar paleti */}
-          <Box sx={{ mt: 2 }}>
+          <Box sx={{ mt: 2 }} data-tour="bolum-palet">
             <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>Aksesuar ekle</Typography>
-            <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>Tıklayınca ilk boş yere eklenir; krokiye sürükleyip istediğiniz hücreye de bırakabilirsiniz.</Typography>
+            <FormControlLabel label="Hücre seçerek yerleştir" control={<Switch checked={manual}
+              onChange={e => { setManual(e.target.checked); cancelPlacement(); }}/>}/>
+            <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>{manual ? 'Önce aksesuarı, sonra boş hücreyi seçin.' : 'İlk boş yere eklemek için tıklayın. İstediğiniz hücreye de sürükleyebilirsiniz.'}</Typography>
             <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label="Aksesuarlar">
               {FIXTURE_KINDS.map((k) => (
                 <Button
@@ -716,7 +861,8 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
                   aria-label={`${FIXTURE_LABEL[k]} ekle`}
                   onClick={() => {
                     if (suppressClick.current) return;
-                    placeFixture(k);
+                    if (manual) { setTarget(null); setSel(null); setPlacement({ fixture: k }); }
+                    else placeFixture(k);
                   }}
                   onPointerDown={onPalettePointerDown(k)}
                   onPointerMove={onPalettePointerMove}
@@ -735,6 +881,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
         </Box>
 
         <Card variant="outlined" sx={{ p: 2, width: { xs: '100%', lg: 300 }, flexShrink: 0 }} component="aside" aria-label="Seçili öğe">
+          {selected && sel?.kind === 'table' && <Button onClick={() => queue(selected as DraftTable)}>Masayı beklemeye al</Button>}
           {selected && sel ? (
             <Inspector
               key={sel.key}

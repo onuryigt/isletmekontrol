@@ -28,7 +28,7 @@ import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import type { ApplyCategoryDto, GrantPointsDto, PutStaffItemDto, PutWalletDto, StaffItemsQueryDto, StaffPurchaseDto } from './pos5-extras.dto';
 import { lineShare } from './split';
-import { drinkPlan, effectivePoints, staffItems, StaffItem, walletToday } from './staff-points';
+import { freeItemsToday, drinkPlan, effectivePoints, staffItems, StaffItem, walletToday } from './staff-points';
 import { PosTicketsService } from './tickets.service';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
@@ -275,7 +275,7 @@ export class PosStaffPointsService {
         business: current,
         businesses,
         ...w,
-        drinkItemId: wallet?.drinkItemId, drinkUsed: wallet?.drinkDate?.toISOString().slice(0, 10) === today,
+        drinkItemId: wallet?.drinkItemId, ...freeItemsToday(wallet, today),
         items: items.map((i) => ({ menuItemId: i.id, name: i.name, categoryName: i.menuCategory?.name ?? null, price: i.price, points: i.staffPoints as number, affordable: w.available >= (i.staffPoints as number), missing: Math.max(0, (i.staffPoints as number) - w.available) })),
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, dailyPoints: t.dailyPoints, ticketNumber: t.ticketNumber, items: t.items, amount: t.amount, note: t.note, byName: t.byName, reversed: !!t.reversedAt, createdAt: t.createdAt })),
       };
@@ -483,7 +483,7 @@ export class PosStaffPointsService {
           .map((m) => {
             const w = walletOf.get(m.membershipId) ?? null;
             const s = walletToday(w, today);
-            return { drinkItemId: w?.drinkItemId, drinkUsed: w?.drinkDate?.toISOString().slice(0, 10) === today, membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
+            return { drinkItemId: w?.drinkItemId, ...freeItemsToday(w, today), membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
       };
@@ -501,13 +501,14 @@ export class PosStaffPointsService {
       this.assertBusiness(access, dto.businessId);
       const m = await this.member(tx, access, membershipId);
       const by = await actorName(tx, access);
+      if (!await tx.business.findFirst({ where: { id: dto.businessId, accountId: access.accountId, archivedAt: null } })) throw new NotFoundException('İşletme bulunamadı.');
       if (dto.drinkItemId && !await tx.posMenuItem.findFirst({ where: { id: dto.drinkItemId, businessId: dto.businessId, staffAllowed: true, staffPoints: { gt: 0 }, active: true, archivedAt: null } })) {
-        throw new NotFoundException('Personelin alabileceği puanlı bir içecek seçin.');
+        throw new NotFoundException('Personelin alabileceği puanlı bir ürün seçin.');
       }
       const w = await tx.posStaffPoints.upsert({
         where: { businessId_membershipId: { businessId: dto.businessId, membershipId } },
-        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, dailyPoints: dto.dailyPoints, updatedByName: by },
-        update: { drinkItemId: dto.drinkItemId, dailyPoints: dto.dailyPoints, updatedByName: by },
+        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, updatedByName: by },
+        update: { drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, updatedByName: by },
       });
       const s = walletToday(w, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };

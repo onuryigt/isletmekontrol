@@ -69,6 +69,7 @@ describe('POS-6 marş sistemi', () => {
       ]),
     );
     const view = (await S.W().get(`/pos/kitchen/tickets/${t.id}`).expect(200)).body;
+    expect(view.lines.map((l: { name: string }) => l.name)).toEqual(['Çay', 'Çorba', 'Kebap', 'Künefe']);
     expect(view.courses.map((c: any) => [c.number, c.status, c.pending])).toEqual([
       [1, 'FIRED', 0],
       [2, 'HELD', 1],

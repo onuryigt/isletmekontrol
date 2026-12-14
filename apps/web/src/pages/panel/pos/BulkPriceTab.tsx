@@ -66,6 +66,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [result, setResult] = useState<string | null>(null);
 
   const t = q.trim().toLocaleLowerCase('tr');
+  const rates = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map(g => g.rateBp), ...menu.items.filter(i => !i.archived && i.kind !== 'SET').map(i => i.taxRateBp)])].sort((a, b) => a - b);
   const shown = menu.items.filter((i) => i.archived === showArchived && matchesCatalogSearch(i, t, menu.categories));
   const groups = useMemo(() => {
     const out: { id: string; title: string; items: PosMenuItem[] }[] = [];
@@ -255,6 +256,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
                     return next;
                   })
                 }
+                rates={rates}
                 onCategoryTax={(bp) => setCategoryTax(g.items, bp)}
               />
             ))}
@@ -306,6 +308,7 @@ function CategoryBlock({
   picked,
   onPick,
   onPickAll,
+  rates,
   onCategoryTax,
   onSave,
   instant,
@@ -321,6 +324,7 @@ function CategoryBlock({
   picked: ReadonlySet<string>;
   onPick(id: string): void;
   onPickAll(ids: string[], on: boolean): void;
+  rates: number[];
   onCategoryTax(bp: number): void;
 }) {
   const ds = useDs();
@@ -336,7 +340,8 @@ function CategoryBlock({
         pickable.length > 0 && (
           <Stack direction="row" spacing={1} alignItems="center">
             <TextField select size="small" label="Kategoriye KDV" value={tax} onChange={(e) => setTax(e.target.value)} sx={{ minWidth: 150 }} slotProps={{ htmlInput: { 'aria-label': `${title} kategorisine KDV` } }}>
-              {TAX_CHOICES.map((bp) => (
+              <MenuItem value="">Oran seçilmedi</MenuItem>
+              {rates.map((bp) => (
                 <MenuItem key={bp} value={String(bp)}>
                   {taxLabel(bp)}
                 </MenuItem>
@@ -380,7 +385,7 @@ function CategoryBlock({
               const dirty = d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceK !== i.price || d.taxRateBp !== i.taxRateBp;
               const saving = savingIds.has(i.id);
               const isSet = i.kind === 'SET';
-              const taxChoices = (TAX_CHOICES as readonly number[]).includes(d.taxRateBp) ? TAX_CHOICES : [...TAX_CHOICES, d.taxRateBp];
+              const taxChoices = rates.includes(d.taxRateBp) ? rates : [...rates, d.taxRateBp];
               return (
                 <TableRow key={i.id} onBlur={e => {
                   if (instant && !saving && dirty && priceK !== null && d.name.trim() && !e.currentTarget.contains(e.relatedTarget)) onSave(i);

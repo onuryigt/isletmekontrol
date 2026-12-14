@@ -4,9 +4,10 @@ import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
+import { terminalSettings } from '../profiles.service';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { deliveryMethods, ActionDto, BuyerDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TsmDto } from './fiscal.dto';
+import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TsmDto } from './fiscal.dto';
 import { commands, errors, health, reconcile } from './drivers';
 import { json, lockTicket, SalesDocuments, ticket } from './documents';
 import { Actor, FiscalService, requireFiscal, saveState } from './fiscal.service';
@@ -172,6 +173,10 @@ export class FiscalPanel {
   lookup(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:BuyerDto) {
     return this.run(a,b,(tx,c) => this.docs.lookup(tx,c,dto.taxId));
   }
+  @Post(':branch/buyer/save')
+  saveBuyer(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:RecipientDto) {
+    return this.run(a,b,(tx,c) => this.docs.saveBuyer(tx,c,dto));
+  }
   @Post(':branch/document/:id')
   document(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Body() dto:DocumentDto) {
     return this.run(a,b,(tx,c) => issue(tx,c,this.docs,id,dto));
@@ -218,7 +223,11 @@ export class FiscalTerminal {
       const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
       const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
       const states = [...active,...recent];
-      return {bridgeOnline:route?.bridgeOnline,enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
+      const signal = route ?? this.service.signal(c, c.terminalId ? (await terminalSettings(tx, c.terminalId)).bridge?.id : undefined);
+      // Kabuk baskı köprüsünü de izler, ÖKC penceresi yalnız kendi köprüsünü gösterir.
+      const bridgeMs = await this.service.bridgeStatus(tx,c);
+      return {bridgeMs,bridgeOnline:signal.bridgeOnline,bridgeRemainingMs:signal.bridgeRemainingMs,
+        enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
         mode:route?.mode,single:route?.single,states,manage:c.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId})};
     });
   }
@@ -240,6 +249,10 @@ export class FiscalTerminal {
   @Post('buyer')
   buyer(@Headers() h:PosHeaders,@Body() dto:BuyerDto) {
     return this.run(h,(tx,c) => { requireFiscal(c); return this.docs.lookup(tx,c,dto.taxId); });
+  }
+  @Post('buyer/save')
+  saveBuyer(@Headers() h:PosHeaders,@Body() dto:RecipientDto) {
+    return this.run(h,(tx,c) => { requireFiscal(c); return this.docs.saveBuyer(tx,c,dto); });
   }
   @Post('document/:id')
   document(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:DocumentDto) {

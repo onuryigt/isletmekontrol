@@ -265,7 +265,10 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
 
 function UnitsTab() {
   const [archived, setArchived] = useState(false);
+  // Özel birimle çakışan hazır birim, ad ve kısaltma boşalınca kendiliğinden eklenir.
   const list = useUnits(archived);
+  const clashes = list.data?.items.filter(u => !u.builtin && !u.archived && [u.name, u.abbreviation].some(s =>
+    ['miligram', 'milimetre', 'mg', 'mm'].includes(s.trim().toLocaleLowerCase('tr-TR'))));
   const [editing, setEditing] = useState<StockUnit | 'new' | null>(null);
   const [confirm, setConfirm] = useState<{ u: StockUnit; action: 'archive' | 'restore' } | null>(null);
   const act = useAccountMutation((api, v: { u: StockUnit; action: 'archive' | 'restore' }) => api.post(`/stock/units/${v.u.id}/${v.action}`, {}), STOCK_INVALIDATE);
@@ -283,6 +286,9 @@ function UnitsTab() {
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Birimler bütün işletmelerinizde ortaktır. Miktar hangi birimle girilirse girilsin ürünün stok birimine burada tanımlı oranla çevrilir.
       </Typography>
+      {!!clashes?.length && <Alert severity="info" sx={{ mb: 1.5 }}>
+        {clashes.map(u => u.name).join(', ')} için özel birim korundu. Hazır miligram (mg) veya milimetre (mm) birimini ayrıca kullanmak için çakışan adı ya da kısaltmayı değiştirin.
+      </Alert>}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {data && (

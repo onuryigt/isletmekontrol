@@ -8,6 +8,13 @@
 /** Adet en çok üç ondalıklı (gram, litre). Kesir hatası olmasın diye binde birlik tam sayıyla çalışılır. */
 export const QTY_SCALE = 1000;
 export const MAX_QTY = 9999;
+/** Tek seferde eklenebilen miktar. Eski kalemlerin ve biriken adedin sınırı ayrı. */
+export const MAX_ENTRY = 2500;
+
+export function matchingWeight(kg: number, quantity: number) {
+  const units = Math.round(kg * 100_000);
+  return units > 0 && units / 100_000 === kg && Math.round(units / 100) / 1000 === quantity;
+}
 export const MAX_UNIT_PRICE = 100_000_000; // 1.000.000 TL
 
 export function toMilli(quantity: number): number {

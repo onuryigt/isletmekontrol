@@ -655,7 +655,7 @@ export function PosSetSlotPage() {
         </SectionCard>
       </Stack>
 
-      {editing && <SetSlotDialog menu={menu.data} slot={slot} onClose={() => setEditing(false)} />}
+      {editing && <SetSlotDialog menu={menu.data} slot={slot} onSaved={() => setNotice('Menü bölümü güncellendi.')} onClose={() => setEditing(false)} />}
       {copying && (
         <CopyNameDialog
           kind="slot"

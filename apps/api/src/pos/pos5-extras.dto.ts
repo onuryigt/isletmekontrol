@@ -87,6 +87,7 @@ export class WalletsQueryDto {
 }
 
 export class PutWalletDto {
+  @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(0) @Max(100) freeItemLimit?: number;
   @IsOptional() @IsUUID() drinkItemId?: string | null;
   @IsUUID() businessId!: string;
   @IsInt() @Min(0) @Max(1_000_000) dailyPoints!: number;

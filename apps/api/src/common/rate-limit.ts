@@ -29,6 +29,7 @@ export interface RateRule {
 export const RateLimit = (...rules: RateRule[]) => SetMetadata(RATE_LIMIT_KEY, rules);
 
 export interface RateLimiter {
+  remaining?(key: string, limit: number, now?: number): number;
   /** Bir deneme sayar. İzin yoksa kaç saniye sonra yeniden denenebileceğini döner. */
   hit(key: string, limit: number, windowMs: number, now?: number): { allowed: boolean; retryAfterSec: number };
 }
@@ -46,6 +47,12 @@ export class MemoryRateLimiter implements RateLimiter {
     b.count += 1;
     if (b.count > limit) return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((b.resetAt - now) / 1000)) };
     return { allowed: true, retryAfterSec: 0 };
+  }
+
+  /** Kalan hakkı okurken pencere açılmaz ve sayaç ilerlemez. */
+  remaining(key: string, limit: number, now = Date.now()) {
+    const b = this.buckets.get(key);
+    return b && now < b.resetAt ? Math.max(0, limit - b.count) : limit;
   }
 
   private sweep(now: number) {

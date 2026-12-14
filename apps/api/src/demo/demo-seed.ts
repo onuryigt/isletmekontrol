@@ -103,6 +103,12 @@ function localInstant(day: string, minute: number): Date {
   return new Date(Date.parse(`${day}T00:00:00.000Z`) + (minute - TZ_OFFSET_MIN) * MIN_MS);
 }
 
+/** Vardiya bitse bile gecikmeli çıkış henüz gerçekleşmediyse kayıt açık kalır. */
+function demoClockOut(endAt: Date, offsetMinutes: number, nowMs: number): Date | null {
+  const outMs = endAt.getTime() + offsetMinutes * MIN_MS;
+  return outMs <= nowMs ? new Date(outMs) : null;
+}
+
 /** UTC an → yerel gün (YYYY-AA-GG). */
 function localDay(instant: Date): string {
   return new Date(instant.getTime() + TZ_OFFSET_MIN * MIN_MS).toISOString().slice(0, 10);
@@ -455,13 +461,13 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     const clockIn = new Date(inAt.getTime() + late * MIN_MS);
     if (clockIn.getTime() > nowMs) continue;
     const endAt = localInstant(s.day, s.end);
-    const open = endAt.getTime() > nowMs;
+    const shiftEnded = endAt.getTime() <= nowMs;
     // Bir kez çıkışı unutulan kayıt (geçmişte, Bornova).
-    if (!open && !forgotten && s.member.person?.branch === 'bornova' && s.day === addDays(today, -9) && s.member.person.position !== 'BRANCH_MANAGER') {
+    if (shiftEnded && !forgotten && s.member.person?.branch === 'bornova' && s.day === addDays(today, -9) && s.member.person.position !== 'BRANCH_MANAGER') {
       forgotten = s;
       continue;
     }
-    const clockOut = open ? null : new Date(endAt.getTime() + r.int(-4, 22) * MIN_MS);
+    const clockOut = shiftEnded ? demoClockOut(endAt, r.int(-4, 22), nowMs) : null;
     const rec = await call(owner, 'POST', '/attendance', {
       membershipId: s.member.membershipId,
       branchId: s.branchId,
@@ -470,7 +476,9 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       ...(late > 15 ? { note: 'Toplu taşıma gecikmesi' } : {}),
     });
     bump('giriş-çıkış');
-    if (!clockOut) continue;
+    // Gecikmeli çıkış beklenirken geçmiş molalar yine yazılır. Böylece
+    // sonraki demo fişleri için rastgele sayı sırası da değişmez.
+    if (!shiftEnded) continue;
     // Yemek molası (bazen uzun), çoğu gün bir çay molası.
     const mid = clockIn.getTime() + r.int(190, 260) * MIN_MS;
     const lunchLen = r.chance(0.12) ? r.int(36, 48) : r.int(25, 31);
@@ -955,7 +963,7 @@ export async function removeDemo(db: PrismaService, log: (line: string) => void 
   }
 }
 
-export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail };
+export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut };
 export type { Member, Rng };
 
 /**

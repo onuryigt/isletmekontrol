@@ -1,4 +1,5 @@
 import { FiscalBoundary } from './FiscalTools';
+import { useKeepScreen } from './Handheld';
 /**
  * POS-3: personel girişinden sonraki satış ekranı akışı. Terminalin rolü ve
  * ayarı (işletme → profil → terminal) canlı izlenir; PIN sonrası açılış
@@ -68,6 +69,7 @@ export function TerminalApp({
   idleMs?: number;
   retryDelays?: number[];
 }) {
+  useKeepScreen(home.terminal.id);
   const ds = useDs();
   const off = useOffline();
   const rt = off.rt;
@@ -117,7 +119,8 @@ export function TerminalApp({
     };
   }, [api, home.terminal.id]);
 
-  const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || settings.startPage === 'TABLES') ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
+  const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
+  const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
   // Ayar sonradan gelirse (ilk açılış) açılış sayfası bir kez uygulanır.
   const appliedVersion = useRef(cfg.version);
   useEffect(() => {
@@ -140,6 +143,13 @@ export function TerminalApp({
   }, [api, onFatal]);
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'info' | 'success'; text: string } | null>(null);
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
+  const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
+  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
+  const charge = opsState.ops?.policy;
+  const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
+    && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
+  const askGuests = settings.askGuestCount || perGuest;
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [chooser, setChooser] = useState<{ table: FloorTable } | null>(null);
@@ -171,7 +181,7 @@ export function TerminalApp({
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(t.id);
         if (fresh.status !== 'OPEN') {
-          setNotice({ severity: 'warning', text: `Adisyon #${fresh.number} artık açık değil.` });
+          setNotice({ severity: 'warning', text: tr(`Adisyon #${fresh.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(fresh.number)) });
           void floor.refresh();
           return;
         }
@@ -184,14 +194,23 @@ export function TerminalApp({
             setView({ kind: 'sale', ticket: known, key: ++viewSeq });
             return;
           }
-          setNotice({ severity: 'warning', text: 'Bu adisyonun son hali cihazda yok; internet gelince açılabilir.' });
+          setNotice({ severity: 'warning', text: tr('Bu adisyonun son hali cihazda yok; internet gelince açılabilir.', 'Ticket unavailable offline.') });
           return;
         }
         setNotice({ severity: 'error', text: errorText(err) });
       }
     },
-    [api, floor, onFatal, rt, lastKnown],
+    [api, floor, onFatal, rt, lastKnown, tr],
   );
+
+  const [linkedTicket] = useState(() => route === 'adisyon' && !destination && window.location.pathname === '/satis'
+    ? new URLSearchParams(window.location.search).get('adisyon') : null);
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !linkedTicket || !tableSales || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(linkedTicket)) return;
+    restored.current = true;
+    void openTicket({ id: linkedTicket });
+  }, [linkedTicket, tableSales, openTicket]);
 
   const createTicket = useCallback(
     async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
@@ -229,23 +248,23 @@ export function TerminalApp({
           void floor.refresh();
           return;
         }
-        if (settings.askGuestCount || settings.askCustomerName) setOpenError(errorText(err));
+        if (askGuests || settings.askCustomerName) setOpenError(errorText(err));
         else setNotice({ severity: 'error', text: errorText(err) });
       } finally {
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, settings.askGuestCount, settings.askCustomerName],
+    [api, floor, onFatal, rt, askGuests, settings.askCustomerName],
   );
 
   const startTable = useCallback(
     (table: FloorTable, area: FloorArea) => {
-      if (settings.askGuestCount || settings.askCustomerName) {
+      if (askGuests || settings.askCustomerName) {
         setOpenError(null);
         setOpening({ table, area });
       } else void createTicket(table, { guestCount: null, customerName: null });
     },
-    [settings.askGuestCount, settings.askCustomerName, createTicket],
+    [askGuests, settings.askCustomerName, createTicket],
   );
 
   const onTable = useCallback(
@@ -259,7 +278,7 @@ export function TerminalApp({
 
   const clean = useCallback(
     async (table: FloorTable) => {
-      if (rt.offline) return setNotice({ severity: 'warning', text: 'İnternet gerekli: masa temizleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.' });
+      if (rt.offline) return setNotice({ severity: 'warning', text: tr('İnternet gerekli: masa temizleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') });
       try {
         await api.cleanTable(table.id);
         void floor.refresh();
@@ -271,17 +290,26 @@ export function TerminalApp({
   );
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
-  const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
   const [historyAction, setHistoryAction] = useState<ClosedAction | null>(null);
   useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
-  const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
+  const [hDetail, setHDetail] = useState<string | null>(() => historyOpen ? new URLSearchParams(window.location.search).get('adisyon') : null);
+  const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() => {
+    if (!canTakePayment(cfg.role)) return;
+    if (destination === 'cash' || destination === 'expense') return destination;
+    if (!destination) return route === 'kasa' ? 'cash' : route === 'giderler' ? 'expense' : undefined;
+  });
+  const activeId = view.kind === 'sale' && view.ticket?.tableId && !('localOnly' in view.ticket && view.ticket.localOnly) ? view.ticket.id : null;
+  const page = drawerView === 'cash' ? 'kasa' : drawerView === 'expense' ? 'giderler'
+    : activeId ? 'adisyon'
+    : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
+    : tableSales && settings.startPage === 'TABLES' && !view.ticket ? 'hizli' : null;
   useEffect(() => {
     const { pathname, search, hash } = window.location;
-    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: null, adisyon: null }, new Date(), tz);
+    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
-  }, [historyOpen, hFilter, hDetail, tz]);
+  }, [historyOpen, hFilter, hDetail, tz, page, activeId]);
   // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
   const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -324,8 +352,6 @@ export function TerminalApp({
     () => ({ internet: off.conn.state === 'offline' ? 'offline' : off.conn.state === 'weak' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none', queued: off.pending }),
     [off.conn.state, off.pending, cfg.bridge],
   );
-  const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() =>
-    canTakePayment(cfg.role) && (destination === 'cash' || destination === 'expense') ? destination : undefined);
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
@@ -335,8 +361,6 @@ export function TerminalApp({
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   // POS-10a: kesikken `online` false: taşıma/birleştirme "İnternet gerekli" ile kapalı.
-  const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
   const floorMoves = useFloorMoves({
     api,
     ops: opsState.ops,
@@ -443,8 +467,8 @@ export function TerminalApp({
         <GuestDialog
           open
           title={`${opening.area.name} · ${opening.table.name}`}
-          askGuests={settings.askGuestCount}
-          guestsRequired={settings.guestCountRequired}
+          askGuests={askGuests}
+          guestsRequired={settings.guestCountRequired || perGuest}
           askName={settings.askCustomerName}
           hideSoftKeyboard={settings.hideSoftKeyboard}
           busy={openBusy}
@@ -491,9 +515,9 @@ export function TerminalApp({
           const res = await api.kitchenPost<{ noBridge: boolean; error: string | null }>('print/requests', {
             kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
           });
-          if (res.noBridge) return 'Yazıcı köprüsü yok. Fiş sırada bekliyor.';
+          if (res.noBridge) return tr('Yazıcı köprüsü yok. Fiş sırada bekliyor.', 'Receipt queued. Printer offline.');
           if (res.error) throw new Error(res.error);
-          return 'Fiş yazdırma kuyruğuna eklendi.';
+          return tr('Fiş yazdırma kuyruğuna eklendi.', 'Receipt queued.');
         }}
         options={historyOptions}
         timeZone={tz}

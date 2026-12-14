@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin } from '../../../lib/pos';
@@ -216,7 +216,7 @@ describe('promosyon yardımcıları', () => {
   });
 
   it('şablonlar', () => {
-    const now = new Date(2026, 11, 13, 15, 0);
+    const now = new Date('2026-12-13T12:00:00Z');
     const timed = PROMO_TEMPLATES.find((t) => t.key === 'timed')!.draft(now);
     expect([timed.startDate, timed.endDate]).toEqual(['13.12.2026', '19.12.2026']);
     const b32 = promoBody(PROMO_TEMPLATES.find((t) => t.key === 'buy3pay2')!.draft()).body!;
@@ -384,6 +384,7 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     expect(api.find('POST', '/pos/ops/promotions')[0].body).toEqual({
       businessId: BUSINESS_ID,
       name: 'Happy hour',
+      kind: 'HAPPY_HOUR',
       description: null,
       active: true,
       priority: 0,
@@ -692,5 +693,121 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     const confirm = await screen.findByRole('dialog', { name: 'Kaydedilmemiş değişiklikler' });
     await user.click(within(confirm).getByRole('button', { name: 'Değişiklikleri at' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Promosyon ekle' })).not.toBeInTheDocument());
+  });
+});
+
+describe('Promosyon görünümleri', { timeout: 30_000 }, () => {
+  const kinds = [
+    { kind: 'CAMPAIGN', tab: 'Kampanyalar', title: 'Kampanya', block: 'D·P3/19–21' },
+    { kind: 'HAPPY_HOUR', tab: 'Happy Hour', title: 'Happy Hour', block: 'D·P5/01–06, /20–23' },
+    { kind: 'TIMED', tab: 'Süreli indirimler', title: 'Süreli indirim', block: 'D·P6/01–06, /18–21' },
+  ] as const;
+
+  it.each(kinds)('$block özel liste, rozet, sıralama ve onaylı silme', async ({ kind, tab }) => {
+    const user = userEvent.setup();
+    const rows = [
+      promo({ kind, name: 'Z grubu', startsAt: '2028-01-01T09:00:00Z', itemIds: [ITEM_COLA], display: { period: '1 Ocak – 3 Ocak', days: 'Hafta içi', hours: '17:00–19:00' } }),
+      promo({ kind, name: 'A grubu', id: 'p2', startsAt: '2028-02-01T09:00:00Z' }),
+      promo({ kind: kind === 'CAMPAIGN' ? 'TIMED' : 'CAMPAIGN', name: 'Başka tür', id: 'p3' }),
+    ];
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({
+      'GET /pos/ops/promotions': { ...promos(), promotions: rows }, 'DELETE /pos/ops/promotions/p1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: tab }));
+    const list = within(await screen.findByRole('list', { name: tab }));
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    const first = within(list.getByRole('listitem', { name: 'Z grubu' }));
+    if (kind === 'HAPPY_HOUR') {
+      for (const text of ['Pzt', 'Cum', '%20']) expect(first.getByText(text)).toBeVisible();
+      expect(first.queryByText('Cmt')).toBeNull();
+    }
+    if (kind === 'TIMED') {
+      for (const text of ['1 Ocak – 3 Ocak', 'Ürün · 1', 'Kategori · 1']) expect(first.getByText(text)).toBeVisible();
+    }
+    for (const [label, name] of [['Başlık A–Z', 'A grubu'], [kind === 'TIMED' ? 'Dönem artan' : 'Tarih artan', 'Z grubu']]) {
+      await user.click(screen.getByLabelText('Liste sırası'));
+      await user.click(await screen.findByRole('option', { name: label }));
+      expect(list.getAllByRole('listitem')[0]).toHaveAccessibleName(name);
+    }
+    expect(api.find('PUT', '/pos/ops/promotions/order')).toHaveLength(0);
+    await user.click(first.getByText('Kalıcı sil'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Promosyonu kalıcı sil' }));
+    expect(dialog.getByText(/Z grubu kalıcı/)).toHaveTextContent('geri alınamaz');
+    expect(api.find('DELETE', '/pos/ops/promotions/p1')).toHaveLength(0);
+    await user.click(dialog.getByText('Kalıcı sil'));
+    await waitFor(() => expect(api.find('DELETE', '/pos/ops/promotions/p1')).toHaveLength(1));
+  });
+
+  it.each(kinds.slice(1))('$block boş durumdan ekler, düzenlerken türü korur', async ({ kind, tab, title }) => {
+    const user = userEvent.setup();
+    const rows: Promotion[] = [];
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({
+      'GET /pos/ops/promotions': () => ({ ...promos(), promotions: rows }),
+      'POST /pos/ops/promotions': () => {
+        rows.push(promo({ kind, name: 'Yeni' }));
+        return reply(201, { id: 'p1' });
+      },
+      'PUT /pos/ops/promotions/p1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: tab }));
+    expect(await screen.findByText(/Henüz .* yok/)).toHaveTextContent(new RegExp(title, 'i'));
+    await user.click(screen.getByRole('button', { name: title + ' ekle' }));
+    const form = within(await screen.findByRole('dialog', { name: title + ' ekle' }));
+    expect(form.getByLabelText('Promosyon türü')).toHaveTextContent(title);
+    await user.click(form.getByText('Promosyonu ekle'));
+    await user.click(await screen.findByRole('button', { name: 'Yeni promosyonunu düzenle' }));
+    expect(api.find('POST', '/pos/ops/promotions')[0].body.kind).toBe(kind);
+    const edit = within(await screen.findByRole('dialog', { name: 'Yeni promosyonu' }));
+    await user.type(edit.getByLabelText(/^Ad\s*\*?$/), ' tür');
+    await user.click(edit.getByText('Kaydet'));
+    await waitFor(() => expect(api.find('PUT', '/pos/ops/promotions/p1')[0].body).toMatchObject({ kind, name: 'Yeni tür' }));
+  });
+
+  it('D·P4/01–02 adresle açılan koşullar kartı iki tarafı ve oranı gösterir', async () => {
+    const p = promo({ kind: 'CAMPAIGN', name: 'Deneme', effectType: 'CONDITIONS', conditions: [{
+      title: 'İkili', primary: { itemIds: [ITEM_BURGER], categoryIds: [], qty: 2 },
+      secondary: { itemIds: [], categoryIds: [CAT_DRINK], qty: 1 }, effectType: 'PERCENT', effectValue: 5000,
+    }] });
+    renderApp(PAGE + '?ayrinti=p1&isletme=' + BUSINESS_ID, { ...signedIn, routes: routes({ 'GET /pos/ops/promotions': { ...promos(), promotions: [p] } }) });
+    const card = await screen.findByRole('region', { name: 'Koşullar' });
+    expect(card).toHaveTextContent('İkili');
+    expect(card).toHaveTextContent('2 Burger → 1 İçecekler %50');
+    expect(screen.queryByRole('list', { name: 'Promosyonlar' })).toBeNull();
+  });
+
+  it.each(['Kampanyalar', 'Süreli indirimler'])('D·P3/23–29 D·P6/23–25 %s takvim, saat, işletme günü ve alt sınır', async tab => {
+    const user = userEvent.setup();
+    const clock = vi.useFakeTimers({ toFake: ['Date'] });
+    clock.setSystemTime(new Date('2028-02-28T22:13:00Z'));
+    try {
+      renderApp(PAGE, { ...signedIn, routes: routes() });
+      await user.click(await screen.findByRole('button', { name: tab }));
+      await user.click(screen.getByRole('button', { name: tab === 'Kampanyalar' ? 'Kampanya ekle' : 'Süreli indirim ekle' }));
+      const form = within(await screen.findByRole('dialog'));
+      const calendar = async (side: string) => {
+        const name = side + ' takvimi';
+        await user.click(form.getByRole('button', { name }));
+        return within(await screen.findByRole('dialog', { name }));
+      };
+      await user.click((await calendar('Başlangıç')).getByText('Şimdi'));
+      expect(form.getByLabelText('Başlangıç günü')).toHaveValue('29.02.2028');
+      expect(form.getByLabelText('Başlangıç saati')).toHaveValue('01:13');
+      await user.click((await calendar('Bitiş')).getByText('Bugün'));
+      expect(form.getByLabelText('Bitiş günü')).toHaveValue('29.02.2028');
+      await user.click((await calendar('Bitiş')).getByText('Temizle'));
+      expect(form.getByLabelText('Bitiş günü')).toHaveValue('');
+      expect(form.getByLabelText('Bitiş saati')).toHaveValue('');
+      const end = await calendar('Bitiş');
+      expect(end.getByLabelText('28.02.2028')).toBeDisabled();
+      await user.click(end.getByLabelText('Sonraki ay'));
+      await user.click(end.getByLabelText('01.03.2028'));
+      fireEvent.change(end.getByLabelText('Saat'), { target: { value: '14' } });
+      fireEvent.change(end.getByLabelText('Dakika'), { target: { value: '37' } });
+      await user.click(end.getByText('Tamam'));
+      expect(form.getByLabelText('Bitiş günü')).toHaveValue('01.03.2028');
+      expect(form.getByLabelText('Bitiş saati')).toHaveValue('14:37');
+    } finally {
+      clock.useRealTimers();
+    }
   });
 });

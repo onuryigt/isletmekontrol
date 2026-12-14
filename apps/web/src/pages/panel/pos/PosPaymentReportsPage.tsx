@@ -297,7 +297,8 @@ export function PosPaymentReportsPage() {
   const [pickedBusiness, setPickedBusiness] = useState('');
   const [matching, setMatching] = useState<Row | null>(null);
   const businessId = branch?.businessId ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
-  const rangeOk = f.from <= f.to;
+  const tooLong = f.tab === 'staff-consumption' && Date.parse(f.to) - Date.parse(f.from) >= 365 * 86_400_000;
+  const rangeOk = f.from <= f.to && !tooLong;
   // Telefon tarayıcı geçmişine yazılmasın.
   const [activitySearch, setActivitySearch] = useState('');
   const [emailSearch, setEmailSearch] = useState('');
@@ -390,7 +391,7 @@ export function PosPaymentReportsPage() {
               <LocalCsvButton name={`pos-${f.tab}${f.tab === 'accounts' ? '' : `-${f.from}_${f.to}`}`} cols={COLUMNS[f.tab]} rows={reportRows(report.data)} />
             )}
           </Stack>
-          {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>Başlangıç bitişten sonra olamaz.</Alert>}
+          {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>{tooLong ? 'Personel tüketimi en fazla 365 gün olabilir.' : 'Başlangıç bitişten sonra olamaz.'}</Alert>}
           <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`}>
             {f.tab === 'loyalty-cards' && <Typography variant="body2" sx={{ mb:1 }}>Yalnızca doğrulanmış ve kampanya izni bulunan adresler gösterilir. Şube seçimi o şubede hareketi olan kartları getirir.</Typography>}
             <Totals tab={f.tab} data={report.data} />

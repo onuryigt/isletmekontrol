@@ -10,6 +10,18 @@ describe('applyTenantFilter', () => {
     expect(applyTenantFilter('User', 'findUnique', args, undefined)).toBe(args);
   });
 
+  it('A·P-97/10 · cihaz hesapsız yoklama yapabilir, terminal kaydı yalnız kendi hesabında değişir', () => {
+    const status = { where: { tokenHash: 'özet' } };
+    expect(applyTenantFilter('PosActivation', 'findUnique', status, {})).toBe(status);
+    expect(() => applyTenantFilter('PosTerminal', 'findUnique', status, {})).toThrow(TenantContextError);
+    const update = { where: { id: 'terminal' }, data: { tokenHash: 'özet' } };
+    expect(applyTenantFilter('PosTerminal', 'update', update, { accountId: A })).toEqual({
+      ...update, where: { id: 'terminal', accountId: A },
+    });
+    expect(() => applyTenantFilter('PosTerminal', 'create', { data: { accountId: B } }, { accountId: A }))
+      .toThrow(TenantContextError);
+  });
+
   it('okuma sorgusuna hesap kimliğini ekler', () => {
     expect(applyTenantFilter('Business', 'findMany', { where: { name: 'X' } }, { accountId: A })).toEqual({
       where: { name: 'X', accountId: A },

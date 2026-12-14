@@ -1,19 +1,29 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
+import { API_RATE_LIMITER } from './api-key.guard';
+import type { RateLimiter } from '../common/rate-limit';
 import { ApiAccessService } from './api-access.service';
 
 /** Ayarlar > Veri API'si (52. aşama): anahtarlar, kullanım, istek ve yazma kayıtları. */
 @Controller('api-access')
 @RequirePermission('API_MANAGE')
 export class ApiAccessController {
-  constructor(private readonly api: ApiAccessService) {}
+  constructor(private readonly api: ApiAccessService, @Inject(API_RATE_LIMITER) private readonly limiter: RateLimiter) {}
 
   @Get('keys')
-  list(@CurrentAccess() access: Access, @Query() q: ApiKeysQueryDto) {
-    return this.api.list(access, q);
+  async list(@CurrentAccess() access: Access, @Query() q: ApiKeysQueryDto) {
+    const data = await this.api.list(access, q);
+    const limit = data.limits.perMinute;
+    return {
+      ...data,
+      keys: data.keys.map((k) => ({
+        ...k,
+        remainingRequests: k.status !== 'ACTIVE' ? 0 : limit ? this.limiter.remaining?.('api-key:' + k.id, limit) : null,
+      })),
+    };
   }
 
   /** Anahtar yalnızca bu yanıtta görünür; veritabanında özeti durur. */

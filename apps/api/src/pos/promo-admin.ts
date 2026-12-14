@@ -9,7 +9,7 @@
  * promosyon notlarından okunur: not, adisyon ödenmeden önceki son
  * değerlendirmedir (ödeme anında donar). Ayrı kullanım tablosu gerekmedi.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPromotion } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -64,6 +64,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
   }
   const schedule = dto.schedule ?? [];
   return {
+    kind: dto.kind,
     name: dto.name,
     description: dto.description ?? null,
     active: dto.active ?? true,
@@ -171,6 +172,14 @@ async function usageStats(tx: Tx, businessId: string, now: Date) {
   return new Map(rows.map((r) => [r.id, { last30: build(r.t30, r.i30, Number(r.d30), Number(r.r30), base?.d30 ?? null), allTime: build(r.t, r.i, Number(r.d), Number(r.r), base?.all ?? null) }]));
 }
 
+// Eski tanımlarda şablon adı saklanmadı. Ad ve fiyatlama kurallarını değiştirmeden gruplandır.
+export function promotionKind(p: Pick<PosPromotion, 'kind' | 'effectType' | 'applyMode' | 'triggerItemIds' | 'triggerCategoryIds' | 'schedule' | 'dailyStart' | 'weekdays' | 'startsAt' | 'endsAt'>) {
+  if (p.kind) return p.kind;
+  if (p.applyMode !== 'AUTO' || p.effectType === 'CONDITIONS' || p.effectType === 'BUY_X_PAY_Y' || p.triggerItemIds.length || p.triggerCategoryIds.length) return 'CAMPAIGN';
+  if (p.dailyStart || p.weekdays.length || (Array.isArray(p.schedule) && p.schedule.length)) return 'HAPPY_HOUR';
+  return p.startsAt || p.endsAt ? 'TIMED' : 'CAMPAIGN';
+}
+
 /** Liste/detay satırı: durum, biçimli dönem, kullanım ve ciro etkisi, bitiş özeti. */
 export async function promotionRows(tx: Tx, businessId: string, timezone: string, opts: { includeArchived?: boolean; ids?: string[] } = {}) {
   const rows = await tx.posPromotion.findMany({
@@ -185,6 +194,7 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
     const { archivedAt, ...rest } = p;
     return {
       ...rest,
+      kind: promotionKind(p),
       archived: !!archivedAt,
       archivedAt,
       activeNow: st.status === 'ACTIVE',
@@ -217,7 +227,7 @@ export class PosPromoService {
   }
 
   private async promo(tx: Tx, access: Access, id: string): Promise<PosPromotion> {
-    const p = await tx.posPromotion.findUnique({ where: { id } });
+    const p = await tx.posPromotion.findUnique({ where: { id, accountId: access.accountId } });
     if (!p) throw new NotFoundException('Promosyon bulunamadı.');
     this.assert(access, p.businessId);
     return p;
@@ -255,6 +265,27 @@ export class PosPromoService {
           AND n->>'applied' = 'true' AND n->>'promotionId' = ${id} AND t.closed_at >= ${since}
         GROUP BY 1 ORDER BY 1`);
       return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotion: row, windowDays: days, days: rows.map((d) => ({ ...d, discount: Number(d.discount), revenue: Number(d.revenue) })) };
+    });
+  }
+
+  /** Geçmişteki ad, kimlik ve tutarlar adisyon üzerinde saklanır. */
+  remove(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const p = await this.promo(tx, access, id);
+      const scope = { accountId: access.accountId, businessId: p.businessId };
+      const open = await tx.posTicket.findFirst({
+        where: { ...scope, status: 'OPEN', OR: [
+          { selectedPromoIds: { has: p.id } },
+          { promoNotes: { array_contains: [{ promotionId: p.id, applied: true }] } },
+        ] },
+        select: { id: true },
+      });
+      if (open) throw new ConflictException('Promosyon açık adisyonda kullanılıyor. Adisyonu kapattıktan sonra silin.');
+      const result = await tx.posPromotion.deleteMany({ where: { ...scope, id: p.id } });
+      if (!result.count) throw new NotFoundException('Promosyon bulunamadı.');
+      await audit(tx, access, { action: 'pos.promotion_deleted', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, kind: promotionKind(p), businessId: p.businessId } });
+      await this.notify(tx, p.businessId);
+      return { ok: true };
     });
   }
 

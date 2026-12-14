@@ -39,6 +39,8 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
   useEffect(() => {
     let stopped = false, busy = false, repeat = false, cursor = 0;
     let previous: State | undefined;
+    let reconcile = false;
+    let recovered = 0;
     let lastAt = Date.now(), disconnected = false;
     let poll: ReturnType<typeof setInterval> | undefined;
     setData(undefined);
@@ -52,6 +54,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       if (station) query.set('stationId', station);
       if (cursor && !disconnected) query.set('since', String(cursor));
       try {
+        const comparing = reconcile;
         const page = await device.get<State>('/pos/kds/state?' + query);
         if (stopped) return;
         const elapsed = Math.floor((Date.now() - lastAt) / 1000);
@@ -65,10 +68,15 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
           if (changes.length || incoming.length) {
             const messages = changes.map(n => '#' + n.number + ' · ' + n.name + (n.kind === 'VOID' ? ' iptal edildi' : ' değişti'));
             if (incoming.length) messages.push('Yeni sipariş · ' + [...new Set(incoming.map(o => '#' + o.number))].join(', '));
+            if (comparing) {
+              recovered += changes.length + incoming.length;
+              messages.unshift('Kesintide bulunan bildirim: ' + recovered);
+            }
             notify(messages.join(' · '));
             if (audible.current ?? page.bell) ring();
           }
         }
+        if (comparing && !disconnected) reconcile = false;
         cursor = page.cursor;
         previous = { ...page, orders };
         setData(previous);
@@ -88,6 +96,8 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       onStatus(status) {
         if (status === 'polling' && !poll) {
           disconnected = true;
+          reconcile = true;
+          recovered = 0;
           setOffline(true);
           void refresh();
           poll = setInterval(refresh, 6000);

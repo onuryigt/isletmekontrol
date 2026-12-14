@@ -22,7 +22,7 @@ import type { PosApi } from './posApi';
 export const LEASE_RENEW_MS = 4_000;
 
 export interface ReadOnlyReason {
-  kind: 'locked' | 'taken';
+  kind: 'locked' | 'taken' | 'device';
   name: string | null;
   terminalName: string | null;
   /** Kira aynı kişinin başka terminaline geçti. */
@@ -30,6 +30,9 @@ export interface ReadOnlyReason {
 }
 
 export function lockedReason(err: unknown): ReadOnlyReason | null {
+  if (err instanceof ApiError && err.code === 'TICKET_FISCAL_LOCKED') {
+    return { kind: 'device', name: err.message, terminalName: null };
+  }
   if (!(err instanceof ApiError) || err.code !== 'TICKET_LOCKED') return null;
   const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;
   return { kind: 'locked', name: lock?.name ?? null, terminalName: lock?.terminalName ?? null };
@@ -131,7 +134,7 @@ export function useLease(
   );
 
   const takeover = useCallback(async () => {
-    if (!id) return;
+    if (!id || readOnlyRef.current?.kind === 'device') return;
     setTakingOver(true);
     try {
       await acquire(id, true);
@@ -145,7 +148,7 @@ export function useLease(
     const reason = lockedReason(err);
     if (reason) {
       generation.current++;
-      held.current = null;
+      if (reason.kind !== 'device') held.current = null;
       setReadOnly(reason);
     }
     return !!reason;

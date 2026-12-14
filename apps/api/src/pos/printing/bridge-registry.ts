@@ -80,6 +80,7 @@ export const COMMAND_CAPABILITY: Record<string, keyof BridgeCapabilities | null>
 };
 
 export const BRIDGE_SEEN_MS = 45_000;
+export const SERVICE_SIGNAL_MS = 6000;
 
 type Sender = (event: string, data: unknown) => void;
 
@@ -172,6 +173,14 @@ export class PosBridgeRegistry {
 
   isOnline(c: BridgeConn, now = Date.now()) {
     return c.streams.size > 0 || now - c.lastSeenAt < this.seenMs;
+  }
+
+  /** Yazıcı işlerini yönlendiren süreden bağımsız terminal göstergesi. */
+  signalRemaining(scope: { accountId: string; branchId: string }, id: string, now = Date.now()) {
+    const bridge = this.get(id);
+    if (!bridge || bridge.accountId !== scope.accountId || bridge.branchId !== scope.branchId) return 0;
+    if (this.isStreaming(bridge)) return SERVICE_SIGNAL_MS;
+    return Math.max(0, SERVICE_SIGNAL_MS - (now - bridge.lastSeenAt));
   }
 
   forBranch(branchId: string, now = Date.now()): BridgeConn[] {

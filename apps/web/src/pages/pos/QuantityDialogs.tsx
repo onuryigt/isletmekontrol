@@ -4,7 +4,7 @@
  */
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import { Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { parseMoneyInput } from './ticketModel';
 import { useLanguage } from './terminalLanguage';
@@ -14,12 +14,19 @@ import { fmtMoney } from '../../lib/format';
 import { MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal } from '../../lib/posCatalog';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
+export const MAX_ENTRY = 2500;
+export function entryQuantity(text: string) {
+  const value = parseMultiplier(text);
+  return value !== null && value <= MAX_ENTRY ? value : null;
+}
+
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'] as const;
 
 /** Dokunmatik tuş takımı (her tuş ≥ 56 px). */
 export function Numpad({ onKey, label, compact }: { onKey(k: string): void; label: string; /** Bu medya sorgusunda tuşlar 44 px'e iner (kısa ekran). */ compact?: string }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   return (
     <Box role="group" aria-label={label} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }}>
       {KEYS.map((k) => (
@@ -29,7 +36,7 @@ export function Numpad({ onKey, label, compact }: { onKey(k: string): void; labe
           variant="outlined"
           color="inherit"
           onClick={() => onKey(k)}
-          aria-label={k === '⌫' ? 'Son haneyi sil' : k === ',' ? 'Virgül' : k}
+          aria-label={k === '⌫' ? t('Son haneyi sil', 'Delete last digit') : k === ',' ? t('Virgül', 'Decimal separator') : k}
           sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', ...(compact ? { [compact]: { minHeight: 44, fontSize: 20 } } : {}), ...ring }}
         >
           {k === '⌫' ? <BackspaceOutlinedIcon /> : k}
@@ -81,7 +88,7 @@ export function KgDialog({
   busy?: boolean;
   error?: string | null;
   onClose(): void;
-  onSubmit(kg: number): void;
+  onSubmit(kg: number, measuredKg?: number): void;
 }) {
   const ds = useDs();
   const { t } = useLanguage();
@@ -92,19 +99,30 @@ export function KgDialog({
   const [reading, read] = useState(false);
   const kg = warning || reading ? null : scaleQuantity(text, item.price, amount);
   const rounded = kg !== null && !amount && parseKg(text) === null;
-  const accept = kg !== null && !rounded;
+  const [confirmed, setConfirmed] = useState('');
+  const [locked, setLocked] = useState(false);
+  const guard = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(guard.current), []);
+  const overLimit = kg !== null && mode === 'add' && kg > MAX_ENTRY;
+  const accept = kg !== null && (!rounded || confirmed === text) && !overLimit;
+  const change = (value: string) => { setConfirmed(''); setText(value); };
   function changeUnit(toAmount: boolean) {
     if (toAmount === amount) return;
-    setText(kg === null ? '' : String(toAmount ? previewLineTotal(item.price, kg) / 100 : kg).replace('.', ','));
+    change(kg === null ? '' : String(toAmount ? previewLineTotal(item.price, kg) / 100 : kg).replace('.', ','));
     setAmount(toAmount);
     setTried(false);
   }
-  const invalid = text.trim() !== '' && kg === null;
+  const invalid = overLimit || (text.trim() !== '' && kg === null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!accept || busy) return;
-    onSubmit(kg);
+    if (!accept || busy || guard.current !== undefined) return;
+    if (mode === 'add') {
+      setLocked(true);
+      guard.current = setTimeout(() => { guard.current = undefined; setLocked(false); }, 3000);
+    }
+    if (rounded) onSubmit(kg, Number.parseFloat(text.replace(',', '.')));
+    else onSubmit(kg);
   };
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-kg-title">
@@ -118,19 +136,19 @@ export function KgDialog({
           </Typography>
           <Stack direction="row" sx={{ mb: 1, '& button': { minHeight: 48 } }}>
             <Button aria-pressed={!amount} disabled={reading || busy} onClick={() => changeUnit(false)}>{t('Ağırlık', 'Weight')}</Button>
-            <Button aria-pressed={amount} disabled={reading || busy || rounded || !item.price} onClick={() => changeUnit(true)}>{t('Tutardan hesapla', 'From amount')}</Button>
+            <Button aria-pressed={amount} disabled={reading || busy || (rounded && !accept) || !item.price} onClick={() => changeUnit(true)}>{t('Tutardan hesapla', 'From amount')}</Button>
           </Stack>
           <TextField
             label={amount ? t('Hedef tutar (₺)', 'Target amount (₺)') : t('Miktar (kg)', 'Weight (kg)')}
             disabled={reading || !!warning || busy}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => change(e.target.value)}
             autoFocus
             fullWidth
             autoComplete="off"
             placeholder={amount ? '42,00' : '0,350'}
             error={invalid || (tried && kg === null)}
-            helperText={amount ? t('En yakın gramın satış tutarı gösterilir.', 'Total is rounded to the nearest gram.') :
+            helperText={overLimit ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : amount ? t('En yakın gramın satış tutarı gösterilir.', 'Total is rounded to the nearest gram.') :
               rounded ? t('Satış miktarı en çok 3 ondalık. Gramı onaylayın.', 'Confirm the weight in grams.') :
               t('En çok 5 ondalık veya tam gram (350 g).', 'Up to 5 decimals or whole grams (350 g).')}
             slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
@@ -141,19 +159,19 @@ export function KgDialog({
               {kg !== null ? fmtMoney(previewLineTotal(item.price, kg)) : '—'}
             </Typography>
           </Stack>
-          {rounded && <Button onClick={() => setText(String(kg).replace('.', ','))}>{Math.round(kg * 1000)} g · {t('Onayla', 'Confirm')}</Button>}
+          {rounded && !overLimit && <Button aria-pressed={confirmed === text} onClick={() => setConfirmed(text)}>{Math.round(kg * 1000)} g · {t('Onayla', 'Confirm')}</Button>}
           {readScale && <Button disabled={busy||reading} onClick={async()=>{
             read(true);
             try {
               const r = await readScale();
               setAmount(false);
-              setText(String(r.weightKg??'').replace('.',','));
+              change(String(r.weightKg??'').replace('.',','));
               warn(r.canAdd?'':r.warning||t('Tartı dengede değil.', 'Scale unstable.'));
             } catch { warn(t('Tartı okunamadı.', 'Scale unavailable.')); }
             finally { read(false); }
           }}>{t('Tartıdan oku', 'Read scale')}</Button>}
           {warning && <Typography role="alert" color="error">{warning} <Button onClick={()=>{warn('');setText('');}}>{t('Elle gir', 'Manual entry')}</Button></Typography>}
-          <Numpad label="Miktar tuş takımı" onKey={k => { if (!reading && !warning && !busy) setText(v => applyKey(v, k, 14)); }} />
+          <Numpad label={t('Miktar tuş takımı', 'Quantity keypad')} onKey={k => { if (!reading && !warning && !busy) change(applyKey(text, k, 14)); }} />
           {error && (
             <Typography role="alert" sx={{ mt: 1.5, color: ds.crit }}>
               {error}
@@ -163,7 +181,7 @@ export function KgDialog({
             <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
               {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
             </Button>
-            <Button type="submit" variant="contained" disabled={busy || !accept} sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }} aria-keyshortcuts="Enter">
+            <Button type="submit" variant="contained" disabled={busy || locked || !accept} sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }} aria-keyshortcuts="Enter">
               {mode === 'add' ? t('Adisyona ekle', 'Add to ticket') : t('Miktarı güncelle', 'Update weight')}
               <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
             </Button>
@@ -178,7 +196,7 @@ export function KgDialog({
 export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: string; onClose(): void; onSubmit(m: number): void }) {
   const { t } = useLanguage();
   const [text, setText] = useState(initial ?? '');
-  const m = parseMultiplier(text);
+  const m = entryQuantity(text);
   const invalid = text.trim() !== '' && m === null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -202,11 +220,11 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
             fullWidth
             autoComplete="off"
             error={invalid}
-            helperText={invalid ? t(`1 ile ${MAX_QUANTITY} arasında bir sayı yazın.`, `1–${MAX_QUANTITY}`) : ' '}
+            helperText={invalid ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
             slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } } }}
           />
           <Box sx={{ mt: 1 }}>
-            <Numpad label="Adet tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 8))} />
+            <Numpad label={t('Adet tuş takımı', 'Quantity keypad')} onKey={(k) => setText((t) => applyKey(t, k, 8))} />
           </Box>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
             <Button onClick={onClose} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">

@@ -15,7 +15,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
-import { cashSuggestions, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
+import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
 import { cashChange, lastChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
@@ -190,8 +190,8 @@ export function PaymentDialog({
                       input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
                     }}
                   />
-                  <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mt: 1.5 }}>
-                    {cashSuggestions(need).map((v) => (
+                  <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 1, mt: 1.5 }}>
+                    {cashButtons(need).map((v) => (
                       <Button
                         key={v}
                         variant={tendered === v && text.trim() ? 'contained' : 'outlined'}
@@ -203,7 +203,7 @@ export function PaymentDialog({
                         aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
                         sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}
                       >
-                        {v === need ? 'Tam' : fmtMoney(v).replace(',00', '')}
+                        {v === need ? ([10_000, 15_000, 20_000].includes(v) ? 'Tam · ' + fmtMoney(v).replace(',00', '') : 'Tam') : fmtMoney(v).replace(',00', '')}
                       </Button>
                     ))}
                   </Box>

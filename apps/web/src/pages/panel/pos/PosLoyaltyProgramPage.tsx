@@ -42,6 +42,7 @@ interface Rules {
   samsungColor: string;
 }
 interface Setup {
+  joinUrl?: string;
   rules: Rules | null;
   items: Item[];
   methods: { id: string; name: string; loyaltyAllowed: boolean }[];
@@ -99,6 +100,12 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
   const mode = f.productMode ? 'PRODUCT' : f.type;
   const incomplete = f.productMode && (!f.earn.length || !f.rewards.length);
   const invalid = [...f.earn, ...f.rewards].some((r) => !Number.isInteger(r.points) || r.points < 1 || r.points > 1_000_000);
+  const thresholdOk = Number.isInteger(f.stampThreshold) && f.stampThreshold >= 2 && f.stampThreshold <= 100;
+  const firstOk = !!f.name.trim() && f.name.length <= 80 && thresholdOk
+    && f.earnRateBp >= 1 && f.earnRateBp <= 5000 && f.discountRateBp >= 1 && f.discountRateBp <= 10000;
+  const cardOk = f.cardTitle.length <= 60 && f.location.length <= 120;
+  const earningOk = f.earn.length > 0 && f.earn.every((r) => Number.isInteger(r.points) && r.points > 0 && r.points <= 1_000_000);
+  const lastStep = !firstOk ? 0 : !cardOk ? 1 : !earningOk ? 2 : 3;
   const target = f.productMode ? f.rewards[0]?.points ?? 1 : f.stampThreshold;
   const example = f.productMode ? f.earn[0]?.points ?? 0 : Math.min(4, target - 1);
   const color = preview === 2 ? f.samsungColor : themes[f.theme];
@@ -118,7 +125,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 350px' } }}>
       <SectionCard>
         <Tabs variant="scrollable" value={step} onChange={(_, v) => go(v)} aria-label="Kurulum adımları">
-          {steps.map((label) => <Tab key={label} label={label} />)}
+          {steps.map((label, i) => <Tab key={label} label={label} disabled={i > lastStep} />)}
         </Tabs>
         <Stack spacing={2} sx={{ mt: 2 }}>
           {step === 0 && <>
@@ -126,7 +133,12 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
             <TextField select label="Mod" value={mode} onChange={(e) => patch({ productMode: e.target.value === 'PRODUCT', type: e.target.value === 'PRODUCT' ? 'POINTS' : e.target.value as LoyaltyProgram['type'] })}>
               {Object.entries(modes).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
             </TextField>
-            {mode === 'STAMP' && <TextField type="number" label="Ödül için damga" value={f.stampThreshold} onChange={(e) => patch({ stampThreshold: Number(e.target.value) })} />}
+            {mode === 'STAMP' && <Stack direction="row" alignItems="center" spacing={1}>
+              <Button aria-label="Damga eşiğini azalt" disabled={f.stampThreshold <= 2} onClick={() => patch({ stampThreshold: f.stampThreshold - 1 })}>−</Button>
+              <TextField type="number" label="Ödül için damga" value={f.stampThreshold} error={!thresholdOk} helperText="2–100 damga"
+                slotProps={{ htmlInput: { min: 2, max: 100, step: 1 } }} onChange={(e) => patch({ stampThreshold: Number(e.target.value) })} />
+              <Button aria-label="Damga eşiğini artır" disabled={f.stampThreshold >= 100} onClick={() => patch({ stampThreshold: f.stampThreshold + 1 })}>+</Button>
+            </Stack>}
             {mode === 'PRODUCT' ? <Alert severity="info">Kazanım ve ödül listelerini doldurun. Para puanla aynı bakiye kullanılır. Diğer kanallarda para puan oranı korunur.</Alert> :
               mode !== 'STAMP' && <TextField label={mode === 'POINTS' ? 'Puan oranı (%)' : 'İndirim oranı (%)'} type="number"
                 value={(mode === 'POINTS' ? f.earnRateBp : f.discountRateBp) / 100}
@@ -158,7 +170,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
             change={(rows) => patch({ ...(step === 2 ? { earn: rows } : { rewards: rows }), productMode: true, type: 'POINTS' })} />}
           <Stack direction="row" spacing={1} flexWrap="wrap">
             <Button disabled={step === 0} onClick={() => go(step - 1)}>Önceki adım</Button>
-            {step < 3 && <Button onClick={() => go(step + 1)}>Sonraki adım</Button>}
+            {step < 3 && <Button disabled={step >= lastStep} onClick={() => go(step + 1)}>Sonraki adım</Button>}
           </Stack>
         </Stack>
       </SectionCard>
@@ -180,17 +192,20 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
           </Box>
           <TextField fullWidth size="small" label="Örnek kart kodu" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))} />
           <Button href={data.qr} download="sadakat-katilim.png">İşletme QR kodunu indir</Button>
-          <Typography variant="caption" display="block">Personelin üye kayıt ekranını açar.</Typography>
+          {data.joinUrl && <Button href={data.joinUrl} target="_blank" rel="noopener">Müşteri katılım bağlantısı</Button>}
+          <Typography variant="caption" display="block">Müşteri kendi kartını oluşturabilir. Bağlantı yalnız etkin programda çalışır.</Typography>
         </SectionCard>
       </Stack>
     </Box>
     <SectionCard>
       <FormControlLabel control={<Switch checked={f.active} onChange={(_, active) => patch({ active })} />} label="Program etkin" />
+      {!firstOk && <Alert severity="warning">Program adını, damga eşiğini ve oranları kontrol edin.</Alert>}
+      {!cardOk && <Alert severity="warning">Kart başlığı en çok 60, konum 120 karakter olmalı.</Alert>}
       {incomplete && <Alert severity="warning">Kazanım ve ödül için en az birer ürün seçin.</Alert>}
       {invalid && <Alert severity="warning">Ürün puanı 1 ile 1.000.000 arasında tam sayı olmalı.</Alert>}
       {!data.canEdit && <Alert severity="info">Kaydetmek için satış ekranı yönetme yetkisi gerekli.</Alert>}
       <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
-        <Button variant="contained" disabled={!data.canEdit || incomplete || invalid || save.isPending} onClick={() => save.mutate(f)}>{data.rules ? 'Kaydet' : 'Kurulumu tamamla'}</Button>
+        <Button variant="contained" disabled={!data.canEdit || !firstOk || !cardOk || incomplete || invalid || save.isPending} onClick={() => save.mutate(f)}>{data.rules ? 'Kaydet' : 'Kurulumu tamamla'}</Button>
         <Button onClick={() => { patch(initial); go(0); }}>İptal</Button>
         <Button color="warning" onClick={() => { patch({ ...empty, active: false, excluded: [], qrTopUp: false, type: 'POINTS', cardTitle: '' }); go(0); }}>Kurulumu sıfırla</Button>
       </Stack>

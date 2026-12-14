@@ -6,14 +6,24 @@ import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 
-export async function memberAccesses(tx: Tx, accountId: string): Promise<Access[]> {
+export async function memberAccesses(tx: Tx, accountId: string, withOverrides = false): Promise<Access[]> {
   const rows = await tx.membership.findMany({
-    where: { status: 'ACTIVE' },
+    where: { accountId, status: 'ACTIVE' },
     include: {
       role: { include: { permissions: true } },
       units: { include: { branch: { select: { id: true, businessId: true } } } },
     },
   });
+  const overrides = withOverrides ? await tx.memberPermissionOverride.findMany({
+    where: { accountId, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    select: { membershipId: true, permission: true, effect: true, scope: true },
+  }) : [];
+  const byMember = new Map<string, typeof overrides>();
+  for (const o of overrides) {
+    const current = byMember.get(o.membershipId);
+    if (current) current.push(o);
+    else byMember.set(o.membershipId, [o]);
+  }
   return rows.map(
     (m) =>
       new Access({
@@ -22,6 +32,7 @@ export async function memberAccesses(tx: Tx, accountId: string): Promise<Access[
         membershipId: m.id,
         roleId: m.roleId,
         isOwner: m.role.isOwner,
+        overrides: byMember.get(m.id)?.map((o) => ({ ...o, effect: o.effect === 'GRANT' ? 'GRANT' : 'REVOKE' })),
         permissions: m.role.permissions.map((p) => ({ permission: p.permission, scope: p.scope })),
         unitBusinessIds: m.units.filter((u) => u.businessId).map((u) => u.businessId!),
         unitBranches: m.units.filter((u) => u.branch).map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),

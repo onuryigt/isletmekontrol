@@ -14,7 +14,7 @@ import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from '.
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
-export interface AttendanceQr { shift: string; pause: string; refreshMs: number }
+export interface AttendanceQr { shift: string; pause: string | null; refreshMs: number }
 export interface TerminalWork {
   timezone?: string;
   completed?: { id: string; title: string; dueAt: string | null; by: string | null; at: string }[];
@@ -79,6 +79,7 @@ export function createPosApi(deps: PosApiDeps) {
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
     consume: (token: string) => api.post<StaffSession | { pending: true }>('/pos/terminal/qr/session', { token }, NO_ACCOUNT),
     attendanceQr: () => api.post<AttendanceQr>('/pos/terminal/attendance-qr', {}, NO_ACCOUNT),
+    subscription: () => api.get<{ visible: boolean; missing?: boolean; due?: boolean; payment?: { totalKurus: number; currency: string; periodStart: string; periodEnd: string } | null }>('/pos/terminal/subscription', staff()),
     work: () => api.get<TerminalWork>('/pos/terminal/work', staff()),
     clockIn: () => api.post('/pos/terminal/clock-in', {}, staff()),
     complete: (id: string, note: string) => api.post('/pos/terminal/tasks/' + id + '/complete', { done: true, note }, staff()),
@@ -95,6 +96,11 @@ export function createPosApi(deps: PosApiDeps) {
     withdraw: (id: string) => api.post('/pos/terminal/approvals/' + id + '/withdraw', {}, staff()),
     decide: (id: string, decision: string, note: string) => api.post('/pos/terminal/approvals/' + id + '/decision', { decision, note }, staff()),
     pinDecision: (id: string, approval: { membershipId: string; pin: string }) => api.post('/pos/terminal/approvals/' + id + '/pin', approval, staff()),
+    deviceCode: () => api.post<{ code: string; proof: string; expiresAt: string }>('/pos/terminal/device-code', {}, NO_ACCOUNT),
+    deviceTarget: (proof: string) => api.post<{ name: string; branchName: string; businessName: string }>('/pos/terminal/device-target', { proof }, NO_ACCOUNT),
+    devicePair: (proof: string) => api.post<{ deviceToken: string }>('/pos/terminal/device-pair', { proof }, NO_ACCOUNT),
+    startActivation: (code: string) => api.post<{ deviceToken: string; expiresAt: string }>('/pos/terminal/activation', { code }, NO_ACCOUNT),
+    activationStatus: (deviceToken: string) => api.post<{ status: 'paired' | 'expired' | 'pending' }>('/pos/terminal/activation/status', { deviceToken }, NO_ACCOUNT),
     pair: (code: string) => api.post<{ deviceToken: string; terminal: { id: string; name: string; branchName: string; businessName: string } }>('/pos/terminal/pair', { code }, NO_ACCOUNT),
     home: () => api.get<TerminalHome>('/pos/terminal', NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),

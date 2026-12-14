@@ -33,8 +33,10 @@ const PosSetSlotPage = lazy(() => import('../panel/pos/OptionDetailPages').then(
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
 export const deliveryRoutes = [
+  <Route key="sadakat-katil" path="/sadakat/katil" element={<LoyaltyJoinPage />} />,
   <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
   <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
   <Route key="menu" path="/menu" element={<MobileMenu />} />,

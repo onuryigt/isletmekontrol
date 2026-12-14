@@ -4,6 +4,23 @@ import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(120000);
 
+it('D·S6/02 · işlem yapılmamış vardiya açılış ve sıfır beyanıyla izlenir, yabancı hesaba kapalıdır', async () => {
+  const k = await pos5Setup('Boş vardiya', ['FINANCE'], false);
+  try {
+    const { M, A, kit } = k;
+    const state = (await M().get('/pos/day-end').expect(200)).body;
+    const sessionId = (await M().post('/pos/drawers/' + state.id + '/open').send({ opening: 0 }).expect(200)).body.id;
+    await M().post('/pos/day-end').send({ sessionId, cash: 0, banks: [], mobile: 0, carryOver: 0 }).expect(200);
+    const path = '/pos-admin/drawers/' + A.branchId;
+    const result = (await kit.api(A).get(path).expect(200)).body;
+    expect(result.sessions[0]).toMatchObject({ id: sessionId, opening: 0, snapshot: { receipts: 0, cash: 0 } });
+    expect(result.timeline.map((r: { kind: string }) => r.kind)).toEqual(['OPEN', 'Z']);
+    const other = await signup(k.app, 'Başka deneme kasası');
+    await kit.api(other, other).put('/modules/POS').send({ enabled: true }).expect(200);
+    await kit.api(other, other).get(path).expect(404);
+  } finally { await k.close(); }
+});
+
 describe('POS-8 kasa vardiyası', () => {
   let k: Pos5;
   beforeAll(async () => { k = await pos5Setup('Örnek vardiya', [], false); });

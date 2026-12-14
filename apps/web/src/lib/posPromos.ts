@@ -12,6 +12,8 @@ import { fmtMoney } from './format';
 import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_TEXT } from './posOps';
 import { useSession } from './session';
 
+export const PROMO_KINDS = { CAMPAIGN: 'Kampanya', HAPPY_HOUR: 'Happy Hour', TIMED: 'Süreli indirim' };
+export type PromoKind = keyof typeof PROMO_KINDS;
 export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
 export type PromoScope = 'LINE' | 'TICKET';
 export type ApplyMode = 'AUTO' | 'MANUAL' | 'COUPON';
@@ -48,6 +50,7 @@ export interface UsageStats {
 }
 
 export interface Promotion {
+  kind?: PromoKind;
   id: string;
   name: string;
   description: string | null;
@@ -257,6 +260,7 @@ export interface DayDraft {
 }
 
 export interface PromoDraft {
+  kind: PromoKind;
   requiresPair?: boolean;
   name: string;
   description: string;
@@ -299,6 +303,7 @@ export const emptyCondition = (n = 1): CondDraft => ({ title: `Koşul ${n}`, pri
 export const EMPTY_DAYS: DayDraft[] = WEEKDAYS.map(() => ({ on: true, start: '', end: '' }));
 
 export const EMPTY_DRAFT: PromoDraft = {
+  kind: 'CAMPAIGN',
   name: '',
   description: '',
   active: true,
@@ -348,6 +353,7 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
       })
     : WEEKDAYS.map((w) => ({ on: !p.weekdays.length || p.weekdays.includes(w.n), start: p.dailyStart ?? '', end: p.dailyEnd ?? '' }));
   return {
+    kind: p.kind ?? 'CAMPAIGN',
     name: p.name,
     description: p.description ?? '',
     active: p.active,
@@ -391,6 +397,7 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
 }
 
 export interface PromoBody {
+  kind: PromoKind;
   name: string;
   description: string | null;
   active: boolean;
@@ -538,6 +545,7 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   return {
     problem: null,
     body: {
+      kind: d.kind,
       name: d.name.trim(),
       description: d.description.trim() || null,
       active: d.active,
@@ -656,26 +664,24 @@ export interface PromoTemplate {
   key: string;
   label: string;
   hint: string;
-  draft(now?: Date): PromoDraft;
+  draft(now?: Date, timezone?: string): PromoDraft;
 }
-
-const ymdLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export const PROMO_TEMPLATES: PromoTemplate[] = [
   {
     key: 'happy-hour',
     label: 'Happy hour',
     hint: 'Hafta içi 17:00–19:00 arası seçtiğiniz ürünlerde %20.',
-    draft: () => ({ ...EMPTY_DRAFT, name: 'Happy hour', weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: '20' }),
+    draft: () => ({ ...EMPTY_DRAFT, kind: 'HAPPY_HOUR', name: 'Happy hour', weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: '20' }),
   },
   {
     key: 'timed',
     label: 'Süreli indirim',
     hint: 'Bugünden başlayıp bir hafta süren %10 indirim.',
-    draft: (now = new Date()) => {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-      return { ...EMPTY_DRAFT, name: 'Süreli indirim', startDate: trDate(ymdLocal(start)), endDate: trDate(ymdLocal(end)), effectType: 'PERCENT', effectValue: '10' };
+    draft: (now = new Date(), timezone = DEFAULT_TZ) => {
+      const start = zonedOf(now.toISOString(), timezone).date;
+      const end = new Date(Date.parse(start) + 6 * 86_400_000).toISOString().slice(0, 10);
+      return { ...EMPTY_DRAFT, kind: 'TIMED', name: 'Süreli indirim', startDate: trDate(start), endDate: trDate(end), effectType: 'PERCENT', effectValue: '10' };
     },
   },
   {

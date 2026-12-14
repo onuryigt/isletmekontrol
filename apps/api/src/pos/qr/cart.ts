@@ -63,6 +63,11 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   });
 }
 
+/** Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. */
+export function checkMinimum(total: number, minimum: number) {
+  if (total < minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.');
+}
+
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
 export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket) {
   const { accountId, branchId, businessId, timezone } = ctx;

@@ -159,6 +159,9 @@ export class StockSetupService {
         if (used) throw new ConflictException(`Bu birimi kullanan ${used} ürün var. Önce ürünlerin birimini değiştirin.`);
       } else {
         const others = await tx.stockUnit.findMany({ where: { id: { not: id } }, select: { name: true, abbreviation: true, archivedAt: true } });
+        if (others.some(u => !u.archivedAt && nameKey(u.abbreviation) === nameKey(row.abbreviation))) {
+          throw new ConflictException('Bu kısaltmayla bir birim zaten var.');
+        }
         assertUnique(others, row.name, 'birim');
       }
       const updated = await tx.stockUnit.update({ where: { id }, data: { archivedAt: archived ? new Date() : null }, include: { _count: { select: { products: true, displayProducts: true } } } });

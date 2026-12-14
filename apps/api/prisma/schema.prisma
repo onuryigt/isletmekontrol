@@ -4396,6 +4396,7 @@ model BreakAllowance {
 
 /// İşletmenin giriş-çıkış ve mola kuralları (41. aşama). Kayıt yoksa varsayılanlar geçerlidir.
 model AttendancePolicy {
+  breaksEnabled Boolean @default(true) @map("breaks_enabled")
   id                    String   @id @default(uuid()) @db.Uuid
   accountId             String   @map("account_id") @db.Uuid
   businessId            String   @map("business_id") @db.Uuid
@@ -7421,6 +7422,17 @@ model PosPriceBatch {
   @@map("pos_price_batches")
 }
 
+/// Eşleme öncesinde hesapsız, kısa ömürlü cihaz isteği. Yalnız özetler saklanır.
+model PosActivation {
+  codeHash   String   @id @map("code_hash")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  used       Boolean  @default(false)
+
+  @@index([expiresAt])
+  @@map("pos_activations")
+}
+
 /// Satış ekranının ödeme yöntemi: tür (rapor), ad (fişte ve kasada görünen) ve
 /// gün sonu kasa kapanışındaki karşılığı (47. aşama kalemi).
 model PosPaymentMethod {
@@ -7616,6 +7628,8 @@ model PosTicket {
 
 /// Adisyon kalemi. Ad, fiyat ve KDV eklendiği andaki katalogdan kopyalanır.
 model PosTicketLine {
+  /// Tartının ham kg ölçümü. Parasal hesap ve rapor miktarı gram olarak kalır.
+  measuredKg            Decimal?  @map("measured_kg") @db.Decimal(14, 5)
   id                    String    @id @default(uuid()) @db.Uuid
   accountId             String    @map("account_id") @db.Uuid
   ticketId              String    @map("ticket_id") @db.Uuid
@@ -7878,6 +7892,8 @@ model PosAccountEntry {
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
 model PosStaffPoints {
+  freeItemLimit Int @default(1) @map("free_item_limit")
+  freeItemUsed Int @default(0) @map("free_item_used")
   drinkItemId String? @map("drink_item_id") @db.Uuid
   drinkDate DateTime? @map("drink_date") @db.Date
   id            String    @id @default(uuid()) @db.Uuid
@@ -7904,6 +7920,7 @@ model PosStaffPoints {
 
 /// POS-5: personel puan hareketi (yükleme, harcama, geri alma, düzeltme).
 model PosStaffPointTx {
+  freeItemCount Int @default(0) @map("free_item_count")
   drinkItemId String? @map("drink_item_id") @db.Uuid
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
@@ -8584,6 +8601,8 @@ model PosApproval {
 
 /// Tek promosyon motoru (kampanya, happy hour, süreli indirim aynı modelde): koşul + zaman + etki + öncelik.
 model PosPromotion {
+  /// Paneldeki görünüm. Eski tanımlarda program ve dönemden belirlenir.
+  kind               String?
   id                 String    @id @default(uuid()) @db.Uuid
   accountId          String    @map("account_id") @db.Uuid
   businessId         String    @map("business_id") @db.Uuid
@@ -9570,7 +9589,20 @@ model PosTaxGroup {
   @@map("pos_tax_groups")
 }
 
+/// Belge kesmeden kaydedilen, işletmeye ait fatura alıcısı.
+model PosFiscalBuyer {
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  taxId      String   @map("tax_id")
+  details    Json
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@id([accountId, businessId, taxId])
+  @@map("pos_fiscal_buyers")
+}
+
 model PosTaxOffice {
+  code String?
   id String @id @default(uuid()) @db.Uuid
   accountId String @map("account_id") @db.Uuid
   city String

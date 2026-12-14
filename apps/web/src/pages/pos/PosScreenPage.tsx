@@ -16,7 +16,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useS
 import { API_BASE } from '../../config';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { readStaffSession, readTerminalToken, writeStaffSession, writeTerminalToken } from '../../lib/posTerminal';
-import { useSession } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+import { PanelMember } from './assistantAccess';
 import { usePosLive } from './floorHooks';
 import type { ConnectivityOptions } from './offline/connectivity';
 import { OfflineProvider } from './offline/OfflineContext';
@@ -32,12 +33,17 @@ import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
 import { TerminalApp } from './TerminalApp';
+import { useSalesManifest } from './Handheld';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
-  const { fetchImpl } = useSession();
-  return <PosScreen fetchImpl={fetchImpl} />;
+  useSalesManifest();
+  const { fetchImpl, token } = useSession();
+  const { data: access } = useAccess();
+  return <PanelMember.Provider value={token ? access?.membershipId : null}>
+    <PosScreen fetchImpl={fetchImpl} />
+  </PanelMember.Provider>;
 }
 
 export interface PosScreenProps {
@@ -317,13 +323,12 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     );
   } else if (!deviceToken) {
     screen = (
-      <PairScreen
-        onPair={async (code) => {
-          const res = await api.pair(code);
-          writeTerminalToken(res.deviceToken);
-          tokenRef.current = res.deviceToken;
+      <PairScreen api={api}
+        onPaired={(token) => {
+          writeTerminalToken(token);
+          tokenRef.current = token;
           setHome(null);
-          setDeviceToken(res.deviceToken);
+          setDeviceToken(token);
         }}
       />
     );

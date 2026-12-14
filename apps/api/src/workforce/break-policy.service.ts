@@ -34,6 +34,7 @@ import { coversPerson, workplacesOf } from './workplace';
 export const MAX_ENTITLEMENT_RULES = 12;
 
 export const DEFAULT_ATTENDANCE_POLICY = {
+  breaksEnabled: true,
   breakNotifyEnabled: true,
   forgottenBreakMinutes: 120,
   breakBlockOnExhausted: false,
@@ -361,7 +362,7 @@ export class BreakPolicyService {
       const current = await tx.attendancePolicy.findFirst({ where: { businessId } });
       const before = policyView(current);
       const data: Record<string, unknown> = {};
-      for (const k of POLICY_KEYS) if (dto[k] !== undefined) data[k] = dto[k];
+      for (const k of POLICY_KEYS) if (dto[k] != null) data[k] = dto[k];
       const row = current
         ? await tx.attendancePolicy.update({ where: { id: current.id }, data: { ...data, updatedById: access.userId } })
         : await tx.attendancePolicy.create({ data: { accountId: access.accountId, businessId, ...data, updatedById: access.userId } });

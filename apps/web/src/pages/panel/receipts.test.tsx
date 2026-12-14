@@ -319,6 +319,9 @@ describe('fişler sekmesi', () => {
     await userEvent.click(within(table).getByRole('button', { name: 'Kişi' }));
     await waitFor(() => expect(lastQuery(api, '/sales').get('dir')).toBe('asc'));
     expect(searchOf().get('yon')).toBe('artan');
+    await userEvent.click(within(table).getByRole('button', { name: 'Kapanış' }));
+    await waitFor(() => expect(lastQuery(api, '/sales').get('sort')).toBe('closedAt'));
+    expect(searchOf().get('sirala')).toBe('kapanis');
     // Masa sütunu ilk basışta A'dan Z'ye sıralar.
     await userEvent.click(within(table).getByRole('button', { name: 'Masa' }));
     await waitFor(() => expect(lastQuery(api, '/sales').get('sort')).toBe('table'));
@@ -756,6 +759,21 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
       },
       ...extra,
     });
+
+  it('D·P14/26 · onaydan önce ve vazgeçince kapanış isteği gitmez', async () => {
+    const data = ticket();
+    const path = '/pos-admin/tickets/' + TICKET + '/close';
+    const { api } = renderApp('/panel/fisler?fis=' + SALE_P, { ...signedIn, routes: posRoutes({
+      ['GET /pos-admin/tickets/by-sale/' + SALE_P]: ticket({ ticket: { ...data.ticket, paidTotal: 10000, remaining: 0, canClose: true } }),
+      ['POST ' + path]: {},
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu kapat' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(api.find('POST', path)).toHaveLength(0);
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu kapat' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Kapatmayı onayla' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+  });
 
   it('kalan varken kapat pasif ve nedeni yazılı; olay günlüğü; açık adisyonda "eksik" uyarısı yok', async () => {
     renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes() });

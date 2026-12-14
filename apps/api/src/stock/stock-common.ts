@@ -11,7 +11,7 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
-import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, UnitFamily } from './stock';
+import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, UnitFamily } from './stock';
 
 export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
 export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
@@ -160,12 +160,20 @@ export function resolveRange(from: string | undefined, to: string | undefined, t
 /** Hesabın hazır birimleri yoksa ekler (tekrar çalışsa da çoğaltmaz). */
 export async function ensureUnits(tx: Tx, accountId: string) {
   if (readOnlyRequest()) return;
-  const count = await tx.stockUnit.count({ where: { systemKey: { not: null } } });
-  if (count >= DEFAULT_UNITS.length) return;
-  await tx.stockUnit.createMany({
-    data: DEFAULT_UNITS.map((u, i) => ({ accountId, name: u.name, abbreviation: u.abbreviation, family: u.family, ratio: u.ratio, systemKey: u.key, sortOrder: i })),
-    skipDuplicates: true,
+  const units = await tx.stockUnit.findMany({
+    where: { accountId, archivedAt: null },
+    select: { systemKey: true, name: true, abbreviation: true },
   });
+  const keys = new Set(units.map(u => u.systemKey));
+  if (DEFAULT_UNITS.every(u => keys.has(u.key))) return;
+  // İçe aktarım hem adı hem kısaltmayı arar. Mevcut özel birimin oranına ve bağlantılarına dokunma.
+  const used = new Set(units.flatMap(u => [nameKey(u.name), nameKey(u.abbreviation)]));
+  const data = DEFAULT_UNITS.flatMap((u, sortOrder) =>
+    keys.has(u.key) || used.has(nameKey(u.name)) || used.has(nameKey(u.abbreviation))
+      ? []
+      : [{ accountId, name: u.name, abbreviation: u.abbreviation, family: u.family, ratio: u.ratio, systemKey: u.key, sortOrder }],
+  ).slice(0, Math.max(0, MAX_UNITS - units.length));
+  if (data.length) await tx.stockUnit.createMany({ data, skipDuplicates: true });
 }
 
 /**

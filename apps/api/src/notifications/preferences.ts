@@ -100,6 +100,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('REMIND_')) return 'REMINDERS';
   if (kind.startsWith('ANNOUNCEMENT')) return 'ANNOUNCEMENTS';
   if (kind.startsWith('WEEKLY_SUMMARY')) return 'WEEKLY_SUMMARY';
+  if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';

@@ -428,6 +428,7 @@ export interface TransferList {
 }
 
 export interface TransferDetail extends TransferRow {
+  handover?: boolean;
   lines: {
     id: string;
     productId: string;

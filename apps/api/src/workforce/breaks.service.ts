@@ -118,12 +118,14 @@ export class BreaksService {
       include: { branch: { select: { businessId: true } } },
     });
     if (!open || isForgottenOpen(open, now)) throw new ConflictException({ statusCode: 409, code: 'NOT_IN', message: 'Mola için önce giriş yapın.' });
+    const settings = await policyOf(tx, open.branch.businessId);
+    if (!settings.breaksEnabled) throw new ConflictException({ statusCode: 409, code: 'BREAK_DISABLED', message: 'Bu işletmede yeni mola başlatma kapalı.' });
     const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
     if (running) throw new ConflictException('Zaten moladasınız. Önce molayı bitirin.');
     const type = dto.breakTypeId ? await this.usableType(tx, dto.breakTypeId, open.branch.businessId) : null;
     const ctx = await this.policy.contextOf(tx, open);
     const before = ctx ? await this.policy.usage(tx, ctx, now) : null;
-    if (before?.exhausted && (await policyOf(tx, open.branch.businessId)).breakBlockOnExhausted) {
+    if (before?.exhausted && settings.breakBlockOnExhausted) {
       throw new ConflictException({
         statusCode: 409,
         code: 'BREAK_ALLOWANCE_EXHAUSTED',

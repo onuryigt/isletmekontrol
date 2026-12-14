@@ -30,6 +30,14 @@ export class CreateTerminalDto {
   @Transform(trim) @IsString() @Length(1, 60) name!: string;
 }
 
+export class AttachDeviceDto extends CreateTerminalDto {
+  @IsString() @Matches(/^\d{6}$/, { message: 'Cihazın altı haneli kodunu girin.' }) code!: string;
+}
+
+export class DeviceProofDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{43}$/) proof!: string;
+}
+
 export class UpdateTerminalDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
   // ---- POS-3 ----
@@ -68,6 +76,10 @@ export type CategoryKind = (typeof CATEGORY_KINDS)[number];
 
 export class MenuQueryDto {
   @IsUUID() businessId!: string;
+}
+
+export class BarcodeQueryDto extends MenuQueryDto {
+  @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
 }
 
 export class CreateCategoryDto {
@@ -530,6 +542,7 @@ export class TicketCommandDto {
   @IsOptional() @IsString() @Length(1, 40) barcode?: string;
   @IsOptional() @IsUUID() lineId?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) quantity?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 5 }) @Min(0.0005) @Max(9999) measuredKg?: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 40) customer?: string | null;
   @IsOptional() @IsUUID() paymentMethodId?: string;
   /** Kuruş: ödenen tutar (POS-1'de adisyon toplamına eşit olmalı). */

@@ -13,6 +13,7 @@ import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto'
 import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { activePaymentMethods } from './payment-methods.service';
+import { joinToken } from './loyalty-join.controller';
 import { productRules } from './loyalty-products';
 
 class ProductDto {
@@ -45,6 +46,7 @@ class RecordsDto extends LoyaltyBusinessQueryDto {
   @IsIn(['tickets', 'history', 'cards']) view!: string;
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @IsIn(['PENDING', 'REJECTED', 'SUCCESS', 'REVERSED']) status?: string;
+  @IsOptional() @IsIn(['active', 'archived', 'all']) cardState?: string;
   @IsOptional() @IsIn(['yes', 'no']) verified?: string;
   @IsOptional() @IsIn(['yes', 'no']) consent?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1000000) offset?: number;
@@ -75,8 +77,9 @@ export class PosLoyaltyController {
       });
       const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' } }, select: { id: true, name: true, loyaltyAllowed: true }, orderBy: { sortOrder: 'asc' } });
       const members = await tx.loyaltyMember.aggregate({ where: { businessId, deletedAt: null, archivedAt: null }, _count: true, _sum: { balance: true } });
-      const qr = await QRCode.toDataURL(appUrl() + '/m/sadakat?businessId=' + businessId, { margin: 2, width: 420 });
-      return { rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, count: members._count, balance: members._sum.balance ?? 0, canEdit: access.coversBusiness('POS_MANAGE', businessId) };
+      const joinUrl = appUrl() + '/sadakat/katil#' + joinToken(access.accountId, businessId);
+      const qr = await QRCode.toDataURL(joinUrl, { margin: 2, width: 420 });
+      return { rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, joinUrl, count: members._count, balance: members._sum.balance ?? 0, canEdit: access.coversBusiness('POS_MANAGE', businessId) };
     });
   }
 
@@ -155,11 +158,11 @@ export class PosLoyaltyController {
       };
       if (view === 'cards') {
         const cards = await tx.loyaltyMember.findMany({
-          where: { ...search, archivedAt: null, AND: [
+          where: { ...search, ...(dto.cardState === 'all' ? {} : { archivedAt: dto.cardState === 'archived' ? { not: null } : null }), AND: [
             ...(consent ? [consent === 'yes' ? { posWallet: { consentAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { consentAt: null } }] }] : []),
             ...(verified ? [verified === 'yes' ? { posWallet: { verifiedAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { verifiedAt: null } }] }] : []),
           ] },
-          select: { id: true, name: true, code: true, balance: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
+          select: { id: true, name: true, code: true, balance: true, archivedAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
           orderBy: [{ name: 'asc' }, { id: 'asc' }], ...page,
         });
         return { items: cards };

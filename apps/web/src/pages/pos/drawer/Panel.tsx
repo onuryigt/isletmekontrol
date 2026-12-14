@@ -7,7 +7,8 @@ import { fmtMoney } from '../../../lib/format';
 import { canAny } from '../../../lib/permissions';
 import { CLOSING_READERS } from '../../../lib/finance';
 import { useAccess, useSession } from '../../../lib/session';
-import { OpenList, Report, Result, Timeline, wrap } from './Report';
+import { OpenList, Report, Result, wrap } from './Report';
+import { DrawerHistory } from './DrawerHistory';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
 const path = '/pos-admin/drawers';
@@ -94,6 +95,13 @@ export function paymentsCsv(stats: Stats) {
     .map(row => row.map(quote).join(';')).join('\r\n');
 }
 
+export function ClosingLink({ branchId, businessDate }: { branchId: string; businessDate: string }) {
+  const day = businessDate.slice(0, 10);
+  return <Button href={'/panel/finans/kasa-kapanisi?' + new URLSearchParams({ sube: branchId, gun: day })}>
+    Gün sonu beyanını aç · {day}
+  </Button>;
+}
+
 export default function DrawerPanel() {
   const { data: access } = useAccess();
   const q = usePulse();
@@ -141,10 +149,12 @@ export default function DrawerPanel() {
         {!data.sessions.length && <Alert severity="info">Bu aralıkta kasa açılmamış.</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
           <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening)} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>
+          {s.snapshot?.receipts === 0 && <Chip label="Satış yapılmadı" />}
+          {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}
           {s.snapshot && <Result data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
         </Card>)}
         {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>Finans kapanışını aç</Button>}
-        <Timeline rows={data.timeline} tz={data.stats.timezone}/>
+        <DrawerHistory rows={data.timeline} tz={data.stats.timezone}/>
         <Issues rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
         <Button onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
         <Report data={data.stats}/>

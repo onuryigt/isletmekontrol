@@ -880,7 +880,7 @@ export interface AttendanceMe {
   missingClockOut?: { clockInAt: string; branchName: string } | null;
   /** 41. aşama: günlük mola hakkı kullanımı ve işletmenin giriş-çıkış kuralları. */
   breakAllowance?: import('./phase41').BreakAllowanceUsage | null;
-  policy?: { breakBlockOnExhausted: boolean; secondConfirmEnabled: boolean; codeEntryEnabled: boolean } | null;
+  policy?: { breaksEnabled?: boolean; breakBlockOnExhausted: boolean; secondConfirmEnabled: boolean; codeEntryEnabled: boolean } | null;
 }
 
 export interface ChecklistItem {
@@ -3366,6 +3366,7 @@ export interface DataApiKey {
   createdAt: string;
   createdByName: string | null;
   status: ApiKeyStatus;
+  remainingRequests?: number | null;
   today: { requests: number; rejected: number };
 }
 

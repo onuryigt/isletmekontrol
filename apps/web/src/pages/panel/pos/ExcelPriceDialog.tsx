@@ -16,7 +16,7 @@ import {
   DialogTitle,
   Divider,
   FormControlLabel,
-  MenuItem,
+  Autocomplete,
   Stack,
   Tab,
   Table,
@@ -53,6 +53,12 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
   const { api } = useSession();
   const businessId = menu.business.id;
   const fileRef = useRef<HTMLInputElement>(null);
+  const categories = [
+    { id: '', label: 'Bütün kategoriler' },
+    ...categoryTree(menu.categories.filter(c => !c.archived)).map(({ category, depth }) => ({
+      id: category.id, label: (depth ? '↳ ' : '') + category.name,
+    })),
+  ];
   const [categoryId, setCategoryId] = useState('');
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<unknown>(null);
@@ -98,7 +104,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
     run.reset();
     setReading(true);
     try {
-      const table = await readSheetFile(file);
+      const table = await readSheetFile(file, 'price');
       if (table.length < 2) throw new SheetError('Dosyada başlık satırından sonra satır yok.');
       const m = mapPriceHeaders(table[0]);
       setMapping(m);
@@ -162,15 +168,16 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
           Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın.
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
-          <TextField select size="small" label="Kategori" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 200 }}>
-            <MenuItem value="">Bütün kategoriler</MenuItem>
-            {categoryTree(menu.categories.filter((c) => !c.archived)).map(({ category: c, depth }) => (
-              <MenuItem key={c.id} value={c.id} sx={{ pl: depth ? 4 : 2 }}>
-                {depth ? '↳ ' : ''}
-                {c.name}
-              </MenuItem>
-            ))}
-          </TextField>
+          <Autocomplete
+            size="small"
+            options={categories}
+            getOptionKey={c => c.id}
+            value={categories.find(c => c.id === categoryId) ?? null}
+            onChange={(_, c) => setCategoryId(c?.id ?? '')}
+            noOptionsText="Kategori bulunamadı"
+            renderInput={params => <TextField {...params} label="Kategori" placeholder="Kategori ara" />}
+            sx={{ minWidth: 240 }}
+          />
           <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('xlsx')} disabled={!!downloading} sx={{ minHeight: 44 }}>
             Excel (.xlsx) indir
           </Button>
@@ -184,7 +191,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
         <Divider sx={{ my: 2.5 }} />
         <Typography fontWeight={600} sx={{ mb: 1 }}>
-          2. Düzenlenmiş dosyayı yükleyin
+          2. Düzenlenmiş dosyayı yükleyin (en çok 25 MB)
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           Ürünler sırasıyla Kimlik, Kod, Barkod (ek barkodlar dahil) ya da ürün adıyla bulunur. Önce ne değişeceği gösterilir; "Uygula"ya basmadan hiçbir şey değişmez.

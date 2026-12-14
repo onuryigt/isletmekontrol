@@ -51,6 +51,7 @@ export interface EffectiveAllowance {
 }
 
 export interface AttendancePolicy {
+  breaksEnabled?: boolean;
   businessId: string;
   saved: boolean;
   canManage: boolean;

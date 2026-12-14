@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { validateTaxId } from '../../lib/taxId';
@@ -8,41 +8,55 @@ import type { LiveHub } from './floorHooks';
 import { PosShellContext, usePosShell } from './PosShell';
 import { useLanguage } from './terminalLanguage';
 
-export type Office = {id:string; name:string; city:string; version:number};
+export type Office = {id:string; code?:string|null; name:string; city:string; version:number};
 export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
 export type FiscalState = {ticketId:string; state:string; owner?:string; number?:string; single?:boolean; copy?:boolean; decision?:string};
 type Detail = {lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
-type Heartbeat = {bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
-type Lookup = {taxId:string; taxpayer:boolean; party?:{name:string; city?:string; taxOffice?:string}};
+type Heartbeat = {bridgeMs?:number|null; bridgeRemainingMs?:number|null; bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
+type BuyerFields = {
+  firstName: string; middleName: string; lastName: string; title: string;
+  phone: string; email: string; city: string; district: string; country: string; address: string; officeId: string;
+};
+type Lookup = {businessCity?:string; saved?:Partial<BuyerFields>; taxId:string; taxpayer:boolean; party?:{name:string; city?:string; taxOffice?:string}};
 export type Post = <T>(path:string,body:unknown)=>Promise<T>;
 const Context = createContext<{api:PosApi['fiscal']; beat:Heartbeat|null; refresh:()=>void}|null>(null);
 
 export function FiscalBoundary({api,live,children}:{api:PosApi;live?:LiveHub;children:ReactNode}) {
   const shell = usePosShell();
   const [beat,setBeat] = useState<Heartbeat|null>(null);
-  const [tick,refresh] = useState(0);
+  const refresh = useRef(() => {});
   useEffect(() => {
     if (!api.fiscal) return;
     let active = true;
     let sequence = 0;
     let expiry: ReturnType<typeof setTimeout>;
+    let bridgeExpiry: ReturnType<typeof setTimeout>;
+    let fiscalBridgeExpiry: ReturnType<typeof setTimeout>;
     const read = () => {
       const seq = ++sequence;
       void api.fiscal.post<Heartbeat>('heartbeat',{}).then(b => {
         if (!active || seq !== sequence || !Array.isArray(b?.states)) return;
         setBeat(b);
         clearTimeout(expiry);
-        expiry = setTimeout(() => setBeat({...b,online:false}),6000);
+        clearTimeout(bridgeExpiry);
+        clearTimeout(fiscalBridgeExpiry);
+        expiry = setTimeout(() => setBeat(old => old && {...old,online:false}),6000);
+        // Baskı köprüsü daha erken düşebilir. ÖKC uyarısını kendi sinyali belirler.
+        if (b.bridgeMs) bridgeExpiry = setTimeout(() => setBeat(old => old && {...old,bridgeMs:0}), b.bridgeMs);
+        if (b.bridgeOnline) fiscalBridgeExpiry = setTimeout(() => setBeat(old => old && {...old,bridgeOnline:false}), b.bridgeRemainingMs ?? 6000);
       }).catch(() => undefined);
     };
+    refresh.current = read;
     read();
     const timer = setInterval(read,3000);
     const off = live?.subscribe(e => { if (['pos_device_command','settings','reconnected'].includes(e.type)) read(); });
-    return () => {active=false;clearInterval(timer);clearTimeout(expiry);off?.();};
-  },[api,live,tick]);
-  const bridge = beat?.bridgeOnline == null ? shell?.status?.bridge ?? 'none' : beat.bridgeOnline ? 'ok' as const : 'down' as const;
-  const value = beat?.enabled && shell?.status ? {...shell,status:{...shell.status,bridge,device:beat.online ? 'ok' as const:'down' as const}}:shell;
-  return <Context.Provider value={{api:api.fiscal,beat,refresh:()=>refresh(n=>n+1)}}>
+    return () => {active=false;clearInterval(timer);clearTimeout(expiry);clearTimeout(bridgeExpiry);clearTimeout(fiscalBridgeExpiry);off?.();};
+  },[api,live]);
+  const connected = beat?.bridgeMs == null ? beat?.bridgeOnline : beat.bridgeMs > 0 && beat.bridgeOnline !== false;
+  const bridge = connected == null ? shell?.status?.bridge ?? 'none' : connected ? 'ok' as const : 'down' as const;
+  const value = beat && shell?.status ? {...shell,status:{...shell.status,bridge,
+    device: !beat.enabled ? shell.status.device : beat.online ? 'ok' as const:'down' as const}}:shell;
+  return <Context.Provider value={{api:api.fiscal,beat,refresh:()=>refresh.current()}}>
     <PosShellContext.Provider value={value}>{children}</PosShellContext.Provider>
   </Context.Provider>;
 }
@@ -73,52 +87,119 @@ export function DocumentList({rows}:{rows:FiscalDoc[]}) {
   </Box>)}</Stack>;
 }
 
+const emptyBuyer: BuyerFields = {
+  firstName: '', middleName: '', lastName: '', title: '', phone: '', email: '',
+  city: '', district: '', country: 'Türkiye', address: '', officeId: '',
+};
+
+function phoneDigits(text: string) {
+  const digits = text.replace(/\D/g, '').replace(/^90/, '');
+  return digits && !digits.startsWith('0') ? '0' + digits : digits;
+}
+function maskedPhone(text: string) {
+  return [text.slice(0, 4), text.slice(4, 7), text.slice(7, 9), text.slice(9)].filter(Boolean).join(' ');
+}
+
 export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;offices:Office[];post:Post;done:()=>void}) {
   const {t} = useLanguage();
-  const [input,setInput] = useState('');
-  const [name,setName] = useState('');
-  const [who,setWho] = useState<Lookup>();
-  const [city,setCity] = useState('');
-  const [office,setOffice] = useState('');
-  const [error,setError] = useState('');
-  const [busy,setBusy] = useState(false);
+  const [input, setInput] = useState('');
+  const [who, setWho] = useState<Lookup>();
+  const [fields, setFields] = useState(emptyBuyer);
+  const cities = useId();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
   const valid = validateTaxId(input);
-  const taxId = valid.ok ? valid.value:'';
+  const taxId = valid.ok ? valid.value : '';
+  const person = valid.ok && valid.kind === 'TCKN';
   useEffect(() => {
     let active = true;
-    setWho(undefined);setCity('');setOffice('');setName('');setError('');
-    if (taxId) void post<Lookup>('buyer',{taxId}).then(r => {
-      if (!active) return;
-      setWho(r); setName(r.party?.name ?? '');
-      const o = offices.find(o => o.city === r.party?.city && o.name === r.party?.taxOffice);
-      setCity(o?.city ?? '');setOffice(o?.id ?? '');
-    },e => { if (active) setError(errorText(e)); });
-    return () => {active=false;};
-  },[taxId,post,offices]);
-  const issue = async (kind:string) => {
-    setBusy(true);setError('');
+    setWho(undefined); setFields(emptyBuyer); setError(''); setNotice('');
+    if (taxId) void post<Lookup>('buyer', { taxId }).then(r => {
+      if (!active || r.taxId !== taxId) return;
+      setWho(r);
+      const city = r.saved?.city || r.party?.city || r.businessCity || '';
+      const office = offices.find(o => o.city === city && o.name === r.party?.taxOffice);
+      const parts = person ? r.party?.name.trim().split(/\s+/) ?? [] : [];
+      setFields({
+        ...emptyBuyer, firstName: parts[0] ?? '', lastName: parts.length > 1 ? parts.at(-1)! : '',
+        middleName: parts.slice(1, -1).join(' '), officeId: office?.id ?? '', ...r.saved,
+        city, title: person ? '' : r.party?.name || r.saved?.title || '',
+      });
+    }, e => { if (active) setError(errorText(e)); });
+    return () => { active = false; };
+  }, [taxId, person, post, offices]);
+  const phoneError = !!fields.phone && !/^0[2-5]\d{9}$/.test(fields.phone);
+  const emailError = !!fields.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim());
+  const disabled = busy || !taxId || who?.taxId !== taxId || emailError || phoneError ||
+    (person ? !fields.firstName.trim() || !fields.lastName.trim() : !fields.title.trim());
+  const submit = async (kind?: string) => {
+    if (disabled) return;
+    setBusy(true); setError(''); setNotice('');
+    const body = Object.fromEntries(Object.keys(emptyBuyer).flatMap(key => {
+      const value = fields[key as keyof BuyerFields].trim();
+      return value ? [[key, value]] : [];
+    }));
     try {
-      const doc = await post<FiscalDoc>('document/'+id,{taxId,kind,name,officeId:office || undefined});
-      setError(doc.error ?? ''); done();
-    } catch (e) {setError(errorText(e));} finally {setBusy(false);}
+      if (kind) {
+        const doc = await post<FiscalDoc>('document/' + id, { ...body, taxId, kind });
+        setError(doc.error ?? '');
+        done();
+      } else {
+        setWho(await post<Lookup>('buyer/save', { ...body, taxId }));
+        setNotice(t('Alıcı kaydedildi. Belge oluşturulmadı.', 'Recipient saved without issuing a document.'));
+      }
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-  const disabled = busy || !taxId || who?.taxId !== taxId || !name.trim();
+  const change = (key: keyof BuyerFields, value: string) => {
+    setNotice('');
+    setFields(old => ({ ...old, [key]: value, ...(key === 'city' && { officeId: '' }) }));
+  };
+  function field(key: keyof BuyerFields, label: string, maxLength: number, required = false) {
+    const phone = key === 'phone', email = key === 'email';
+    const problem = phone && phoneError ? t('0 ile başlayan 11 hane girin.', 'Enter 11 digits starting with 0.') :
+      email && emailError ? t('Geçerli bir e-posta adresi girin.', 'Enter a valid email address.') : '';
+    return <TextField label={label} required={required} disabled={busy || (key === 'title' && !!who?.party)}
+      type={phone ? 'tel' : email ? 'email' : 'text'} autoComplete="off"
+      value={phone ? maskedPhone(fields.phone) : fields[key]} error={!!problem} helperText={problem}
+      placeholder={phone ? '0xxx xxx xx xx' : undefined} multiline={key === 'address'}
+      slotProps={{ htmlInput: { maxLength, list: key === 'city' ? cities : undefined } }}
+      onChange={e => change(key, phone ? phoneDigits(e.target.value) : e.target.value)} />;
+  }
+  const registered = !!(who?.saved || who?.party);
   return <Stack spacing={1.5}>
     <Typography fontWeight={700}>{t('Fatura müşterisi','Invoice recipient')}</Typography>
-    <TextField label="VKN / TCKN" value={input} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
-      helperText={input && !valid.ok ? valid.message : valid.ok ? valid.kind === 'VKN' ? t('Kurumsal','Company'):t('Bireysel','Individual'):null}/>
-    {who && <Typography variant="body2">{who.taxpayer ? t('Deneme · e-Fatura mükellefi','Test · Registered'):t('Deneme · e-Arşiv','Test · Archive')} {who.party?.taxOffice}</Typography>}
-    <TextField label={t('Ad veya unvan','Name')} value={name} disabled={!!who?.party} onChange={e=>setName(e.target.value)}/>
-    <TextField select label={t('Şehir','City')} value={city} onChange={e=>{setCity(e.target.value);setOffice('');}}>
-      <MenuItem value="">—</MenuItem>{[...new Set(offices.map(o=>o.city))].map(x=><MenuItem key={x} value={x}>{x}</MenuItem>)}
-    </TextField>
-    <TextField select label={t('Vergi dairesi','Tax office')} value={office} onChange={e=>setOffice(e.target.value)}>
-      <MenuItem value="">—</MenuItem>{offices.filter(o=>o.city===city).map(o=><MenuItem key={o.id} value={o.id}>{o.name} · v{o.version}</MenuItem>)}
-    </TextField>
+    <TextField label="VKN / TCKN" value={input} disabled={busy} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
+      helperText={input && !valid.ok ? valid.message : valid.ok ? person ? t('Bireysel','Individual') : t('Kurumsal','Company') : null}/>
+    {who && <>
+      <Typography variant="body2">{who.taxpayer ? t('Deneme · e-Fatura mükellefi','Test · Registered') : t('Deneme · e-Arşiv','Test · Archive')}</Typography>
+      {registered && <Button disabled={busy} onClick={() => setInput('')}>{t('Kayıtlı alıcıyı kaldır','Clear recipient')}</Button>}
+      {person ? <>
+        {field('firstName', t('Ad','First name'), 60, true)}
+        {field('middleName', t('İkinci ad','Middle name'), 60)}
+        {field('lastName', t('Soyad','Last name'), 60, true)}
+      </> : field('title', t('Unvan','Company name'), 140, true)}
+      {field('phone', t('Alıcı telefonu','Phone'), 22)}
+      {field('email', t('E-posta','Email'), 254)}
+      {field('country', t('Ülke','Country'), 80)}
+      {field('city', t('Şehir','City'), 80)}
+      <datalist id={cities}>{[...new Set(offices.map(o => o.city))].map(city => <option key={city} value={city} />)}</datalist>
+      {field('district', t('İlçe','District'), 80)}
+      {field('address', t('Açık adres','Address'), 400)}
+      <TextField select label={t('Vergi dairesi','Tax office')} disabled={busy} value={fields.officeId} onChange={e => change('officeId', e.target.value)}>
+        <MenuItem value="">—</MenuItem>
+        {offices.filter(o => o.city.toLocaleLowerCase('tr') === fields.city.trim().toLocaleLowerCase('tr')).map(o =>
+          <MenuItem key={o.id} value={o.id}>{o.code ? o.code + ' · ' : ''}{o.name} · v{o.version}</MenuItem>)}
+      </TextField>
+      <Button variant="outlined" disabled={disabled} onClick={() => void submit()}>
+        {who.saved ? t('Alıcı kaydını güncelle','Update recipient') : t('Alıcıyı ayrıca kaydet','Save recipient separately')}
+      </Button>
+    </>}
     {error && <Alert severity="error">{error}</Alert>}
-    {open ? <Button variant="contained" disabled={disabled} onClick={()=>void issue('ADDITION')}>e-Adisyon</Button> :
-      <Stack direction="row" spacing={1}><Button variant="contained" disabled={disabled} onClick={()=>void issue('ARCHIVE')}>e-Arşiv</Button>
-        <Button variant="outlined" disabled={disabled || !who?.party || !who.taxpayer} onClick={()=>void issue('INVOICE')}>e-Fatura</Button></Stack>}
+    {notice && <Alert severity="success">{notice}</Alert>}
+    {open ? <Button variant="contained" disabled={disabled} onClick={()=>void submit('ADDITION')}>e-Adisyon</Button> :
+      <Stack direction="row" spacing={1}><Button variant="contained" disabled={disabled} onClick={()=>void submit('ARCHIVE')}>e-Arşiv</Button>
+        <Button variant="outlined" disabled={disabled || !registered || !who?.taxpayer} onClick={()=>void submit('INVOICE')}>e-Fatura</Button></Stack>}
   </Stack>;
 }
 
@@ -162,6 +243,7 @@ export function FiscalTools({id,open}:{id:string;open:boolean}) {
     <Dialog open={show} onClose={()=>setShow(false)} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>
       <DialogContent><Stack spacing={1.5}>
+        {beat?.bridgeOnline === false && <Alert severity="warning">{t('Köprü servisi bağlı değil.','Bridge disconnected.')}</Alert>}
         {beat?.enabled && !beat.online
           ? <Alert severity="warning">{beat.error ?? t('Cihaz bağlı değil.','Device disconnected.')}</Alert>
           : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>}
@@ -198,7 +280,7 @@ export function FiscalTools({id,open}:{id:string;open:boolean}) {
           </>}
           <DocumentList rows={data.documents}/>
           {data.documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
-          <BuyerForm id={id} open={open} post={api.post} offices={data.offices} done={reload}/>
+          <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices} done={reload}/>
         </>}
       </Stack></DialogContent>
       <DialogActions><Button onClick={()=>setShow(false)}>{t('Kapat','Close')}</Button></DialogActions>

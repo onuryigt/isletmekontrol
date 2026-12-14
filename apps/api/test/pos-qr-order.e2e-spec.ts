@@ -47,6 +47,44 @@ describe('POS-7 · sahte QR istemcisi', () => {
     expect(a.drivers.kitchenJobs.get(r.body.id)?.ticketId).toBe(tk.id);
     expect((await a.t.get('/pos/tickets/' + tk.id).expect(200)).body.total).toBe(10000);
   });
+  it('X-23/01 · işletme kodu yalnız yayındaki kendi şubelerine gider, tek başına masa açmaz', async () => {
+    await b.save('/menu', menu);
+    const link = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === 'business');
+    const code = link.url.split('#')[1];
+    const get = (key: string) => request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', key);
+    const list = (await get(code).expect(200)).body.branches;
+    expect(list).toHaveLength(1);
+    expect(list[0].token).toContain(a.branchId);
+    expect((await get(list[0].token).expect(200)).body.ticketToken).toBeNull();
+    await get(code.replace(a.businessId, b.businessId)).expect(403);
+    await get(code.replace(a.accountId, b.accountId)).expect(403);
+    await a.save('/menu', { ...menu, published: false });
+    await get(code).expect(403);
+    await a.save('/menu', menu);
+  });
+
+  it('X-08/15 · masanın önceki satışı yeni sepetin eşiğine katılmaz, eşit tutar geçer', async () => {
+    const readTicket = async () => (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body.ticketToken;
+    let ticketToken = await readTicket();
+    if (!ticketToken) {
+      await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200);
+      ticketToken = await readTicket();
+      const prior = (await guest('order', { ticketToken, requestId: randomUUID(), line: a.line })).body;
+      await a.post('/qr/' + prior.id, { approve: true });
+    }
+    const dto = { ticketToken, requestId: randomUUID(), line: a.line };
+    await a.save('/settings', { ...defaults.branch, minimum: 10001 });
+    await guest('quote', dto, 400);
+    await guest('order', dto, 400);
+    await a.save('/settings', { ...defaults.branch, minimum: 10000 });
+    expect((await guest('quote', dto)).body.total).toBe(10000);
+    const pending = (await guest('order', dto)).body;
+    await a.save('/settings', { ...defaults.branch, minimum: 10001 });
+    await a.post('/qr/' + pending.id, { approve: true }, 400);
+    await a.post('/qr/' + pending.id, { approve: false });
+    await a.save('/settings', defaults.branch);
+  });
+
   it('garson çağrısı yalnız seçili şube ve terminale, yanıt ve Wi-Fi zili rapora', async () => {
     await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { waiterCalls: true, waiterCallBell: true } }).expect(200);
     await a.post('/push', { token: 'deneme-zil' });

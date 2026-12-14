@@ -214,14 +214,18 @@ export function BarcodesField({
 }) {
   const takenId = useId();
   const [note, setNote] = useState<string | null>(null);
-  const gen = useAccountMutation((api) => api.post<{ barcode: string }>(`/pos/menu/barcodes/generate${financeQs({ businessId })}`, {}), []);
-  const generate = () => {
+  const gen = useAccountMutation((api, format: 'S10' | undefined) => api.post<{ barcode: string }>(`/pos/menu/barcodes/generate${financeQs({ businessId, format })}`, {}), []);
+  const generate = (format?: 'S10') => {
     if (gen.isPending) return;
-    gen.mutate(undefined, {
+    gen.mutate(format, {
       onSuccess: ({ barcode }) => {
         if (!main.trim()) {
           onMain(barcode);
           setNote(`İç barkod üretildi: ${barcode}`);
+        } else if (extras.some(b => !b.trim())) {
+          const empty = extras.findIndex(b => !b.trim());
+          onExtras(extras.map((b, i) => i === empty ? barcode : b));
+          setNote(`Ek barkod olarak eklendi: ${barcode}`);
         } else if (extras.length < MAX_BARCODES) {
           onExtras([...extras, barcode]);
           setNote(`Ek barkod olarak eklendi: ${barcode}`);
@@ -243,11 +247,14 @@ export function BarcodesField({
           slotProps={{ htmlInput: { maxLength: 40, 'aria-describedby': taken ? takenId : undefined } }}
           fullWidth
         />
-        <Button variant="outlined" onClick={generate} disabled={gen.isPending} aria-keyshortcuts="Control+B" sx={{ minHeight: 56, flex: 'none' }}>
+        <Button variant="outlined" onClick={() => generate()} disabled={gen.isPending} aria-keyshortcuts="Control+B" sx={{ minHeight: 56, flex: 'none' }}>
           İç barkod üret
           <Box component="kbd" aria-hidden sx={{ ml: 1, fontSize: 11, opacity: 0.7 }}>
             Ctrl+B
           </Box>
+        </Button>
+        <Button variant="outlined" disabled={gen.isPending} onClick={() => generate('S10')} sx={{ minHeight: 56, flex: 'none' }}>
+          S barkodu üret
         </Button>
       </Stack>
       {extras.length > 0 && (

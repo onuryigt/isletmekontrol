@@ -16,9 +16,9 @@ import { useSharedBranch } from '../../../lib/sharedBranch';
 export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
 /** Seçili işletme: birden çok işletme varsa seçiciyle değişir. */
-export function usePosBusiness() {
+export function usePosBusiness(initial = '') {
   const units = usePosUnits();
-  const [picked, setPicked] = useState('');
+  const [picked, setPicked] = useState(initial);
   const businessId = units.businesses.some((b) => b.id === picked) ? picked : units.businesses[0]?.id;
   return { units, businessId, setBusinessId: setPicked };
 }

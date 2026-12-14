@@ -41,22 +41,24 @@ export interface PinOfflineInfo {
 }
 
 /** PIN hatasını ekranda gösterilecek metne çevirir. */
-export function pinErrorText(err: unknown): string {
+export function pinErrorText(err: unknown, t = (tr: string, _en: string) => tr): string {
   if (err instanceof ApiError) {
     // POS-10a: cihazdaki çevrimdışı giriş kaydının hataları kendi metnini taşır.
     if (err.code?.startsWith('POS_OFFLINE_')) return err.message;
     const d = (err.details ?? {}) as { attemptsLeft?: number; lockedUntil?: string };
     if (err.code === 'POS_PIN_INVALID') {
-      if (typeof d.attemptsLeft === 'number') return `PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`;
-      return 'Bu kişi bu terminalde satış yapamaz.';
+      if (typeof d.attemptsLeft === 'number') return t(`PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`, 'Incorrect PIN. Attempts left: {n}').replace('{n}', String(d.attemptsLeft));
+      return t('Bu kişi bu terminalde satış yapamaz.', 'No sales access');
     }
+    const time = d.lockedUntil ? timeOf(d.lockedUntil) : '';
+    const suffix = time ? ' · ' + time : '';
     if (err.code === 'POS_DIRECT_PIN_LOCKED') {
       const until = d.lockedUntil ? ` ${timeOf(d.lockedUntil)}'e kadar` : '';
-      return `Çok fazla hatalı PIN: doğrudan giriş${until} kapalı. Adınızı seçerek girin.`;
+      return t(`Çok fazla hatalı PIN: doğrudan giriş${until} kapalı. Adınızı seçerek girin.`, 'Select your name{time}').replace('{time}', suffix);
     }
     if (err.code === 'POS_PIN_LOCKED' || err.status === 423) {
       const until = d.lockedUntil ? ` ${timeOf(d.lockedUntil)}'e kadar` : '';
-      return `Çok fazla hatalı deneme: PIN${until} kilitli. Yöneticiniz panelden PIN'i yenileyerek kilidi açabilir.`;
+      return t(`Çok fazla hatalı deneme: PIN${until} kilitli. Yöneticiniz panelden PIN'i yenileyerek kilidi açabilir.`, 'PIN locked{time}').replace('{time}', suffix);
     }
   }
   return errorText(err);
@@ -114,6 +116,7 @@ export function PinScreen({
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
       <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: { xs: 2, sm: 4 }, py: 2, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+        <Box component="img" src="/icons/icon.svg" alt={t("Satış terminali", "Sales terminal")} width={40} height={40} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
             {home.terminal.businessName}
@@ -124,7 +127,7 @@ export function PinScreen({
         </Box>
         <LanguagePicker />
         <Box sx={{ textAlign: 'right' }}>
-          <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label="Saat">
+          <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label={t('Saat', 'Clock')}>
             {timeOf(now)}
           </Typography>
           <Typography variant="caption" color="text.secondary">
@@ -137,13 +140,13 @@ export function PinScreen({
       </Box>
       {offline?.active && (
         <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
-          <b>Çevrimdışı giriş.</b> Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. Satış sürer, işlemler kuyruğa yazılır.
+          <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. Satış sürer, işlemler kuyruğa yazılır.', 'Only previous users of this device can sign in. Sales will be queued.')}
         </Alert>
       )}
       {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
       {api && target === 'shift' && <AttendanceCode api={api} />}
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
-        {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>Mutfak ekranını aç</Button>}
+        {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
         {!selected && recent.length > 0 && <Stack alignItems="center">
           <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
           <Stack direction="row" flexWrap="wrap">{recent.map(id => {
@@ -211,11 +214,11 @@ function HelpFooter() {
 function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Staff): void; offline?: PinOfflineInfo }) {
   const ds = useDs();
   const ring = useFocusRing();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   if (!staff.length) {
     return (
       <Alert severity="info" sx={{ maxWidth: 520 }}>
-        Bu şubede PIN'i tanımlı satış personeli yok. <b>Panel › Satış ekranı › Terminaller ve PIN'ler</b> sayfasından PIN tanımlayın.
+        {language === 'tr' ? <>Bu şubede PIN'i tanımlı satış personeli yok. <b>Panel › Satış ekranı › Terminaller ve PIN'ler</b> sayfasından PIN tanımlayın.</> : t('', 'No staff PINs. Set one in the terminal panel.')}
       </Alert>
     );
   }
@@ -224,14 +227,14 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
       <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
         {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
-      <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
+      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
         {staff.map((s) => {
-          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: 'Bu cihazda çevrimdışı kaydı yok' }) : null;
+          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (
           <li key={s.membershipId}>
             <ButtonBase
               onClick={() => onPick(s)}
-              aria-label={`${s.locked ? `${s.name} (PIN kilitli)` : s.name}${avail ? (avail.ok ? ', çevrimdışı girebilir' : `, çevrimdışı giremez: ${avail.reason}`) : ''}`}
+              aria-label={`${s.locked ? `${s.name} (${t('PIN kilitli', 'PIN locked')})` : s.name}${avail ? (avail.ok ? ', ' + t('çevrimdışı girebilir', 'Offline access') : `, ${t('çevrimdışı giremez', 'No offline access')}: ${avail.reason}`) : ''}`}
               sx={{
                 width: '100%',
                 height: '100%', // aynı satırdaki kartlar eşit boyda (çevrimdışı notu satır sayısı farklı olabilir)
@@ -257,7 +260,7 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
                 <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: ds.warn }}>
                   <LockIcon sx={{ fontSize: 14 }} />
                   <Typography variant="caption" fontWeight={600}>
-                    PIN kilitli
+                    {t('PIN kilitli', 'PIN locked')}
                   </Typography>
                 </Stack>
               )}
@@ -265,7 +268,7 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
                 // Simge metnin içinde: uzun neden birkaç satıra bölününce simge ilk satırda kalır, metin ortalanır.
                 <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.35, color: avail.ok ? ds.good : ds.ink3 }}>
                   {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} />}
-                  {avail.ok ? 'Çevrimdışı girebilir' : avail.reason}
+                  {avail.ok ? t('Çevrimdışı girebilir', 'Offline access') : avail.reason}
                 </Typography>
               )}
             </ButtonBase>
@@ -326,10 +329,10 @@ function PinPad({
       } catch (err) {
         setPin('');
         setBusy(false);
-        if (!onFatal(err)) setError(pinErrorText(err));
+        if (!onFatal(err)) setError(pinErrorText(err, t));
       }
     },
-    [submitPin, onFatal, onSession],
+    [submitPin, onFatal, onSession, t],
   );
 
   const press = useCallback(
@@ -364,8 +367,8 @@ function PinPad({
     <Stack alignItems="center" spacing={short ? 1.25 : 2.5} sx={{ width: '100%', maxWidth: 380 }}>
       {onBack && (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
-          <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label="Personel seçimine dön" sx={{ minHeight: 44 }}>
-            Geri
+          <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label={t('Personel seçimine dön', 'Select your name')} sx={{ minHeight: 44 }}>
+            {t('Geri', 'Back')}
           </Button>
         </Stack>
       )}
@@ -415,7 +418,7 @@ function PinPad({
           </Alert>
         )}
       </Box>
-      <Box role="group" aria-label="PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%' }}>
+      <Box role="group" aria-label={t('PIN tuş takımı', 'PIN keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%' }}>
         {KEYS.map((k) => {
           const isOk = k === 'ok';
           const isBack = k === 'back';

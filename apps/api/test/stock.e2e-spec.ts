@@ -198,11 +198,35 @@ describe('stok', () => {
 
   // -------------------------------------------------------------------------
   describe('tanımlar', () => {
-    it('on hazır birim bir kez oluşur; özel birim eklenir, hazır birimin oranı değişmez', async () => {
+    it('A·P-58/45 ve /51 özel birimlerle çakışınca oranlar korunur, kısaltma boşa çıkınca hazır birim gelir', async () => {
+      const c = await signup(app, 'Ölçü denemesi');
+      await api(c, c).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      const list = async () => (await api(c, c).get('/stock/units').expect(200)).body.items;
+      await list();
+      // Yükseltme öncesindeki özel kayıtlar. Başka bir hesabın birimlerine dokunulmaz.
+      await db.query(`UPDATE stock_units SET system_key = NULL, name = 'Özel ' || abbreviation, ratio = 2
+        WHERE account_id = $1 AND system_key IN ('MG', 'MM')`, [c.accountId]);
+      const existing = await list();
+      expect(existing).toHaveLength(12);
+      for (const abbreviation of ['mg', 'mm']) {
+        expect(existing).toContainEqual(expect.objectContaining({ abbreviation, builtin: false, ratio: 2 }));
+      }
+      const old = existing.find((u: { abbreviation: string }) => u.abbreviation === 'mg');
+      await api(c, c).post('/stock/units/' + old.id + '/archive').expect(200);
+      expect(await list()).toContainEqual(expect.objectContaining({ abbreviation: 'mg', builtin: true, ratio: 0.001 }));
+      await api(c, c).post('/stock/units/' + old.id + '/restore').expect(409);
+    });
+
+    it('on iki hazır birim bir kez oluşur; özel birim eklenir, hazır birimin oranı değişmez', async () => {
       const first = await api(A).get('/stock/units').expect(200);
       expect(first.body.canManage).toBe(true);
-      expect(first.body.items).toHaveLength(10);
+      expect(first.body.items).toHaveLength(12);
       expect(first.body.items.every((u: any) => u.builtin)).toBe(true);
+      expect(first.body.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ abbreviation: 'mg', family: 'WEIGHT', ratio: 0.001 }),
+        expect.objectContaining({ abbreviation: 'mm', family: 'LENGTH', ratio: 0.1 }),
+      ]));
+      await api(A).post('/stock/units').send({ name: 'Deneme', abbreviation: 'MG', family: 'PIECE', ratio: 3 }).expect(409);
       const again = await api(A).get('/stock/units').expect(200);
       expect(again.body.items.map((u: any) => u.id)).toEqual(first.body.items.map((u: any) => u.id));
       unit = Object.fromEntries(first.body.items.map((u: any) => [u.abbreviation, u.id]));
@@ -801,7 +825,7 @@ describe('stok', () => {
       expect(levels.body.items).toEqual([]);
       expect(levels.body.warehouses).toHaveLength(1);
       expect((await api(B, B).get('/stock/movements').expect(200)).body.count).toBe(0);
-      expect((await api(B, B).get('/stock/units').expect(200)).body.items).toHaveLength(10);
+      expect((await api(B, B).get('/stock/units').expect(200)).body.items).toHaveLength(12);
       await api(B, B).get(`/stock/products/${un}`).expect(404);
       await api(B, B).get('/stock/products').query({ businessId: A.businessId }).expect(404);
       await api(B, B).patch(`/stock/products/${un}`).send({ name: 'Ele geçti' }).expect(404);
@@ -809,6 +833,8 @@ describe('stok', () => {
       await api(B, B).post('/stock/reset').send({ warehouseId: merkezDepo, confirm: 'SIFIRLA', reason: 'Başka hesap denemesi' }).expect(404);
       const bDepo = levels.body.warehouses[0].id;
       const bUnits = (await api(B, B).get('/stock/units').expect(200)).body.items;
+      expect(bUnits.find((u: { abbreviation: string }) => u.abbreviation === 'mg').id).not.toBe(unit.mg);
+      await api(B, B).patch('/stock/units/' + unit.mm).send({ name: 'Yabancı' }).expect(404);
       // Kendi deposuna başka hesabın ürünüyle giriş yapamaz.
       await api(B, B).post('/stock/entries').send({ warehouseId: bDepo, lines: [{ productId: un, quantity: 1, unitId: bUnits[0].id }] }).expect(400);
       expect(await level(merkezDepo, un)).toBe(1000);
@@ -817,7 +843,7 @@ describe('stok', () => {
     it('hesap dökümünde stok kayıtları yer alır; fotoğraf anahtarı yer almaz', async () => {
       const exp = await api(A).get('/account/export').expect(200);
       const s = exp.body.stock;
-      expect(s.units.length).toBe(11);
+      expect(s.units.length).toBe(13);
       expect(s.warehouses.length).toBe(4);
       expect(s.products.find((p: any) => p.id === un).barcodes).toEqual(['8690000000017', '8690000000024']);
       expect(s.movements.length).toBeGreaterThan(30);

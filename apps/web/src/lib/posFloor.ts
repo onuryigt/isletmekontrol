@@ -85,6 +85,9 @@ export interface PosSettingsValues {
   fastPayment: boolean;
   /** Ödeme ekranında tutar alanı: kalan tutarla dolu ya da boş. */
   defaultPaymentAmount: 'REMAINING' | 'EMPTY';
+  /** Yalnız işletme katmanında. */
+  mobileTips: boolean;
+  breakQr: boolean;
   tipsEnabled: boolean;
   /** Bahşiş yüzdeleri (tam yüzde). */
   tipPresets: number[];
@@ -141,6 +144,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   autoCloseOnPaid: true,
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
+  mobileTips: false,
+  breakQr: true,
   tipsEnabled: true,
   tipPresets: [5, 10, 15],
   payRequiresSaved: false,
@@ -191,6 +196,8 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'confirmPayment', label: 'Ödemeden önce onay sor', hint: 'Ödeme düğmesinden sonra "Emin misiniz?" sorulur.', group: 'Ödeme' },
   { key: 'fastPayment', label: 'Hızlı ödeme düğmeleri', hint: 'Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.', group: 'Ödeme' },
   { key: 'defaultPaymentAmount', label: 'Ödeme tutarının başlangıcı', hint: 'Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.', group: 'Ödeme' },
+  { key: 'breakQr', label: 'Satış terminalinde mola QR kodu', hint: 'PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.', group: 'Cihaz' },
+  { key: 'mobileTips', label: 'Mobil menüde bahşiş öner', hint: 'Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.', group: 'Ödeme' },
   { key: 'tipsEnabled', label: 'Bahşiş alınır', hint: 'Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.', group: 'Ödeme' },
   { key: 'tipPresets', label: 'Bahşiş yüzdeleri', hint: 'Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).', group: 'Ödeme' },
   { key: 'payRequiresSaved', label: 'Ödemeye geçmeden önce kalemler kaydedilmiş olmalı', hint: 'Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.', group: 'Ödeme' },
@@ -204,14 +211,10 @@ export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
 export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: 'Son siparişten', OPENED: 'Masa açılışından' };
 
-/**
- * D3-6: Kardo'da olup davranışı sonraki aşamada gelecek ayarlar. Panelde
- * "Yakında" rozetiyle, pasif görünür (Kardo kullanıcısı aradığında bulsun);
- * sunucuya gönderilmez.
- */
-export const SETTING_SOON: { key: string; label: string; hint: string; group: 'Akış' | 'Masa' | 'Cihaz'; stage: string }[] = [
-  { key: 'orderBellNumber', label: 'Sipariş zil numarası tanımla', hint: 'Gel-al ve self serviste siparişe zil (çağrı cihazı) numarası sorulur.', group: 'Akış', stage: 'POS-6' },
-  { key: 'billPrintColor', label: 'Hesap yazdırılınca masa rengi', hint: 'Hesap fişi basılınca masa 5 dk gri görünür. Bugün "Hesap iste" masayı "Hesap istendi" yapar ve renk zamanlayıcısı nötr olur.', group: 'Masa', stage: 'POS-6' },
+// Yazdırma tercihleri işletmenin yazdırma sayfasında yönetilir.
+export const PRINT_LINKS = [
+  { key: 'orderBellNumber', label: 'Sipariş zil numarası tanımla', hint: 'Numara sorulması için zil numarasını Elle olarak seçin.', group: 'Akış' },
+  { key: 'billPrintColor', label: 'Hesap yazdırılınca masa rengi', hint: 'Hesap fişi basılınca masa 5 dakika gri görünür.', group: 'Masa' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
@@ -237,7 +240,7 @@ export interface TerminalSettings {
   source: Record<SettingKey, SettingSource>;
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
-  can?: { takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
+  can?: { assistant?: boolean; takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
   /** POS-10a/10b: işletmenin çevrimdışı satış ayarı (eski sunucuda yok). */
   offline?: OfflineSettings;
 }

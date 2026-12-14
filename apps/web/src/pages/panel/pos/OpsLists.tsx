@@ -85,7 +85,13 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const [editing, setEditing] = useState<OpsDiscount | 'new' | null>(null);
   const [archiving, setArchiving] = useState<OpsDiscount | null>(null);
   const patch = useAccountMutation((api, v: { id: string; body: Record<string, unknown> }) => api.patch(`/pos/ops/discounts/${v.id}`, v.body), POS_OPS_INVALIDATE);
-  const all = [...data.discounts].sort(bySort);
+  const [sort, setSort] = useState('default');
+  const typeLabel = (d: OpsDiscount) => d.type === 'PERCENT' ? 'Yüzde' : 'Tutar';
+  const all = [...data.discounts].sort((a, b) => {
+    if (sort === 'default') return bySort(a, b);
+    const type = sort.startsWith('type') ? typeLabel(a).localeCompare(typeLabel(b), 'tr') : 0;
+    return (sort.endsWith('Desc') ? -1 : 1) * (type || a.name.localeCompare(b.name, 'tr'));
+  });
   const live = all.filter((d) => !d.archived);
   const archived = all.filter((d) => d.archived);
   const roleName = new Map((data.roles ?? []).map((r) => [r.id, r.name]));
@@ -209,6 +215,13 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
         </Alert>
       )}
       <ErrorAlert error={archiving ? null : patch.error} />
+      <TextField select size="small" label="İndirim sırası" value={sort} onChange={e => setSort(e.target.value)} sx={{ minWidth: 200, mr: 2, mb: 1 }}>
+        <MenuItem value="default">Varsayılan sıra</MenuItem>
+        <MenuItem value="name">Ad A–Z</MenuItem>
+        <MenuItem value="nameDesc">Ad Z–A</MenuItem>
+        <MenuItem value="type">Tür · önce tutar</MenuItem>
+        <MenuItem value="typeDesc">Tür · önce yüzde</MenuItem>
+      </TextField>
       <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={`Arşivi göster${archived.length ? ` (${archived.length})` : ''}`} sx={{ mb: 1, minHeight: 44 }} />
       {live.length === 0 ? (
         <EmptyState

@@ -112,6 +112,24 @@ describe('Giriş-çıkış ekranı', () => {
     return d.toISOString();
   };
 
+  it('çıkışı henüz yapılmayan kişiyi içeride gösterir, açık süreyi net toplama katmaz', async () => {
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [
+          rec({ personName: 'Deneme Görevlisi', plan: plan(), clockOutAt: null, missingClockOut: false, netMinutes: 481 }),
+        ],
+        'GET /attendance/missed': [],
+        'GET /attendance/breaks': { rows: [], people: [] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Giriş-çıkış kayıtları' });
+    expect(within(table).getByText('İçeride')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Şu an içeride' })).toHaveTextContent('1 kişi');
+    expect(screen.getByRole('region', { name: 'Bu aralıkta net çalışma' })).toHaveTextContent('0 dk');
+  });
+
   it('kaydı vardiyasıyla gösterir: geç giriş, erken çıkış, vardiyasız; gelmeyenler ayrı', async () => {
     const shift = { shiftId: 's1', startsAt: day(9), endsAt: day(17) };
     renderApp('/panel/giris-cikis', {

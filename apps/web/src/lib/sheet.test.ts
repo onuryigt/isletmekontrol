@@ -103,6 +103,10 @@ describe('Excel', () => {
     const asFile = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length, arrayBuffer: async () => bytes.slice().buffer });
     expect((await readSheetFile(asFile('satis.xlsx', zip)))[1]).toEqual([1001, 46367.5, 150.5, 'Nakit']);
     expect(await readSheetFile(asFile('satis.csv', enc.encode('a;b\n1;2')))).toEqual([['a', 'b'], ['1', '2']]);
+    // A·P-61/06 Aynı dosyada yalnız fiyat aktarımı 15 MB sınırını aşabilir.
+    const large = { ...asFile('liste.csv', enc.encode('a;b\n1;2')), size: 15 * 1024 * 1024 + 1 };
+    await expect(readSheetFile(large)).rejects.toThrow('15 MB');
+    await expect(readSheetFile(large, 'price')).resolves.toEqual([['a', 'b'], ['1', '2']]);
     await expect(readSheetFile(asFile('eski.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])))).rejects.toThrow(/xlsx ya da CSV/);
     await expect(readXlsx(enc.encode('bozuk'))).rejects.toThrow(/xlsx/);
   });

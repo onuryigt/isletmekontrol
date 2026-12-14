@@ -85,6 +85,10 @@ export interface PosTerminal {
   settings?: Partial<import('./posFloor').PosSettingsValues>;
   bridgeTerminalId?: string | null;
   bridgeTerminalName?: string | null;
+  summary?: {
+    timezone: string; cutoff: number; kiosk: boolean; published: boolean;
+    defaultPrinter: string | null; terminalPrinter: string | null; printBridge: string | null; paymentDrawer: boolean;
+  };
 }
 
 /** POST /pos/terminals ve POST /pos/terminals/:id/pairing-code. */
@@ -403,6 +407,7 @@ export interface MenuLinkOptions {
 // ---- Panel: ödeme yöntemleri ----
 
 export interface PosPaymentMethodRow extends PaymentMethodFlags {
+  system?: boolean;
   id: string;
   kind: PaymentKind;
   kindLabel: string;
@@ -562,6 +567,7 @@ export interface SalePackage {
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
+  measuredKg?: number;
   id: string;
   menuItemId: string | null;
   name: string;
@@ -898,10 +904,10 @@ export type TicketCommand =
   | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
   | { type: 'PRINT_BILL'; printerId?: string }
   | { type: 'SET_CALL_NUMBER'; callNumber: string }
-  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
+  | { type: 'ADD_ITEM'; measuredKg?: number; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
-  | { type: 'SET_QUANTITY'; lineId: string; quantity: number }
+  | { type: 'SET_QUANTITY'; measuredKg?: number; lineId: string; quantity: number }
   | { type: 'REMOVE_LINE'; lineId: string }
   | { type: 'SET_CUSTOMER'; customer: string | null }
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
@@ -983,6 +989,11 @@ export function cashSuggestions(due: number, max = 4): number[] {
     if (out.size >= max) break;
   }
   return [...out].sort((a, b) => a - b).slice(0, max);
+}
+
+/** Eksik nakit de seçilebilir. Ödeme penceresi kalan tutarı ayrıca gösterir. */
+export function cashButtons(due: number): number[] {
+  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000])];
 }
 
 /** "%10" */

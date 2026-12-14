@@ -40,6 +40,7 @@ import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFl
 import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
+import { TerminalSummary } from './TerminalSummary';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
 
@@ -65,6 +66,7 @@ export function PosTerminalsPage() {
   const [pairing, setPairing] = useState<PosPairingResponse | null>(null);
   const [renaming, setRenaming] = useState<PosTerminal | null>(null);
   const [revoking, setRevoking] = useState<PosTerminal | null>(null);
+  const [attached, setAttached] = useState('');
   const [storageFailed, setStorageFailed] = useState(false);
   const newCode = useAccountMutation((api, id: string) => api.post<PosPairingResponse>(`/pos/terminals/${id}/pairing-code`, {}), POS_TERMINALS_INVALIDATE);
   const revoke = useAccountMutation((api, id: string) => api.delete(`/pos/terminals/${id}`), POS_TERMINALS_INVALIDATE);
@@ -100,6 +102,7 @@ export function PosTerminalsPage() {
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
             <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />
           </Stack>
+          {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.</Alert>}
           {storageFailed && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               Tarayıcı cihaz anahtarını saklamaya izin vermedi (gizli pencere ya da site verisi kapalı olabilir). Terminal oluştu; bu cihazda {posScreenAddress()} adresini normal pencerede açıp "Yeni kod" ile eşleyin.
@@ -119,9 +122,9 @@ export function PosTerminalsPage() {
             ) : (
               <Stack spacing={1.5} component="ul" aria-label="Terminaller" sx={{ listStyle: 'none', p: 0, m: 0 }}>
                 {list.map((t) => (
-                  <Card key={t.id} component="li" variant="outlined" aria-label={`Terminal ${t.name}`} sx={{ p: 1.5 }}>
+                  <Card key={t.id} component="li" variant="outlined" aria-label={`Terminal ${t.name}`} sx={{ p: 1.5, overflowWrap: 'anywhere', '& button': { minHeight: 44 } }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-                      <Box>
+                      <Box sx={{ minWidth: 0 }}>
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                           <Typography fontWeight={700}>{t.name}</Typography>
                           <StatusBadge status={STATUS[t.status].status} label={STATUS[t.status].label} />
@@ -163,8 +166,10 @@ export function PosTerminalsPage() {
         <CreateDialog
           mode={creating}
           branchId={branch.id}
+          businessName={branch.businessName}
           branchName={branch.name}
           onClose={() => setCreating(null)}
+          onAttached={() => { setCreating(null); setAttached(branch.id); }}
           onPairing={(p) => {
             setCreating(null);
             setPairing(p);
@@ -176,7 +181,8 @@ export function PosTerminalsPage() {
           }}
         />
       )}
-      {pairing && <PairingDialog pairing={pairing} onClose={() => setPairing(null)} />}
+      {pairing && pairing.terminal.branchId === branch?.id && <PairingDialog pairing={pairing} busy={newCode.isPending} error={newCode.error}
+        renew={() => newCode.mutate(pairing.terminal.id, { onSuccess: setPairing })} onClose={() => setPairing(null)} />}
       {renaming && <RenameDialog terminal={renaming} onClose={() => setRenaming(null)} />}
       {tuning && settings.data && <TerminalSettingsDialog terminal={tuning} settings={settings.data} onClose={() => setTuning(null)} />}
       <ConfirmDialog
@@ -198,39 +204,60 @@ function CreateDialog(props: {
   mode: 'code' | 'here';
   branchId: string;
   branchName: string;
+  businessName: string;
   onClose(): void;
+  onAttached(): void;
   onPairing(p: PosPairingResponse): void;
   onPairedHere(r: PosPairHereResponse): void;
 }) {
   const [name, setName] = useState(props.mode === 'here' ? 'Kasa bilgisayarı' : 'Kasa tableti');
+  const [code, enter] = useState('');
+  const attach = useAccountMutation((api, body: object) => api.post('/pos/terminals/attach', body), POS_TERMINALS_INVALIDATE);
+  const [activation, setActivation] = useState('');
+  const confirm = useAccountMutation((api, body: object) => api.post('/pos/terminal/activation/confirm', body), POS_TERMINALS_INVALIDATE);
   const create = useAccountMutation((api, body: object) => api.post<PosPairingResponse>('/pos/terminals', body), POS_TERMINALS_INVALIDATE);
   const here = useAccountMutation((api, body: object) => api.post<PosPairHereResponse>('/pos/terminals/pair-here', body), POS_TERMINALS_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy || !name.trim()) return;
     const body = { branchId: props.branchId, name: name.trim() };
     if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere });
-    else create.mutate(body, { onSuccess: props.onPairing });
+    else if (code.length === 6) attach.mutate({ ...body, code }, { onSuccess: props.onAttached });
+    else if (activation.length === 6) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose });
+    else if (!code && !activation) create.mutate(body, { onSuccess: props.onPairing });
   };
-  const busy = create.isPending || here.isPending;
+  const busy = create.isPending || here.isPending || attach.isPending || confirm.isPending;
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-term-create">{props.mode === 'here' ? 'Bu cihazı terminal yap' : 'Terminal ekle'}</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>
+          <DialogContentText sx={{ mb: 2, overflowWrap: 'anywhere' }}>
+            {props.businessName} ·
+
             {props.mode === 'here'
               ? `Bu tarayıcı ${props.branchName} şubesinin satış terminali olur ve satış ekranı açılır. Personel burada kendi PIN'iyle satış yapar.`
-              : `${props.branchName} şubesine terminal eklenir; tablette girilecek eşleme kodu verilir.`}
+              : `${props.branchName} şubesine terminal eklemek için cihazdaki kodu ilgili alana yazın. Panelden kod almak için iki alanı da boş bırakın.`}
           </DialogContentText>
           <TextField fullWidth autoFocus label="Terminal adı" value={name} onChange={(e) => setName(e.target.value)} required helperText="Örn. Bar kasası, Bahçe tableti" slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Box sx={{ mt: 2 }}>
-            <ErrorAlert error={create.error ?? here.error} />
+            {props.mode === 'code' && <Stack spacing={2}>
+              <TextField fullWidth label="Cihaz kodu (isteğe bağlı)" value={code} disabled={busy || !!activation}
+                onChange={e => enter(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
+                helperText="Cihaz kodu göster ile aldığınız altı haneyi yazın. Sonra cihazda şubeyi doğrulayın." />
+              <TextField fullWidth label="Aktivasyon kodu" value={activation} disabled={busy || !!code}
+                onChange={e => setActivation(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
+                helperText="Aktivasyon kodu üret ile aldığınız altı haneyi yazın. Cihaz otomatik eşlenir." />
+            </Stack>}
+            <ErrorAlert error={attach.error ?? confirm.error ?? create.error ?? here.error} />
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={busy || !name.trim()}>
-            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : 'Ekle ve kod al'}
+          <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
+            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : code ? 'Cihaz kodunu onayla' : activation ? 'Cihazı eşle' : 'Ekle ve kod al'}
           </Button>
         </DialogActions>
       </form>
@@ -238,7 +265,9 @@ function CreateDialog(props: {
   );
 }
 
-function PairingDialog({ pairing, onClose }: { pairing: PosPairingResponse; onClose(): void }) {
+function PairingDialog({ pairing, onClose, renew, busy, error }: {
+  pairing: PosPairingResponse; onClose(): void; renew(): void; busy: boolean; error: unknown;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -250,15 +279,17 @@ function PairingDialog({ pairing, onClose }: { pairing: PosPairingResponse; onCl
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
       <DialogTitle id="pos-pair-title">Eşleme kodu</DialogTitle>
       <DialogContent>
-        <Typography>
-          {pairing.terminal.name} ({pairing.terminal.branchName}) için tablette <strong>{posScreenAddress()}</strong> adresini açın ve bu kodu girin:
+        <Typography sx={{ overflowWrap: 'anywhere' }}>
+          {pairing.terminal.businessName} · {pairing.terminal.name} ({pairing.terminal.branchName}) için tablette <strong>{posScreenAddress()}</strong> adresini açın ve bu kodu girin:
         </Typography>
-        <Typography aria-label="Eşleme kodu" sx={{ fontFamily: 'monospace', fontSize: { xs: 34, sm: 44 }, fontWeight: 700, letterSpacing: 4, textAlign: 'center', my: 3 }}>
+        <Typography aria-label="Eşleme kodu" sx={{ fontFamily: 'monospace', fontSize: { xs: 'clamp(23px, 9vw, 34px)', sm: 44 }, fontWeight: 700, letterSpacing: 4, textAlign: 'center', my: 3 }}>
           {pairing.pairingCode}
         </Typography>
         <Typography role="timer" aria-live="off" sx={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: expired ? 'error.main' : 'text.secondary' }}>
           {expired ? 'Kodun süresi doldu. Yeni kod alın.' : `Kalan süre ${left}`}
         </Typography>
+        {expired && <Button disabled={busy} onClick={renew}>Yeni kod al</Button>}
+        <ErrorAlert error={error} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
           Kod bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse terminal satırından yeni kod alırsınız.
         </Typography>
@@ -329,7 +360,7 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
           onChange={(e) => patch.mutate({ profileId: e.target.value || null })}
           helperText={profile ? ROLE_HINT[profile.role] : 'Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.'}
           slotProps={{ htmlInput: { 'aria-label': `${t.name} profili` } }}
-          sx={{ minWidth: 240, flex: 1 }}
+          sx={{ minWidth: 0, flex: 1 }}
         >
           <MenuItem value="">Profilsiz (kasa)</MenuItem>
           {profiles.map((p) => (
@@ -345,9 +376,9 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
           value={t.bridgeTerminalId ?? ''}
           disabled={patch.isPending || bridges.length === 0}
           onChange={(e) => patch.mutate({ bridgeTerminalId: e.target.value || null })}
-          helperText={bridges.length ? 'Yazıcı ve ÖKC işleri bu terminal üzerinden gider (POS-6/POS-9).' : 'Şubede başka terminal yok.'}
+          helperText={bridges.length ? 'POS köprüsünü seçin. Yazdırma köprüsü Yazıcılar sayfasından seçilir.' : 'Şubede başka terminal yok.'}
           slotProps={{ htmlInput: { 'aria-label': `${t.name} köprü terminali` } }}
-          sx={{ minWidth: 220, flex: 1 }}
+          sx={{ minWidth: 0, flex: 1 }}
         >
           <MenuItem value="">Köprü yok</MenuItem>
           {bridges.map((b) => (
@@ -365,6 +396,7 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         Geçerli: {PREVIEW_KEYS.map((k) => `${SHORT_LABEL[k] ?? k} ${valueText(k, eff[k]).toLocaleLowerCase('tr')}`).join(' · ')}
       </Typography>
+      <TerminalSummary terminal={t} settings={settings} profile={profile} />
     </Box>
   );
 }
@@ -386,7 +418,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
   const unchanged = sameLayer(layer, t.settings ?? {});
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
-      <DialogTitle id="pos-term-settings">{t.name}: bu terminale özel ayarlar</DialogTitle>
+      <DialogTitle id="pos-term-settings" sx={{ overflowWrap: 'anywhere' }}>{t.name}: bu terminale özel ayarlar</DialogTitle>
       <DialogContent dividers>
         <DialogContentText sx={{ mb: 2 }}>
           {profile ? `Bu terminal "${profile.name}" profilini kullanıyor. ` : 'Bu terminalin profili yok; işletme ayarlarını kullanıyor. '}
@@ -397,7 +429,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
           <ErrorAlert error={save.error} />
         </Box>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap' }}>
         <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? `${overrideCount(layer)} ayar bu terminale özel` : 'Özel ayar yok'}</Typography>
         <Button onClick={onClose}>Vazgeç</Button>
         <Button variant="contained" disabled={unchanged || !!problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>

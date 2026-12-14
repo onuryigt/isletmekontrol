@@ -1,6 +1,12 @@
 import type { MyAccess, Scope } from '../api/types';
 
 export type PermissionKey =
+  | 'BOSS_VIEW'
+  | 'PANO_VIEW'
+  | 'POS_ORDER_NOTIFY'
+  | 'POS_PAYMENT_NOTIFY'
+  | 'STOCK_CRITICAL_NOTIFY'
+  | 'STOCK_HANDOVER'
   | 'ACCOUNT_MANAGE'
   | 'ROLE_VIEW'
   | 'ROLE_MANAGE'

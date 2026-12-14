@@ -29,6 +29,10 @@ export const DEFAULT_METHODS: ({ kind: SalePaymentMethod; name: string } & Parti
   { kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ];
 
+/** Önceden kurulmuş işletmelerde de aynı hazır yöntemi tanı. */
+export const systemMethod = (m: { kind: string; name: string }) =>
+  m.kind === 'UNPAID' && m.name === 'Ödenmez';
+
 /** POS-1b: yöntemin davranış bayrakları (satış paketiyle terminale iner; uygulanışı POS-5/6/9). */
 export interface MethodFlags {
   terminalType: TerminalType;
@@ -158,6 +162,7 @@ export class PosPaymentMethodsService {
           id: m.id,
           kind: m.kind,
           kindLabel: PAYMENT_LABEL[m.kind],
+          system: systemMethod(m),
           name: m.name,
           sortOrder: m.sortOrder,
           archived: !!m.archivedAt,
@@ -241,6 +246,9 @@ export class PosPaymentMethodsService {
       this.assertBusiness(access, m.businessId);
       const name = dto.name ?? m.name;
       const kind = dto.kind ?? m.kind;
+      if (systemMethod(m) && (name !== m.name || kind !== m.kind)) {
+        throw new BadRequestException('Sistem yönteminin adı ve türü değiştirilemez.');
+      }
       if (dto.name !== undefined || dto.archived === false) await this.assertUniqueName(tx, m.businessId, name, id);
       const key = shortcutOf(dto);
       if ((key !== undefined || dto.archived === false) && dto.archived !== true) {

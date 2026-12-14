@@ -7,7 +7,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { MAX_ITEM_IMAGE_BYTES } from './catalog-extras';
 import { ImageUpload, PosCatalogToolsService } from './catalog-tools.service';
-import { BulkPriceDto, MenuQueryDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
+import { BulkPriceDto, BarcodeQueryDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -66,8 +66,8 @@ export class PosCatalogToolsController {
   @Post('menu/barcodes/generate')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
-  barcode(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
-    return this.tools.generateBarcode(access, q.businessId);
+  barcode(@CurrentAccess() access: Access, @Query() q: BarcodeQueryDto) {
+    return this.tools.generateBarcode(access, q.businessId, q.format);
   }
 
   @Get('menu/price-list')

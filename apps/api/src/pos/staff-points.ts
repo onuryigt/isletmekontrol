@@ -27,6 +27,8 @@ export function effectivePoints(item: { staffAllowed: boolean; staffPoints: numb
 }
 
 export interface WalletLike {
+  freeItemLimit?: number;
+  freeItemUsed?: number;
   drinkItemId?: string | null;
   drinkDate?: Date | null;
   balance: number;
@@ -128,12 +130,34 @@ const todayOf = async (tx: Tx, branchId: string, now = new Date()) => {
   return dayIn(now, b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul');
 };
 
-// Günlük hak bir tam ürünü kapsar. Kalan adetler normal puanla alınır.
-export function drinkPlan(w: WalletLike | null, today: string, items: Pick<StaffItem, 'menuItemId' | 'pointsEach' | 'quantity' | 'points'>[]) {
-  const index = w?.drinkItemId && w.drinkDate?.toISOString().slice(0, 10) !== today
-    ? items.findIndex((i) => i.menuItemId === w.drinkItemId && i.quantity >= 1 && i.pointsEach > 0) : -1;
-  const saved = items[index]?.pointsEach ?? 0;
-  return { index, saved, required: items.reduce((n, item) => n + item.points, 0) - saved };
+// Sınır ve tüketim işletme ile kişi başına tutulur.
+export function freeItemsToday(w: WalletLike | null, today: string) {
+  const limit = w?.freeItemLimit ?? 1;
+  const used = w?.drinkDate?.toISOString().slice(0, 10) === today ? w.freeItemUsed ?? 1 : 0;
+  const left = w?.drinkItemId ? Math.max(0, limit - used) : 0;
+  return { freeItemLimit: limit, freeItemUsed: used, freeItemLeft: left, drinkUsed: !!w?.drinkItemId && !left };
+}
+
+type PointLine = Pick<StaffItem, 'menuItemId' | 'pointsEach' | 'quantity' | 'points'>;
+
+/** Aynı ürün birkaç satıra bölünse de günlük haktan yalnız tam adetler düşer. */
+export function freeItemPlan(w: WalletLike | null, today: string, items: PointLine[]) {
+  const { freeItemLeft, freeItemUsed } = freeItemsToday(w, today);
+  let left = freeItemLeft;
+  const cuts = items.map((item) => {
+    if (!left || item.menuItemId !== w?.drinkItemId || !(item.pointsEach > 0)) return 0;
+    const count = Math.max(0, Math.min(left, Math.floor(item.quantity), Math.floor(item.points / item.pointsEach)));
+    left -= count;
+    return count * item.pointsEach;
+  });
+  const count = freeItemLeft - left;
+  const saved = cuts.reduce((n, cut) => n + cut, 0);
+  return { cuts, count, used: freeItemUsed + count, saved, required: items.reduce((n, item) => n + item.points, 0) - saved };
+}
+
+export function drinkPlan(w: WalletLike | null, today: string, items: PointLine[]) {
+  const { cuts, saved, required } = freeItemPlan(w, today, items);
+  return { index: cuts.findIndex((cut) => cut > 0), saved, required };
 }
 
 /** Personel puanıyla ödeme: puanı düşer, harcama hareketini yazar. */
@@ -166,8 +190,8 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE account_id=$1::uuid AND business_id=$2::uuid AND membership_id=$3::uuid FOR UPDATE', ctx.accountId, ticket.businessId, staff.membershipId);
   const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: ticket.businessId, membershipId: staff.membershipId } } });
   const today = await todayOf(tx, ticket.branchId);
-  const { index, saved, required: need } = drinkPlan(wallet, today, items);
-  if (saved) items[index].points -= saved;
+  const { cuts, count, used, saved, required: need } = freeItemPlan(wallet, today, items);
+  items.forEach((item, i) => { item.points -= cuts[i]; });
   if (purchase && purchase.approvedPoints !== null && purchase.approvedPoints !== need) {
     throw new UnprocessableEntityException('Günlük hak değişti. Yeni QR ile onay alın.');
   }
@@ -177,7 +201,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   }
   if (wallet) {
     const s = walletToday(wallet, today);
-    await tx.posStaffPoints.update({ where: { id: wallet.id }, data: { ...(saved ? { drinkDate: new Date(today) } : {}), balance: { decrement: split.balance }, dailyUsed: s.dailyUsed + split.daily, dailyDate: new Date(`${today}T00:00:00.000Z`) } });
+    await tx.posStaffPoints.update({ where: { id: wallet.id }, data: { ...(saved ? { drinkDate: new Date(today), freeItemUsed: used } : {}), balance: { decrement: split.balance }, dailyUsed: s.dailyUsed + split.daily, dailyDate: new Date(`${today}T00:00:00.000Z`) } });
   }
   await tx.posStaffPointTx.create({
     data: {
@@ -187,7 +211,8 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
       membershipId: staff.membershipId,
       staffName: staff.name,
       kind: 'SPEND',
-      drinkItemId: saved ? items[index].menuItemId : null,
+      drinkItemId: saved ? wallet?.drinkItemId : null,
+      freeItemCount: count,
       points: -split.balance,
       dailyPoints: split.daily,
       ticketId: ticket.id,
@@ -221,9 +246,11 @@ export async function reverseStaffPointsPayment(tx: Tx, ctx: Pick<StaffCtx, 'acc
   const today = spend.branchId ? await todayOf(tx, spend.branchId) : null;
   const sameDay = !!day && day === today && wallet?.dailyDate?.toISOString().slice(0, 10) === today;
   if (wallet) {
+    const restored = sameDay && full && spend.drinkItemId && wallet.drinkDate?.toISOString().slice(0, 10) === today
+      ? Math.max(0, wallet.freeItemUsed - spend.freeItemCount) : null;
     await tx.posStaffPoints.update({
       where: { id: wallet.id },
-      data: { ...(sameDay && full && spend.drinkItemId ? { drinkDate: null } : {}), balance: { increment: fromBalance }, ...(sameDay ? { dailyUsed: Math.max(0, wallet.dailyUsed - fromDaily) } : {}) },
+      data: { ...(restored !== null ? { freeItemUsed: restored, drinkDate: restored ? wallet.drinkDate : null } : {}), balance: { increment: fromBalance }, ...(sameDay ? { dailyUsed: Math.max(0, wallet.dailyUsed - fromDaily) } : {}) },
     });
   }
   if (full) await tx.posStaffPointTx.update({ where: { id: spend.id }, data: { reversedAt: new Date() } });

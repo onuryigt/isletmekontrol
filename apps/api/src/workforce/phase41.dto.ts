@@ -68,6 +68,7 @@ export class EffectiveAllowanceQueryDto {
 
 export class UpdateAttendancePolicyDto {
   @IsUUID() businessId: string;
+  @IsOptional() @IsBoolean() breaksEnabled?: boolean;
   @IsOptional() @IsBoolean() breakNotifyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(30) @Max(720) forgottenBreakMinutes?: number;
   @IsOptional() @IsBoolean() breakBlockOnExhausted?: boolean;

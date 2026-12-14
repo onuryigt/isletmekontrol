@@ -9,6 +9,7 @@ import { KitchenHookArgs, setKitchenHook } from '../kitchen/kitchen-hook';
 import { PosKitchenService } from '../kitchen/kitchen.service';
 import { membersWithAccess } from '../members';
 import { StaffCtx } from '../pos-auth.service';
+import { bridgeStatus } from '../bridge-status';
 import { PosBridgeRegistry } from '../printing/bridge-registry';
 import { terminalSettings } from '../profiles.service';
 import { undoPeer } from '../ticket-ops';
@@ -51,6 +52,10 @@ export class FiscalService implements OnApplicationBootstrap {
     setKitchenHook(async a => { await this.onTicket(a); await this.kitchen.hook(a); });
   }
 
+  bridgeStatus(tx: Tx, c: Actor) {
+    return bridgeStatus(tx, this.bridges, c);
+  }
+
   async route(tx:Tx, c:Actor, cfg:PosFiscalConfig, state:State = null) {
     const settings = c.terminalId ? await terminalSettings(tx,c.terminalId) : null;
     const terminalId = settings?.bridge?.id ?? c.terminalId ?? null;
@@ -60,9 +65,13 @@ export class FiscalService implements OnApplicationBootstrap {
       : devices.find(d => d.terminalId === terminalId) ?? devices.find(d => !d.terminalId);
     const mode = (cfg.profiles as Record<string,string>)[settings?.profile?.id ?? ''] ?? cfg.fiscalOnSend;
     const active = device && (cfg.integration === 'AUTO' || cfg.integration === device.brand || state?.deviceId === device.id);
-    const bridge = settings?.bridge && this.bridges.get(settings.bridge.id);
-    const bridgeOnline = settings?.bridge ? !!bridge && bridge.accountId === c.accountId && bridge.branchId === c.branchId && this.bridges.isOnline(bridge) : null;
-    return {bridgeOnline, device:active ? device : undefined, mode, single:state?.single ?? settings?.settings.singleFiscalReceipt ?? true, terminalId};
+    const signal = this.signal(c, settings?.bridge?.id);
+    return {...signal, device:active ? device : undefined, mode, single:state?.single ?? settings?.settings.singleFiscalReceipt ?? true, terminalId};
+  }
+
+  signal(c: Actor, id?: string) {
+    const bridgeRemainingMs = id ? this.bridges.signalRemaining(c, id) : null;
+    return { bridgeRemainingMs, bridgeOnline: bridgeRemainingMs == null ? null : bridgeRemainingMs > 0 };
   }
 
   problem(d:PosFiscalDevice, cfg:PosFiscalConfig, terminalId?:string|null):keyof typeof errors|null {

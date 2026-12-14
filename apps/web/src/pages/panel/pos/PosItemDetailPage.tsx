@@ -12,6 +12,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
+  Alert,
   Box,
   Button,
   Grid,
@@ -500,6 +501,9 @@ export function BarcodesCard({ businessId, item, canEdit }: { businessId: string
   const [saved, setSaved] = useState(false);
   const generateRef = useRef<(() => void) | null>(null);
   const save = useAccountMutation((api, body: object) => api.patch(`/pos/menu/items/${item.id}`, body), POS_MENU_INVALIDATE);
+  const [removeMain, setRemoveMain] = useState(false);
+  const emptyMain = !main.trim() && !removeMain && (!!item.barcode || !!main);
+  const emptyExtra = extras.some((b) => !b.trim());
   const clean = extras.map((b) => b.trim()).filter(Boolean);
   const dirty = main.trim() !== (item.barcode ?? '') || clean.length !== (item.barcodes ?? []).length || clean.some((b, i) => b !== item.barcodes[i]);
   const all = [item.barcode, ...(item.barcodes ?? [])].filter((b): b is string => !!b);
@@ -519,11 +523,16 @@ export function BarcodesCard({ businessId, item, canEdit }: { businessId: string
             }
           }}
         >
-          <BarcodesField businessId={businessId} main={main} onMain={setMain} extras={extras} onExtras={setExtras} taken={barcodeTaken(save.error)} generateRef={generateRef} />
+          <BarcodesField businessId={businessId} main={main} onMain={value => { setMain(value); setRemoveMain(false); }} extras={extras} onExtras={setExtras} taken={barcodeTaken(save.error)} generateRef={generateRef} />
+          {emptyMain && <Alert severity="error" action={item.barcode &&
+            <Button color="inherit" onClick={() => setRemoveMain(true)}>Asıl barkodu kaldır</Button>}>
+            Barkod boş olamaz. Barkod girin veya yeni bir barkod üretin.
+          </Alert>}
+          {emptyExtra && <Alert severity="error">Ek barkod boş olamaz. Barkod girin veya boş satırı silin.</Alert>}
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} alignItems="center">
             <Button
               variant="contained"
-              disabled={!dirty || save.isPending}
+              disabled={!dirty || emptyMain || emptyExtra || save.isPending}
               onClick={() => {
                 setSaved(false);
                 save.mutate({ barcode: main.trim() || null, barcodes: clean }, { onSuccess: () => setSaved(true) });

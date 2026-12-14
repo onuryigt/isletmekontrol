@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PosShortcuts } from './pos/Shortcuts';
 import { Pressable, Text, View } from 'react-native';
 
 import type { DailyOverview, DayFigures } from '../../api/types';
@@ -188,6 +189,7 @@ export function SalesSummaryBody({ initialBranchId }: { initialBranchId?: string
         />
       ) : null}
       <DayStepper day={shownDay} onChange={setDay} label={label} />
+      <PosShortcuts branchId={validBranch} />
       <ErrorBanner error={overview.error ?? branches.error} />
       {overview.isPending ? (
         <Loading />

@@ -46,6 +46,7 @@ export const SETUP_STEPS = [
 ];
 
 export interface PushInput {
+  displayId?: string;
   ticketId?: string | null;
   mode: DisplayMode;
   qr?: string | null;
@@ -69,7 +70,16 @@ export class PosCustomerDisplayService {
     return this.db.run({ accountId: ctx.accountId }, async tx => {
       const pref = await tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } });
       const info = await tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true } });
+      const links = await tx.posCustomerDisplay.findMany({
+        where: { accountId: ctx.accountId, branchId: ctx.branchId, sourceTerminalId: ctx.terminalId },
+        select: { terminalId: true },
+      });
+      const displays = await tx.posTerminal.findMany({
+        where: { accountId: ctx.accountId, branchId: ctx.branchId, revokedAt: null, id: { in: links.map(l => l.terminalId) } },
+        select: { id: true, name: true }, orderBy: { name: 'asc' },
+      });
       return {
+        displays,
         business: { name: ctx.businessName },
         showTicket: effectivePrintSettings(pref?.settings).customerDisplayTicket,
         slides: await activeSlides(tx, ctx.businessId, ctx.branchId),
@@ -176,17 +186,27 @@ export class PosCustomerDisplayService {
       if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', 'Adisyon gösterilecekse adisyon seçin.');
       const data: Record<string, unknown> = {};
       if (dto.mode === 'PAYING' && dto.qr) data.qr = { value: dto.qr, expiresAt: new Date(Date.now() + PAYMENT_QR_TTL_MS).toISOString() };
-      const displays = await tx.posCustomerDisplay.findMany({ where: { sourceTerminalId: ctx.terminalId }, select: { terminalId: true } });
+      const source = { accountId: ctx.accountId, branchId: ctx.branchId, sourceTerminalId: ctx.terminalId };
+      const displays = await tx.posCustomerDisplay.findMany({ where: source, select: { terminalId: true } });
+      if (dto.displayId) {
+        if (!displays.some(d => d.terminalId === dto.displayId) ||
+            !await tx.posTerminal.count({ where: { id: dto.displayId, accountId: ctx.accountId, branchId: ctx.branchId, revokedAt: null } }) ||
+            (await terminalSettings(tx, dto.displayId)).role !== 'CUSTOMER_DISPLAY') throw new NotFoundException('Bağlı ekran bulunamadı.');
+        await tx.posCustomerDisplay.updateMany({
+          where: { ...source, terminalId: { not: dto.displayId } },
+          data: { mode: 'IDLE', ticketId: null, data: Prisma.DbNull },
+        });
+      }
       if (displays.length) {
         await tx.posCustomerDisplay.updateMany({
-          where: { sourceTerminalId: ctx.terminalId },
+          where: dto.displayId ? { ...source, terminalId: dto.displayId } : source,
           data: { mode: dto.mode, ticketId: dto.mode === 'IDLE' ? null : (dto.ticketId ?? null), data: data as Prisma.InputJsonValue },
         });
       }
       return displays.map((d) => d.terminalId);
     });
     if (res.length) this.events.publish(res, { type: 'state', mode: dto.mode });
-    return { displays: res.length, mode: dto.mode, qrExpiresInSec: dto.mode === 'PAYING' && dto.qr ? PAYMENT_QR_TTL_MS / 1000 : null };
+    return { displays: dto.displayId ? 1 : res.length, mode: dto.mode, qrExpiresInSec: dto.mode === 'PAYING' && dto.qr ? PAYMENT_QR_TTL_MS / 1000 : null };
   }
 
   // ---- Panel: ekran ↔ satış terminali ----

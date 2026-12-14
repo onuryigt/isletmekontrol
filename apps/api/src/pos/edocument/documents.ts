@@ -6,7 +6,7 @@ import { PosReceiptsService, ReceiptScope } from '../printing/receipts.service';
 import { validateTaxId } from '../tax-id';
 import { priceOf } from '../pricing';
 import { allocate, vatOf } from '../money';
-import { DocumentDto, Mapping } from './fiscal.dto';
+import { DocumentDto, Mapping, RecipientDto } from './fiscal.dto';
 import { fail, FiscalLine, MemoryOutgoing, sum } from './drivers';
 
 export const json = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v));
@@ -62,6 +62,17 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
   });
 }
 
+export function recipientName(kind: 'TCKN' | 'VKN', dto: RecipientDto & { name?: string }, partyName?: string) {
+  if (kind === 'TCKN') {
+    const firstName = dto.firstName?.trim(), middleName = dto.middleName?.trim() || undefined, lastName = dto.lastName?.trim();
+    if (!firstName || !lastName) fail(422, 'BUYER_NAME', 'Ad ve soyadı ayrı ayrı girin.');
+    return { firstName, middleName, lastName, name: [firstName, middleName, lastName].filter(Boolean).join(' ') };
+  }
+  const title = (partyName ?? dto.title ?? dto.name)?.trim();
+  if (!title) fail(422, 'BUYER_NAME', 'Şirket unvanını girin.');
+  return { title, name: title };
+}
+
 export const windowStart = (now: Date) => new Date(now.getTime() - 48 * 3600000);
 export function paymentMap(t: Pick<Ticket,'payments'>, mappings: Mapping[]) {
   return t.payments.map(p => {
@@ -94,9 +105,39 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
   async lookup(tx: Tx, s: Scope, raw: string) {
     const parsed = validateTaxId(raw);
     if (!parsed.ok) fail(422, 'TAX_ID_INVALID', parsed.message);
-    const party = await tx.ledgerParty.findFirst({ where: { businessId:s.businessId, archivedAt:null, taxId:parsed.value, OR:[{isCustomer:true},{posAccount:true}] },
+    const business = await tx.business.findFirst({ where: { accountId: s.accountId, id: s.businessId, archivedAt: null }, select: { city: true } });
+    if (!business) throw new NotFoundException('İşletme bulunamadı.');
+    const saved = await tx.posFiscalBuyer.findFirst({
+      where: { accountId: s.accountId, businessId: s.businessId, taxId: parsed.value }, select: { details: true },
+    });
+    const party = await tx.ledgerParty.findFirst({ where: { accountId:s.accountId, businessId:s.businessId, archivedAt:null, taxId:parsed.value, OR:[{isCustomer:true},{posAccount:true}] },
       select: { id:true, name:true, city:true, taxOffice:true, posAccount:true } });
-    return { taxId:parsed.value, kind:parsed.kind, taxpayer:this.driver.taxpayer(parsed.value), party };
+    return { taxId:parsed.value, kind:parsed.kind, taxpayer:this.driver.taxpayer(parsed.value), party,
+      businessCity: business.city, saved: saved?.details ?? null };
+  }
+
+  private async recipient(tx: Tx, s: Scope, dto: RecipientDto, who: Awaited<ReturnType<SalesDocuments['lookup']>>) {
+    const office = dto.officeId ? await tx.posTaxOffice.findFirst({ where: { accountId: s.accountId, id: dto.officeId } }) : null;
+    if (dto.officeId && !office) throw new NotFoundException('Vergi dairesi bulunamadı.');
+    const city = dto.city?.trim() || office?.city || who.party?.city || who.businessCity || undefined;
+    if (office && office.city.toLocaleLowerCase('tr') !== city?.toLocaleLowerCase('tr')) fail(422, 'BUYER_OFFICE', 'Vergi dairesi seçilen şehirde değil.');
+    return {
+      taxId: who.taxId, ...recipientName(who.kind, dto, who.party?.name),
+      phone: dto.phone || undefined, email: dto.email || undefined, city,
+      district: dto.district?.trim() || undefined, country: dto.country?.trim() || undefined, address: dto.address?.trim() || undefined,
+      officeId: office?.id, office: office?.name ?? who.party?.taxOffice ?? undefined, officeCode: office?.code ?? undefined,
+    };
+  }
+
+  async saveBuyer(tx: Tx, s: Scope, dto: RecipientDto) {
+    const who = await this.lookup(tx, s, dto.taxId);
+    const saved = await this.recipient(tx, s, dto, who);
+    const key = { accountId: s.accountId, businessId: s.businessId, taxId: who.taxId };
+    const details = json(saved);
+    await tx.posFiscalBuyer.upsert({
+      where: { accountId_businessId_taxId: key }, create: { ...key, details }, update: { details },
+    });
+    return { ...who, saved };
   }
 
   async issue(tx: Tx, s: Scope, id: string, dto: DocumentDto) {
@@ -107,12 +148,8 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     if (t.status !== (addition ? 'OPEN' : 'PAID') || !t.lines.length) throw new ConflictException('e-Adisyon açık, fatura ödenmiş adisyon ister.');
     const partyId = t.partyId ?? t.payments.find(p => p.partyId)?.partyId;
     if (partyId && partyId !== who.party?.id) throw new ConflictException('Adisyonun cari müşterisini seçin.');
-    if (dto.kind === 'INVOICE' && (!who.party || !who.taxpayer)) throw new ConflictException('Kayıtlı e-Fatura müşterisi seçin.');
-    const office = dto.officeId ? await tx.posTaxOffice.findUnique({ where:{id:dto.officeId} }) : null;
-    if (dto.officeId && !office) throw new NotFoundException();
-    const name = who.party?.name ?? dto.name?.trim();
-    if (!name) fail(422,'BUYER_NAME','Alıcı adını girin.');
-    const buyer = { taxId:who.taxId, name, city:office?.city ?? who.party?.city ?? undefined, office:office?.name ?? who.party?.taxOffice ?? undefined };
+    if (dto.kind === 'INVOICE' && ((!who.party && !who.saved) || !who.taxpayer)) throw new ConflictException('Kayıtlı e-Fatura müşterisi seçin.');
+    const buyer = await this.recipient(tx, s, dto, who);
     const {accountId,branchId,businessId} = s;
     const key = (addition ? 'addition:' : 'invoice:') + id;
     const where = { accountId_key:{accountId,key} };

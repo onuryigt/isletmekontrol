@@ -250,3 +250,80 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     expect(api.find('PATCH', `/pos/terminals/${T2}`)[0].body).toEqual({ settings: null });
   });
 });
+
+describe('E15 · işletme ayarı ve şube özeti', () => {
+  it('X-08/05,12 · arama ve yalnız değişenler taslağı korur, iki tercih birlikte kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const q = section.getByLabelText('Ayar ara');
+    await user.type(q, 'mola');
+    await user.click(section.getByLabelText('Satış terminalinde mola QR kodu'));
+    await user.clear(q);
+    await user.type(q, 'mobil');
+    await user.click(section.getByLabelText('Mobil menüde bahşiş öner'));
+    await user.clear(q);
+    await user.click(section.getByLabelText('Yalnız bu düzeyde değişenler'));
+    expect(section.getByRole('status', { name: '' })).toHaveTextContent('2 ayar');
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ breakQr: false, mobileTips: true }));
+  });
+
+  it('§7/15 · şube, profil, kaynak ve geçerli değer tek dokunuşta, yabancı şube gizli', async () => {
+    const user = userEvent.setup();
+    renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { orderBell: true }, effective: { ...DEFAULT_SETTINGS, orderBell: true } }),
+      'GET /pos/terminals': [
+        terminal({ name: 'Salon', profileId: P1, settings: { afterOrder: 'STAY' },
+          summary: { timezone: 'UTC', cutoff: 4, kiosk: true, published: false, defaultPrinter: 'Ana', terminalPrinter: 'Yan',
+            printBridge: 'Deneme', paymentDrawer: false } }),
+        terminal({ id: T2, branchId: 'başka', name: 'Gizli' }),
+      ],
+    }) });
+    await user.click(await screen.findByText('Şube ve terminal özeti'));
+    const summary = within(screen.getByRole('region', { name: 'Geçerli ayarlar' }));
+    expect(screen.queryByText('Gizli')).toBeNull();
+    expect(summary.getByRole('link', { name: 'Ayarlar ve profiller' })).toHaveAttribute('href', SETTINGS_PATH + '?isletme=' + BUSINESS_ID);
+    expect(summary.getByText(/Gün başlangıcı/)).toHaveTextContent('04:00 · QR menü Kapalı · Kiosk Açık');
+    expect(summary.getByText(/Gün başlangıcı/)).toHaveTextContent('Terminal yazıcısı · Yan');
+    expect(summary.getByText('30 sn').parentElement).toHaveTextContent('Profil');
+    expect(summary.getByText('Adisyonda kal').parentElement).toHaveTextContent('Terminal');
+    expect(summary.getByText('Yeni siparişte zil').parentElement).toHaveTextContent('İşletme');
+    await user.click(summary.getByLabelText('Yalnız işletmeden farklı değerler'));
+    expect(summary.queryByText('Yeni siparişte zil')).toBeNull();
+    await user.type(summary.getByLabelText('Özette ara'), 'profil');
+    expect(summary.queryByText('Adisyonda kal')).toBeNull();
+    expect(summary.getByText('30 sn')).toBeVisible();
+  });
+
+  it('A·P-97/05 · süresi biten panel kodu aynı pencerede yenilenir', async () => {
+    const user = userEvent.setup();
+    let count = 0;
+    renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      [`POST /pos/terminals/${T1}/pairing-code`]: () => ({
+        terminal: terminal(), pairingCode: ++count === 1 ? 'ESKI1234' : 'YENI1234',
+        pairingExpiresAt: new Date(Date.now() + (count === 1 ? -1000 : 300000)).toISOString(),
+      }),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası için yeni kod' }));
+    expect(await screen.findByRole('timer')).toHaveTextContent('Kodun süresi doldu');
+    await user.click(screen.getByRole('button', { name: 'Yeni kod al' }));
+    expect(await screen.findByText('YENI1234')).toBeVisible();
+    expect(screen.getByRole('timer')).toHaveTextContent('Kalan süre');
+  });
+
+  it('A·P-97/10 · cihaz kodunu yalnız seçili şubeye gönderir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({ 'POST /pos/terminals/attach': { id: T2 } }) });
+    await user.click(await screen.findByRole('button', { name: 'Terminal ekle' }));
+    await user.type(screen.getByLabelText('Cihaz kodu (isteğe bağlı)'), '12345');
+    const confirm = screen.getByText('Cihaz kodunu onayla');
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText('Cihaz kodu (isteğe bağlı)'), '6');
+    await user.click(confirm);
+    await waitFor(() => expect(api.find('POST', '/pos/terminals/attach')[0].body).toEqual({ code: '123456', branchId: BRANCH_ID, name: 'Kasa tableti' }));
+    expect(await screen.findByText(/Cihazda işletme ve şubeyi/)).toBeVisible();
+  });
+});

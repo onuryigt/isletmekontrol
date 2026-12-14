@@ -3,7 +3,7 @@
  * ve sıralama, arşivli masa geri alma (409 nedeni), "Bölümler (n)", salon turu
  * (D3-1, D3-5); kroki boyut tutamağı, aksesuar şekli ve aksesuar–masa
  * çakışması, boş ızgara (D3-2, C·P3-04); özel renk (D3-3); renk tabanı
- * (D3-13); "yakında" ayarları (D3-6); tükenen ürünler sayfası (D3-8).
+ * (D3-13); yazdırma ayarları (D3-6); tükenen ürünler sayfası (D3-8).
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -224,7 +224,7 @@ describe('renk: özel renk ve taban (D3-3, D3-13)', () => {
   });
 });
 
-describe('ayarlar: renk tabanı ve "yakında" anahtarları (D3-6, D3-13)', () => {
+describe('ayarlar: renk tabanı ve yazdırma bağlantıları (D3-6, D3-13)', () => {
   const admin = (): PosSettingsAdmin => ({
     business: { id: BUSINESS_ID, name: 'Yılmaz Kafe' },
     settings: {},
@@ -237,15 +237,16 @@ describe('ayarlar: renk tabanı ve "yakında" anahtarları (D3-6, D3-13)', () =>
     profiles: [],
   });
 
-  it('adisyon kapanışı etkin, iki yazıcı anahtarı pasif ve "Yakında" rozetli; renk tabanı değişince yalnız o anahtar gider', async () => {
+  it('adisyon kapanışı etkin, zil ve renk doğrudan yazdırma ayarlarına bağlı; renk tabanı değişince yalnız o anahtar gider', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/ayarlar', { ...signedIn, routes: { ...routes(), 'GET /pos/settings': admin(), 'GET /me/businesses': [{ id: BUSINESS_ID, name: 'Yılmaz Kafe' }], 'PUT /pos/settings': (r: FakeRequest) => ({ ...admin(), settings: r.body.settings }) } });
     const closeTicket = await screen.findByRole('switch', { name: 'Ödeme tamamlanınca adisyonu kapat' });
     expect(closeTicket).toBeEnabled();
-    expect(screen.getByRole('switch', { name: 'Sipariş zil numarası tanımla' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Hesap yazdırılınca masa rengi' })).toBeDisabled();
+    for (const name of [/Sipariş zil numarası tanımla/, /Hesap yazdırılınca masa rengi/]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/panel/satis-ekrani/yazdirma-ayarlari');
+    }
     expect(screen.queryByText('Yakında · POS-5')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Yakında · POS-6')).toHaveLength(2);
+    expect(screen.queryByText('Yakında · POS-6')).not.toBeInTheDocument();
 
     await user.click(screen.getByLabelText('Sayım tabanı'));
     await user.click(await screen.findByRole('option', { name: 'Masa açılışından' }));

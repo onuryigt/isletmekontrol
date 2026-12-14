@@ -258,6 +258,34 @@ export const TOURS: TourDef[] = [
       { target: '[data-tour="salon-save"]', title: '3. Krokiyi kaydedin', text: 'Kaydedince masalar bütün terminallerde hemen görünür. Masa sırasını üstteki listeden değiştirebilirsiniz.' },
     ],
   },
+  {
+    key: 'fiyat-degisiklikleri', path: '/panel/satis-raporlari/price-changes', title: 'Fiyat değişiklikleri',
+    section: 'Satış ve kasa', permission: 'SALES_VIEW', summary: 'Bir dakikada fiyat farkını ve satış adedini inceleyin.',
+    steps: [
+      { target: '[data-tour="rapor-donem"]', title: 'Dönemi seçin', text: 'Bu ayın değişiklikleriyle başlarsınız. İki tarih seçip Tarihi uygula düğmesine basın.' },
+      { target: '[data-tour="rapor-ara"]', title: 'Değişikliği bulun', text: 'Ürün adı, kodu veya fiyatı değiştiren kişiyle arayın.' },
+      { target: '[data-tour="rapor-sonuc"]', title: 'Etkisini inceleyin', text: 'Eski ve yeni fiyatı, farkı ve değişiklikten önceki ve sonraki yedi günde satılan adetleri karşılaştırın.' },
+    ],
+  },
+  {
+    key: 'kalem-dokumu', path: '/panel/satis-raporlari/items', title: 'Kalem dökümü',
+    section: 'Satış ve kasa', permission: 'SALES_VIEW', summary: 'Silinen kalemi bulun ve fişine gidin.',
+    steps: [
+      { target: '[data-tour="rapor-donem"]', title: 'Kalemleri daraltın', text: 'Şubeyi ve tarih aralığını seçin. İkram, indirim ve atık süzgeçlerini birlikte kullanabilirsiniz.' },
+      { target: '[data-tour="kalem-mutfak"]', title: 'Gönderimi kontrol edin', text: 'Masaya eklenmedi ile gönderilmeden silinenleri bulun. Gönderim bilgisi eksik olanları ayrıca süzebilirsiniz.' },
+      { target: '[data-tour="rapor-sonuc"]', title: 'Adisyonu açın', text: 'Fiş numarasının yanındaki gözle ayrıntıyı açın. Fişsiz taslakların satış tutarı sıfırdır.' },
+    ],
+  },
+  {
+    key: 'salon-bolum', path: '/panel/satis-ekrani/salon', title: 'Bölümün yerleşimi',
+    section: 'Satış ve kasa', permission: 'POS_MANAGE', summary: 'Seçili bölümde masa ve aksesuarları yerleştirin.',
+    steps: [
+      { target: '[data-tour="bolum-masalar"]', title: 'Bölümün masaları', text: 'Masa sırasını ve doluluğu kontrol edin. Liste sırası satış ekranındaki düz görünümü belirler.' },
+      { target: '[data-tour="bolum-havuz"]', title: 'Masayı konumlandırın', text: 'Krokide bir masa seçip beklemeye alın. Masa çipini ve ardından boş bir hücreyi seçerek taşıyın.' },
+      { target: '[data-tour="bolum-palet"]', title: 'Aksesuar yerleştirin', text: 'Hücre seçerek yerleştirmeyi açın. Bir aksesuar ve boş bir hücre seçin. Esc ile vazgeçebilirsiniz.' },
+      { target: '[data-tour="salon-save"]', title: 'Krokiyi yayınlayın', text: 'Bekleyen masaları yerleştirin ve kaydedin. POS’ta tasarım modunu açınca bölüm krokisi satış ekranında görünür.' },
+    ],
+  },
 ];
 
 export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {

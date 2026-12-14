@@ -7,7 +7,7 @@ import { applyTenantFilter } from '../../db/tenant-filter';
 import { FeedbackDto, RequestDto } from '../delivery/delivery.dto';
 import { defaults } from '../delivery/settings';
 import { boardColumns } from '../kitchen/board';
-import { cartOf, guestActor, quote, storedCart, validateCart } from './cart';
+import { cartOf, checkMinimum, guestActor, quote, storedCart, validateCart } from './cart';
 import { kitchenState } from './qr.service';
 
 const term = {
@@ -55,7 +55,9 @@ describe('Misafir sepeti ve hesap sınırı', () => {
     } as unknown as Tx;
     const cart = [1000, 501].map((gross, i) => ({ id: String(i), menuItemId: String(i), categoryId: null,
       quantity: 1, unitGross: gross, gross, excluded: false, at: new Date('2026-12-14T13:00:00Z') }));
-    expect(await quote(tx, term, cart)).toMatchObject({ total: 1351, discount: 150, amounts: [900, 451] });
+    const price = await quote(tx, term, cart);
+    expect(() => checkMinimum(price.total, 1500)).toThrow('alt sınır');
+    expect(price).toMatchObject({ total: 1351, discount: 150, amounts: [900, 451] });
   });
   it('geri bildirim puan ve metin sınırını ve hesap süzgecini korur', () => {
     const errors = (body: object) => validateSync(plainToInstance(FeedbackDto, { session, ...body }));
@@ -75,4 +77,10 @@ describe('Misafir sepeti ve hesap sınırı', () => {
     expect(kitchenState(['READY', 'SENT'])).toBe('PREPARING');
     expect(kitchenState(['VOIDED', 'SERVED'])).toBe('SERVED');
   });
+});
+
+it('X-08/15 · bir kuruş eksik sepet reddedilir, sınırdaki sepet ve sıfır eşik geçer', () => {
+  expect(() => checkMinimum(9999, 10000)).toThrow('alt sınır');
+  expect(() => checkMinimum(10000, 10000)).not.toThrow();
+  expect(() => checkMinimum(0, 0)).not.toThrow();
 });

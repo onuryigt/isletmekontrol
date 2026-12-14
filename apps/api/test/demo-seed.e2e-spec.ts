@@ -75,6 +75,10 @@ describe('Demo verisi', () => {
 
     const attendance = await api.get(`/attendance?from=${from}T00:00:00Z&to=${to}T00:00:00Z`).expect(200);
     expect(attendance.body.length).toBeGreaterThan(40);
+    for (const { clockInAt, clockOutAt } of attendance.body) {
+      expect(Date.parse(clockInAt)).toBeLessThanOrEqual(now.getTime());
+      if (clockOutAt !== null) expect(Date.parse(clockOutAt)).toBeLessThanOrEqual(now.getTime());
+    }
 
     const counts = await api.get(`/counts?from=${from}&to=${today}`).expect(200);
     expect(JSON.stringify(counts.body)).toContain('Kasa (nakit)');

@@ -515,7 +515,7 @@ describe('görev derinliği (43. aşama)', () => {
     let taskId: string;
 
     it('tamamlanan görev değerlendirme kuyruğuna düşer', async () => {
-      const res = await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Teras düzeni', dueAt: hoursAhead(5) }).expect(201);
+      const res = await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Teras düzeni', dueAt: hoursAhead(24) }).expect(201);
       taskId = res.body.id;
       await api(mgr).post(`/tasks/${taskId}/review`).send({ rating: 4 }).expect(400); // tamamlanmadı
       await api(ali).post(`/tasks/${taskId}/complete`).send({ done: true, note: 'Masalar silindi' }).expect(201);
@@ -562,6 +562,10 @@ describe('görev derinliği (43. aşama)', () => {
       const reopened = await api(mgr).post(`/tasks/${taskId}/complete`).send({ done: false }).expect(201);
       // Açıklama silinmez: yeniden tamamlarken düzenlenebilir.
       expect(reopened.body).toMatchObject({ status: 'OPEN', review: null, completionNote: 'Masalar silindi', completedByName: null });
+      // İlk tamamlamada yarına kadar süre vardı. Yeniden açılan görevde
+      // süreyi kaldırınca rapor görevi oluşturulduğu güne yazar.
+      const updated = await api(mgr).patch(`/tasks/${taskId}`).send({ dueAt: null }).expect(200);
+      expect(updated.body.dueAt).toBeNull();
       for (const action of ['task.reviewed', 'task.review_updated', 'task.review_removed']) {
         expect(await auditCount(action)).toBeGreaterThanOrEqual(1);
       }
@@ -690,6 +694,7 @@ describe('görev derinliği (43. aşama)', () => {
       expect(def).toMatchObject({ total: 2, done: 1, completionRate: 50, targetKind: 'PERSON', targetLabel: '2 kişi', typeLabel: 'Tek seferlik' });
       expect(def.key).toMatch(/^group:/);
       expect(r.tasks.find((t: any) => t.title === 'Tuvalet kontrolü')).toBeUndefined(); // yarının görevleri aralık dışında
+      expect(r.tasks.find((t: any) => t.title === 'Teras düzeni')).toMatchObject({ total: 1, done: 1, averageRating: 2 });
       expect(r.branches.map((b: any) => b.name)).toEqual(['Merkez']);
       expect(r.reviewers.find((x: any) => x.name === 'Hesap Sahibi')).toMatchObject({ count: 1, averageRating: 2, distribution: [0, 1, 0, 0, 0], sameScore: false });
 

@@ -297,7 +297,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await waitFor(() => expect(api.find('POST', '/pos/terminal/tasks/g/complete')[0].body).toEqual({ done: true, note: 'Hazır' }));
     await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Mesai 2/1' }));
-    expect(await screen.findByRole('link', { name: /QR ile giriş/ })).toHaveAttribute('href', '/m/qr');
+    expect(await screen.findByRole('link', { name: 'Mesai kodu okut' })).toHaveAttribute('href', '/m/qr');
   });
 
   it('garson bekleyen kendi talebini geri çeker, başka talebin geri çekme düğmesi yoktur', async () => {

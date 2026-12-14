@@ -238,6 +238,7 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
         subtitle={area.updatedByName ? `Son değişiklik: ${area.updatedByName}` : undefined}
         action={
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end">
+            <Button size="small" startIcon={<TourIcon/>} onClick={() => startTour('salon-bolum')}>Bölüm rehberi · 3 dk</Button>
             <Button size="small" onClick={() => setRenaming(true)} aria-label={`${area.name} bölümünün adını değiştir`}>
               Adını değiştir
             </Button>
@@ -262,9 +263,10 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
           </Box>
         </Stack>
       </SectionCard>
-      <AreaTables area={area} dirty={dirty} />
+      <Box data-tour="bolum-masalar"><AreaTables area={area} dirty={dirty} /></Box>
       <SectionCard title="Kroki" subtitle={`${area.gridCols} sütun × ${area.gridRows} satır`}>
-        <FloorDesigner area={area} onDirtyChange={onDirtyChange} />
+        <FloorDesigner area={area} onDirtyChange={onDirtyChange} changingPlan={patch.isPending}
+          onPlanChange={showPlan => patch.mutate({ showPlan })} />
       </SectionCard>
       {renaming && <RenameAreaDialog area={area} onClose={() => setRenaming(false)} />}
       <ConfirmDialog

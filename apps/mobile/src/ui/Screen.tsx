@@ -7,6 +7,7 @@ import { colors, space } from './theme';
 export function Screen({ children, refreshing, onRefresh }: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
   return (
     <ScrollView
+      testID="screen-scroll"
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ padding: space(2), paddingBottom: space(5) }}
       keyboardShouldPersistTaps="handled"
