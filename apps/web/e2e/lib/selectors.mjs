@@ -33,9 +33,13 @@ export const TEXT = {
   sendNow: 'Şimdi gönder',
   testMode: 'Çevrimdışını dene',
   needsInternet: 'İnternet gerekli',
+  syncLog: 'Eşitleme günlüğü',
+  openConflict: 'Çakışmayı aç',
+  /** "Vazgeç" ve "Sunucudakini koru" ikinci dokunuşla onaylanır ("…: onayla"). */
+  confirmSuffix: ': onayla',
   // Çakışma (POS-10a §3)
   conflictLineChanged: /Kalem başka cihazda değişti/,
-  conflictClosed: /Adisyon başka cihazda (kapandı|iptal edildi)/,
+  conflictClosed: /Adisyon başka cihazda kapandı/,
   conflictLocked: /Adisyonu .+ düzenliyor/,
   conflictTable: /Masa başka cihazda açıldı/,
   applyMine: 'Benim değişikliğimi uygula',
@@ -46,7 +50,9 @@ export const TEXT = {
   discard: 'Vazgeç',
   // Çevrimdışı PIN (§6) — sözleşmede kesin metin yok: anlamı yakalayan desenler
   pinWrong: /PIN hatalı|hatalı PIN|yanlış/i,
-  pinNeverHere: /(bu cihazda|daha önce).*(giriş|çevrimiçi)|çevrimdışı giriş(i)? (yapılamaz|için)/i,
+  pinNeverHere: /Bu cihazda çevrimdışı giriş için önce internet varken/,
+  staffOfflineOk: 'çevrimdışı girebilir',
+  staffOfflineNo: 'çevrimdışı giremez',
 };
 
 const CONN_RE = new RegExp(`(${[TEXT.online, TEXT.weak, TEXT.offline].map(esc).join('|')})`);
@@ -55,7 +61,7 @@ export const sel = {
   /** Üst çubuktaki bağlantı göstergesi (role=status, metinli). */
   conn: (page) => page.getByRole('status').filter({ hasText: CONN_RE }).first(),
   /** Göstergeye dokunulacak öğe (düğme ise düğme, değilse göstergenin kendisi). */
-  connButton: (page) => page.getByRole('button', { name: CONN_RE }).or(sel.conn(page)).first(),
+  connButton: (page) => page.getByRole('button', { name: /^Bağlantı: / }),
   /** Kalem üzerindeki "Kuyrukta" rozeti (tam metin). */
   queuedBadge: (page) => page.getByText(TEXT.queued, { exact: true }),
   queuedCounter: (page) => page.getByText(TEXT.queuedCount),
@@ -77,13 +83,13 @@ export const sel = {
   errorScreen: (page) => page.getByRole('main', { name: TEXT.openFailed }),
   unpair: (page) => page.getByRole('button', { name: TEXT.unpair }),
   alert: (page) => page.getByRole('alert'),
-  /** Çakışma ekranı: diyalog ya da "Çakışma" adlı bölge; içinde §3 seçeneklerinden biri. */
-  conflict: (page) =>
-    page
-      .getByRole('dialog')
-      .or(page.getByRole('region', { name: /Çakışma/i }))
-      .filter({ has: page.getByRole('button', { name: /Benim değişikliğimi uygula|Sunucudakini koru|adisyona aktar|Masadaki adisyona ekle|Devral|Vazgeç/ }) })
-      .first(),
+  /** Çakışma ekranı (ConflictDialog): "Çakışma: N işlem gönderilemedi" başlıklı diyalog. */
+  conflict: (page) => page.getByRole('dialog', { name: /^Çakışma/ }),
   conflictAction: (page, name) => sel.conflict(page).getByRole('button', { name: typeof name === 'string' ? new RegExp(`^${esc(name)}`) : name }),
-  connPanel: (page) => page.getByRole('dialog', { name: new RegExp(TEXT.connPanel) }).or(page.getByRole('region', { name: new RegExp(TEXT.connPanel) })).first(),
+  /** Çakışma bildirimindeki düğme (OfflineLayer). */
+  conflictToast: (page) => page.getByRole('button', { name: TEXT.openConflict }),
+  /** Bağlantı paneli (sağ çekmece): eşitleme günlüğü ve "Çakışmaları aç (N)". */
+  connPanel: (page) => page.getByRole('region', { name: TEXT.syncLog }),
+  panelConflicts: (page) => page.getByRole('button', { name: /^Çakışmaları aç/ }),
+  panelClose: (page) => page.getByRole('button', { name: 'Kapat', exact: true }),
 };

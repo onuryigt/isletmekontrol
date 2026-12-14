@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 
 import { itemTotals, ticketsOfTerminal } from '../lib/db.mjs';
-import { chooseConflict, expectConflict, tableWithItem } from '../lib/flows.mjs';
+import { chooseConflict, expectConflict, syncLogText, tableWithItem } from '../lib/flows.mjs';
 import { addItem, expectQueued, expectTotals, noPendingLines, openTable, sel, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
@@ -47,9 +47,7 @@ export default {
     await expectTotals(() => itemTotals(A.T.id), { Çay: 1, Su: 1 }, 'B\'nin hali korunmalı');
     for (const x of await ticketsOfTerminal(A.terminal.id)) assert.equal((await itemTotals(x.id)).Kahve, undefined, `#${x.number}: vazgeçilen Kahve yazılmamalı`);
 
-    await sel.connButton(A.page).click();
-    await visible(sel.connPanel(A.page), 5_000, 'Bağlantı paneli');
-    const panel = await sel.connPanel(A.page).innerText();
+    const panel = await syncLogText(A.page);
     assert.match(panel, /vazgeç/i, `vazgeçme eşitleme günlüğünde görünmeli:\n${panel}`);
     t.log('vazgeçme günlükte');
   },

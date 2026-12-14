@@ -4,7 +4,8 @@
  * adisyonda Çay adedini 1→2 yapar ve çıkar. A bağlanınca: Simit (eklemeli)
  * kendiliğinden gider; Çay için "Kalem başka cihazda değişti" çakışması ve
  * "Benim değişikliğimi uygula" / "Sunucudakini koru" seçenekleri. "Benim
- * değişikliğimi uygula" seçilir; sunucu tutarlı, hiçbir şey kaybolmaz.
+ * değişikliğimi uygula" seçilir: A'nın komutu (mutlak adet 2) güncel halin
+ * üzerine yazılır; sunucu tutarlı, Simit tam bir kez.
  */
 import assert from 'node:assert/strict';
 
@@ -48,7 +49,8 @@ export default {
     const totals = await itemTotals(A.T.id);
     t.log(`sunucu: ${JSON.stringify(totals)}`);
     assert.equal(totals.Simit, 1, 'Simit (eklemeli) tam bir kez olmalı');
-    assert.ok([2, 3].includes(totals.Çay), `Çay A'nın değişikliğiyle 2 (mutlak) ya da 3 (güncelin üzerine) olmalı: ${totals.Çay}`);
+    // sync.ts resolve('apply_mine'): komut aynen (SET_QUANTITY quantity: 2, mutlak) güncel taban ile yeniden gönderilir.
+    assert.equal(totals.Çay, 2, `Çay A'nın komutundaki mutlak adet (2) olmalı: ${totals.Çay}`);
     assert.deepEqual(await duplicateOpIds(A.T.id), []);
   },
 };

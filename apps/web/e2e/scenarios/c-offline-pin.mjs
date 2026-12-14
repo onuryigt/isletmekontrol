@@ -25,6 +25,8 @@ export default {
     await visible(page.getByText(TEXT.whoSells), 20_000, 'kesik yenilemede PIN ekranı (personel listesi)');
     assert.equal(await sel.errorScreen(page).count(), 0, 'hata ekranı görünmemeli');
     t.log('kesikken PIN ekranı açıldı');
+    assert.match((await sel.staffButton(page, ali.name).getAttribute('aria-label')) ?? '', new RegExp(TEXT.staffOfflineOk), `${ali.name} kartı "çevrimdışı girebilir" demeli`);
+    assert.match((await sel.staffButton(page, veli.name).getAttribute('aria-label')) ?? '', new RegExp(TEXT.staffOfflineNo), `${veli.name} kartı "çevrimdışı giremez" demeli`);
 
     // Yanlış PIN
     await enterPin(page, ali.name, '0000', { expectOk: false });

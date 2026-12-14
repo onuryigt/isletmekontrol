@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { syncLogText } from '../lib/flows.mjs';
 import { duplicateOpIds, itemTotals, syncReports, ticketsOfTerminal } from '../lib/db.mjs';
 import { addItem, expectQueued, soft, enterPin, expectTotals, goFloor, goQuickSale, openTable, sel, sleep, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
@@ -97,9 +98,7 @@ export default {
     t.log(`sunucu: hızlı #${q.number} ${JSON.stringify(quick)}, masa #${tb.number} ${JSON.stringify(table)}`);
 
     // Eşitleme günlüğü: Bağlantı panelinde kesinti görünür; sunucuya rapor gider.
-    await sel.connButton(page).click();
-    await visible(sel.connPanel(page), 5_000, 'Bağlantı paneli');
-    const panel = await sel.connPanel(page).innerText();
+    const panel = await syncLogText(page);
     assert.match(panel, /kop|kesin|çevrimdışı/i, `eşitleme günlüğünde kesinti görünmeli:\n${panel}`);
     const reports = await until(async () => {
       const r = await syncReports(terminal.id);
