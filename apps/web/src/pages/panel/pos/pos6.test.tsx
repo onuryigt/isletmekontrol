@@ -37,6 +37,26 @@ it('şablon bloğu kapatılınca ön izleme aynı taslağı alır, kaydet sürü
   await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ version: 7, blocks: [{ ...block, enabled: false }] }) })));
 });
 
+it('şablonda serbest adres ve yerel yazı tipi canlı ön izlemeye yansır', async () => {
+  const block = { type: 'BUSINESS_INFO', enabled: true, options: { addressText: '' }, align: 'left', font: 'A', size: 12, spaceAfter: 'NONE' };
+  panel(POS6_PATHS.templates + '/t', {
+    'GET /pos/receipt-templates/t': { id: 't', businessId: BUSINESS_ID, name: 'Adisyon', kind: 'BILL', blocks: [block] },
+    'GET /pos/receipt-templates/t/versions': { versions: [] },
+    'GET /pos/receipt-templates/schema': { blocks: [{ type: block.type, label: 'İşletme', options: [{ key: 'addressText', label: 'Adres metni', type: 'text' }] }] },
+    'POST /pos/receipt-templates/preview': ({ body }: FakeRequest) => {
+      const draft = (body as { blocks: typeof block[] }).blocks[0];
+      return { text: draft.options.addressText, document: { lines: [{ family: draft.font }] } };
+    },
+  });
+  fireEvent.click(await screen.findByText('Biçim ve alanlar'));
+  fireEvent.change(screen.getByLabelText('Adres metni'), { target: { value: 'Örnek sokak' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Yazı tipi' }));
+  for (const name of ['Roboto', 'Roboto Mono', 'Open Sans', 'Merriweather']) expect(screen.getByRole('option', { name })).toBeVisible();
+  fireEvent.click(screen.getByRole('option', { name: 'Open Sans' }));
+  await waitFor(() => expect(screen.getByText('Örnek sokak').style.fontFamily).toContain('Open Sans'));
+  expect(screen.getByText(/Termal baskı/)).toBeVisible();
+});
+
 it('kuyrukta hata kodunu ve fişi gösterir, seçilen işi yeniden dener', async () => {
   const retry = vi.fn(() => ({ ok: true }));
   panel(POS6_PATHS.printQueue, {
@@ -109,4 +129,98 @@ it.each([
     'GET /pos/drawer/log': { items: [], summary: { noSaleOpened: 3 } },
   });
   expect((await screen.findAllByText(title))[0]).toBeVisible();
+});
+
+it('terminal yazıcısı, ayrı baskı köprüsü ve ödeme tetiklemesi şube kimliğiyle kaydedilir', async () => {
+  const put = vi.fn(() => ({}));
+  panel(POS6_PATHS.printers, {
+    'GET /pos/terminals': [],
+    'GET /pos/printer-terminals': [
+      { id: 't', name: 'Tezgâh', paymentDrawerEnabled: true, bridgeTerminalId: 'pos' },
+      { id: 'pos', name: 'Ödeme' }, { id: 'b', name: 'Baskı' },
+    ],
+    'GET /pos/printers': [{ id: 'p', kind: 'PRINTER', name: 'Termal', copies: 2, connection: 'USB' }],
+    'PUT /pos/printer-terminals/t': put,
+  });
+  fireEvent.blur(await screen.findByLabelText(/Cihaz adı/));
+  expect(screen.getByText('Cihaz adı zorunludur.')).toBeVisible();
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Varsayılan fiş yazıcısı' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Termal' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Yazdırma köprüsü' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Baskı' }));
+  expect(screen.getByText('Tezgâh → Termal ×2')).toBeVisible();
+  fireEvent.click(screen.getByLabelText(/Ödeme yöntemi izin/));
+  fireEvent.click(screen.getByText('Terminal tercihlerini kaydet'));
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ body: {
+    branchId: BRANCH_ID, printBridgeId: 'b', billPrinterId: 'p', paymentDrawerEnabled: false,
+  } })));
+});
+
+it('X-16 barkod yapıştırmada ayırıcı, baştaki sıfır, ek barkod, adet ve çakışma korunur', async () => {
+  panel(POS6_PATHS.labels, {
+    'GET /pos/labels/changed': { items: [] },
+    'GET /pos/menu': { categories: [], items: [
+      { id: 'a', name: 'Çorba', barcode: '001', barcodes: ['002', '004'] },
+      { id: 'b', name: 'Çay', barcode: '003', barcodes: ['004'] },
+      { id: 'c', name: 'Arşiv', barcode: '005', archived: true },
+    ] },
+  });
+  expect(await screen.findByText('Henüz ürün seçilmedi.')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Ürün ara'), { target: { value: 'olmayan' } });
+  expect(await screen.findByText('Ürün bulunamadı.')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Ürün ara'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Barkod listesi yapıştır'), { target: { value: '001\n002,003;004 | 005 001' } });
+  expect(screen.getByText('6 barkod algılandı')).toBeVisible();
+  fireEvent.click(screen.getByText('Eşleştir'));
+  expect(screen.getByText('2 ürün · 4 etiket')).toBeVisible();
+  expect(screen.getByText(/004 \(çakışıyor\)/)).toHaveTextContent('005 (bulunamadı)');
+  expect(screen.getAllByLabelText('Adet')[0]).toHaveValue(3);
+  fireEvent.change(screen.getByLabelText('Barkod listesi yapıştır'), { target: { value: '001 '.repeat(98) } });
+  fireEvent.click(screen.getByText('Eşleştir'));
+  expect(screen.getAllByLabelText('Adet')[0]).toHaveValue(100);
+  expect(screen.getByText(/001 \(sınır aşıldı\)/)).toBeVisible();
+});
+
+it('teslim belirsizse tekrar ve aktarım sunmaz, gönderim ve yeniden baskıyı ayırır', async () => {
+  panel(POS6_PATHS.printQueue, {
+    'GET /pos/print-jobs': { items: [
+      { id: 'a', status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' },
+      { id: 'b', status: 'DISPATCHED' }, { id: 'c', status: 'PRINTED', reprint: true },
+      { id: 'd', status: 'CANCELLED', errorCode: 'DELIVERY_UNKNOWN' },
+    ] },
+    'GET /pos/print-jobs/a': { content: 'Örnek' },
+  });
+  expect(await screen.findByText('Teslim belirsiz')).toBeVisible();
+  expect(screen.getByText('Gönderildi')).toBeVisible();
+  expect(screen.getByText('Yeniden basıldı')).toBeVisible();
+  expect(screen.getByText('İptal')).toBeVisible();
+  fireEvent.click(screen.getAllByText('Fişi göster')[0]);
+  expect(await screen.findByText(/Otomatik tekrar durdu/)).toBeVisible();
+  expect(screen.queryByText('Yeniden dene')).toBeNull();
+  expect(screen.queryByText('Aktar')).toBeNull();
+});
+
+it.each(['Ürün', 'Kategori'])('%s yönlendirmesinde toplu seçim yalnız görünen yazıcıları ekler', async source => {
+  const put = vi.fn(() => ({}));
+  panel(POS6_PATHS.stations, {
+    'GET /pos/stations/suggestions': { categories: [] },
+    'GET /pos/printers': [{ id: 'a', name: 'Bar' }, { id: 'b', name: 'Sıcak' }, { id: 'c', name: 'Bar 2' }],
+    'GET /pos/menu': { items: [{ id: 'i', name: 'Çay' }], categories: [{ id: 'k', name: 'İçecek' }] },
+    'GET /pos/routes': { items: [], categories: [] },
+    'PUT /pos/routes': put,
+  });
+  if (source === 'Kategori') {
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Kaynak' }));
+    fireEvent.click(await screen.findByRole('option', { name: source }));
+  }
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: source }));
+  fireEvent.click(await screen.findByRole('option', { name: source === 'Ürün' ? 'Çay' : 'İçecek' }));
+  fireEvent.change(screen.getByLabelText('Yazıcı ara'), { target: { value: 'bar' } });
+  fireEvent.click(screen.getByText('Tümünü seç (2)'));
+  fireEvent.click(screen.getByText('Yazıcı seçimini kapat'));
+  expect(screen.getByText('Bar · Bar 2')).toBeVisible();
+  fireEvent.click(screen.getByText('Yönlendirmeyi kaydet'));
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({
+    [source === 'Ürün' ? 'items' : 'categories']: [expect.objectContaining({ printerIds: ['a', 'c'] })],
+  }) })));
 });

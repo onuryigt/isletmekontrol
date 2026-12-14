@@ -37,7 +37,7 @@ import { PosBridgeRegistry } from './bridge-registry';
 import { documentToText as plainText } from './document-text';
 import { documentToText } from './receipt-render';
 import { printDriverFromEnv, type DriverResult, type PrintDriver } from './print-driver';
-import { errorText, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition } from './print-queue-machine';
+import { errorText, isReprint, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition } from './print-queue-machine';
 import { DEFAULT_PRINT_SETTINGS } from './print-settings';
 import type { EnqueueInput, PrintJobStatus } from './print-types';
 import { PosReceiptsService } from './receipts.service';
@@ -135,6 +135,7 @@ export interface JobView {
   status: string;
   /** FAILED ama yeniden denenecek. */
   retrying: boolean;
+  reprint: boolean;
   printerId: string;
   printerName: string | null;
   originalPrinterId: string | null;
@@ -158,6 +159,7 @@ export function jobView(j: JobRow, printerName: string | null = null): JobView {
     id: j.id,
     kind: j.kind,
     status: j.status,
+    reprint: isReprint(j.kind, j.dedupeKey),
     retrying: j.status === 'FAILED' && j.nextAttemptAt !== null,
     printerId: j.printerId,
     printerName,
@@ -334,7 +336,8 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'desc' },
     });
     const failedRows = rows.filter((r) => r.status === 'FAILED');
-    const attention = rows.filter(r => r.status === 'FAILED' || r.errorCode === 'NO_BRIDGE');
+    const attention = rows.filter(r => r.status === 'FAILED' || r.errorCode === 'NO_BRIDGE')
+      .sort((a, b) => Number(b.errorCode === 'DELIVERY_UNKNOWN') - Number(a.errorCode === 'DELIVERY_UNKNOWN'));
     const names = await this.printerNames(
       tx,
       attention.slice(0, 5).map((r) => r.printerId),
@@ -553,6 +556,14 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
         message: `Bilinmeyen bağlantı türü: ${printer.connection}.`,
       }).state;
       return { mode: 'idle', job: await this.save(tx, jobId, s) };
+    }
+    // Yazıcıya sabitlenmiş köprü öncelikli. POS cihazı tercihi yazdırma seçimini değiştirmez.
+    if (!printer.bridgeTerminalId && job.createdTerminalId) {
+      const terminal = await tx.posTerminal.findFirst({
+        where: { accountId: job.accountId, branchId: job.branchId, id: job.createdTerminalId, revokedAt: null },
+        select: { printBridgeId: true },
+      });
+      printer.bridgeTerminalId = terminal?.printBridgeId ?? null;
     }
     // Köprü: çekme isteği yapan köprü önce; yoksa canlı akışı açık köprü.
     let target: { terminalId: string; push: boolean } | null = null;
@@ -792,7 +803,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async onBridgeConnected(accountId: string, branchId: string, terminalId: string) {
     const inFlight = await this.db.run({ accountId }, async (tx) => {
       const jobs = await tx.posPrintJob.findMany({
-        where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' },
+        where: { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' },
         orderBy: { createdAt: 'asc' },
       });
       const printers = await tx.posPrinter.findMany({
@@ -810,7 +821,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     for (const id of await this.pendingForBridge(accountId, branchId, terminalId)) await this.dispatch(accountId, id, new Date(), { viaPull: terminalId });
     return this.db.run({ accountId }, async (tx) => {
       const jobs = await tx.posPrintJob.findMany({
-        where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' },
+        where: { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' },
         orderBy: { createdAt: 'asc' },
         take: 200,
       });
@@ -836,6 +847,9 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           message: 'Yazdırma işi bulunamadı.',
         });
       guard(job);
+      if (job.errorCode === 'DELIVERY_UNKNOWN' && action.type !== 'CANCEL') {
+        throw new BadRequestException({ code: 'POS_PRINT_UNCERTAIN', message: 'Teslim belirsiz. Yazıcıyı ve köprü kuyruğunu kontrol edin.' });
+      }
       const p0 = await tx.posPrinter.findUnique({
         where: { id: job.printerId },
         select: { businessId: true },
@@ -1026,7 +1040,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     }[worst];
     const warnings: string[] = [];
     if (noBridge) warnings.push(`${noBridge} fiş mutfağa gitmedi: köprü bağlı değil.`);
-    for (const v of printable) if (v.failed) warnings.push(`${v.name}: ${v.failed} fiş basılamadı (${v.lastError ?? errorText(v.lastErrorCode)}).`);
+    for (const v of printable) if (v.failed) warnings.push(v.lastErrorCode === 'DELIVERY_UNKNOWN' ? `${v.name}: Teslim belirsiz. Çıktıyı kontrol edin.` : `${v.name}: ${v.failed} fiş basılamadı (${v.lastError ?? errorText(v.lastErrorCode)}).`);
     return {
       pending,
       failed,

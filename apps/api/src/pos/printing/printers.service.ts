@@ -16,7 +16,7 @@ import { PosEventsService } from '../events.service';
 import { PosBridgeRegistry } from './bridge-registry';
 import { BRIDGE_CONNECTIONS, jobView, PosPrintQueueService, printerHealth } from './print-queue.service';
 import { testDocument } from './print-queue-docs';
-import { CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 
 const PERM = 'POS_MANAGE';
 
@@ -138,6 +138,37 @@ export class PosPrintersService {
     const b = await loadBranch(tx, branchId);
     if (!access.coversBranch(PERM, b)) throw new ForbiddenException('Bu şubenin yazıcılarını yönetme yetkiniz yok.');
     return b;
+  }
+
+  terminals(access: Access, branchId: string) {
+    return this.db.run(access, async tx => {
+      await this.branch(tx, access, branchId);
+      return tx.posTerminal.findMany({
+        where: { accountId: access.accountId, branchId, revokedAt: null },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, bridgeTerminalId: true, printBridgeId: true, billPrinterId: true, paymentDrawerEnabled: true },
+      });
+    });
+  }
+
+  async saveTerminal(access: Access, id: string, dto: TerminalPrintDto) {
+    const { branchId, billPrinterId, printBridgeId, paymentDrawerEnabled } = dto;
+    await this.db.run(access, async tx => {
+      await this.branch(tx, access, branchId);
+      const scope = { accountId: access.accountId, branchId };
+      if (billPrinterId && !await tx.posPrinter.count({
+        where: { ...scope, id: billPrinterId, kind: 'PRINTER', deviceType: { not: 'LABEL' }, archivedAt: null },
+      })) throw bad('Bu şubedeki etkin bir fiş yazıcısını seçin.');
+      if (printBridgeId && (printBridgeId === id || !await tx.posTerminal.count({ where: { ...scope, id: printBridgeId, revokedAt: null } }))) {
+        throw bad('Yazdırma köprüsü bu şubede olmalı.', 'POS_BRIDGE_INVALID');
+      }
+      const data = { billPrinterId, printBridgeId, paymentDrawerEnabled };
+      const result = await tx.posTerminal.updateMany({ where: { ...scope, id, revokedAt: null }, data });
+      if (!result.count) throw new NotFoundException('Terminal bulunamadı.');
+      await audit(tx, access, { action: 'pos.settings_updated', entityType: 'PosTerminal', entityId: id, meta: { section: 'printing', ...data } });
+    });
+    this.events.publish([branchId], { type: 'settings' });
+    return { id, ...dto };
   }
 
   private async load(tx: Tx, access: Access, id: string) {

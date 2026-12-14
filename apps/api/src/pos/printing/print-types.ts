@@ -9,11 +9,13 @@ export type ReceiptKind = 'BILL' | 'KITCHEN' | 'VOID' | 'MOVE' | 'REPORT' | 'LAB
 export type PrintJobKind = ReceiptKind | 'RECEIPT' | 'TEST' | 'MESSAGE';
 
 export type PrintJobStatus = 'PENDING' | 'DISPATCHED' | 'PRINTED' | 'FAILED' | 'CANCELLED';
-export const PRINT_ERROR_CODES = ['PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_BRIDGE', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'] as const;
+export const PRINT_ERROR_CODES = ['DELIVERY_UNKNOWN', 'PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_BRIDGE', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'] as const;
 export type PrintErrorCode = (typeof PRINT_ERROR_CODES)[number];
 
 /** Basılacak belgenin bir satırı. Köprü ESC/POS'u bundan üretir; metin çıktı da bundan. */
 export interface PrintLine {
+  /** Ön izlemede yerel yazı ailesi. */
+  family?: BlockFont;
   /** text (varsayılan), divider (ayraç), feed (boş satır), qr, barcode, image (logo), cut. */
   kind?: 'text' | 'divider' | 'feed' | 'qr' | 'barcode' | 'image' | 'cut';
   text?: string;
@@ -151,7 +153,7 @@ export interface LabelReceiptData {
 /** Şablon bloğunun ortak ayarları (tasarımcı; Kardo `KK yeni-panel/10:61-69`). */
 export type BlockAlign = 'left' | 'center' | 'right';
 /** Tasarımcıdaki 4 yazı tipi (Kardo: Roboto, Roboto Mono, Open Sans, Merriweather) → A–D. Yazıcıda B sık yazıdır. */
-export type BlockFont = 'A' | 'B' | 'C' | 'D';
+export type BlockFont = 'A' | 'B' | 'C' | 'D' | 'Roboto' | 'Roboto Mono' | 'Open Sans' | 'Merriweather';
 /** Alt boşluk: Yok / Az / Orta / Çok. */
 export type BlockSpace = 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
 

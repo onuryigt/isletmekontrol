@@ -11,6 +11,7 @@
  *   onay penceresi açılır ve komut onayla (requestedAt ile) yeniden gider.
  *   Sonrasında "Geri al" bildirimi; geri alma terminalde kalıcıdır (undoStore).
  */
+import { DrawerShortcut } from './kds/TerminalKitchen';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import MergeTypeOutlinedIcon from '@mui/icons-material/MergeTypeOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
@@ -289,6 +290,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
             {one ? `#${one.number} · ${fmtMoney(one.total)}${one.guestCount ? ` · ${one.guestCount} kişi` : ''}` : many ? `${table.tickets.length} açık adisyon` : 'Boş masa'}
           </Typography>
           <ActionGrid label={`${table.name} işlemleri`} items={items} onPick={pick} />
+          <DrawerShortcut />
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
             <Button onClick={close} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
               Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>

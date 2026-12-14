@@ -149,4 +149,45 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
     expect(jobs).toHaveLength(2);
     expect((await print()).body.jobs).toEqual(jobs.map((j: { id: string }) => expect.objectContaining({ id: j.id, duplicate: true })));
   });
+
+  it('E07 yazıcı, köprü, terminal ve liste hesap sınırını aşamaz', async () => {
+    const { branchId } = other.A;
+    const path = '/pos/printer-terminals';
+    const pref = { branchId, billPrinterId: null, printBridgeId: null, paymentDrawerEnabled: true };
+    await other.admin().get(path).query({ branchId: first.A.branchId }).expect(404);
+    const visible = (await other.admin().get(path).query({ branchId }).expect(200)).body;
+    expect(visible.map((t: { id: string }) => t.id)).not.toContain(first.till.id);
+    await other.admin().put(path + '/' + first.till.id).send(pref).expect(404);
+    for (const refs of [{ billPrinterId: printerId }, { printBridgeId: first.till.id }]) {
+      await other.admin().put(path + '/' + other.till.id).send({ ...pref, ...refs }).expect(400);
+    }
+    for (const id of [labelId, await first.kds('E07 Ekran', stationId)]) {
+      await first.admin().put(path + '/' + first.till.id).send({ ...pref, branchId: first.A.branchId, billPrinterId: id }).expect(400);
+    }
+  });
+
+  it('E07 terminalin ön hesabı ve tekrar baskısı aynı yazıcıya kural × cihaz kadar gider, ödeme çekmecesi kapatılabilir', async () => {
+    const { branchId, businessId } = first.A;
+    const id = await first.printer('Yan kasa', { copies: 2 });
+    await first.printSettings({ billCopies: 3, printOnCloseQuick: true });
+    const path = '/pos/printer-terminals/' + first.till.id;
+    const pref = { branchId, billPrinterId: id, printBridgeId: null, paymentDrawerEnabled: false };
+    await first.admin().put(path).send(pref).expect(200);
+    const terminal = first.M();
+    expect((await terminal.get('/pos/print/status').expect(200)).body).toMatchObject({ billPrinterId: id, paymentDrawerEnabled: false });
+    let t = await first.ticket(first.M(), [menuItemId], { save: false });
+    t = (await first.cmd(first.M(), t, { type: 'PRINT_BILL' })).ticket;
+    const req = { kind: 'REPRINT_BILL', ticketId: t.id, clientRequestId: randomUUID() };
+    for (let n = 0; n < 2; n++) await first.M().post('/pos/print/requests').send(req).expect(200);
+    const method = (await first.admin().post('/pos/payment-methods').send({ businessId, kind: 'CASH', name: 'E07 nakit', openDrawer: true }).expect(201)).body;
+    await first.cmd(first.M(), t, { type: 'PAY', paymentMethodId: method.id });
+    const rows = await env.db.query("SELECT printer_id, copies FROM pos_print_jobs WHERE ticket_id = $1 AND kind IN ('BILL', 'RECEIPT')", [t.id]);
+    expect(rows.rows).toEqual(Array(3).fill({ printer_id: id, copies: 6 }));
+    const drawer = await first.M().post('/pos/drawer/payment').send({ ticketId: t.id, paymentMethodId: method.id }).expect(400);
+    expect(drawer.body.code).toBe('POS_DRAWER_DISABLED');
+    const log = (await first.admin().get('/pos/drawer/log').query({ branchId }).expect(200)).body;
+    expect(log.items.some((entry: { ticketId: string }) => entry.ticketId === t.id)).toBe(false);
+    await first.admin().post('/pos/printers/' + id + '/archive').expect(200);
+    expect((await first.M().get('/pos/print/status').expect(200)).body.billPrinterId).not.toBe(id);
+  });
 });

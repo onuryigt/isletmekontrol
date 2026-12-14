@@ -620,6 +620,7 @@ export function TableCard({
   const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
   const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
+  const recentBill = state === 'BILL' && t.tickets.some(x => x.billPrintedAt && now - Date.parse(x.billPrintedAt) < 5 * 60_000);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -643,6 +644,7 @@ export function TableCard({
     ...warnings.map((w) => `uyarı: ${warningText(w, settings.staleMinutes)}`),
     sinceLast !== null ? `son sipariş ${durationText(sinceLast)} önce` : null,
     timer ? 'renk eşiği aşıldı' : null,
+    recentBill ? tr('Hesap yazdırıldı', 'Bill printed') : null,
     approval,
   ]
     .filter(Boolean)
@@ -691,6 +693,7 @@ export function TableCard({
           color: ds.ink,
           border: `2px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
           boxShadow: timer ? `inset 0 4px 0 ${timer}` : 'none',
+          ...(recentBill ? { bgcolor: ds.surface2, borderColor: 'grey.500' } : {}),
           transition: 'transform .08s',
           '&:active': { transform: 'scale(0.98)' },
           ...ring,

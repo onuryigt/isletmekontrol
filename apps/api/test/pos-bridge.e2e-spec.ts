@@ -3,7 +3,7 @@
  * SSE bağlantısı + onay uçları): el sıkışma, köprü yokken iş PENDING
  * (NO_BRIDGE, "mutfağa gitmedi"), köprü bağlanınca işler sırayla itilir ve
  * hiçbiri iki kez basılmaz; yeniden bağlanmada basılmış iş yeniden
- * gönderilmez; 5 sn alındı zaman aşımı → FAILED → yeniden deneme; çekme kipi;
+ * gönderilmez; 5 sn alındı zaman aşımı → belirsiz teslim; çekme kipi;
  * komutlar (bilinmeyen tür UNSUPPORTED ≤ 1 sn, yetenek yoksa hemen uyarı,
  * yanıtsızlık TIMEOUT); tartı; köprü olayları.
  */
@@ -239,45 +239,22 @@ describe('POS-6 cihaz köprüsü', () => {
     expect(await job(id)).toMatchObject({ status: 'PRINTED', attempts: 1 });
   });
 
-  it('köprü işi 5 sn içinde almazsa FAILED (TIMEOUT), terminal görür; sonra yeniden denenir; eski denemenin onayı yok sayılır', async () => {
+  it.each([false, true])('onay kesildiğinde yedeğe ve yeniden bağlanan köprüye ikinci baskı gitmez (alındı %s)', async received => {
     const s = await open();
-    const clientRequestId = randomUUID();
-    const r = (await S.T().post('/pos/print/requests').send({ clientRequestId, kind: 'TEST', printerId: kitchen.id }).expect(200)).body;
-    const id = r.jobs[0].id;
-    await s.waitFor((e) => e.event === 'job' && e.data.id === id);
-    // 4 sn: henüz değil; 6 sn: zaman aşımı.
-    await env.queue.tick(new Date(Date.now() + 4_000));
-    expect((await job(id)).status).toBe('DISPATCHED');
-    await env.queue.tick(new Date(Date.now() + 6_000));
-    const failed = await job(id);
-    expect(failed).toMatchObject({
-      status: 'FAILED',
-      errorCode: 'TIMEOUT',
-      retrying: true,
-      attempts: 1,
-    });
-    expect((await S.T().get(`/pos/print/requests/${clientRequestId}`).expect(200)).body).toMatchObject({ status: 'FAILED', errorCode: 'TIMEOUT' });
-    // Bekleme dolunca yeniden gönderilir (deneme 2).
-    await env.queue.tick(new Date(Date.now() + 60_000));
-    const second = await s.waitFor((e) => e.event === 'job' && e.data.id === id && e.data.attempt === 2);
-    expect(second.data.attempt).toBe(2);
-    expect(await ack(id, 1, 'FAILED', { errorCode: 'OFFLINE' })).toMatchObject({
-      applied: false,
-      ignored: 'STALE',
-    });
-    await ack(id, 2, 'RECEIVED');
-    // Basıldı onayı 60 sn'de gelmezse yine zaman aşımı.
-    await env.queue.tick(new Date(Date.now() + 61_000));
-    expect(await job(id)).toMatchObject({
-      status: 'FAILED',
-      errorCode: 'TIMEOUT',
-      attempts: 2,
-    });
-    // Geç gelen PRINTED (aynı deneme) işi PRINTED yapar: fiş basılmış, bir daha basılmaz.
-    expect(await ack(id, 2, 'PRINTED')).toMatchObject({
-      applied: true,
-      status: 'PRINTED',
-    });
+    const id = await testJob(kitchen.id);
+    const first = await s.waitFor(e => e.event === 'job' && e.data.id === id);
+    if (received) await ack(id, 1, 'RECEIVED');
+    const start = Date.parse((await job(id)).dispatchedAt);
+    await env.queue.tick(new Date(start + (received ? 120000 : 6000)));
+    await env.queue.tick(new Date(start + 600000));
+    expect(await job(id)).toMatchObject({ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN', retrying: false, attempts: 1 });
+    s.close();
+    const reconnect = await open();
+    expect(first.data.attempt).toBe(1);
+    expect((await S.B().get('/pos/bridge/jobs').expect(200)).body.jobs.map((j: any) => j.id)).not.toContain(id);
+    await S.T().post(`/pos/print/jobs/${id}/retry`).expect(400);
+    expect(reconnect.events.some(e => e.event === 'job' && e.data.id === id)).toBe(false);
+    expect(await ack(id, 1, 'PRINTED')).toMatchObject({ applied: true, status: 'PRINTED' });
   });
 
   it('köprü FAILED + kod dönünce iş FAILED, yazıcı son hatası ve terminal rozeti görünür', async () => {
@@ -460,5 +437,19 @@ describe('POS-6 cihaz köprüsü', () => {
       ).body,
     ).toMatchObject({ ok: true, forwarded: true });
     expect((await S.B().post('/pos/bridge/events').send({ type: 'SMOKE' }).expect(200)).body).toMatchObject({ ok: false, errorCode: 'UNSUPPORTED' });
+  });
+
+  it('aynı yazıcıyı tanıyan iki köprüden yalnız terminalin seçtiği işi çeker', async () => {
+    await S.B().post('/pos/bridge/hello').send({ capabilities: caps() }).expect(200);
+    await S.T().post('/pos/bridge/hello').send({ capabilities: caps() }).expect(200);
+    await S.admin().put('/pos/printer-terminals/' + S.till.id).send({
+      branchId: S.A.branchId, billPrinterId: kitchen.id, printBridgeId: S.bridgeT.id, paymentDrawerEnabled: true,
+    }).expect(200);
+    const id = await testJob(kitchen.id);
+    const other = (await S.T().get('/pos/bridge/jobs').expect(200)).body.jobs;
+    expect(other.map((j: { id: string }) => j.id)).not.toContain(id);
+    const jobs = (await S.B().get('/pos/bridge/jobs').expect(200)).body.jobs;
+    expect(jobs).toContainEqual(expect.objectContaining({ id, attempt: 1 }));
+    await ack(id, 1, 'PRINTED');
   });
 });

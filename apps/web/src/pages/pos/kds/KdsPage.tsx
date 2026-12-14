@@ -24,7 +24,7 @@ function Kitchen() {
   const [pending, setPending] = useState<{ ids: string[]; status: string }>();
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
-  const { data, error: readError, offline, received, reload } = useKitchen(station, done, sound);
+  const { data, error: readError, offline, received, reload, notice, dismiss } = useKitchen(station, done, sound);
   async function mark(items: Item[], status: string, order?: Order) {
     if (pending) return;
     setPending({ ids: items.map(i => i.id), status });
@@ -78,6 +78,7 @@ function Kitchen() {
       <Button aria-pressed={night} onClick={() => { localStorage.setItem('ik.kds.gece', night ? '0' : '1'); setNight(!night); }}>Gece kipi</Button>
       <Button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Tam ekran</Button>
     </Stack>
+    {notice && <Alert severity="warning" onClose={dismiss} sx={{ mb: 1 }}>{notice}</Alert>}
     {offline && <Alert severity="warning">Bağlantı yok. Altı saniyede bir kontrol ediliyor.</Alert>}
     <ErrorAlert error={error || readError} />
     {!!readError && <Button onClick={() => reload.current()}>Yeniden dene</Button>}

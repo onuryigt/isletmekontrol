@@ -33,9 +33,9 @@ export const MAX_BLOCKS = 20;
 export const MAX_TEXT_LINES = 10;
 export const MAX_TEXT_LINE = 200;
 export const ALIGNS: readonly BlockAlign[] = ['left', 'center', 'right'];
-export const FONTS: readonly BlockFont[] = ['A', 'B', 'C', 'D'];
+export const FONTS: readonly BlockFont[] = ['A', 'B', 'C', 'D', 'Roboto', 'Roboto Mono', 'Open Sans', 'Merriweather'];
 export const SPACES: readonly BlockSpace[] = ['NONE', 'SMALL', 'MEDIUM', 'LARGE'];
-export const FONT_LABEL: Record<BlockFont, string> = { A: 'Standart', B: 'Sık (küçük)', C: 'Eş aralıklı', D: 'Tırnaklı' };
+export const FONT_LABEL: Record<BlockFont, string> = { A: 'Standart', B: 'Sık (küçük)', C: 'Eş aralıklı', D: 'Tırnaklı', Roboto: 'Roboto', 'Roboto Mono': 'Roboto Mono', 'Open Sans': 'Open Sans', Merriweather: 'Merriweather' };
 export const SPACE_LABEL: Record<BlockSpace, string> = { NONE: 'Yok', SMALL: 'Az', MEDIUM: 'Orta', LARGE: 'Çok' };
 
 /** Tasarımcı punto (px) → ESC/POS karakter büyütme. Kardo varsayılanları: 26 normal, 34 mutfak başlığı, 44 bant. */
@@ -148,9 +148,13 @@ const BILL_BLOCKS: BlockSpec[] = [
       { key: 'address', label: 'Adres', type: 'boolean', default: true },
       { key: 'phone', label: 'Telefon', type: 'boolean', default: true },
       { key: 'tax', label: 'Vergi dairesi ve no', type: 'boolean', default: true },
+      { key: 'titleText', label: 'İşletme bilgileri', type: 'text', default: '' },
+      { key: 'addressText', label: 'Adres metni', type: 'text', default: '' },
+      { key: 'phoneText', label: 'Telefon metni', type: 'text', default: '' },
+      { key: 'taxText', label: 'Vergi no', type: 'text', default: '' },
       lines('Ek satırlar'),
     ],
-    help: 'İşletme kaydından kendiliğinden dolar.',
+    help: 'Boş bırakılan alanlar işletme kaydından dolar. Değişiklik yalnız bu fişi etkiler.',
   },
 ];
 
@@ -173,6 +177,7 @@ const kitchenHeader = (): BlockSpec => ({
     { key: 'ticket', label: 'Adisyon', type: 'boolean', default: true },
     { key: 'staff', label: 'Personel', type: 'boolean', default: true },
     { key: 'customer', label: 'Müşteri / kişi sayısı', type: 'boolean', default: true },
+    { key: 'wifiBell', label: 'Wi-Fi zil numarası', type: 'boolean', default: true },
     { key: 'station', label: 'İstasyon', type: 'boolean', default: true },
     { key: 'orderType', label: 'Sipariş türü', type: 'boolean', default: true },
   ],

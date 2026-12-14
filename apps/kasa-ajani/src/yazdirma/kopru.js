@@ -40,6 +40,8 @@ export class Bridge {
     this.state = deps.state ?? new State(dataPath(cfg, 'durum.json'));
     this.queue = new PrintQueue(dataPath(cfg, 'yazdirma-kuyrugu'));
     this.printed = new PrintedSet(dataPath(cfg, 'basilanlar.json'));
+    this.failed = new PrintedSet(dataPath(cfg, 'basarisiz-denemeler.json'));
+    this.uncertain = new PrintedSet(dataPath(cfg, 'teslim-belirsiz.json'));
     this.outbox = new AckOutbox(dataPath(cfg, 'yazdirma-onay'));
     this.driverOpts = { dataDir: cfg.veriKlasoru, platform: deps.platform, ...(deps.driverOpts ?? {}) };
     this.bell = deps.bell ?? (() => process.stdout.write('\x07'));
@@ -221,6 +223,7 @@ export class Bridge {
   stop() {
     this.running = false;
     this.stream?.close();
+    clearTimeout(this.ackRetry);
     clearTimeout(this.sleepTimer);
     this.wake?.();
     clearInterval(this.ackTimer);
@@ -242,10 +245,15 @@ export class Bridge {
       this.ack(job.id, { attempt, status: 'PRINTED' });
       return;
     }
+    // Hata onayı yoldayken aynı deneme yeniden çekilebilir. Yeni denemeyi panel açar.
+    if (this.failed.has(`${job.id}:${attempt}`)) {
+      void this.flushAcks();
+      return;
+    }
     try {
       this.queue.add(job);
     } catch (e) {
-      // Diske yazılamayan iş için "alındı" denmez; panel süre dolunca yeniden dener.
+      // Diske yazılamayan iş için "alındı" denmez; panel süre dolunca teslimi belirsiz gösterir.
       this.log(`Yazdırma işi kuyruğa yazılamadı (${job.id}): ${e.message}`);
       return;
     }
@@ -291,7 +299,10 @@ export class Bridge {
   async printOne(name, item) {
     const job = item.job;
     let error = null;
-    if (!this.printed.has(job.id)) {
+    if (!this.printed.has(job.id) && (item.writing || this.uncertain.has(job.id))) {
+      error = new PrintError('DELIVERY_UNKNOWN', 'Baskı başlamış olabilir. Çıktıyı kontrol edin.');
+    } else if (!this.printed.has(job.id)) {
+      let writing = false;
       try {
         const spec = resolvePrinter(this.locals, job.printer ?? {});
         const driver = this.driverFor(spec);
@@ -300,11 +311,15 @@ export class Bridge {
         const copies = Math.min(30, Math.max(1, Number(job.copies) || 1));
         const bytes = encodeDocument(doc, { columns, copies });
         const text = Array.from({ length: copies }, () => job.content ?? renderText(doc, { columns })).join('\n');
-        await withTimeout(driver.send(bytes, { jobId: job.id, text }), PRINT_TIMEOUT_MS, 'TIMEOUT', 'Yazıcı zamanında yanıt vermedi.');
+        // İşlem bu noktadan sonra kesilirse yeniden açılışta yazıcıya ikinci kez gönderme.
+        this.queue.save(name, { ...item, writing: true });
+        writing = true;
+        await withTimeout(driver.send(bytes, { jobId: job.id, text }), PRINT_TIMEOUT_MS, 'DELIVERY_UNKNOWN', 'Yazıcı zamanında yanıt vermedi.');
         // Önce basıldı kaydı, sonra kuyruktan çıkarma: arada kapanırsa iş yeniden basılmaz.
         this.printed.add(job.id);
       } catch (e) {
         error = asPrintError(e);
+        if (writing && ['DRIVER_ERROR', 'TIMEOUT'].includes(error.code)) error = new PrintError('DELIVERY_UNKNOWN', error.message);
       }
     }
     let attempt = Number(job.attempt) || 0;
@@ -313,13 +328,16 @@ export class Bridge {
     } catch {
       // Dosya yoksa ilk okunan deneme numarası.
     }
-    this.queue.remove(name);
+    if (error?.code === 'DELIVERY_UNKNOWN') this.uncertain.add(job.id);
     if (error) {
+      this.failed.add(`${job.id}:${attempt}`);
       this.log(`Yazdırılamadı (${job.id}, ${error.code}): ${error.message}`);
       this.ack(job.id, { attempt, status: 'FAILED', errorCode: error.code, error: error.message.slice(0, 300) });
     } else {
       this.ack(job.id, { attempt, status: 'PRINTED' });
     }
+    // Diskte sonuç onayı olmadan kuyruk kaydını silme.
+    this.queue.remove(name);
   }
 
   // --- Onaylar --------------------------------------------------------------------
@@ -330,8 +348,8 @@ export class Bridge {
   }
 
   /** Bekleyen onayları sırayla gönderir; panele ulaşılamazsa onaylar diskte bekler. */
-  flushAcks() {
-    return this.outbox.flush(
+  async flushAcks(fastRetry = true) {
+    const result = await this.outbox.flush(
       async (item) => {
         try {
           await this.api('POST', `/jobs/${encodeURIComponent(item.jobId)}/ack`, item.body);
@@ -343,6 +361,18 @@ export class Bridge {
       },
       (item, e) => this.log(`Onay panelce reddedildi (${item.jobId} ${item.body.status}): ${e.message}`),
     );
+    // Tek hızlı tekrar, sonra normal yoklama ve yeniden bağlantı.
+    if (result.error && fastRetry && !this.ackRetry) {
+      this.ackRetry = setTimeout(() => {
+        this.ackRetry = null;
+        void this.flushAcks(false);
+      }, 3000);
+      this.ackRetry.unref();
+    } else if (!result.left) {
+      clearTimeout(this.ackRetry);
+      this.ackRetry = null;
+    }
+    return result;
   }
 
   // --- Komutlar -------------------------------------------------------------------

@@ -14,6 +14,7 @@ export function PosPrintersPage() {
 function Printers({ branchId, businessId }: BranchProps) {
   const [archive, setArchive] = useState(false);
   const [sort, setSort] = useState('');
+  const [touched, touch] = useState(false);
   const [draft, set] = useState(blank);
   const [id, edit] = useState('');
   const [bindings, show] = useState<{ id: string; names: string[] }>();
@@ -29,12 +30,12 @@ function Printers({ branchId, businessId }: BranchProps) {
   const key = sort.replace('-', '') as 'name' | 'kind' | 'connection';
   if (sort) list.sort((a, b) => a[key].localeCompare(b[key], 'tr') * (sort.startsWith('-') ? -1 : 1));
   const order = useSortable({ items: list, getId: p => p.id, getLabel: p => p.name, disabled: !!sort || archive, onReorder: ids => save.run(a => a.put('/pos/printers/order', { ids, branchId })) });
-  const reset = () => { set(blank); edit(''); select(branchId); };
+  const reset = () => { touch(false); set(blank); edit(''); select(branchId); };
   const endpoint = '/pos/printers/';
   return <>
     <Section title={id ? 'Cihazı düzenle' : 'Yeni cihaz'}>
       <Row>
-        <TextField required size="small" label="Cihaz adı" value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />
+        <TextField required size="small" label="Cihaz adı" onBlur={() => touch(true)} error={touched && !draft.name.trim()} helperText={touched && !draft.name.trim() ? "Cihaz adı zorunludur." : undefined} value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />
         <Pick label="Tür" value={draft.kind} options={{ PRINTER: 'Yazıcı', KDS: 'Mutfak ekranı' }} onChange={kind => set({ ...draft, kind, isDefault: false })} />
         <Pick label="Mutfak istasyonu" value={draft.stationId} empty="İstasyonsuz" options={names(stations.data?.stations)} onChange={stationId => set({ ...draft, stationId })} />
         {id && <Pick label="Şubeye taşı" value={branch} options={names(branches)} onChange={select} />}
@@ -62,6 +63,7 @@ function Printers({ branchId, businessId }: BranchProps) {
         {id && <Button onClick={reset}>Vazgeç</Button>}</Row>
     </Section>
     {save.feedback}
+    <TerminalPrinters branchId={branchId} printers={list} />
     <Section title="Cihazlar">
       <Row><Check label="Arşivi göster" value={archive} onChange={setArchive} />
         {Object.entries({ name: 'Ad', kind: 'Tür', connection: 'Bağlantı' }).map(([k, v]) => <Button key={k} onClick={() => setSort(sort === k ? '-' + k : k)}>{v} {key === k ? sort === k ? '↑' : '↓' : ''}</Button>)}
@@ -100,4 +102,48 @@ function Printers({ branchId, businessId }: BranchProps) {
       </Box>)}
     </Section>
   </>;
+}
+
+interface TerminalPrint {
+  id: string; name: string; billPrinterId: string | null; printBridgeId: string | null;
+  bridgeTerminalId: string | null; paymentDrawerEnabled: boolean;
+}
+
+function TerminalPrinters({ branchId, printers }: { branchId: string; printers: Printer[] }) {
+  const q = useRead<TerminalPrint[]>('printer-terminals?branchId=' + branchId);
+  const [id, select] = useState('');
+  const [draft, edit] = useState<TerminalPrint>();
+  const save = useSave();
+  const terminals = q.data ?? [];
+  const t = draft ?? terminals.find(row => row.id === id) ?? terminals[0];
+  const bills = printers.filter(p => !p.archivedAt && p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
+  const current = bills.find(p => p.id === t?.billPrinterId);
+  const effective = current ?? bills.find(p => p.isDefault);
+  const bridge = effective?.bridgeTerminalId || t?.printBridgeId;
+  const options = names(terminals);
+  return <Section title="Terminale göre baskı">
+    <ErrorAlert error={q.error} />{save.feedback}
+    {!t && q.data && 'Bu şubede etkin terminal yok.'}
+    {t && <>
+      <Row>
+        <Pick label="Terminal" value={t.id} options={options} onChange={v => { select(v); edit(undefined); }} />
+        <Pick label="Varsayılan fiş yazıcısı" value={current?.id ?? ''} options={names(bills)} empty="Şube varsayılanı" onChange={v => edit({ ...t, billPrinterId: v || null })} />
+        <Pick label="Yazdırma köprüsü" value={t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : ''} options={names(terminals.filter(row => row.id !== t.id))} empty="Otomatik" onChange={v => edit({ ...t, printBridgeId: v || null })} />
+        <Check label="Ödeme yöntemi izin verirse çekmeceyi aç" value={t.paymentDrawerEnabled} onChange={paymentDrawerEnabled => edit({ ...t, paymentDrawerEnabled })} />
+      </Row>
+      <Row>
+        <strong>{t.name} → {effective ? effective.name + ' ×' + effective.copies : 'Fiş yazıcısı yok'}</strong>
+        {effective?.connection !== 'CLOUD' && (bridge ? 'Yazdırma köprüsü · ' + (options[bridge] ?? 'Erişilemiyor') : 'Otomatik köprü')}
+        POS köprüsü · {t.bridgeTerminalId ? options[t.bridgeTerminalId] ?? 'Erişilemiyor' : 'Otomatik'}
+      </Row>
+      <small>Elle seçilen yazıcı ve hedefi sabit kurallar önceliklidir. Yazıcıda köprü seçildiğinde o köprü kullanılır. Kopya sayısı kuraldaki adetle çarpılır.</small>
+      <Button disabled={!draft || save.busy} onClick={() => save.run(async a => {
+        await a.put('/pos/printer-terminals/' + t.id, {
+          branchId, billPrinterId: current?.id ?? null, printBridgeId: t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : null,
+          paymentDrawerEnabled: t.paymentDrawerEnabled,
+        });
+        edit(undefined);
+      }, 'Terminal tercihleri kaydedildi.')}>Terminal tercihlerini kaydet</Button>
+    </>}
+  </Section>;
 }
