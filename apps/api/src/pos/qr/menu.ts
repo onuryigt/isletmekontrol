@@ -56,8 +56,22 @@ export function checkLocation(branch: { latitude: number | null; longitude: numb
   const a = Math.sin((input.latitude - branch.latitude) * rad / 2) ** 2 + Math.cos(branch.latitude * rad) * Math.cos(input.latitude * rad) * Math.sin((input.longitude - branch.longitude) * rad / 2) ** 2;
   if (12742000 * Math.asin(Math.sqrt(a)) > branch.geofenceRadiusM) throw new ForbiddenException('Şubenin hizmet alanı dışındasınız.');
 }
-export function menuLinks(s: Scope, tables: { id: string; name: string }[]) {
-  return [{ id: null, name: 'Şube menüsü' }, ...tables].map(t => ({ ...t, url: appUrl() + '/menu#' + menuToken({ ...s, tableId: t.id }) }));
+export function businessToken(accountId: string, businessId: string) {
+  const payload = ['business', accountId, businessId].join(':');
+  return payload + ':' + sign(payload);
+}
+export function readBusiness(raw: string) {
+  if (raw.length > 200) throw new ForbiddenException('İşletme bağlantısı geçersiz.');
+  const [, accountId, businessId] = raw.split(':');
+  const expected = Buffer.from(businessToken(accountId, businessId));
+  if (!accountId || !businessId || expected.length !== Buffer.byteLength(raw) ||
+      !timingSafeEqual(expected, Buffer.from(raw))) throw new ForbiddenException('İşletme bağlantısı geçersiz.');
+  return { accountId, businessId };
+}
+
+export function menuLinks(s: Scope & { businessId: string }, tables: { id: string; name: string }[]) {
+  const cards = [{ id: null, name: 'Şube menüsü' }, ...tables].map(t => ({ ...t, url: appUrl() + '/menu#' + menuToken({ ...s, tableId: t.id }) }));
+  return [...cards, { id: 'business', name: 'İşletme menüsü', url: appUrl() + '/menu#' + businessToken(s.accountId, s.businessId) }];
 }
 export async function menuPdf(cards: { name: string; url: string }[]) {
   const doc = new PDFDocument({ size: 'A4', margin: 0 });

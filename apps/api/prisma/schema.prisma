@@ -9570,7 +9570,20 @@ model PosTaxGroup {
   @@map("pos_tax_groups")
 }
 
+/// Belge kesmeden kaydedilen, işletmeye ait fatura alıcısı.
+model PosFiscalBuyer {
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  taxId      String   @map("tax_id")
+  details    Json
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@id([accountId, businessId, taxId])
+  @@map("pos_fiscal_buyers")
+}
+
 model PosTaxOffice {
+  code String?
   id String @id @default(uuid()) @db.Uuid
   accountId String @map("account_id") @db.Uuid
   city String

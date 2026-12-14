@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
 import { terminalSettings } from '../profiles.service';
 import { ticketPromotions } from '../promo-ops';
-import { cartOf, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
+import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
 import { BadRequestException, ConflictException, HttpException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { effectiveAccountState } from '../../billing/account-state';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -19,7 +19,7 @@ import { sha256, StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { applyPromotions } from '../promotions';
 import { setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { PosTicketsService } from '../tickets.service';
-import { checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -46,7 +46,7 @@ export class QrService {
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
-    const { qr } = await settings(tx, s);
+    const { qr, branch: { minimum } } = await settings(tx, s);
     if (term && (!qr.kiosk || (await terminalSettings(tx, term.terminalId)).role !== 'KIOSK')) {
       throw new ForbiddenException('Kiosk bu şubede veya terminalde etkin değil.');
     }
@@ -57,13 +57,31 @@ export class QrService {
     const timezone = branch.timezone ?? branch.business.timezone;
     const week = await tx.branchWorkingHours.findMany({ where: { branchId } });
     const open = kitchenOpen(new Date(), timezone, qr.start, qr.end, week);
-    return { qr, branch, timezone, table, open };
+    return { qr, branch, timezone, table, open, minimum };
+  }
+
+  private businessMenu(token: string) {
+    const { accountId, businessId } = readBusiness(token);
+    return this.db.run({ accountId }, async tx => {
+      const rows = await tx.posDeliverySettings.findMany({
+        where: { accountId, branch: { accountId, businessId, archivedAt: null, business: { archivedAt: null } },
+          settings: { path: ['qr', 'published'], equals: true } },
+        select: { branchId: true, branch: { select: { name: true } } }, orderBy: { branch: { name: 'asc' } },
+      });
+      if (!rows.length) throw new ForbiddenException('Menü yayında değil.');
+      const { branch } = await this.context(tx, { accountId, branchId: rows[0].branchId, tableId: null });
+      return { name: branch.business.name, branches: rows.map(r => ({
+        name: r.branch.name, token: menuToken({ accountId, branchId: r.branchId, tableId: null }),
+      })) };
+    });
   }
 
   menu(token: string, term?: TerminalCtx) {
+    if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
-      const { qr, branch, timezone, table, open } = await this.context(tx, s, term);
+      const { qr, branch, timezone, table, open, minimum: threshold } = await this.context(tx, s, term);
+      const minimum = qr.showRequestPrice ? threshold : undefined;
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
@@ -103,10 +121,10 @@ export class QrService {
       const { products, slides, kiosk, ...style } = qr;
       if (term) {
         const session = randomUUID();
-        return { name: branch.name, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
+        return { name: branch.name, minimum, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, items };
       }
-      return { name: branch.name, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items };
+      return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items };
     });
   }
 
@@ -163,7 +181,7 @@ export class QrService {
     const lines = cartOf(dto);
     const sessionHash = sessionOf(token, dto.session, term);
     return this.db.run(s, async tx => {
-      const { qr, branch, timezone, open } = await this.context(tx, s, term);
+      const { qr, branch, timezone, open, minimum } = await this.context(tx, s, term);
       if (!term && !tableId) throw closed();
       if (!term && qr.gps) checkLocation(branch, dto);
       if (!open || (!term && !qr.orders)) throw new ForbiddenException('Mutfak siparişe kapalı.');
@@ -191,7 +209,9 @@ export class QrService {
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
-      if (preview) return qr.showRequestPrice ? quote(tx, ctx, cart, ticket ?? undefined) : { total: null };
+      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined) : null;
+      if (price) checkMinimum(price.total, minimum);
+      if (preview) return qr.showRequestPrice && price ? price : { total: null };
       const data = { ...key, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {
         const request = await tx.posQrRequest.create({ data: { ...data, ticketId: ticket!.id } });
@@ -235,7 +255,13 @@ export class QrService {
     if (!hit.count) throw new ConflictException('Bu istek daha önce yanıtlandı.');
     if (approve) {
       const lines = storedCart(row.selection);
-      await validateCart(tx, ctx, (await settings(tx, ctx)).qr, lines);
+      const { qr, branch } = await settings(tx, ctx);
+      const cart = await validateCart(tx, ctx, qr, lines);
+      if (branch.minimum) {
+        const current = await tx.posTicket.findFirst({ where: { id: row.ticketId, accountId, branchId, status: 'OPEN' } });
+        if (!current) throw closed();
+        checkMinimum((await quote(tx, ctx, cart, current)).total, branch.minimum);
+      }
       const ticket = await this.write(tx, ctx, lines, row.ticketId);
       await tx.posQrRequest.update({ where, data: { lineId: ticket.lineIds[0], lineIds: ticket.lineIds } });
       await this.drivers.kitchen.send({ accountId, branchId, id, ticketId: row.ticketId, lineIds: ticket.lineIds, print: false });

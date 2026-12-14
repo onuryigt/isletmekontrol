@@ -8,7 +8,7 @@ import { fakeApi } from '../../../test/fakeApi';
 import { PosScreen } from '../PosScreenPage';
 import { Tracking } from './GuestActions';
 import { DeliveryScreen, ServiceNotices } from './DeliveryScreen';
-import { GuestMenu, type Menu } from './MobileMenu';
+import { BranchChoices, GuestMenu, type Menu } from './MobileMenu';
 import { SalesKiosk } from './SalesKiosk';
 import { MenuSettings } from './Settings';
 import type { Panel } from './types';
@@ -193,4 +193,17 @@ it('E·S-14/04 · hazır numarası aynı oturuma gelir, yirmi saniyede ekran tem
     await act(() => vi.advanceTimersByTimeAsync(17000));
     expect(reset).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('X-23/01 · işletme menüsünde şube seçilir, masa siparişi sunulmaz', () => {
+  render(<BranchChoices menu={{ name: 'Örnek işletme', branches: [{ name: 'Deneme şubesi', token: 'kod' }] }} />);
+  expect(screen.getByRole('link', { name: 'Deneme şubesi' })).toHaveAttribute('href', '#kod');
+  expect(screen.getByText(/masadaki kodu/)).toBeVisible();
+  expect(screen.queryByText('Sepete ekle')).toBeNull();
+});
+
+it('X-08/15 · fiyatlar gösterilirken şubenin asgari sipariş tutarı görünür', () => {
+  render(<GuestMenu menu={{ ...menu, minimum: 10000, style: { ...menu.style, showRequestPrice: true } }}
+    api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  expect(screen.getByText(/En az sepet tutarı/)).toHaveTextContent('100,00');
 });

@@ -60,9 +60,13 @@ export class FiscalService implements OnApplicationBootstrap {
       : devices.find(d => d.terminalId === terminalId) ?? devices.find(d => !d.terminalId);
     const mode = (cfg.profiles as Record<string,string>)[settings?.profile?.id ?? ''] ?? cfg.fiscalOnSend;
     const active = device && (cfg.integration === 'AUTO' || cfg.integration === device.brand || state?.deviceId === device.id);
-    const bridge = settings?.bridge && this.bridges.get(settings.bridge.id);
-    const bridgeOnline = settings?.bridge ? !!bridge && bridge.accountId === c.accountId && bridge.branchId === c.branchId && this.bridges.isOnline(bridge) : null;
-    return {bridgeOnline, device:active ? device : undefined, mode, single:state?.single ?? settings?.settings.singleFiscalReceipt ?? true, terminalId};
+    const signal = this.signal(c, settings?.bridge?.id);
+    return {...signal, device:active ? device : undefined, mode, single:state?.single ?? settings?.settings.singleFiscalReceipt ?? true, terminalId};
+  }
+
+  signal(c: Actor, id?: string) {
+    const bridgeRemainingMs = id ? this.bridges.signalRemaining(c, id) : null;
+    return { bridgeRemainingMs, bridgeOnline: bridgeRemainingMs == null ? null : bridgeRemainingMs > 0 };
   }
 
   problem(d:PosFiscalDevice, cfg:PosFiscalConfig, terminalId?:string|null):keyof typeof errors|null {

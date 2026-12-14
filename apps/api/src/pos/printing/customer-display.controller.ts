@@ -14,6 +14,7 @@ const PING_MS = 15_000;
 const RECHECK_MS = 5 * 60_000;
 
 export class DisplayPushDto {
+  @IsOptional() @IsUUID() displayId?: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() ticketId?: string | null;
   @IsIn([...DISPLAY_MODES]) mode!: DisplayMode;
   /** Ödeme QR içeriği (60 sn sonra ekrandan kalkar). */

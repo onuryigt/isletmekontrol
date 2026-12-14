@@ -33,7 +33,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 
 import { ApiError } from '../../api/client';
-import { ErrorAlert, Loading } from '../../components/common';
+import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
@@ -98,6 +98,7 @@ function usePanelMethods(branchId: string, given: { id: string; name: string; ki
 /** Fiş ayrıntısının POS bölümü. Fiş POS adisyonu değilse ya da okunamıyorsa sessizce bilgi verir. */
 export function PosReceiptActions({ saleId, branchId }: { saleId: string; branchId: string }) {
   const q = useAdminTicket(saleId, true);
+  const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
   const [reasonFor, setReasonFor] = useState<ReasonTarget | null>(null);
   const close = useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
@@ -156,6 +157,12 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
         </Alert>
       )}
       <ErrorAlert error={close.error ?? restore.error} />
+      <ConfirmDialog open={confirmClose === t.id && open && !blocker && can.close}
+        title={'Adisyon #' + t.number + ' kapatılsın mı?'}
+        text={fmtMoney(t.total) + ' tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.'}
+        confirmLabel="Kapatmayı onayla" busy={close.isPending} error={close.error}
+        onClose={() => setConfirmClose('')}
+        onConfirm={() => close.mutate(t.id, { onSuccess: () => setConfirmClose('') })} />
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }} alignItems="center">
         <DisabledHint hint={addBlocker}>
           <Button variant="contained" startIcon={<AddIcon />} disabled={!!addBlocker} onClick={() => setAdding(true)}>
@@ -163,7 +170,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
           </Button>
         </DisabledHint>
         {open && (
-          <Button variant="outlined" disabled={!!blocker || !can.close || close.isPending} aria-describedby={closeHintId} onClick={() => close.mutate(t.id)}>
+          <Button variant="outlined" disabled={!!blocker || !can.close || close.isPending} aria-describedby={closeHintId} onClick={() => { close.reset(); setConfirmClose(t.id); }}>
             Adisyonu kapat
           </Button>
         )}

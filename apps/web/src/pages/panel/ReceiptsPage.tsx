@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   Chip,
+  Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress,
   InputAdornment,
   Link,
   MenuItem,
@@ -175,6 +176,7 @@ export function ReceiptsPage() {
           <Tab key={t.value} value={t.value} label={t.value === 'supheli' && pending > 0 ? `${t.label} (${count(pending)})` : t.label} />
         ))}
       </Tabs>
+      {filters.tab === 'fisler' && <ReceiptTour />}
       {filters.tab === 'fisler' && (
         <Stack direction="row" spacing={1} sx={{ mb: 1 }} aria-label="Adisyon durumu">
           {(['ALL', 'OPEN', 'SALE'] as const).map((kind, i) => (
@@ -276,6 +278,48 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
 }
 
 /** Sıralanabilir başlık hücresi: tıklanınca sütuna göre sıralar, yeniden tıklanınca yönü çevirir. */
+const tourSteps = [
+  ['Fişi bulun', 'Şubeyi ve tarih aralığını seçin. Fiş numarasının bir bölümünü arayabilir, ödeme tipini daraltabilirsiniz.'],
+  ['Açık hesapları izleyin', 'Açık düğmesi henüz kapanmamış adisyonları getirir. Kapanış başlığıyla kapananları sıralayın. İkinci dokunuş yönü değiştirir.'],
+  ['Ayrıntıyı inceleyin', 'Fiş satırını açıp ödemeleri, kalan tutarı ve silinen kalemleri karşılaştırın. Şüpheli işlemler sekmesinde inceleme durumunu izleyin.'],
+  ['Listeyi paylaşın', 'Excel veya CSV çıktısı geçerli süzgeç ve sıralamayı kullanır. Aynı görünüme dönmek için sayfa adresini saklayın.'],
+];
+
+export function ReceiptTour() {
+  const [step, setStep] = useState(-1);
+  const [paused, setPaused] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  function go(next: number) {
+    setStep(next);
+    setSeconds(0);
+  }
+  useEffect(() => {
+    if (step < 0 || paused || step === tourSteps.length) return;
+    if (seconds === 30) { go(step + 1); return; }
+    const timer = setTimeout(() => setSeconds(n => n + 1), 1000);
+    return () => clearTimeout(timer);
+  }, [paused, seconds, step]);
+  const current = tourSteps[step];
+  return <>
+    <Button onClick={() => { setPaused(false); go(0); }}>2 dakikalık tur</Button>
+    <Dialog open={step >= 0} onClose={() => go(-1)} fullWidth maxWidth="xs">
+      <DialogTitle>{current ? (step + 1) + '/4 · ' + current[0] : 'Tur tamamlandı'}</DialogTitle>
+      <DialogContent>
+        <LinearProgress variant="determinate" value={Math.max(0, step * 30 + seconds) / 120 * 100} sx={{ mb: 2 }} />
+        <Typography>{current?.[1] ?? 'Fişler sayfasında kendi süzgeçlerinizi deneyebilirsiniz.'}</Typography>
+      </DialogContent>
+      <DialogActions sx={{ flexWrap: 'wrap' }}>
+        <Button onClick={() => go(-1)}>Turu kapat</Button>
+        {current && <>
+          <Button onClick={() => setPaused(!paused)}>{paused ? 'Devam et' : 'Duraklat'}</Button>
+          <Button disabled={!step} onClick={() => go(step - 1)}>Geri</Button>
+          <Button variant="contained" onClick={() => go(step + 1)}>{step === 3 ? 'Bitir' : 'İleri'}</Button>
+        </>}
+      </DialogActions>
+    </Dialog>
+  </>;
+}
+
 function SortHead({ sort, filters, onSort, align, sx, children }: { sort: ReceiptSort; filters: ReceiptFilters; onSort(s: ReceiptSort): void; align?: 'right'; sx?: object; children: string }) {
   const active = filters.sort === sort;
   return (
@@ -307,6 +351,9 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         <Typography variant="body2" color="text.secondary">
           {count(data.total)} fiş · {fmtDate(data.period.from)} – {fmtDate(data.period.to)}, {order}
         </Typography>
+        <Button sx={{ display: { lg: 'none' } }} onClick={() => onSort('closedAt')}>
+          Kapanışa göre sırala {filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
+        </Button>
         <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
       </Stack>
       <TableContainer>
@@ -326,9 +373,11 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
               <SortHead sort="guests" align="right" {...head} sx={SM}>
                 Kişi
               </SortHead>
-              <SortHead sort="openedAt" {...head} sx={LG}>
-                Açılış – kapanış
-              </SortHead>
+              <TableCell sx={LG} sortDirection={['openedAt', 'closedAt'].includes(filters.sort) ? filters.dir : false}>
+                <TableSortLabel active={filters.sort === 'openedAt'} direction={filters.dir} onClick={() => onSort('openedAt')}>Açılış</TableSortLabel>
+                {' – '}
+                <TableSortLabel aria-label="Kapanış" active={filters.sort === 'closedAt'} direction={filters.dir} onClick={() => onSort('closedAt')}>kapanış</TableSortLabel>
+              </TableCell>
               <TableCell sx={MD}>Personel</TableCell>
               <TableCell align="right" sx={LG}>
                 Kalem

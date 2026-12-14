@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BuyerForm, DocumentList, FiscalBoundary, FiscalTools, Post } from './FiscalTools';
@@ -23,7 +23,7 @@ it('sağlama anında uyarır, yalnız geçerli VKN için kayıtlı müşteri ile
   expect(await screen.findByDisplayValue('Deneme cari')).toBeInTheDocument();
   expect(screen.getByText(/Deneme dairesi · v3/)).toBeInTheDocument();
   await user.click(screen.getByText('e-Fatura'));
-  expect(post).toHaveBeenLastCalledWith('document/t',{taxId:'0123456789',kind:'INVOICE',officeId:'v',name:'Deneme cari'});
+  expect(post).toHaveBeenLastCalledWith('document/t',{taxId:'0123456789',kind:'INVOICE',officeId:'v',title:'Deneme cari',city:'Deneme ili',country:'Türkiye'});
 });
 
 it('ETTN ve başarısız belgenin çözüm metni görünür',()=>{
@@ -95,4 +95,73 @@ it('TSM gönderimi bekleyen paketi tekrar yollar ve tek fiş tercihini kaydeder'
   expect(post).toHaveBeenCalledWith('action/t',{action:'OPTIONS',single:false});
   await user.click(screen.getByText('TSM’ye yeniden gönder'));
   expect(post).toHaveBeenCalledWith('action/t',{action:'SEND'});
+});
+
+it('X-05/03–08,17–22,25–28 · kişiyi ayrı kaydeder, adresi ve telefonu geri getirir, seçimi temizler', async () => {
+  const identity = { taxId: '19090909018', businessCity: 'Deneme ili', taxpayer: false };
+  const post = vi.fn(async (path: string, body: object) => path === 'buyer/save' ? { ...identity, saved: body } : identity);
+  render(<BuyerForm id="t" open={false} offices={[{ ...offices[0], code: '00115' }]} post={post as Post} done={vi.fn()} />);
+  const change = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change('VKN / TCKN', identity.taxId);
+  expect(await screen.findByLabelText('Şehir')).toHaveValue('Deneme ili');
+  expect(screen.queryByLabelText(/Unvan/)).toBeNull();
+  const save = screen.getByText('Alıcıyı ayrıca kaydet');
+  expect(save).toBeDisabled();
+  change(/^Ad /, 'Örnek');
+  change('İkinci ad', 'İkinci');
+  expect(save).toBeDisabled();
+  change(/^Soyad/, 'Alıcı');
+  change('Alıcı telefonu', '5000000000');
+  expect(screen.getByLabelText('Alıcı telefonu')).toHaveValue('0500 000 00 00');
+  change('E-posta', 'hatalı');
+  expect(screen.getByText(/Geçerli bir e-posta/)).toBeVisible();
+  expect(save).toBeDisabled();
+  change('E-posta', 'test@example.invalid');
+  change('İlçe', 'Deneme ilçesi');
+  change('Ülke', 'Örnek ülke');
+  change('Açık adres', 'Örnek adres');
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Vergi dairesi' }));
+  fireEvent.click(screen.getByText('00115 · Deneme dairesi · v3'));
+  fireEvent.click(save);
+  expect(await screen.findByText(/Belge oluşturulmadı/)).toBeVisible();
+  expect(post).toHaveBeenLastCalledWith('buyer/save', {
+    taxId: identity.taxId, firstName: 'Örnek', middleName: 'İkinci', lastName: 'Alıcı', phone: '05000000000',
+    email: 'test@example.invalid', district: 'Deneme ilçesi', city: 'Deneme ili', country: 'Örnek ülke', address: 'Örnek adres', officeId: 'v',
+  });
+  fireEvent.click(screen.getByText('Kayıtlı alıcıyı kaldır'));
+  expect(screen.getByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(screen.queryByDisplayValue('Örnek adres')).toBeNull();
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('X-05/05,08,28 · kayıtlı şirketin unvanını ve iletişim bilgilerini seçer', async () => {
+  const post = vi.fn().mockResolvedValue({ taxId: '0123456789', taxpayer: true, saved: {
+    title: 'Deneme işletmesi', phone: '05000000000', address: 'Örnek adres', email: 'test@example.invalid',
+  } });
+  render(<BuyerForm id="t" open={false} offices={offices} post={post as Post} done={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('VKN / TCKN'), { target: { value: '0123456789' } });
+  expect(await screen.findByLabelText(/^Unvan/)).toHaveValue('Deneme işletmesi');
+  expect(screen.getByLabelText('Açık adres')).toHaveValue('Örnek adres');
+  expect(screen.getByLabelText('Alıcı telefonu')).toHaveValue('0500 000 00 00');
+  expect(screen.getByText('e-Fatura')).toBeEnabled();
+});
+
+it('X-26/02 · yeni cihaz yanıtı sessiz köprünün altı saniyesini uzatmaz', async () => {
+  vi.useFakeTimers();
+  const post = vi.fn().mockResolvedValueOnce({ ...beat, bridgeOnline: true, bridgeRemainingMs: 6000 })
+    .mockResolvedValueOnce({ ...beat, bridgeOnline: true, bridgeRemainingMs: 3000 }).mockRejectedValue(new Error('Kesildi'));
+  const api = { fiscal: { post } } as unknown as PosApi;
+  function Status() {
+    const status = usePosShell()?.status;
+    return <span>{status?.bridge} / {status?.device}</span>;
+  }
+  render(<PosShellContext.Provider value={{status:{internet:'ok',bridge:'none',device:'none'}}}>
+    <FiscalBoundary api={api} live={live}><Status/></FiscalBoundary>
+  </PosShellContext.Provider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
+  expect(screen.getByText('ok / ok')).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByText('down / ok')).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(screen.getByText('down / down')).toBeVisible();
 });

@@ -119,7 +119,16 @@ describe('E12 · Misafir, kiosk ve numaratör', () => {
     await other.post(path + '/quote').send({ ...dto, lines: [b.line] }).expect(403);
     await other.post(path + '/order').send(dto).expect(400);
     await kiosk.post(path + '/order').send({ ...dto, session: randomUUID() }).expect(403);
-    await kiosk.post(path + '/quote').send(dto).expect(201);
+    // X-08/15 · Kiosk aynı şubenin alt sınırını uygular, fiyat gizliyken de sipariş reddedilir.
+    const preview = (await kiosk.post(path + '/quote').send(dto).expect(201)).body;
+    await a.save('/settings', { ...defaults.branch, minimum: preview.total + 1 });
+    await a.save('/menu', { ...menu, showRequestPrice: false });
+    await kiosk.post(path + '/quote').send(dto).expect(400);
+    await kiosk.post(path + '/order').send(dto).expect(400);
+    await a.save('/settings', { ...defaults.branch, minimum: preview.total });
+    expect((await kiosk.post(path + '/quote').send(dto).expect(201)).body).toEqual({ total: null });
+    await a.save('/settings', defaults.branch);
+    await a.save('/menu', menu);
     const kitchen = (quickSaleKitchen: boolean) => a.api.put('/pos/print-settings').send({ businessId: a.businessId, values: { quickSaleKitchen } }).expect(200);
     await kitchen(false);
     await kiosk.post(path + '/order').send(dto).expect(409);

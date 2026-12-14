@@ -129,6 +129,20 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       expect(assigned).toMatchObject({ sourceTerminalId: kasa.id, sourceTerminalName: 'Kasa', mode: 'IDLE' });
 
       await api().put(`/pos/branch-info/${w.A.branchId}`).send({ wifi: [{ ssid: 'Misafir', password: 'kahve2026' }] }).expect(200);
+      expect((await kasa.client.get('/pos/customer-display/local').expect(200)).body.displays).toEqual([expect.objectContaining({ id: display.id })]);
+      await push({ mode: 'IDLE', displayId: kasa.id }).expect(404);
+      await push({ mode: 'IDLE', displayId: display.id }).expect(200);
+      const second = await w.kit.pairedTerminal(w.A, w.A.branchId, 'İkinci deneme ekranı');
+      await api().patch('/pos/terminals/' + second.id).send({ profileId: profile.id }).expect(200);
+      await api().put('/pos/customer-displays').send({ terminalId: second.id, sourceTerminalId: kasa.id }).expect(200);
+      const ticket = await ticketWith(w, kasa.client, [{ item: 'Latte' }]);
+      await push({ mode: 'CART', ticketId: ticket.id }).expect(200);
+      expect((await D().expect(200)).body.mode).toBe('CART');
+      await push({ mode: 'CART', ticketId: ticket.id, displayId: second.id }).expect(200);
+      expect((await D().expect(200)).body).toMatchObject({ mode: 'IDLE', cart: null });
+      const secondView = await request(app.getHttpServer()).get('/pos/customer-display/state').set('Authorization', 'Bearer ' + second.deviceToken).expect(200);
+      expect(secondView.body.cart.ticketId).toBe(ticket.id);
+      await api().put('/pos/customer-displays').send({ terminalId: second.id, sourceTerminalId: null }).expect(200);
       const idle = (await D().expect(200)).body;
       expect(idle).toMatchObject({ mode: 'IDLE', source: { id: kasa.id, name: 'Kasa' }, cart: null, wifi: [{ ssid: 'Misafir', password: 'kahve2026' }] });
       expect(idle.slides.every((x: any) => x.live)).toBe(true);
@@ -155,6 +169,8 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       await w.kit.api(w.B, w.B).put(`/pos/staff/${other.membershipId}/pin`).send({ pin: '1357' }).expect(200);
       const { deviceToken } = await w.kit.pairedTerminal(w.B, w.B.branchId, 'Diğer kasa');
       const session = await w.kit.login(deviceToken, other.membershipId, '1357');
+      expect((await w.kit.terminal(deviceToken, session).get('/pos/customer-display/local').expect(200)).body.displays).toEqual([]);
+      await w.kit.terminal(deviceToken, session).post('/pos/customer-display/push').send({ mode: 'IDLE', displayId: display.id }).expect(404);
       await w.kit.terminal(deviceToken, session).post('/pos/customer-display/push').send({ ticketId: t.id, mode: 'DONE' }).expect(404);
     });
 
