@@ -67,6 +67,13 @@ export class PutPolicyDto {
   @IsArray() @ArrayMaxSize(3) @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY'], { each: true }) serviceChargeOrderTypes!: string[];
   @IsArray() @ArrayMaxSize(20) @IsInt({ each: true }) @Min(1, { each: true }) @Max(100, { each: true }) allowedDiscountRates!: number[];
   @IsBoolean() onlyDefinedDiscounts!: boolean;
+  // ---- POS-5: ödeme ayarları (verilmeyen alan değişmez) ----
+  @IsOptional() @IsBoolean() accountsEnabled?: boolean;
+  @IsOptional() @IsBoolean() excludeAccountFromAvg?: boolean;
+  @IsOptional() @IsBoolean() excludeTreatFromAvg?: boolean;
+  @IsOptional() @IsIn(['TAKER', 'WAITER', 'POOL']) tipDistribution?: 'TAKER' | 'WAITER' | 'POOL';
+  @IsOptional() @IsBoolean() branchStaffPoints?: boolean;
+  @IsOptional() @IsBoolean() staffNoFreeExtras?: boolean;
 }
 
 export class RuleDto {
@@ -138,7 +145,7 @@ export class OpsLogQueryDto {
 }
 
 export class ApproversQueryDto {
-  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE']) action!: string;
+  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE', 'ACCOUNT_LIMIT']) action!: string;
 }
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;

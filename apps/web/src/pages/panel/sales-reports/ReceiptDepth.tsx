@@ -13,7 +13,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const ORDER_TYPE: Record<string, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
-const VOID_STATE: Record<string, string> = { FAILED: 'Geçmedi', PENDING: 'Bekliyor', REMOVED: 'Silindi' };
+const VOID_STATE: Record<string, string> = { FAILED: 'Geçmedi', PENDING: 'Bekliyor', REMOVED: 'Silindi', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekliyor' };
 
 /** Fişin özet alanlarına eklenecek satırlar: [başlık, değer]. Boş olanlar gelmez. */
 export function receiptDepthFacts(sale: SaleDetail): [string, ReactNode][] {

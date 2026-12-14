@@ -5,9 +5,11 @@
  * korunur). Sütunlar: Adisyon No, Masa, Ürünler, Ürün toplamı, Tutar,
  * Ödeme toplamı, Kapanma, İşlemler. Satır detayı fiş görünümü; açan ve
  * kapatan, fiyat değişiklikleri, ödemeler, çıkarılan kalemler, işlem
- * geçmişi. "Tekrar yazdır" (POS-6) ve "Yeniden aç" (POS-5) yetkiye göre
- * görünür, aşamaları gelene kadar kapalıdır. Fazlamız: ödeme ≠ tutar rozeti.
+ * geçmişi. Tekrar yazdırma, yeniden açma ve iade ilgili servisleri kullanır.
  */
+import type { ClosedAction } from './payment/usePayments';
+import { paymentStatus, STATUS_LABEL } from './payment/paymentModel';
+import { useStationEvents } from './kds/TerminalKitchen';
 import CloseIcon from '@mui/icons-material/Close';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
@@ -63,7 +65,14 @@ const dateTime = (iso: string | null, timeZone?: string) => {
   return `${d.toLocaleDateString('tr-TR', { timeZone, day: '2-digit', month: '2-digit' })} ${branchTime(iso, timeZone)}`;
 };
 
+interface ReceiptActions {
+  onAction?(action: ClosedAction): void;
+  onReprint(id: string): Promise<string>;
+}
+
 export function HistoryScreen({
+  onAction,
+  onReprint,
   open,
   filter,
   detailId,
@@ -74,7 +83,7 @@ export function HistoryScreen({
   onFilter,
   onDetail,
   onClose,
-}: {
+}: ReceiptActions & {
   open: boolean;
   filter: ReceiptFilter;
   detailId: string | null;
@@ -228,7 +237,7 @@ export function HistoryScreen({
           )}
         </Stack>
       </Box>
-      <ReceiptDrawer timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+      <ReceiptDrawer actions={{ onAction, onReprint }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
   );
 }
@@ -356,7 +365,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 }
 
 /** Satır detayı: fiş görünümü ve geçmiş. */
-function ReceiptDrawer({ timeZone, id, load, onClose }: { timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
   const ds = useDs();
   const [d, setD] = useState<ReceiptDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -396,7 +405,7 @@ function ReceiptDrawer({ timeZone, id, load, onClose }: { timeZone?: string; id:
             <Skeleton variant="rounded" height={120} />
           </Stack>
         ) : (
-          <ReceiptBody timeZone={timeZone} d={d} />
+          <ReceiptBody key={d.id} timeZone={timeZone} d={d} {...actions} />
         )}
       </Box>
     </Drawer>
@@ -415,7 +424,22 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
+function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { timeZone?: string; d: ReceiptDetail }) {
+  const station = useStationEvents();
+  const printer = station.status?.printers.some((p) => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
+  const [printing, setPrinting] = useState(false);
+  const [message, setMessage] = useState('');
+  const reprint = async () => {
+    setPrinting(true);
+    try {
+      setMessage(await onReprint(d.id));
+      station.refresh();
+    } catch (err) {
+      setMessage(errorText(err));
+    } finally {
+      setPrinting(false);
+    }
+  };
   const ds = useDs();
   const t = d.ticket;
   const badge = diffBadge(d.paymentDiff);
@@ -481,6 +505,8 @@ function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
         {row('KDV', fmtMoney(t.taxTotal))}
         {row('Tutar', fmtMoney(d.total), true)}
         {row('Ödeme toplamı', fmtMoney(d.paymentTotal), true)}
+        {!!t.tipTotal && row('Bahşiş', fmtMoney(t.tipTotal))}
+        {!!t.refundedTotal && row('İade', fmtMoney(t.refundedTotal))}
         {d.status === 'PAID' && row('Kalan', fmtMoney(Math.max(0, -d.paymentDiff)))}
         {d.changeGiven > 0 && row('Para üstü', fmtMoney(d.changeGiven))}
         {badge && (
@@ -502,7 +528,8 @@ function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
         {t.payments.length ? (
           t.payments.map((p) => (
             <Box key={p.id}>
-              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)}`, fmtMoney(p.amount))}
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}`, fmtMoney(p.amount))}
+              {!!p.tip && row('Bahşiş', fmtMoney(p.tip))}
               {p.tendered ? row('Alınan / para üstü', `${fmtMoney(p.tendered)} / ${fmtMoney(p.change)}`) : null}
             </Box>
           ))
@@ -552,31 +579,30 @@ function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
         </Box>
       </Section>
 
-      {(d.can.reprint || d.can.reopen) && (
+      {(d.can.reprint || (onAction && (d.can.reopen || d.can.refund))) && (
         <Section title="İşlemler">
-          <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
             {d.can.reprint && (
-              <Tooltip title="Fiş yazdırma POS-6 (yazıcı) ile gelir.">
+              <Tooltip title={printer ? 'Hesap fişinin kopyasını sıraya al' : 'Kullanılabilir fiş yazıcısı yok.'}>
                 <span>
-                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} disabled sx={{ minHeight: 44 }}>
+                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing} sx={{ minHeight: 44 }}>
                     Tekrar yazdır
                   </Button>
                 </span>
               </Tooltip>
             )}
-            {d.can.reopen && (
-              <Tooltip title="Kapanmış adisyonu yeniden açma POS-5 (ödeme ve iade) ile gelir.">
-                <span>
-                  <Button variant="outlined" color="inherit" startIcon={<LockOpenOutlinedIcon />} disabled sx={{ minHeight: 44 }}>
-                    Yeniden aç
-                  </Button>
-                </span>
-              </Tooltip>
+            {onAction && d.can.reopen && t.status === 'PAID' && !t.refundedTotal && (
+              <Button variant="outlined" color="inherit" startIcon={<LockOpenOutlinedIcon />} onClick={() => onAction({ kind: 'reopen', ticket: t })} sx={{ minHeight: 44 }}>
+                Yeniden aç
+              </Button>
+            )}
+            {onAction && d.can.refund && t.status === 'PAID' && (
+              <Button variant="outlined" color="inherit" onClick={() => onAction({ kind: 'refund', ticket: t })} sx={{ minHeight: 44 }}>
+                İade al
+              </Button>
             )}
           </Stack>
-          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-            Bu işlemler sonraki aşamalarda (yazıcı POS-6, yeniden açma POS-5) etkinleşir.
-          </Typography>
+          {message && <Typography role="status">{message}</Typography>}
         </Section>
       )}
     </>

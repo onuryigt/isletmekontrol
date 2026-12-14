@@ -142,6 +142,14 @@ describe('D1a satış ekranı', () => {
     await api(B, B).put('/pos/payment-methods/order').send({ businessId: B.businessId, ids: [cash.id] }).expect(400);
 
     await api(A).patch(`/pos/payment-methods/${card.id}`).send({ fastPayment: true, shortcut: 'F3' }).expect(200);
+    // İki istemci aynı sütunu kullanır. Ayrılmış tuşlar iki adla da reddedilir.
+    const same = await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcutKey: 'F3' }).expect(400);
+    expect(same.body.code).toBe('POS_SHORTCUT_TAKEN');
+    await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcutKey: 'F5', shortcut: 'F1' }).expect(400);
+    for (const shortcutKey of ['F2', 'F4', 'F6', 'F7']) {
+      await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcutKey }).expect(400);
+    }
+    await api(B, B).patch(`/pos/payment-methods/${card.id}`).send({ shortcutKey: 'F5' }).expect(404);
     const clash = await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F3' }).expect(409);
     expect(clash.body).toMatchObject({ code: 'POS_SHORTCUT_TAKEN' });
     expect(clash.body.message).toContain('Kredi kartı');
@@ -152,7 +160,7 @@ describe('D1a satış ekranı', () => {
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F6' }).expect(400);
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F13' }).expect(400);
     pkg = (await terminal(deviceToken, session).get('/pos/menu/terminal').expect(200)).body;
-    expect(pkg.paymentMethods.find((m: any) => m.id === card.id)).toMatchObject({ fastPayment: true, shortcut: 'F3' });
+    expect(pkg.paymentMethods.find((m: any) => m.id === card.id)).toMatchObject({ fastPayment: true, shortcut: 'F3', shortcutKey: 'F3' });
     expect(pkg.paymentMethods.find((m: any) => m.id === meal.id)).toMatchObject({ fastPayment: false, shortcut: null });
     // Arşivlenen yöntemin tuşu başkasına verilebilir; arşivden dönen çakışırsa 409.
     const havale = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'OTHER', name: 'Havale', shortcut: 'F5' }).expect(201)).body;
@@ -162,7 +170,7 @@ describe('D1a satış ekranı', () => {
     // Kısayol kaldırılır.
     await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: null }).expect(200);
     const list = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods;
-    expect(list.find((m: any) => m.id === meal.id)).toMatchObject({ shortcut: null });
+    expect(list.find((m: any) => m.id === meal.id)).toMatchObject({ shortcut: null, shortcutKey: null });
   });
 
   it('D1-10, A·S-14: yeni ayarlar (ödeme onayı, ödeme sonrası, ekran klavyesi) kaydedilir ve terminale iner', async () => {
@@ -228,14 +236,14 @@ describe('D1a satış ekranı', () => {
 
     // Detay: açan/kapatan, ödemeler, olaylar, çıkarılan kalemler; yetkiye göre işlemler.
     const d = (await R.get(`/pos/receipts/${made[2].id}`).expect(200)).body;
-    expect(d).toMatchObject({ openedByName: 'Ayşe Kasa', closedByName: 'Ayşe Kasa', paymentNames: [cash.name], priceChanges: [], can: { reprint: true, reopen: false } });
+    expect(d).toMatchObject({ openedByName: 'Ayşe Kasa', closedByName: 'Ayşe Kasa', paymentNames: [cash.name], priceChanges: [], can: { reprint: true, reopen: false, refund: false } });
     expect(d.ticket.payments[0]).toMatchObject({ takenByName: 'Ayşe Kasa' });
     expect(d.events.map((e: any) => e.type)).toEqual(expect.arrayContaining(['ADD_ITEM', 'PAY']));
     expect(d.events.find((e: any) => e.type === 'PAY').label).toBe('Ödeme alındı');
     const dx = (await R.get(`/pos/receipts/${x.id}`).expect(200)).body;
     expect(dx.removedLines).toEqual([expect.objectContaining({ name: 'Çay', removedByName: 'Ayşe Kasa' })]);
     const sm = await login(deviceToken, manager.membershipId, '4826');
-    expect((await terminal(deviceToken, sm).get(`/pos/receipts/${made[2].id}`).expect(200)).body.can.reopen).toBe(true);
+    expect((await terminal(deviceToken, sm).get(`/pos/receipts/${made[2].id}`).expect(200)).body.can).toMatchObject({ reopen: true, refund: true });
     // Başka şubenin adisyonu görünmez; oturumsuz 401.
     const kadikoy = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
     const kt = await pairedTerminal(A, kadikoy, 'Kadıköy kasa');

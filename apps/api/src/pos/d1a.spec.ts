@@ -49,6 +49,13 @@ describe('D1-2 önceki adisyonlar tarih aralığı', () => {
   it('yalnız başlangıç verilirse bugüne kadar', () => {
     expect(dayRange({ from: '2026-12-01' }, 'UTC', now)).toMatchObject({ fromDay: '2026-12-01', toDay: '2026-12-13' });
   });
+  it('geçmişte yalnız başarılı ve cihazda iptal bekleyen ödeme sayılır, bahşiş ayrı kalır', () => {
+    const payments = ['SUCCESS', 'PENDING_DEVICE_VOID', 'FAILED', 'PENDING', 'VOIDED'].map((status, i) => ({
+      name: 'Yöntem ' + i, status, amount: 450, tip: 50,
+    }));
+    const row = receiptRow({ status: 'PAID', lines: [], total: 900, payments } as never);
+    expect(row).toMatchObject({ paymentNames: ['Yöntem 0', 'Yöntem 1'], paymentTotal: 900, paymentDiff: 0 });
+  });
   it('satır: ürün toplamı, ödeme toplamı ve fark', () => {
     const v = { id: 'x', number: 1, status: 'PAID', tableName: null, areaName: null, customerLabel: null, customerName: null, guestCount: null, itemCount: 2, total: 900, changeGiven: 0, openedAt: now, openedByName: 'A', closedAt: now, closedByName: 'A', waiterName: null, terminalName: 'K', lines: [{ name: 'Çay', quantity: 2, displayTotal: 1000 }], payments: [{ name: 'Nakit', amount: 1000 }] };
     expect(receiptRow(v as never)).toMatchObject({ productTotal: 1000, total: 900, paymentTotal: 1000, paymentDiff: 100, paymentNames: ['Nakit'] });

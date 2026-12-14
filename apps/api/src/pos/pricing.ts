@@ -200,3 +200,14 @@ export function percentOf(amount: number, base: number): number {
   if (base <= 0) return amount > 0 ? 100 : 0;
   return Math.ceil((amount * 100) / base - 1e-9);
 }
+
+/** Kayıtlı kalemlerden tek fiyat hesabı. Ödeme, sadakat, fiş ve müşteri ekranı aynı neti kullanır. */
+export function priceOf(t: PriceTicket & {
+  promoDiscount: number;
+  lines: (Omit<PriceLine, 'quantity'> & { quantity: number | { toNumber(): number }; removedAt: Date | null; promoDiscount: number })[];
+}): Pricing {
+  return priceTicket(
+    t.lines.filter(l => !l.removedAt).map(l => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
+    { ...t, promoAmount: t.promoDiscount },
+  );
+}

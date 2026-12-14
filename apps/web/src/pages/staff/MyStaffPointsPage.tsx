@@ -1,0 +1,157 @@
+/**
+ * Puanım (POS-5, /m/puanim): personel kendi puan cüzdanını görür — kalan
+ * (biriken) puan, bugünkü günlük puan, puanla alınabilecek ürünler ve
+ * yetmiyorsa "kaç puan eksik", son hareketler. Satış ekranında gösterilen
+ * personel alımı QR'ı okutulunca onay ekranı (/m/puanim/onay/:token) açılır.
+ */
+import { Box, Card, CardContent, Chip, LinearProgress, Stack, Typography } from '@mui/material';
+
+import { ApiError } from '../../api/client';
+import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { fmtDateTime } from '../../lib/format';
+import { dailyLeft, type MyStaffPoints, spendable, STAFF_TX_TEXT, useMyStaffPoints } from '../../lib/posPayments';
+import { StaffShell } from './StaffShell';
+
+const pts = (n: number) => `${n.toLocaleString('tr-TR')} puan`;
+
+/** Hareket başlığı: alınan ürünler ya da hareket türü. */
+function txTitle(h: MyStaffPoints['transactions'][number]): string {
+  const items = Array.isArray(h.items) ? (h.items as { name?: string; quantity?: number }[]).filter((i) => i.name) : [];
+  if (items.length) return items.map((i) => (i.quantity && i.quantity > 1 ? `${i.quantity} × ${i.name}` : i.name)).join(', ');
+  return STAFF_TX_TEXT[h.kind] ?? h.kind;
+}
+
+export function MyStaffPointsPage() {
+  const my = useMyStaffPoints();
+  const notSet = (my.error instanceof ApiError && (my.error.status === 404 || my.error.status === 403)) || (my.data && !my.data.business);
+  return (
+    <StaffShell title="Puanım">
+      {my.isPending ? (
+        <Loading />
+      ) : notSet || !my.data ? (
+        notSet ? (
+          <EmptyState title="Personel puanı tanımlı değil" text="İşletmeniz personel puanını açınca kalan puanınız ve puanla alabileceğiniz ürünler burada görünür." />
+        ) : (
+          <ErrorAlert error={my.error} />
+        )
+      ) : (
+        <Body data={my.data} />
+      )}
+    </StaffShell>
+  );
+}
+
+function Body({ data }: { data: MyStaffPoints }) {
+  const left = dailyLeft(data);
+  const total = spendable(data);
+  const items = [...data.items].sort((a, b) => a.points - b.points);
+  return (
+    <Stack spacing={2}>
+      <Card>
+        <CardContent>
+          {data.business && (data.businesses?.length ?? 0) > 1 && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              {data.business.name}
+            </Typography>
+          )}
+          <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, m: 0 }}>
+            <Box>
+              <Typography component="dt" variant="body2" color="text.secondary">
+                Kalan puan
+              </Typography>
+              <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {Math.max(0, data.balance).toLocaleString('tr-TR')}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography component="dt" variant="body2" color="text.secondary">
+                Bugünkü günlük puan
+              </Typography>
+              <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {left.toLocaleString('tr-TR')}
+                <Box component="span" sx={{ fontSize: 14, fontWeight: 400, color: 'text.secondary' }}>
+                  {' '}
+                  / {data.dailyPoints.toLocaleString('tr-TR')}
+                </Box>
+              </Typography>
+            </Box>
+          </Box>
+          {data.dailyPoints > 0 && (
+            <LinearProgress variant="determinate" value={Math.min(100, (left / data.dailyPoints) * 100)} aria-label="Bugün kalan günlük puan" sx={{ mt: 1.5, height: 8, borderRadius: 4 }} />
+          )}
+          <Typography variant="body2" sx={{ mt: 1.5 }}>
+            Şu an harcayabileceğiniz: <b>{pts(total)}</b>. Önce günlük puan harcanır; günlük puan ertesi güne geçmez.
+          </Typography>
+        </CardContent>
+      </Card>
+
+      <Box component="section" aria-labelledby="my-sp-items">
+        <Typography id="my-sp-items" variant="h6" component="h2" sx={{ mb: 1 }}>
+          Puanla alabilecekleriniz
+        </Typography>
+        {items.length === 0 ? (
+          <EmptyState title="Puanla alınabilen ürün yok" text="Yöneticiniz ürünlere personel puanı tanımlayınca burada görünür." />
+        ) : (
+          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Puanla alınabilen ürünler">
+            {items.map((i) => {
+              const missing = i.missing ?? Math.max(0, i.points - total);
+              return (
+                <Card component="li" key={i.menuItemId} variant="outlined" aria-label={i.name}>
+                  <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography fontWeight={600}>{i.name}</Typography>
+                        {i.categoryName && (
+                          <Typography variant="body2" color="text.secondary">
+                            {i.categoryName}
+                          </Typography>
+                        )}
+                      </Box>
+                      <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
+                        <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {pts(i.points)}
+                        </Typography>
+                        {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString('tr-TR')} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}
+                      </Stack>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </Stack>
+        )}
+      </Box>
+
+      <Box component="section" aria-labelledby="my-sp-history">
+        <Typography id="my-sp-history" variant="h6" component="h2" sx={{ mb: 1 }}>
+          Son hareketler
+        </Typography>
+        {data.transactions.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Henüz puan hareketi yok.
+          </Typography>
+        ) : (
+          <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Son puan hareketleri">
+            {data.transactions.map((h) => (
+              <Stack component="li" key={h.id} direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" fontWeight={600}>
+                    {txTitle(h)}
+                    {h.reversed && ' (geri alındı)'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12 }}>
+                    {[fmtDateTime(h.createdAt), h.ticketNumber ? `Adisyon #${h.ticketNumber}` : null, h.note, h.byName].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
+                <Typography variant="body2" fontWeight={600} color={h.points < 0 ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                  {h.points > 0 ? '+' : ''}
+                  {h.points.toLocaleString('tr-TR')}
+                </Typography>
+              </Stack>
+            ))}
+          </Stack>
+        )}
+      </Box>
+    </Stack>
+  );
+}

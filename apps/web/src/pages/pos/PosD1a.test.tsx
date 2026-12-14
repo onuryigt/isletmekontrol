@@ -290,6 +290,42 @@ describe('önceki adisyonlar (D1-2)', () => {
     await waitFor(() => expect(window.location.search).toBe(''));
   });
 
+  it('geçmişte yazıcıya kopya gönderir, iadeyi açar ve gerekçeyle güncel sürümü yeniden açar', async () => {
+    window.history.replaceState(null, '', '/satis?ekran=onceki&adisyon=r7');
+    const s = server();
+    const receipt = row(7);
+    const ticket = {
+      ...receipt, version: 3, orderType: 'TAKEAWAY', taxTotal: 273, paidTotal: 3000, hasSale: true, tipTotal: 250,
+      lines: [{ id: 'l7', name: 'Çay', quantity: 2, total: 3000, unitPrice: 1500, displayTotal: 3000, children: [] }],
+      payments: [{ id: 'p6', kind: 'CASH', name: 'Nakit', amount: 3000, status: 'SUCCESS', tip: 250, takenByName: 'Görevli', createdAt: receipt.closedAt },
+        { id: 'p7', kind: 'CARD', name: 'Kart', amount: 3000, status: 'FAILED', takenByName: 'Görevli', createdAt: receipt.closedAt }],
+    };
+    s.routes['GET /pos/receipts'] = { page: 1, pages: 1, total: 1, summary: { paidCount: 1, total: 3000, paidTotal: 3000 }, rows: [receipt] };
+    s.routes['GET /pos/receipts/r7'] = { ...receipt, ticket, events: [], removedLines: [], priceChanges: [], can: { reprint: true, reopen: true, refund: true } };
+    s.routes['GET /pos/tickets/r7'] = { ...ticket, version: 4 };
+    s.routes['POST /pos/tickets/r7/commands'] = { ticket: { ...ticket, status: 'OPEN', version: 5, closedAt: null, remaining: 0 } };
+    s.routes['GET /pos/print/status'] = { printers: [{ id: 'y1', kind: 'PRINTER', deviceType: 'RECEIPT' }], warnings: [], indicator: {} };
+    s.routes['POST /pos/print/requests'] = { noBridge: false, error: null };
+    const api = renderPos(s.routes);
+    const drawer = await screen.findByRole('dialog', { name: 'Adisyon #7' });
+    expect(within(drawer).getByText(/Kart .*Başarısız/)).toBeInTheDocument();
+    expect(within(drawer).getAllByText('Bahşiş')).toHaveLength(2);
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Tekrar yazdır' }));
+    expect(await within(drawer).findByText('Fiş yazdırma kuyruğuna eklendi.')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/print/requests')[0].body).toMatchObject({ kind: 'REPRINT_BILL', ticketId: 'r7', clientRequestId: expect.any(String) });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'İade al' }));
+    const refund = await screen.findByRole('dialog', { name: 'Adisyon #7: iade' });
+    await userEvent.click(within(refund).getByRole('button', { name: /Vazgeç/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden aç' }));
+    const prompt = await screen.findByRole('dialog', { name: 'Adisyon #7: yeniden aç' });
+    expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(0);
+    await userEvent.click(within(prompt).getByRole('radio', { name: 'Ürün eklenecek' }));
+    await userEvent.click(within(prompt).getByRole('button', { name: /Yeniden aç/ }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(1));
+    expect(api.find('POST', '/pos/tickets/r7/commands')[0].body).toMatchObject({ type: 'REOPEN', version: 4, reason: 'Ürün eklenecek' });
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
+
   it('adresle açılır (yenilemede süzgeç korunur)', async () => {
     window.history.replaceState(null, '', '/satis?ekran=onceki&bas=2026-12-01&bit=2026-12-05&yontem=' + PM_MEAL + '&sayfa=2');
     const s = server();
@@ -387,7 +423,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F3');
     expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
     await userEvent.click(buttons[0]);
-    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 }));
+    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 }));
     expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).not.toBeInTheDocument();
     expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
   });
@@ -397,12 +433,12 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     renderPos(off.routes);
     await addTea();
     await userEvent.keyboard('{F9}');
-    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, amount: 1500 }));
+    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, mode: 'FULL', amount: 1500 }));
     expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument();
   });
 
   it('onay açıkken kartta pencere açılır; nakitte ekran tuş takımı tutarı yazar', async () => {
-    const on = server({ methods: [{ id: PM_CASH, kind: 'CASH', name: 'Nakit' }, { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' }] });
+    const on = server({ cfg: cfgOf({ confirmPayment: true }), methods: [{ id: PM_CASH, kind: 'CASH', name: 'Nakit' }, { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' }] });
     renderPos(on.routes);
     await addTea();
     await userEvent.keyboard('{F9}');
@@ -657,7 +693,10 @@ describe('D1a ve ana dal birlikte', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.keyboard('{F3}');
     await userEvent.click(await screen.findByRole('button', { name: /Yeni satış/ }));
-    expect(s.commands[1].body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 });
+    const pays = s.commands.filter(req => req.body.type === 'PAY');
+    expect(pays).toHaveLength(1);
+    expect(pays[0].body).toMatchObject({ paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 });
+    expect(pays[0].body).not.toHaveProperty('lines');
     expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
     expect(api.find('DELETE', '/pos/session')).toHaveLength(1);
   });

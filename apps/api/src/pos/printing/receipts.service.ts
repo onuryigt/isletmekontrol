@@ -16,7 +16,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
 import { allocate, vatOf } from '../money';
-import { priceTicket } from '../pricing';
+import { priceOf } from '../pricing';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { effectivePrintSettings, effectiveRules, type PrintSettingsValues } from './print-settings';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
@@ -98,12 +98,9 @@ export class PosReceiptsService {
         business: { select: { id: true, name: true, legalName: true, address: true, district: true, city: true, phone: true, taxOffice: true, taxNumber: true, logoKey: true, timezone: true, currency: true } },
       },
     });
-    if (!t || t.businessId !== scope.businessId) throw new NotFoundException('Adisyon bulunamadı.');
+    if (!t || t.accountId !== scope.accountId || t.businessId !== scope.businessId || t.branchId !== scope.branchId) throw new NotFoundException('Adisyon bulunamadı.');
     const live = t.lines.filter((l) => !l.removedAt);
-    const pricing = priceTicket(
-      live.map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
-      { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
-    );
+    const pricing = priceOf(t);
     const kids = new Map<string, typeof live>();
     for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
     const detailOf = (id: string): ReceiptDetail[] =>
@@ -195,7 +192,7 @@ export class PosReceiptsService {
       treatTotal: pricing.treatTotal,
       total: pricing.total,
       taxes,
-      payments: t.payments.map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change })),
+      payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change })),
       paidTotal: t.paidTotal,
       wifi: parseWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,

@@ -226,6 +226,10 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(screen.getByRole('note')).toHaveTextContent('İnternet gerekli: ödeme bağlantı gelince alınır.');
     await userEvent.keyboard('{F8}');
     expect(await screen.findAllByText(/İnternet gerekli: ödeme bağlantı gelince alınır/)).not.toHaveLength(0);
+    // POS-5 ödeme ekranı (bölme, kalem, diğer yöntemler) da kesikken kapalı; F7 nedenini söyler, ekran açılmaz.
+    expect(screen.getByRole('button', { name: 'Ödeme ekranı' })).toBeDisabled();
+    await userEvent.keyboard('{F7}');
+    expect(screen.queryByRole('dialog', { name: /Ödeme/ })).not.toBeInTheDocument();
 
     // Eskiden ~5 sn sonra "Sunucuya ulaşılamadı" ile siliniyordu: artık kalır.
     await wait(400);

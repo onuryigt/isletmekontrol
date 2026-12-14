@@ -44,10 +44,10 @@ export function captureKitchenDrafts(tx: Tx, ticket: Pick<KitchenCommandArgs['ti
 }
 
 export async function runKitchenHook(a: KitchenHookArgs): Promise<void> {
-  if (a.type === 'UNLOCK') {
+  if (a.type === 'UNLOCK' || a.type === 'PAY' || a.type === 'CLOSE') {
     const batch = drafts.get(a.tx);
     drafts.delete(a.tx);
-    if (batch?.ticketId === a.ticketId) a = { ...a, payload: { lineIds: batch.ids } };
+    if (batch?.ticketId === a.ticketId) a = { ...a, payload: { ...a.payload, lineIds: batch.ids } };
   }
   if (hook) await hook(a);
 }

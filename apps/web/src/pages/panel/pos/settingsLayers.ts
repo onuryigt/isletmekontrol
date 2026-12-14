@@ -9,6 +9,7 @@ import {
   AFTER_ORDER_LABEL,
   autoLockText,
   type ColorRule,
+  DEFAULT_PAYMENT_AMOUNT_LABEL,
   DEFAULT_SETTINGS,
   LAYOUT_LABEL,
   type PosSettingsValues,
@@ -16,7 +17,7 @@ import {
   START_PAGE_LABEL,
   type TerminalRole,
 } from '../../../lib/posFloor';
-import { COLOR_BASE_LABEL, staleText } from '../../../lib/posFloor';
+import { AFTER_PAYMENT_LABEL, COLOR_BASE_LABEL, staleText } from '../../../lib/posFloor';
 
 export type Layer = Partial<PosSettingsValues>;
 
@@ -93,6 +94,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
   switch (key) {
     case 'startPage':
       return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
+    case 'afterPayment':
+      return AFTER_PAYMENT_LABEL[value as PosSettingsValues['afterPayment']];
     case 'afterOrder':
       return AFTER_ORDER_LABEL[value as PosSettingsValues['afterOrder']];
     case 'layout':
@@ -101,6 +104,10 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return autoLockText(value as number);
     case 'colorRules':
       return rulesText(value as ColorRule[]);
+    case 'defaultPaymentAmount':
+      return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
+    case 'tipPresets':
+      return tipPresetsText(value as number[]);
     case 'staleMinutes':
       return staleText(value as number);
     case 'colorBase':
@@ -120,3 +127,22 @@ export const PROFILE_PRESETS: { name: string; role: TerminalRole; settings: Laye
 
 /** Terminal kartında gösterilen özet ayarlar. */
 export const PREVIEW_KEYS: SettingKey[] = ['startPage', 'afterOrder', 'autoLockSec', 'tableSales', 'quickSales'];
+
+// ---- POS-5: bahşiş yüzdeleri ----
+
+export const tipPresetsText = (v: readonly number[] | undefined) => (v?.length ? v.map((x) => `%${x}`).join(', ') : 'Hızlı yüzde yok');
+
+/** "5, 10, %15" → [5, 10, 15]; sunucu kuralı: en çok 5, 1–100 tam sayı, tekil, sıralı. Hatalıysa metin. */
+export function parseTipPresets(text: string): number[] | string {
+  const parts = text
+    .split(/[,;\s]+/)
+    .map((x) => x.replace('%', '').trim())
+    .filter(Boolean);
+  const out: number[] = [];
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p) || Number(p) < 1 || Number(p) > 100) return 'Her yüzde 1 ile 100 arasında tam sayı olmalı (ör. 5, 10, 15).';
+    if (!out.includes(Number(p))) out.push(Number(p));
+  }
+  if (out.length > 5) return 'En çok 5 bahşiş yüzdesi tanımlanabilir.';
+  return out.sort((a, b) => a - b);
+}

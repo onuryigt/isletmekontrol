@@ -892,6 +892,7 @@ Sale → rapor" zinciri.
   - *Ayrıntı:* `docs/pos-4b.md`.
 
 ### POS-5: Ödeme, hesap bölme, iade
+- **Durum:** yapıldı (`docs/pos-5.md`); yapılmayanlar orada. Kardo oylaması `docs/pos-kardo-cizelge.md` §9.
 - **Kapsam:** parçalı ödeme (karışık yöntem), hesap bölme (eşit, kişiye,
   kaleme göre; bölünmüş parçaların ayrı ödenmesi), kısmi ödeme ve kalan,
   bahşiş, para üstü, yemek kartları, açık hesap (cari: `LedgerParty`),
@@ -910,7 +911,9 @@ Sale → rapor" zinciri.
   (`restockReturns`) ve sadakati geri alır; cari ödemede cari bakiyesi artar.
   D1-4 ve D1-10 korunur. Yöntemler paneldeki sırada görünür. Hızlı yöntem
   tek dokunuşta ya da kendi kısayoluyla tam tutarı alır. F2, F4 ve F6
-  ayrılmıştır. Cihaz onayı gerekiyorsa satış başarılı yanıt gelince kapanır.
+  ayrılmıştır. F7 ödeme ekranını açar. Cihaz onayı gerekiyorsa satış
+  başarılı yanıt gelince kapanır. Önceki adisyonlarda ödeme durumları,
+  yetkili iade ve yeniden açma aynı POS-5 kurallarını kullanır.
 - **Testler:** birim `split.spec.ts` (özellik tabanlı: toplamlar her zaman
   eşit), e2e `pos-payments`, `pos-refund`, `pos-split`; web ödeme ekranı.
 - **Bağımlılık:** POS-1; hesap bölme kaleme göre için POS-3.

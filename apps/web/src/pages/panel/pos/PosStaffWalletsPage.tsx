@@ -1,0 +1,201 @@
+/**
+ * Personel indirimleri (POS-5, Kardo /staff-discounts): her personelin
+ * biriken (kalan) puanı ve günlük puanı. Günlük puan satır içinde
+ * değiştirilir; "Puan yükle" ile artı ya da eksi puan açıklamayla yazılır.
+ * Personel kendi puanını telefonda (/m/puanim) görür.
+ */
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { SectionCard, StatTile } from '../../../components/ui';
+import { fmtDateTime } from '../../../lib/format';
+import { POS_PATHS } from '../../../lib/posPanel';
+import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffWallet, useStaffWallets } from '../../../lib/posPayments';
+import { useAccountMutation } from '../../../lib/queries';
+import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+
+const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
+const fmtPts = (n: number) => n.toLocaleString('tr-TR');
+
+export function PosStaffWalletsPage() {
+  const { units, businessId, setBusinessId } = usePosBusiness();
+  const wallets = useStaffWallets(businessId);
+  const [granting, setGranting] = useState<StaffWallet | null>(null);
+
+  if (units.query.isPending) return <Loading />;
+  if (units.query.isError) return <ErrorAlert error={units.query.error} />;
+  const rows = wallets.data?.items ?? [];
+  const total = rows.reduce((a, w) => a + Math.max(0, w.balance), 0);
+
+  return (
+    <>
+      <PageHeader
+        title="Personel indirimleri"
+        subtitle="Personelin puanla ücretsiz ürün alma hakkı: her gün yenilenen günlük puan ve yüklenen (biriken) puan. Önce günlük puan, sonra biriken puan harcanır."
+      />
+      {!businessId ? (
+        <NoUnits />
+      ) : (
+        <>
+          <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
+            <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+          </Stack>
+          <ErrorAlert error={wallets.error} />
+          {wallets.isPending ? (
+            <Loading label="Personel puanları yükleniyor" />
+          ) : rows.length === 0 ? (
+            <EmptyState title="Personel yok" text="Bu işletmede satış ekranı kullanan personel olunca burada listelenir." />
+          ) : (
+            <>
+              <Grid container spacing={2} sx={{ mb: 2 }}>
+                <Grid size={{ xs: 6, md: 3 }}>
+                  <StatTile label="Personel" value={String(rows.length)} note={`${rows.filter((w) => w.dailyPoints > 0).length} kişide günlük puan var`} />
+                </Grid>
+                <Grid size={{ xs: 6, md: 3 }}>
+                  <StatTile label="Biriken puan" value={fmtPts(total)} note="Yüklenen puanların kalanı" />
+                </Grid>
+              </Grid>
+              <SectionCard padding={0}>
+                <TableContainer>
+                  <Table size="small" aria-label="Personel puanları">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Personel</TableCell>
+                        <TableCell align="right">Kalan puan</TableCell>
+                        <TableCell>Günlük puan</TableCell>
+                        <TableCell align="right">Bugün kalan</TableCell>
+                        <TableCell align="right">Harcanabilir</TableCell>
+                        <TableCell align="right">İşlem</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {rows.map((w) => (
+                        <WalletRow key={w.membershipId} businessId={businessId} w={w} onGrant={() => setGranting(w)} />
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </SectionCard>
+            </>
+          )}
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Hangi ürünün kaç puan olduğu <RouterLink to={POS_PATHS.staffPoints}>Personel ürün puanları</RouterLink> sayfasında; "personel ek ücretli seçeneği puanla alamaz" ayarı{' '}
+            <RouterLink to={`${POS_PATHS.opsRules}?sekme=odeme`}>İşlem kuralları › Ödeme</RouterLink> bölümünde.
+          </Typography>
+        </>
+      )}
+      {granting && businessId && <GrantDialog businessId={businessId} w={granting} onClose={() => setGranting(null)} />}
+    </>
+  );
+}
+
+function WalletRow({ businessId, w, onGrant }: { businessId: string; w: StaffWallet; onGrant(): void }) {
+  const [text, setText] = useState(String(w.dailyPoints));
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useAccountMutation((api, dailyPoints: number) => api.put(`/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints }), STAFF_POINTS_INVALIDATE);
+  const hintId = useId();
+  useEffect(() => setText(String(w.dailyPoints)), [w.dailyPoints]);
+  const commit = () => {
+    const v = pointsOf(text);
+    if (v === undefined) return setProblem('0 ile 100.000 arasında tam sayı.');
+    setProblem(null);
+    const n = v ?? 0;
+    if (n !== w.dailyPoints) save.mutate(n);
+  };
+  return (
+    <TableRow>
+      <TableCell>
+        <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{w.name}</Typography>
+        {w.updatedByName && w.updatedAt && (
+          <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12 }}>
+            Son değişiklik: {w.updatedByName}, {fmtDateTime(w.updatedAt)}
+          </Typography>
+        )}
+      </TableCell>
+      <TableCell align="right" sx={numeric}>
+        {fmtPts(w.balance)}
+      </TableCell>
+      <TableCell>
+        <TextField
+          size="small"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          error={!!problem || !!save.error}
+          disabled={save.isPending}
+          helperText={problem ?? (save.error ? 'Kaydedilemedi.' : undefined)}
+          slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': `${w.name} günlük puanı`, 'aria-describedby': hintId } }}
+          sx={{ width: 110 }}
+        />
+        <span id={hintId} hidden>
+          Her gün yenilenir; kullanılmayan günlük puan ertesi güne geçmez.
+        </span>
+      </TableCell>
+      <TableCell align="right" sx={numeric}>
+        {fmtPts(dailyLeft(w))}
+      </TableCell>
+      <TableCell align="right" sx={{ ...numeric, fontWeight: 600 }}>
+        {fmtPts(spendable(w))}
+      </TableCell>
+      <TableCell align="right">
+        <Button size="small" onClick={onGrant} aria-label={`${w.name}: puan yükle`}>
+          Puan yükle
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function GrantDialog({ businessId, w, onClose }: { businessId: string; w: StaffWallet; onClose(): void }) {
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const grant = useAccountMutation((api, body: { businessId: string; points: number; note: string }) => api.post(`/pos-admin/staff-points/wallets/${w.membershipId}/grant`, body), STAFF_POINTS_INVALIDATE);
+  const titleId = useId();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim().replace(/^\+/, '').replace(/[−–]/, '-');
+    if (!/^-?\d{1,6}$/.test(t) || Number(t) === 0) return setProblem('Puanı sıfırdan farklı tam sayı olarak yazın (düşmek için eksi: -50).');
+    const points = Number(t);
+    if (points < 0 && w.balance + points < 0) return setProblem(`En çok ${fmtPts(Math.max(0, w.balance))} puan düşülebilir.`);
+    if (!note.trim()) return setProblem('Açıklama yazın (ör. ay sonu yüklemesi).');
+    setProblem(null);
+    grant.mutate({ businessId, points, note: note.trim() }, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <form onSubmit={submit} noValidate>
+        <DialogTitle id={titleId}>Puan yükle: {w.name}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Şu an kalan {fmtPts(w.balance)} puan. Yüklenen puan günlük puan bitince harcanır ve gün geçince silinmez.
+          </Typography>
+          <Stack spacing={2}>
+            <TextField label="Puan" value={text} onChange={(e) => setText(e.target.value)} autoFocus required helperText="Eksi yazarak puan düşebilirsiniz." slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 8 } }} />
+            <TextField label="Açıklama" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} required />
+            {problem && (
+              <Alert severity="error" role="alert">
+                {problem}
+              </Alert>
+            )}
+            <ErrorAlert error={grant.error} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" variant="contained" disabled={grant.isPending}>
+            Kaydet
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}

@@ -105,7 +105,9 @@ cfg="$("${C[@]}" https://localhost/runtime-config.js)"
 grep -q 'window.__APP_ERROR_DSN__="";' <<<"$cfg" || fail "runtime-config.js beklenmedik: $cfg"
 grep -q 'window.__APP_RELEASE__=' <<<"$cfg" || fail "runtime-config.js sürüm yok"
 ok "web çalışma ayarları (hata takibi kapalı)"
-dc logs --no-color api | grep -q '"context":"Bootstrap"' || fail "API günlüğü JSON değil"
+# Günlük dosyaya alınır: uzun günlükte `grep -q` erken çıkınca boru kapanır ve pipefail adımı düşürür.
+dc logs --no-color api > "$WORK/api.log" 2>&1 || true
+grep -q '"context":"Bootstrap"' "$WORK/api.log" || fail "API günlüğü JSON değil"
 ok "API günlüğü JSON"
 
 echo "3) Kayıt ve giriş"

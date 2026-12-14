@@ -1,0 +1,257 @@
+/**
+ * POS cari ekranı (Kardo `/running_accounts`; bizde POS_ACCOUNT_MANAGE
+ * ister): liste (ad, telefon, bakiye, limit), arama, detay (hareketler) ve
+ * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
+ */
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CloseIcon from '@mui/icons-material/Close';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+
+import { useDs } from '../../../design/ds';
+import { FONT_DISPLAY } from '../../../design/tokens';
+import { fmtMoney, timeOf } from '../../../lib/format';
+import type { PosApi } from '../posApi';
+import { displayNumberSx, useFocusRing } from '../ui';
+import { limitText, type PosAccount } from './AccountPicker';
+import { listOf } from './directCommand';
+import { parseAmount, payErrorText } from './paymentModel';
+
+export const COLLECT_METHODS = [
+  { value: 'CASH', label: 'Nakit' },
+  { value: 'CARD', label: 'Kart' },
+  { value: 'EFT', label: 'EFT / havale' },
+  { value: 'PAID_TO_ACCOUNT', label: 'Hesaba ödendi' },
+  { value: 'OTHER', label: 'Diğer' },
+] as const;
+
+interface Entry {
+  id: string;
+  amount: number;
+  kind?: string;
+  kindLabel?: string;
+  methodLabel?: string | null;
+  reversed?: boolean;
+  type?: string;
+  note?: string | null;
+  createdAt: string;
+  ticketNumber?: number | null;
+  byName?: string | null;
+}
+
+export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: boolean; onClose(): void }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<PosAccount[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<PosAccount | null>(null);
+
+  const load = useCallback(async (query: string) => {
+    try {
+      setRows(listOf<PosAccount>(await api.accounts(query), 'accounts', 'items', 'rows'));
+      setError(null);
+    } catch (err) {
+      setError(payErrorText(err));
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => void load(q.trim()), 250);
+    return () => clearTimeout(t);
+  }, [open, q, load]);
+
+  return (
+    <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-accounts-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+        {sel && (
+          <IconButton aria-label="Listeye dön" onClick={() => setSel(null)} sx={{ display: { md: 'none' } }}>
+            <ArrowBackIcon />
+          </IconButton>
+        )}
+        <Typography id="pos-accounts-title" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
+          Cari hesaplar
+        </Typography>
+        <IconButton aria-label="Kapat" onClick={onClose}>
+          <CloseIcon />
+        </IconButton>
+      </Stack>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '400px minmax(0,1fr)' }, minHeight: 0, flex: 1 }}>
+        <Box sx={{ display: { xs: sel ? 'none' : 'flex', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderRight: { md: `1px solid ${ds.line}` } }}>
+          <Box sx={{ p: 1.5 }}>
+            <TextField label="Ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" />
+          </Box>
+          {error && (
+            <Alert severity="error" sx={{ mx: 1.5 }}>
+              {error}
+            </Alert>
+          )}
+          <Box sx={{ overflow: 'auto', px: 1.5, pb: 1.5 }}>
+            {!rows ? (
+              <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
+                <CircularProgress aria-label="Yükleniyor" />
+              </Box>
+            ) : !rows.length ? (
+              <Typography color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
+                Cari hesap bulunamadı.
+              </Typography>
+            ) : (
+              <Box component="ul" aria-label="Cari listesi" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
+                {rows.map((a) => (
+                  <Box component="li" key={a.id}>
+                    <ButtonBase
+                      onClick={() => setSel(a)}
+                      aria-current={sel?.id === a.id ? 'true' : undefined}
+                      sx={{ width: '100%', minHeight: 56, px: 1.5, py: 1, justifyContent: 'space-between', textAlign: 'left', border: `1px solid ${sel?.id === a.id ? ds.accent : ds.line}`, borderRadius: '12px', bgcolor: ds.surface, ...ring }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 700 }} noWrap>
+                          {a.name}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {a.phone ?? '—'}
+                        </Typography>
+                      </Box>
+                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance)}</Typography>
+                    </ButtonBase>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+        </Box>
+        <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
+          {sel ? (
+            <AccountDetail key={sel.id} api={api} account={sel} onChanged={() => void load(q.trim())} />
+          ) : (
+            <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
+              Bir cari seçin.
+            </Typography>
+          )}
+        </Box>
+      </Box>
+    </Dialog>
+  );
+}
+
+function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
+  const ds = useDs();
+  const [acc, setAcc] = useState<PosAccount>(account);
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<string>('CASH');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = (await api.account(account.id)) as (PosAccount & { entries?: Entry[] }) | { account: PosAccount; entries?: Entry[] };
+      const a = 'account' in r ? r.account : r;
+      setAcc(a);
+      setEntries(listOf<Entry>(r, 'entries', 'movements'));
+    } catch (err) {
+      setError(payErrorText(err));
+      setEntries([]);
+    }
+  }, [api, account.id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const value = parseAmount(amount);
+  const collect = async () => {
+    if (!value || value <= 0 || busy) return;
+    setBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      await api.collect(account.id, { amount: value, method, ...(note.trim() ? { note: note.trim() } : {}) });
+      setOk(`${fmtMoney(value)} tahsil edildi.`);
+      setAmount('');
+      setNote('');
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(payErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lim = limitText(acc);
+  return (
+    <Stack spacing={2} sx={{ maxWidth: 760 }}>
+      <Box>
+        <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 22 }}>
+          {acc.name}
+        </Typography>
+        <Typography color="text.secondary">{acc.phone ?? ''}</Typography>
+      </Box>
+      <Stack direction="row" spacing={2} alignItems="baseline" sx={{ flexWrap: 'wrap' }}>
+        <Typography sx={{ ...displayNumberSx, fontSize: 36, color: acc.balance < 0 ? ds.crit : ds.ink }} aria-label="Bakiye">
+          {fmtMoney(acc.balance)}
+        </Typography>
+        <Chip label={lim.text} />
+      </Stack>
+      <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+        <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <TextField label="Tutar" value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={!!amount && value === null} />
+          <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
+            {COLLECT_METHODS.map((m) => (
+              <MenuItem key={m.value} value={m.value}>
+                {m.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
+          <Button type="submit" variant="contained" disabled={!value || busy} sx={{ minHeight: 56, flex: 'none' }}>
+            {busy ? 'Kaydediliyor…' : 'Tahsil et'}
+          </Button>
+        </Stack>
+        {ok && (
+          <Alert severity="success" sx={{ mt: 1 }}>
+            {ok}
+          </Alert>
+        )}
+        {error && (
+          <Alert severity="error" sx={{ mt: 1 }}>
+            {error}
+          </Alert>
+        )}
+      </Box>
+      <Box>
+        <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
+        {!entries ? (
+          <CircularProgress aria-label="Yükleniyor" />
+        ) : !entries.length ? (
+          <Typography color="text.secondary">Hareket yok.</Typography>
+        ) : (
+          <Box component="ul" aria-label="Cari hareketleri" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {entries.map((e) => (
+              <Stack component="li" key={e.id} direction="row" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 600 }}>
+                    {e.kindLabel ?? (e.amount >= 0 ? 'Tahsilat' : 'Harcama')}
+                    {e.ticketNumber ? ` · Adisyon #${e.ticketNumber}` : ''}
+                    {e.methodLabel ? ` · ${e.methodLabel}` : ''}
+                    {e.note ? ` · ${e.note}` : ''}
+                    {e.reversed ? ' · geri alındı' : ''}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}
+                    {e.byName ? ` · ${e.byName}` : ''}
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: e.amount < 0 ? ds.crit : ds.good }}>{fmtMoney(e.amount)}</Typography>
+              </Stack>
+            ))}
+          </Box>
+        )}
+      </Box>
+    </Stack>
+  );
+}

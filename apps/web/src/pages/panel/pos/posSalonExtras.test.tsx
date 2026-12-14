@@ -237,14 +237,14 @@ describe('ayarlar: renk tabanı ve "yakında" anahtarları (D3-6, D3-13)', () =>
     profiles: [],
   });
 
-  it('üç Kardo anahtarı pasif ve "Yakında" rozetli; renk tabanı değişince yalnız o anahtar gider', async () => {
+  it('adisyon kapanışı etkin, iki yazıcı anahtarı pasif ve "Yakında" rozetli; renk tabanı değişince yalnız o anahtar gider', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/ayarlar', { ...signedIn, routes: { ...routes(), 'GET /pos/settings': admin(), 'GET /me/businesses': [{ id: BUSINESS_ID, name: 'Yılmaz Kafe' }], 'PUT /pos/settings': (r: FakeRequest) => ({ ...admin(), settings: r.body.settings }) } });
     const closeTicket = await screen.findByRole('switch', { name: 'Ödeme tamamlanınca adisyonu kapat' });
-    expect(closeTicket).toBeDisabled();
+    expect(closeTicket).toBeEnabled();
     expect(screen.getByRole('switch', { name: 'Sipariş zil numarası tanımla' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Hesap yazdırılınca masa rengi' })).toBeDisabled();
-    expect(screen.getByText('Yakında · POS-5')).toBeInTheDocument();
+    expect(screen.queryByText('Yakında · POS-5')).not.toBeInTheDocument();
     expect(screen.getAllByText('Yakında · POS-6')).toHaveLength(2);
 
     await user.click(screen.getByLabelText('Sayım tabanı'));

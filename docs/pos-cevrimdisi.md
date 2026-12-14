@@ -203,6 +203,7 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Nakit ödeme ve adisyon kapama | POS-10b | Kuyruğa girer; para üstü cihazda. |
 | Kart, terminal, yemek kartı, cari, sadakat ödemesi | Kapalı | Sunucu/cihaz doğrulaması ister. |
 | Ödeme silme, iade, adisyon iptali | Kapalı | Kuyruğa yazılmaz. |
+| POS-5 ödeme ekranı: hesap bölme (1/n, kalem, kişi), kalem bazlı ödeme, "Adisyonu kapat" (`CLOSE`), ödeme düzeltme (`PAYMENT_EDIT`), yeniden açma (`REOPEN`), bekleyen kart ödemeleri (yokla / iptal), ⋮ › Cari hesaplar ve tahsilat, sadakat ve personel puanıyla ödeme, ödenmez | Kapalı | POS-5 komutları `QUEUEABLE_COMMANDS` izin listesinde yok; düğmeler "İnternet gerekli: …" der (`SaleScreen.tsx` `payGate` / `netGate`, `TicketPanel.tsx` `offlineHint`). Kuyrukta işlem bekleyen ya da çakışmalı adisyonda da ödeme alınmaz (önce kuyruk gönderilir). |
 | İkram, iptal/zayi, indirim, fiyat değiştirme, servis ücreti | Kapalı | Onay ya da sunucu kuralı ister (uzaktan onay yok). |
 | Masa taşıma/birleştirme, kalem taşıma, garson atama | Kapalı | İki adisyonu birlikte değiştirir. |
 | Tükendi işaretleme, masa temizleme | Kapalı | Diğer cihazları etkiler. |

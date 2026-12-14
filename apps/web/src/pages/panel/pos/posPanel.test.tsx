@@ -176,7 +176,7 @@ describe('satış ekranı yardımcıları', () => {
     expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
       'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
       'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
-      'QR ve mobil menü', "Terminaller ve PIN'ler", "PIN'im",
+      'QR ve mobil menü', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
       'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
       'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',
@@ -397,6 +397,12 @@ describe('ödeme yöntemleri', () => {
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: true,
+      // POS-5
+      provider: null,
+      fastPayment: false,
+      shortcutKey: null,
+      loyaltyAllowed: true,
+      allowTip: false,
     });
   });
 
@@ -433,6 +439,12 @@ describe('ödeme yöntemleri', () => {
       openDrawer: true,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: false,
+      // POS-5: eski sunucudan gelmeyen alanlar varsayılanla gider
+      provider: null,
+      fastPayment: false,
+      shortcutKey: null,
+      loyaltyAllowed: true,
+      allowTip: false,
     });
   });
 });

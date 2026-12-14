@@ -134,6 +134,21 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       expect(idle.slides.every((x: any) => x.live)).toBe(true);
     });
 
+    it('karekod ve kalan tutar yalnız kendi şubesindeki bekleyen ödemeden gelir, iptal edilince silinir', async () => {
+      const method = (await api().post('/pos/payment-methods').send({
+        businessId: w.A.businessId, kind: 'MOBILE', name: 'Deneme karekodu', terminalType: 'BANK_QR',
+      }).expect(201)).body;
+      const ticket = await ticketWith(w, kasa.client, [{ item: 'Latte' }]);
+      const t = (await w.kit.cmd(kasa.client, ticket, { type: 'PAY', mode: 'AMOUNT', amount: 3000, paymentMethodId: method.id })).ticket;
+      await push({ ticketId: t.id, mode: 'PAYING' }).expect(200);
+      expect((await D().expect(200)).body).toMatchObject({
+        mode: 'PAYING', cart: { remaining: ticket.total - 3000 }, qr: { value: t.payments[0].qrPayload, expiresAt: t.payments[0].qrExpiresAt },
+      });
+      await kasa.client.post(`/pos/tickets/${t.id}/payments/${t.payments[0].id}/cancel`).expect(200);
+      expect((await D().expect(200)).body).toMatchObject({ qr: null, cart: { remaining: ticket.total } });
+      await push({ mode: 'IDLE' }).expect(200);
+    });
+
     it('push → durum: CART, PAYING (QR 60 sn), DONE (para üstü); canlı akış', async () => {
       const stream = await openStream(port, display.deviceToken);
       await waitFor(() => app.get(PosCustomerDisplayEvents).listeners(display.id) === 1);

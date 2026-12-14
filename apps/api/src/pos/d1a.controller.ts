@@ -15,11 +15,10 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe,
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { PosPaymentMethodsService } from './payment-methods.service';
+import { PaymentMethodOrderDto, PosPaymentMethodsService } from './payment-methods.service';
 import { PosAuthService } from './pos-auth.service';
 import { PosDailyLimitsService } from './daily-limits.service';
 import { DailyLimitDto, DirectPinLoginDto, ReceiptQueryDto } from './pos-d1a.dto';
-import { ReorderDto } from './pos.dto';
 import { PosReceiptsService } from './receipts.service';
 import { PosStaffService } from './staff.service';
 
@@ -73,7 +72,7 @@ export class PosD1aAdminController {
 
   @Put('payment-methods/order')
   @RequirePermission('POS_MANAGE')
-  reorderPaymentMethods(@CurrentAccess() access: Access, @Body() dto: ReorderDto) {
+  reorderPaymentMethods(@CurrentAccess() access: Access, @Body() dto: PaymentMethodOrderDto) {
     return this.methods.reorder(access, dto);
   }
 }

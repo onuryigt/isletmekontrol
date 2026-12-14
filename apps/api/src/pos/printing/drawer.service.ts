@@ -79,7 +79,7 @@ let instance: PosDrawerService | null = null;
  * (ör. `onCommit(() => openDrawerForPayment(ctx, ticketId, methodId))`);
  * köprü yanıtını en çok 5 sn bekler. Bayrak kapalıysa 400 POS_DRAWER_NOT_FLAGGED.
  */
-export function openDrawerForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null } = {}): Promise<CommandView> {
+export function openDrawerForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null; paymentId?: string } = {}): Promise<CommandView> {
   if (!instance) return Promise.reject(new Error('Çekmece servisi yüklenmedi.'));
   return instance.openForPayment(ctx, ticketId, paymentMethodId, opts);
 }
@@ -122,7 +122,7 @@ export class PosDrawerService implements OnModuleInit {
     });
   }
 
-  async openForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null } = {}): Promise<CommandView> {
+  async openForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null; paymentId?: string } = {}): Promise<CommandView> {
     const payment = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const ticket = await tx.posTicket.findUnique({
         where: { id: ticketId },
@@ -151,7 +151,7 @@ export class PosDrawerService implements OnModuleInit {
           message: 'Bu ödeme yönteminde çekmece açılmıyor.',
         });
       const paid = await tx.posTicketPayment.findFirst({
-        where: { ticketId, paymentMethodId, takenByMembershipId: ctx.membershipId ?? undefined, amount: { gt: 0 } },
+        where: { accountId: ctx.accountId, id: opts.paymentId, status: 'SUCCESS', ticketId, paymentMethodId, takenByMembershipId: ctx.membershipId ?? undefined, amount: { gt: 0 } },
         orderBy: { createdAt: 'desc' },
         select: { id: true },
       });

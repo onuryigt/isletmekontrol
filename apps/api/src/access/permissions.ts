@@ -136,6 +136,15 @@ export const PERMISSIONS = [
   // POS-4b: fiyat artırma ayrı yetki (düşürme POS_PRICE_OVERRIDE).
   { key: 'POS_PRICE_INCREASE', label: 'Satış ekranında kalemin fiyatını artır', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (onay kurallarından ve rol limitlerinden muaf)', group: 'Satış ekranı', scopes: ABR },
+  // POS-5: ödeme, iade, cari, sadakat.
+  { key: 'POS_TAKE_PAYMENT', label: 'Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_PAYMENT_VOID', label: 'Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_PAYMENT_EDIT', label: 'Satış ekranında ödemenin yöntemini düzelt', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_REFUND', label: 'Kapanmış adisyonda iade yap (kısmi ya da tam)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_UNPAID', label: 'Adisyonu "Ödenmez" ile kapat (ciroya girmez, ikram gibi raporlanır)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_LOYALTY', label: 'Satış ekranında sadakat puanıyla ödeme al ve sadakat ödülü kullandır', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_ACCOUNT_MANAGE', label: 'Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_REOPEN', label: 'Kapanmış adisyonu yeniden aç', group: 'Satış ekranı', scopes: ABR },
   // POS-6: para çekmecesi (ödeme yöntemi bayrağıyla açılış yetki istemez; elle/satışsız açılış ister ve raporlanır).
   { key: 'POS_CASH_DRAWER', label: 'Satış ekranında para çekmecesini elle (satışsız) aç', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];

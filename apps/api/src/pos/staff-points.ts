@@ -1,0 +1,232 @@
+/**
+ * POS-5: personel puanıyla alım (STAFF_POINTS; Kardo "Personel Ürün
+ * Puanları" ve personel QR alımı, K kod/F:89). Ürün `staffAllowed` +
+ * `staffPoints` (işletme `branchStaffPoints` açıkken şubenin puanı geçer,
+ * K pos/16:67). Gereken puan = Σ adet × puan; önce günlük puan (şubenin saat
+ * diliminde gün), sonra biriken puan. `staffNoFreeExtras` açıkken ek ücretli
+ * seçenekler puanla ödenmez. Personel PIN'iyle (staffMembershipId +
+ * staffPin) ya da QR'la (`PosStaffPurchase`, telefondan onay) tanınır.
+ * Ödeme ciroya girmez; satış kaydında personel tüketimi olarak yansır.
+ */
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { verifyPassword } from '../auth/password';
+import type { Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import { lineTotal } from './money';
+import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
+import { PIN_LOCK_MS, PIN_MAX_FAILS } from './pin';
+import type { StaffCtx } from './pos-auth.service';
+
+/** Ürünün bu şubedeki personel puanı; personel alamıyorsa null. */
+export function effectivePoints(item: { staffAllowed: boolean; staffPoints: number | null }, branchPoints: number | null | undefined, branchStaffPoints: boolean): number | null {
+  if (!item.staffAllowed) return null;
+  const p = branchStaffPoints && branchPoints !== null && branchPoints !== undefined ? branchPoints : item.staffPoints;
+  return p === null || p === undefined || p < 0 ? null : p;
+}
+
+export interface WalletLike {
+  balance: number;
+  dailyPoints: number;
+  dailyUsed: number;
+  dailyDate: Date | null;
+}
+
+/** Cüzdanın bugünkü durumu (`today`: YYYY-AA-GG, şubenin saat diliminde). */
+export function walletToday(w: WalletLike | null, today: string) {
+  if (!w) return { balance: 0, dailyPoints: 0, dailyUsed: 0, dailyLeft: 0, available: 0 };
+  const used = w.dailyDate && w.dailyDate.toISOString().slice(0, 10) === today ? w.dailyUsed : 0;
+  const dailyLeft = Math.max(0, w.dailyPoints - used);
+  return { balance: w.balance, dailyPoints: w.dailyPoints, dailyUsed: used, dailyLeft, available: dailyLeft + Math.max(0, w.balance) };
+}
+
+/** Harcamanın bölünmesi: önce günlük puan, sonra biriken. */
+export function splitSpend(w: WalletLike | null, today: string, need: number): { daily: number; balance: number; short: boolean; available: number } {
+  const s = walletToday(w, today);
+  const daily = Math.min(need, s.dailyLeft);
+  const balance = need - daily;
+  return { daily, balance, short: balance > Math.max(0, s.balance), available: s.available };
+}
+
+/** Puanlanan kalem satırı (QR isteği ve ödeme aynı hesabı kullanır). */
+export interface StaffItem {
+  lineId: string;
+  menuItemId: string;
+  name: string;
+  categoryName: string | null;
+  quantity: number;
+  pointsEach: number;
+  points: number;
+  amount: number;
+  /** Liste değeri (birim fiyat × adet, seçenekler hariç). */
+  listValue: number;
+}
+
+/**
+ * Kalemlerin puanını hesaplar ve uygunluğu denetler. `rows`: kalem, adet ve
+ * puanla ödenecek tutar (kalemin net payı). Ek ücretli seçenek payı
+ * `staffNoFreeExtras` açıkken puanla ödenmez → 422 STAFF_NOT_ALLOWED.
+ */
+export async function staffItems(tx: Tx, businessId: string, branchId: string, rows: { lineId: string; quantity?: number; amount: number }[]): Promise<StaffItem[]> {
+  const policy = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { branchStaffPoints: true, staffNoFreeExtras: true } });
+  const lines = await tx.posTicketLine.findMany({ where: { id: { in: rows.map((r) => r.lineId) } } });
+  const lineOf = new Map(lines.map((l) => [l.id, l]));
+  const itemIds = [...new Set(lines.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+  const [items, prices] = await Promise.all([
+    tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true, staffAllowed: true, staffPoints: true, menuCategory: { select: { name: true } } } }),
+    tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds }, branchId }, select: { itemId: true, staffPoints: true } }),
+  ]);
+  const itemOf = new Map(items.map((i) => [i.id, i]));
+  const branchPts = new Map(prices.map((p) => [p.itemId, p.staffPoints]));
+  const out: StaffItem[] = [];
+  for (const r of rows) {
+    const line = lineOf.get(r.lineId);
+    if (!line) throw new BadRequestException({ statusCode: 400, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
+    // Alt satır (seçenek) kendi başına puanlanmaz; ek ücretliyse ayar açıkken puanla ödenmez.
+    if (line.parentLineId) {
+      if (policy?.staffNoFreeExtras && r.amount > 0) throw extrasError(line.name);
+      continue;
+    }
+    const item = line.menuItemId ? itemOf.get(line.menuItemId) : undefined;
+    const pts = item ? effectivePoints(item, branchPts.get(item.id), !!policy?.branchStaffPoints) : null;
+    if (!item || pts === null) {
+      throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', message: `"${line.name}" personel puanıyla alınamaz.`, lineId: line.id });
+    }
+    const qty = r.quantity ?? Number(line.quantity) - Number(line.paidQuantity);
+    if (policy?.staffNoFreeExtras && r.amount > lineTotal(line.unitPrice, qty)) throw extrasError(line.name);
+    const points = Math.ceil(qty * pts);
+    out.push({ lineId: line.id, menuItemId: item.id, name: line.name, categoryName: item.menuCategory?.name ?? null, quantity: qty, pointsEach: pts, points, amount: r.amount, listValue: lineTotal(line.unitPrice, qty) });
+  }
+  return out;
+}
+
+const extrasError = (name: string) =>
+  new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', reason: 'EXTRAS', message: `"${name}" kalemindeki ek ücretli seçenekler personel puanıyla alınamaz (işletme ayarı).` });
+
+/** Personel PIN'i (personel alımı). 5 hatalı denemede PIN 15 dk kilitlenir. */
+async function staffByPin(tx: Tx, membershipId: string, pin: string, now = Date.now()): Promise<{ membershipId: string; name: string }> {
+  const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
+  const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true, status: true, user: { select: { fullName: true } } } });
+  if (!p || !m || m.status !== 'ACTIVE') throw new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', message: 'Personel bulunamadı ya da PIN tanımlı değil.' });
+  if (p.lockedUntil && p.lockedUntil.getTime() > now) {
+    throw new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: `${m.user.fullName} için PIN kilitli: çok fazla hatalı deneme.` }, HttpStatus.LOCKED);
+  }
+  if (!(await verifyPassword(pin, p.pinHash))) {
+    const fails = p.failedAttempts + 1;
+    const lockedUntil = fails >= PIN_MAX_FAILS ? new Date(now + PIN_LOCK_MS) : null;
+    await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: lockedUntil ? 0 : fails, lockedUntil } });
+    throw new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: 'Personel PIN\'i hatalı.' });
+  }
+  return { membershipId: m.id, name: m.user.fullName };
+}
+
+const todayOf = async (tx: Tx, branchId: string, now = new Date()) => {
+  const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  return dayIn(now, b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul');
+};
+
+/** Personel puanıyla ödeme: puanı düşer, harcama hareketini yazar. */
+export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResult> {
+  const { tx, ctx, ticket } = i;
+  // Personel: PIN yolu ya da onaylanmış QR isteği.
+  let staff: { membershipId: string; name: string };
+  let purchase: Prisma.PosStaffPurchaseGetPayload<object> | null = null;
+  if (i.dto.staffMembershipId) {
+    if (!i.dto.staffPin) throw new BadRequestException({ statusCode: 400, code: 'STAFF_PIN_REQUIRED', message: 'Personelin PIN\'ini girin.' });
+    staff = await staffByPin(tx, i.dto.staffMembershipId, i.dto.staffPin);
+  } else {
+    purchase = await tx.posStaffPurchase.findFirst({ where: { ticketId: ticket.id, status: 'CONFIRMED', paymentId: null }, orderBy: { decidedAt: 'desc' } });
+    if (!purchase || !purchase.membershipId) {
+      throw new BadRequestException({ statusCode: 400, code: 'STAFF_REQUIRED', message: 'Puanla alacak personel seçilmedi: personel PIN\'i girin ya da QR\'ı telefondan onaylatın.' });
+    }
+    staff = { membershipId: purchase.membershipId, name: purchase.staffName ?? '' };
+  }
+  const items = await staffItems(tx, ticket.businessId, ticket.branchId, i.allocation.map((a) => ({ lineId: a.lineId, quantity: a.quantity, amount: a.amount })));
+  if (!items.length) throw new BadRequestException({ statusCode: 400, code: 'STAFF_NOT_ALLOWED', message: 'Puanla ödenecek ürün seçin.' });
+  const need = items.reduce((a, x) => a + x.points, 0);
+  if (purchase) {
+    const asked = (purchase.items as unknown as { lineId: string; quantity: number }[]) ?? [];
+    const same = asked.length === items.length && asked.every((a) => items.some((x) => x.lineId === a.lineId && Math.abs(x.quantity - a.quantity) < 0.0005));
+    if (!same || purchase.points !== need) {
+      throw new BadRequestException({ statusCode: 400, code: 'STAFF_PURCHASE_MISMATCH', message: 'Ödenen kalemler personelin onayladığı istekle aynı değil. Yeni QR isteği oluşturun.' });
+    }
+  }
+  await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE business_id = $1::uuid AND membership_id = $2::uuid FOR UPDATE', ticket.businessId, staff.membershipId);
+  const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: ticket.businessId, membershipId: staff.membershipId } } });
+  const today = await todayOf(tx, ticket.branchId);
+  const split = splitSpend(wallet, today, need);
+  if (split.short || (!wallet && need > 0)) {
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: `Yetersiz puan: gerekli ${need}, mevcut ${split.available}.`, required: need, available: split.available, staffName: staff.name });
+  }
+  if (wallet) {
+    const s = walletToday(wallet, today);
+    await tx.posStaffPoints.update({ where: { id: wallet.id }, data: { balance: { decrement: split.balance }, dailyUsed: s.dailyUsed + split.daily, dailyDate: new Date(`${today}T00:00:00.000Z`) } });
+  }
+  await tx.posStaffPointTx.create({
+    data: {
+      accountId: ctx.accountId,
+      businessId: ticket.businessId,
+      branchId: ticket.branchId,
+      membershipId: staff.membershipId,
+      staffName: staff.name,
+      kind: 'SPEND',
+      points: -split.balance,
+      dailyPoints: split.daily,
+      ticketId: ticket.id,
+      ticketNumber: ticket.number,
+      paymentId: i.paymentId,
+      items: items as unknown as Prisma.InputJsonValue,
+      amount: i.amount,
+      byName: ctx.staffName,
+    },
+  });
+  if (purchase) await tx.posStaffPurchase.update({ where: { id: purchase.id }, data: { paymentId: i.paymentId } });
+  const pointsOf = new Map(items.map((x) => [x.lineId, x]));
+  const allocation: AllocationRow[] = i.allocation.map((a) => ({ ...a, points: pointsOf.get(a.lineId)?.points ?? 0, quantity: pointsOf.get(a.lineId)?.quantity ?? a.quantity }));
+  return {
+    data: { staffMembershipId: staff.membershipId, staffName: staff.name, allocation: allocation as unknown as Prisma.InputJsonValue },
+    payload: { staffMembershipId: staff.membershipId, staffName: staff.name, points: need, dailyPoints: split.daily, balancePoints: split.balance, via: purchase ? 'QR' : 'PIN', purchaseId: purchase?.id ?? null },
+  };
+}
+
+/** Ödeme silinince puanı geri verir (günlük puan yalnız aynı gün içinde geri döner). */
+export async function reverseStaffPointsPayment(tx: Tx, ctx: Pick<StaffCtx, 'accountId' | 'businessId' | 'staffName' | 'membershipId'>, p: PaymentRef, amount: number, why: string): Promise<void> {
+  const spend = await tx.posStaffPointTx.findFirst({ where: { paymentId: p.id, kind: 'SPEND' } });
+  if (!spend || spend.reversedAt || amount <= 0) return;
+  const full = amount >= p.amount;
+  const ratio = full ? 1 : amount / Math.max(1, p.amount);
+  const fromBalance = Math.round(-spend.points * ratio);
+  const fromDaily = Math.round(spend.dailyPoints * ratio);
+  const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: spend.businessId, membershipId: spend.membershipId } } });
+  const day = spend.branchId ? await todayOf(tx, spend.branchId, spend.createdAt) : null;
+  const today = spend.branchId ? await todayOf(tx, spend.branchId) : null;
+  const sameDay = !!day && day === today && wallet?.dailyDate?.toISOString().slice(0, 10) === today;
+  if (wallet) {
+    await tx.posStaffPoints.update({
+      where: { id: wallet.id },
+      data: { balance: { increment: fromBalance }, ...(sameDay ? { dailyUsed: Math.max(0, wallet.dailyUsed - fromDaily) } : {}) },
+    });
+  }
+  if (full) await tx.posStaffPointTx.update({ where: { id: spend.id }, data: { reversedAt: new Date() } });
+  await tx.posStaffPointTx.create({
+    data: {
+      accountId: ctx.accountId,
+      businessId: spend.businessId,
+      branchId: spend.branchId,
+      membershipId: spend.membershipId,
+      staffName: spend.staffName,
+      kind: 'REVERSE',
+      points: fromBalance,
+      dailyPoints: sameDay ? fromDaily : 0,
+      ticketId: spend.ticketId,
+      ticketNumber: spend.ticketNumber,
+      paymentId: p.id,
+      amount: full ? spend.amount : Math.round(spend.amount * ratio),
+      note: why.slice(0, 200),
+      byName: ctx.staffName,
+    },
+  });
+  // QR isteği tükendi: aynı istek yeniden ödemeye bağlanmasın.
+  await tx.posStaffPurchase.updateMany({ where: { paymentId: p.id }, data: { status: 'CANCELLED' } });
+}

@@ -4,6 +4,9 @@
  */
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
+import AssessmentIcon from '@mui/icons-material/Assessment';
+import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import StarsIcon from '@mui/icons-material/Stars';
 import GavelIcon from '@mui/icons-material/Gavel';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
@@ -36,6 +39,9 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al teslimat ayarları platform kurye adresler kanal fiyatı' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
+    { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
+    { to: POS_PATHS.staffPoints, label: 'Personel ürün puanları', icon: <StarsIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puanı ürün puanla ücretsiz kategoriye uygula' },
+    { to: POS_PATHS.staffWallets, label: 'Personel indirimleri', icon: <CardGiftcardIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puan cüzdan günlük puan yükleme kalan puan' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },
     { to: POS_PATHS.myPin, label: "PIN'im", icon: <PasswordIcon />, permission: 'POS_SELL' as const, keywords: 'şifre satış ekranı giriş' },
     // POS-6: mutfak, yazıcı, fiş, numaratör, müşteri ekranı.

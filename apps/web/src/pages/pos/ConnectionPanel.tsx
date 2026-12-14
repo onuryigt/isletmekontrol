@@ -29,7 +29,8 @@ export const OFFLINE_OPEN = [
   'PIN ile giriş ve kilit (bu cihazda daha önce girmiş personel)',
 ];
 export const OFFLINE_CLOSED = [
-  'Ödeme ve adisyon kapama (nakit dahil; sonraki sürümde)',
+  'Ödeme ve adisyon kapama (nakit dahil; sonraki sürümde), hesap bölme, ödeme silme / düzeltme, iade, yeniden açma',
+  'Bekleyen kart ödemeleri, cari hesaplar, sadakat ve personel puanıyla ödeme',
   'İkram, iptal / zayi, indirim, fiyat değiştirme, servis ücreti, adisyon iptali',
   'Masa taşıma / birleştirme, ürün taşıma, garson atama, devralma',
   'Tükendi işaretleme, masa temizleme',

@@ -1,0 +1,134 @@
+/**
+ * POS-5: panelden adisyon düzeltme ve satış ekranı ödeme raporları
+ * (`/pos-admin/...`, JWT). POS modülü kapalıyken 403 MODULE_DISABLED.
+ */
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Transform, Type } from 'class-transformer';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
+import type { Response } from 'express';
+
+import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
+import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { PosPanelTicketsService } from './panel-tickets.service';
+import { PAYMENT_REPORTS, PosPaymentReportsService } from './payment-reports.service';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const nullable = (_: unknown, v: unknown) => v !== null;
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class PanelPaymentDto {
+  @IsUUID() paymentMethodId!: string;
+  /** Kuruş; verilmezse kalanın tamamı. Kalandan büyükse 422 PAYMENT_EXCEEDS_REMAINING. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) amount?: number;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 140) note?: string | null;
+}
+
+export class PanelReasonDto {
+  @Transform(trim) @IsString() @Length(1, 80) reason!: string;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
+}
+
+export class PanelRemoveLineDto extends PanelReasonDto {
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
+}
+
+export class PaymentReportQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Matches(DAY) from?: string;
+  @IsOptional() @Matches(DAY) to?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+  @IsOptional() @IsString() @Length(1, 120) status?: string;
+  @IsOptional() @IsUUID() methodId?: string;
+  @IsOptional() @IsString() @Length(1, 20) kind?: string;
+  @IsOptional() @IsString() @Length(1, 80) bank?: string;
+  @IsOptional() @IsString() @Length(1, 20) source?: string;
+  @IsOptional() @IsString() @Length(1, 40) provider?: string;
+  @IsOptional() @IsIn(['include', 'exclude', 'only']) deleted?: 'include' | 'exclude' | 'only';
+  @IsOptional() @IsString() @Length(1, 60) q?: string;
+  @IsOptional() @IsIn(['json', 'csv']) format?: 'json' | 'csv';
+}
+
+@Controller('pos-admin')
+export class PosPanelTicketsController {
+  constructor(
+    private readonly panel: PosPanelTicketsService,
+    private readonly reports: PosPaymentReportsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ---- adisyon detayı ----
+
+  @Get('tickets/by-sale/:saleId')
+  @RequirePermission('SALES_VIEW')
+  bySale(@CurrentAccess() access: Access, @Id('saleId') saleId: string) {
+    return this.panel.bySale(access, saleId);
+  }
+
+  @Get('tickets/:id')
+  @RequirePermission('SALES_VIEW')
+  detail(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.panel.detail(access, id);
+  }
+
+  @Post('tickets/:id/payments')
+  @HttpCode(200)
+  @RequirePermission('POS_TAKE_PAYMENT')
+  addPayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PanelPaymentDto) {
+    return this.panel.addPayment(access, id, dto);
+  }
+
+  @Post('tickets/:id/payments/:paymentId/void')
+  @HttpCode(200)
+  @RequirePermission('POS_PAYMENT_VOID')
+  voidPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelReasonDto) {
+    return this.panel.voidPayment(access, id, paymentId, dto);
+  }
+
+  @Post('tickets/:id/lines/:lineId/remove')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  removeLine(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Body() dto: PanelRemoveLineDto) {
+    return this.panel.removeLine(access, id, lineId, dto);
+  }
+
+  @Post('tickets/:id/lines/:lineId/restore')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  restoreLine(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string) {
+    return this.panel.restoreLine(access, id, lineId);
+  }
+
+  @Post('tickets/:id/close')
+  @HttpCode(200)
+  @RequirePermission('POS_TAKE_PAYMENT')
+  close(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.panel.close(access, id);
+  }
+
+  @Post('tickets/:id/reopen')
+  @HttpCode(200)
+  @RequirePermission('POS_REOPEN')
+  reopen(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PanelReasonDto) {
+    return this.panel.reopen(access, id, dto);
+  }
+
+  // ---- ödeme raporları ----
+
+  @Get('reports/:report')
+  @RequirePermission('SALES_VIEW')
+  async report(@CurrentAccess() access: Access, @Param('report') report: string, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    const { format, ...rest } = q;
+    if (format !== 'csv') return this.reports.run(access, report, rest);
+    if (!(PAYMENT_REPORTS as string[]).includes(report)) return this.reports.run(access, report, rest);
+    const file = await this.reports.exportCsv(access, report, rest);
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return file.body;
+  }
+}

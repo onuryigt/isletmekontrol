@@ -197,6 +197,8 @@ describe('mutabakat', () => {
     expect(receiptIssues({ ...ok, items: [{ total: 30000 }] }, 100)).toEqual(['ITEMS']);
     expect(receiptIssues({ ...ok, payments: [{ amount: 24550 }] }, 100)).toEqual([]);
     expect(receiptIssues({ ...ok, status: 'CANCELLED', payments: [] }, 100)).toEqual([]);
+    // POS-5: servis ücreti kalemlerde değil fiş toplamında.
+    expect(receiptIssues({ ...ok, total: ok.total + 2000, payments: [{ amount: ok.total + 2000 }], serviceCharge: 2000 }, 100)).toEqual([]);
   });
 
   it('Z raporu farkı', () => {

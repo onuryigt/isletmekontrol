@@ -65,6 +65,11 @@ export function TicketPanel({
   isDraft,
   headerAction,
   offlineHint,
+  confirmPayment,
+  fKeys,
+  onPayScreen,
+  payBlocked,
+  onCloseTicket,
   timeZone,
   onPromotions,
   pendingLines,
@@ -111,6 +116,16 @@ export function TicketPanel({
   // ---- POS-10a ----
   /** Ödeme şu an alınamaz (internet yok / kuyruk gönderiliyor): düğmeler kapalı, neden yazılı. */
   offlineHint?: string | null;
+  // ---- POS-5 ----
+  /** Yöntem → kısayol (F1–F12); verilmezse F8 nakit / F9 kart. */
+  confirmPayment?: boolean;
+  fKeys?: ReadonlyMap<string, Method>;
+  /** Ödeme ekranı (bölme, kalem, diğer yöntemler). */
+  onPayScreen?(): void;
+  /** Ödemeye geçilemiyorsa nedeni (ör. kaydedilmemiş kalem). */
+  payBlocked?: string | null;
+  /** Kalan 0 ve otomatik kapanış kapalı: "Adisyonu kapat". */
+  onCloseTicket?(): void;
   timeZone?: string;
   // ---- POS-4b ----
   /** Seçili kampanya rozetine dokununca (Kampanya / kupon penceresi). */
@@ -126,8 +141,15 @@ export function TicketPanel({
   const total = ticket?.total ?? 0;
   const tax = ticket?.taxTotal ?? 0;
   // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
-  const keys = methodKeys(methods);
+  const keys = fKeys ? new Map([...fKeys].map(([k, m]) => [m.id, k])) : methodKeys(methods);
   const sorted = methods;
+  // POS-5: kısmi ödeme sonrası ödenen ve kalan.
+  const paid = ticket?.paidTotal ?? 0;
+  const pending = ticket?.pendingTotal ?? 0;
+  const remaining = ticket ? (typeof ticket.remaining === 'number' ? Math.max(0, ticket.remaining) : Math.max(0, total - paid - pending)) : 0;
+  const partlyPaid = paid > 0 || pending > 0;
+  // Kalan 0: ödeme alınmış ya da tamamı ikram/indirimli (0 ₺ ile kapanır; yalnız POS-5 sunucusunda).
+  const settled = !!ticket && ticket.status === 'OPEN' && hasLines && remaining === 0 && (partlyPaid || (total === 0 && typeof ticket.remaining === 'number'));
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
@@ -383,48 +405,83 @@ export function TicketPanel({
           </Typography>
         </Stack>
 
+        {partlyPaid && canPay && (
+          <Box role="status" aria-live="polite" sx={{ display: 'flex', justifyContent: 'space-between', mb: 1, px: 1, py: 0.75, borderRadius: '8px', bgcolor: ds.surface, border: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
+            <Typography variant="body2" aria-label="Ödenen">
+              Ödenen <b>{fmtMoney(paid)}</b>
+              {pending ? ` · bekleyen ${fmtMoney(pending)}` : ''}
+            </Typography>
+            <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.crit : ds.good, fontWeight: 700 }}>
+              Kalan {fmtMoney(remaining)}
+            </Typography>
+          </Box>
+        )}
         {!canPay ? (
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 0.5 }}>
             {t('Bu terminal ödeme almaz. Hesabı isteyin, ödeme kasada alınır.', 'Request the bill here. Take payment at the register.')}
           </Typography>
-        ) : methods.length ? (
-          // Tek sıra: Nakit | Kart | Yemek kartı (üçten çoksa alt satıra).
-          <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(Math.max(sorted.length, 1), 3)}, minmax(0, 1fr))`, gap: 1 }}>
-            {sorted.map((m, i) => {
-              const key = keys.get(m.id);
-              const primary = i === 0;
-              const fast = !!m.fastPayment;
-              return (
+        ) : settled && onCloseTicket ? (
+          <Button variant="contained" color="success" fullWidth onClick={onCloseTicket} disabled={busy || locked || pending > 0 || !!offlineHint} sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
+            Adisyonu kapat
+          </Button>
+        ) : methods.length || onPayScreen ? (
+          <>
+            {hasLines && payBlocked && (
+              <Typography variant="body2" role="note" sx={{ color: ds.warn, mb: 0.75 }}>
+                {payBlocked}
+              </Typography>
+            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(Math.max(sorted.length, 1), 3)}, minmax(0, 1fr))`, gap: 1 }}>
+              {sorted.map((m, i) => {
+                const key = keys.get(m.id);
+                const fast = !!m.fastPayment && !confirmPayment && !(m.kind === 'CASH' && m.showChangeCalculator !== false);
+                const primary = i === 0;
+                return (
+                  <Button
+                    key={m.id}
+                    variant={primary ? 'contained' : 'outlined'}
+                    color={primary ? 'primary' : 'inherit'}
+                    disabled={!hasLines || busy || locked || !!payBlocked || !!offlineHint || (partlyPaid && remaining === 0)}
+                    onClick={() => onPay(m)}
+                    aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
+                    startIcon={fast ? <BoltIcon aria-hidden /> : undefined}
+                    title={fast ? 'Hızlı ödeme: tutarın tamamı tek dokunuşla alınır' : undefined}
+                    aria-keyshortcuts={key}
+                    sx={{
+                      minHeight: 56,
+                      fontSize: 16,
+                      fontWeight: 700,
+                      justifyContent: 'space-between',
+                      whiteSpace: 'nowrap',
+                      minWidth: 0,
+                      px: 1.5,
+                      borderColor: primary ? undefined : ds.line2,
+                      ...ring,
+                    }}
+                    endIcon={key ? <Kbd sx={{ ...(primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : {}), ...(fast ? { display: { xs: 'none', lg: 'inline-flex' } } : {}) }}>{key}</Kbd> : undefined}
+                  >
+                    <Box component="span" sx={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {m.name}
+                    </Box>
+                  </Button>
+                );
+              })}
+              {onPayScreen && (
                 <Button
-                  key={m.id}
-                  variant={primary ? 'contained' : 'outlined'}
-                  color={primary ? 'primary' : 'inherit'}
-                  disabled={!hasLines || busy || locked || !!offlineHint}
-                  onClick={() => onPay(m)}
-                  aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
-                  startIcon={fast ? <BoltIcon aria-hidden /> : undefined}
-                  title={fast ? 'Hızlı ödeme: tutarın tamamı tek dokunuşla alınır' : undefined}
-                  aria-keyshortcuts={key}
-                  sx={{
-                    minHeight: 56,
-                    fontSize: 16,
-                    fontWeight: 700,
-                    justifyContent: 'space-between',
-                    whiteSpace: 'nowrap',
-                    minWidth: 0,
-                    px: 1.5,
-                    borderColor: primary ? undefined : ds.line2,
-                    ...ring,
-                  }}
-                  endIcon={key ? <Kbd sx={{ ...(primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : {}), ...(fast ? { display: { xs: 'none', lg: 'inline-flex' } } : {}) }}>{key}</Kbd> : undefined}
+                  variant={sorted.length ? 'outlined' : 'contained'}
+                  color={sorted.length ? 'inherit' : 'primary'}
+                  disabled={!ticket?.id || !hasLines || busy || !!offlineHint}
+                  onClick={onPayScreen}
+                  aria-label="Ödeme ekranı"
+                  aria-keyshortcuts="F7"
+                  sx={{ minHeight: 56, fontSize: 16, fontWeight: 700, justifyContent: 'space-between', gridColumn: '1 / -1', borderColor: ds.line2, ...ring }}
+                  endIcon={<Kbd>F7</Kbd>}
                 >
-                  <Box component="span" sx={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {m.name}
-                  </Box>
+                  {sorted.length ? 'Böl / diğer' : 'Ödeme al'}
                 </Button>
-              );
-            })}
-          </Box>
+              )}
+            </Box>
+          </>
         ) : (
           <Typography variant="body2" color="text.secondary">
             Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.

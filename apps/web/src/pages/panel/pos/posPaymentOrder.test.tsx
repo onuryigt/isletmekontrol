@@ -47,6 +47,23 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
     expect(screen.getByText(/Satış ekranındaki düğmeler bu sırayla dizilir/)).toBeInTheDocument();
   });
 
+  it('eski F7 atamasını bildirir ve kaydederken iki alandan da kaldırır', async () => {
+    const user = userEvent.setup();
+    const old = { ...data.methods[2], shortcut: 'F7', shortcutKey: 'F7' };
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', {
+      ...signedIn,
+      routes: routes({
+        'GET /pos/payment-methods': { ...data, methods: [old] },
+        'PATCH /pos/payment-methods/pm3': { ...old, shortcut: null, shortcutKey: null },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Örnek kart yöntemini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
+    expect(within(dialog).getByText(/F7 artık ödeme ekranını açıyor/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm3')[0]?.body).toMatchObject({ shortcut: null, shortcutKey: null }));
+  });
+
   it('hızlı ödeme ve kısayol kaydedilir; başka yöntemin tuşu seçilemez; sunucunun 409 iletisi gösterilir', async () => {
     const user = userEvent.setup();
     let calls = 0;

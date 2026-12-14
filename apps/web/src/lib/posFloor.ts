@@ -72,6 +72,20 @@ export interface PosSettingsValues {
   noteOnCancel: boolean;
   noteOnDiscount: boolean;
   noteOnPriceChange: boolean;
+  // POS-5 (eski sunucuda yok: varsayılanlar geçer)
+  /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat". */
+  autoCloseOnPaid: boolean;
+  /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
+  fastPayment: boolean;
+  /** Ödeme ekranında tutar alanı: kalan tutarla dolu ya da boş. */
+  defaultPaymentAmount: 'REMAINING' | 'EMPTY';
+  tipsEnabled: boolean;
+  /** Bahşiş yüzdeleri (tam yüzde). */
+  tipPresets: number[];
+  /** Taslak kalem varken ödemeye geçilmez. */
+  payRequiresSaved: boolean;
+  /** Kısmi ödemede tek mali fiş (POS-9). */
+  singleFiscalReceipt: boolean;
   /** D3-13: renk zamanlayıcısı tabanı (son sipariş ya da açılış). */
   colorBase: ColorBase;
   /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
@@ -105,7 +119,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
-  confirmPayment: true,
+  confirmPayment: false,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
   keepChoiceOpen: false,
@@ -116,12 +130,19 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnCancel: false,
   noteOnDiscount: false,
   noteOnPriceChange: false,
+  autoCloseOnPaid: true,
+  fastPayment: true,
+  defaultPaymentAmount: 'REMAINING',
+  tipsEnabled: true,
+  tipPresets: [5, 10, 15],
+  payRequiresSaved: false,
+  singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
-export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' }[] = [
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
@@ -145,7 +166,6 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   // D1a
-  { key: 'confirmPayment', label: 'Ödemede onay penceresi sor', hint: 'Kapalıysa yöntem düğmesi tutarın tamamını tek dokunuşla kapatır (nakitte para üstü hesaplayıcı açıksa pencere yine açılır).', group: 'Akış' },
   { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
   { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Dokunmatik kasada arama, müşteri ve tutar alanlarına dokununca ekran klavyesi açılır; sistem klavyesi açılmaz. Barkod okutmak klavyeyi açmaz.', group: 'Cihaz' },
   { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
@@ -156,8 +176,19 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
+  // POS-5: ödeme
+  { key: 'autoCloseOnPaid', label: 'Ödeme tamamlanınca adisyonu kapat', hint: 'Kapalıysa kalan sıfırlansa da adisyon açık kalır; "Adisyonu kapat" ile kapanır. Kapanış her durumda tutar eşitliği ister.', group: 'Ödeme' },
+  { key: 'confirmPayment', label: 'Ödemeden önce onay sor', hint: 'Ödeme düğmesinden sonra "Emin misiniz?" sorulur.', group: 'Ödeme' },
+  { key: 'fastPayment', label: 'Hızlı ödeme düğmeleri', hint: 'Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.', group: 'Ödeme' },
+  { key: 'defaultPaymentAmount', label: 'Ödeme tutarının başlangıcı', hint: 'Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.', group: 'Ödeme' },
+  { key: 'tipsEnabled', label: 'Bahşiş alınır', hint: 'Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.', group: 'Ödeme' },
+  { key: 'tipPresets', label: 'Bahşiş yüzdeleri', hint: 'Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).', group: 'Ödeme' },
+  { key: 'payRequiresSaved', label: 'Ödemeye geçmeden önce kalemler kaydedilmiş olmalı', hint: 'Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.', group: 'Ödeme' },
+  { key: 'singleFiscalReceipt', label: 'Kısmi ödemede tek mali fiş', hint: 'Mali fiş (ÖKC) bağlantısıyla (POS-9) çalışır; ayar şimdiden kaydedilir.', group: 'Ödeme' },
 ];
 
+/** POS-5: ödeme tutarı başlangıcı. */
+export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: 'Kalan tutar', EMPTY: 'Boş' } as const;
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
@@ -169,7 +200,6 @@ export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: 'Son si
  * sunucuya gönderilmez.
  */
 export const SETTING_SOON: { key: string; label: string; hint: string; group: 'Akış' | 'Masa' | 'Cihaz'; stage: string }[] = [
-  { key: 'closeTicketOnPay', label: 'Ödeme tamamlanınca adisyonu kapat', hint: 'Bugün tam ödeme adisyonu her zaman kapatır; parçalı ödemeyle birlikte ayar olur.', group: 'Masa', stage: 'POS-5' },
   { key: 'orderBellNumber', label: 'Sipariş zil numarası tanımla', hint: 'Gel-al ve self serviste siparişe zil (çağrı cihazı) numarası sorulur.', group: 'Akış', stage: 'POS-6' },
   { key: 'billPrintColor', label: 'Hesap yazdırılınca masa rengi', hint: 'Hesap fişi basılınca masa 5 dk gri görünür. Bugün "Hesap iste" masayı "Hesap istendi" yapar ve renk zamanlayıcısı nötr olur.', group: 'Masa', stage: 'POS-6' },
 ];
