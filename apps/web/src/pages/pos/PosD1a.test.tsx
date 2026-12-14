@@ -64,6 +64,7 @@ function server(opts: { cfg?: TerminalSettings; methods?: SalePackage['paymentMe
     'GET /pos/menu/terminal': pkgOf(opts.methods ?? METHODS),
     'GET /pos/tickets': [],
     'DELETE /pos/session': { ok: true, ended: true },
+    'GET /pos/tickets/t1': () => ticket,
     'POST /pos/tickets': () => {
       ticket = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: '2026-12-13T11:05:00.000Z', openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
       return { ticket, duplicate: false };
@@ -81,22 +82,32 @@ function server(opts: { cfg?: TerminalSettings; methods?: SalePackage['paymentMe
       return { ticket, duplicate: false };
     },
   };
-  return { routes, commands };
+  return {
+    routes,
+    commands,
+    get ticket() {
+      return ticket;
+    },
+  };
 }
 
-function renderPos(routes: Record<string, Route>, opts: { signedIn?: boolean; idleMs?: number } = { signedIn: true }) {
+function renderPos(routes: Record<string, Route>, opts: { signedIn?: boolean; idleMs?: number; gate?: () => Promise<void> } = { signedIn: true }) {
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
   if (opts.signedIn !== false) sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
   const api = fakeApi(routes);
-  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith('/pos/stream') ? new Response('{}', { status: 404 }) : api.fetchImpl(input, init))) as typeof fetch;
-  render(
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/pos/stream')) return new Response('{}', { status: 404 });
+    if (opts.gate && String(input).includes('/commands')) await opts.gate();
+    return api.fetchImpl(input, init);
+  }) as typeof fetch;
+  const utils = render(
     <CacheProvider value={freshEmotionCache()}>
       <ThemeProvider theme={makeTheme('light')}>
         <PosScreen fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} idleMs={opts.idleMs} />
       </ThemeProvider>
     </CacheProvider>,
   );
-  return api;
+  return Object.assign(api, { unmount: utils.unmount });
 }
 
 const go = vi.fn();
@@ -155,6 +166,7 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     let menu = await screen.findByRole('menu');
     expect(within(menu).getByText('Önceki adisyonlar')).toBeInTheDocument();
     expect(within(menu).queryByText('Terminal ayarları')).not.toBeInTheDocument();
+    expect(within(menu).queryByText('İşlem günlüğü')).not.toBeInTheDocument();
     expect(within(menu).getByRole('list', { name: 'Bağlantı durumu' })).toHaveTextContent('İnternet');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
@@ -171,6 +183,7 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     const menu = await screen.findByRole('menu');
     await waitFor(() => expect(within(menu).getByText('Terminal ayarları')).toBeInTheDocument());
     expect(within(menu).getByText('Ürün satış durumu (tükendi)')).toBeInTheDocument();
+    expect(within(menu).getByText('İşlem günlüğü')).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     act(() => {
       window.dispatchEvent(new Event('offline'));
@@ -311,15 +324,15 @@ describe('kilit ve oturum (D1-13, D1-14)', () => {
 
   it('ödeme penceresi açıkken hareketsizlik kilidi beklemez; pencere kapanınca süre yeniden başlar', async () => {
     const s = server();
-    const api = renderPos(s.routes, { signedIn: true, idleMs: 500 });
+    const api = renderPos(s.routes, { signedIn: true, idleMs: 1500 });
     await addTea();
     await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
     const dlg = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 2500));
     expect(screen.getByRole('dialog', { name: 'Nakit ile ödeme' })).toBeInTheDocument();
     expect(api.find('DELETE', '/pos/session')).toHaveLength(0);
     await userEvent.click(within(dlg).getByRole('button', { name: /Vazgeç/ }));
-    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' }, { timeout: 4000 })).toBeInTheDocument();
     await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
   });
 });
@@ -419,5 +432,45 @@ describe('ekran klavyesi (D1-12)', () => {
     await userEvent.click(within(kb).getByRole('button', { name: '0' }));
     await userEvent.click(within(kb).getByRole('button', { name: '5' }));
     expect(field).toHaveValue('05');
+  });
+});
+
+describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
+  it('çevrimdışıyken göstergede kuyruktaki işlem sayısı; köprü yeteneği yoksa "köprü yok"', async () => {
+    let release: () => void = () => undefined;
+    let hold = true;
+    const gate = () => (hold ? new Promise<void>((r) => (release = r)) : Promise.resolve());
+    renderPos(server().routes, { signedIn: true, gate });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    await userEvent.click(tea);
+    expect(await screen.findByText('Çevrimdışı · kuyrukta 1 işlem')).toBeInTheDocument();
+    hold = false;
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      release();
+    });
+    await waitFor(() => expect(screen.queryByText(/kuyrukta/)).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    expect(within(await screen.findByRole('list', { name: 'Bağlantı durumu' })).getByText(/köprü yok/)).toBeInTheDocument();
+  });
+
+  it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
+    const s = server();
+    s.routes['GET /pos/tickets'] = () => (s.ticket && s.ticket.status === 'OPEN' ? [s.ticket] : []);
+    const first = renderPos(s.routes);
+    await addTea();
+    expect(s.ticket?.status).toBe('OPEN');
+    first.unmount();
+    // Yenileme: aynı cihaz anahtarı ve personel oturumu, ekran baştan kurulur.
+    renderPos(s.routes);
+    const waiting = await screen.findByRole('button', { name: /Bekleyenler \(1\)/ });
+    await userEvent.click(waiting);
+    const drawer = await screen.findByRole('list', { name: 'Bekleyen adisyonlar' });
+    expect(within(drawer).getByText('#12')).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Adisyon #12 devam et' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeInTheDocument();
   });
 });

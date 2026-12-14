@@ -581,6 +581,7 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - (PIN sonrası) Raporlar — **PLANLI (POS-8)** — KP-77
   - PIN öncesi ve sonrası farklı menü — **VAR** (D1-3) — PIN ekranında ⋮ (terminal ayarları, panel, yardım, sürüm), PIN sonrası yetkiyle süzülen öğeler + bağlantı durumu; web "PIN öncesi menü…"
   - (6.2) Cari hesaplar **PLANLI (POS-5)**; yazıcıya serbest mesaj **PLANLI (POS-6)** — öğeler o aşamalarda menüye eklenir
+  - (POS-4 main'de) Adisyon işlemleri (taşı, birleştir, indirim, ikram, iptal) ⋮ menüde açık adisyonda ve işlem yetkisiyle; "İşlem günlüğü" yalnız `POS_MANAGE` (panelde) — **VAR** (`PosShell.tsx`, web "yönetici terminal ayarlarını görür…")
 - Bizdeki fazlası (D1a): menüde canlı bağlantı durumu (üç parça), Esc ile kapanır ve odak düğmeye döner, yönetici olmayan terminal ayarı öğesini görmez.
 - Bugün kazanan: **Kardo** — Kasa Kapanışı, Giderler, Raporlar (POS-8), Mutfak Ekranı (POS-6), Cari hesaplar (POS-5), yazıcıya mesaj (POS-6) PLANLI.
 - Kazanmak için iş: TopBar'a ⋮ menü (yetkiye göre öğeler); "Panele dön" (`/panel`), POS-3/6/8 ekranları bağlandıkça öğeler.
@@ -641,9 +642,9 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Son sipariş (geçen süre) — **PLANLI (POS-3)** ("son siparişten beri süre", `docs/pos-plan.md:502`)
   - Ürün adedi — **VAR** (D1-8) — başlıkta (yukarı)
   - (POS-3 main'de) Kişi sayısı ve masa süresi — **VAR** — `TableContext.tsx` (kişi düğmesi, açıklık süresi); son sipariş — **VAR** (D1a başlık, `lastOrderAt`)
-  - Sağ panel simgeleri: yazdır **PLANLI (POS-6)**; adisyon notu **EKSİK**; sadakat **VAR** ("Müşteri ekle" `TicketPanel.tsx:105-115`); ⋮ **PLANLI (POS-3/4)**
+  - Sağ panel simgeleri: yazdır **PLANLI (POS-6)**; adisyon notu **VAR** (POS-4 main'de: `SET_TICKET_NOTE`, `TicketNoteDialog.tsx`); sadakat **VAR** ("Müşteri ekle" `TicketPanel.tsx`); ⋮ **VAR** (POS-4 adisyon işlemleri menüsü, F6; D1a ile kabuğun ⋮ menüsünde de "Adisyon işlemleri")
 - Bizdeki fazlası: başlıkta adisyon numarası ve müşteri etiketi; KDV hariç ara toplam ve KDV (`TicketPanel.tsx:253-267`).
-- Bugün kazanan: **Kardo** — adisyon notu POS-4'te (`origin/pos/04-islemler` `SET_TICKET_NOTE`, `TicketNoteDialog.tsx`), yazdır POS-6. POS-4 birleşince yalnız yazdır (POS-6) kalır.
+- Bugün kazanan: **Kardo** — yalnız yazdır (POS-6) PLANLI; POS-4 main'e girdiği için adisyon notu ve ⋮ işlemleri VAR. POS-6 ile **biz** (fazla: başlıkta son sipariş süresi, açılış ve ürün adedi tek satırda).
 - Kazanmak için iş: başlığa açılış saati ve ürün adedi (veri `openedAt`, `itemCount` zaten adisyonda); POS-3 kişi/masa süresi; adisyon notu komutu.
 - Kullanılabilirlik: başlık tek satır, h2.
 
@@ -4700,6 +4701,12 @@ girer.
 | Y-18 | POS-10 | Satış ekranı manifesti ve ekranı açık tutma | F·K-01. Ayrı manifest (`start_url=/satis`, yön serbest); terminal ayarıyla Wake Lock. | Birim: manifest alanları. Bileşen: ayar açıkken `wakeLock.request` çağrılır, sekme gizlenince bırakılır. | XS |
 | Y-19 | POS-10 | Satış ekranında kamera barkodu | F·K-01, B·S5. Stoktaki `BarcodeDetector` yolu satış ekranına alınır. Çift okuma kilidi, titreşim ve fener; desteklenmeyen tarayıcıda gizlenir. | Bileşen (sahte dedektör): aynı kod 1 sn içinde iki kez eklenmez. | S |
 | Y-20 | POS-5 | Personel alımı QR akışı | D·E9, D·P11. POS'ta "Personel alımı" QR'ı gösterilir. Personel `/m` ya da mobil uygulamada okutur ve puanla onaylar. Şube düzeyinde puan yetkisi ayarı eklenir. | e2e: yetersiz puan `422`; onay sonrası adisyon kapanır ve personel tüketimi raporuna düşer. | M |
+
+**D1a durumu (ikinci tur, dal `pos/d1a-satis-ekrani`):**
+
+- D1-15 eki **VAR** — çevrimdışıyken gösterge "Çevrimdışı · kuyrukta N işlem" (bekleyen komut sayısı `useTicket.pendingCount`); köprü yetenek bildirmedikçe yazıcı parçası "köprü yok" (`apps/web/src/lib/posD1a.ts` `statusSummary`); birim `posD1a.test.ts` "öncelik internet > köprü > cihaz…", bileşen `PosD1a.test.tsx` "çevrimdışıyken göstergede kuyruktaki işlem sayısı; köprü yeteneği yoksa \"köprü yok\"". Yetenek/yanıt bilgisi Y-1 (POS-6) ile dolar.
+- Y-16 **VAR** — üretimde `/satis` yanıtına Caddy `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` (`deploy/Caddyfile` `@pos`); uygulama kabuğunda satır içi betik yok, hata raporu adresi kendi alanından (`/runtime-config.js`); birim `apps/web/src/pages/pos/posCsp.test.ts`; bileşen `PosD1a.test.tsx` "sayfa yenilenince açık adisyon \"Bekleyenler\"de".
+- POS-4 ile sınır: ödeme yöntemi kısayollarından F4 (kalem işlemleri) ve F6 (adisyon işlemleri) çıkarıldı (göç `20270301000801_pos_d1a_kisayol_pos4` eski kayıtları temizler, satış ekranı ayrılmış tuşu yönteme vermez); e2e `pos-d1a` F4/F6 → 400. ⋮ menüde açık adisyonda "Adisyon işlemleri" (F6, yetkiyle) ve yöneticiye "İşlem günlüğü".
 
 ### 7.6 Oylama sayılarına etkisi
 

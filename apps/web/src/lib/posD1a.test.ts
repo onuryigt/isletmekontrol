@@ -18,6 +18,8 @@ describe('D1-10 kısayollar ve hızlı ödeme', () => {
     expect(Object.fromEntries(keys)).toEqual({ meal: 'F3', card: 'F8', card2: 'F9' });
     expect(methodForKey(methods, 'F9')?.id).toBe('card2');
     expect(methodForKey(methods, 'F2')).toBeUndefined();
+    // Ayrılmış tuşlar (eski kayıtta kalmış) yönteme verilmez.
+    expect(Object.fromEntries(methodKeys([{ id: 'x', kind: 'OTHER', shortcut: 'F4' }, { id: 'y', kind: 'OTHER', shortcut: 'F6' }]))).toEqual({});
     expect(Object.fromEntries(methodKeys([{ id: 'c', kind: 'CASH' }, { id: 'k', kind: 'CARD' }]))).toEqual({ c: 'F8', k: 'F9' });
   });
   it('tek dokunuş: hızlı yöntem her zaman; hesaplayıcılı nakit asla; onay kapalıyken diğerleri', () => {
@@ -75,7 +77,11 @@ describe('D1-15 durum göstergesi', () => {
     expect(statusSummary({ internet: 'degraded', bridge: 'down', device: 'down' }).alert).toMatchObject({ part: 'internet', text: 'Yeniden bağlanıyor' });
     expect(statusSummary({ internet: 'ok', bridge: 'down', device: 'down' }).alert).toMatchObject({ part: 'bridge' });
     expect(statusSummary({ internet: 'ok', bridge: 'ok', device: 'down' }).alert).toMatchObject({ part: 'device' });
-    expect(statusSummary({ internet: 'ok', bridge: 'unknown', device: 'none' }, { bridge: 'Bar köprüsü' }).parts[1].text).toBe('Bar köprüsü: durumu POS-6 ile izlenecek');
+    // Yetenek bildirilmemiş köprü "köprü yok"; çevrimdışıyken kuyruk sayısı.
+    expect(statusSummary({ internet: 'ok', bridge: 'unknown', device: 'none' }, { bridge: 'Bar köprüsü' }).parts[1].text).toBe('köprü yok (Bar köprüsü yetenek bildirmedi)');
+    expect(statusSummary({ internet: 'ok', bridge: 'none', device: 'none' }).parts[1].text).toBe('köprü yok');
+    expect(statusSummary({ internet: 'offline', bridge: 'none', device: 'none', queued: 3 }).alert?.text).toBe('Çevrimdışı · kuyrukta 3 işlem');
+    expect(statusSummary({ internet: 'offline', bridge: 'none', device: 'none', queued: 0 }).alert?.text).toBe('Çevrimdışı');
   });
 });
 

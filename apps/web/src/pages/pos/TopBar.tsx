@@ -96,12 +96,12 @@ export function TopBar({
         </Stack>
       )}
       {onFloor && (
-        <Button variant="contained" color="inherit" onClick={onFloor} startIcon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape">
+        <Button variant="contained" color="inherit" onClick={onFloor} startIcon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" sx={{ whiteSpace: 'nowrap', flex: 'none' }}>
           Masalar
         </Button>
       )}
       {onStockOut && (
-        <Button variant="outlined" color="inherit" onClick={onStockOut} startIcon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }}>
+        <Button variant="outlined" color="inherit" onClick={onStockOut} startIcon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none' }}>
           Tükendi
         </Button>
       )}

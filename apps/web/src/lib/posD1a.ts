@@ -177,7 +177,8 @@ export function methodKeys(methods: readonly KeyedMethod[]): Map<string, string>
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const m of methods) {
-    if (m.shortcut && !used.has(m.shortcut)) {
+    // F2 arama, F4/F6 POS-4 işlemleri: eski kayıtta kalmış olsa da yönteme verilmez.
+    if (m.shortcut && !used.has(m.shortcut) && (PAYMENT_SHORTCUTS as readonly string[]).includes(m.shortcut)) {
       out.set(m.id, m.shortcut);
       used.add(m.shortcut);
     }
@@ -294,24 +295,29 @@ export interface StatusParts {
   internet: InternetState;
   bridge: DeviceState;
   device: DeviceState;
+  /** Kuyrukta gönderilmeyi bekleyen işlem sayısı (çevrimdışıyken gösterilir). */
+  queued?: number;
 }
+
+export type StatusPart = 'internet' | 'bridge' | 'device';
 
 export interface StatusSummary {
   /** En öncelikli sorun (internet > köprü > cihaz) ya da null. */
-  alert: { part: keyof StatusParts; severity: 'error' | 'warning'; text: string } | null;
-  parts: { key: keyof StatusParts; label: string; state: InternetState | DeviceState; text: string }[];
+  alert: { part: StatusPart; severity: 'error' | 'warning'; text: string } | null;
+  parts: { key: StatusPart; label: string; state: InternetState | DeviceState; text: string }[];
 }
 
 const DEVICE_TEXT: Record<DeviceState, string> = { ok: 'bağlı', down: 'bağlantı yok', none: 'tanımlı değil', unknown: 'izlenmiyor' };
 
 export function statusSummary(s: StatusParts, names: { bridge?: string | null } = {}): StatusSummary {
   const parts: StatusSummary['parts'] = [
-    { key: 'internet', label: 'İnternet', state: s.internet, text: s.internet === 'ok' ? 'bağlı, canlı' : s.internet === 'degraded' ? 'bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor' : 'bağlantı yok' },
-    { key: 'bridge', label: 'Yazıcı köprüsü', state: s.bridge, text: `${names.bridge ? `${names.bridge}: ` : ''}${s.bridge === 'unknown' ? 'durumu POS-6 ile izlenecek' : DEVICE_TEXT[s.bridge]}` },
+    { key: 'internet', label: 'İnternet', state: s.internet, text: (s.internet === 'ok' ? 'bağlı, canlı' : s.internet === 'degraded' ? 'bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor' : 'bağlantı yok') + (s.queued ? ` · kuyrukta ${s.queued} işlem` : '') },
+    // Köprü yeteneğini bildirmedikçe (POS-6 Y-1) "köprü yok" sayılır.
+    { key: 'bridge', label: 'Yazıcı köprüsü', state: s.bridge, text: s.bridge === 'ok' || s.bridge === 'down' ? `${names.bridge ? `${names.bridge}: ` : ''}${DEVICE_TEXT[s.bridge]}` : `köprü yok${names.bridge ? ` (${names.bridge} yetenek bildirmedi)` : ''}` },
     { key: 'device', label: 'Ödeme cihazı / ÖKC', state: s.device, text: s.device === 'none' ? 'tanımlı değil (POS-9)' : DEVICE_TEXT[s.device] },
   ];
   let alert: StatusSummary['alert'] = null;
-  if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: 'Çevrimdışı' };
+  if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: s.queued ? `Çevrimdışı · kuyrukta ${s.queued} işlem` : 'Çevrimdışı' };
   else if (s.internet === 'degraded') alert = { part: 'internet', severity: 'warning', text: 'Yeniden bağlanıyor' };
   else if (s.bridge === 'down') alert = { part: 'bridge', severity: 'warning', text: 'Yazıcı köprüsü yok' };
   else if (s.device === 'down') alert = { part: 'device', severity: 'warning', text: 'Ödeme cihazı yok' };

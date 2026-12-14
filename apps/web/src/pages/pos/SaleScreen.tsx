@@ -656,7 +656,21 @@ export function SaleScreen({
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();
-  const shell = useMemo(() => (parentShell ? { ...parentShell, onStockOut: cfg?.can?.stockOut ? () => setStockOpen(true) : undefined } : null), [parentShell, cfg?.can?.stockOut]);
+  const queued = ticket.pendingCount ?? 0;
+  // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
+  const ticketOpsOn = opsCtl.available && ticket.server?.status === 'OPEN' && !readOnly;
+  const shell = useMemo(
+    () =>
+      parentShell
+        ? {
+            ...parentShell,
+            onStockOut: cfg?.can?.stockOut ? () => setStockOpen(true) : undefined,
+            onTicketOps: ticketOpsOn ? () => opsRef.current?.openTicketMenu() : undefined,
+            ...(parentShell.status ? { status: { ...parentShell.status, queued } } : {}),
+          }
+        : null,
+    [parentShell, cfg?.can?.stockOut, queued, ticketOpsOn],
+  );
 
   // D1-14: ödeme penceresi açıkken ya da kuyrukta komut varken hareketsizlik kilidi bekler.
   useIdleHold(!!payMethod || ticket.busy);

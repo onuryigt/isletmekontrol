@@ -8,7 +8,9 @@
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import HistoryIcon from '@mui/icons-material/History';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
@@ -29,6 +31,8 @@ export interface PosShell {
   onHistory?(): void;
   /** Ürün satış durumu (tükendi), yetkiliyse. */
   onStockOut?(): void;
+  /** POS-4: açık adisyonun işlemleri (taşı, birleştir, indirim, ikram, iptal…), yetkiliyse. */
+  onTicketOps?(): void;
   /** Panelde terminal ayarları (POS_MANAGE). */
   canManage?: boolean;
   status?: StatusParts;
@@ -44,6 +48,7 @@ export const shellNav = { go: (href: string) => window.location.assign(href) };
 export const PANEL_HOME = '/panel';
 export const PANEL_TERMINALS = '/panel/satis-ekrani/terminaller';
 export const PANEL_HELP = '/panel/yardim';
+export const PANEL_OPS_LOG = '/panel/satis-ekrani/islem-gunlugu';
 
 interface Item {
   key: string;
@@ -62,9 +67,11 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   const close = () => setAnchor(null);
   const items: Item[] = [];
   if (!locked && shell?.onHistory) items.push({ key: 'history', label: 'Önceki adisyonlar', icon: <HistoryIcon />, run: shell.onHistory });
+  if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: 'Adisyon işlemleri', hint: 'F6 · taşı, birleştir, indirim, ikram, iptal', icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
   if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: 'Ürün satış durumu (tükendi)', icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
   items.push(...extra);
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: 'Terminal ayarları', hint: 'Panelde açılır', icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
+  if (!locked && shell?.canManage) items.push({ key: 'opslog', label: 'İşlem günlüğü', hint: 'Panelde açılır', icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
   items.push({ key: 'panel', label: 'Panele dön', icon: <DashboardOutlinedIcon />, run: () => shellNav.go(PANEL_HOME) });
   items.push({ key: 'help', label: 'Yardım ve destek', icon: <HelpOutlineIcon />, run: () => shellNav.go(PANEL_HELP) });
 
@@ -122,6 +129,8 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   );
 }
 
+const shortAlert = (t: string) => t.replace(/ · kuyrukta (\d+) işlem$/, ' · $1');
+
 const ICON = { internet: WifiIcon, bridge: PrintOutlinedIcon, device: CreditCardOutlinedIcon } as const;
 
 function StatusList({ status, bridgeName }: { status: StatusParts; bridgeName?: string | null }) {
@@ -160,8 +169,20 @@ export function StatusIndicator({ status, bridgeName }: { status: StatusParts; b
       <Tooltip title={title}>
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" aria-live="polite" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: err ? ds.warnSoft : ds.surface2, color: err ? ds.warn : ds.ink2, flex: 'none' }}>
           <Icon sx={{ fontSize: 18 }} />
-          <Typography variant="body2" fontWeight={600}>
-            {sum.alert.text}
+          <Typography variant="body2" fontWeight={600} noWrap>
+            {/* Dar üst çubukta kısa metin: "Çevrimdışı · 3" */}
+            {sum.alert.text === shortAlert(sum.alert.text) ? (
+              sum.alert.text
+            ) : (
+              <>
+                <Box component="span" sx={{ display: { xs: 'none', lg: 'inline' } }}>
+                  {sum.alert.text}
+                </Box>
+                <Box component="span" aria-hidden sx={{ display: { xs: 'inline', lg: 'none' } }}>
+                  {shortAlert(sum.alert.text)}
+                </Box>
+              </>
+            )}
           </Typography>
         </Stack>
       </Tooltip>
