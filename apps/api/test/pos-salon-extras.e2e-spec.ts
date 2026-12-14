@@ -124,8 +124,9 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     const tr = (await saveLayout(teras.id, 1, [tbl('T1', 0, 0)]).expect(200)).body;
     await saveLayout(teras.id, tr.layoutVersion, []).expect(200);
     await api(A).patch(`/pos/areas/${teras.id}`).send({ archived: true }).expect(200);
+    expect((await api(A).put(`/pos/areas/${teras.id}/tables/order`).send({ ids: [] }).expect(400)).body.code).toBe('POS_AREA_ARCHIVED');
     expect((await api(A).patch(`/pos/tables/${tr.tables[0].id}`).send({ archived: false }).expect(400)).body.code).toBe('POS_AREA_ARCHIVED');
-    // Başka hesabın masası görünmez.
+    // Olmayan masa görünmez.
     await api(A).patch(`/pos/tables/${randomUUID()}`).send({ archived: false }).expect(404);
   });
 
@@ -189,6 +190,15 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     await cmd(W(), used, { type: 'DISCARD' });
     await cmd(W(), seated, { type: 'DISCARD' });
 
+    // POS-4 ile girilen adisyon notu ve D3-7 ile girilen ad boş sayılmaz.
+    for (const info of [{ type: 'SET_TICKET_NOTE', ticketNote: 'Pencere yanı' }, { type: 'SET_INFO', customerName: 'Grup 2' }]) {
+      const opened = (await openAt(W(), m1.id).expect(200)).body.ticket;
+      const noted = (await cmd(W(), opened, info)).ticket;
+      const released = (await W().post(`/pos/tickets/${noted.id}/unlock`).expect(200)).body;
+      expect(released).toMatchObject({ discarded: false, ticket: { status: 'OPEN' } });
+      await cmd(W(), noted, { type: 'DISCARD' });
+    }
+
     // Terminal kapandı: kira dolunca (ve açılıştan 1 dk geçince) masa planı okunurken iptal olur.
     const crashed = (await openAt(L(), m1.id).expect(200)).body.ticket;
     expect((await floorTable(m1.id)).state).toBe('WAITING'); // kira canlı: dokunulmaz
@@ -223,10 +233,16 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
   });
 
   it('D3-8: panelde şubenin tükendi listesi (kim, ne zaman); panelden kaldırma terminale yansır; yetkisiz 403', async () => {
+    await L().put('/pos/stock-outs').send({ menuItemId: cayId, out: true, remaining: 3 }).expect(200);
+    const eski = '2020-01-01T00:00:00.000Z';
+    await db.query('UPDATE pos_stock_outs SET created_at = $1 WHERE account_id = $2 AND branch_id = $3 AND menu_item_id = $4', [eski, A.accountId, A.branchId, cayId]);
+    await L().put('/pos/stock-outs').send({ menuItemId: cayId, out: true }).expect(200);
     const list = (await api(A).get('/pos/branch-stock-outs').query({ branchId: A.branchId }).expect(200)).body;
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({ kind: 'ITEM', menuItemId: cayId, name: 'Çay', soldOut: true, remaining: null, setByName: 'Selin Sorumlu' });
-    expect(Date.parse(list.items[0].createdAt)).toBeGreaterThan(Date.now() - 600_000);
+    expect(list.items[0].createdAt).not.toBe(eski);
+    expect(list.branch.timezone).toBeTruthy();
+    expect(new Date(list.items[0].createdAt).toISOString()).toBe(list.items[0].createdAt);
     // Personel (POS_MANAGE yok) panel listesini göremez.
     await api(waiter).get('/pos/branch-stock-outs').query({ branchId: A.branchId }).expect(403);
     await api(waiter).delete(`/pos/branch-stock-outs/${list.items[0].id}`).expect(403);
@@ -263,5 +279,63 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     expect((await cfg()).staleMinutes).toBe(120);
     await putSettings({ staleMinutes: null }).expect(200);
     expect((await cfg()).staleMinutes).toBe(720);
+  });
+
+  it('D3-1, D3-4, D3-8, D3-13: ikinci hesap salonu, arşivi ve tükenenleri okuyamaz, değiştiremez veya temizleyemez', async () => {
+    const B = await signup(app, 'Deneme hesap B');
+    const other = () => api(B, B);
+    await other().put('/modules/POS').send({ enabled: true }).expect(200);
+    const area = (await other().post('/pos/areas').send({ branchId: B.branchId, name: 'Salon' }).expect(201)).body;
+    const device = await pairedTerminal(B, B.branchId);
+    const staff = await invite('Personel', [{ branchId: B.branchId }], 'Personel B', B);
+    await other().put(`/pos/staff/${staff.membershipId}/pin`).send({ pin: '2580' }).expect(200);
+    const term = terminal(device.deviceToken, await login(device.deviceToken, staff.membershipId, '2580'));
+    const group = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Yalıtım' }).expect(201)).body;
+    const { tables } = (await saveLayout(group.id, 1, [tbl('A1', 0, 0), tbl('A2', 1, 0), tbl('A3', 2, 0)]).expect(200)).body;
+    const [first, second, gone] = tables;
+    await api(A).patch(`/pos/tables/${gone.id}`).send({ archived: true }).expect(200);
+    const original = await areaOf(group.id, { archivedTables: 'true' });
+    await L().put('/pos/stock-outs').send({ menuItemId: cayId, out: true }).expect(200);
+    const marks = async () => (await api(A).get('/pos/branch-stock-outs').query({ branchId: A.branchId }).expect(200)).body.items;
+    const before = await marks();
+    const stockId = before.find((m: { menuItemId: string }) => m.menuItemId === cayId).id;
+
+    await other().get('/pos/floor-plan').query({ branchId: A.branchId, archivedTables: 'true' }).expect(404);
+    await other().put(`/pos/areas/${group.id}/tables/order`).send({ ids: [second.id, first.id] }).expect(404);
+    await other().put(`/pos/areas/${area.id}/tables/order`).send({ ids: [first.id] }).expect(400);
+    await other().patch(`/pos/tables/${gone.id}`).send({ archived: false }).expect(404);
+    await other().patch(`/pos/tables/${first.id}`).send({ archived: true }).expect(404);
+    await other().patch(`/pos/areas/${group.id}`).send({ colorBase: 'OPENED' }).expect(404);
+    await other().get('/pos/branch-stock-outs').query({ branchId: A.branchId }).expect(404);
+    await other().delete(`/pos/branch-stock-outs/${stockId}`).expect(404);
+    expect((await other().get('/pos/branch-stock-outs').query({ branchId: B.branchId }).expect(200)).body.items).toEqual([]);
+    expect(await marks()).toEqual(before);
+    expect(await areaOf(group.id, { archivedTables: 'true' })).toEqual(original);
+
+    const ticket = (await openAt(W(), first.id).expect(200)).body.ticket;
+    await db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second',
+      opened_at = (now() AT TIME ZONE 'UTC') - interval '2 minutes' WHERE id = $1`, [ticket.id]);
+    await term.get('/pos/floor').expect(200);
+    expect(await status(ticket.id)).toBe('OPEN');
+    await Promise.all([floor(), floor()]);
+    expect(await status(ticket.id)).toBe('CANCELLED');
+    expect((await db.query("SELECT id FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'DISCARD'", [ticket.id])).rowCount).toBe(1);
+    await api(A).delete(`/pos/branch-stock-outs/${stockId}`).expect(200);
+  });
+
+  it('D3-1: aynı anda arşivleme ve açma sonucunda arşivde açık adisyon kalmaz', async () => {
+    const a = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Eşzamanlı' }).expect(201)).body;
+    const table = (await saveLayout(a.id, 1, [tbl('E1', 0, 0)]).expect(200)).body.tables[0];
+    const [archive, opening] = await Promise.all([
+      api(A).patch(`/pos/tables/${table.id}`).send({ archived: true }),
+      openAt(W(), table.id, { guestCount: 1 }),
+    ]);
+    if (archive.status === 200) {
+      expect(opening.body.code).toBe('POS_TABLE_NOT_FOUND');
+    } else {
+      expect(archive.body.code).toBe('POS_TABLE_HAS_OPEN');
+      expect(opening.status).toBe(200);
+      expect((await floorTable(table.id)).tickets[0].id).toBe(opening.body.ticket.id);
+    }
   });
 });

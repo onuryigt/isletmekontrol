@@ -52,11 +52,11 @@ describe('POS-3 canlı akış', () => {
   const SelinT2 = () => terminal(t2.deviceToken, sSelin2);
 
   /** Akışı açar ve olayları ayrıştırır (event/data/id blokları, boş satırla ayrılır). */
-  function openStream(deviceToken: string, session?: string): Promise<Stream> {
+  function openStream(deviceToken: string, session?: string, streamPort = port): Promise<Stream> {
     return new Promise((resolve, reject) => {
       const headers: Record<string, string> = { Authorization: `Bearer ${deviceToken}`, Accept: 'text/event-stream' };
       if (session) headers['X-Pos-Session'] = session;
-      const req = http.get({ host: '127.0.0.1', port, path: '/pos/stream', headers, agent: false }, (res) => {
+      const req = http.get({ host: '127.0.0.1', port: streamPort, path: '/pos/stream', headers, agent: false }, (res) => {
         const waiters: { pred: (e: SseEvent) => boolean; resolve: (e: SseEvent) => void }[] = [];
         let buf = '';
         const s: Stream = {
@@ -236,5 +236,33 @@ describe('POS-3 canlı akış', () => {
     expect(table).toMatchObject({ state: 'WAITING', tickets: [{ id: t.id, guestCount: 2, waiterName: 'Selin Sorumlu' }] });
     again.close();
     expect(await waitListeners(0)).toBe(0);
+  });
+
+  it('D3-11: iki uygulamadaki SSE istemcilerine adisyon bir kez, onay yalnız hedef terminale gider', async () => {
+    const second = await createTestApp();
+    let local: Stream | undefined;
+    let remote: Stream | undefined;
+    try {
+      await second.listen(0, '127.0.0.1');
+      await Promise.all([events.whenLive(), second.get(PosEventsService).whenLive()]);
+      local = await openStream(t1.deviceToken, sAli1);
+      remote = await openStream(t2.deviceToken, sSelin2, (second.getHttpServer().address() as AddressInfo).port);
+      await Promise.all([local.waitFor(e => e.event === 'hello'), remote.waitFor(e => e.event === 'hello')]);
+      const requestId = randomUUID();
+      events.publish(A.branchId, { type: 'approval', terminalId: t2.id, state: 'APPROVED', requestId });
+      const ticket = (await AliT1().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      const hit = (e: SseEvent) => e.event === 'ticket' && e.data.ticketId === ticket.id;
+      await Promise.all([local.waitFor(hit), remote.waitFor(hit)]);
+      expect(local.events.filter(hit)).toHaveLength(1);
+      expect(remote.events.filter(hit)).toHaveLength(1);
+      expect(local.events.some(e => e.data.requestId === requestId)).toBe(false);
+      expect(remote.events.filter(e => e.data.requestId === requestId)).toMatchObject([
+        { event: 'approval', data: { terminalId: t2.id, state: 'APPROVED' } },
+      ]);
+    } finally {
+      local?.close();
+      remote?.close();
+      await second.close();
+    }
   });
 });

@@ -15,7 +15,7 @@
  * kalır ve masa planında "Sipariş bekliyor" görünür. Masasız (hızlı satış)
  * adisyonlar bu kurala girmez: bekletilen boş hızlı satış kullanıcı işidir.
  */
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 
@@ -33,24 +33,30 @@ export type EmptyDiscardReason = 'released' | 'lease_expired';
  */
 export async function discardEmptyTickets(
   tx: Tx,
-  where: Prisma.PosTicketWhereInput,
+  scope: { accountId: string; branchId: string; id?: string },
   reason: EmptyDiscardReason,
   actor: { name: string; terminalId?: string | null; membershipId?: string | null },
   now = new Date(),
 ): Promise<{ id: string; tableId: string | null; version: number }[]> {
-  const candidates = await tx.posTicket.findMany({
-    where: { ...where, status: 'OPEN', tableId: { not: null }, saleId: null, lines: { none: {} }, payments: { none: {} }, guestCount: null, customerName: null },
-    select: { id: true },
-  });
+  // POS-4 notunu, müşteri bilgisini ve POS-7 kanal adisyonlarını koru.
+  // Kira ya da içerik bu sırada değişmişse kilitten sonraki sorgu da aynı koşulları arar.
+  const where: Prisma.PosTicketWhereInput = {
+    ...scope, status: 'OPEN', tableId: { not: null }, channel: null, deliveries: { none: {} },
+    saleId: null, lines: { none: {} }, payments: { none: {} }, guestCount: null,
+    customerName: null, customerRef: null, ticketNote: null, billRequestedAt: null, payingAt: null,
+    ...(reason === 'released'
+      ? { lockExpiresAt: null }
+      : { openedAt: { lte: new Date(now.getTime() - EMPTY_TICKET_GRACE_MS) }, OR: [{ lockExpiresAt: null }, { lockExpiresAt: { lte: now } }] }),
+  };
+  const candidates = await tx.posTicket.findMany({ where, select: { id: true }, orderBy: { id: 'asc' } });
   const out: { id: string; tableId: string | null; version: number }[] = [];
   for (const c of candidates) {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${c.id}::uuid FOR UPDATE`);
+    await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${scope.accountId}::uuid AND branch_id = ${scope.branchId}::uuid AND id = ${c.id}::uuid FOR UPDATE`;
     const t = await tx.posTicket.findFirst({
-      where: { id: c.id, status: 'OPEN', saleId: null, lines: { none: {} }, payments: { none: {} }, guestCount: null, customerName: null },
-      select: { id: true, tableId: true, version: true, accountId: true, lockExpiresAt: true },
+      where: { ...where, id: c.id },
+      select: { id: true, tableId: true, version: true, accountId: true },
     });
     if (!t) continue;
-    if (reason === 'lease_expired' && t.lockExpiresAt && t.lockExpiresAt.getTime() > now.getTime()) continue;
     const version = t.version + 1;
     await tx.posTicket.update({ where: { id: t.id }, data: { status: 'CANCELLED', closedAt: now, closedByName: actor.name, version, ...NO_LOCK } });
     await tx.posTicketEvent.create({

@@ -1,0 +1,144 @@
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorText } from '../../components/common';
+import { ApprovalCard } from './ApprovalCard';
+import { ApprovalDialog } from './ApprovalDialog';
+import { actions, type RequestRow, states } from './approvals';
+import type { LiveHub } from './floorHooks';
+import { useOnline } from './hooks';
+import type { PosApi, TerminalWork } from './posApi';
+import { useLanguage } from './terminalLanguage';
+
+export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendingTickets }: {
+  onPendingTickets?(ids: ReadonlySet<string>): void;
+  onPending?(ids: string[]): void;
+  api: PosApi; live: LiveHub; ticketId?: string; onFatal(e: unknown): boolean;
+}) {
+  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [work, setWork] = useState<TerminalWork>();
+  const [open, setOpen] = useState<'tasks' | 'approvals' | 'shift'>();
+  const [tab, setTab] = useState(1);
+  const [detail, setDetail] = useState('');
+  const [pin, setPin] = useState<RequestRow>();
+  const [workError, setWorkError] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const online = useOnline();
+  const { t, toggle } = useLanguage();
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const n = ++seq.current;
+    try {
+      const result = await api.approvals();
+      if (seq.current === n) { setRows(result.rows); setError(''); }
+    } catch (e) { if (!onFatal(e)) setError(errorText(e)); }
+  }, [api, onFatal]);
+  const loadWork = useCallback(() => {
+    api.work().then(w => { setWork(w); setWorkError(''); }, e => { if (!onFatal(e)) setWorkError(errorText(e)); });
+  }, [api, onFatal]);
+  useEffect(() => {
+    loadWork();
+    const timer = setInterval(loadWork, 60000);
+    return () => clearInterval(timer);
+  }, [loadWork]);
+  useEffect(() => {
+    if (!online) return;
+    void refresh();
+    const seen = new Set<string>();
+    const un = live.subscribe(e => {
+      if (e.type === 'reconnected') void refresh();
+      if (e.type !== 'approval') return;
+      const key = e.requestId + ':' + e.state;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (e.state && e.state !== 'PENDING') setNotice('Onay talebi · ' + states[e.state]);
+      void refresh();
+    });
+    const timer = setInterval(refresh, live.status === 'live' ? 30000 : 2000);
+    window.addEventListener('pos-approval', refresh);
+    return () => { un(); clearInterval(timer); window.removeEventListener('pos-approval', refresh); };
+  }, [refresh, live, online]);
+  useEffect(() => {
+    const ids = rows.filter(r => r.ticketId === ticketId && r.decision === 'PENDING')
+      .flatMap(r => r.snapshot?.lines.filter(l => l.selected).map(l => l.id) ?? []);
+    onPending?.(ids);
+  }, [rows, ticketId, onPending]);
+  useEffect(() => {
+    onPendingTickets?.(new Set(rows.filter(r => r.decision === 'PENDING').map(r => r.ticketId)));
+  }, [rows, onPendingTickets]);
+  const pending = rows.filter(r => r.decision === 'PENDING');
+  const current = pending.filter(r => r.ticketId === ticketId);
+  const list = tab === 0 ? current : tab === 1 ? rows.filter(r => r.own) : pending;
+  const close = () => { setOpen(undefined); setError(''); };
+  const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
+  return <>
+    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', overflowX: 'auto', '& button': { minHeight: 48, flex: 1, fontSize: 13, px: 0.5 } }}>
+      <Button color={pending.length ? 'warning' : 'inherit'} onClick={() => { setTab(current.length ? 0 : pending.some(r => r.canDecide) ? 2 : 1); setOpen('approvals'); if (online) void refresh(); }}>
+        {waiting} {pending.length}
+      </Button>
+      <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
+      <Button color="inherit" onClick={() => { loadWork(); setOpen('shift'); }}>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
+      <Button sx={{ maxWidth: 55 }} onClick={toggle}>{t('EN', 'TR')}</Button>
+    </Stack>
+    {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
+    <Dialog open={!!open} onClose={close} fullWidth>
+      <DialogTitle>{open === 'approvals' ? t('Onay talepleri', 'Approval requests') : open === 'tasks' ? t('Görevler', 'Tasks') : t('QR mesai', 'QR attendance')}</DialogTitle>
+      <DialogContent>
+        {(open === 'approvals' ? error : workError) && <Alert severity="error">{open === 'approvals' ? error : workError}</Alert>}
+        {open === 'approvals' && <Stack spacing={1}>
+          <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable">
+            <Tab label={t('Bu adisyon', 'This ticket')} disabled={!ticketId} /><Tab label={t('Taleplerim', 'My requests')} /><Tab label={t('Tüm açık talepler', 'All pending')} />
+          </Tabs>
+          {!list.length && <Typography>{t('Gösterilecek talep yok.', 'No requests to show.')}</Typography>}
+          {list.map(r => <ApprovalCard key={r.id} row={{ ...r, canDecide: online && r.canDecide }} expanded={detail === r.id} onToggle={() => setDetail(detail === r.id ? '' : r.id)}
+            decide={async (...args) => { await api.decide(...args); await refresh(); }}
+            withdraw={online && r.own ? async () => { await api.withdraw(r.id); await refresh(); } : undefined}
+            pin={r.own && r.local ? () => setPin(r) : undefined} />)}
+        </Stack>}
+        {open === 'tasks' && <Stack spacing={2}>
+          {!work?.tasks.length && <Typography>{t('Bekleyen görev yok.', 'No tasks due.')}</Typography>}
+          {work?.tasks.map(task => <Task key={task.id} task={task} api={api} reload={loadWork} />)}
+          <Button href="/m/gorevler" target="_blank">{t('Telefonda görevler ve kontrol listeleri', 'Open tasks and checklists on your phone')}</Button>
+        </Stack>}
+        {open === 'shift' && <Stack spacing={1}>
+          <Typography>{t('İçeride', 'Present')} {work?.present} · {t('Molada', 'On break')} {work?.onBreak}</Typography>
+          {work?.start && <Button onClick={() => void api.clockIn().then(loadWork, e => setWorkError(errorText(e)))}>{t('Mesaiyi başlat', 'Clock in')}</Button>}
+          <Button href="/m/qr" target="_blank">{t('QR ile giriş, çıkış ve mola', 'Scan a QR code to clock in, clock out or take a break')}</Button>
+          <Button href="/m/vardiya" target="_blank">{t('Vardiyam', 'My shift')}</Button>
+          <Button href="/panel/giris-cikis" target="_blank">{t('Personel giriş ve çıkışları', 'Staff attendance')}</Button>
+        </Stack>}
+      </DialogContent>
+      <DialogActions><Button onClick={close}>{t('Kapat', 'Close')}</Button></DialogActions>
+    </Dialog>
+    {pin && <ApprovalDialog request={{ action: pin.action, actionLabel: actions[pin.action], amount: pin.amount, approvers: null, reasons: [], details: [] }}
+      summary={pin.summary} offline={!online} loadApprovers={async () => (await api.ops()).local?.[pin.action] ?? api.approvers(pin.action)}
+      onClose={() => setPin(undefined)} onSubmit={async a => { await api.pinDecision(pin.id, a); setPin(undefined); await refresh(); }} />}
+  </>;
+}
+
+function Task({ task, api, reload }: { task: TerminalWork['tasks'][number]; api: PosApi; reload(): void }) {
+  const { t } = useLanguage();
+  const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<File>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function finish() {
+    setBusy(true);
+    try {
+      if (photo) { await api.photo(task.id, photo); setPhoto(undefined); }
+      await api.complete(task.id, note);
+      reload();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  return <Stack spacing={1}>
+    <Typography fontWeight={700}>{task.title}</Typography>
+    {!!task.checklist.length && <Button href="/m/gorevler" target="_blank">{t('Kontrol listesini aç', 'Open checklist')}</Button>}
+    <TextField label={t('Yanıt', 'Response')} required={task.noteRequired} value={note} onChange={e => setNote(e.target.value)} />
+    <Button component="label">{photo?.name || (task.photoRequired ? t('Fotoğraf gerekli', 'Photo required') : t('Fotoğraf ekle', 'Add photo'))}
+      <input hidden type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0])} />
+    </Button>
+    <Button variant="outlined" disabled={busy || (task.noteRequired && !note.trim())} onClick={() => void finish()}>{t('Yapıldı', 'Done')}</Button>
+    {error && <Alert severity="error">{error}</Alert>}
+  </Stack>;
+}

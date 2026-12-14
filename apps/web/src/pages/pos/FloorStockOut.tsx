@@ -2,15 +2,19 @@
  * POS-3 geriye dönük (D3-8): masa planından "Tükendi" penceresi. Satış
  * paketi yalnız pencere açıkken yüklenir; işaretler kim/ne zaman bilgisiyle.
  */
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 
+import type { LiveHub } from './floorHooks';
 import { useSalePackage } from './hooks';
 import type { PosApi } from './posApi';
 import { StockOutDialog } from './StockOutDialog';
 
-export function FloorStockOut({ api, terminalId, onFatal, onClose }: { api: PosApi; terminalId: string; onFatal(err: unknown): boolean; onClose(): void }) {
+export function FloorStockOut({ api, terminalId, onFatal, onClose, live }: { api: PosApi; live: LiveHub; terminalId: string; onFatal(err: unknown): boolean; onClose(): void }) {
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
   const { pkg, refresh } = useSalePackage(api.menu, terminalId, fatal);
+  useEffect(() => live.subscribe(e => {
+    if (e.type === 'menu' || e.type === 'reconnected') void refresh();
+  }), [live, refresh]);
   const toggle = useCallback(
     async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
       try {

@@ -10,7 +10,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
-import { loadBranch } from '../workforce/workplace';
+import { branchTimeZone, loadBranch } from '../workforce/workplace';
 import { PosEventsService } from './events.service';
 
 const PERM = 'POS_MANAGE';
@@ -33,7 +33,7 @@ export class PosStockOutAdminService {
       const b = await this.branch(tx, access, branchId);
       const rows = await tx.posStockOut.findMany({ where: { branchId: b.id }, orderBy: [{ createdAt: 'desc' }, { name: 'asc' }] });
       return {
-        branch: { id: b.id, name: b.name },
+        branch: { id: b.id, name: b.name, timezone: branchTimeZone(b) },
         items: rows.map((s) => ({
           id: s.id,
           kind: s.menuItemId ? ('ITEM' as const) : ('OPTION' as const),
@@ -54,7 +54,8 @@ export class PosStockOutAdminService {
       const row = await tx.posStockOut.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('Tükendi işareti bulunamadı; başka biri kaldırmış olabilir.');
       await this.branch(tx, access, row.branchId);
-      await tx.posStockOut.delete({ where: { id } });
+      const removed = await tx.posStockOut.deleteMany({ where: { id, branchId: row.branchId } });
+      if (!removed.count) throw new NotFoundException('Tükendi işareti zaten kaldırıldı.');
       await audit(tx, access, {
         action: 'pos.stock_back',
         entityType: row.menuItemId ? 'PosMenuItem' : 'PosOption',

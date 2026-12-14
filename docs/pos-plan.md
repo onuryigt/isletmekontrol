@@ -710,6 +710,11 @@ Sale → rapor" zinciri.
     günü açılır; renk tabanı "son sipariş" seçiliyken yeni kalem rengi
     sıfırlar (saat sahte).
 
+- **[D1d doğrulaması](pos-d1d.md)** — C·P3-01…19 ve D3-1…13 için
+  kanıtlar, Kardo farkları ve kalan bağımlılıklar burada izlenir. Onay
+  rozeti POS-10c taleplerinden gelir. ÖKC durumu POS-9, hesap fişi basım
+  saati POS-6 tarafından sağlanacak.
+
 ### POS-4: Adisyon işlemleri ve yerinde onay
 - **Kapsam:** masa taşıma, masa birleştirme, kalem taşıma (adisyonlar arası),
   ikram, kalem silme (neden listesi, mutfağa gitti mi, zayi), adisyon iptali

@@ -131,6 +131,13 @@ export class PosFloorAdminService {
     return { ...a, businessId: b.businessId };
   }
 
+  /** Açılış ve taşıma işlemleriyle aynı sırada kilitle. Sayımdan sonra adisyon açılamasın. */
+  private async lockForArchive(tx: Tx, tables: { id: string }[]) {
+    for (const id of tables.map(t => t.id).sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${id}`}, 0))`;
+    }
+  }
+
   private async openCounts(tx: Tx, tableIds: string[]) {
     if (!tableIds.length) return new Map<string, number>();
     const rows = await tx.posTicket.groupBy({ by: ['tableId'], where: { tableId: { in: tableIds }, status: 'OPEN' }, _count: { _all: true } });
@@ -209,6 +216,7 @@ export class PosFloorAdminService {
 
   async updateArea(access: Access, id: string, dto: UpdateAreaDto) {
     const res = await this.db.run(access, async (tx) => {
+      if (dto.archived) await tx.$queryRaw`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
       const a = await this.area(tx, access, id);
       const data: Prisma.PosAreaUpdateInput = {};
       if (dto.name !== undefined && dto.name !== a.name) {
@@ -234,6 +242,7 @@ export class PosFloorAdminService {
       }
       if (dto.archived !== undefined && dto.archived !== !!a.archivedAt) {
         if (dto.archived) {
+          await this.lockForArchive(tx, a.tables);
           const open = await tx.posTicket.count({ where: { status: 'OPEN', table: { areaId: a.id } } });
           if (open) throw conflict('POS_AREA_HAS_OPEN', `Bu bölümde ${open} açık adisyon var; kapanmadan arşivlenemez.`);
           data.archivedAt = new Date();
@@ -264,7 +273,7 @@ export class PosFloorAdminService {
 
   async saveLayout(access: Access, id: string, dto: SaveLayoutDto) {
     const res = await this.db.run(access, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${id}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
       if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
       if (dto.layoutVersion !== a.layoutVersion) {
@@ -289,6 +298,7 @@ export class PosFloorAdminService {
 
       // Listede olmayanlar arşivlenir (açık adisyon yoksa).
       const removed = a.tables.filter((t) => !givenIds.includes(t.id));
+      await this.lockForArchive(tx, removed);
       const busy = await this.openCounts(tx, removed.map((t) => t.id));
       const blocked = removed.find((t) => busy.get(t.id));
       if (blocked) throw conflict('POS_TABLE_HAS_OPEN', `"${blocked.name}" masasında açık adisyon var; kaldırılamaz.`);
@@ -331,8 +341,9 @@ export class PosFloorAdminService {
    */
   async reorderTables(access: Access, id: string, dto: TableOrderDto) {
     const res = await this.db.run(access, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${id}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
+      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
       const own = new Set(a.tables.map((t) => t.id));
       if (new Set(dto.ids).size !== dto.ids.length || dto.ids.length !== own.size || dto.ids.some((x) => !own.has(x))) {
         throw bad('POS_COMMAND_INVALID', 'Sıralama bu bölümün bütün masalarını bir kez içermeli. Sayfayı yenileyip yeniden deneyin.');
@@ -356,11 +367,13 @@ export class PosFloorAdminService {
     const res = await this.db.run(access, async (tx) => {
       const t0 = await tx.posTable.findUnique({ where: { id: tableId }, select: { areaId: true } });
       if (!t0) throw new NotFoundException('Masa bulunamadı.');
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${t0.areaId}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${t0.areaId}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, t0.areaId);
       const t = await tx.posTable.findUniqueOrThrow({ where: { id: tableId } });
+      if (t.areaId !== a.id) throw conflict('POS_LAYOUT_VERSION', 'Masa başka bölüme taşındı. Sayfayı yenileyin.');
       if (dto.archived === !!t.archivedAt) return { view: null, branchId: a.branchId, changed: false };
       if (dto.archived) {
+        await this.lockForArchive(tx, [t]);
         const busy = await tx.posTicket.count({ where: { tableId, status: 'OPEN' } });
         if (busy) throw conflict('POS_TABLE_HAS_OPEN', `"${t.name}" masasında açık adisyon var; kaldırılamaz.`);
         await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: new Date() } });
@@ -392,7 +405,7 @@ export class PosFloorAdminService {
   /** Toplu masa: adlar şubede kaldığı numaradan devam eder, ızgarada ilk boş hücrelere yerleşir. */
   async bulkTables(access: Access, id: string, dto: BulkTablesDto) {
     const res = await this.db.run(access, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE id = ${id}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
       if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
       const prefix = dto.prefix?.trim() || 'Masa';

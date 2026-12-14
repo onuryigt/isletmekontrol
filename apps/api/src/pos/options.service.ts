@@ -134,6 +134,7 @@ export class PosOptionsService {
   stockOptions(access: Access, businessId: string) {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
       const data = await loadRecipeData(tx, businessId);
       return { options: [...stockOptionList(data)] };
     });
@@ -266,6 +267,7 @@ export class PosOptionsService {
   reorderGroups(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
       const rows = await tx.posOptionGroup.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan grup var.');
       for (const [i, id] of dto.ids.entries()) await tx.posOptionGroup.update({ where: { id }, data: { sortOrder: i } });
@@ -519,6 +521,7 @@ export class PosOptionsService {
   reorderSlots(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
       const rows = await tx.posSetMenuSlot.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan bölüm var.');
       for (const [i, id] of dto.ids.entries()) await tx.posSetMenuSlot.update({ where: { id }, data: { sortOrder: i } });
@@ -553,6 +556,7 @@ export class PosOptionsService {
   notes(access: Access, businessId: string) {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
       const rows = await tx.posNotePreset.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }] });
       return { notes: rows.map((n) => ({ id: n.id, text: n.text, sortOrder: n.sortOrder, archived: !!n.archivedAt })) };
     });
@@ -594,6 +598,7 @@ export class PosOptionsService {
   reorderNotes(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, dto.businessId);
       const rows = await tx.posNotePreset.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan not var.');
       for (const [i, id] of dto.ids.entries()) await tx.posNotePreset.update({ where: { id }, data: { sortOrder: i } });

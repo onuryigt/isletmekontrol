@@ -47,8 +47,8 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
 - **Altı masa durumu.** Boş, Temizlenecek, Sipariş bekliyor (açık, kalemsiz),
   Açık, Hesap istendi, Ödeme alınıyor; masada birden çok adisyon varsa en
   ileri durum (`pos/floor.ts`, web'de `lib/posFloor.ts`). Renk zamanlayıcısı
-  en eski adisyonun açılışından geçen dakikaya göre; süre sunucu saatine
-  göre hesaplanır (terminal saati kaysa da doğru).
+  varsayılan olarak son siparişten sayar. Sipariş yoksa ya da taban
+  açılışsa en eski açılıştan sayar. Süreler sunucu saatine dayanır.
 - **Düzenleme kirası (kilit).** Personel bazlıdır. Adisyonu açan ya da
   komut gönderen kirayı alır (60 sn); ekran 20 sn'de bir yeniler, adisyondan
   çıkınca bırakır. Başka personelin etkin kirası varken komut ve kira isteği
@@ -76,7 +76,7 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   düşer (son adedi iki terminal aynı anda satamaz), yetmezse 400 "yalnız N
   adet kaldı", sıfırda ürün tükendi olur; kalem çıkarılınca ya da adet
   azaltılınca geri artar. Ürün kartında "N kaldı" (3 ve altı sarı).
-- **Anomali uyarısı.** 12 saatten uzun açık, toplamı eksi ya da kalemli ama
+- **Anomali uyarısı.** Eşiği aşan (varsayılan 12 saat), toplamı eksi ya da kalemli ama
   sıfır toplamlı adisyon masa kartında ve açık adisyonlar listesinde uyarı
   rozetiyle görünür; listede "Uyarılı" süzgeci (Kardo'da 19 saatlik eksi
   toplamlı adisyon uyarısız duruyordu, `K pos/11`).
@@ -104,7 +104,8 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   (tümü, dolu, boş, hesap istendi, uyarılı), F4 hızlı satış,
   durum göstergesi. Masa kartında durum, tutar, kişi, açık kalma süresi,
   son siparişten beri süre, garson, kalıcı rozetler (başkası düzenliyor,
-  çoklu adisyon, benim). Sağda açık adisyonlar ve açık toplam. Boş masa →
+  çoklu adisyon, benim, onay bekliyor). Açık adisyonlar ve toplam geniş
+  ekranda sağda, telefonda alt çekmecede. Boş masa →
   kişi sayısı (1–8 düğmeleri, daha kalabalık için adım) ve müşteri adı →
   adisyon; dolu masa doğrudan, çoklu adisyonda seçim ve "Yeni adisyon";
   temizlenecek masada "Temizlendi". Adisyonda masa başlığı, bölüm, kişi
@@ -254,12 +255,10 @@ alınmadı: bizde cihaz eşleme kodu + personel PIN'i.
   tutarlı kalır).
 - Kasa ajanı keşfiyle köprü önerisi yok (köprü elle seçilir); POS-6 yazıcı
   işiyle.
-- Ekran yerleşimi (`layout`), ürün görseli, zil ve garson çağrısı anahtarları
-  saklanır ve terminale iner; davranışları ilgili aşamalarda (POS-1b görsel,
-  POS-6/7). Kiosk rolü seçilir ama kiosk ekranı yok (plan: POS-10 sonrası).
-- `hideSoftKeyboard` masa aramasında ve masa açılış penceresinin ad alanında
-  etkili; satış ekranının diğer alanları ekran klavyesiyle birlikte (satış
-  ekranı kabuğu işi).
+- Sipariş zili POS-6, kiosk ekranı POS-10 sonrasına kaldı. POS-10c ekran
+  yerleşimi, POS-7 garson çağrısı ve zili ile D1d ürün görseli ayarı çalışır.
+- Yazılımsal klavyeyi gizleme, masa araması ve ad alanlarında geçerli.
+  Diğer satış alanları D1a kapsamında.
 
 ## Geriye dönük düzeltmeler (Kardo çizelgesi §2.5, D3-1…D3-13)
 
@@ -340,12 +339,13 @@ Bilinçli farklar (Kardo'dan farklı, madde sayılmaz):
   boş kalırsa iptal ederiz (yukarıda). Fark: kişi sayısı girilmiş masa
   ürünsüz de "dolu" görünür.
 
-Sonraki aşamalara kalanlar (Kardo'da var): masa taşı / birleştir / ürün taşı
-(POS-4), para çekmecesi (POS-6/8), ödeme tamamlanınca adisyonu kapat (POS-5),
-sipariş zil numarası ve hesap yazdırılınca renk (POS-6), müşteri ekranı, KDS,
-yazıcı köprüsü ve zil (POS-6), ÖKC köprüsü (POS-9), telefon düzeni (POS-10),
-kiosk (POS-10 sonrası). Ad alanı için ekran klavyesi satış ekranı kabuğu
-işiyle (ortak ekran klavyesi bileşeni).
+[D1d devri](pos-d1d.md) ile açılışta ve “Ad ver” penceresinde Türkçe
+ekran klavyesi, çoklu adisyonda son sipariş hesabı, tükendi işaretinin
+şube saati, onay rozeti ve telefon düzeni tamamlandı. POS-4 taşıma,
+birleştirme ve ürün taşıma işlemlerini getirdi. Para çekmecesi (POS-6/8),
+ödeme sonrası kapatma (POS-5), sipariş zil numarası ve hesap fişi rengi
+(POS-6), müşteri ekranı, KDS, yazıcı ve zil (POS-6), ÖKC (POS-9) ve
+kiosk (POS-10 sonrası) bekliyor.
 
 ## POS-4 için notlar
 

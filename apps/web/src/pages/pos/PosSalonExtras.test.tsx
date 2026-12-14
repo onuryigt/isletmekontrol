@@ -7,21 +7,27 @@
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
-import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorTicket, type FloorView, isMine, type TerminalSettings, ticketWarnings, timerMinutes, warningText } from '../../lib/posFloor';
+import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorTicket, type FloorView, isMine, stockOutWhen, type TerminalSettings, ticketWarnings, timerMinutes, warningText } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
-import { type FakeRequest, fakeApi, type Route } from '../../test/fakeApi';
+import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
+import { StockOutDialog } from './StockOutDialog';
 import { PosScreen } from './PosScreenPage';
-import { markText } from './StockOutDialog';
 
 const realMatchMedia = window.matchMedia;
+const now = '2026-12-13T12:00:00.000Z';
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(now));
+});
 afterEach(() => {
+  vi.useRealTimers();
   sessionStorage.clear();
   localStorage.clear();
   window.matchMedia = realMatchMedia;
@@ -29,7 +35,7 @@ afterEach(() => {
 });
 
 const terminal = { id: 'term-1', name: 'Salon 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
-const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
+const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.parse(now) + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
 const ITEM_CAY = '0a000000-0000-4000-8000-000000000001';
 const ITEM_TOST = '0a000000-0000-4000-8000-000000000002';
 const pkg: SalePackage = {
@@ -49,7 +55,6 @@ function cfgOf(over: Partial<typeof DEFAULT_SETTINGS> = {}, can = { takeover: tr
   return { role: 'CASHIER', roleLabel: 'Kasa', profile: { id: 'p1', name: 'Salon' }, bridge: null, settings: { ...DEFAULT_SETTINGS, startPage: 'TABLES', ...over }, source: {} as TerminalSettings['source'], version: JSON.stringify(over), can };
 }
 
-const now = new Date().toISOString();
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const table = (o: Partial<FloorTable>): FloorTable => ({ id: 'tb-1', name: 'Masa 1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4, dirtyAt: null, state: 'EMPTY', minutesOpen: null, tickets: [], ...o });
 const fticket = (o: Partial<FloorTicket> = {}): FloorTicket => ({ id: 'tk-2', number: 40, version: 3, tableId: 'tb-2', total: 4500, itemCount: 2, guestCount: 2, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: ago(45), openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null, ...o });
@@ -189,10 +194,17 @@ describe('renk tabanı ve "Benim masalarım" (posFloor)', () => {
     expect(warningText('STALE', 90)).toBe('1 sa 30 dk üstü açık');
   });
 
-  it('tükendi işareti: kim ve ne zaman', () => {
-    const n = Date.parse('2026-12-13T15:00:00');
-    expect(markText({ setByName: 'Selin Sorumlu', createdAt: new Date('2026-12-13T14:32:00').toISOString() }, n)).toBe('Selin Sorumlu · bugün 14:32');
-    expect(markText({ setByName: 'Selin', createdAt: new Date('2026-12-11T09:05:00').toISOString() }, n)).toMatch(/^Selin · 11 Ara 09:05$/);
+  it('tükendi saati gece yarısında şubenin gününe göre yazılır', () => {
+    const ref = Date.parse('2026-12-13T21:15:00Z');
+    const mark = '2026-12-13T20:55:00Z';
+    expect(stockOutWhen(mark, 'Europe/Istanbul', ref, true)).toBe('13 Ara 23:55');
+    expect(stockOutWhen(mark, 'UTC', ref)).toBe('Bugün 20:55');
+  });
+
+  it('sonradan açılan boş adisyon renk eşiğini sıfırlamaz', () => {
+    const first = tk({ lastOrderAt: '2026-12-13T12:10:00Z' });
+    const empty = tk({ openedAt: '2026-12-13T13:00:00Z', itemCount: 0 });
+    expect(timerMinutes([first, empty], 'LAST_ORDER', at(70))).toBe(60);
   });
 });
 
@@ -227,7 +239,7 @@ describe('masa aç + 1 ürün + kaydet (D3-4)', () => {
     const api = renderPos(baseRoutes(cfgOf({ askGuestCount: true, guestCountRequired: true }), () => floorOf([table({})])));
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
     const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
-    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{F4}{Escape}');
     expect(screen.getByRole('dialog', { name: 'Salon · Masa 1' })).toBeInTheDocument();
     // Arka plana dokunmak da kapatmaz.
     const backdrop = document.querySelector('.MuiBackdrop-root');
@@ -258,8 +270,7 @@ describe('adisyona sonradan ad (D3-7)', () => {
 
 describe('tükendi masa planından (D3-8)', () => {
   it('masa planı üst çubuğunda "Tükendi"; pencerede kim ve ne zaman işaretlediği görünür', async () => {
-    const mark = new Date();
-    mark.setHours(14, 32, 0, 0);
+    const mark = new Date('2026-12-13T11:32:00Z');
     const api = renderPos(
       baseRoutes(cfgOf({}), () => floorOf([table({})]), {
         'GET /pos/stock-outs': [{ id: 's1', menuItemId: ITEM_TOST, optionId: null, name: 'Tost', remaining: null, soldOut: true, setByName: 'Selin Sorumlu', createdAt: mark.toISOString() }],
@@ -325,15 +336,18 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
   const open = (o: Partial<FloorTicket>) => table({ id: 'tb-2', name: 'Masa 2', tickets: [fticket({ tableId: 'tb-2', openedAt: ago(45), lastOrderAt: ago(5), ...o })] });
 
   it('son siparişten sayan bölümde 45 dk açık masa (son sipariş 5 dk önce) renksiz; açılıştan sayan bölümde renkli', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: new Date(now), toFake: ['Date', 'setInterval', 'clearInterval'] });
     let base: 'LAST_ORDER' | 'OPENED' = 'LAST_ORDER';
     renderPos(baseRoutes(cfgOf({}), () => floorOf([open({})], { colorBase: base })));
     const card = await screen.findByRole('button', { name: /^Masa 2, Açık/ });
     expect(card).not.toHaveAttribute('data-timer');
+    expect(card).toHaveAccessibleName(/son sipariş 5 dk önce/);
     base = 'OPENED';
-    // Masa planı yeniden okununca (ör. canlı olay) taban uygulanır.
-    await userEvent.click(screen.getByRole('tab', { name: /Salon/ }));
-    window.dispatchEvent(new Event('focus'));
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Masa 2, Açık/ })).toHaveAttribute('data-timer', '#E6A700'), { timeout: 7000 });
+    // Akış yokken bir yoklama aralığı ilerlet, yeni bölüm ayarı aynı karta yansısın.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(card).toHaveAttribute('data-timer', '#E6A700');
+    expect(card).toHaveAccessibleName(/renk eşiği aşıldı/);
   });
 
   it('hesap istenen masada renk nötr', async () => {
@@ -348,4 +362,126 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     const pool = screen.getByText('Havuz');
     expect(pool).toHaveAttribute('data-shape', 'ROUND');
   });
+});
+
+describe('masa açılışı ve cihaz ayarları (D3-4, D3-7, C·P3-18)', () => {
+  it('dokunmatik ad klavyesi Türkçe harf, boşluk, rakam ve silme ile masa açar', async () => {
+    window.matchMedia = (query: string) => ({
+      matches: query.includes('pointer: coarse'), media: query, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false,
+    });
+    const api = renderPos(baseRoutes(cfgOf({ askGuestCount: true, guestCountRequired: true, askCustomerName: true }), () => floorOf([table({})]), ticketRoutes().routes));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Salon · Masa 1' }));
+    const field = dlg.getByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.click(field);
+    const pad = within(dlg.getByRole('group', { name: 'Ad klavyesi' }));
+    for (const name of ['İ', 'ç', 'Boşluk', '123', '3', 'Son karakteri sil', '2']) {
+      await userEvent.click(pad.getByRole('button', { name }));
+    }
+    expect(field).toHaveValue('İç 2');
+    expect(dlg.getByRole('button', { name: 'Kişi sayısını seçin' })).toBeDisabled();
+    await userEvent.click(dlg.getByRole('radio', { name: '4' }));
+    await userEvent.click(dlg.getByRole('button', { name: 'Masayı aç' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets')[0]?.body).toMatchObject({ guestCount: 4, customerName: 'İç 2' }));
+  });
+
+  it('sistem klavyesi kapalıyken Ad ver alanında klavye elle açılır, seçim değişir ve 60 karakter sınırı korunur', async () => {
+    const t = ticketRoutes();
+    renderPos(baseRoutes(cfgOf({ hideSoftKeyboard: true, askGuestCount: false }), () => floorOf([table({})]), t.routes));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyona ad ver' }));
+    const field = screen.getByRole('textbox', { name: /Müşteri adı/ }) as HTMLInputElement;
+    expect(field).toHaveAttribute('inputmode', 'none');
+    await userEvent.type(field, 'a'.repeat(60));
+    await userEvent.click(screen.getByRole('button', { name: 'Ekran klavyesi' }));
+    const pad = within(screen.getByRole('group', { name: 'Ad klavyesi' }));
+    await userEvent.click(pad.getByRole('button', { name: 'Ş' }));
+    expect(field).toHaveValue('a'.repeat(60));
+    field.setSelectionRange(0, 2);
+    await userEvent.click(pad.getByRole('button', { name: 'Ş' }));
+    await userEvent.click(pad.getByRole('button', { name: 'ı' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Klavyeyi kapat' }));
+    expect(field).toHaveValue('Şı' + 'a'.repeat(58));
+  });
+
+  it('masa açılırken soru penceresi yoksa sunucu hatası planda görünür', async () => {
+    renderPos(baseRoutes(cfgOf({ askGuestCount: false }), () => floorOf([table({})]), {
+      'POST /pos/tickets': () => reply(400, { message: 'Masa arşivde.', code: 'POS_TABLE_NOT_FOUND' }),
+    }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    expect(await screen.findByText('Masa arşivde.')).toBeInTheDocument();
+  });
+
+  it.each([true, false])('masa satışında ürün fotoğrafı terminal ayarına uyar (showImages=%s)', async showImages => {
+    const menu = { ...pkg, items: [{ ...pkg.items[0], imageUrl: '/deneme.png' }] };
+    renderPos(baseRoutes(cfgOf({ showImages, askGuestCount: false }), () => floorOf([table({})]), {
+      ...ticketRoutes().routes, 'GET /pos/menu/terminal': menu,
+    }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    const tile = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    expect(!!within(tile).queryByAltText('Çay')).toBe(showImages);
+  });
+
+  it('telefon düzeni geniş ekranda da tek çekmece ve İngilizce boş durum gösterir', async () => {
+    localStorage.setItem('ik.pos.language', 'en');
+    renderPos(baseRoutes(cfgOf({ layout: 'PHONE' }), () => floorOf([table({})])));
+    await userEvent.click(await screen.findByRole('button', { name: /Open tickets ·/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Open tickets' }));
+    expect(drawer.getByText('No open tickets.')).toBeInTheDocument();
+    await userEvent.click(drawer.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+it('D3-8: ürün adıyla arama bağlı seçeneği de bulur, bir değişiklik sürerken diğer anahtarlar kilitlenir', async () => {
+  const menu: SalePackage = {
+    ...pkg,
+    items: [{ ...pkg.items[0], groupIds: ['g'] }, pkg.items[1]],
+    optionGroups: [{ id: 'g', name: 'Boy', kind: 'PORTION', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false,
+      options: [{ id: 'o', name: 'Büyük', priceDelta: 0, isDefault: true }] }],
+  };
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  render(
+    <CacheProvider value={freshEmotionCache()}>
+      <ThemeProvider theme={makeTheme('light')}>
+        <StockOutDialog open pkg={menu} onClose={() => undefined} onToggle={() => pending} />
+      </ThemeProvider>
+    </CacheProvider>,
+  );
+  const dlg = within(await screen.findByRole('dialog', { name: 'Tükenen ürünler' }));
+  await userEvent.type(dlg.getByLabelText('Ürün ya da seçenek ara'), 'ÇAY');
+  expect(dlg.queryByRole('switch', { name: 'Tost tükendi' })).not.toBeInTheDocument();
+  await userEvent.click(dlg.getByRole('switch', { name: 'Boy: Büyük tükendi' }));
+  expect(dlg.getByRole('switch', { name: 'Çay tükendi' })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(dlg.getByRole('switch', { name: 'Çay tükendi' })).toBeEnabled());
+});
+
+it('POS-7 garson çağrısı masa kartında ve bildirimde aynı anda görünür', async () => {
+  renderPos(baseRoutes(cfgOf({ waiterCalls: true }), () => floorOf([table({})]), {
+    'GET /pos/terminal/delivery/inbox': { calls: [{ id: 'call', tableId: 'tb-1', table: 'Masa 1', kind: 'WATER' }], requests: [], tables: [] },
+  }));
+  const card = await screen.findByRole('button', { name: /^Masa 1, Boş/ });
+  expect(await within(card).findByText('Su')).toBeInTheDocument();
+  expect(screen.getByText(/Yanıtla/)).toBeInTheDocument();
+});
+
+it('onay rozeti yalnız bekleyen talebin masasında görünür ve kararla kalkar', async () => {
+  let decision = 'PENDING';
+  renderPos(baseRoutes(cfgOf({}), () => floorOf([
+    table({ tickets: [fticket({ id: 'tk-1', tableId: 'tb-1' })] }),
+    table({ id: 'tb-2', name: 'Masa 2', x: 1, tickets: [fticket()] }),
+  ]), {
+    'GET /pos/terminal/approvals': () => ({ rows: [
+      { ticketId: 'tk-1', decision: 'APPROVED' }, { ticketId: 'tk-2', decision },
+    ] }),
+  }));
+  const card = await screen.findByRole('button', { name: /^Masa 2, .*Onay bekliyor/ });
+  expect(within(card).getByText('Onay bekliyor')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Masa 1, / })).not.toHaveAccessibleName(/Onay bekliyor/);
+  decision = 'REJECTED';
+  act(() => { window.dispatchEvent(new Event('pos-approval')); });
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Masa 2, / })).not.toHaveAccessibleName(/Onay bekliyor/));
 });

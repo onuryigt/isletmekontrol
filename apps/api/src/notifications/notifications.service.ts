@@ -24,9 +24,11 @@ import { isExpoPushToken } from './push';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
-export type NotificationEntity = 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'INSPECTION' | 'ANNOUNCEMENT' | 'ATTENDANCE' | 'RELEASE_NOTE' | 'SUPPORT_TICKET';
+export type NotificationEntity = 'POS_APPROVAL' | 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'INSPECTION' | 'ANNOUNCEMENT' | 'ATTENDANCE' | 'RELEASE_NOTE' | 'SUPPORT_TICKET';
 
 export interface NewNotification {
+  /** Kendi sürücüsü olan akışlar yalnız panel kaydı açar. */
+  inAppOnly?: boolean;
   kind: string;
   title: string;
   body?: string | null;
@@ -143,7 +145,7 @@ export class NotificationsService {
         entityId: n.entityId ?? null,
       })),
     });
-    if (this.channels.length) {
+    if (this.channels.length && !n.inAppOnly) {
       const payload: Payload = {
         kind: n.kind,
         title,

@@ -16,9 +16,17 @@ import { PosProfilesService } from './profiles.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
 
-export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController];
-export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService];
-
-// POS-3 geriye dönük (D3-8): panelde tükendi listesi.
+import { DeliveryAdminController, DeliveryTerminalController } from './delivery/delivery.controller';
+import { OrdersService } from './delivery/orders.service';
+import { DeliveryDrivers } from './delivery/drivers';
+import { DeliveryClock } from './delivery/dispatch';
+import { QrController } from './qr/qr.controller';
+import { QrService } from './qr/qr.service';
+import { ApprovalPanelController, ApprovalTerminalController } from './remote-approval.controller';
+import { RemoteApprovalService } from './remote-approval.service';
+import { ApprovalDevices } from './remote-policy';
+import { TerminalAccessController } from './terminal-access.controller';
 import { PosStockOutAdminService } from './stock-out-admin.service';
-(POS_PROVIDERS as unknown[]).push(PosStockOutAdminService);
+
+export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, DeliveryAdminController, DeliveryTerminalController, QrController];
+export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosStockOutAdminService];

@@ -12,7 +12,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from './events.service';
-import { discardEmptyTickets, EMPTY_TICKET_GRACE_MS } from './empty-ticket';
+import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
 import { minutesOpen, tableState } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
@@ -40,7 +40,7 @@ export class PosFloorTerminalService {
       // D3-4: kirası dolmuş (terminal kapandı, bağlantı koptu), hiç kalemsiz masa adisyonu açık kalmaz.
       const swept = await discardEmptyTickets(
         tx,
-        { branchId: ctx.branchId, openedAt: { lt: new Date(now - EMPTY_TICKET_GRACE_MS) }, OR: [{ lockExpiresAt: null }, { lockExpiresAt: { lt: new Date(now) } }] },
+        { accountId: ctx.accountId, branchId: ctx.branchId },
         'lease_expired',
         { name: 'Sistem' },
         new Date(now),
@@ -53,7 +53,7 @@ export class PosFloorTerminalService {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         }),
         tx.posTicket.findMany({
-          where: { branchId: ctx.branchId, status: 'OPEN' },
+          where: { branchId: ctx.branchId, status: 'OPEN', deliveries: { none: {} } },
           orderBy: { openedAt: 'asc' },
           select: {
             id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
@@ -161,7 +161,8 @@ export class PosFloorTerminalService {
       const existing = await tx.posStockOut.findFirst({ where });
       // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
       const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
-      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id }, data: { remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
+      // Elle yeniden işaretlemede kişi ve saat aynı işleme ait olsun. Satışla azalan sayaç bu bilgiyi değiştirmez.
+      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { remaining, createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
       const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
       if (!created?.count && !removed?.count && !updated?.count) return { changed: false, name };
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}) } });

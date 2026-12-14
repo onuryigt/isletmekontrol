@@ -118,12 +118,14 @@ export class PosAuthService {
     const term = await this.terminal(authorization, opts);
     const claims = verifyStaffSession(session, now);
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) throw noSession();
-    const member = await this.db.run({ accountId: term.accountId }, async (tx) =>
-      tx.membership.findUnique({
+    const member = await this.db.run({ accountId: term.accountId }, async (tx) => {
+      const grant = await tx.posAccessGrant.findFirst({ where: { digest: sha256(String(session)), terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', expiresAt: { gt: new Date(now) } } });
+      if (!grant) throw noSession();
+      return tx.membership.findUnique({
         where: { id: claims.m },
         select: { id: true, status: true, userId: true, user: { select: { fullName: true } }, posStaffPin: { select: { pinHash: true } } },
-      }),
-    );
+      });
+    });
     if (!member || member.status !== 'ACTIVE' || !member.posStaffPin || pinVersion(member.posStaffPin.pinHash) !== claims.v) {
       throw noSession('Oturum geçersiz (PIN değişti ya da kişi pasif). Yeniden giriş yapın.');
     }

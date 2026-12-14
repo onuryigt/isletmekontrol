@@ -126,7 +126,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'staleMinutes', label: 'Uzun açık adisyon uyarısı', hint: 'Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).', group: 'Masa' },
   { key: 'colorBase', label: 'Renk zamanlayıcısı neye göre saysın', hint: 'Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.', group: 'Masa' },
   { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
-  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Ürün görseli kataloğa eklendiğinde.', group: 'Cihaz' },
+  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Satış ekranında ürün kartlarındaki fotoğrafları gösterir.', group: 'Cihaz' },
   { key: 'orderBell', label: 'Yeni siparişte zil', hint: 'Mutfak ve paket siparişleriyle (POS-6/7) çalışır.', group: 'Cihaz' },
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
@@ -450,8 +450,9 @@ export function timerMinutes(tickets: { openedAt: string; lastOrderAt: string | 
   const state = tableState(tickets, null);
   if (state === 'BILL' || state === 'PAYING') return null;
   if (base !== 'LAST_ORDER') return openMinutes(tickets, now);
-  const last = tickets.map((t) => t.lastOrderAt ?? t.openedAt).sort().pop()!;
-  return minutesSince(last, now);
+  // İkinci, boş bir adisyon açmak sipariş sayılmaz.
+  const last = tickets.flatMap(t => t.lastOrderAt ? [Date.parse(t.lastOrderAt)] : []);
+  return last.length ? Math.max(0, Math.floor((now - Math.max(...last)) / 60_000)) : openMinutes(tickets, now);
 }
 
 /** Sunucu saatine göre şimdi (terminal saati kaysa da süre doğru kalır). */
@@ -562,3 +563,12 @@ export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSo
 
 /** Masa planı ve adisyon için kısa masa adı: "Bahçe · Masa 3". */
 export const tableLabel = (tableName: string | null | undefined, areaName: string | null | undefined) => (tableName ? (areaName ? `${areaName} · ${tableName}` : tableName) : null);
+
+/** İşaretin günü ve saati terminalin ya da paneli açan cihazın değil, şubenin saat dilimindedir. */
+export function stockOutWhen(iso: string, timeZone: string, now = Date.now(), short = false): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit' });
+  const day = (d: Date) => d.toLocaleDateString('tr-TR', { timeZone });
+  if (day(date) === day(new Date(now))) return `${short ? 'bugün' : 'Bugün'} ${time}`;
+  return `${date.toLocaleDateString('tr-TR', { timeZone, day: 'numeric', month: short ? 'short' : 'long' })} ${time}`;
+}

@@ -25,6 +25,8 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 export type PosEventType =
+  /** Talep veya karar değişti. */
+  | 'approval'
   /** Adisyon değişti (komut, açılış, kilit). */
   | 'ticket'
   /** Masa planı değişti (yerleşim, masa temizlendi). */
@@ -41,6 +43,8 @@ export interface PosEvent {
   /** Olayın sırası (süreç içinde artan). */
   seq: number;
   at: string;
+  requestId?: string;
+  state?: string;
   ticketId?: string;
   tableId?: string | null;
   version?: number;

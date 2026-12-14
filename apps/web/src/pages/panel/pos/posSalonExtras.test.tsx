@@ -5,9 +5,9 @@
  * çakışması, boş ızgara (D3-2, C·P3-04); özel renk (D3-3); renk tabanı
  * (D3-13); "yakında" ayarları (D3-6); tükenen ürünler sayfası (D3-8).
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { type AreaAdmin, DEFAULT_SETTINGS, type FloorPlanAdmin, type PosSettingsAdmin } from '../../../lib/posFloor';
@@ -93,7 +93,7 @@ describe('salon: masa listesi, sayaç ve rehber (D3-1, D3-5)', () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`PUT /pos/areas/${AREA}/tables/order`]: { ok: true } }) });
     const list = await screen.findByRole('list', { name: 'Salon masaları' });
-    within(list).getByRole('button', { name: 'Masa 3: sırasını değiştir' }).focus();
+    act(() => within(list).getByRole('button', { name: 'Masa 3: sırasını değiştir' }).focus());
     await user.keyboard(' {ArrowUp}{ArrowUp} ');
     await waitFor(() => expect(api.find('PUT', `/pos/areas/${AREA}/tables/order`)).toHaveLength(1));
     expect(api.find('PUT', `/pos/areas/${AREA}/tables/order`)[0].body).toEqual({ ids: ['t3', 't1', 't2'] });
@@ -144,14 +144,14 @@ describe('kroki: boyut tutamağı, aksesuar şekli ve çakışma (D3-2, C·P3-04
     renderApp(PATH, { ...signedIn, routes: routes() });
     const grid = await openGrid();
     const m1 = cellNamed(grid, /^Masa 1,/);
-    m1.focus();
+    act(() => m1.focus());
     await waitFor(() => expect(grid.querySelector('[data-resize-handle="t1"]')).not.toBeNull());
     const handle = grid.querySelector('[data-resize-handle="t1"]') as HTMLElement;
     fireEvent.pointerDown(handle, { clientX: 50, clientY: 50, pointerId: 7, button: 0, pointerType: 'touch' });
     fireEvent.pointerMove(handle, { clientX: 100, clientY: 100, pointerId: 7, pointerType: 'touch' });
     fireEvent.pointerUp(handle, { clientX: 100, clientY: 100, pointerId: 7, pointerType: 'touch' });
     expect(cellNamed(grid, /^Masa 1, 1\. sütun 1\. satır, 4 sandalye, 2×2 hücre$/)).toBeInTheDocument();
-    cellNamed(grid, /^Masa 1,/).focus();
+    act(() => cellNamed(grid, /^Masa 1,/).focus());
     await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
     expect(cellNamed(grid, /^Masa 1, 1\. sütun 1\. satır, 4 sandalye, 1×2 hücre$/)).toBeInTheDocument();
     await user.keyboard('{Control>}z{/Control}');
@@ -165,7 +165,7 @@ describe('kroki: boyut tutamağı, aksesuar şekli ve çakışma (D3-2, C·P3-04
     const grid = await openGrid();
     await user.click(screen.getByRole('button', { name: 'Bitki ekle' }));
     const plant = cellNamed(grid, /^Bitki, 2\. sütun 1\. satır$/);
-    plant.focus();
+    act(() => plant.focus());
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByText('Kaydedilemez: "Bitki" aksesuarı "Masa 1" masasının üstüne biniyor.')).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
@@ -256,19 +256,22 @@ describe('ayarlar: renk tabanı ve "yakında" anahtarları (D3-6, D3-13)', () =>
 });
 
 describe('tükenen ürünler sayfası (D3-8)', () => {
+  afterEach(() => { vi.useRealTimers(); });
   const items = [
-    { id: 's1', kind: 'ITEM', menuItemId: 'i1', optionId: null, name: 'Tost', remaining: null, soldOut: true, setByName: 'Selin Sorumlu', createdAt: new Date().toISOString() },
+    { id: 's1', kind: 'ITEM', menuItemId: 'i1', optionId: null, name: 'Tost', remaining: null, soldOut: true, setByName: 'Selin Sorumlu', createdAt: '2026-12-13T22:15:00Z' },
     { id: 's2', kind: 'OPTION', menuItemId: null, optionId: 'o1', name: 'Süt: Yulaf', remaining: null, soldOut: true, setByName: 'Ali Garson', createdAt: '2026-12-10T08:15:00.000Z' },
-    { id: 's3', kind: 'ITEM', menuItemId: 'i2', optionId: null, name: 'Ayran', remaining: 3, soldOut: false, setByName: 'Selin Sorumlu', createdAt: new Date().toISOString() },
+    { id: 's3', kind: 'ITEM', menuItemId: 'i2', optionId: null, name: 'Ayran', remaining: 3, soldOut: false, setByName: 'Selin Sorumlu', createdAt: '2026-12-13T22:15:00Z' },
   ];
 
   it('kim/ne zaman listelenir; "Satışa aç" onayla DELETE gider', async () => {
     const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T01:00:00Z'));
     let rows = items;
     const { api } = renderApp('/panel/satis-ekrani/tukenenler', {
       ...signedIn,
       routes: routes({
-        'GET /pos/branch-stock-outs': () => ({ branch: { id: BRANCH_ID, name: 'Kadıköy' }, items: rows }),
+        'GET /pos/branch-stock-outs': () => ({ branch: { id: BRANCH_ID, name: 'Kadıköy', timezone: 'Europe/Istanbul' }, items: rows }),
         'DELETE /pos/branch-stock-outs/s1': () => {
           rows = rows.filter((r) => r.id !== 's1');
           return { ok: true };
@@ -280,7 +283,7 @@ describe('tükenen ürünler sayfası (D3-8)', () => {
     expect(within(tost).getByText('Ürün')).toBeInTheDocument();
     expect(within(tost).getByText('Tükendi')).toBeInTheDocument();
     expect(within(tost).getByText('Selin Sorumlu')).toBeInTheDocument();
-    expect(within(tost).getByText(/^Bugün \d\d:\d\d$/)).toBeInTheDocument();
+    expect(within(tost).getByText('Bugün 01:15')).toBeInTheDocument();
     expect(within(table).getByRole('row', { name: /Süt: Yulaf/ })).toHaveTextContent('Seçenek');
     expect(within(table).getByRole('row', { name: /Ayran/ })).toHaveTextContent('3 kaldı');
     await user.click(within(tost).getByRole('button', { name: 'Tost: satışa aç' }));

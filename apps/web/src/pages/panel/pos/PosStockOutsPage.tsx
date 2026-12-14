@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
+import { stockOutWhen } from '../../../lib/posFloor';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { BranchPicker, NoUnits, useNarrow, usePosBranch } from './common';
 
@@ -28,23 +29,17 @@ export interface BranchStockOut {
 
 export const POS_STOCK_OUTS_KEY = 'pos-branch-stock-outs';
 
-export function stockOutWhen(iso: string, now = Date.now()): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-  if (d.toDateString() === new Date(now).toDateString()) return `Bugün ${time}`;
-  return `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} ${time}`;
-}
-
 export function PosStockOutsPage() {
   const ds = useDs();
   const narrow = useNarrow();
   const { units, branch, setBranchId } = usePosBranch();
-  const list = useAccountQuery<{ branch: { id: string; name: string }; items: BranchStockOut[] }>(POS_STOCK_OUTS_KEY, `/pos/branch-stock-outs?branchId=${branch?.id ?? ''}`, !!branch, [branch?.id]);
+  const list = useAccountQuery<{ branch: { id: string; name: string; timezone: string }; items: BranchStockOut[] }>(POS_STOCK_OUTS_KEY, `/pos/branch-stock-outs?branchId=${branch?.id ?? ''}`, !!branch, [branch?.id]);
   const remove = useAccountMutation((api, id: string) => api.delete(`/pos/branch-stock-outs/${id}`), [POS_STOCK_OUTS_KEY]);
   const [confirm, setConfirm] = useState<BranchStockOut | null>(null);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
+  const zone = list.data?.branch.timezone ?? 'Europe/Istanbul';
   const items = list.data && list.data.branch.id === branch?.id ? list.data.items : undefined;
 
   return (
@@ -79,7 +74,7 @@ export function PosStockOutsPage() {
                           {s.name}
                         </Typography>
                         <Typography sx={{ fontSize: 12, color: ds.ink3 }}>
-                          {s.setByName} · {stockOutWhen(s.createdAt)}
+                          {s.setByName} · {stockOutWhen(s.createdAt, zone)}
                         </Typography>
                         <Box sx={{ mt: 0.5 }}>
                           <Status s={s} />
@@ -116,7 +111,7 @@ export function PosStockOutsPage() {
                           <Status s={s} />
                         </TableCell>
                         <TableCell>{s.setByName}</TableCell>
-                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{stockOutWhen(s.createdAt)}</TableCell>
+                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{stockOutWhen(s.createdAt, zone)}</TableCell>
                         <TableCell align="right">
                           <Button size="small" variant="outlined" onClick={() => setConfirm(s)} aria-label={`${s.name}: satışa aç`}>
                             Satışa aç

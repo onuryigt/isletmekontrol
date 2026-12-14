@@ -4,12 +4,13 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
+import { GuestNameField } from './GuestNameField';
 import { Initials, QtyStepper, useFocusRing } from './ui';
 
 /** Masa açılışı ya da düzenleme: kişi sayısı ve müşteri adı. */
@@ -69,7 +70,7 @@ export function GuestDialog({
       fullWidth
       maxWidth="xs"
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
           submit();
         }
@@ -109,15 +110,7 @@ export function GuestDialog({
             </Box>
           )}
           {askName && (
-            <TextField
-              label="Müşteri adı (isteğe bağlı)"
-              value={name}
-              onChange={(e) => setName(e.target.value.slice(0, 60))}
-              autoFocus={!askGuests}
-              fullWidth
-              helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
-              slotProps={{ htmlInput: { inputMode: hideSoftKeyboard ? 'none' : 'text', autoComplete: 'off' } }}
-            />
+            <GuestNameField value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} />
           )}
           {error && (
             <Alert severity="error" role="alert">

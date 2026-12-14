@@ -10,18 +10,9 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import type { SalePackage } from '../../lib/pos';
+import { stockOutWhen } from '../../lib/posFloor';
 import type { StockOutRow } from './posApi';
 import { searchKey } from './ui';
-
-/** D3-8: "Selin Sorumlu · bugün 14:32" (dün ve öncesi tarihle). */
-export function markText(m: { setByName: string; createdAt: string }, now = Date.now()): string {
-  const d = new Date(m.createdAt);
-  const time = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-  const day = new Date(now);
-  const same = d.toDateString() === day.toDateString();
-  const when = same ? `bugün ${time}` : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${time}`;
-  return `${m.setByName} · ${when}`;
-}
 
 const ALL = '__all__';
 const OUT = '__out__';
@@ -61,21 +52,36 @@ export function StockOutDialog({
   }, [open, loadMarks, pkg?.version]);
 
   const groups = pkg?.optionGroups ?? [];
-  const usedGroupIds = useMemo(() => new Set((pkg?.items ?? []).flatMap((i) => i.groupIds)), [pkg]);
+  const zone = pkg?.terminal.timezone ?? 'Europe/Istanbul';
+  const markText = (id: string) => {
+    const mark = marks.get(id);
+    return mark ? `${mark.setByName} · ${stockOutWhen(mark.createdAt, zone, Date.now(), true)}` : undefined;
+  };
   const query = searchKey(q);
   const items = useMemo(() => {
     const list = pkg?.items ?? [];
     return list.filter((i) => (tab === ALL || tab === OUT ? true : i.categoryId === tab) && (tab !== OUT || i.soldOut) && (!query || searchKey(i.name).includes(query)));
   }, [pkg, tab, query]);
-  const options = useMemo(
-    () =>
-      groups
-        .filter((g) => usedGroupIds.has(g.id))
-        .flatMap((g) => g.options.map((o) => ({ g, o })))
-        .filter(({ g, o }) => (tab === ALL || tab === OUT) && (tab !== OUT || o.soldOut) && (!query || searchKey(`${g.name} ${o.name}`).includes(query))),
-    [groups, usedGroupIds, tab, query],
-  );
-  const outCount = (pkg?.items ?? []).filter((i) => i.soldOut).length + groups.reduce((n, g) => n + g.options.filter((o) => o.soldOut).length, 0);
+  // Paylaşılan seçenek tek kez çıkar. Ürün adıyla aramada bağlı seçenekler de bulunur.
+  const options = useMemo(() => {
+    const used = new Set<string>();
+    const matching = new Set<string>();
+    for (const item of pkg?.items ?? []) {
+      if (tab !== ALL && tab !== OUT && tab !== item.categoryId) continue;
+      const match = query && searchKey(item.name).includes(query);
+      for (const id of item.groupIds) {
+        used.add(id);
+        if (match) matching.add(id);
+      }
+    }
+    return groups.filter(g => used.has(g.id))
+      .flatMap(g => g.options.map(o => ({ g, o })))
+      .filter(({ g, o }) => (tab !== OUT || o.soldOut) && (!query || matching.has(g.id) || searchKey(`${g.name} ${o.name}`).includes(query)));
+  }, [pkg, groups, tab, query]);
+  const outCount = useMemo(() => {
+    const used = new Set(pkg?.items.flatMap(i => i.groupIds));
+    return (pkg?.items ?? []).filter(i => i.soldOut).length + groups.filter(g => used.has(g.id)).reduce((n, g) => n + g.options.filter(o => o.soldOut).length, 0);
+  }, [pkg, groups]);
 
   const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
     setBusy(key);
@@ -131,13 +137,13 @@ export function StockOutDialog({
                     key={i.id}
                     name={i.name}
                     out={!!i.soldOut}
-                    busy={busy === i.id}
+                    busy={busy !== null}
                     onChange={(v) => void toggle(i.id, { menuItemId: i.id }, v)}
                     line={ds.line}
                     crit={ds.crit}
                     remaining={i.remaining ?? null}
                     onRemaining={(n) => void toggle(i.id, { menuItemId: i.id }, n !== null, n)}
-                    mark={marks.get(i.id)}
+                    mark={markText(i.id)}
                   />
                 ))}
               </Box>
@@ -149,7 +155,7 @@ export function StockOutDialog({
                 </Typography>
                 <Box component="ul" aria-label="Seçenekler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                   {options.map(({ g, o }) => (
-                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy === o.id} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={marks.get(o.id)} />
+                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy !== null} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={markText(o.id)} />
                   ))}
                 </Box>
               </Box>
@@ -192,7 +198,7 @@ function Row({
   remaining?: number | null;
   onRemaining?(n: number | null): void;
   /** D3-8: işareti koyan ve zamanı. */
-  mark?: StockOutRow;
+  mark?: string;
 }) {
   const id = useId();
   const [draft, setDraft] = useState(remaining === null || remaining === undefined ? '' : String(remaining));
@@ -214,8 +220,8 @@ function Row({
           {name}
         </Typography>
         {mark && (out || remaining != null) && (
-          <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`İşaretleyen: ${markText(mark)}`}>
-            {out ? 'Tükendi' : 'Sayaç'}: {markText(mark)}
+          <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`İşaretleyen: ${mark}`}>
+            {out ? 'Tükendi' : 'Sayaç'}: {mark}
           </Typography>
         )}
       </Box>
