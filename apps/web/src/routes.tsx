@@ -23,6 +23,7 @@ import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
+import { deliveryRoutes } from './pages/pos/routes';
 import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
 import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
@@ -462,6 +463,7 @@ export function AppRoutes() {
         <Route path="/m/pos-giris" element={<Staff><ConfirmTerminalPage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
         {posAppRoute}
+        {deliveryRoutes}
         <Route
           path="/kiosk"
           element={

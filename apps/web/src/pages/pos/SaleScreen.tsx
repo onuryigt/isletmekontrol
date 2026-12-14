@@ -107,7 +107,7 @@ export function SaleScreen({
   const ds = useDs();
   const online = useOnline();
   const now = useClock(30_000);
-  const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(api.menu, terminal.id, onFatal);
+  const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(initialTicket?.tableId ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal);
 
   const narrow = useMediaQuery('(max-width:599px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);

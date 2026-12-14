@@ -1,0 +1,141 @@
+import { Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Access } from '../../access/access';
+import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { PrismaService, Tx } from '../../db/prisma.service';
+import { sealConnectionSecret } from '../../pos-hub/secret';
+import { PosAuthService, StaffCtx } from '../pos-auth.service';
+import { terminalSettings } from '../profiles.service';
+import { menuLinks, menuPdf } from '../qr/menu';
+import { QrService, serviceCall } from '../qr/qr.service';
+import { canSell } from '../settings';
+import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
+import { connectionId, DeliveryDrivers } from './drivers';
+import { manager, OrdersService } from './orders.service';
+import { board, inbox, panel, qrReport, tables } from './reports';
+import { adminScope, BranchScope, change, settings, toggle } from './settings';
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+const pageOf = (page: string) => /^\d{1,6}$/.test(page) ? Number(page) : 0;
+
+@Controller('pos/delivery/:branchId')
+@RequirePermission('POS_MANAGE')
+export class DeliveryAdminController {
+  constructor(private db: PrismaService, private drivers: DeliveryDrivers) { }
+  private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
+    return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)), { timeoutMs: 30000 });
+  }
+  @Get()
+  get(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, panel); }
+  @Get('orders')
+  list(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('filter') filter: string, @Query('page') page: string) {
+    return this.run(a, id, (tx, s) => board(tx, s, this.drivers, filter, pageOf(page)));
+  }
+  @Get('report')
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrReport); }
+  @Get('codes')
+  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string) {
+    const cards = await this.run(a, id, async (tx, s) => menuLinks(s, await tables(tx, s)));
+    return new StreamableFile(await menuPdf(cards), { type: 'application/pdf', disposition: 'attachment; filename="masa-kodlari.pdf"' });
+  }
+  @Post('settings')
+  branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  @Post('platform')
+  platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  @Post('prices')
+  prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  @Post('menu')
+  menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  @Post('test/:platform')
+  test(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string) {
+    return this.run(a, id, async (tx, s) => {
+      const c = (await settings(tx, s)).platforms[platform];
+      if (!PROVIDERS.includes(platform) || !c) throw new NotFoundException('Önce bağlantıyı kaydedin.');
+      return { ok: await this.drivers.provider(s, c).test() };
+    });
+  }
+  @Post('customers')
+  search(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: SearchDto) { return this.run(a, id, (tx, s) => customers(tx, s, dto.query)); }
+  @Post('import')
+  importRows(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ImportDto) { return this.run(a, id, (tx, s) => saveCustomers(tx, s, dto.rows)); }
+  @Post('address/:id/remove')
+  remove(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeAddress(tx, s, id)); }
+  @Get('export')
+  async export(@CurrentAccess() a: Access, @Id('branchId') id: string) {
+    return new StreamableFile(await this.run(a, id, exportAddresses), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: 'attachment; filename="adresler.xlsx"' });
+  }
+}
+
+type Head = Record<string, string>;
+@Controller('pos/terminal/delivery')
+@Public()
+export class DeliveryTerminalController {
+  constructor(private db: PrismaService, private auth: PosAuthService, private drivers: DeliveryDrivers, private orders: OrdersService, private qr: QrService) { }
+  private async run<T>(h: Head, fn: (tx: Tx, ctx: StaffCtx) => Promise<T>, write = true) {
+    const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write });
+    return this.db.run({ accountId: ctx.accountId }, async tx => {
+      if (!canSell((await terminalSettings(tx, ctx.terminalId)).role)) throw new ForbiddenException('Bu terminal satış yapamaz.');
+      return fn(tx, ctx);
+    }, { timeoutMs: 20000 });
+  }
+  @Get()
+  list(@Headers() h: Head, @Query('mine') mine: string, @Query('filter') filter: string, @Query('page') page: string) {
+    return this.run(h, (tx, c) => board(tx, c, this.drivers, filter, pageOf(page), c, mine === '1'), false);
+  }
+  @Get('inbox')
+  inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
+  @Post('orders')
+  create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  @Post('pull')
+  pull(@Headers() h: Head, @Body() dto: PullDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  @Post('switch')
+  toggle(@Headers() h: Head, @Body() dto: SwitchDto) {
+    return this.run(h, (tx, c) => {
+      if (!manager(c)) throw new ForbiddenException('Platformu yönetme yetkiniz yok.');
+      return toggle(tx, c, dto.platform, dto.enabled, this.drivers);
+    });
+  }
+  @Post('orders/:id')
+  action(@Headers() h: Head, @Id() id: string, @Body() dto: ActionDto) {
+    return this.run(h, async (tx, c) => this.orders.act(tx, c, id, dto, await this.orders.checkPin(c, id, dto)));
+  }
+  @Post('shift/open')
+  start(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, false)); }
+  @Post('shift/close')
+  end(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, true)); }
+  @Post('customers')
+  search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query), false); }
+  @Post('customer')
+  save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto])); }
+  @Post('address/:id/remove')
+  remove(@Headers() h: Head, @Id() id: string) { return this.run(h, (tx, c) => removeAddress(tx, c, id)); }
+  @Post('push')
+  push(@Headers() h: Head, @Body() dto: RegisterDto) { return this.run(h, (_tx, c) => this.drivers.push.register(c, c.terminalId, dto.token)); }
+  @Post('incoming')
+  incoming(@Headers() h: Head, @Body() dto: PhoneDto) {
+    return this.run(h, async (tx, c) => {
+      if (!(await settings(tx, c)).branch.phone) throw new ForbiddenException('Telefon siparişi kapalı.');
+      const id = randomUUID();
+      const phoneCipher = sealConnectionSecret(connectionId(c, id), phoneOf(await this.drivers.caller.incomingCall(dto.phone)));
+      await tx.posServiceCall.create({ data: { id, accountId: c.accountId, branchId: c.branchId, kind: 'PHONE', phoneCipher } });
+      await this.drivers.notify(tx, c, 'PHONE', id);
+      return { id };
+    });
+  }
+  @Post('bell/:id')
+  bell(@Headers() h: Head, @Id() id: string) {
+    return this.run(h, async (tx, c) => serviceCall(tx, c, await this.drivers.bell.ring(id), 'BELL', this.drivers));
+  }
+  @Post('answer/:id')
+  answer(@Headers() h: Head, @Id() id: string) {
+    return this.run(h, async (tx, c) => {
+      const prefs = await terminalSettings(tx, c.terminalId);
+      const hit = await tx.posServiceCall.updateMany({ where: { branchId: c.branchId, id, answeredAt: null, ...(!prefs.settings.waiterCalls ? { kind: 'PHONE' } : {}) }, data: { answeredAt: new Date() } });
+      if (!hit.count) throw new NotFoundException('Açık çağrı bulunamadı.');
+      return { ok: true };
+    });
+  }
+  @Post('qr/:id')
+  decide(@Headers() h: Head, @Id() id: string, @Body() dto: DecisionDto) { return this.run(h, (tx, c) => this.qr.decide(tx, c, id, dto.approve)); }
+}

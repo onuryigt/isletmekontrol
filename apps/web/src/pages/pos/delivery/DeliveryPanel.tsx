@@ -1,0 +1,95 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { errorText, ErrorAlert, Loading } from '../../../components/common';
+import { saveBlob } from '../../../lib/download';
+import { fmtMoney } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
+import { AddressBook } from './AddressBook';
+import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
+import { Detail, useBoard, useRead } from './shared';
+import { panelPath, payments, statuses, type Panel, type Client, type QrReport } from './types';
+
+const sections = { siparisler: 'Paket siparişler', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
+export default function DeliveryPanel() {
+  const { units, branch, setBranchId } = usePosBranch();
+  const { section = 'siparisler' } = useParams();
+  if (units.query.isPending) return <Loading />;
+  if (units.query.isError) return <ErrorAlert error={units.query.error} />;
+  if (!branch) return <NoUnits />;
+  return <main className="p7 stack">
+    <div className="row spread"><h1>Paket ve QR</h1><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
+    <nav>{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
+    <Section key={branch.id + section} branchId={branch.id} section={section} />
+  </main>;
+}
+function Section({ branchId, section }: { branchId: string; section: string }) {
+  const { api } = useSession();
+  const base = '/pos/delivery/' + branchId;
+  const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
+  const [error, setError] = useState('');
+  async function download(type: 'codes' | 'export') {
+    try {
+      const file = await api.download(base + '/' + type, type === 'codes' ? 'masalar.pdf' : 'adresler.xlsx');
+      saveBlob(file.blob, file.filename);
+    } catch (e) { setError(errorText(e)); }
+  }
+  if (section === 'siparisler') return <OrdersPanel api={client} />;
+  if (section === 'rapor') return <Reports api={client} />;
+  return <>
+    {error && <p role="alert">{error}</p>}
+    {section === 'adresler' ? <AddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={() => download('codes')} />}
+  </>;
+}
+function Config({ api, section, download }: { api: Client; section: string; download: () => void }) {
+  const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
+  const [notice, setNotice] = useState('');
+  async function save(path: string, body: unknown) {
+    setNotice('');
+    try { await api.post(path, body); await refresh(); setNotice('Değişiklikler kaydedildi.'); }
+    catch (e) { setError(errorText(e)); }
+  }
+  if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
+  return <>
+    {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <>
+      <BranchSettings p={p} save={save} />
+      <h2>Platformlar ve kurye servisleri</h2><small>Bağlantılar deneme sürücüsünü kullanır. Gerçek anahtar girmeyin.</small>
+      {p.platforms.map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}
+    </>}
+  </>;
+}
+export function OrdersPanel({ api }: { api: Client }) {
+  const { data: b, error, tabs, list, order } = useBoard(api, false);
+  if (!b) return error ? <p role="alert">{error}</p> : <Loading />;
+  return <>
+    <div className="row spread"><h2>Bugün ve açık siparişler</h2><a href="/satis/paket">Paket servise git</a></div>
+    {error && <p role="alert">{error}</p>}{tabs}
+    <div className="layout">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
+    <h2>Kapanış · deneme</h2>
+    <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
+      <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Kapıda nakit toplamının parçasıdır.</small></div>
+    </div>
+    <section className="card stack scroll"><h2>Kanal performansı</h2>
+      <table><thead><tr>{['Kanal', 'Adet', 'Pay', 'Ciro', 'Komisyon', 'Net ciro', 'Kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
+        <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{b.labels[c.channel]}</td><td>{c.count}</td><td>%{c.shareBp / 100}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? 'Maliyet eksik' : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>%{c.cancelBp / 100}</td></tr>)}</tbody>
+      </table>
+      <small>Ciro teslim edilen siparişleri, kâr komisyon, KDV ve reçete maliyeti düşüldükten sonra kalan tutarı gösterir.</small>
+      {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
+    </section>
+    <h2>Kurye teslim süreleri</h2>{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
+  </>;
+}
+function Reports({ api }: { api: Client }) {
+  const { data: r, error } = useRead<QrReport>(api, '/report');
+  if (!r) return error ? <p role="alert">{error}</p> : <Loading />;
+  return <div className="grid">
+    <section className="card stack"><h2>Ürün ilgisi</h2><small>Çerezsiz oturumlar · Ödenen adisyonlar satış sayılır.</small>
+      {r.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong><p>{p.views} baktı · {p.bought} aldı · %{p.missedBp / 100} bakıp almadı</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
+      <p>Ortalama çağrı yanıtı · {r.answerSeconds ?? '—'} sn</p>
+    </section>
+    <section className="card"><h2>Saatlik QR trafiği</h2>
+      <table><thead><tr><th>Saat</th><th>Açılış</th><th>Ürün tıklaması</th><th>Açılışta masa doluluğu</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.occupancyBp == null ? '—' : '%' + h.occupancyBp / 100}</td></tr>)}</tbody></table>
+    </section>
+  </div>;
+}

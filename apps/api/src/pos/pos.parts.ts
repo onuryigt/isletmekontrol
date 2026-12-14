@@ -16,10 +16,16 @@ import { PosProfilesService } from './profiles.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
 
+import { DeliveryAdminController, DeliveryTerminalController } from './delivery/delivery.controller';
+import { OrdersService } from './delivery/orders.service';
+import { DeliveryDrivers } from './delivery/drivers';
+import { DeliveryClock } from './delivery/dispatch';
+import { QrController } from './qr/qr.controller';
+import { QrService } from './qr/qr.service';
 import { ApprovalPanelController, ApprovalTerminalController } from './remote-approval.controller';
 import { RemoteApprovalService } from './remote-approval.service';
 import { ApprovalDevices } from './remote-policy';
 import { TerminalAccessController } from './terminal-access.controller';
 
-export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController];
-export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService];
+export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, DeliveryAdminController, DeliveryTerminalController, QrController];
+export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, OrdersService, DeliveryDrivers, DeliveryClock, QrService];

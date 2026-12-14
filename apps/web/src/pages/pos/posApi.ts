@@ -43,6 +43,11 @@ export function createPosApi(deps: PosApiDeps) {
     return { ...NO_ACCOUNT, headers };
   };
   return {
+    delivery: {
+      get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
+      menu: (channel: string) => api.get<SalePackage>('/pos/menu/terminal?channel=' + encodeURIComponent(channel), staff()),
+    },
     logout: () => api.post('/pos/terminal/logout', {}, staff()),
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
     consume: (token: string) => api.post<StaffSession | { pending: true }>('/pos/terminal/qr/session', { token }, NO_ACCOUNT),

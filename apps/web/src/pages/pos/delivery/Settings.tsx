@@ -1,0 +1,157 @@
+import { useState, type FormEvent } from 'react';
+import { errorText } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
+import { carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
+
+export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<void> };
+const checked = (f: FormData, k: string) => f.has(k);
+const number = (f: FormData, k: string) => Number(f.get(k));
+const field = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+function submit(fn: (f: FormData) => void) {
+  return (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); fn(new FormData(e.currentTarget)); };
+}
+function Check({ label, name, value }: { label: string; name: string; value: boolean }) {
+  return <label><input type="checkbox" defaultChecked={value} name={name} />{label}</label>;
+}
+
+export function BranchSettings({ p, save }: SettingsProps) {
+  const b = p.branch;
+  return <form className="stack card" onSubmit={submit(f => save('/settings', {
+    phone: checked(f, 'phone'), assign: checked(f, 'assign'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
+    minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
+  }))}>
+    <h2>Şube kuralları</h2>
+    <div className="grid">
+      <Check name="phone" label="Telefon siparişi" value={b.phone} /><Check name="assign" label="Kurye atama" value={b.assign} />
+      <Check name="print" label="Onaydan sonra paket çıktısı" value={b.printOnAccept} />
+      <Check name="require" label="Hazırlama süresini sor" value={b.requireMinutes} />
+    </div>
+    <div className="grid">
+      <label>En az sepet (kuruş)<input name="min" type="number" required min={0} defaultValue={b.minimum} /></label>
+      <label>Acil uyarısı (dk)<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
+      <label>Adres saklama (gün)<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
+    </div>
+    <h3>Kurye olarak çalışanlar</h3>
+    <div className="row">{p.staff.map(m => <label key={m.membershipId}><input name="courier" type="checkbox" value={m.membershipId} defaultChecked={b.couriers.includes(m.membershipId)} />{m.name}</label>)}</div>
+    <button className="go">Şube kurallarını kaydet</button>
+  </form>;
+}
+
+export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; api: Client }) {
+  const [test, setTest] = useState('');
+  const carrier = !!carriers[c.platform];
+  const [mappings, setMappings] = useState(c.mappings ?? []);
+  return <details className="card">
+    <summary className={'dot ' + (!c.configured ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED')}>
+      {p.labels[c.platform]} · {c.enabled ? 'Açık' : c.configured ? 'Kapalı' : 'Kurulmadı'}
+      {!carrier && ' · ' + c.unmatched + ' ürün eşlenmedi'}
+    </summary>
+    <form className="stack" onSubmit={submit(f => save('/platform', {
+      platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
+      autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
+    }))}>
+      <div className="row">
+        <Check name="enabled" label="Bağlantı açık" value={!!c.enabled} />
+        {!carrier && <Check name="auto" label="Otomatik kabul" value={!!c.autoAccept} />}
+        <small>Son sipariş · {c.last ? new Date(c.last).toLocaleString('tr-TR') : 'Henüz yok'}</small>
+      </div>
+      <div className="grid">
+        <label>Dış şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
+        <label>Deneme anahtarı<input type="password" autoComplete="new-password" name="key" required={!c.configured} placeholder={c.configured ? 'Kayıtlı anahtar korunur' : 'Örnek anahtar'} /></label>
+        <label>Hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
+        <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
+        <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
+      </div>
+      {!carrier && <details><summary>Platform ürünlerini eşle</summary>
+        {mappings.map((m, i) => <div className="row rule" key={i}>
+          <input required aria-label="Platform ürün kodu" placeholder="Platform ürün kodu" value={m.code} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, code: e.target.value } : x))} />
+          <select required aria-label="Katalog ürünü" value={m.itemId} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, itemId: e.target.value } : x))}>
+            <option value="">Katalogdan seçin</option>{p.items.map(it => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
+          <button type="button" onClick={() => setMappings(mappings.filter((_, n) => i !== n))}>Kaldır</button>
+        </div>)}
+        <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>Eşleme ekle</button>
+      </details>}
+      <div className="row"><button className="go">Bağlantıyı kaydet</button>
+        <button type="button" disabled={!c.configured} onClick={async () => {
+          try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'); }
+          catch (e) { setTest(errorText(e)); }
+        }}>Bağlantıyı sına</button><span role="status">{test}</span>
+      </div>
+      <small>Bağlantı kurulamazsa şube kodunu ve anahtarı kontrol edin. Denemede hata üretmek için kapalı bağlantıya “hata” anahtarını kaydedin.</small>
+    </form>
+  </details>;
+}
+
+export function ChannelPrices({ p, save }: SettingsProps) {
+  const [channel, setChannel] = useState('DELIVERY');
+  const [search, setSearch] = useState('');
+  return <section className="card stack">
+    <h2>Kanal fiyatları</h2>
+    <div className="grid">
+      <label>Satış kanalı<select value={channel} onChange={e => setChannel(e.target.value)}>
+        {Object.keys(p.labels).filter(c => !carriers[c]).map(c => <option key={c} value={c}>{p.labels[c]}</option>)}
+      </select></label><label>Ürün, seçenek veya menü bölümü<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+    </div>
+    <small>Fiyatlar kuruş cinsindendir. Alanı boş kaydederseniz şube fiyatı geçerli olur. Seçenek ve menü bölümlerinde yalnız fiyat farkını girin.</small>
+    {p.targets.filter(t => t.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(t => {
+      const value = p.prices.find(r => r.channel === channel && r.target === t.target)?.price;
+      return <form className="row spread rule" key={channel + t.target + value} onSubmit={submit(f => save('/prices', { channel, target: t.target, price: field(f, 'price') ? number(f, 'price') : null }))}>
+        <span>{t.name} · {fmtMoney(value ?? t.price)} {value == null ? '(varsayılan)' : ''}</span>
+        <div className="row"><input name="price" type="number" min={0} aria-label={t.name + ' kuruş'} defaultValue={value} placeholder={String(t.price)} /><button>Kaydet</button></div>
+      </form>;
+    })}
+  </section>;
+}
+
+export function MenuSettings({ p, save, download }: { download: () => void } & SettingsProps) {
+  const q = p.qr;
+  const [products, setProducts] = useState(q.products);
+  function update(row: QrProduct) {
+    setProducts(prev => [...prev.filter(p => p.itemId !== row.itemId), row]);
+  }
+  return <>
+    <form className="stack card" onSubmit={submit(f => save('/menu', {
+      ...q, products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
+      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'),
+      ...Object.fromEntries(['start', 'end', 'theme', 'color', 'logo', 'cover', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
+    }))}>
+      <h2>QR ve mobil menü</h2>
+      <small>Ürünler satış kataloğundan güncel okunur. Ürünler için garson onayı her zaman gereklidir.</small>
+      <div className="grid">
+        <Check name="published" label="Yayında" value={q.published} /><Check name="orders" label="Masadan sipariş" value={q.orders} />
+        <Check name="calls" label="Garson çağırma" value={q.calls} /><Check name="show" label="Fiyatları göster" value={q.showRequestPrice} />
+        <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
+        <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />
+      </div>
+      <small>Bildirim alan terminaller · {p.receivers.join(', ') || 'Henüz yok'} · <a href="/panel/satis-ekrani/terminaller">Terminal tercihleri</a></small>
+      <div className="grid">
+        <label>Mutfak açılışı<input type="time" name="start" defaultValue={q.start} required /></label>
+        <label>Mutfak kapanışı<input type="time" name="end" defaultValue={q.end} required /></label>
+        <label>Tema<select name="theme" defaultValue={q.theme}><option value="LIGHT">Açık</option><option value="DARK">Koyu</option></select></label>
+        <label>Vurgu rengi<input type="color" name="color" defaultValue={q.color} /></label>
+        {(['logo', 'cover'] as const).map(k => <label key={k}>{k === 'logo' ? 'Logo' : 'Kapak'}<select name={k} defaultValue={q[k]}><option value="">Görsel yok</option>
+          {p.items.filter(i => i.imageUrl).map(i => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>)}
+        <label>Konuk Wi-Fi bilgileri<input name="wifi" defaultValue={q.wifi} /></label>
+        <label>Sosyal bağlantı<input name="social" type="url" defaultValue={q.social} /></label>
+        <label>Google yorum bağlantısı<input name="reviews" type="url" defaultValue={q.reviews} /></label>
+      </div>
+      <small>Şube çalışma saatleri de uygulanır. Eşit saatler mutfak için ek kısıt koymaz. Wi-Fi bilgisi menüde herkese görünür.</small>
+      <details><summary>Ürün sırası, görünürlük ve alerjenler</summary>
+        {p.items.map((item, i) => {
+          const r = products.find(x => x.itemId === item.id) ?? { itemId: item.id, hidden: false, rank: i, description: '', allergens: '', calories: undefined };
+          return <div className="rule" key={item.id}><h3>{item.name}</h3><div className="grid">
+            <label><input type="checkbox" checked={r.hidden} onChange={e => update({ ...r, hidden: e.target.checked })} />Gizle</label>
+            <label>Sıra<input type="number" min={0} value={r.rank} onChange={e => update({ ...r, rank: Number(e.target.value) })} /></label>
+            <label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label>
+            <label>Alerjenler<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
+            <label>Kalori<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
+          </div></div>;
+        })}
+      </details>
+      <button className="go">Menüyü kaydet</button>
+    </form>
+    <section className="card stack"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={download}>Toplu QR PDF indir</button></div>
+      <div className="row">{p.links.map(l => <a className="link" key={l.url} target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>)}</div>
+    </section>
+  </>;
+}
