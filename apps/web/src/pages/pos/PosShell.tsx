@@ -25,12 +25,14 @@ import { createContext, type ReactNode, useContext, useId, useState } from 'reac
 import { APP_VERSION, SUPPORT_PHONE } from '../../config';
 import { useDs } from '../../design/ds';
 import { type StatusParts, statusSummary } from '../../lib/posD1a';
+import { useLanguage } from './terminalLanguage';
 
 export interface PosShell {
   /** Önceki adisyonlar ekranı. */
   onHistory?(): void;
   /** Ürün satış durumu (tükendi), yetkiliyse. */
   onStockOut?(): void;
+  onLimits?(): void;
   /** POS-4: açık adisyonun işlemleri (taşı, birleştir, indirim, ikram, iptal…), yetkiliyse. */
   onTicketOps?(): void;
   /** Panelde terminal ayarları (POS_MANAGE). */
@@ -69,6 +71,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   if (!locked && shell?.onHistory) items.push({ key: 'history', label: 'Önceki adisyonlar', icon: <HistoryIcon />, run: shell.onHistory });
   if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: 'Adisyon işlemleri', hint: 'F6 · taşı, birleştir, indirim, ikram, iptal', icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
   if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: 'Ürün satış durumu (tükendi)', icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
+  if (!locked && shell?.onLimits) items.push({ key: 'limits', label: 'Günlük satış sınırı', icon: <FactCheckOutlinedIcon />, run: shell.onLimits });
   items.push(...extra);
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: 'Terminal ayarları', hint: 'Panelde açılır', icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
   if (!locked && shell?.canManage) items.push({ key: 'opslog', label: 'İşlem günlüğü', hint: 'Panelde açılır', icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
@@ -160,6 +163,7 @@ function StatusList({ status, bridgeName }: { status: StatusParts; bridgeName?: 
  */
 export function StatusIndicator({ status, bridgeName }: { status: StatusParts; bridgeName?: string | null }) {
   const ds = useDs();
+  const { en, t } = useLanguage();
   const sum = statusSummary(status, { bridge: bridgeName });
   const title = sum.parts.map((p) => `${p.label}: ${p.text}`).join(' · ');
   if (sum.alert) {
@@ -171,7 +175,9 @@ export function StatusIndicator({ status, bridgeName }: { status: StatusParts; b
           <Icon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600} noWrap>
             {/* Dar üst çubukta kısa metin: "Çevrimdışı · 3" */}
-            {sum.alert.text === shortAlert(sum.alert.text) ? (
+            {en && sum.alert.part === 'internet' ? (
+              status.internet === 'offline' ? 'Offline' + (status.queued ? ` · ${status.queued} queued` : '') : 'Reconnecting'
+            ) : sum.alert.text === shortAlert(sum.alert.text) ? (
               sum.alert.text
             ) : (
               <>
@@ -190,7 +196,7 @@ export function StatusIndicator({ status, bridgeName }: { status: StatusParts; b
   }
   return (
     <Tooltip title={title}>
-      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`Bağlantı durumu: ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none', display: { xs: 'none', lg: 'flex' } }}>
+      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`${t('Çevrimiçi', 'Online')} · ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none' }}>
         {sum.parts.map((p) => {
           const Icon = ICON[p.key];
           return <Icon key={p.key} aria-hidden sx={{ fontSize: 18, color: p.state === 'ok' ? ds.good : ds.ink3, opacity: p.state === 'none' ? 0.45 : 1 }} />;

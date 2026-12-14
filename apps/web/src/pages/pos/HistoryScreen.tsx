@@ -42,8 +42,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtMoney, timeOf } from '../../lib/format';
-import { type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
+import { fmtMoney } from '../../lib/format';
+import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
 import { childRows } from './TicketPanel';
 import { displayNumberSx } from './ui';
 
@@ -57,10 +57,10 @@ export interface HistoryOptions {
   methods: { id: string; name: string }[];
 }
 
-const dateTime = (iso: string | null) => {
+const dateTime = (iso: string | null, timeZone?: string) => {
   if (!iso) return '—';
   const d = new Date(iso);
-  return `${d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' })} ${timeOf(iso)}`;
+  return `${d.toLocaleDateString('tr-TR', { timeZone, day: '2-digit', month: '2-digit' })} ${branchTime(iso, timeZone)}`;
 };
 
 export function HistoryScreen({
@@ -138,7 +138,7 @@ export function HistoryScreen({
           </IconButton>
         </Stack>
 
-        <Box component="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(4, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
+        <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(4, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
           <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
           <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
           <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
@@ -149,6 +149,7 @@ export function HistoryScreen({
           <TextField size="small" select label="Masa" slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="QUICK">Masasız (hızlı satış)</MenuItem>
+            {filter.table && filter.table !== 'QUICK' && !options.tables.some(v => v.id === filter.table) && <MenuItem value={filter.table}>Kayıtlı masa</MenuItem>}
             {options.tables.map((t) => (
               <MenuItem key={t.id} value={t.id}>
                 {t.name}
@@ -157,6 +158,7 @@ export function HistoryScreen({
           </TextField>
           <TextField size="small" select label="Personel" slotProps={SELECT_SLOT} value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
+            {filter.staff && !options.staff.some(v => v.membershipId === filter.staff) && <MenuItem value={filter.staff}>Kayıtlı personel</MenuItem>}
             {options.staff.map((s) => (
               <MenuItem key={s.membershipId} value={s.membershipId}>
                 {s.name}
@@ -165,6 +167,7 @@ export function HistoryScreen({
           </TextField>
           <TextField size="small" select label="Ödeme yöntemi" slotProps={SELECT_SLOT} value={filter.method} onChange={(e) => set({ method: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
+            {filter.method && !options.methods.some(v => v.id === filter.method) && <MenuItem value={filter.method}>Kayıtlı yöntem</MenuItem>}
             {options.methods.map((m) => (
               <MenuItem key={m.id} value={m.id}>
                 {m.name}
@@ -203,9 +206,9 @@ export function HistoryScreen({
               <Typography variant="body2">Tarih aralığını genişletin ya da süzgeçleri temizleyin.</Typography>
             </Box>
           ) : wide ? (
-            <ReceiptTable rows={data.rows} onOpen={onDetail} />
+            <ReceiptTable timeZone={timeZone} rows={data.rows} onOpen={onDetail} />
           ) : (
-            <ReceiptCards rows={data.rows} onOpen={onDetail} />
+            <ReceiptCards timeZone={timeZone} rows={data.rows} onOpen={onDetail} />
           )}
         </Box>
 
@@ -225,7 +228,7 @@ export function HistoryScreen({
           )}
         </Stack>
       </Box>
-      <ReceiptDrawer id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+      <ReceiptDrawer timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
   );
 }
@@ -246,7 +249,7 @@ function StatusChips({ row }: { row: ReceiptRow }) {
 
 const tableText = (r: ReceiptRow) => (r.tableName ? `${r.areaName ? `${r.areaName} · ` : ''}${r.tableName}` : 'Hızlı satış');
 
-function ReceiptTable({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string): void }) {
+function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
   const ds = useDs();
   const num = { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' as const };
   return (
@@ -289,7 +292,7 @@ function ReceiptTable({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string)
               )}
             </TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>
-              {dateTime(r.closedAt)}
+              {dateTime(r.closedAt, timeZone)}
               <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                 {r.closedByName ?? ''}
               </Typography>
@@ -316,7 +319,7 @@ function ReceiptTable({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string)
   );
 }
 
-function ReceiptCards({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string): void }) {
+function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
   const ds = useDs();
   return (
     <Stack component="ul" spacing={1} aria-label="Önceki adisyonlar" sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -340,7 +343,7 @@ function ReceiptCards({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string)
             {itemsText(r.items) || '—'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {dateTime(r.closedAt)} · {r.closedByName ?? ''} · ürün {fmtMoney(r.productTotal)} · ödeme {fmtMoney(r.paymentTotal)}
+            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · ürün {fmtMoney(r.productTotal)} · ödeme {fmtMoney(r.paymentTotal)}
             {r.paymentNames.length ? ` (${r.paymentNames.join(', ')})` : ''}
           </Typography>
           <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={`Adisyon #${r.number} ayrıntısı`}>
@@ -353,7 +356,7 @@ function ReceiptCards({ rows, onOpen }: { rows: ReceiptRow[]; onOpen(id: string)
 }
 
 /** Satır detayı: fiş görünümü ve geçmiş. */
-function ReceiptDrawer({ id, load, onClose }: { id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+function ReceiptDrawer({ timeZone, id, load, onClose }: { timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
   const ds = useDs();
   const [d, setD] = useState<ReceiptDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -393,7 +396,7 @@ function ReceiptDrawer({ id, load, onClose }: { id: string | null; load(id: stri
             <Skeleton variant="rounded" height={120} />
           </Stack>
         ) : (
-          <ReceiptBody d={d} />
+          <ReceiptBody timeZone={timeZone} d={d} />
         )}
       </Box>
     </Drawer>
@@ -412,7 +415,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ReceiptBody({ d }: { d: ReceiptDetail }) {
+function ReceiptBody({ timeZone, d }: { timeZone?: string; d: ReceiptDetail }) {
   const ds = useDs();
   const t = d.ticket;
   const badge = diffBadge(d.paymentDiff);
@@ -471,9 +474,14 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
         )}
         <Divider sx={{ my: 1 }} />
         {row('Ürün toplamı', fmtMoney(d.productTotal))}
+        {!!t.treatTotal && row('İkram', fmtMoney(-t.treatTotal))}
+        {!!t.discountTotal && row('İndirim', fmtMoney(-t.discountTotal))}
+        {!!t.promoTotal && row('Promosyon', fmtMoney(-t.promoTotal))}
+        {!!t.serviceChargeTotal && row('Servis ücreti', fmtMoney(t.serviceChargeTotal))}
         {row('KDV', fmtMoney(t.taxTotal))}
         {row('Tutar', fmtMoney(d.total), true)}
         {row('Ödeme toplamı', fmtMoney(d.paymentTotal), true)}
+        {d.status === 'PAID' && row('Kalan', fmtMoney(Math.max(0, -d.paymentDiff)))}
         {d.changeGiven > 0 && row('Para üstü', fmtMoney(d.changeGiven))}
         {badge && (
           <Alert severity={badge.kind === 'over' ? 'warning' : 'error'} sx={{ mt: 1 }}>
@@ -484,9 +492,9 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
       </Box>
 
       <Section title="Açan ve kapatan">
-        {row('Açan', `${d.openedByName} · ${dateTime(d.openedAt)}`)}
+        {row('Açan', `${d.openedByName} · ${dateTime(d.openedAt, timeZone)}`)}
         {d.waiterName && d.waiterName !== d.openedByName && row('Garson', d.waiterName)}
-        {row(d.status === 'CANCELLED' ? 'İptal eden' : 'Kapatan', `${d.closedByName ?? '—'} · ${dateTime(d.closedAt)}`)}
+        {row(d.status === 'CANCELLED' ? 'İptal eden' : 'Kapatan', `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone)}`)}
         {d.terminalName && row('Terminal', d.terminalName)}
       </Section>
 
@@ -494,7 +502,7 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
         {t.payments.length ? (
           t.payments.map((p) => (
             <Box key={p.id}>
-              {row(`${p.name} · ${p.takenByName} · ${timeOf(p.createdAt)}`, fmtMoney(p.amount))}
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)}`, fmtMoney(p.amount))}
               {p.tendered ? row('Alınan / para üstü', `${fmtMoney(p.tendered)} / ${fmtMoney(p.change)}`) : null}
             </Box>
           ))
@@ -507,7 +515,18 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
 
       <Section title="Fiyat değişiklikleri">
         {d.priceChanges.length ? (
-          d.priceChanges.map((e) => <Box key={e.id}>{row(`${e.label} · ${e.actorName}`, timeOf(e.createdAt))}</Box>)
+          d.priceChanges.map((e) => {
+            const change = e.payload as { name?: string; reason?: string; from?: unknown; to?: unknown } | null;
+            const prices = e.type === 'PRICE_OVERRIDE' && typeof change?.from === 'number' && typeof change.to === 'number'
+              ? `${fmtMoney(change.from)} → ${fmtMoney(change.to)}` : e.amount != null ? fmtMoney(e.amount) : '';
+            return (
+              <Box key={e.id}>
+                {row([e.label, change?.name, e.actorName].filter(Boolean).join(' · '), branchTime(e.createdAt, timeZone))}
+                {prices && <Typography variant="body2" fontWeight={600}>{prices}</Typography>}
+                {change?.reason && <Typography variant="caption">{change.reason}</Typography>}
+              </Box>
+            );
+          })
         ) : (
           <Typography variant="body2" color="text.secondary">
             Fiyat değişikliği yok (indirim, ikram ve fiyat değiştirme kayıtları burada görünür).
@@ -518,7 +537,7 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
       {d.removedLines.length > 0 && (
         <Section title="Çıkarılan kalemler">
           {d.removedLines.map((l) => (
-            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${timeOf(l.removedAt)}`, fmtMoney(l.total))}</Box>
+            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, fmtMoney(l.total))}</Box>
           ))}
         </Section>
       )}
@@ -527,7 +546,7 @@ function ReceiptBody({ d }: { d: ReceiptDetail }) {
         <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
           {d.events.map((e) => (
             <Typography component="li" variant="body2" key={e.id} sx={{ py: 0.25 }}>
-              <b>{timeOf(e.createdAt)}</b> {e.label} · {e.actorName}
+              <b>{branchTime(e.createdAt, timeZone)}</b> {e.label} · {e.actorName}
             </Typography>
           ))}
         </Box>

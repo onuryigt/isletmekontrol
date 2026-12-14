@@ -1,0 +1,57 @@
+.p7 {
+  --ink:#182c30; --paper:#fff; --sub:#516568; --line:#d7e1df; --accent:#006658; --soft:#e1f4ee;
+  background:#f3f6f5; color:var(--ink); font: 450 15px/1.5 'Inter Variable',sans-serif;
+  padding:clamp(12px,2vw,32px); min-width:0; overflow-wrap:anywhere;
+}
+.p7.dark {--paper:#172426;--ink:#f0f8f7;--sub:#bed1d2;--line:#436469;--soft:#24433f;--accent:#85ead6;background:#101b1e}
+.p7.full {min-height:100dvh}
+.p7 * {box-sizing:border-box}
+.p7 h1,.p7 h2,.p7 h3,.p7 p {margin:0}
+.p7 h1 {font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}
+.p7 h2 {font-size:19px}
+.p7 h3 {font-size:16px}
+.p7 small,.p7 .hint {color:var(--sub);font-size:13px}
+.p7 a {color:var(--accent);font-weight:650;text-underline-offset:4px}
+.p7 button,.p7 input,.p7 select,.p7 textarea,.p7 .link {
+  font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:9px;
+  min-height:44px;max-width:100%;min-width:0;padding:9px 12px;
+}
+.p7 button,.p7 summary,.p7 .link {font-weight:640;cursor:pointer;text-decoration:none}
+.p7 button:hover,.p7 .link:hover {border-color:var(--accent);background:var(--soft);color:var(--ink)}
+.p7 button[aria-pressed=true],.p7 a[aria-current=page],.p7 .go {background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.p7 button:disabled {opacity:.55;cursor:default}
+.p7 :focus-visible {outline:3px solid #2785e8;outline-offset:2px}
+.p7 label {display:grid;gap:4px;min-width:0;font-size:14px;font-weight:580}
+.p7 label input,.p7 label select {width:100%;font-size:16px;font-weight:450}
+.p7 label:has([type=checkbox]) {display:flex;align-items:center;min-height:40px;gap:9px}
+.p7 input[type=checkbox] {width:19px;height:19px;min-height:0;accent-color:var(--accent)}
+.p7 .row,.p7 nav {display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.p7 .spread {justify-content:space-between}
+.p7 .stack {display:grid;gap:12px;min-width:0;align-content:start}
+.p7 .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.p7 .card {padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:14px;min-width:0}
+.p7 .layout {display:grid;grid-template-columns:minmax(280px,2fr) minmax(0,3fr);gap:16px;align-items:start}
+.p7 .list {max-height:68dvh;overflow:auto;padding:3px}
+.p7 .order {display:grid;gap:6px;text-align:left;padding:14px}
+.p7 .order[aria-pressed=true] {background:var(--soft);box-shadow:inset 4px 0 var(--accent);color:var(--ink)}
+.p7 .warn,.p7 .order.warn,.p7 .order.warn[aria-pressed=true] {background:#fff0ee;border-color:#ce4c42;color:#9d2115}
+.p7 .tag {display:inline-flex;align-items:center;background:var(--soft);color:var(--accent);padding:4px 9px;border-radius:8px;font-size:13px;font-weight:650}
+.p7 .dot::before {content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#909897}
+.p7 .dot.OPEN::before {background:#078454}
+.p7 .dot.CLOSED::before {background:#cf432f}
+.p7 .rule {padding-block:10px;border-bottom:1px solid var(--line)}
+.p7 .scroll {overflow:auto}
+.p7 table {border-collapse:collapse;width:100%;text-align:left}
+.p7 td,.p7 th {padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.p7 .amount {font-variant-numeric:tabular-nums;font-size:20px;font-weight:700}
+.p7 .center {width:min(100%,1250px);margin-inline:auto}
+.p7 .guest {width:min(100%,780px);margin-inline:auto}
+.p7 .photo {width:92px;height:92px;border-radius:12px;object-fit:cover}
+.p7 .cover {width:100%;height:190px;object-fit:cover;border-radius:14px}
+.p7 .flash {animation:p7pulse 1.5s ease-in-out infinite alternate}
+@keyframes p7pulse {to{box-shadow:0 0 0 3px #ef9e37}}
+@media (prefers-reduced-motion: reduce) {.p7 .flash {animation:none}}
+@media (max-width:760px) {.p7 .layout {grid-template-columns:minmax(0,1fr)}.p7 .list {max-height:34dvh}.p7 .card {padding:12px}}
+.p7-call {padding:3px 6px;border-radius:7px;background:#ffedbd;color:#664000;font-weight:700;font-size:13px}
+@media (prefers-reduced-motion:no-preference) {.p7-call {animation:p7pulse 1.1s ease-in-out infinite alternate}}
+.p7 .dot.NONE::before {background:#dc9705}

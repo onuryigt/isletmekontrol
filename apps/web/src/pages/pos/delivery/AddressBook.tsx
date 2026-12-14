@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'react';
+import { errorText } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
+import { readSheetFile } from '../../../lib/sheet';
+import type { Client, Customer, Address } from './types';
+
+const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '' };
+export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { api: Client; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
+  const [query, setQuery] = useState(phone);
+  const [list, setList] = useState<Customer[]>([]);
+  const [draft, setDraft] = useState<typeof empty & { addressId?: string }>({ ...empty, phone });
+  const [editing, setEditing] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const seq = useRef(0);
+  async function search(q: string) {
+    const n = ++seq.current;
+    try {
+      const rows = await api.post<Customer[]>('/customers', { query: q });
+      if (seq.current === n) { setList(rows); setError(''); }
+    } catch (e) { if (seq.current === n) setError(errorText(e)); }
+  }
+  useEffect(() => {
+    if (query && query.length <= 5) return;
+    const timer = setTimeout(() => void search(query), query ? 200 : 0);
+    return () => { clearTimeout(timer); seq.current++; };
+  }, [query, api]);
+  function edit(c?: Customer, a?: Address) {
+    setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,}$/.test(query) ? query : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', addressId: a?.id });
+    setEditing(true);
+  }
+  async function run(fn: () => Promise<unknown>, q = query) {
+    try { await fn(); setEditing(false); setMessage('Adres defteri güncellendi.'); setQuery(q); await search(q); }
+    catch (e) { setError(errorText(e)); }
+  }
+  return <section className="stack">
+    <div className="row">
+      <input type="search" value={query} aria-label="Müşteri ara" placeholder="Telefon, ad veya tip" onChange={e => setQuery(e.target.value)} />
+      <button onClick={() => search(query)}>Ara</button><button onClick={() => edit()}>Yeni müşteri</button>
+      {download && <><button onClick={download}>XLSX indir</button><label>XLSX yükle
+        <input type="file" accept=".xlsx" onChange={e => {
+          const file = e.target.files?.[0];
+          if (file) void run(async () => {
+            const table = await readSheetFile(file);
+            if (table[0]?.slice(0, 6).join('|') !== 'Ad|Tip|Telefon|Adres|Not|Konum') throw new Error('İndirilen adres şablonunu kullanın.');
+            const rows = table.slice(1).map(row => {
+              const [name, kind, phone, address, note, location] = Array.from({ length: 6 }, (_, i) => String(row[i] ?? ''));
+              return { name, kind, phone, address: address || undefined, note, location };
+            });
+            await api.post('/import', { rows });
+          }, '');
+        }} />
+      </label></>}
+    </div>
+    {message && <small role="status">{message}</small>}
+    {error && <p role="alert">{error}</p>}
+    {editing && <form className="card stack" onSubmit={e => {
+      e.preventDefault();
+      const row = { ...draft, address: draft.address || undefined };
+      void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
+    }}>
+      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
+      <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
+      <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
+    </form>}
+    <div className="list stack">
+      {list.map(c => <article key={c.id} className="card stack">
+        <div className="row spread"><h3>{c.name} · {c.kind}</h3><span>{c.phone}</span></div>
+        <div className="row">
+          {onPick && <button onClick={() => onPick(c)}>Gel-al seç</button>}
+          <button onClick={() => edit(c)}>Adres ekle</button>
+          {c.last && <><small>Son sipariş · {fmtMoney(c.last.ticket.total)}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
+        </div>
+        {c.addresses.map(a => <div key={a.id} className="rule stack">
+          <p>{a.address} · {a.location} {a.note}</p>
+          <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}
+            <button onClick={() => edit(c, a)}>Düzenle</button>
+            <button onClick={() => { if (confirm('Adres silinsin mi?')) void run(() => api.post('/address/' + a.id + '/remove', {})); }}>Sil</button>
+          </div>
+        </div>)}
+      </article>)}
+    </div>
+  </section>;
+}

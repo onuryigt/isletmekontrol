@@ -5,6 +5,10 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, Link, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { TerminalQr } from './TerminalQr';
+import { useLanguage } from './terminalLanguage';
+import { VersionBanner } from './VersionBanner';
+import type { PosApi } from './posApi';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
@@ -50,12 +54,14 @@ export function commonPinLength(staff: { pinLength?: number | null }[]): number 
 }
 
 export function PinScreen({
+  api,
   home,
   login,
   directLogin,
   onSession,
   onFatal,
 }: {
+  api?: PosApi;
   home: TerminalHome;
   login(membershipId: string, pin: string): Promise<StaffSession>;
   /** D1-11: ad seçmeden PIN'le giriş (verilmezse yalnız adla giriş). */
@@ -66,11 +72,15 @@ export function PinScreen({
 }) {
   const ds = useDs();
   const now = useClock();
+  const { t, toggle } = useLanguage();
+  let recent: string[] = [];
+  try { recent = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]'); } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
   const direct = !!directLogin && home.staff.length > 1;
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
+      <VersionBanner occupied={false} minimum={home.minimumVersion} />
       <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: { xs: 2, sm: 4 }, py: 2, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
@@ -80,6 +90,7 @@ export function PinScreen({
             {home.terminal.branchName} · {home.terminal.name}
           </Typography>
         </Box>
+        <Button sx={{ minHeight: 48 }} onClick={toggle}>{t('English', 'Türkçe')}</Button>
         <Box sx={{ textAlign: 'right' }}>
           <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label="Saat">
             {timeOf(now)}
@@ -91,6 +102,13 @@ export function PinScreen({
         <MoreMenu locked />
       </Box>
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
+        {!selected && recent.length > 0 && <Stack alignItems="center">
+          <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
+          <Stack direction="row" flexWrap="wrap">{recent.map(id => {
+            const person = home.staff.find(m => m.membershipId === id);
+            return person && <Button key={id} sx={{ minHeight: 48 }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => setSelected(person)}>{person.name}</Button>;
+          })}</Stack>
+        </Stack>}
         {selected ? (
           <PinPad
             staff={selected}
@@ -105,13 +123,14 @@ export function PinScreen({
             <Box sx={{ order: { xs: 2, md: 1 } }}>
               <StaffPicker staff={home.staff} onPick={setSelected} />
             </Box>
-            <Box component="section" aria-label="PIN ile doğrudan giriş" sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
-              <PinPad title="PIN'inizi girin" subtitle="Adınızı seçmeden girebilirsiniz." submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={onSession} onFatal={onFatal} />
+            <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
+              <PinPad title={t("PIN'inizi girin", 'Enter your PIN')} subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={onSession} onFatal={onFatal} />
             </Box>
           </Box>
         ) : (
           <StaffPicker staff={home.staff} onPick={setSelected} />
         )}
+        {api && <TerminalQr api={api} onSession={onSession} />}
       </Box>
       <HelpFooter />
     </Box>
@@ -144,6 +163,7 @@ function HelpFooter() {
 function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   if (!staff.length) {
     return (
       <Alert severity="info" sx={{ maxWidth: 520 }}>
@@ -154,7 +174,7 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
   return (
     <Box sx={{ width: '100%', maxWidth: 880 }}>
       <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
-        Kim satış yapıyor?
+        {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
       <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
         {staff.map((s) => (
@@ -223,6 +243,7 @@ function PinPad({
   const auto = autoLength ?? PIN_MAX;
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -335,7 +356,7 @@ function PinPad({
               key={k}
               onClick={() => press(k)}
               disabled={disabled}
-              aria-label={isOk ? 'Giriş' : isBack ? 'Son haneyi sil' : k}
+              aria-label={isOk ? t('Giriş', 'Sign in') : isBack ? t('Son haneyi sil', 'Delete last digit') : k}
               sx={{
                 height: 72,
                 borderRadius: '14px',
@@ -351,13 +372,15 @@ function PinPad({
                 ...ring,
               }}
             >
-              {isBack ? <BackspaceOutlinedIcon /> : isOk ? (busy ? '…' : 'Giriş') : k}
+              {isBack ? <BackspaceOutlinedIcon /> : isOk ? (busy ? '…' : t('Giriş', 'Sign in')) : k}
             </ButtonBase>
           );
         })}
       </Box>
       <Typography variant="caption" color="text.secondary" textAlign="center">
-        {autoLength ? `PIN ${autoLength} hanedir; son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.` : `PIN ${PIN_MIN}–${PIN_MAX} hanedir. Klavyeden de yazabilirsiniz; Enter ile girin.`}
+        {autoLength
+          ? t(`PIN ${autoLength} hanedir. Son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.`, `Enter your ${autoLength}-digit PIN to sign in automatically.`)
+          : t('PIN 4–6 hanedir. Klavyeden de yazabilirsiniz. Enter ile girin.', 'Enter a 4–6 digit PIN and press Enter.')}
       </Typography>
     </Stack>
   );

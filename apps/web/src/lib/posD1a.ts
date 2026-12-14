@@ -51,6 +51,7 @@ export interface ReceiptEvent {
   actorName: string;
   createdAt: string;
   payload: unknown;
+  amount?: number | null;
 }
 
 export interface ReceiptDetail extends ReceiptRow {
@@ -77,6 +78,11 @@ const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', 
 export const HISTORY_SCREEN = 'onceki';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Fiş, olay günlüğü ve başlık aynı şube saatini kullanır. */
+export function branchTime(iso: string | Date, timeZone?: string): string {
+  return new Date(iso).toLocaleTimeString('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
 
 /** Bugün YYYY-AA-GG (verilirse şubenin saat diliminde, yoksa cihazın). */
 export function localDay(d = new Date(), timeZone?: string): string {

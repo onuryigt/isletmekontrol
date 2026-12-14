@@ -18,6 +18,8 @@ import { multiplierText } from '../../lib/posCatalog';
 import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
+import { useLanguage } from './terminalLanguage';
+
 export const ALL = 'all';
 
 /** Satış ekranındaki kategori düzeni: kökler, alt kategorileri ve gizliler. */
@@ -158,7 +160,8 @@ export function CategoryRail({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
-  const all = [{ id: ALL, name: 'Tümü', color: ds.ink3 }, ...categories.map((c) => ({ id: c.id, name: c.name, color: colors.get(c.id)! }))];
+  const { t } = useLanguage();
+  const all = [{ id: ALL, name: t('Tümü', 'All'), color: ds.ink3 }, ...categories.map((c) => ({ id: c.id, name: c.name, color: colors.get(c.id)! }))];
   return (
     <Box
       component="nav"
@@ -213,6 +216,7 @@ export function CategoryRail({
 
 export function CatalogPane({
   items,
+  showImages = true,
   allItems,
   colors,
   categoryNames,
@@ -236,6 +240,7 @@ export function CatalogPane({
   onDetail,
 }: {
   items: SaleItem[];
+  showImages?: boolean;
   allItems: SaleItem[];
   colors: ReadonlyMap<string, string>;
   categoryNames: ReadonlyMap<string, string>;
@@ -269,6 +274,7 @@ export function CatalogPane({
   const cancelPress = () => clearTimeout(press.current.timer);
   // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
   const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
+  const { t } = useLanguage();
   const fallback = ds.line2;
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -332,6 +338,8 @@ export function CatalogPane({
           const kg = item.saleUnit === 'KG';
           const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
           const soldOut = !!item.soldOut;
+          const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
+            : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
           const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
           return (
             <Box component="li" key={item.id} sx={{ position: 'relative' }}>
@@ -375,7 +383,7 @@ export function CatalogPane({
                     : undefined
                 }
                 disabled={readOnly || soldOut}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
                 aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
@@ -411,7 +419,7 @@ export function CatalogPane({
                   </Box>
                 )}
                 <Box>
-                  {item.imageUrl && (
+                  {showImages && item.imageUrl && (
                     <Box sx={{ mb: 0.75 }}>
                       <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
                     </Box>
@@ -421,6 +429,7 @@ export function CatalogPane({
                   >
                     {item.name}
                   </Typography>
+                  {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
                   {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
                       {[cat, item.code].filter(Boolean).join(' · ')}
@@ -488,7 +497,7 @@ export function CatalogPane({
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={onKey}
-          placeholder="Ürün adı, kodu ya da barkod"
+          placeholder={t('Ürün adı, kodu ya da barkod', 'Name, code or barcode')}
           autoComplete="off"
           slotProps={{
             htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },

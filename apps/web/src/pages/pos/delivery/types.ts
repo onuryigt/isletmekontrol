@@ -1,0 +1,53 @@
+import type { UnitSelection } from '../../../lib/pos';
+
+export interface Line extends UnitSelection { menuItemId: string; quantity: number }
+export type Address = { id: string; address: string; note: string; location: string; expiresAt: string };
+export interface Customer {
+  id: string; name: string; kind: string; phone: string; addresses: Address[];
+  last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number } };
+}
+export type Staff = { membershipId: string; name: string };
+export type Branch = { phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
+export type Platform = { platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; mappings: { code: string; itemId: string }[] };
+export type Product = { id: string; name: string; imageUrl?: string };
+export type QrProduct = { itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string };
+export type Style = { published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
+export interface Panel {
+  labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; staff: Staff[];
+  platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
+  targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
+}
+export type Shift = Staff & { id: string; cash: number; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export type Order = {
+  id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
+  collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressNote?: string; note?: string;
+  scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; kitchenAt?: string; kitchenDue?: string;
+  courier: string; shiftId?: string; reason?: string; nextActions: string[]; reasons: string[];
+  lines: { name: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
+};
+export interface Board {
+  labels: Record<string, string>; counts: Record<string, number>; orders: Order[]; couriers: Shift[]; staff: Staff[];
+  platforms: { platform: string; state: string }[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
+  closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
+  channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
+}
+export interface Inbox {
+  orderBellIds?: string[];
+  bell: boolean; tables: { id: string; name: string }[];
+  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
+  requests: { id: string; name: string; number: number; table: string; selection: Line }[];
+}
+export interface QrReport {
+  hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null }[]; answerSeconds: number | null;
+  products: { name: string; views: number; bought: number; missedBp: number }[];
+}
+export interface Client {
+  get<T>(path: string): Promise<T>;
+  post<T>(path: string, body: unknown): Promise<T>;
+}
+export const statuses: Record<string, string> = { ALL: 'Tümü', PENDING: 'Bekleyen', PREPARING: 'Hazırlanıyor', ROAD: 'Yolda', DONE: 'Tamamlanan', CANCELLED: 'İptal', SCHEDULED: 'İleri tarihli', LATE: 'Geciken', ACCEPTED: 'Onaylandı', READY: 'Hazır', CALLED: 'Kurye çağrıldı', HANDOVER: 'Yolda', ARRIVED: 'Ulaştı', DELIVERED: 'Teslim edildi', FAILED: 'Teslim başarısız', REJECTED: 'Reddedildi' };
+export const payments: Record<string, string> = { ONLINE: 'Çevrimiçi ödendi', CASH: 'Kapıda nakit', CARD: 'Kapıda kart' };
+export const actions: Record<string, string> = { create: 'Alındı', approve: 'Onayla', prepared: 'Hazır', call: 'Kurye çağır', handover: 'Kuryeye teslim et', arrive: 'Ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal et', reject: 'Reddet' };
+export const carriers: Record<string, string> = { OWN: 'İşletme kuryesi', PLATFORM: 'Platform kuryesi', PICKUP: 'Gel-al', HESAP_KURYE: 'Hesap Kurye', MAXIJETT: 'MaxiJett' };
+export const panelPath = '/panel/satis-ekrani/paket/';
+export const when = (value: string, timezone: string) => new Date(value).toLocaleString('tr-TR', { timeZone: timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

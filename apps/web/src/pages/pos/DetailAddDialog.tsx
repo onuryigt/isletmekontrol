@@ -10,6 +10,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import type { SaleItem } from '../../lib/pos';
+import { MAX_QUANTITY } from '../../lib/posCatalog';
 import { NoteField } from './NoteEditor';
 import { displayNumberSx, Kbd, QtyStepper } from './ui';
 
@@ -51,7 +52,7 @@ export function DetailAddDialog({
           <NoteField value={note} onChange={setNote} presets={presets} autoFocus onSubmit={() => submit()} />
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 2.5 }}>
             <Typography fontWeight={700}>Adet</Typography>
-            <QtyStepper value={qty} onChange={setQty} min={1} max={999} label="Adet" size={52} />
+            <QtyStepper value={qty} onChange={setQty} min={1} max={MAX_QUANTITY} label="Adet" size={52} />
           </Stack>
           {error && (
             <Alert severity="error" sx={{ mt: 2 }}>

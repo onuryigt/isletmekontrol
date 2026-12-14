@@ -433,6 +433,7 @@ export const AUDIT_ACTIONS = {
   'pos.settings_updated': 'Satış ekranı ayarları değişti',
   'pos.profile_created': 'Terminal profili eklendi',
   'pos.profile_updated': 'Terminal profili değişti',
+  'pos.daily_limit': 'Günlük ürün sınırı değişti',
   'pos.stock_out': 'Ürün tükendi işaretlendi',
   'pos.stock_back': 'Tükendi işareti kaldırıldı',
   'pos.ticket_takeover': 'Adisyon devralındı',

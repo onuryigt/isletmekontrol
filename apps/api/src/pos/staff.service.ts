@@ -17,7 +17,8 @@ import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
-import type { TerminalCtx } from './pos-auth.service';
+import { sha256, type TerminalCtx } from './pos-auth.service';
+import { randomUUID } from 'node:crypto';
 
 const MANAGE = 'POS_MANAGE';
 const SELL = 'POS_SELL';
@@ -176,13 +177,7 @@ export class PosStaffService {
       }
       await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName } });
-      const expiresAt = now + SESSION_TTL_MS;
-      const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(p.pinHash), exp: expiresAt, i: now });
-      return {
-        sessionToken: token,
-        expiresAt: new Date(expiresAt),
-        staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName) },
-      };
+      return this.issue(tx, ctx, m, p.pinHash, now);
     }).then((r) => {
       // Hatalı deneme sayısı işlem içinde kaydedilsin diye hata işlem bittikten sonra atılır.
       if ('error' in r) throw r.error;
@@ -199,12 +194,14 @@ export class PosStaffService {
    */
   loginByPin(ctx: TerminalCtx, pin: string, now = Date.now()) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      // Paralel denemelerin aynı hata sayısını okuyup sınırı aşmasını önler.
+      await tx.$queryRaw`SELECT id FROM pos_terminals WHERE account_id = ${ctx.accountId}::uuid AND id = ${ctx.terminalId}::uuid FOR UPDATE`;
       const term = await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { directPinFails: true, directPinLockedUntil: true } });
       if (term?.directPinLockedUntil && term.directPinLockedUntil.getTime() > now) {
         return { error: directLocked(term.directPinLockedUntil) };
       }
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
-      const pins = await tx.posStaffPin.findMany();
+      const pins = await tx.posStaffPin.findMany({ where: { accountId: ctx.accountId } });
       const members = pins.length ? (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch)) : [];
       const memberOf = new Map(members.map((m) => [m.membershipId, m]));
       const candidates = pins.filter((p) => memberOf.has(p.membershipId) && !(p.lockedUntil && p.lockedUntil.getTime() > now) && (p.pinLength === null || p.pinLength === pin.length));
@@ -227,12 +224,23 @@ export class PosStaffService {
       const m = memberOf.get(p.membershipId)!;
       await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now), ...(p.pinLength === null ? { pinLength: pin.length } : {}) } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName, directPinFails: 0, directPinLockedUntil: null } });
-      const expiresAt = now + SESSION_TTL_MS;
-      const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: p.membershipId, v: pinVersion(p.pinHash), exp: expiresAt, i: now });
-      return { sessionToken: token, expiresAt: new Date(expiresAt), staff: { membershipId: p.membershipId, name: m.fullName, initials: initialsOf(m.fullName) } };
+      return this.issue(tx, ctx, m, p.pinHash, now);
     }).then((r) => {
       if ('error' in r) throw r.error;
       return r;
     });
+  }
+
+  async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number) {
+    const membershipId = m.membershipId;
+    const expiresAt = now + SESSION_TTL_MS;
+    const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, i: now, nonce: randomUUID() });
+    await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
+    await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
+    return {
+      sessionToken: token,
+      expiresAt: new Date(expiresAt),
+      staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName) },
+    };
   }
 }

@@ -47,6 +47,7 @@ export interface StaffSessionClaims {
   exp: number;
   /** D1-13: veriliş anı (ms). Eski jetonlarda yok: `exp - SESSION_TTL_MS` sayılır. */
   i?: number;
+  nonce?: string;
 }
 
 /** Jetonun veriliş anı (eski jetonlarda bitişten geriye). */

@@ -4,7 +4,8 @@
  * sayfası, masa planı ↔ adisyon geçişi, masa açma (kişi sayısı, müşteri
  * adı), çoklu adisyon seçimi, masa temizleme burada.
  */
-import { Alert, Snackbar } from '@mui/material';
+import { DeliveryScreen, ServiceNotices } from './delivery/DeliveryScreen';
+import { Alert, Button, Snackbar } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -15,11 +16,14 @@ import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { FloorScreen } from './FloorScreen';
-import { useIdleLock, useOnline } from './hooks';
+import { useIdleHold, useIdleLock, useOnline } from './hooks';
 import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
+import { useLanguage } from './terminalLanguage';
+import { TerminalTools } from './TerminalTools';
+import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
 import { readCachedPackage } from '../../lib/posTerminal';
@@ -53,6 +57,7 @@ export function TerminalApp({
 }) {
   const ds = useDs();
   const online = useOnline();
+  const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
   const settings = cfg.settings;
@@ -77,6 +82,13 @@ export function TerminalApp({
     });
   }, [cfg.version, tableSales, settings.quickSales]);
 
+  const [occupied, setOccupied] = useState(false);
+  const [startShift, setStartShift] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.work().then(w => { if (active && w.start) setStartShift(true); }, onFatal);
+    return () => { active = false; };
+  }, [api, onFatal]);
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'info'; text: string } | null>(null);
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
@@ -165,6 +177,7 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
+  useIdleHold(historyOpen || !!opening || !!chooser || openBusy);
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
   const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
@@ -173,15 +186,24 @@ export function TerminalApp({
     const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: null, adisyon: null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
   }, [historyOpen, hFilter, hDetail, tz]);
+  // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
+  const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!historyOpen) return;
+    let active = true;
+    setMethods(readCachedPackage(home.terminal.id)?.paymentMethods ?? []);
+    void api.menu().then(pkg => {
+      if (active) setMethods(pkg.paymentMethods);
+    }, err => { if (active) onFatal(err); });
+    return () => { active = false; };
+  }, [historyOpen, home.terminal.id, api, onFatal]);
   const historyOptions = useMemo(
     () => ({
       staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
       tables: (floor.floor?.areas ?? []).flatMap((a) => a.tables.map((t) => ({ id: t.id, name: `${a.name} · ${t.name}` }))),
-      methods: (readCachedPackage(home.terminal.id)?.paymentMethods ?? []).map((m) => ({ id: m.id, name: m.name })),
+      methods,
     }),
-    // Yöntemler önbellekteki paketten; ekran açılınca güncel olanı okunur.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [home, floor.floor, historyOpen],
+    [home, floor.floor, methods],
   );
   const loadReceipts = useCallback(
     (q: string) =>
@@ -214,11 +236,21 @@ export function TerminalApp({
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
+  if (['/satis/paket', '/m/kurye'].includes(window.location.pathname)) {
+    return <DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} />;
+  }
+
   return (
     <PosShellContext.Provider value={shell}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
+      <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
+      {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
+        action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
+        {tr('Mesaiyi başlat?', 'Start shift?')} <Button onClick={() => setStartShift(false)}>{tr('Sonra', 'Later')}</Button>
+      </Alert>}
+      <ServiceNotices api={api} onFatal={onFatal}>
       {view.kind === 'floor' ? (
-        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}
@@ -226,7 +258,7 @@ export function TerminalApp({
             staffInitials={session.staff.initials}
             openCount={openCount}
             online={online}
-            modeLabel={cfg.profile ? `Masalar · ${cfg.profile.name}` : 'Masalar'}
+            modeLabel={tr('Masalar', 'Tables') + (cfg.profile ? ' · ' + cfg.profile.name : '')}
             liveStatus={live.status}
             onOpenTickets={() => undefined}
             onRecent={settings.quickSales ? goQuick : () => undefined}
@@ -246,9 +278,11 @@ export function TerminalApp({
             onClean={(t) => void clean(t)}
             onQuick={settings.quickSales ? goQuick : undefined}
           />
+          <TerminalTools api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
         <SaleScreen
+          onOccupied={setOccupied}
           key={view.key}
           api={api}
           session={session}
@@ -263,6 +297,7 @@ export function TerminalApp({
           onFloor={tableSales ? goFloor : undefined}
         />
       )}
+      </ServiceNotices>
       {opening && (
         <GuestDialog
           open

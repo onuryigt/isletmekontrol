@@ -6,6 +6,7 @@
  *  - POST   /pos/session/pin      ad seçmeden PIN'le giriş
  *  - GET    /pos/receipts         önceki (kapanmış) adisyonlar, sayfalı ve süzgeçli
  *  - GET    /pos/receipts/:id     önceki adisyonun detayı
+ *  - PUT    /pos/daily-limits/:itemId  haftanın günlerine göre şube satış sınırı
  * Panel:
  *  - PUT    /pos/payment-methods/order  ödeme yöntemlerinin sırası
  */
@@ -16,7 +17,8 @@ import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
 import { PosPaymentMethodsService } from './payment-methods.service';
 import { PosAuthService } from './pos-auth.service';
-import { DirectPinLoginDto, ReceiptQueryDto } from './pos-d1a.dto';
+import { PosDailyLimitsService } from './daily-limits.service';
+import { DailyLimitDto, DirectPinLoginDto, ReceiptQueryDto } from './pos-d1a.dto';
 import { ReorderDto } from './pos.dto';
 import { PosReceiptsService } from './receipts.service';
 import { PosStaffService } from './staff.service';
@@ -28,6 +30,7 @@ export class PosD1aTerminalController {
     private readonly auth: PosAuthService,
     private readonly staff: PosStaffService,
     private readonly receipts: PosReceiptsService,
+    private readonly limits: PosDailyLimitsService,
   ) {}
 
   /** Oturumu bitirir; aynı jetonla tekrar çağrılabilir (çevrimdışı kilitten sonra kuyruktan). */
@@ -43,6 +46,12 @@ export class PosD1aTerminalController {
   async directLogin(@Headers('authorization') authorization: string | undefined, @Body() dto: DirectPinLoginDto) {
     const ctx = await this.auth.terminal(authorization);
     return this.staff.loginByPin(ctx, dto.pin);
+  }
+
+  @Put('daily-limits/:itemId')
+  async setLimit(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Param('itemId', new ParseUUIDPipe()) itemId: string, @Body() dto: DailyLimitDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.limits.save(ctx, itemId, dto.limits);
   }
 
   @Get('receipts')

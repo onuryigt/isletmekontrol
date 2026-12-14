@@ -18,13 +18,13 @@ const data: PosPaymentMethodsResponse = {
   methods: [
     { id: 'pm1', kind: 'CASH', kindLabel: 'Nakit', name: 'Nakit', sortOrder: 0, archived: false, closingLine: null, ...flags, showChangeCalculator: true },
     { id: 'pm2', kind: 'CARD', kindLabel: 'Kart', name: 'Kredi kartı', sortOrder: 1, archived: false, closingLine: null, ...flags, fastPayment: true, shortcut: 'F3' },
-    { id: 'pm3', kind: 'MEAL_CARD', kindLabel: 'Yemek kartı', name: 'Multinet', sortOrder: 2, archived: false, closingLine: null, ...flags },
+    { id: 'pm3', kind: 'MEAL_CARD', kindLabel: 'Yemek kartı', name: 'Örnek kart', sortOrder: 2, archived: false, closingLine: null, ...flags },
   ],
   closingLines: [],
 };
 const routes = (extra: Record<string, unknown> = {}) => ({
   ...signedInRoutes(access()),
-  'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }],
+  'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Deneme İşletmesi' }],
   'GET /pos/payment-methods': data,
   ...extra,
 });
@@ -36,11 +36,11 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
     const table = await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
     expect(within(table).getByText('Hızlı ödeme')).toBeInTheDocument();
     expect(within(table).getByText('Tuş F3')).toBeInTheDocument();
-    const handle = within(table).getByRole('button', { name: 'Multinet: sırasını değiştir' });
+    const handle = within(table).getByRole('button', { name: 'Örnek kart: sırasını değiştir' });
     handle.focus();
     await user.keyboard(' ');
     await user.keyboard('{ArrowUp}{ArrowUp}');
-    expect(screen.getByText('Multinet: 1. sıra, toplam 3.')).toBeInTheDocument();
+    expect(screen.getByText('Örnek kart: 1. sıra, toplam 3.')).toBeInTheDocument();
     await user.keyboard(' ');
     await waitFor(() => expect(api.find('PUT', '/pos/payment-methods/order')).toHaveLength(1));
     expect(api.find('PUT', '/pos/payment-methods/order')[0].body).toEqual({ businessId: BUSINESS_ID, ids: ['pm3', 'pm1', 'pm2'] });
@@ -57,7 +57,7 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
           ++calls === 1 ? reply(409, { statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: 'F5 tuşu "Havale" yöntemine verilmiş.' }) : { id: 'pm3', ...req.body },
       }),
     });
-    await user.click(await screen.findByRole('button', { name: 'Multinet yöntemini düzenle' }));
+    await user.click(await screen.findByRole('button', { name: 'Örnek kart yöntemini düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
     await user.click(within(dialog).getByRole('switch', { name: 'Hızlı ödeme' }).closest('label')!.querySelector('input')!);
     await user.click(within(dialog).getByLabelText('Kısayol tuşu'));

@@ -1,4 +1,6 @@
 /** Satış ekranının üst çubuğu. */
+import WifiIcon from '@mui/icons-material/Wifi';
+import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
 import LockIcon from '@mui/icons-material/Lock';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutline';
@@ -55,6 +57,7 @@ export function TopBar({
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
+  const { t } = useLanguage();
   return (
     <Box
       component="header"
@@ -66,8 +69,8 @@ export function TopBar({
         minHeight: 60,
         bgcolor: ds.surface,
         borderBottom: `1px solid ${ds.line}`,
-        flexWrap: { xs: 'wrap', md: 'nowrap' },
-        py: { xs: 0.75, md: 0 },
+        flexWrap: 'wrap',
+        py: 0.75,
       }}
     >
       <Box sx={{ minWidth: 0, mr: 'auto' }}>
@@ -79,11 +82,12 @@ export function TopBar({
         </Typography>
       </Box>
       {shell?.status && <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} />}
+      {!shell?.status && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
       {!shell?.status && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
-            Çevrimdışı
+            {t('Çevrimdışı', 'Offline')}
           </Typography>
         </Stack>
       )}
@@ -91,18 +95,19 @@ export function TopBar({
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
-            Yeniden bağlanıyor
+            {t('Yeniden bağlanıyor', 'Reconnecting')}
           </Typography>
         </Stack>
       )}
+      <Button href="/satis/paket" color="inherit">{t('Paket servis', 'Delivery')}</Button>
       {onFloor && (
         <Button variant="contained" color="inherit" onClick={onFloor} startIcon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" sx={{ whiteSpace: 'nowrap', flex: 'none' }}>
-          Masalar
+          {t('Masalar', 'Tables')}
         </Button>
       )}
       {onStockOut && (
         <Button variant="outlined" color="inherit" onClick={onStockOut} startIcon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none' }}>
-          Tükendi
+          {t('Tükendi', 'Sold out')}
         </Button>
       )}
       {!hideTicketButtons && (
@@ -118,10 +123,10 @@ export function TopBar({
         }
         sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none' }}
       >
-        Bekleyenler ({openCount})
+        {t('Bekleyenler', 'Open tickets')} ({openCount})
       </Button>
       <Button variant="outlined" color="inherit" onClick={onRecent} startIcon={<HistoryIcon />} sx={{ borderColor: ds.line2, whiteSpace: 'nowrap', flex: 'none', ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }}>
-        Son satışlar
+        {t('Son satışlar', 'Recent sales')}
       </Button>
         </>
       )}
@@ -129,7 +134,7 @@ export function TopBar({
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
-            Kasiyer
+            {t('Kasiyer', 'Cashier')}
           </Typography>
           <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 160 }} aria-label={`Kasiyer: ${staffName}`}>
             {staffName}
@@ -139,8 +144,8 @@ export function TopBar({
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
-      <Button variant="contained" onClick={onLock} startIcon={<LockIcon />} aria-label="Ekranı kilitle">
-        Kilitle
+      <Button variant="contained" onClick={onLock} startIcon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')}>
+        {t('Kilitle', 'Lock')}
       </Button>
       {shell && <MoreMenu />}
     </Box>

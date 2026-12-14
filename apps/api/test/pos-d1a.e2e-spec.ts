@@ -48,6 +48,7 @@ describe('D1a satış ekranı', () => {
     await db.connect();
     A = await signup(app, 'D1a Kafe');
     B = await signup(app, 'Başka Kafe');
+    await api(B, B).put('/modules/POS').send({ enabled: true }).expect(200);
     await api(A).put('/modules/POS').send({ enabled: true }).expect(200);
     cashier = await invite('Personel', [{ branchId: A.branchId }], 'Ayşe Kasa');
     waiter = await invite('Personel', [{ branchId: A.branchId }], 'Burak Garson');
@@ -73,7 +74,6 @@ describe('D1a satış ekranı', () => {
     const old = await login(deviceToken, cashier.membershipId, '2580');
     const T = terminal(deviceToken, old);
     const t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
-    await new Promise((r) => setTimeout(r, 5));
     const res = await del(old).expect(200);
     expect(res.body).toEqual({ ok: true, ended: true });
     const after = await T.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'ADD_ITEM', menuItemId: itemId }).expect(401);
@@ -138,7 +138,8 @@ describe('D1a satış ekranı', () => {
     // Liste yalnız bu işletmenin yöntemleri; personel sıralayamaz.
     await api(A).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [meal.id, randomUUID()] }).expect(400);
     await api(cashier).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [cash.id] }).expect(403);
-    await api(B, B).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [cash.id] }).expect(403);
+    await api(B, B).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids: [cash.id] }).expect(404);
+    await api(B, B).put('/pos/payment-methods/order').send({ businessId: B.businessId, ids: [cash.id] }).expect(400);
 
     await api(A).patch(`/pos/payment-methods/${card.id}`).send({ fastPayment: true, shortcut: 'F3' }).expect(200);
     const clash = await api(A).patch(`/pos/payment-methods/${meal.id}`).send({ shortcut: 'F3' }).expect(409);
@@ -177,17 +178,11 @@ describe('D1a satış ekranı', () => {
   });
 
   it('D1-2: önceki adisyonlar sayfalı; tarih, personel, yöntem, masa ve durum süzgeçleri; detayda olaylar ve ödemeler', async () => {
-    await db.query(`DELETE FROM pos_ticket_events WHERE account_id = $1`, [A.accountId]);
-    await db.query(`DELETE FROM pos_ticket_payments WHERE account_id = $1`, [A.accountId]);
-    await db.query(`DELETE FROM pos_ticket_lines WHERE account_id = $1`, [A.accountId]);
-    await db.query(`DELETE FROM pos_tickets WHERE account_id = $1`, [A.accountId]);
     const s1 = await login(deviceToken, cashier.membershipId, '2580');
     const s2 = await login(deviceToken, waiter.membershipId, '736912');
     const made: any[] = [];
     for (let i = 0; i < 6; i++) made.push(await sale(s1, i % 2 ? card : cash, i + 1));
     made.push(await sale(s2, meal));
-    // İki gün önce kapanmış bir satış.
-    await db.query(`UPDATE pos_tickets SET closed_at = (now() AT TIME ZONE 'UTC') - interval '2 days' WHERE id = $1`, [made[0].id]);
     // İptal edilen adisyon.
     const T = terminal(deviceToken, s1);
     let x = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
@@ -195,34 +190,41 @@ describe('D1a satış ekranı', () => {
     x = (await cmd(T, x, { type: 'REMOVE_LINE', lineId: x.lines[0].id })).ticket;
     await cmd(T, x, { type: 'DISCARD' });
 
+    // Sabit günler. Sıralamanın ikinci anahtarı adisyon numarası.
+    await db.query(`UPDATE pos_tickets SET closed_at = CASE WHEN id = $1 THEN TIMESTAMP '2026-11-09 10:00:00'
+      ELSE TIMESTAMP '2026-11-11 10:00:00' END WHERE account_id = $2 AND id = ANY($3::uuid[])`, [made[0].id, A.accountId, [...made.map(t => t.id), x.id]]);
     const R = terminal(deviceToken, s1);
-    const p1 = (await R.get('/pos/receipts').query({ pageSize: 5 }).expect(200)).body;
+    const history = (q: object) => R.get('/pos/receipts').query({ from: '2026-11-09', to: '2026-11-11', ...q });
+    const p1 = (await history({ pageSize: 5 }).expect(200)).body;
     expect(p1).toMatchObject({ page: 1, pageSize: 5, total: 8, pages: 2 });
     expect(p1.rows).toHaveLength(5);
     expect(p1.rows[0]).toEqual(expect.objectContaining({ number: expect.any(Number), tableName: null, productTotal: expect.any(Number), total: expect.any(Number), paymentTotal: expect.any(Number), paymentDiff: 0 }));
     expect(p1.rows.find((r: any) => r.status === 'PAID').items[0]).toMatchObject({ name: 'Çay' });
-    const p2 = (await R.get('/pos/receipts').query({ pageSize: 5, page: 2 }).expect(200)).body;
+    const p2 = (await history({ pageSize: 5, page: 2 }).expect(200)).body;
     expect(p2.rows).toHaveLength(3);
     expect(new Set([...p1.rows, ...p2.rows].map((r: any) => r.id)).size).toBe(8);
     expect(p1.summary).toMatchObject({ paidCount: 7 });
 
-    // Tarih: yalnız bugün → iki gün önceki yok.
+    // Yalnız bitiş günündeki satışlar.
     const today = p1.to;
-    const onlyToday = (await R.get('/pos/receipts').query({ from: today, to: today }).expect(200)).body;
+    const onlyToday = (await history({ from: today, to: today }).expect(200)).body;
     expect(onlyToday.total).toBe(7);
     expect(onlyToday.rows.some((r: any) => r.id === made[0].id)).toBe(false);
     const twoDaysAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 10);
-    const old = (await R.get('/pos/receipts').query({ from: twoDaysAgo, to: twoDaysAgo }).expect(200)).body;
+    const old = (await history({ from: twoDaysAgo, to: twoDaysAgo }).expect(200)).body;
     expect(old.rows.map((r: any) => r.id)).toEqual([made[0].id]);
     // Personel, yöntem, durum, masa (masasız), numara.
-    expect((await R.get('/pos/receipts').query({ staff: waiter.membershipId }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([made[6].id]);
-    expect((await R.get('/pos/receipts').query({ method: card.id }).expect(200)).body.total).toBe(3);
-    expect((await R.get('/pos/receipts').query({ status: 'CANCELLED' }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([x.id]);
-    expect((await R.get('/pos/receipts').query({ table: 'QUICK' }).expect(200)).body.total).toBe(8);
-    expect((await R.get('/pos/receipts').query({ table: randomUUID() }).expect(200)).body.total).toBe(0);
-    expect((await R.get('/pos/receipts').query({ number: made[3].number }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([made[3].id]);
-    await R.get('/pos/receipts').query({ from: '13-12-2026' }).expect(400);
-    await R.get('/pos/receipts').query({ pageSize: 500 }).expect(400);
+    expect((await history({ staff: waiter.membershipId }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([made[6].id]);
+    expect((await history({ method: card.id }).expect(200)).body.total).toBe(3);
+    const cancelled = (await history({ status: 'CANCELLED' }).expect(200)).body;
+    expect(cancelled.rows.map((r: any) => r.id)).toEqual([x.id]);
+    expect(cancelled.summary).toEqual({ paidCount: 0, total: 0, paidTotal: 0 });
+    expect((await history({ table: 'QUICK' }).expect(200)).body.total).toBe(8);
+    expect((await history({ table: randomUUID() }).expect(200)).body.total).toBe(0);
+    expect((await history({ number: made[3].number }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([made[3].id]);
+    await history({ from: '13-12-2026' }).expect(400);
+    await history({ from: '2026-02-30' }).expect(400);
+    await history({ pageSize: 500 }).expect(400);
 
     // Detay: açan/kapatan, ödemeler, olaylar, çıkarılan kalemler; yetkiye göre işlemler.
     const d = (await R.get(`/pos/receipts/${made[2].id}`).expect(200)).body;
@@ -242,7 +244,100 @@ describe('D1a satış ekranı', () => {
     await api(A).put(`/pos/staff/${owner.membershipId}/pin`).send({ pin: '5172' }).expect(200);
     const ks = await login(kt.deviceToken, owner.membershipId, '5172');
     await terminal(kt.deviceToken, ks).get(`/pos/receipts/${made[2].id}`).expect(404);
-    expect((await terminal(kt.deviceToken, ks).get('/pos/receipts').expect(200)).body.total).toBe(0);
+    expect((await terminal(kt.deviceToken, ks).get('/pos/receipts').query({ from: p1.from, to: p1.to }).expect(200)).body.total).toBe(0);
     await terminal(deviceToken).get('/pos/receipts').expect(401);
+  });
+
+  it('D1-2/11/13, A·S-06: aynı PIN iki hesapta bağımsız, yabancı oturum ve adisyon kullanılamaz', async () => {
+    const other = await invite('Şube Müdürü', [{ branchId: B.branchId }], 'İkinci Yönetici', B);
+    await api(B, B).put(`/pos/staff/${other.membershipId}/pin`).send({ pin: '2580' }).expect(200);
+    const b = await pairedTerminal(B, B.branchId);
+    const direct = async (token: string) => (await terminal(token).post('/pos/session/pin').send({ pin: '2580' }).expect(200)).body;
+    const aSession = await direct(deviceToken);
+    const bSession = await direct(b.deviceToken);
+    expect(aSession.staff.membershipId).toBe(cashier.membershipId);
+    expect(bSession.staff.membershipId).toBe(other.membershipId);
+    const foreign = terminal(b.deviceToken, bSession.sessionToken);
+    expect((await del(bSession.sessionToken).expect(200)).body.ended).toBe(false);
+    await foreign.get('/pos/session').expect(200);
+    await terminal(deviceToken, bSession.sessionToken).get('/pos/receipts').expect(401);
+    const t = await sale(aSession.sessionToken, cash);
+    await foreign.get('/pos/receipts/' + t.id).expect(404);
+    expect((await foreign.get('/pos/receipts').expect(200)).body.total).toBe(0);
+    await foreign.put('/pos/daily-limits/' + itemId).send({ limits: Array(7).fill(1) }).expect(404);
+    const local = terminal(deviceToken, aSession.sessionToken);
+    await local.post('/pos/terminal/logout').expect(200);
+    await local.get('/pos/session').expect(401);
+    await foreign.get('/pos/session').expect(200);
+  });
+
+  it('D1-2: açık adisyon geçmişten okunamaz, kapanınca eski ve yeni fiyat ile neden görünür', async () => {
+    const T = terminal(deviceToken, await login(deviceToken, manager.membershipId, '4826'));
+    let t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    await T.get('/pos/receipts/' + t.id).expect(404);
+    t = (await cmd(T, t, { type: 'ADD_ITEM', menuItemId: itemId })).ticket;
+    t = (await cmd(T, t, { type: 'PRICE_OVERRIDE', lineId: t.lines[0].id, unitPrice: 1800, reason: 'Fiyat hatalı' })).ticket;
+    await cmd(T, t, { type: 'PAY', paymentMethodId: cash.id, tendered: 1800 });
+    const d = (await T.get('/pos/receipts/' + t.id).expect(200)).body;
+    expect(d.priceChanges).toMatchObject([{ type: 'PRICE_OVERRIDE', payload: { from: 1500, to: 1800, reason: 'Fiyat hatalı' } }]);
+  });
+
+  it('A·S-04: yeni sipariş zili yalnız açık ayarda ve siparişin hesabında çalışır', async () => {
+    const path = '/pos/terminal/delivery';
+    const T = terminal(deviceToken, await login(deviceToken, manager.membershipId, '4826'));
+    const device = await pairedTerminal(B, B.branchId, 'Zil deneme');
+    const second = await invite('Şube Müdürü', [{ branchId: B.branchId }], 'Zil denetimi', B);
+    await api(B, B).put('/pos/staff/' + second.membershipId + '/pin').send({ pin: '8263' }).expect(200);
+    const U = terminal(device.deviceToken, await login(device.deviceToken, second.membershipId, '8263'));
+    const { id } = (await T.post(path + '/orders').send({
+      clientOpId: randomUUID(), orderType: 'TAKEAWAY', paymentChannel: 'CASH', items: [{ menuItemId: itemId, quantity: 1 }],
+    }).expect(201)).body;
+    expect((await T.get(path + '/inbox').expect(200)).body.orderBellIds).toEqual([]);
+    for (const account of [A, B]) {
+      await api(account, account).put('/pos/settings').send({ businessId: account.businessId, settings: { orderBell: true } }).expect(200);
+    }
+    expect((await T.get(path + '/inbox').expect(200)).body.orderBellIds).toEqual([id]);
+    expect((await U.get(path + '/inbox').expect(200)).body.orderBellIds).toEqual([]);
+  });
+
+  it('A·S-06: günlük sınır yetki ister, iki terminal son ürünü paylaşamaz, çıkarma hakkı geri verir', async () => {
+    const T = terminal(deviceToken, await login(deviceToken, manager.membershipId, '4826'));
+    const second = await pairedTerminal(A, A.branchId, 'Sınır kasası');
+    const U = terminal(second.deviceToken, await login(second.deviceToken, cashier.membershipId, '2580'));
+    const id = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Sınırlı ürün', price: 500, taxRateBp: 1000 }).expect(201)).body.id;
+    const path = '/pos/daily-limits/' + id;
+    const limits = Array(7).fill(1);
+    await U.put(path).send({ limits }).expect(403);
+    await T.put(path).send({ limits: [1] }).expect(400);
+    await T.put(path).send({ limits: [...limits.slice(1), -1] }).expect(400);
+    await T.put(path).send({ limits }).expect(200);
+    const item = async () => (await U.get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === id);
+    expect(await item()).toMatchObject({ dailyLimits: limits, dailyRemaining: 1, soldOut: false });
+    const clients = [T, U];
+    const tickets = await Promise.all(clients.map(async c => (await c.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket));
+    const added = await Promise.all(clients.map((c, i) => c.post('/pos/tickets/' + tickets[i].id + '/commands').send({
+      type: 'ADD_ITEM', clientOpId: randomUUID(), version: tickets[i].version, menuItemId: id,
+    })));
+    expect(added.map(r => r.status).sort()).toEqual([200, 400]);
+    expect(added.find(r => r.status === 400)!.body.code).toBe('POS_ITEM_UNAVAILABLE');
+    expect(await item()).toMatchObject({ dailyRemaining: 0, soldOut: true });
+    const k = added.findIndex(r => r.status === 200);
+    const t = added[k].body.ticket;
+    await cmd(clients[k], t, { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity: 2 }, 400);
+    await cmd(clients[k], t, { type: 'REMOVE_LINE', lineId: t.lines[0].id });
+    expect(await item()).toMatchObject({ dailyRemaining: 1, soldOut: false });
+    await T.put(path).send({ limits: Array(7).fill(20) }).expect(200);
+    const open = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    const full = (await cmd(T, open, { type: 'ADD_ITEM', menuItemId: id, quantity: 20 })).ticket;
+    expect((await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id }, 400)).code).toBe('POS_ITEM_UNAVAILABLE');
+    // Dünkü açık adisyon bugünkü hakkı tüketmez, yeni ürün eski satırla birleşmez.
+    await db.query("UPDATE pos_ticket_lines SET created_at = created_at - interval '1 day' WHERE account_id = $1 AND id = $2", [A.accountId, full.lines[0].id]);
+    expect(await item()).toMatchObject({ dailyRemaining: 20, soldOut: false });
+    expect((await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id })).ticket.lines).toHaveLength(2);
+    expect(await item()).toMatchObject({ dailyRemaining: 19, soldOut: false });
+    await T.put('/pos/stock-outs').send({ menuItemId: id, out: true }).expect(200);
+    await T.put(path).send({ limits: Array(7).fill(0) }).expect(200);
+    expect((await item()).soldOut).toBe(true);
+    expect(await item()).not.toHaveProperty('dailyLimits');
   });
 });

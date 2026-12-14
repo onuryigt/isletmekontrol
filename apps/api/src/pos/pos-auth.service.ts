@@ -128,13 +128,14 @@ export class PosAuthService {
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) return { ok: true, ended: false };
     const at = issuedAt(claims);
     if (term.sessionsValidAfter && term.sessionsValidAfter.getTime() >= at) return { ok: true, ended: false };
-    await this.db.run({ accountId: term.accountId }, (tx) =>
-      tx.posTerminal.updateMany({
+    const result = await this.db.run({ accountId: term.accountId }, async (tx) => {
+      await tx.posAccessGrant.deleteMany({ where: { accountId: term.accountId, terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', digest: sha256(String(session)) } });
+      return tx.posTerminal.updateMany({
         where: { id: term.terminalId, OR: [{ staffSessionsValidAfter: null }, { staffSessionsValidAfter: { lt: new Date(at) } }] },
         data: { staffSessionsValidAfter: new Date(at) },
-      }),
-    );
-    return { ok: true, ended: true };
+      });
+    });
+    return { ok: true, ended: result.count === 1 };
   }
 
   /** Terminal + personel oturumu. */
@@ -144,12 +145,14 @@ export class PosAuthService {
     const claims = verifyStaffSession(session, now);
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) throw noSession();
     if (sessionRevoked(claims, term.sessionsValidAfter)) throw noSession('Oturum kapatıldı. PIN ile yeniden giriş yapın.');
-    const member = await this.db.run({ accountId: term.accountId }, async (tx) =>
-      tx.membership.findUnique({
+    const member = await this.db.run({ accountId: term.accountId }, async (tx) => {
+      const grant = await tx.posAccessGrant.findFirst({ where: { digest: sha256(String(session)), terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', expiresAt: { gt: new Date(now) } } });
+      if (!grant) throw noSession();
+      return tx.membership.findUnique({
         where: { id: claims.m },
         select: { id: true, status: true, userId: true, user: { select: { fullName: true } }, posStaffPin: { select: { pinHash: true } } },
-      }),
-    );
+      });
+    });
     if (!member || member.status !== 'ACTIVE' || !member.posStaffPin || pinVersion(member.posStaffPin.pinHash) !== claims.v) {
       throw noSession('Oturum geçersiz (PIN değişti ya da kişi pasif). Yeniden giriş yapın.');
     }

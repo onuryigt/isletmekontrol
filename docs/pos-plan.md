@@ -855,6 +855,9 @@ Sale → rapor" zinciri.
 - **Kabul:** kuruş kaybı olmadan bölme (kalan kuruş son parçaya);
   geçmeyen kart ödemesi fişi kapatmaz ve ciroya girmez; iade stoğu
   (`restockReturns`) ve sadakati geri alır; cari ödemede cari bakiyesi artar.
+  D1-4 ve D1-10 korunur. Yöntemler paneldeki sırada görünür. Hızlı yöntem
+  tek dokunuşta ya da kendi kısayoluyla tam tutarı alır. F2, F4 ve F6
+  ayrılmıştır. Cihaz onayı gerekiyorsa satış başarılı yanıt gelince kapanır.
 - **Testler:** birim `split.spec.ts` (özellik tabanlı: toplamlar her zaman
   eşit), e2e `pos-payments`, `pos-refund`, `pos-split`; web ödeme ekranı.
 - **Bağımlılık:** POS-1; hesap bölme kaleme göre için POS-3.

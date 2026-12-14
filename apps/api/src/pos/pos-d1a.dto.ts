@@ -3,14 +3,14 @@
  * önceki adisyonlar süzgeci, PIN'le doğrudan giriş, ödeme yöntemi sırası.
  */
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
 /** GET /pos/receipts: kapanmış adisyonlar (tarih aralığı şubenin saat diliminde, uçlar dahil). */
 export class ReceiptQueryDto {
-  @IsOptional() @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) from?: string;
-  @IsOptional() @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) to?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) from?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) to?: string;
   /** Masa kimliği ya da `QUICK` (masasız satışlar). */
   @IsOptional() @ValidateIf((o: ReceiptQueryDto) => o.table !== 'QUICK') @IsUUID() table?: string;
   /** Personel (açan, garson ya da ödemeyi alan). */
@@ -22,6 +22,12 @@ export class ReceiptQueryDto {
   @IsOptional() @IsIn(['ALL', 'PAID', 'CANCELLED']) status?: 'ALL' | 'PAID' | 'CANCELLED';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(50) pageSize?: number;
+}
+
+export class DailyLimitDto {
+  @IsArray() @ArrayMinSize(7) @ArrayMaxSize(7)
+  @IsInt({ each: true }) @Min(0, { each: true }) @Max(99_999, { each: true })
+  limits!: number[];
 }
 
 /** POST /pos/session/pin: ad seçmeden PIN'le giriş. */

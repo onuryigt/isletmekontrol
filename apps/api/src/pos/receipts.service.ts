@@ -84,6 +84,7 @@ export class PosReceiptsService {
     const page = q.page ?? 1;
     const status = q.status === 'PAID' ? ['PAID' as const] : q.status === 'CANCELLED' ? ['CANCELLED' as const] : ['PAID' as const, 'CANCELLED' as const];
     const where: Prisma.PosTicketWhereInput = {
+      accountId: ctx.accountId,
       branchId: ctx.branchId,
       status: { in: status },
       closedAt: { gte: range.from, lt: range.to },
@@ -96,7 +97,7 @@ export class PosReceiptsService {
       const [total, rows, sums] = await Promise.all([
         tx.posTicket.count({ where }),
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
-        tx.posTicket.aggregate({ where: { ...where, status: 'PAID' }, _sum: { total: true, paidTotal: true }, _count: true }),
+        tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true }, _count: true }),
       ]);
       return {
         from: range.fromDay,
@@ -114,9 +115,9 @@ export class PosReceiptsService {
 
   detail(ctx: StaffCtx, id: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const t = await tx.posTicket.findUnique({ where: { id }, include: INCLUDE });
-      if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
-      const events = await tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: { createdAt: 'asc' }, take: 500 });
+      const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
+      if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const view = ticketView(t);
       const removed = t.lines
         .filter((l) => l.removedAt && !l.parentLineId)
@@ -126,10 +127,10 @@ export class PosReceiptsService {
         ...receiptRow(view),
         ticket: view,
         removedLines: removed,
-        events: events.map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload })),
+        events: events.map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
-          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload })),
+          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
         // İşlemler: tekrar yazdırma POS-6, yeniden açma POS-5 ile çalışır; düğmeler yetkiye göre görünür.
         can: { reprint: true, reopen: ctx.access.coversBranch('POS_MANAGE', branch) },
       };

@@ -172,7 +172,7 @@ describe('yerel kasa ajanı ve olay günlüğü', () => {
     });
 
     it('ajan susunca bir kez "koptu" bildirimi gider; kalp atışı gelince yeniden kurulur', async () => {
-      await db.query("UPDATE pos_agents SET last_heartbeat_at = now() - interval '45 minutes' WHERE source_id = $1", [agentSourceId]);
+      await db.query("UPDATE pos_agents SET last_heartbeat_at = (now() AT TIME ZONE 'UTC') - interval '45 minutes' WHERE source_id = $1", [agentSourceId]);
       const list = await api(A).get('/pos-hub/agents').expect(200);
       expect(list.body[0].status).toBe('DOWN');
       const r1 = await sync.checkAccount(A.accountId);
@@ -247,7 +247,7 @@ describe('yerel kasa ajanı ve olay günlüğü', () => {
   it('"koptu" eşiği "gecikti"den uzun olmalı; aşılınca bir kez bildirim gider', async () => {
     await api(A).patch(`/pos-hub/sources/${sourceId}`).send({ staleAfterMinutes: 60, downAfterMinutes: 30 }).expect(400);
     await api(A).patch(`/pos-hub/sources/${sourceId}`).send({ staleAfterMinutes: 60, downAfterMinutes: 120 }).expect(200);
-    await db.query("UPDATE sales_sources SET last_data_at = now() - interval '3 hours' WHERE id = $1", [sourceId]);
+    await db.query("UPDATE sales_sources SET last_data_at = (now() AT TIME ZONE 'UTC') - interval '3 hours' WHERE id = $1", [sourceId]);
     const r1 = await sync.checkAccount(A.accountId);
     expect(r1.down).toBe(1);
     await sync.checkAccount(A.accountId);
