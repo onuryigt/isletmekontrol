@@ -161,11 +161,11 @@ Kimliğin harfi incelemeyi gösterir:
 | 20 | A·S-05 | Hızlı satış (masasız) ekranı | POS-1/1b | biz |
 | 21 | A·S-06 | Adisyon ekranı: ürün ızgarası, kategori, arama, ekran klavyesi | POS-1/1b | Kardo |
 | 22 | A·S-07 | Adisyon başlığı (kişi, açılış, masa süresi, son sipariş, ürün adedi) | POS-1/1b | Kardo |
-| 23 | A·S-08 | Ürün detay penceresi (not, ön tanımlı not, adet) | POS-1/1b | Kardo |
+| 23 | A·S-08 | Ürün detay penceresi (not, ön tanımlı not, adet) | POS-1/1b | biz (D1a) |
 | 24 | A·S-09 | Toplu giriş (Kardo 25 sınırı) | POS-1/1b | biz |
 | 25 | A·S-10 | Kg / tartı | POS-1/1b | Kardo |
 | 26 | A·S-11 | Önceki Adisyonlar (`/receipt_history`) | POS-1/1b | Kardo |
-| 27 | A·S-12 | Tek dokunuşla tam ödeme (payAllWithPm) | POS-1/1b | Kardo |
+| 27 | A·S-12 | Tek dokunuşla tam ödeme (payAllWithPm) | POS-1/1b | biz (D1a) |
 | 28 | A·S-13 | Ödeme penceresi (POS-1 bugünkü hâli; asıl ödeme POS-5) | POS-1/1b | Kardo |
 | 29 | A·S-14 | Otomatik kilit / sipariş sonrası yönlendirme / paroladan sonra açılacak sayfa | POS-1/1b | Kardo |
 | 30 | A·S-15 | Tercihler (diller) | POS-1/1b | Kardo |
@@ -193,25 +193,25 @@ Kimliğin harfi incelemeyi gösterir:
 | 52 | B·S6 | Porsiyon kavramı | POS-2/2b | biz |
 | 53 | B·S7 | Opsiyon düzeyinde tükendi | POS-2/2b | Kardo |
 | 54 | B·S8 | Marş (kurs) atama | POS-2/2b | Kardo |
-| 55 | C·P3-01 | Bölümler / Masalar listesi (`/venue/sections`) | POS-3 | Kardo |
+| 55 | C·P3-01 | Bölümler / Masalar listesi (`/venue/sections`) | POS-3 | biz (geriye dönük) |
 | 56 | C·P3-02 | Bölümler — arşiv dahil (`?show_archive=true`) | POS-3 | biz |
-| 57 | C·P3-03 | Bölüm detayı (masalar) (`/venue/sections/:id`) | POS-3 | Kardo |
-| 58 | C·P3-04 | Kroki tasarımcısı (`/venue/sections/:id/designer`) | POS-3 | Kardo |
-| 59 | C·P3-05 | Masa Renkleri (zamanlayıcılar) (`/pos-settings/table-color-timers`) | POS-3 | Kardo |
+| 57 | C·P3-03 | Bölüm detayı (masalar) (`/venue/sections/:id`) | POS-3 | biz (geriye dönük) |
+| 58 | C·P3-04 | Kroki tasarımcısı (`/venue/sections/:id/designer`) | POS-3 | biz (geriye dönük) |
+| 59 | C·P3-05 | Masa Renkleri (zamanlayıcılar) (`/pos-settings/table-color-timers`) | POS-3 | biz (geriye dönük) |
 | 60 | C·P3-06 | İşletme Ayarları — Genel (masa / akış / adisyon / kilit anahtarları) | POS-3 | Kardo |
 | 61 | C·P3-07 | Rol / yetki: masa kilidini devralma, tükendi yönetme (K pos/07) | POS-3 | biz |
 | 62 | C·P3-08 | Satış ekranı — Masalar ekranı | POS-3 | biz |
-| 63 | C·P3-09 | Masa / adisyon ⋮ menüsü | POS-3 | Kardo (§8: isim verme D3-7, çekmece POS-6/8) |
-| 64 | C·P3-10 | Müşteri bilgisi penceresi (masa açılışı) | POS-3 | Kardo |
+| 63 | C·P3-09 | Masa / adisyon ⋮ menüsü | POS-3 | Kardo (§8: isim verme D3-7 ile tamamlandı, çekmece POS-6/8) |
+| 64 | C·P3-10 | Müşteri bilgisi penceresi (masa açılışı) | POS-3 | biz |
 | 65 | C·P3-11 | Masa kilidi, zorla devralma, personel kilidi, "masa devralındı" | POS-3 | biz |
 | 66 | C·P3-12 | Çoklu adisyon | POS-3 | biz |
 | 67 | C·P3-13 | "Benim masalarım" | POS-3 | biz |
 | 68 | C·P3-14 | Canlı güncelleme ve bağlantı göstergesi | POS-3 | biz |
 | 69 | C·P3-15 | Ürün Satış Durumu (tükendi) ekranı | POS-3 | biz |
-| 70 | C·P3-16 | Masa renk zamanlayıcısı (satış ekranında) | POS-3 | biz |
+| 70 | C·P3-16 | Masa renk zamanlayıcısı (satış ekranında) | POS-3 | Kardo |
 | 71 | C·P3-17 | Uzun açık / negatif adisyon işareti | POS-3 | biz |
 | 72 | C·P3-18 | Terminal türleri ve köprü terminal ("Terminal Ayarları") | POS-3 | Kardo |
-| 73 | C·P3-19 | El terminali / sipariş terminali | POS-3 | Kardo |
+| 73 | C·P3-19 | El terminali / sipariş terminali | POS-3 | biz |
 | 74 | D·P1 | POS Onay Talepleri (`/pos-action-requests`) — ESL 32 | POS-4/5/8 | Kardo (§8: bekleyen talep POS-10) |
 | 75 | D·P2 | POS Onayları ayarı (`/settings/pos-approvals`) — ESL 296 | POS-4/5/8 | Kardo (§8: onaycı kişi seçimi ve kanallar POS-10) |
 | 76 | D·P3 | Kampanyalar (`/campaigns/pos-campaigns`) — ESL 81 | POS-4/5/8 | biz (§8, POS-4b) |
@@ -247,7 +247,7 @@ Kimliğin harfi incelemeyi gösterir:
 | 106 | D·A2 | İşletme ayarları — "Notlar" (5) | POS-4/5/8 | Kardo (§8: `note_visible_on_print` POS-6) |
 | 107 | D·A3 | İşletme ayarları — "Servis Ücreti" (3) | POS-4/5/8 | biz (§8, POS-4b) |
 | 108 | D·E1 | Kalem menüsü (İkram, İptal, Atık, İndirim Yap, Ürünleri Taşı) | POS-4/5/8 | Kardo (§8: ödenmiş kalem POS-5) |
-| 109 | D·E2 | Adisyon menüsü (İsim ver, Masa taşı, Personele ata, Masa birleştir, Çekmece aç, Müşteri sayısı, adisyon notu, Loyalty Kullan—Barkod) | POS-4/5/8 | Kardo (§8: D3-7, POS-5, POS-6/8, POS-9) |
+| 109 | D·E2 | Adisyon menüsü (İsim ver, Masa taşı, Personele ata, Masa birleştir, Çekmece aç, Müşteri sayısı, adisyon notu, Loyalty Kullan—Barkod) | POS-4/5/8 | Kardo (§8: D3-7 tamamlandı, POS-5, POS-6/8, POS-9 kaldı) |
 | 110 | D·E3 | Taşıma / birleştirme akışı | POS-4/5/8 | biz (§8, POS-4) |
 | 111 | D·E4 | Fiyat değişikliği (satış ekranında) | POS-4/5/8 | biz (§8, POS-4b) |
 | 112 | D·E5 | Kampanya seçimi (satış ekranında) | POS-4/5/8 | biz (§8, POS-4b) |
@@ -480,12 +480,13 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Ödemeden sonra çekmeceyi aç — **KISMİ (1b)** — alan var, davranış **PLANLI (POS-6/8)**
   - Para üstü hesaplayıcı — **VAR (1b)** — alan + satış ekranında davranış ((1b) `lib/pos.ts:45` `usesChangeCalculator`, `PaymentDialog.tsx:34`, `SaleScreen.tsx:412-416`); test (1b) "para üstü hesaplayıcısı kapalı nakit tam tutarı tek dokunuşla alır". main: nakitte her zaman açık
   - Entegrasyon olmadan kapatılabilsin — **KISMİ (1b)** — alan var (varsayılan açık); davranış **PLANLI (POS-9)**
-  - Sürükle-bırak sıralama — **EKSİK** — `sortOrder` sütunu var ((1b) `payment-methods.service.ts:56-58, 125-127`) ama sıralama ucu/ekranı yok; satış ekranı ayrıca türe göre dizer ((1b) `TicketPanel.tsx:28, 77`); planda yok
+  - Sürükle-bırak sıralama — **VAR** (D1-4) — `PUT /pos/payment-methods/order` (`apps/api/src/pos/payment-methods.service.ts` `reorder`, `apps/api/src/pos/d1a.controller.ts`), panelde `useSortable` tutamağı, sürükle + klavye, duyurulur (`apps/web/src/pages/panel/pos/PosPaymentMethodsPage.tsx`); satış ekranı türe göre dizmeyi bıraktı, paket sırasını izler (`apps/web/src/pages/pos/TicketPanel.tsx`); e2e `pos-d1a` "D1-4, D1-10: sıra pakete iner…", web `posPaymentOrder.test.tsx` "klavyeyle taşınır, duyurulur ve sıra kaydedilir…"
+  - (6.2) Yöntem başına kısayol tuşu (F1–F12) ve "hızlı ödeme" bayrağı — **VAR** (D1-10) — `fast_payment`, `shortcut` (göç `20270301000800_pos_d1a_satis_ekrani`, işletmede açık yöntemlerde tekil kısmi dizin), aynı tuş ikinci yönteme 409 `POS_SHORTCUT_TAKEN`; panel formunda anahtar + tuş seçimi (dolu tuş "X yönteminde" diye kapalı), listede rozet; e2e `pos-d1a` "…aynı kısayol 409; F2 400; arşivde tuş serbest", web `posPaymentOrder.test.tsx` "hızlı ödeme ve kısayol kaydedilir…"
   - Arşiv — **VAR** — bkz. P-88
   - Varsayılan Nakit / Kredi Kartı / Ödenmez (sistem) / Loyalty Ödeme — **KISMİ** — hazır: Nakit, Kredi kartı, Yemek kartı ((1b) `payment-methods.service.ts:20-22`); Ödenmez ve sadakat ödemesi **PLANLI (POS-5)** (`docs/pos-plan.md:1166, 1001` KP-66)
   - Sistem yönteminin adı kilitli — **PLANLI (POS-5)** (ödenmez ile)
 - Bizdeki fazlası: her yöntemin gün sonu kasa kapanış kalemine bağı ve ad eşleşmesinin kaleme eklenmesi (`:256-268`; e2e `pos-catalog` "ödeme yöntemleri: hazır üç yöntem, ekleme, tekil ad, kasa kapanış kalemi bağı, en az biri açık"); türe göre önerilen bayraklar (`defaultFlags` `:54-62`); son açık yöntem arşivlenemez; anahtarların açıklamaları (`FlagSwitch`). Test `posPanel.test.tsx` "yöntemleri ve kasadaki karşılığı gösterir…", (1b) "listede bayrak rozetleri; POS ödeme tipi ve anahtarlar kaydedilir; sonraki aşama notu görünür"; e2e (1b) "ödeme yöntemi bayrakları…".
-- Bugün kazanan: **Kardo** — sıralama yok, Ödenmez/Loyalty yok, üç bayrağın davranışı yok, Multinet/Sodexo ayrımı yok.
+- Bugün kazanan: **Kardo** — Ödenmez/Loyalty (POS-5), üç bayrağın davranışı (POS-6/9) ve Multinet/Sodexo ayrımı yok. D1a ile sıralama, hızlı ödeme ve kısayol **VAR**; fazla: tekil tuş denetimi (409), F2'nin aramaya ayrılması, satış ekranında hızlı yöntemde şimşek rozeti, tuşu verilmeyen nakit/kartta F8/F9 yedeği. POS-5/6/9 bitince **biz**.
 - Kazanmak için iş: `PUT /pos/payment-methods/order` + `useSortable`, satış ekranında paket sırasına uymak (türe göre yeniden dizmeyi kaldırmak); POS-5 ödenmez/sadakat; yemek kartı sağlayıcı alanı (POS-5 "tür + sağlayıcı katmanı").
 - Kullanılabilirlik: dar ekranda kart listesi; düğmeler `size="small"`. Ayarlar rozetlerle tek bakışta görünür. Kasa kalemi yoksa açıklayıcı `Alert` + bağlantı (`:138-143`).
 
@@ -548,14 +549,15 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - "Pin kodunuzu giriniz", 0–9 tuş takımı — **VAR** — main `apps/web/src/pages/pos/PinScreen.tsx:141-275` (72 px tuşlar)
   - "Sil" — **VAR** — geri sil tuşu (`:255` "Son haneyi sil"), klavyede Backspace
   - "Oturum Aç" — **VAR** — "Giriş" (`:271`), Enter; 6 hanede kendiliğinden gönderir (`:191`)
-  - Dil seçici (bayraklı, 7 dil) — **PLANLI (POS-10)** — `docs/pos-plan.md:902-903` yalnız Türkçe + İngilizce; kalan 5 dil planda yok
-  - Süreli dönen QR ile giriş — **PLANLI (POS-10)** — `docs/pos-plan.md:914-921` (KP-86)
-  - Destek telefonu — **EKSİK** — kodda ve planda yok
-  - Yalnız PIN'le giriş (personel seçmeden) — **KISMİ** — önce ad seçilir sonra PIN (`:85-139`); bilinçli karar `docs/pos-1.md:101-102`
+  - Dil seçici — **KISMİ** — POS-10c Türkçe ve İngilizce arasında geçiyor (`terminalLanguage.ts`, `PinScreen.tsx`). §6.1 kaynak incelemesinde sekiz arayüz dili var.
+  - Mesai QR’ı — **KISMİ** — `TerminalTools.tsx` mesaiye ve `/m/qr` yoluna erişim veriyor. PIN ekranındaki QR, POS-10c oturum açma kodu. Kardo’nun 15 saniyede yenilenen mesai kodu ayrı bir iş (§6.4.1).
+  - Destek telefonu — **VAR** (D1-11) — PIN ekranının altında "Yardım ve destek" (`/panel/yardim`) ve derlemede `VITE_SUPPORT_PHONE` verilirse `tel:` bağlantısı (`apps/web/src/pages/pos/PinScreen.tsx` `HelpFooter`, `apps/web/src/config.ts`); ⋮ menüde de (`PosShell.tsx`); web `PosD1a.test.tsx` "PIN öncesi menü…"
+  - Yalnız PIN'le giriş (personel seçmeden) — **VAR** (D1-11) — `POST /pos/session/pin` (`apps/api/src/pos/staff.service.ts` `loginByPin`): tek eşleşme oturum açar, iki kişide aynı PIN 409 `POS_PIN_AMBIGUOUS` ("adınızı seçin"), hatalar kişinin değil terminalin sayacına, 10 hatada doğrudan giriş 15 dk kapanır (adla giriş sürer); PIN ekranında ad ızgarası + "PIN'inizi girin" tuş takımı yan yana; e2e `pos-d1a` "D1-11: PIN'le doğrudan giriş…", web `PosD1a.test.tsx` "ad seçmeden PIN…"
+  - (D1-11 metin) Boş listedeki sayfa adı — **VAR** — "Panel › Satış ekranı › Terminaller ve PIN'ler"; web "PIN'li personel yoksa doğru sayfa adı yazılır"
 - Bizdeki fazlası: personel kartları ve "PIN kilitli" rozeti (`:121-132`), kalan deneme hakkı ve kilit bitiş saati (`:23-36`), saat ve tarih, fiziksel klavye desteği (`:196-208`), PIN'li personel yoksa yönlendirme (`:88-93`). Testler `PosScreen.test.tsx` "eşleme → PIN → …", "hatalı PIN kalan hakkı, kilitli PIN bitiş saatini söyler"; e2e "PIN ile giriş; 5 hatalı denemede kilit…".
-- Bugün kazanan: **Kardo** — dil seçici, QR girişi, destek telefonu yok.
-- Kazanmak için iş: POS-10 QR ve dil; destek telefonu (platform ayarından) ya da "Yardım" bağlantısı; isteğe bağlı "PIN'le doğrudan giriş" (PIN'ler hesapta tekil olursa).
-- Kullanılabilirlik: dokunuş — bizde ad (1) + 4 hane + Giriş = **6** (tek kişilik şubede ad seçimi otomatik → 5; 6 haneli PIN'de Giriş gerekmez → 7); Kardo 4 hane + Oturum Aç = **5**. Tuşlar 72 px, `role="group"`, haneler `aria-live`. Boş PIN listesi için açıklama var. Hata `role="alert"`. Boş metindeki yol adı "Panel › Satış ekranı › Personel PIN'leri" (`:91`) gerçek sayfa adıyla ("Terminaller ve PIN'ler") uyuşmuyor.
+- Bugün kazanan: **Kardo** — kalan diller ve mesai QR’ı eksik. D1a’da PIN uzunluğu ortak ve biliniyorsa son hanede otomatik giriş var.
+- D1-11 kanıtı — `PosD1a.test.tsx` doğrudan PIN, son kullanıcı, dil ve QR birlikteliğini sınar. `pos-d1a.e2e-spec.ts` aynı PIN ile iki hesap ve kilit senaryolarını içerir.
+- Kullanılabilirlik — dört haneli ortak uzunlukta dört dokunuş. Çakışan PIN’de ad seçilir. Hata ve kalan hak sesli okunur.
 
 ##### A·S-02 Kabuk (üst/alt çubuk, sekmeler, sürüm, bağlantı, yenileme)
 - Kaynak: K pos/10:8, 10, 78-79; K pos/11:5-8, 76
@@ -563,15 +565,15 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Üstte oturum açan personelin adı + kilit simgesi — **VAR** — `TopBar.tsx:84-100` ("Kasiyer: …", "Kilitle"); test "personel oturumu düşerse PIN ekranına dönülür"
   - Sayfa adı (kırıntı) — **VAR** — "Hızlı satış" (`TopBar.tsx:57`); tek sayfa olduğu için tek ad
   - İşletme + cihaz adı — **VAR** — üstte "Şube · Terminal" (`TopBar.tsx:53-55`); PIN ekranında işletme adı (`PinScreen.tsx:58-63`)
-  - Alt sekmeler: Masalar — **PLANLI (POS-3)**; Görevler — **PLANLI (POS-10)** (KP-93); QR Mesailer — **PLANLI (POS-10)**; Paket Servis — **PLANLI (POS-7)**; ⋮ — **KISMİ** (bkz. S-03)
-  - Sürüm numarası — **EKSİK** — ekranda sürüm yok; planda yalnız güncelleme uyarısı
-  - Bağlantı göstergesi — **VAR** — çevrimdışıyken "Çevrimdışı" rozeti (`TopBar.tsx:60-67`, `hooks.ts:17-31`); çevrimiçiyken gösterge yok
-  - "Sistemde güncelleme mevcut" uyarısı — **PLANLI (POS-10)** — `docs/pos-plan.md:917-918` (KP-94)
+  - Ekranlar — **VAR** — Masalar ve Hızlı satış (`TerminalApp.tsx`), Görevler, Mesai ve Onay talepleri (`TerminalTools.tsx`), Paket servis (`TopBar.tsx`), ⋮ menünün kapsamı S-03’te.
+  - Sürüm numarası — **VAR** (D1-3) — ⋮ menünün altında "Sürüm 0.1.0 · derleme günü" (`VITE_APP_VERSION` ya da `vite.config.ts` `__APP_VERSION__`; `apps/web/src/config.ts` `APP_VERSION`), PIN öncesi menüde de; web `PosD1a.test.tsx` "PIN öncesi menü…"
+  - Bağlantı göstergesi — **VAR** — D1-15 ile üç parçalı: internet + canlı akış, yazıcı köprüsü (POS-6'da dolar), ödeme cihazı/ÖKC (POS-9'da dolar); sorunsuzken üç küçük simge, sorun varken tek öncelikli uyarı (internet > köprü > cihaz), ⋮ menüde ayrıntı (`apps/web/src/pages/pos/PosShell.tsx` `StatusIndicator`, `apps/web/src/lib/posD1a.ts` `statusSummary`); birim `posD1a.test.ts` "öncelik internet > köprü > cihaz…", web "…çevrimdışıyken tek öncelikli uyarı"
+  - Güncelleme uyarısı — **VAR** — POS-10c `VersionBanner.tsx`, PIN ve satış ekranlarında asgari sürüm kontrolü.
   - Doğrudan URL / yenilemede 404 olmaması — **VAR** — `deploy/Caddyfile:83-84` `try_files {path} /index.html`, `apps/web/public/sw.js:41-45`; cihaz anahtarı ve personel oturumu yerelde, yenilemede PIN'siz döner (`PosScreenPage.tsx:81-82`)
   - PIN'siz yolların PIN ekranına dönmesi — **VAR** — 401 `POS_SESSION_REQUIRED` → kilit (`PosScreenPage.tsx:116-133`)
 - Bizdeki fazlası: saat, "Bekleyenler (N)" ve "Son satışlar" düğmeleri, modül kapalı / şube kapalı / bağlantı hatası tam ekranları (`StatusScreens.tsx:20-90`), ağ hatasında komutun aynı `clientOpId` ile yeniden denenmesi (`commandQueue.ts:1-12`; test "ağ hatasında komut aynı clientOpId ile yeniden denenir ve tek uygulanır"), yenilemede kaldığı yerden dönme (Kardo'da 404, K pos/11:8).
-- Bugün kazanan: **Kardo** — masa/görev/mesai/paket sekmeleri ve sürüm bilgisi yok.
-- Kazanmak için iş: POS-3/7/10; sürüm etiketini kabukta göstermek (derleme sürümü) — küçük iş.
+- Bugün kazanan: **Kardo** — cihaz ve köprü durumlarını canlı veren sürücüler ve yerel kiosk davranışı eksik (§6.2).
+- Y-16 kanıtı — `deploy/Caddyfile`, `posCsp.test.ts` ve `PosD1a.test.tsx` yenileme senaryosu. Açık adisyon Bekleyenler’de korunur.
 - Kullanılabilirlik: üst çubuk 60 px, `component="header"`; dar ekranda sarar. Kilit düğmesi `aria-label="Ekranı kilitle"`.
 
 ##### A·S-03 ⋮ menü (PIN öncesi 5, PIN sonrası 8 öğe)
@@ -580,40 +582,42 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Kasa Kapanışı — **PLANLI (POS-8)** — KP-92
   - Giderler — **PLANLI (POS-8)** — KP-92
   - Mutfak Ekranı — **PLANLI (POS-6)**
-  - Panele Geri Dön — **EKSİK** — satış ekranında panele bağlantı yok (`TopBar.tsx`); planda yok
-  - Terminal Ayarları — **PLANLI (POS-3)** — bkz. S-04
-  - (PIN sonrası) Önceki Adisyonlar — **KISMİ** — "Son satışlar" (bkz. S-12)
-  - (PIN sonrası) Ürün Satış Durumu (tükendi) — **PLANLI (POS-3)** — KP-56 (`docs/pos-plan.md:983`)
+  - Panele Geri Dön — **VAR** (D1-3) — ⋮ menü "Panele dön" (`apps/web/src/pages/pos/PosShell.tsx` `MoreMenu`); web `PosD1a.test.tsx` "yetkiyle süzülür; Esc kapatır ve odak düğmeye döner; Panele dön"
+  - Terminal Ayarları — **VAR** (D1-3) — ⋮ menüde yalnız `POS_MANAGE` olana (`can.manage`, `/pos/terminal/settings`), panelde terminaller sayfasını açar; ayarların kendisi POS-3'te (bkz. S-04)
+  - (PIN sonrası) Önceki Adisyonlar — **VAR** (D1-2) — ⋮ menüden tam ekran (bkz. S-11)
+  - (PIN sonrası) Ürün Satış Durumu (tükendi) — **VAR** — POS-3 ekranı (`StockOutDialog.tsx`), D1a ile ⋮ menüde de (yetkiyle)
   - (PIN sonrası) Raporlar — **PLANLI (POS-8)** — KP-77
-  - PIN öncesi ve sonrası farklı menü — **EKSİK** — menü kavramı yok
-- Bizdeki fazlası: yok (menü yok).
-- Bugün kazanan: **Kardo**.
-- Kazanmak için iş: TopBar'a ⋮ menü (yetkiye göre öğeler); "Panele dön" (`/panel`), POS-3/6/8 ekranları bağlandıkça öğeler.
-- Kullanılabilirlik: bugün üst çubukta iki düğme; menü eklenince dokunuş +1 olur.
+  - PIN öncesi ve sonrası farklı menü — **VAR** (D1-3) — PIN ekranında ⋮ (terminal ayarları, panel, yardım, sürüm), PIN sonrası yetkiyle süzülen öğeler + bağlantı durumu; web "PIN öncesi menü…"
+  - (6.2) Cari hesaplar **PLANLI (POS-5)**; yazıcıya serbest mesaj **PLANLI (POS-6)** — öğeler o aşamalarda menüye eklenir
+  - (POS-4 main'de) Adisyon işlemleri (taşı, birleştir, indirim, ikram, iptal) ⋮ menüde açık adisyonda ve işlem yetkisiyle; "İşlem günlüğü" yalnız `POS_MANAGE` (panelde) — **VAR** (`PosShell.tsx`, web "yönetici terminal ayarlarını görür…")
+- Bizdeki fazlası (D1a): menüde canlı bağlantı durumu (üç parça), Esc ile kapanır ve odak düğmeye döner, yönetici olmayan terminal ayarı öğesini görmez.
+- Bugün kazanan: **Kardo** — Kasa Kapanışı, Giderler, Raporlar (POS-8), Mutfak Ekranı (POS-6), Cari hesaplar (POS-5), yazıcıya mesaj (POS-6) PLANLI.
+- Eksik menü öğeleri POS-5, 6 ve 8 ekranlarına bağlı. POS-4 işlem günlüğü ve adisyon işlemleri yetkiyle görünür.
+- Kullanılabilirlik — Esc menüyü kapatıp odağı düğmeye döndürür (`PosD1a.test.tsx`).
 
 ##### A·S-04 Terminal Ayarları (POS-1'deki terminal)
 - Kaynak: K pos/10:12-25
 - Kardo özellikleri ve bizdeki durum:
-  - 6 terminal türü (Pos, Servis, Müşteri Ekranı, KDS, Kiosk, Yazıcı Servisi) — **PLANLI (POS-3)** — "rol" alanı (`docs/pos-plan.md:520-527`)
-  - Yazıcı servisi / POS servisi köprüsü — **PLANLI (POS-3, POS-6)**
-  - Görünüm (varsayılan/bilgisayar/tablet/telefon) — **PLANLI (POS-3)**
+  - Altı terminal türü — **KISMİ** — `settings.ts` içinde altı rol var. Kasa ve sipariş satış yapabilir. Diğer rollerin bağımsız ekranları ayrı aşamalarda.
+  - Yazıcı servisi ve POS köprüsü — **KISMİ** — profil bağlanabilir. `TerminalApp.tsx` köprüden yanıt almadan bağlı göstermez.
+  - Görünüm — **VAR** — `layout` ile otomatik, bilgisayar, tablet veya telefon.
   - Bağlı ÖKC ve varsayılan yazıcı — **PLANLI (POS-6, POS-9)**
-  - POS ekranında ürün fotoğrafı göster — **PLANLI (POS-3)** (görsel 1b'de var, terminal anahtarı yok)
-  - Siparişte zil çal — **PLANLI (POS-3)**
-  - Yazılımsal klavyeyi gizle — **PLANLI (POS-3)** ("ekran klavyesi" anahtarı)
-  - Garson çağırma bildirimi / zili — **PLANLI (POS-3, POS-6/7)** — KP-91
-  - Satış ekranından terminal ayarına erişim — **EKSİK** (bugün) — ayar yalnız panelde ad
-- Bugünkü POS-1 terminali: `PosTerminal` yalnız ad, şube, eşleme, son görülme, son kasiyer (`apps/api/prisma/schema.prisma:7019-7041`); panelde ad değiştir / yeni kod / kaldır (`PosTerminalsPage.tsx:123-131`).
+  - Ürün fotoğrafı göster — **VAR** — `CatalogPane.tsx` içinde `showImages` kapalıyken görsel istenmez (`PosD1a.test.tsx`).
+  - Siparişte zil çal — **KISMİ** — `orderBell` açıksa yeni paket ve QR siparişi için bir kez çalar. İlk listedekiler sessizdir (`delivery/reports.ts`, `ServiceNotices`, `PosD1a.test.tsx`, `pos-d1a.e2e-spec.ts`). Mutfak bağlantısı POS-6.
+  - Sistem klavyesini gizle — **VAR** — `hideSoftKeyboard` ve ayrı `onScreenKeyboard` seçeneği.
+  - Garson çağrısı ve zil — **VAR** — `waiterCalls`, `waiterCallBell`, POS-7 `ServiceNotices` ve `pos-qr-order.e2e-spec.ts`. Cihazda ses denenmedi.
+  - Satış ekranından terminal ayarına erişim — **VAR** (D1-3) — ⋮ "Terminal ayarları" (yetkiyle) panelde terminal/profil ayarını açar; ayarlar POS-3 profilinde (rol, görünüm, görsel, zil, sistem klavyesi) ve D1a'da "uygulamanın ekran klavyesi" (`onScreenKeyboard`)
+- Ayarlar işletme, profil ve terminal sırasıyla uygulanır (`settings.ts`, `SettingsEditor.tsx`).
 - Bizdeki fazlası: Kardo'da "Terminal Ayarları" eski panele atıyor (K pos/10:13, 85); bizde terminal aynı panelde ve son görülme/son kasiyerle.
 - Bugün kazanan: **Kardo**.
-- Kazanmak için iş: POS-3 terminal profilleri ve rol; ayar ekranına satış ekranından yetkiyle geçiş.
-- Kullanılabilirlik: bugün ayar yok; hareketsizlik kilidi sabit 5 dk (`hooks.ts:33`).
+- Kalan iş, yazıcı ve cihaz bağlantılarıyla satış yapmayan rollere ait ekranlar.
+- Hareketsizlik süresi `autoLockSec` ile ayarlanır. Açık işlemde bekleme için bkz. S-14.
 
 ##### A·S-05 Hızlı satış (masasız) ekranı
 - Kaynak: K pos/06:11 ("hızlı satışı aç"); K pos/09:30-33; K pos/13:40
 - Kardo özellikleri ve bizdeki durum:
   - Masasız tezgâh satışı — **VAR** — main `SaleScreen.tsx` (tek ekran: kategori, ızgara, adisyon); e2e `pos-quick-sale` "hızlı satış: ekle, adet, müşteri, nakit öde → satış kaydı, raporlar, stok, sadakat"; web "eşleme → PIN → ürün ekle → nakit öde → para üstü görünür"
-  - Satış modu ayarı (masalı/hızlı aç-kapa) — **PLANLI (POS-3)** — terminal profili
+  - Masalı ve hızlı satış ayarı — **VAR** — `tableSales`, `quickSales`, `startPage` (`settings.ts`, `TerminalApp.tsx`).
 - Bizdeki fazlası (kodda): Beklet ve "Bekleyenler" (`SaleScreen.tsx` 1b `:449-456`, `TicketsDrawer.tsx`; test "Beklet adisyonu açık bırakır; Bekleyenler'den devam edilir"), barkod okutma tamponu (`useBarcode.ts`; test "barkod okutma pakette eşleşeni ekler…"), müşteri/sadakat kartı (`CustomerDialog.tsx`, `SET_CUSTOMER`), F2/F8/F9, +/−/Del kısayolları (1b `:544-596`), 409 sürüm çatışmasında güncel adisyon (test "409 sürüm çatışmasında sunucudaki adisyon alınır"), son paketle anında açılış (`hooks.ts:61-107`), KDV ayrıştırması panelde (1b `TicketPanel.tsx:253-273`), Temizle onaylı (test "Temizle kalemleri tek tek çıkarır…"), satışın aynı saniyede Satışlar/raporlar/stok/sadakata yazılması (`docs/pos-1.md:52-62`).
 - Bugün kazanan: **biz** — Kardo hızlı satışın kendisi canlı görülmedi; bilinen tek madde var + çok sayıda görünür fazla. (Masalı mod POS-3 ayrı.)
 - Kazanmak için iş: yok (POS-3 mod ayarı).
@@ -629,26 +633,28 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Ürün ızgarası (kart) — **VAR** — `CatalogPane.tsx` (main; 1b görselli `:313-410`)
   - Kategori sekmeleri — **VAR** — `CategoryRail` (main; 1b alt kategori çipleri `:82-128`, gizli kategori `:33-51`); test (1b) "gizli kategori listelenmez ama aranır; üst kategoride alt kategori çipleri"
   - Anlık arama — **VAR** — ad/kod/barkod (ek barkod dahil) (1b `:61-79`, `:421`), Enter ilk eşleşeni ekler; test "arama kutusunda Enter ilk eşleşeni ekler; F9 kartla ödeme penceresini açar"
-  - Ekran (yazılımsal) klavyesi ile arama — **PLANLI (POS-3)** (yalnız "ekran klavyesi" anahtarı olarak, `docs/pos-plan.md:526-527`); bugün cihazın kendi klavyesi
+  - Ekran (yazılımsal) klavyesi ile arama — **VAR** (D1-12) — yeniden kullanılabilir `OskProvider`/`useOskField` (`apps/web/src/pages/pos/OnScreenKeyboard.tsx`), Türkçe Q ve sayı düzeni; terminal ayarı `onScreenKeyboard` (işletme → profil → terminal); arama, müşteri, masa açılışındaki müşteri adı alanlarına bağlı; barkod/F2 odağı klavyeyi açmaz, dokununca açılır (K kod/D:116); `hideSoftKeyboard` artık arama ve tutar alanında da sistem klavyesini bastırır; web `PosD1a.test.tsx` "ayar açıkken arama alanına dokununca açılır, F2 ile odak açmaz…", "müşteri penceresinde de çalışır…"
   - Taslak sepet (sarı) + "Adisyona Ekle" onayı — **PLANLI (POS-6)** — "mutfağa gönder" (`docs/pos-plan.md:651`); bugün kalem anında sunucuya yazılır (iyimser, "gönderiliyor" durumu `TicketPanel.tsx:185`)
   - Geçmiş / Sepet sekmeleri — **EKSİK** — tek kalem listesi; planda ayrı satır yok (POS-6 gönderim modeline bağlı)
 - Bizdeki fazlası: ürün kutucuğunda adisyondaki adet rozeti, kategori adı ve kodu, "Seçenekli/Menü/Kg" rozetleri; F2 ile aramaya odak; barkodla seçimli ürün (POS-2).
-- Bugün kazanan: **Kardo** — ekran klavyesi, taslak/gönder modeli ve Geçmiş sekmesi yok.
-- Kazanmak için iş: POS-6 gönder modeli; dokunmatik terminal için isteğe bağlı ekran klavyesi (arama ve sayı alanları); "Gönderilenler / Yeni" ayrımı.
+  - Günlük ürün sınırı (KP-123) — **VAR** — ⋮ → Günlük satış sınırı, haftanın yedi günü, şube iş gününde yenileme ve kutucukta kalan miktar. `daily-limits.service.ts`, `DailyLimitDialog.tsx`, `d1a.spec.ts`, `PosD1a.test.tsx`.
+- Bugün kazanan: **Kardo** — gönderim onayı ile Geçmiş ve Sepet ayrımı POS-6’ya bağlı.
+- Ekran klavyesi açıkken pencereler yukarı hizalanır. Geçmişte okutulan barkod arkadaki adisyona yazılmaz (`useBarcode.ts`).
 - Kullanılabilirlik: arama kutusu 48 px, `aria-keyshortcuts="F2"`; kutucuklarda tam erişilebilir ad ("Çay, ₺15,00, adisyonda 2"). Seçimli ürünlerde `aria-haspopup="dialog"`.
 
 ##### A·S-07 Adisyon başlığı (kişi, açılış, masa süresi, son sipariş, ürün adedi)
 - Kaynak: K pos/12:25
 - Kardo özellikleri ve bizdeki durum:
-  - Kişi sayısı — **PLANLI (POS-3)** — `guestCount` (`docs/pos-plan.md:471, 475`)
-  - Açılış zamanı — **KISMİ** — başlıkta yok; "Bekleyenler" listesinde açılıştan geçen süre (`TicketsDrawer.tsx:79`)
-  - Masa süresi — **PLANLI (POS-3)**
-  - Son sipariş (geçen süre) — **PLANLI (POS-3)** ("son siparişten beri süre", `docs/pos-plan.md:502`)
-  - Ürün adedi — **KISMİ** — başlıkta yok; Bekleyenler'de "N ürün", kutucukta ürün başına adet
-  - Sağ panel simgeleri: yazdır **PLANLI (POS-6)**; adisyon notu **EKSİK**; sadakat **VAR** ("Müşteri ekle" `TicketPanel.tsx:105-115`); ⋮ **PLANLI (POS-3/4)**
+  - Kişi sayısı — **VAR** — `TableContext.tsx`.
+  - Açılış zamanı — **VAR** (D1-8) — adisyon başlığında "Açılış 14:05 · N ürün · son sipariş X önce" (`apps/web/src/pages/pos/TicketPanel.tsx`); web `PosD1a.test.tsx` "…başlıkta açılış ve ürün adedi"
+  - Masa süresi — **VAR** — `TableContext.tsx`.
+  - Son siparişten geçen süre — **VAR** — `TicketPanel.tsx` içinde `lastOrderAt`.
+  - Ürün adedi — **VAR** (D1-8) — başlıkta (yukarı)
+  - Açılış saati şubenin saat diliminde görünür (`branchTime`, `PosD1a.test.tsx`).
+  - Sağ panel simgeleri: yazdır **PLANLI (POS-6)**; adisyon notu **VAR** (POS-4 main'de: `SET_TICKET_NOTE`, `TicketNoteDialog.tsx`); sadakat **VAR** ("Müşteri ekle" `TicketPanel.tsx`); ⋮ **VAR** (POS-4 adisyon işlemleri menüsü, F6; D1a ile kabuğun ⋮ menüsünde de "Adisyon işlemleri")
 - Bizdeki fazlası: başlıkta adisyon numarası ve müşteri etiketi; KDV hariç ara toplam ve KDV (`TicketPanel.tsx:253-267`).
-- Bugün kazanan: **Kardo**.
-- Kazanmak için iş: başlığa açılış saati ve ürün adedi (veri `openedAt`, `itemCount` zaten adisyonda); POS-3 kişi/masa süresi; adisyon notu komutu.
+- Bugün kazanan: **Kardo** — yalnız yazdır (POS-6) PLANLI; POS-4 main'e girdiği için adisyon notu ve ⋮ işlemleri VAR. POS-6 ile **biz** (fazla: başlıkta son sipariş süresi, açılış ve ürün adedi tek satırda).
+- Kalan iş, POS-6 yazdırma bağlantısı.
 - Kullanılabilirlik: başlık tek satır, h2.
 
 ##### A·S-08 Ürün detay penceresi (not, ön tanımlı not, adet)
@@ -658,11 +664,11 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Ön tanımlı notlar — **VAR** (main, POS-2) — `NoteField presets` (`NoteEditor.tsx:33-40`), panel `Seçenekler › Hazır notlar` (`/pos/note-presets`)
   - Adet — **VAR** — seçimli üründe pencerede adet (`OptionDialog.tsx:91`), kalemde +/− ve 1b toplu çarpan
   - Ekle — **VAR**
-  - Seçimsiz üründe eklemeden önce detay penceresi (turuncu simge) — **KISMİ** — seçimsiz ürün doğrudan eklenir; not ve adet eklemeden sonra kalemden verilir (1 ek dokunuş)
+  - Seçimsiz üründe eklemeden önce detay penceresi (turuncu simge) — **VAR** (D1-8) — kutucukta köşe simgesi (44 px) ya da 550 ms uzun basma "Ayrıntıyla ekle" penceresi: not, hazır not, adet, canlı tutar; Enter ekler (`apps/web/src/pages/pos/DetailAddDialog.tsx`, `CatalogPane.tsx` `onDetail`); bekleyen toplu adet pencereye geçer; web `PosD1a.test.tsx` "köşe simgesi ve uzun basma pencereyi açar; Enter not ve adetle ekler…"
 - Test: `PosScreen.test.tsx` "not ve adetle eklenir; kalem düzenlenince UPDATE_LINE, not değişince SET_NOTE gider" (POS-2).
 - Bizdeki fazlası: son seçimin hatırlanması (`readLastChoice`), kalemi sonradan düzenleme (`UPDATE_LINE`).
-- Bugün kazanan: **Kardo** (küçük) — seçimsiz ürüne eklemeden önce detay açma yolu yok.
-- Kazanmak için iş: kutucukta uzun basma ya da köşe simgesiyle "ayrıntıyla ekle" (not + adet) penceresi.
+- Bugün kazanan: **biz** — bütün maddeler VAR; fazla: iki yol (uzun basma + görünür köşe simgesi), toplu adetin pencereye geçmesi, son seçimin hatırlanması, kalemi sonradan düzenleme.
+- POS-4 açık fiyatında önce birim fiyat sorulur. Toplu adet ve not tek ekleme komutuyla gider (`PosD1a.test.tsx`, D1-8).
 - Kullanılabilirlik: not düğmesi 44 px, notlu kalemde vurgulu renk.
 
 ##### A·S-09 Toplu giriş (Kardo 25 sınırı)
@@ -671,8 +677,8 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Adet × ürün toplu giriş — **VAR (1b)** — sayı yaz + `*`/`×` + ürün, ya da "× Toplu adet" penceresi (1b `SaleScreen.tsx:525-582`, `QuantityDialogs.tsx:126-170`, `CatalogPane.tsx:445`); test (1b) "toplu kalem: sayı ve * sonraki ürünü o adetle ekler…"; e2e "…adet üst sınırı 9999 (25 sınırı yok)"
   - 25 kalem sınırı — fark: bizde 9999 (sunucu)
 - Bizdeki fazlası: 25 sınırı yok; kg ürününde ondalık çarpan doğrudan kg; çarpan rozeti ve "Temizle".
-- Bugün kazanan: **biz** (1b) — main'de **Kardo** (yalnız ±1).
-- Kazanmak için iş: 1b'yi birleştirmek.
+- Bugün kazanan: **biz** — §6.1’deki düzeltme geçerli. Kardo’da sınır yola göre değişiyor.
+- Sunucuda `money.ts` ve ayrıntıda `DetailAddDialog.tsx` aynı 9999 sınırını kullanır.
 - Kullanılabilirlik: çarpan durumu `role="status"` + `aria-live`; Esc iptal. Barkod okuyucunun rakamları taslağa düşüp okuma bitince silinir (`:89-98`).
 
 ##### A·S-10 Kg / tartı
@@ -681,34 +687,35 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Kilogramla satılan ürün, miktar girişi — **VAR (1b)** — `KgDialog` (1b `QuantityDialogs.tsx:48-124`, tuş takımı + klavye, canlı tutar), kalemde miktar düğmesi (1b `TicketPanel.tsx:190-201`); test (1b) "kg ürünü: miktar penceresi canlı tutar gösterir, Enter ekler; kalemde miktar düzenlenir"; e2e "kg ürünü: 0,350 kg kuruşa doğru yuvarlanır, her tartım ayrı kalem…"
   - Tartı entegrasyonu — **PLANLI (POS-6)** — `docs/pos-plan.md:691, 980`
 - Bizdeki fazlası: gram duyarlılığı ve kuruşa yuvarlama özellik testi (`money.spec.ts`), her tartım ayrı kalem.
-- Bugün kazanan: **Kardo** — tartı yok (1b'de elle kg var; main'de hiç yok).
+- Bugün kazanan: **Kardo** — elle kg girişi var, tartı bağlantısı yok.
 - Kazanmak için iş: POS-6 tartı sürücüsü.
 - Kullanılabilirlik: kg penceresinde ekran tuş takımı (dokunmatik dostu), kutucukta "/kg" ve "Kg" rozeti.
 
 ##### A·S-11 Önceki Adisyonlar (`/receipt_history`)
 - Kaynak: K pos/11:31-32; K pos/13:61
 - Kardo özellikleri ve bizdeki durum:
-  - Liste — **KISMİ** — "Son satışlar" çekmecesi (`TicketsDrawer.tsx:14-101`, `GET /pos/tickets?view=RECENT`): yalnız son 24 saat, en çok 30 kayıt (`tickets.service.ts:193-200`)
+  - Liste — **VAR** (D1-2) — ⋮ "Önceki adisyonlar" tam ekran (`apps/web/src/pages/pos/HistoryScreen.tsx`), `GET /pos/receipts` (`apps/api/src/pos/receipts.service.ts`): tarih aralığı (şube saat diliminde, en çok 92 gün), durum, masa (masasız dahil), personel, ödeme yöntemi, adisyon no süzgeçleri **adreste** (`?ekran=onceki&bas=…&sayfa=…&adisyon=…`); e2e `pos-d1a` "D1-2: önceki adisyonlar sayfalı; tarih, personel, yöntem, masa ve durum süzgeçleri…", web "sayfalı; süzgeçler adreste…", "adresle açılır (yenilemede süzgeç korunur)"
   - Sütun Adisyon No — **VAR** (`#numara`)
-  - Masa — **PLANLI (POS-3)** (hızlı satışta masa yok)
-  - Ürünler — **EKSİK** — kalemler listede yok
-  - Ürün Toplamı / Tutar / Ödeme Toplamı ayrı — **KISMİ** — yalnız toplam ve ödeme adları, para üstü; üç ayrı tutar yok
-  - Kapanma zamanı — **VAR** (`timeOf(closedAt)` + kapatan kişi)
-  - İşlemler — **EKSİK** — kapalı adisyonda işlem yok (yeniden yazdır POS-6, iade POS-5)
-  - Yenile düğmesi — **EKSİK** (çekmece her açılışta yükler)
-  - Sayfalama — **EKSİK** (30 kayıt / 24 saat)
-- Bizdeki fazlası: iptal edilmiş adisyon üstü çizili + "İptal", müşteri etiketi, iskelet/boş/hata durumları.
-- Bugün kazanan: **Kardo**.
-- Kazanmak için iş: `GET /pos/tickets?view=HISTORY&page=` (tarih aralığı, sayfa), satıra kalem özeti ve üç tutar sütunu, "Yenile", satır detayı (fiş görünümü) ve POS-5/6 işlemleri.
-- Kullanılabilirlik: sağdan çekmece (sm: 440 px), kart satırlar; "Son 24 saatte kapanan satış yok." boş durumu (`:58`); başlık `aria-labelledby`.
+  - Masa — **VAR** (bölüm · masa ya da "Hızlı satış")
+  - Ürünler — **VAR** ("2× Çay, Simit +3")
+  - Ürün Toplamı / Tutar / Ödeme Toplamı ayrı — **VAR** — üç sütun + yöntem adları; tutar ≠ ödeme satırında "Fazla/Eksik ödeme" rozeti (fazla)
+  - Kapanma zamanı — **VAR** — şube saatinde kapanma ve kapatan kişi (`HistoryScreen.tsx`).
+  - İşlemler — **KISMİ** — "Ayrıntı" VAR; detayda "Tekrar yazdır" **PLANLI (POS-6)**, "Yeniden aç" **PLANLI (POS-5)** yetkiye bağlı yer tutucu (yeniden aç yalnız `POS_MANAGE`)
+  - (6.2) Adisyon detayı: açan ve kapatan, fiyat değişikliği geçmişi, ödemeler, kalan — **VAR** (D1-2) — `GET /pos/receipts/:id`: fiş görünümü, açan/garson/kapatan/terminal, ödemeler (alan kişi, alınan/para üstü), fiyat değişiklikleri (POS-4 olay türleri: `PRICE_OVERRIDE`, `DISCOUNT`, `TREAT`, `SERVICE_CHARGE`…), çıkarılan kalemler, işlem geçmişi
+  - Yenile düğmesi — **VAR**
+  - Sayfalama — **VAR** (20'lik sayfa, süzgece uyan ödenen toplamı altta)
+- Bizdeki fazlası: iptal edilmiş adisyon üstü çizili + "İptal", müşteri etiketi, iskelet/boş/hata durumları; D1a ile süzgeçler (Kardo'da süzgeç yok) ve adreste, ödeme ≠ tutar rozeti, çıkarılan kalemler ve işlem geçmişi, dar ekranda kart görünümü, yeniden açma yetkiyle (Kardo'da istemcide denetim yok).
+- Bugün kazanan: **Kardo** — yalnız "Tekrar yazdır" (POS-6) ve "Yeniden aç" (POS-5) PLANLI; ikisi gelince **biz**.
+- Kalan iş, POS-5 yeniden açma ve POS-6 tekrar yazdırma. İki düğme de işlem yapmaz.
+- Kullanılabilirlik — doğrudan adreste yöntem listesi yüklenir. Fiyat değişimi eski ve yeni tutar, gerekçe ve şube saatiyle görünür. İptal süzgecinde ödenen toplam sıfırdır (`PosD1a.test.tsx`, `pos-d1a.e2e-spec.ts`).
 
 ##### A·S-12 Tek dokunuşla tam ödeme (payAllWithPm)
 - Kaynak: K pos/13:40, 88
 - Kardo özellikleri ve bizdeki durum:
-  - Ödeme yöntemi düğmesi tutarın tamamını o yöntemle tek dokunuşta kapatır — **KISMİ (1b)** — yalnız nakitte ve "Para üstü hesaplayıcı" kapalıysa (1b `SaleScreen.tsx:412-416`, test "para üstü hesaplayıcısı kapalı nakit tam tutarı tek dokunuşla alır"); kartta her zaman onay penceresi ("Onaylandı, kapat", 1b `PaymentDialog.tsx:150`); main'de hiçbir yöntemde yok (`SaleScreen.tsx:297-303`)
-- Bizdeki fazlası: klavyede F8/F9 + Enter (iki tuş).
-- Bugün kazanan: **Kardo**.
-- Kazanmak için iş: yöntem başına "tek dokunuşla kapat" (kart/yemek kartında cihaz entegrasyonu yokken) ya da ödeme düğmesine uzun basma = tam tutar; plana yazılmamış (K pos/13:88 POS-5 öneriyor, `docs/pos-plan.md`'de satır yok).
+  - Ödeme yöntemi düğmesi tutarın tamamını o yöntemle tek dokunuşta kapatır — **VAR** (D1-10, §6.4.1 hâli) — yöntemde "hızlı ödeme" bayrağı (tek dokunuşla tam tutar `PAY`), yöntem başına kısayol (F1–F12, tekil), işletme/profil/terminal ayarı "Ödemede onay penceresi sor" (`confirmPayment`; kapalıyken hesaplayıcısız yöntemler pencere açmaz) (`apps/web/src/lib/posD1a.ts` `payDirectly`, `methodKeys`; `SaleScreen.tsx` `openPay`); web `PosD1a.test.tsx` "hızlı yöntem tek dokunuşla tam tutarı kapatır…", "onay sorulmuyorsa kart tek dokunuşla…", "onay açıkken kartta pencere açılır…"
+- Bizdeki fazlası: klavyede F8/F9 + Enter (iki tuş); D1a: tuş çakışmasında sunucu 409 ve panelde dolu tuşun kimde olduğu, F2 koruması, hızlı düğmede şimşek ve ekran okuyucu etiketi, tuşsuz nakit/karta F8/F9 yedeği.
+- Bugün kazanan: **biz** — §6.4.1’in hızlı yöntem, kısayol ve onay ayarı ölçütleri karşılandı.
+- POS-5 kabulüne yöntem sırasını, hızlı tam ödemeyi ve ayrılmış tuşları koruma eklendi (`pos-plan.md`). F2 aramaya, F4 ve F6 POS-4 işlemlerine ayrıldı.
 - Kullanılabilirlik: bkz. S-05 dokunuş sayıları.
 
 ##### A·S-13 Ödeme penceresi (POS-1 bugünkü hâli; asıl ödeme POS-5)
@@ -718,35 +725,39 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Nakit: alınan tutar, para üstü, ödenecek — **VAR** — `PaymentDialog.tsx:73-121` (main ve 1b)
   - Hızlı tutar düğmeleri (100/150/200) — **VAR** — `cashSuggestions` ("Tam" + yuvarlamalar, 1b `:97-113`)
   - "Ödemeyi Tamamla" — **VAR** — "Ödemeyi al" / Enter
-  - Ekran tuş takımı — **EKSİK** — tutar alanı `inputMode="decimal"` (cihaz klavyesi); `Numpad` bileşeni var ama ödemede kullanılmıyor
+  - Ekran tuş takımı — **VAR** (D1a) — nakitte `Numpad` (`PaymentDialog.tsx`), ekran klavyesi/sistem klavyesi gizleme açıkken tutar alanı sistem klavyesini açmaz; web "…nakitte ekran tuş takımı tutarı yazar"
+  - (6.2) Ödeme onay penceresini atlama ayarı (`disable_payment_confirmation`) — **VAR** (D1-10) — `confirmPayment` ayarı (bkz. S-12)
   - Kesir bölme 1/2…1/n, tutar alanı, kalem bazlı bölme, Seçilen/Ödenen/Kalan/Toplam, Ödeme Geçmişi, kısmi ödeme — **PLANLI (POS-5)** — `docs/pos-plan.md:1176` (§9 #12: "tutar = toplam şartı")
   - Kalan sıfırlanınca kapanış — **VAR** — tek ödemede adisyon kapanır, "Ödeme alındı" ekranı (`PaymentDialog.tsx:162-195`)
 - Bizdeki fazlası: tam ekran büyük para üstü (96 px), eksik tutarda "Eksik: ₺…" uyarısı, Esc/Enter, çatışmada pencerenin kapanıp güncel adisyonun gelmesi (1b `SaleScreen.tsx:431-438`).
 - Bugün kazanan: **Kardo** — parçalı/kesirli/kalem bazlı ödeme ve ödenmez yok (POS-5).
-- Kazanmak için iş: POS-5; ödeme penceresine ekran tuş takımı (`QuantityDialogs.tsx` `Numpad` yeniden kullanılabilir).
+- Kalan iş, POS-5 ödeme türleri ve bölme.
 - Kullanılabilirlik: düğmeler 52 px, `autoFocus` (nakitte tutar alanı, kartta onay); `aria-live` para üstü; hata pencerede kalır.
 
 ##### A·S-14 Otomatik kilit / sipariş sonrası yönlendirme / paroladan sonra açılacak sayfa
 - Kaynak: K pos/06:14-16; K pos/09:10
 - Kardo özellikleri ve bizdeki durum:
-  - Otomatik şifre ekranına dönme süresi (sn, ayarlı) — **KISMİ** — sabit 5 dk hareketsizlik kilidi (`hooks.ts:33-51`, `PosScreenPage.tsx:110`); ayarlı süre **PLANLI (POS-3)** (10–180 sn, `docs/pos-plan.md:495-496`)
-  - Sipariş sonrası yönlendirme (şifre ekranı / masa ekranı / adisyonda kal) — **PLANLI (POS-3)** — bugün sabit: ödeme → "Ödeme alındı" → yeni satış (aynı kasiyer)
-  - Paroladan sonra açılacak sayfa (masalar / hızlı satış) — **PLANLI (POS-3)** — bugün tek sayfa (hızlı satış)
+  - Otomatik şifre ekranına dönme süresi (sn, ayarlı) — **VAR** — POS-3 `autoLockSec` (0 ya da 10–3600 sn; işletme → profil → terminal; `TerminalApp.tsx`)
+  - Sipariş sonrası yönlendirme (şifre ekranı / masa ekranı / adisyonda kal) — **VAR** — masada "Kaydet" sonrası POS-3 `afterOrder`; ödeme sonrası D1a `afterPayment` (AUTO: masadan geldiyse masa planı, değilse yeni satış / TABLES / PIN) (`apps/api/src/pos/settings.ts`, `SaleScreen.tsx` `newSale`); e2e `pos-d1a` "D1-10, A·S-14: yeni ayarlar…"
+  - Paroladan sonra açılacak sayfa (masalar / hızlı satış) — **VAR** — POS-3 `startPage`
+  - (6.2) Açık işlemde kilit bekler — **VAR** (D1-14) — satış pencereleri, geçmiş, masa açma ve bekleyen komutlar için `useIdleHold`. Ödeme ve kuyruk süreleri sahte saatle sınanır (`PosD1a.test.tsx`).
+  - (6.3.2-9) Çıkışın sunucuda olması — **VAR** (D1-13, Kardo'da yalnız yerel) — `DELETE /pos/session` (`apps/api/src/pos/pos-auth.service.ts` `endSession`; terminal `staff_sessions_valid_after`), Kilitle ve hareketsizlik kilidi çağırır, ağ yokken kuyruk (`apps/web/src/lib/posD1a.ts` `endSession`/`flushSessionEnds`); e2e `pos-d1a` "D1-13: kilitten sonra eski belirteçle komut 401…", birim `posD1a.test.ts` "çevrimdışıyken kuyruğa…", web "ağ yokken kilit yerelde olur; ilk bağlantıda iptal gönderilir"
+  - (6.2) Kasa kapanışından sonra personel oturumu kapanır — **PLANLI (POS-8)** — POS kasa oturumu POS-8'de; uç (`endSession`) hazır
   - Elle kilit — **VAR** — "Kilitle" (`TopBar.tsx:98`)
-- Bizdeki fazlası: PIN değişince/yetki alınınca oturumun anında düşmesi (e2e "yetkisi alınan kişinin oturumu geçersiz olur").
-- Bugün kazanan: **Kardo**.
-- Kazanmak için iş: POS-3 terminal profili; 5 dk sabitini profil varsayılanı yapmak.
+- Bizdeki fazlası: PIN değişince/yetki alınınca oturumun anında düşmesi (e2e "yetkisi alınan kişinin oturumu geçersiz olur"); D1a: kilit sunucuda da (Kardo yerelde), çevrimdışı kilit kuyruğu, ödeme sonrası yönlendirmede "masadan geldiyse masa planı" kipi.
+- Bugün kazanan: **Kardo** — yalnız "kasa kapanışından sonra oturum kapanır" (POS-8) PLANLI; POS-8'de **biz**.
+- Kalan iş, POS-8 kasa kapanışında sunucu oturumunu sonlandırma.
 - Kullanılabilirlik: kilitlenince personel listesi tazelenir (kilitli PIN rozetleri, `PosScreenPage.tsx:98-103`).
 
 ##### A·S-15 Tercihler (diller)
 - Kaynak: K pos/06:7-8; K pos/10:6
 - Kardo özellikleri ve bizdeki durum:
-  - Varsayılan dil ve etkin diller — **KISMİ** — içerikte Türkçe ve Hollandaca dahil yedi ek dil (`nameI18n`, D1b-5). Seçim grubu, seçenek ve menü bölümü de çeviri alır (`options.service.ts`, `posOptions.test.tsx`). İşletme düzeyinde etkin dil seçimi eksik.
-  - POS arayüz dili — **KISMİ (POS-10c)** — `terminalLanguage` ve `PinScreen.tsx` Türkçe ve İngilizce sunar.
+  - Varsayılan dil ve etkin diller (7 dil) — **KISMİ** — Ürün ve kategori adları Türkçenin yanı sıra Hollandaca dahil yedi dilde girilebilir (`nameI18n`, `lib/posCatalog.ts`, D1b-5). Seçim grubu, seçenek ve menü bölümü de çeviri alır (`options.service.ts`, `posOptions.test.tsx`). İşletme düzeyinde etkin dil seçimi eksik.
+  - POS arayüz dili — **KISMİ (POS-10c)** — Türkçe ve İngilizce seçilebilir. Bazı öğeler yalnız Türkçe (`terminalLanguage.ts`).
 - Bizdeki fazlası: yok.
 - Bugün kazanan: **Kardo**.
 - İşletmede etkin dil seçimi ve diğer arayüz çevirileri POS-10 kapsamındadır.
-- Panelde içerik dilleri katlanır alanda. Terminalde Türkçe/İngilizce seçimi var.
+- Kullanılabilirlik — Panelde içerik dilleri katlanır alanda. PIN ekranında ve terminal alt çubuğunda dil seçilebilir (`PinScreen.tsx`, `TerminalTools.tsx`).
 
 ---
 
@@ -1054,14 +1065,13 @@ Kullanılabilirlik notlarının hepsi koddan ve bileşen testlerinden çıkarıl
 ##### B·S3 Ürün detay penceresi notu ve ön tanımlı notlar
 - Kaynak: K pos/12:27; K pos/10:57; KK yeni-panel/02-pos-satis-ayarlari.md:224, 235
 - Kardo özellikleri ve bizdeki durum:
-  - Eklemeden önce ürün detay penceresi (not, ön tanımlı notlar, adet, Ekle) — **KISMİ** [main] — seçenekli ve menü ürününde aynı pencerede not, hazır not çipleri ve adet var (`OptionDialog.tsx:232-234, 323`; `NoteEditor.tsx:28-74`) — seçeneksiz ürün penceresiz ekleniyor (`lib/posOptions.test.ts` "seçimsiz ürün penceresiz eklenir…"). Notu sonradan kalemin not düğmesiyle eklemek gerekiyor (`TicketPanel.tsx:196-199`)
+  - Eklemeden önce ürün detayı — **VAR** — seçimli üründe `OptionDialog.tsx`, seçimsizde köşe düğmesi ve uzun basma ile `DetailAddDialog.tsx` (A·S-08).
   - Ön tanımlı notu tek dokunuşla ekleme — **VAR** [main] — `NoteEditor.tsx:33-50` (çip, `aria-pressed`); birim "hazır not çipi eklenir ve çıkarılır"; e2e "satış paketi seçim gruplarını, set menü bölümlerini ve hazır notları taşır"
   - Kalem notunu sonradan değiştirme — **VAR** [main] — `SET_NOTE` (`apps/api/src/pos/tickets.service.ts:400`); web "not ve adetle eklenir; kalem düzenlenince UPDATE_LINE, not değişince SET_NOTE gider"
   - Notun mutfak/bar fişine basılması — **PLANLI (POS-6)** — `docs/pos-2.md:225`; `docs/pos-plan.md:679` (fiş şablonu)
 - Bizdeki fazlası: notu kaldırma düğmesi (`NoteEditor.tsx:119`); 140 karakter sayacı; notlu kalem adisyonda italik ve simgeli, ekran okuyucu etiketinde "not: …".
-- Bugün kazanan: **Kardo** — seçeneksiz üründe eklemeden önce not/adet penceresi yok; not fişe basılmıyor (POS-6).
-- Kazanmak için iş: ürün kartında uzun basma ya da küçük "detay" simgesiyle seçeneksiz ürün için de aynı pencere (not + hazır not + adet).
-- Kullanılabilirlik: dokunuş, seçeneksiz ürüne hazır not: bizde ürün → not düğmesi → çip → Kaydet = **4**; Kardo'da detay simgesi → çip → Ekle → Adisyona Ekle = **4**. Çipler 44 px, not alanı 48 px, pencere düğmeleri 48 px. Not penceresinde Enter kaydediyor (`onSubmit`), hata `role="alert"`.
+- Bugün kazanan: **Kardo** — mutfak ve bar fişine not basma POS-6’ya bağlı.
+- D1-8 — seçeneksiz ürüne hazır not eklemek üç dokunuş sürer. Köşe simgesi, hazır not ve Ekle. Enter da ekler (`PosD1a.test.tsx`).
 
 ##### B·S4 Adisyon notu
 - Kaynak: K pos/12:25, 38
@@ -1159,6 +1169,7 @@ Belgede yazıp kodda doğrulananlar (örnekleme): porsiyon reçete katsayısı v
 
 ### 1.C POS-3 (#106)
 
+D1d güncellemesi (`pos/d1d-masalar` ve `6dd53d2`) için kanıtlar ve koşum sınırları [salon notunda](pos-d1d.md). İlk incelemenin satır numaraları aşağıdaki sürüme aittir.
 
 Dal: `origin/pos/03-masalar` (57da27f), yerel kopya `wt-03-masalar` (4e71056 üstüne; POS-1b/2b'yi içermez, henüz main'de değil).
 Yol kısaltmaları: `W/` = `wt-03-masalar/apps/web/src/`, `A/` = `wt-03-masalar/apps/api/`, `plan` = `wt-03-masalar/docs/pos-plan.md`.
@@ -1179,11 +1190,11 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Sürükle-bırak sıralama (klavyede boşlukla) — **VAR** — `useSortable` `W/pages/panel/pos/Sortable.tsx:40,90-110` (boşluk/Enter tut, oklarla taşı), `PUT /pos/areas/order` (`floor-admin.service.ts:225-230`)
   - Yeni bölüm listenin en üstüne — **VAR** — `floor-admin.service.ts:165-167` (min sortOrder − 1); e2e `pos-tables:74`
   - Satır işlemleri: detay / tasarımı düzenle / düzenle / arşivle — **VAR** — bölüm seçilince aynı sayfada kroki, "Adı değiştir", "Arşivle" (`PosFloorPage.tsx:228-235`)
-  - Başlıkta kayıt sayısı ("Bölümler / Masalar (n)") — **KISMİ** — etkin bölüm sayısı başlıkta yok; yalnız arşiv sayısı (`:196`). Eksik: başlık sayacı
-  - "Rehber · 3 dk" (Masa düzeni turu) — **EKSİK** — salon için tur/rehber yok (`W/components/shell/TourHost.tsx` var ama `satis-ekrani` turu yok; grep boş); planda yok
+  - Başlıkta kayıt sayısı ("Bölümler / Masalar (n)") — **VAR** (geriye dönük D3-5) — "Bölümler (n)" (`apps/web/src/pages/panel/pos/PosFloorPage.tsx` AreaList), "Masalar (n)" (`apps/web/src/pages/panel/pos/AreaTables.tsx`); test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "Bölümler (n)" ve "Masalar (n)"
+  - "Rehber · 3 dk" (Masa düzeni turu) — **VAR** (D3-5) — "Rehber · 3 adım" düğmesi, `salon` turu (`apps/web/src/lib/guides.ts`, TourHost): bölüm ekle → masa ekle → kroki kaydet; test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "rehber turu üç adımı sırayla gösterir"
 - Bizdeki fazlası: şube seçici (çok şubede bölüm şubeye bağlı, `PosFloorPage.tsx:76`); her bölüm satırında "n masa · k açık adisyon" (`:186`); klavyeyle sıralama için ekran okuyucu duyurusu (`sort.live`); kaydedilmemiş kroki varken bölüm/şube değiştirmede uyarı (`leaveGuard.tsx`, test `posFloor.test.tsx:246`); boş bölümde "ilk bölümü ekle" çağrısı (`:84-90`).
-- Bugün kazanan: **Kardo** — başlık sayacı kısmi ve "Rehber" turu yok; geri kalan her madde var ve fazlası görünür.
-- Kazanmak için iş: (1) sayfa başlığına "Bölümler (n)" sayacı; (2) salon için 3 adımlık rehber turu (TourHost'a `satis-ekrani/salon` adımları: bölüm ekle → masa ekle → kroki kaydet).
+- Bugün kazanan: **biz** (geriye dönük düzeltmeden sonra) — bütün maddeler VAR; fazla: şube seçici, satırda açık adisyon sayısı, klavyeyle sıralama, kaydedilmemiş kroki uyarısı.
+- Tamamlandı — Bölüm sayacı ve üç adımlı tur (`PosFloorPage.tsx`, `guides.ts`, D3-5).
 - Kullanılabilirlik: tek sayfa (liste solda 260 px, kroki sağda); boş durum açıklamalı ve tek düğmeli; yükleniyor `Loading`, hata `ErrorAlert`; sıralama klavyeyle yapılabiliyor ve canlı bölgeden duyuruluyor; düğmelerin `aria-label`'ları bölüm adını içeriyor ("Salon bölümünü arşivle"). Kardo'daki sağdan çekmece yerine küçük diyalog: dokunuş sayısı aynı (Ekle → ad → Oluştur = 3).
 
 ##### C·P3-02 Bölümler — arşiv dahil (`?show_archive=true`)
@@ -1194,7 +1205,7 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Arşivden geri alma (Kardo'da görülmedi) — **VAR** — "Geri al" `PosFloorPage.tsx:145,202` (`PATCH /pos/areas/:id {archived:false}`)
 - Bizdeki fazlası: açık adisyonu olan bölüm arşivlenemez ve nedeni söylenir — 409 `POS_AREA_HAS_OPEN` "Bu bölümde n açık adisyon var; kapanmadan arşivlenemez." (`floor-admin.service.ts:206-210`; e2e testi yok); arşivli bölüme yerleşim/toplu masa 400 `POS_AREA_ARCHIVED` (`:240,296`).
 - Bugün kazanan: **biz** — bütün maddeler var; açık adisyon koruması ve geri alma görünür fazlası.
-- Kazanmak için iş: `POS_AREA_HAS_OPEN` için e2e testi eklemek (bugün yalnız kodda).
+- Tamamlandı — Açık adisyonlu bölümün arşivlenmesine karşı 409, eşzamanlı masa açma ve arşivleme için ortak kilit (`pos-salon-extras.e2e-spec.ts`, D3-10).
 - Kullanılabilirlik: arşiv listesi bir anahtar arkasında, satırda "Geri al"; geri alma onaysız (doğru: zararsız işlem). Arşivleme onay penceresi var.
 
 ##### C·P3-03 Bölüm detayı (masalar) (`/venue/sections/:id`)
@@ -1203,18 +1214,18 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Yerleşim kartı: "Tasarımı düzenle" — **VAR** — kroki tasarımcısı bölüm seçilince aynı sayfada (`PosFloorPage.tsx` → `FloorDesigner`)
   - Grid boyutu satırı + "Düzenle" (5×8, 5×10, 8×10, 10×10, 8×13, 13×21) — **VAR** — `W/pages/panel/pos/FloorDesigner.tsx:849-914` (hazır boyut düğmeleri `GRID_PRESETS` `W/lib/posFloor.ts:187` + 3–30 serbest; masaları kesecek küçültme engelli); test `posFloor.test.tsx:220`, e2e `pos-tables:83`
   - "POS'ta tasarım modu" anahtarı (bölüm başına, kroki ↔ düz liste) — **VAR** — `PosFloorPage.tsx:243-246` (`showPlan`), satış ekranında `W/pages/pos/FloorScreen.tsx:98`; test `posFloor.test.tsx:279`
-  - Masalar tablosu: ad + durum rozeti (Boş/Dolu) — **KISMİ** — ad ve açık adisyon rozeti yalnız kroki hücresinde (`FloorDesigner.tsx:541-560` `itemLabel(t,'table',open)`, seçili masada "Bu masada n açık adisyon var" `:776`); ayrı masa listesi/tablosu yok. Eksik: ad + durum sütunlu masa listesi
-  - Masaları sürükleyerek sıralama — **EKSİK** — masa sırası (`sortOrder`) yalnız yerleşim kaydındaki sıradan gelir (`floor-admin.service.ts:271`); elle sıralama arayüzü yok; planda yok
-  - Masalar için "Arşivi Göster" — **EKSİK** — arşivli masa hiçbir uçta dönmez (`floor-admin.service.ts:107,146` hep `archivedAt: null`), geri alınamaz; planda yok
+  - Masalar tablosu: ad + durum rozeti (Boş/Dolu) — **VAR** (D3-1) — "Masalar (n)" listesi: ad, Boş/Dolu (n adisyon)/Temizlenecek, sandalye (`apps/web/src/pages/panel/pos/AreaTables.tsx`); test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "Bölümler (n)" ve "Masalar (n)"
+  - Masaları sürükleyerek sıralama — **VAR** (D3-1) — `useSortable` + `PUT /pos/areas/:id/tables/order` (`apps/api/src/pos/floor-admin.service.ts` `reorderTables`); kroki kaydı sırayı korur; satış ekranına yansır: e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "D3-1: masa sırası elle değişir, satış ekranına yansır", web `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "klavyeyle masa sırası değişir"
+  - Masalar için "Arşivi Göster" — **VAR** (D3-1) — `GET /pos/floor-plan?archivedTables=true`, "Arşivdeki masalar (n)" ve "Geri al" (`PATCH /pos/tables/:id`, ad çakışması 409 `POS_TABLE_NAME_TAKEN`); e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "arşivli masalar listelenir ve geri alınır", web `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "arşivli masalar listelenir; geri alma 409"
   - "Masa Ekle" (ad zorunlu) — **VAR** — `FloorDesigner.tsx:378` (ilk boş hücreye "Masa n" adıyla eklenir, ad seçili öğe panelinde değişir); ad şubede tekil `POS_TABLE_NAME_TAKEN`; test `posFloor.test.tsx:75`
   - "Masayı Düzenle" (ad) — **VAR** — seçili öğe paneli (`FloorDesigner.tsx:650-840`)
   - Masa arşivle — **VAR** — Delete/çöp ile krokiden kaldırılan masa kayıtta arşivlenir (`floor-admin.service.ts:265`); açık adisyonluysa 409 `POS_TABLE_HAS_OPEN`; e2e `pos-tables:116`, web `posFloor.test.tsx:145`
   - "Toplu Ekle" ("Masa Adedi", otomatik ad) — **VAR** — BulkDialog `FloorDesigner.tsx:923-956` (adet 1–100 + önek + sandalye), `POST /pos/areas/:id/tables`; e2e `pos-tables:134` (adlar şubede kaldığı numaradan), web `posFloor.test.tsx:220`
-  - Boş durum ("Henüz masa yok" + Masa Ekle) — **KISMİ** — boş ızgara ve araç çubuğunda "Masa ekle" var; açıklamalı boş durum iletisi yok
-  - "Rehber · 3 dk" (bölümün yerleşimini çiz) — **EKSİK** — tur yok
+  - Boş durum ("Henüz masa yok" + Masa Ekle) — **VAR** (D3-1) — boş ızgarada "Henüz masa yok" + "Masa ekle"/"Toplu ekle" (`FloorDesigner.tsx`), listede "Bu bölümde masa yok"; test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "masasız bölümde açıklamalı boş durum"
+  - "Rehber · 3 dk" (bölümün yerleşimini çiz) — **VAR** (D3-5) — `salon` turu (C·P3-01 ile aynı)
 - Bizdeki fazlası: toplu eklemede önek ve sandalye, adların şubede devam etmesi, ızgara dolunca `POS_LAYOUT_FULL` (e2e `pos-tables:134`); açık adisyonlu masa silinemez (rozet + uyarı).
-- Bugün kazanan: **Kardo** — masa listesi (ad + durum), masa sıralama, masa arşivi görünümü ve rehber eksik.
-- Kazanmak için iş: (1) krokinin yanında "Masalar (n)" listesi: ad, durum (Boş/Dolu/Temizlenecek), sandalye; sürükle + klavye sıralama (`useSortable` yeniden kullanılabilir) ve `PUT /pos/areas/:id/tables/order`; (2) `GET /pos/floor-plan?archivedTables=1` + masa "Geri al" (ad çakışması denetimiyle); (3) boş ızgarada açıklamalı boş durum; (4) rehber turu.
+- Bugün kazanan: **biz** (geriye dönük) — bütün maddeler VAR; fazla: Temizlenecek durumu ve adisyon sayısı listede, klavyeyle sıralama, geri alınan masanın boş hücreye kendiliğinden yerleşmesi, toplu eklemede önek/sandalye.
+- Tamamlandı — Liste, sıra, arşivden geri alma, ad çakışması, boş ızgara ve tur (`AreaTables.tsx`, `posSalonExtras.test.tsx`, `pos-salon-extras.e2e-spec.ts`, D3-1/5).
 - Kullanılabilirlik: Kardo'da masa eklemek çekmece (Ekle → ad → Oluştur = 3 dokunuş); bizde "Masa ekle" tek dokunuşla krokiye düşer, ardından "Kaydet" (2 dokunuş, ad isteğe bağlı değiştirilir). Toplu eklemede kroki kaydedilmemişse düğme pasif ve nedeni ipucunda ("Önce yerleşimi kaydedin") — doğru ama ipucu yalnız fareyle görünür (Tooltip), dokunmatikte neden görünmez.
 
 ##### C·P3-04 Kroki tasarımcısı (`/venue/sections/:id/designer`)
@@ -1225,33 +1236,34 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Aksesuar paleti: Şemsiye, Kasa, Kapı (açık), Havuz, Yangın söndürücü, Kapı (kapalı), Palet, Bölücü (yatay), Bölücü (dikey), Tuvalet — **VAR** — `W/lib/posFloor.ts:166-185` (`FIXTURE_KINDS` ilk on); palet `FloorDesigner.tsx:623-640`
   - Aksesuar yerleştirme: simgeye tıkla → hücreye tıkla, "Yerleştirmeyi iptal et" — **VAR** — tıklayınca ilk boş hücreye ya da sürükleyerek istenen hücreye (`FloorDesigner.tsx:629-640`); test `posFloor.test.tsx:172`
   - "Aksesuarı düzenle": genişlik / yükseklik (hücre) — **VAR** — Stepper `FloorDesigner.tsx:809-810`
-  - "Aksesuarı düzenle": görünüm Dikdörtgen / Daire — **EKSİK** — `LayoutFixture` alanlarında şekil yok (`W/lib/posFloor.ts:209-218`); planda yok
+  - "Aksesuarı düzenle": görünüm Dikdörtgen / Daire — **VAR** (D3-2) — `LayoutFixture.shape` (`apps/api/src/pos/pos3.dto.ts`), panelde "Görünüm" düğmesi, satış ekranında daire çizim (`FloorScreen.tsx` PlanGrid); e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "aksesuar daire şekli saklanır", web `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "daire görünümü gövdede gider", `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "daire aksesuar krokide daire çizilir"
   - "Masa yerleşimini düzenle": genişlik, yükseklik, sandalye (vars. 4), Dikdörtgen/Daire — **VAR** — `FloorDesigner.tsx:780-830` (şekil ToggleButton `:792`, sandalye, boyut); şema `PosTable.shape/w/h/seats` (`A/prisma/schema.prisma:7598-7612`)
   - Hücreye hangi masanın bağlı olduğu (açılır liste) — **VAR** — bizde her masa kendi öğesi; bağlama gerekmez (seçili öğe panelinde ad)
   - "Masalar (n)" yerleştirilmemiş masa çipleri — **VAR** — tasarım gereği yerleşmemiş masa yok: masa ve toplu masa ilk boş hücreye oluşur (`floor-admin.service.ts:298-315`)
   - Seçili öğede düzenle (kalem) ve ızgaradan kaldır (çöp) — **VAR** — seçili öğe paneli ve "Sil" (`FloorDesigner.tsx:833`), Delete kısayolu
-  - Sağ alt köşe boyut tutamağı (fareyle boyutlandırma) — **KISMİ** — boyut +/− düğmeleri ve Shift+ok ile; sürüklenir tutamak yok
+  - Sağ alt köşe boyut tutamağı (fareyle boyutlandırma) — **VAR** (D3-2) — seçili öğede tutamak (pointer, hücreye yapışır; dokunmatikte geniş vuruş alanı), Shift+ok korunur (`FloorDesigner.tsx` `handle`); test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "tutamakla sürükleyince boyut değişir; klavyeyle (Shift+ok) boyutlandırma da çalışır"
+  - (fazla, geriye dönük) Aksesuar–masa çakışması — aksesuar masanın üstüne binemez: tasarımcıda kırmızı işaret + "Kaydedilemez" uyarısı, sunucuda 400 `POS_LAYOUT_FIXTURE_OVERLAP` (`floor-admin.service.ts` `fixtureClash`); e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "aksesuar masanın üstüne binemez", web `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "aksesuar masanın üstüne binince uyarı"
   - Masa kutusunda ad ve sandalye sayısı — **VAR** — kroki hücresi (`FloorDesigner.tsx:541-600`)
   - "Ayarlar" (grid boyutu penceresi) — **VAR** — `FloorDesigner.tsx:849-914`
   - "Tasarımı kaydet" (değişiklik yokken pasif) + "Tasarım kaydedildi" — **VAR** — `FloorDesigner.tsx:407` (`!dirty` iken pasif), `PUT /pos/areas/:id/layout`; e2e `pos-tables:83`
   - Üst çubukta "POS'ta tasarım modu" anahtarı — **VAR** — aynı sayfadaki bölüm kartında (`PosFloorPage.tsx:243`)
   - Tasarımcıdan "Masa Ekle", "Toplu Ekle" — **VAR** — `FloorDesigner.tsx:378-385`
 - Bizdeki fazlası: döndürme 0/90/180/270 (Kardo'da yok, K pos/02:25); 6 ek aksesuar (bar, mutfak, bitki, merdiven, pencere, yazı); klavyeyle tam kullanım (ok taşı, Shift+ok boyut, R döndür, Delete, Ctrl+D çoğalt, Esc, Ctrl+Z / Ctrl+Shift+Z) — test `posFloor.test.tsx:110`; canlı çakışma denetimi, kaydet kapalı + nedeni yazılı (test `:158`); iki yönetici aynı anda kaydederse 409 `POS_LAYOUT_VERSION` ve "başkası değiştirdi" penceresi (test `:195`, e2e `pos-tables:83`); kaydedilmemiş değişiklikte çıkış uyarısı (test `:246`); "Vazgeç" ile taslağı geri alma; açık adisyonlu masa silinemez.
-- Bugün kazanan: **Kardo** — aksesuarda daire görünümü yok ve fareyle boyut tutamağı kısmi; fazlamız çok ama oylama kuralı gereği Kardo.
-- Kazanmak için iş: (1) `LayoutFixture.shape` (RECT/ROUND) + panelde şekil düğmesi + satış ekranı çizimi; (2) seçili öğede sağ alt köşe tutamağı (pointer ile `resizeBy`).
+- Bugün kazanan: **biz** (geriye dönük) — bütün maddeler VAR; fazla: döndürme, 6 ek aksesuar, tam klavye, aksesuar–masa çakışma denetimi, sürüm çakışması penceresi.
+- Tamamlandı — Daire ve dikdörtgen aksesuar, köşe tutamağı ve klavye (`posSalonExtras.test.tsx`, `posFloor.test.tsx`, D3-2).
 - Kullanılabilirlik: klavye erişimi Kardo'dan belirgin iyi (her işlem kısayollu, `SrOnly` yardım metni `:369-371`, `aria-live` duyuruları `:372`); dokunmatik sürükleme pointer olaylarıyla; boyut stepper düğmeleri 36×36 px (`:716-728`) — dokunmatik için alt sınırda. Kaydet/Vazgeç/Geri al araç çubuğu tek satırda; "Kaydedilmemiş değişiklik var" rozeti. Toplu ekleme ve ızgara boyutu değişikliği kaydedilmemiş taslak varken kapalı (iki ayrı kayıt yolu; kullanıcı önce kaydetmek zorunda).
 
 ##### C·P3-05 Masa Renkleri (zamanlayıcılar) (`/pos-settings/table-color-timers`)
 - Kaynak: ESL:80; KK 02:46-60; K pos/02:15-16
 - Kardo özellikleri ve bizdeki durum:
   - Kural: süre (dakika) → renk; "Zamanlayıcı Ekle" — **VAR** — `W/pages/panel/pos/ColorRulesEditor.tsx` (satır ekle/sil, `:117-140`), sunucu doğrulaması `A/src/pos/settings.ts:119-133` (1–10 kural, 0–1440 dk, tekil dakika); `PUT /pos/settings` (`colorRules` anahtarı); birim `settings.spec.ts:44,68`, e2e `pos-tables:246`
-  - Renk seçici + #RRGGBB serbest hex alanı — **KISMİ** — arayüzde yalnız hazır renk paleti (`ColorRulesEditor.tsx:43-100` SwatchPicker, `RULE_COLORS` `settingsLayers.ts:63`); serbest hex yalnız API'de kabul. Eksik: hex girişi / renk seçici
+  - Renk seçici + #RRGGBB serbest hex alanı — **VAR** (D3-3) — SwatchPicker'ın yanında `input type=color` + `#RRGGBB` alanı (`ColorRulesEditor.tsx` `CustomColor`, `parseHex`); test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "geçersiz hex reddedilir, geçerli hex kaydedilir"
   - Liste, düzenle, sil — **VAR** — kural satırları ve sil düğmesi (`ColorRulesEditor.tsx:122-140`)
   - Boş durum ("Henüz zamanlayıcı yok") — **VAR** — "Kural yok: masa kartı süreye göre renk değiştirmez." (`ColorRulesEditor.tsx:117`)
   - POS'ta masa kartının süreye göre renge bürünmesi — **VAR** — `FloorScreen.tsx:417-418,471-472` (`colorFor`), süre sunucu saatine göre; web `PosTables.test.tsx:37` "30/60 dk eşikli renk (saat sahte)"
 - Bizdeki fazlası: bölüme özel kural ("İşletme kuralını kullan / Bu bölüme özel", `PosFloorPage.tsx:297-305`, test `posFloor.test.tsx:279`, e2e `pos-tables:246`); 0/30/60/120 dk önizlemesi (`ColorRulesEditor.tsx:23-27`); hazır varsayılan 60 dk sarı / 120 dk kırmızı (`settings.ts:95-98`); kural profil ve terminal katmanında da ezilebilir.
-- Bugün kazanan: **Kardo** — serbest renk (hex) seçimi arayüzde yok.
-- Kazanmak için iş: SwatchPicker'a "Özel renk" (native `input type=color` + hex alanı, `#RRGGBB` doğrulaması zaten sunucuda).
+- Bugün kazanan: **biz** (geriye dönük) — bütün maddeler VAR; fazla: bölüme özel kural, önizleme, renk tabanı seçimi (D3-13).
+- Tamamlandı — Renk seçici ve altı haneli kod doğrulaması (`ColorRulesEditor.tsx`, `posSalonExtras.test.tsx`, D3-3).
 - Kullanılabilirlik: Kardo'da ayrı sayfa; bizde işletme ayarı (Ayarlar ve profiller) ve bölüm kartında — ayrı menü öğesi yok, ama `posNav` anahtar kelimeleri "renk zamanlayıcı" ile aranabilir. Renk paleti `role="radiogroup"`, oklarla gezinme, seçili renkte onay işareti (yalnız renge dayanmıyor), renk adı ipucunda.
 
 ##### C·P3-06 İşletme Ayarları — Genel (masa / akış / adisyon / kilit anahtarları)
@@ -1274,8 +1286,8 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Sipariş Zil Numarası Tanımla — **PLANLI (POS-6)** — plan:667-668 ("sipariş zil numarası")
   - Hesap Yazdırılınca Renk Değiştir (Yazdırma grubunda, masa rengi) — **PLANLI (POS-6)** — plan:518; bugünkü karşılık "Hesap iste" → masa "Hesap istendi" durumu (`TableContext.tsx:115-116`, e2e `pos-tables:208`)
 - Bizdeki fazlası (Kardo'da yok, kodda): **terminal profilleri ve ayar kalıtımı** kod varsayılanı → işletme → profil → terminal, her katman yalnız değiştirdiği anahtarı saklar ve kaynağı gösterilir (`A/src/pos/settings.ts:185-204`, `profiles.service.ts`; birim `settings.spec.ts:5`, e2e `pos-profiles:67`, web `posSettings.test.tsx:81-120,176`) — Kardo'da ayarlar yalnız işletme geneli (K pos/06:39), bu açık bir fazla; hazır profiller (Kasa, Salon el terminali, Bar, Mutfak ekranı) tek tıkla (`settingsLayers.ts:109-113`, test `posSettings.test.tsx:132`); "Varsayılan / İşletmeden: Açık" göstergesi ve "Sıfırla / İşletmeye bırak" (`SettingsEditor.tsx:20-21,121`); açık Kaydet düğmesi + kaydedilmemişte çıkış uyarısı (Kardo'da otomatik kayıt, KK 09:139); her ayar değişikliği denetim kaydında önce/sonra ile (`pos.settings_updated`, `profiles.service.ts:120`); ayar değişince terminallere canlı `settings` olayı (e2e `pos-stream:178`); "kişi sayısı zorunlu" ayrı anahtar; Türkçe etiketler (Kardo'da çevrilmemiş iç anahtar adları, K pos/06:38).
-- Bugün kazanan: **Kardo** — "ödeme tamamlanınca adisyonu kapat", "sipariş zil numarası", "hesap yazdırılınca renk değiştir" bugün kodda yok (POS-5/POS-6).
-- Kazanmak için iş: (1) POS-5'te `closeTicketOnPay` anahtarı (parçalı ödemeyle); (2) POS-6'da zil numarası ve "hesap yazdırılınca" → masa durumu `BILL`'e otomatik geçiş (bugünkü "Hesap iste" ile birleşir); (3) `SETTING_META`'ya bu üç anahtarı "yakında" rozetiyle eklemek (Kardo kullanıcısı aradığında bulsun).
+- Bugün kazanan: **Kardo** — "ödeme tamamlanınca adisyonu kapat", "sipariş zil numarası", "hesap yazdırılınca renk değiştir" bugün kodda yok (POS-5/POS-6). Geriye dönük (D3-6): üçü ayar sayfasında pasif ve "Yakında · POS-5/POS-6" rozetli (`apps/web/src/lib/posFloor.ts` `SETTING_SOON`, `SettingsEditor.tsx`; test `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "üç Kardo anahtarı pasif ve Yakında rozetli"); davranış gelene kadar PLANLI.
+- Kalan iş — POS-5 ödeme sonu kapatma, POS-6 zil numarası ve fiş yazdırma olayı. D3-6 yalnız ayarları tanıtır.
 - Kullanılabilirlik: Kardo'nun 30 anahtarlık düz listesine karşı bizde Akış / Masa / Cihaz grupları (`W/lib/posFloor.ts:92-113`) ve her anahtarda kaynak etiketi; bağlantılı kurallar (kişi zorunlu → sor açılır; iki satış biçimi birden kapanmaz) sunucu ve istemcide aynı (`floorDesigner.test.ts:100`). Kardo'daki Hızlı Satışta Ürün Yazdır, Mola, KDS, Marş vb. anahtarlar bu blok dışında (başka aşamalar).
 
 ##### C·P3-07 Rol / yetki: masa kilidini devralma, tükendi yönetme (K pos/07)
@@ -1285,7 +1297,7 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - "POS ekranında ürün tükendi durumunu yönetebilir" — **VAR** — `POS_STOCK_OUT`, 403 `POS_STOCK_OUT_NOT_ALLOWED`; e2e `pos-stock-out:78`; "Tükendi" düğmesi yalnız yetkiliye (`TopBar.tsx:99-103`, `cfg.can`)
   - "Masayı başka personele atayabilir" — **VAR** — `POS_ASSIGN_WAITER` + `SET_WAITER` (WaiterDialog `TableDialogs.tsx:212`); e2e `pos-tables:177` (Personel atayamaz, Vardiya Sorumlusu atar)
 - Bizdeki fazlası: yetkiler işletme/şube kapsamlı (`scopes: ABR`), Kardo'da ikili; devralma olay günlüğüne (`TAKEOVER`) ve işlem kaydına (`pos.ticket_takeover`) yazılır (e2e `pos-lock:111`); mevcut hesaplara göçle hazır rollere eklenir (`20270301000400_pos_3_masalar/migration.sql`).
-- Bugün kazanan: **biz** — üç madde var, kapsam ve denetim izi fazlası.
+- Bugün kazanan: **biz** — üç madde var, kapsam ve denetim izi fazlası. "Adisyonun sahibi yetkisiz atayabilir" (K kod/A:114) bilinçli fark olarak `docs/pos-3.md` "Bilinçli farklar"a yazıldı (§6.5.1 önerisi).
 - Kazanmak için iş: — (masa taşı / birleştir / ürün taşı yetkileri POS-4'te, plan:521).
 - Kullanılabilirlik: yetkisiz personelde "Devral" ve "Tükendi" düğmeleri hiç çizilmiyor (gizli, pasif değil) — neden göremediği söylenmiyor; kilit şeridinde yalnız "Yenile" kalır.
 
@@ -1304,34 +1316,35 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Hata metni "masa bilgileri alınamadı, tekrar deneyiniz" — **VAR** — `FloorScreen.tsx:156-162` ("Masa bilgileri alınamadı" + "Tekrar dene")
 - Bizdeki fazlası: altı masa durumu ve gösterge (`Legend`, `FloorScreen.tsx:325`; Kardo'da Boş/Dolu); kartta kişi, garson, çoklu adisyon, "başkası düzenliyor" kilit rozeti, "benim" rozeti, uyarı rozeti; beş sıralama + beş süzgeç (Tümü/Dolu/Boş/Hesap istendi/Uyarılı); sağda açık adisyonlar ve açık toplam; terminalde kroki/liste anahtarı (yerelde hatırlanır `VIEW_KEY`); harf/rakam yazınca arama kutusuna odak, Enter tek eşleşmeyi açar; "Temizlendi" düğmesi; açıklamalı boş durumlar (salon yok / bölümde masa yok / süzgeç boş / Benim masalarım boş, `:235-259`).
 - Bugün kazanan: **biz** — Kardo maddelerinin hepsi var (Self Servis karşılığı hızlı satış), görünür fazlası çok.
-- Kazanmak için iş: kroki görünümünde de sıralama/süzgeç yok (yalnız liste) — Kardo'da da yok; isteğe bağlı: süzgeci krokide soluklaştırma olarak uygulamak.
-- Kullanılabilirlik: masa kartı liste görünümünde en az 112 px, krokide 64 px yükseklik (dokunmatik için iyi); bölüm sekmesi 44 px; kart `aria-label` bütün durumu tek cümlede okur ("Masa 3, Açık, ₺120, 2 kişi, 45 dk açık, garson …"); renk yanında kesik/düz çerçeve ve rozet simgeleri (yalnız renge dayanmıyor). Yükleniyor durumu `role="status"`. Dar ekranda açık adisyonlar paneli gizleniyor (`display: {xs:'none', md:'flex'}`) — telefon/el terminalinde açık adisyon listesine yol yok.
+- Kazanmak için iş: kroki görünümünde de sıralama/süzgeç yok (yalnız liste) — Kardo'da da yok; isteğe bağlı: süzgeci krokide soluklaştırma olarak uygulamak. (Geriye dönükte yapılmadı: Kardo maddesi değil.) Masa sırası artık panelden elle verilir (D3-1).
+- Kullanılabilirlik — Liste kartı en az 112 px, kroki kartı 64 px, bölüm sekmesi 44 px. Erişilebilir ad son sipariş süresi, eşik ve onay bilgisini içerir. `TerminalTools.tsx` üzerinden gelen bekleyen talepler ilgili masada rozet olur, karar verilince kalkar. POS-7 garson çağrısı aynı kartta görünür (`PosSalonExtras.test.tsx`). Dar ekranda toplamlı çekmece var (D3-9).
 
 ##### C·P3-09 Masa / adisyon ⋮ menüsü
 - Kaynak: K pos/12:23, 38; K pos/10:31
 - Kardo özellikleri ve bizdeki durum (bugünkü hâl):
   - Masalara Dön — **VAR** — üst çubukta "Masalar" (`TopBar.tsx:94-97`) ve Esc (`SaleScreen.tsx:561`); kira bırakılarak döner (`:548`)
   - Müşteri Adı ve Sayısı Ekle / Müşteri Sayısı Tanımla — **VAR** — açılış penceresi ve adisyonda kişi çipine dokununca `SET_INFO` (`TableContext.tsx:74`, `SaleScreen.tsx:430,730-739`); e2e `pos-tables:177`
-  - Adisyona İsim Ver — **KISMİ** — ad yalnız `askCustomerName` açıkken ya da adisyonda zaten ad varken düzenlenir (`SaleScreen.tsx:735`); ayar kapalıyken sonradan ad verilemez
+  - Adisyona İsim Ver — **VAR** (D3-7) — "Ad ver" çipi ayardan bağımsız (`apps/web/src/pages/pos/TableContext.tsx`), pencere adı her zaman sorar; test `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "Ad ver çipi ad penceresini açar ve SET_INFO gönderir". POS-4 dalında karşılığı yok (grep).
   - Başka personele ata — **VAR** — garson çipi → WaiterDialog, `SET_WAITER` (`TableContext.tsx:80`, `SaleScreen.tsx:447`)
-  - Masa Taşı — **PLANLI (POS-4)** — plan:521-523 ("masa taşıma, masa birleştirme, kalem taşıma"); bugün yok
-  - Masa Birleştir — **PLANLI (POS-4)** — plan:521-523; bugün yok
+  - Masa Taşı — **VAR** (POS-4, #111 main'de) — `MOVE_TABLE` / `MOVE_LINES` (`apps/api/src/pos/ticket-ops.ts`), `apps/web/src/pages/pos/TableMoveDialogs.tsx`; e2e `apps/api/test/pos-merge-move.e2e-spec.ts`
+  - Masa Birleştir — **VAR** (POS-4) — `MERGE` (`ticket-ops.ts`), `TableMoveDialogs.tsx`; e2e `pos-merge-move`
   - Para Çekmecesini Aç — **PLANLI (POS-6, POS-8)** — plan:670, 949 (KP-76); bugün yok
 - Bizdeki fazlası: "Hesap iste" (durum `BILL`, masa kartında görünür), "Temizle", "Kaydet" (ayara göre yönlendirir) alt düğmeleri (`TableContext.tsx:112-119`); adisyon başlığında bölüm, durum, süre (`TableContext.tsx`).
-- Bugün kazanan: **Kardo** — taşı / birleştir / çekmece yok, adisyona sonradan isim verme kısmi.
-- Kazanmak için iş: (1) POS-4: taşı/birleştir/ürün taşı (`docs/pos-3.md:268-272` notları hazır); (2) POS-6/8: çekmece; (3) adisyon başlığında "Ad ver" çipini ayardan bağımsız göstermek (tek satır değişiklik: `askName` koşulunu kaldırmak).
-- Kullanılabilirlik: Kardo'da işlemler ⋮ menüsünde gizli; bizde kişi/ad/garson çip olarak başlıkta, tek dokunuşla açılır (Kardo: ⋮ + öğe = 2 dokunuş). Çipler `MUI Chip size="small"` (~24 px yükseklik) — dokunmatik hedef küçük.
+- Bugün kazanan: **Kardo** — taşı / birleştir artık VAR (POS-4 main'de), adisyona sonradan ad VAR (D3-7); kalan tek madde para çekmecesi PLANLI (POS-6/8). Çipler 36 px'e büyütüldü.
+- Kalan iş — Para çekmecesini açma (POS-6/8).
+- Kullanılabilirlik — Kişi, ad ve garson işlemleri başlıkta tek dokunuşla açılır (`TableContext.tsx`, 36 px).
 
 ##### C·P3-10 Müşteri bilgisi penceresi (masa açılışı)
 - Kaynak: K pos/12:23, 98; K pos/10:32
 - Kardo özellikleri ve bizdeki durum:
   - Adisyon Adı + Müşteri Sayısı alanları, kaydetmek adisyonu oluşturur — **VAR** — GuestDialog (`W/pages/pos/TableDialogs.tsx:16-130`), "Masayı aç" → `POST /pos/tickets {tableId, guestCount, customerName}` (`TerminalApp.tsx:104-127`); test `PosTables.test.tsx:262`
-  - Ekran klavyesi — **KISMİ** — kişi sayısı için 1–8 dokunmatik düğme + adım düğmesi (`TableDialogs.tsx:83-100`), rakam tuşları da seçer; ad alanında ekran klavyesi yok (sistem klavyesine kalır). Eksik: ad için ekran klavyesi
-  - Bilgi girilmezse adisyon ilk üründe kendiliğinden açılır — **KISMİ** — bizde ilk üründe açılma yok: soru ayarları kapalıysa masaya dokununca hemen açılır (`TerminalApp.tsx:135`), açıksa pencerede "Masayı aç" gerekir (kişi isteğe bağlıysa boş geçilebilir). Masaya dokunup ürün eklemeden dönülürse boş adisyon "Sipariş bekliyor" olarak açık kalır
+  - Ekran klavyesi — **VAR** (D3-4) — 1–8 kişi düğmeleri, adım düğmeleri ve Türkçe ad klavyesi. `GuestNameField.tsx` dokunmatik cihazda odakla, gizleme açıkken isteğe bağlı düğmeyle açılır. Açılış ve sonradan ad verme, büyük harf, sayı, seçim ve 60 karakter sınırı `PosSalonExtras.test.tsx` içinde.
+  - Bilgi girilmezse adisyon ilk üründe kendiliğinden açılır — **VAR** (D3-4, bilinçli fark) — kalemsiz ve bilgisiz masa adisyonu kira bırakılınca ya da kira dolunca kendiliğinden iptal (`apps/api/src/pos/empty-ticket.ts`; `tickets.service.ts` unlock, `floor-terminal.service.ts` floor); kişi sayısı/ad girilen masa bilerek açılmıştır ve kalır; kişi sayısı zorunluyken açılış penceresi Esc/dışarı dokunmayla kapanmaz (`TableDialogs.tsx`); e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "D3-4: …iptal olur", web `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "3 dokunuş" ve "kişi sayısı zorunluyken açılış penceresi kapatılamaz"
   - Ad ya da sayı zorunluysa doğrulama — **VAR** — `guestCountRequired`: düğme "Kişi sayısını seçin" ve pasif (`TableDialogs.tsx:52,125-127`); sunucu 400 `POS_GUEST_COUNT_REQUIRED`
 - Bizdeki fazlası: eşzamanlı iki terminal aynı boş masayı açarsa biri kazanır, diğerine uyarı ve güncel plan (`TerminalApp.tsx:115-120`, e2e `pos-tables:149`); kişi sayısı raporda kuver/kişi başı için (`sales` kaydı, `docs/pos-3.md:83-88`).
-- Bugün kazanan: **Kardo** — ad için ekran klavyesi yok; "bilgi girmeden ürünle açma" akışı farklı (boş adisyon kalabiliyor).
-- Kazanmak için iş: (1) adisyonu ilk kalemde açma seçeneği ya da boş adisyondan çıkınca kendiliğinden iptal (Sipariş bekliyor + 0 kalem + kira bırakıldı → iptal); (2) `hideSoftKeyboard`/dokunmatik cihazda ad alanı için ekran klavyesi bileşeni (PIN ekranındaki tuş takımı deseni).
+- Bugün kazanan: **biz** — D3-4 kabulündeki kendiliğinden iptal yolu ve ad klavyesi tamamlandı. Soru ayarları kapalıyken üç dokunuş. Eşzamanlı açılış uyarısı ve bilgi girilmiş masayı koruma fazlamız.
+- Kanıt — `empty-ticket.ts` kilit aldıktan sonra hesabı, şubeyi, kirayı ve boşluk koşullarını tekrar denetler. POS-4 notu veya müşteri bağı, hesap isteği, ödeme, kalem geçmişi ve POS-7 kanal kaydı korunur. `pos-salon-extras.e2e-spec.ts` içinde D3-4 ve ikinci hesap senaryoları var.
+- D1a ve D1d — Terminal klavyesi etkinse ad alanına dokununca yalnız bu klavye açılır. Türkçe ad klavyesi düğmeyle de açılabilir. Seçili metni değiştirme ve “Tamam” ile gönderme `PosSalonExtras.test.tsx` içinde sınanır.
 - Kullanılabilirlik: Enter gönderir, rakam tuşu kişi seçer (`TableDialogs.tsx:64-71`), `role="radiogroup"` ile 52 px düğmeler; hata `role="alert"`. **Dokunuş sayısı (masa aç → 1 ürün → gönder):** bizde varsayılan ayarla 5 (masa, kişi "3", "Masayı aç", ürün, "Kaydet"), kişi atlanırsa 4, soru ayarları kapalıysa 3 — test `PosTables.test.tsx:262` aynı 5 tıklamayı yapar. Kardo: 3 (masa, ürün, "Adisyona Ekle", K pos/12:27); Kardo'da kişi sayısı girmek ⋮ → "Müşteri Adı ve Sayısı Ekle" → sayı → Kaydet ile +4 (toplam 7). Not: bizde "Kaydet" yalnız gezinme (kalemler eklenirken kaydedilir); mutfağa gönderim POS-6.
 
 ##### C·P3-11 Masa kilidi, zorla devralma, personel kilidi, "masa devralındı"
@@ -1362,8 +1375,8 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Personelin açtığı / sahibi olduğu masalar ayrı sekmede — **VAR** — `FloorScreen.tsx:103,165-176` (`isMine`: garsonu olduğu masa), ayarla (`myTablesTab`)
 - Bizdeki fazlası: sekmede sayaç, bölüm adıyla liste, boş durumda açıklama ("Garsonu olduğunuz açık masa yok…", `:257`); masa kartında "benim" rozeti.
 - Bugün kazanan: **biz** — madde var, sayaç ve açıklamalı boş durum fazlası.
-- Kazanmak için iş: — (bileşen testi yok; `isMine` için birim test eklemek iyi olur).
-- Kullanılabilirlik: Benim masalarım sekmesinde kroki kapalı, liste görünümü zorunlu (`:98,201`) — doğru; düğme pasif ve nedeni yazmıyor.
+- Tamamlandı — Garsonun kendi açık masalarını seçen `isMine` için `PosSalonExtras.test.tsx` (D3-10).
+- Kullanılabilirlik — Benim masalarım sekmesinde liste zorunlu. Pasif kroki düğmesinin erişilebilir adı sebebi de bildiriyor.
 
 ##### C·P3-14 Canlı güncelleme ve bağlantı göstergesi
 - Kaynak: K pos/10:8, 75-79; K pos/11:6
@@ -1372,30 +1385,32 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Bağlantı (Wi-Fi) göstergesi, çevrimiçi/çevrimdışı dinleme — **VAR** — üst çubukta "Çevrimdışı" ve akış koptuğunda "Yeniden bağlanıyor" (`TopBar.tsx:78-92`); web `PosTables.test.tsx:382`
 - Bizdeki fazlası: kopunca 5 sn yoklamaya düşer, artan beklemeyle (1–15 sn) yeniden bağlanır ve tam özeti okur (olay kaybı olmaz); 15 sn `ping` ile sunucu saati (süreler terminal saatinden bağımsız); oturum 5 dk'da bir yeniden denetlenir; 401 kalıcıdır (`PosTables.test.tsx:108`); Caddy `flush_interval -1` (`deploy/Caddyfile:27`).
 - Bugün kazanan: **biz** — iki madde var, kopma dayanıklılığı fazlası.
-- Kazanmak için iş: çok süreçli dağıtımda olaylar kaybolur (yayın süreç içi; `events.service.ts:10` LISTEN/NOTIFY köprüsü yok) — ikinci API süreci açılmadan önce Postgres LISTEN/NOTIFY.
+- Tamamlandı (D3-11) — `events.service.ts` ayrı bağlantıyla PostgreSQL LISTEN/NOTIFY, kendi iletisini atlama, bayt sınırına göre parçalama ve yeniden bağlanınca tazeleme sağlar. `salon-extras.spec.ts` şube sınırı ve ileti boyutunu sınar. `pos-events-bridge.e2e-spec.ts` ile `pos-stream.e2e-spec.ts` iki uygulamada tek teslimi ve onayın yalnız hedef terminale gitmesini sınar. Veritabanı koşusu bekliyor.
 - Kullanılabilirlik: gösterge yalnız sorun varken görünür (Kardo'da sürekli Wi-Fi simgesi); "Yeniden bağlanıyor" `role="status"` ve `title` ile ne olduğunu açıklıyor ama `title` dokunmatikte görünmez.
 
 ##### C·P3-15 Ürün Satış Durumu (tükendi) ekranı
 - Kaynak: K pos/11:43-45; K pos/10:28
 - Kardo özellikleri ve bizdeki durum:
   - Ürünler / Opsiyonlar ayrımı — **VAR** — tek pencerede "Ürünler" ve "Seçenekler" bölümleri (`W/pages/pos/StockOutDialog.tsx:102-130`); ayrı sekme değil
-  - Arama — **VAR** — "Ürün ya da seçenek ara" (`StockOutDialog.tsx:77-78`)
+  - Arama — **VAR** — `StockOutDialog.tsx` seçenek ve grup yanında bağlı ürün adıyla da arar. İşlem sürerken ikinci değişiklik engellenir (`PosSalonExtras.test.tsx`, D3-8, K kod/D:97-102).
   - "Tükenenler (sayaç)" süzgeci — **VAR** — sekme `Tükenenler (n)` (`:83`)
   - Kategori sekmeleri — **VAR** — `Tabs` (`:81-86`)
   - Ürün kartında "Satışta" anahtarı (tek dokunuş) — **VAR** — satırda tükendi anahtarı (`:202`, Kardo'nun tersi yönde: açık = tükendi); `PUT /pos/stock-outs`; web `PosTables.test.tsx:408`, e2e `pos-stock-out:91,120,144`
 - Bizdeki fazlası: kalan adet sayacı ("5 kaldı", sıfırda otomatik tükendi, son adedi iki terminal aynı anda satamaz; e2e `pos-stock-out:166`) — Kardo'da yalnız ikili (K pos/11:45); sunucu tükendi ürünü/seçeneği reddeder (`POS_ITEM_UNAVAILABLE`, `POS_OPTION_UNAVAILABLE`); değişiklik bütün terminallere canlı (`menu` olayı); ürün kartında "N kaldı" (3 ve altı sarı); işlem kaydı `pos.stock_out/stock_back`.
 - Bugün kazanan: **biz** — beş madde var, sayaç ve sunucu reddi fazlası.
-- Kazanmak için iş: (1) pencerede "kim, ne zaman işaretledi" gösterimi (API `GET /pos/stock-outs` `setByName`/`createdAt` döndürüyor, `floor-terminal.service.ts:162`; arayüz göstermiyor); (2) tükendi işaretli ürünün adisyondaki mevcut kaleminin adedi artırılabiliyor (`docs/pos-3.md:255-256`, bilinen eksik).
-- Kullanılabilirlik: "Tükendi" düğmesi yalnız satış ekranında (adisyon/hızlı satış) üst çubukta; masa planı ekranının üst çubuğunda yok (`TerminalApp.tsx:166-181` `onStockOut` verilmiyor) — Kardo'da ⋮ menüsünden her yerden. Anahtar MUI varsayılanı (~38 px), `aria-label` "Grup: ad tükendi"; kalan adet alanı `inputMode=numeric`.
+- Kazanmak için iş: (1) pencerede "kim, ne zaman işaretledi" gösterimi (API `GET /pos/stock-outs` `setByName`/`createdAt` döndürüyor, `floor-terminal.service.ts:162`; arayüz göstermiyor); (2) tükendi işaretli ürünün adisyondaki mevcut kaleminin adedi artırılabiliyor (`docs/pos-3.md:255-256`, bilinen eksik). → **Yapıldı** (D3-8): (1) `StockOutDialog.tsx` `loadMarks`; (2) 409 `POS_ITEM_UNAVAILABLE` (`tickets.service.ts` `consume`), e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "adedi artırılamaz (409)"; ayrıca masa planında "Tükendi" (`TerminalApp.tsx`, `FloorStockOut.tsx`) ve panelde "Tükenen ürünler" (`apps/web/src/pages/panel/pos/PosStockOutsPage.tsx`, `apps/api/src/pos/stock-out-admin.service.ts`); testler `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "masa planı üst çubuğunda Tükendi…", `apps/web/src/pages/panel/pos/posSalonExtras.test.tsx` "kim/ne zaman listelenir", e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "panelde şubenin tükendi listesi".
+- Kullanılabilirlik — Yetkililer tükendi penceresini masa planından ve satıştan açar. İşaretleyen kişi ve şube saati hem panel hem terminalde görünür (`stockOutWhen`, `posSalonExtras.test.tsx`, `PosSalonExtras.test.tsx`). Canlı menü olayı açık pencereyi tazeler.
+- A·S-06 ile ortak denetim — Günlük sınırı dolan ürünün elle işaretlenmiş gibi sayılmadığı iki ekranda da sınandı (`PosSalonExtras.test.tsx`). Önceki günün kalemini artırma ve elle tükenen üründe 409 senaryoları `pos-d1a.e2e-spec.ts` içinde.
 
 ##### C·P3-16 Masa renk zamanlayıcısı (satış ekranında)
 - Kaynak: K pos/02:15-16; KK 02:46-48
 - Kardo özellikleri ve bizdeki durum:
-  - Masa açık kaldıkça eşiklerde renk değişir — **VAR** — `colorFor(openMinutes, area.colorRules)` kart çerçevesi + üst şerit (`FloorScreen.tsx:417-418,471-472`); en eski adisyonun açılışından (`settings.spec.ts:80`); web `PosTables.test.tsx:37`
+  - Eşik süresi son siparişten, isteğe göre açılıştan sayılır — **VAR** (D3-13). `timerMinutes` en yeni siparişi alır. Sonradan açılan ürünsüz adisyon süreyi sıfırlamaz. Sipariş yoksa en eski açılış kullanılır. Hesap istendiğinde veya ödenirken zamanlayıcı nötrdür (`posFloor.ts`, `PosSalonExtras.test.tsx`, `pos-salon-extras.e2e-spec.ts`).
+  - Hesap fişi basılınca beş dakika gri — **KISMİ** (K kod/A:145). POS-6 yazdırma kuyruğuna eklerken `billPrintedAt` yazar. D1d birleşiminde `timerMinutes` bu andan itibaren beş dakika eşik rengini kaldırır. Süre dolunca bölüm kuralı geri gelir (`PosSalonExtras.test.tsx`). Kart durum rengini korur.
 - Bizdeki fazlası: bölüme özel kural; süre sunucu saatine göre (terminal saati kaysa da doğru, `PosTables.test.tsx:49`); renk yanında durum rengi ve rozet.
-- Bugün kazanan: **biz** — madde var, bölüme özel kural ve saat dayanıklılığı fazlası.
-- Kazanmak için iş: —
-- Kullanılabilirlik: zamanlayıcı rengi yalnız kenarlık/üst şerit rengiyle iletiliyor; `aria-label`'da "45 dk açık" yazıyor ama eşiğin aşıldığı (ör. "uzun bekliyor") söylenmiyor.
+- Bugün kazanan: **Kardo** — §6 sonucunu koruyoruz. Fiş basımına bağlı gri renk bekliyor.
+- Kalan iş — Gri süreyi doğrulanmış yazdırma başarısından başlatmak.
+- Kullanılabilirlik — Kartın erişilebilir adı açık süreye ek olarak son sipariş süresini ve renk eşiğinin aşıldığını söyler (`FloorScreen.tsx`).
 
 ##### C·P3-17 Uzun açık / negatif adisyon işareti
 - Kaynak: K pos/11:15, 71 (Kardo'da işaret yok)
@@ -1403,7 +1418,7 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - (Kardo'da madde yok: 19 saat açık, eksi toplamlı adisyon uyarısız duruyor)
 - Bizdeki fazlası: 12 saatten uzun açık, eksi toplam, kalemli ama sıfır toplam adisyon masa kartında ve açık adisyonlar listesinde uyarı rozeti; liste görünümünde "Uyarılı (n)" süzgeci (`W/lib/posFloor.ts:421-437`, `FloorScreen.tsx:107,228,485,547`); web `PosTables.test.tsx:75,81`.
 - Bugün kazanan: **biz** — Kardo'da karşılığı yok, bizde görünür.
-- Kazanmak için iş: eşik sabit 12 sa (`STALE_MINUTES`); ayar yapılması POS-8 adayı (`docs/pos-3.md:243-244`). Rozetin sunucu tarafı yok (yalnız istemci hesabı) — panel raporunda da gösterilmesi.
+- Kazanmak için iş: eşik sabit 12 sa (`STALE_MINUTES`); ayar yapılması POS-8 adayı (`docs/pos-3.md:243-244`). Rozetin sunucu tarafı yok (yalnız istemci hesabı) — panel raporunda da gösterilmesi. → **Eşik ayarı yapıldı** (Y-7 ilk parça): işletme/profil/terminal ayarı `staleMinutes` (60–2880 dk, varsayılan 720; `apps/api/src/pos/settings.ts`, panel "Uzun açık adisyon uyarısı"), rozet ve "Uyarılı" süzgeci eşiği ayardan alır (`apps/web/src/lib/posFloor.ts` `ticketWarnings`, `warningText`); testler `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "uzun açık eşiği…", e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "C·P3-17". Panel dikkat listesi `POS_LONG_OPEN` ve ikram oranı uyarısı Y-7'nin kalanı: **POS-8**. §7.1'deki Kardo panel uyarısı F·P-01'de sayılı; C·P3-17'de "eşik sabit" gerekçesi kalktı, blok **biz**.
 - Kullanılabilirlik: rozet kartta simge (uyarı üçgeni), `aria-label`'da "uyarı: 12 saatten uzun açık" metni; uyarı simgesi `aria-hidden` olan bir kümede, metin etikette — ekran okuyucu için doğru.
 
 ##### C·P3-18 Terminal türleri ve köprü terminal ("Terminal Ayarları")
@@ -1413,18 +1428,19 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Tür "Servis" (ana kasa) — **VAR** — rol `CASHIER`
   - Tür "Müşteri Ekranı" — **PLANLI (POS-6)** — rol seçilir, terminal yalnız rol ekranı gösterir (`StatusScreens.tsx:96-116`); ekran plan:668 (`/satis/musteri-ekrani`)
   - Tür "Mutfak Ekranı (KDS)" — **PLANLI (POS-6)** — rol `KDS` satış yapamaz (e2e `pos-profiles:123`, web `PosTables.test.tsx:402`); ekran plan:630-643
-  - Tür "Kiosk" — **EKSİK** — rol `KIOSK` var, ekran yok; plan:955 "kapsam dışı (POS-10 sonrası)", aşama yok
+  - Tür "Kiosk" — **EKSİK** — rol `KIOSK` var, ekran yok; plan:955 "kapsam dışı (POS-10 sonrası)", aşama yok (geriye dönük: `docs/pos-3.md` "Sonraki aşamalara kalanlar"da POS-10 sonrası olarak yazıldı)
   - Tür "Yazıcı Servisi" (yazdırma köprüsü) — **PLANLI (POS-6)** — rol `PRINT_BRIDGE` seçilir, işi yok (plan:655-660 yazıcı)
   - Yazıcı servisi / POS servisi olarak başka terminal seçimi (köprü) — **PLANLI (POS-6, POS-9)** — `bridgeTerminalId` atanır (aynı şube, `POS_BRIDGE_INVALID`, e2e `pos-profiles:145`; panel `PosTerminalsPage.tsx:345-356`) ama yazdırma/ÖKC yönlendirmesi yok (panel yardım metni "POS-6/POS-9")
-  - Görünüm: varsayılan / bilgisayar / tablet / telefon — **PLANLI (POS-10)** — `layout` anahtarı saklanır ve terminale iner, davranışı yok (`docs/pos-3.md:262-264`); dar ekran düzeni plan:815-818
-  - POS ekranında ürün fotoğrafı göster — **PLANLI (POS-1b)** — `showImages` saklanır; görsel alanı POS-1b dalında (`settings.ts:69`)
+  - Görünüm (varsayılan, bilgisayar, tablet, telefon) — **VAR** — `SaleScreen.tsx` dört düzeni uygular. `FloorScreen.tsx` dar ekranda ve telefon profilinde çekmece gösterir (`RemoteApproval.test.tsx`, `PosSalonExtras.test.tsx`).
+  - POS ekranında ürün fotoğrafı göster — **VAR** — `SaleScreen.tsx` ürün görselini `showImages` ile süzer. Açık ve kapalı durum `PosSalonExtras.test.tsx` içinde.
   - Siparişlerde bu terminalde zil çal — **PLANLI (POS-6)** — `orderBell` saklanır (`W/lib/posFloor.ts:109` "POS-6/7")
-  - Yazılımsal klavyeyi gizle — **KISMİ** — `hideSoftKeyboard` yalnız masa arama kutusunda `inputMode="none"` (`FloorScreen.tsx:188`); ürün arama ve diğer alanlarda etkisiz
-  - Garson çağırma bildirimi alır / zil — **PLANLI (POS-7)** — `waiterCalls`, `waiterCallBell` saklanır (QR menü)
+  - Yazılımsal klavyeyi gizle — **KISMİ** — Masa arama, açılış ve sonradan verilen ad (`GuestNameField.tsx`, `PosSalonExtras.test.tsx`). Genel satış alanları D1a kapsamında.
+  - Garson çağırma bildirimi ve zil — **VAR** (POS-7) — `delivery/reports.ts` terminal tercihleriyle çağrıları süzer ve zil ayarını verir. `ServiceNotices` ve `CallBadge` birlikte çalışır (`pos-qr-order.e2e-spec.ts`, `PosSalonExtras.test.tsx`).
   - Bağlı POS cihazları (ÖKC) ve varsayılan yazıcı — **PLANLI (POS-9, POS-6)** — plan:771, 630
 - Bizdeki fazlası: tür bir **profil** özelliği (çok terminale tek yerden), profil + terminale özel ayar + geçerli ayar özeti panelde (`PosTerminalsPage.tsx:305-381`, web `posSettings.test.tsx:155,176`); terminal ayarı aynı panelde (Kardo'da eski panele atıyor, K pos/10:85); kullanılan profil arşivlenemez (409 `POS_PROFILE_IN_USE`).
-- Bugün kazanan: **Kardo** — müşteri ekranı, KDS, kiosk, yazıcı servisi, köprü işlevi ve cihaz anahtarlarının çoğu bugün çalışmıyor.
-- Kazanmak için iş: POS-6 (KDS, müşteri ekranı, yazıcı köprüsü, zil), POS-9 (ÖKC köprüsü), POS-10 (görünüm/dar ekran), kiosk için aşama ataması; `hideSoftKeyboard`'u tüm satış ekranı giriş alanlarına yaymak (ürün arama, adet, ad).
+- Bugün kazanan: **Kardo** — Müşteri ekranı, KDS, kiosk, yazıcı servisi ve cihaz köprüsü bekliyor.
+- Kalan iş — POS-6 ekranlar, sipariş zili ve yazıcı, POS-9 ÖKC, POS-10 sonrası kiosk ve D1a genel giriş alanları.
+- D1a birleşiminde A·S-04 ve A·S-06 kanıtları eklendi. Ürün arama, müşteri, nakit ve masa adında sistem klavyesi gizlenebilir. Paket ve QR sipariş zili çalışır (`PosD1a.test.tsx`, `PosSalonExtras.test.tsx`). Eksik cihaz işlevleri nedeniyle sonuç **Kardo** olarak kalır.
 - Kullanılabilirlik: satış yapmayan rolde terminal açıklamalı rol ekranı gösterir ("Bu terminalde satış yapılmaz. Rolü Panel › … sayfasından değiştirin"), "Kilitle" düğmesi; panelde rol rozeti ve profil yardım metni. Saklanıp çalışmayan anahtarlar panelde ipucuyla işaretli ("Mutfak ve paket siparişleriyle (POS-6/7) çalışır") — yanıltıcı değil.
 
 ##### C·P3-19 El terminali / sipariş terminali
@@ -1432,37 +1448,30 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
 - Kardo özellikleri ve bizdeki durum:
   - Sipariş alır, ödeme alamaz — **VAR** — rol `ORDER`: ödeme düğmeleri çizilmez (`SaleScreen.tsx:644-645` `canPay`), sunucu "ödeniyor"a geçirmeyi de reddeder; web `PosTables.test.tsx:338`, e2e `pos-profiles:106`
   - Hesap isteği kasaya düşer (garson → kasa) — **VAR** — "Hesap iste" `SET_STAGE BILL`, masa "Hesap istendi" ve kasada görünür (`TableContext.tsx:115`, test `PosTables.test.tsx:338`)
-  - Telefon/el cihazı düzeni (Kardo görünüm: telefon) — **PLANLI (POS-10)** — plan:817 ("garson el terminali görünümü (`/satis` dar ekran düzeni, PWA)")
+  - Telefon ve el cihazı düzeni — **VAR** — POS-10c satış düzeni ve D3-9 toplamlı tek çekmece. `RemoteApproval.test.tsx` 360 px sipariş terminalinde üç dokunuşu ve ödeme denetimini, `PosSalonExtras.test.tsx` çekmeceden adisyon açmayı ve geniş ekranda telefon tercihini sınar.
 - Bizdeki fazlası: hazır "Salon el terminali" profili (sipariş rolü, masa planıyla açılır, kaydedince masalara döner, 30 sn kilit; `settingsLayers.ts:111`); demo verisinde ilk şubeye el terminali (`A/src/demo/demo-pos.ts`).
-- Bugün kazanan: **Kardo** — telefon düzeni yok.
-- Kazanmak için iş: POS-10 dar ekran düzeni; o gelene kadar açık adisyonlar panelinin dar ekranda gizlenmesi (`FloorScreen.tsx:264`) ve 320 px yan panel için bir "Açık adisyonlar" düğmesi.
-- Kullanılabilirlik: dar ekranda masa planı tek sütun, açık adisyon paneli kayboluyor; satış ekranı düzeni POS-1'deki gibi (bu dalda dar ekran uyarlaması görülmedi).
+- Bugün kazanan: **biz** — Üç madde var. Hazır profil, açık toplam ve çekmecede uyarı eşiği fazlamız.
+- Kanıt — `PosTables.test.tsx` hesap isteğini, `pos-profiles.e2e-spec.ts` sunucuda ödeme engelini kapsar. Veritabanı koşusu bekliyor.
+- Kullanılabilirlik — Dar ekranda tek sütun, sayı ve toplamla açılan alt çekmece, en az 48 px düğmeler ve Türkçe/İngilizce açma ve kapama etiketleri (`FloorScreen.tsx`).
 
 ---
 
 #### Kullanılabilirlik özeti (POS-3 ekranları, koddan)
 - **Masa aç → ürün ekle → gönder:** bizde varsayılan ayarla 5 dokunuş (masa, kişi, "Masayı aç", ürün, "Kaydet"); kişi atlanırsa 4; "kişi sayısı sor" ve "müşteri adı sor" kapalıysa 3. Kardo 3 (kişi bilgisi girilirse 7). Varsayılan `askGuestCount: true` (`settings.ts:87`) Kardo'dan bir-iki dokunuş fazla; kişi sayısını raporlamak isteyen işletmede bizde daha az.
-- **Boş adisyon riski:** masaya yanlışlıkla dokunup ürün eklemeden çıkılırsa adisyon "Sipariş bekliyor" olarak açık kalır; elle "Temizle" gerekir (`TerminalApp.tsx:104-135`, `SaleScreen.tsx:642`).
+- **Boş adisyon** — Bilgisiz, hiç kalemi olmamış masa adisyonu kira bırakılınca iptal edilir. Terminal kapanırsa kira bitince ve açılışın üzerinden en az bir dakika geçince ilk salon okumasında temizlenir (D3-4).
 - **Tasarımcıda klavye:** tam (taşı, boyut, döndür, sil, çoğalt, geri al/yinele), ekran okuyucu yardımı ve canlı duyurular; test `posFloor.test.tsx:110`. Kardo'da yalnız hücre adları erişilebilir.
-- **Boş bölüm / salon yok:** satış ekranında açıklamalı boş durum ve hızlı satış önerisi (`FloorScreen.tsx:235-259`); panel tasarımcıda boş ızgarada ileti yok.
+- **Boş bölüm / salon yok** — Satışta açıklama ve hızlı satış, panelde boş ızgaradan tekil ve toplu ekleme (D3-1).
 - **Bağlantı kopması:** "Yeniden bağlanıyor" + 5 sn yoklama; adisyon komutları POS-1'in yeniden deneme kuyruğuyla (`retryDelays`).
 - **Kilit çatışması:** salt okunur şerit, kim/terminal, Yenile/Devral; eşzamanlı masa açılışında uyarı + plan tazeleme.
-- **Dokunmatik hedefler:** masa kartı 64–112 px, sekme 44 px, kişi düğmeleri 52 px — iyi; adisyon başlığındaki çipler (~24 px) ve tasarımcı stepper'ları (36 px) küçük.
+- **Dokunmatik hedefler** — Masa kartı 64–112 px, sekme 44 px, kişi düğmeleri 52 px. Başlık çipleri ve tasarımcı boyut düğmeleri 36 px.
 
-#### Belgede yazıp kodda bulunamayanlar / farklı olanlar
-- plan:461 "Ekran: `/satis/salon` plan görünümü" — ayrı rota yok; masa planı `/satis` içinde bir görünüm (`TerminalApp.tsx:61`, `routes.tsx` yalnız panel rotaları eklendi).
-- plan:456 "API: `/pos/tables`" — genel `/pos/tables` CRUD yok; yalnız `POST /pos/areas/:id/tables` (toplu) ve `POST /pos/tables/:id/clean`. Tekil masa ekleme/silme yerleşim kaydıyla (`PUT /pos/areas/:id/layout`).
-- plan:456-457 "Nest `@Sse`" — `@Res()` ile elle SSE (`pos.controller.ts:556-560`); işlev aynı.
-- plan:453-454 veri alanları `lockedByTerminalId` — kodda `lockTerminalId`, `lockMembershipId`, `lockSince`, `lockExpiresAt` (ad farkı).
-- `docs/pos-3.md:74` "İşaret kaldırılana kadar kalır (kim, ne zaman listede)" — API listesinde var (`floor-terminal.service.ts:162`), satış ekranı penceresinde gösterilmiyor (`StockOutDialog.tsx` `setByName` kullanmıyor).
-- `docs/pos-3.md:117-121` "bölüm listesi … klavyeyle sıralama" — var (`Sortable.tsx`); ancak "masa sürükle sıralama ve arşivi" plan:507-508'de "bölüm ve masa sürükle sıralama ve arşivi" diye yazılı — **masa** sıralaması ve masa arşivinin geri alınması kodda yok.
-- `docs/pos-3.md:209-210`, plan:508 "Kardo'nun on aksesuarının tam listesi" — var; Kardo'nun aksesuar "Görünüm Dikdörtgen/Daire" alanı (KK 02:40) belgede yazılmamış ve kodda yok.
-- esl.md:78 (main) "Toplu masa açarken numara aralığı ve önek önizlenir" — önek var, canlı önizleme yok (yalnız yardım metni "ör. Masa 7, Masa 8", `FloorDesigner.tsx:941`).
-- esl.md:79 (main) "Kroki taslak olarak kaydedilir ve 'yayınla' denene kadar satış ekranı eski düzeni kullanır" — taslak/yayınla ayrımı yok; Kaydet doğrudan yayımlar (yerel taslak yalnız tarayıcıda).
-- `docs/pos-3.md:9-18` "bölüm ve masa arşivlenir (açık adisyon varken olmaz)" — bölüm için 409 `POS_AREA_HAS_OPEN` kodda var ama e2e testi yok; masa için `POS_TABLE_HAS_OPEN` testli.
-- `docs/pos-3.md:228-233` hareketsizlik kilidi, `hideSoftKeyboard` "ekran klavyesini gizle" — yalnız masa arama kutusunda etkili.
+#### İlk incelemeden sonra belge ve kod uyumu
 
-#### Birleşme çakışma riski (POS-3 ↔ POS-1b/2b)
+- D3-12 ile plan `/satis` içindeki salon görünümünü, yerleşim kaydını, tekil arşiv ve sıralama uçlarını, gerçek kira alanlarını ve elle SSE yayınını tarif ediyor.
+- D3-1/2/8/10 ile masa sırası ve arşivi, aksesuar şekli, işaretleyen ve saat gösterimi, açık adisyonlu bölüm testi tamamlandı. Ekran klavyesi için C·P3-10 ve 18'e bakın.
+- ESL:78–79'daki toplu numara önizleme ve ayrı sunucu taslağı Kardo kabulüne dahil değil. Krokide yerel taslak var, Kaydet doğrudan yayımlar.
+
+#### İlk incelemedeki birleşme çakışma riski (POS-3 ↔ POS-1b/2b)
 Kaynak: `git diff --name-only 4e71056 origin/pos/03-masalar` ∩ `… origin/pos/02b-secenek-ekleri` (19 ortak dosya); `git merge-tree 4e71056 origin/pos/03-masalar origin/pos/02b-secenek-ekleri` (salt okuma, eski biçim) çatışma bloğu sayıları:
 - **Yüksek:** `apps/web/src/pages/pos/SaleScreen.tsx` (5 çatışma; 03'te +235, 02b'de +312 satır), `apps/web/src/pages/pos/TicketPanel.tsx` (3), `apps/api/src/pos/pos.dto.ts` (3), `apps/api/src/pos/tickets.service.ts` (2; 03 +252, 02b +132 — komut işleme, `ADD_ITEM` tükendi/sayaç denetimi ile 2b seçenek ekleri aynı bölgede), `apps/web/src/lib/pos.ts` (2), `apps/api/src/pos/catalog.service.ts` (2; tükendi `soldOut` paketi ↔ 1b katalog ekleri), `apps/api/src/pos/pos.parts.ts` (2).
 - **Orta:** `apps/web/src/pages/pos/CatalogPane.tsx` (1; 03 "N kaldı"/tükendi rozeti ↔ 2b ürün ızgarası +223), `apps/web/src/lib/posOptions.ts` (1), `apps/api/src/pos/option-defs.ts` (1; seçenek tükendi ↔ 2b), `apps/web/src/lib/posPanel.ts` (1), `apps/api/src/audit/audit.ts` (1), `apps/api/prisma/schema.prisma` (1 blok; ama 03 dalı `prisma format` ile ~700 satırı yalnız boşlukta yeniden hizalamış — `git diff -w` 181 satır, düz 877 — 2b'nin şema eklemeleriyle elle birleştirmede yanlış hizalama/gürültü riski).
@@ -1470,7 +1479,7 @@ Kaynak: `git diff --name-only 4e71056 origin/pos/03-masalar` ∩ `… origin/pos
 - **Göç sırası:** POS-3 göçü `20270301000400_pos_3_masalar`, 1b/2b göçleri `…000500`, `…000510`. 1b/2b önce main'e girip dağıtılırsa POS-3 göçü adı daha eski olduğu hâlde sonradan uygulanır (Prisma `migrate dev` sıra/sürüklenme uyarısı verir); birleşmeden önce POS-3 göçünü `…000520` gibi yeniden adlandırmak önerilir.
 - `docs/pos-plan.md` main'de de değişmiş (4e71056 → ef220f0), POS-3 de değiştirmiş: belge çatışması olası.
 
-#### Doğrulanamayanlar
+#### İlk incelemede doğrulanamayanlar
 - Tarayıcıda hiçbir ekran açılmadı; görünüm, kontrast ve gerçek dokunmatik boyutlar koddan çıkarıldı. Testler çalıştırılmadı (yalnız adları okundu).
 - Kardo'nun "Açık Masaları Göster" anahtarının tam anlamı kayıtta açıklanmıyor (KK 09:133); bizdeki "açık adisyonlar paneli" ile eşlendi.
 - Kardo'nun "Self Servis masası" açılmadı (K pos/11:16); hızlı satışla eşdeğer sayıldı.
@@ -1482,7 +1491,7 @@ Kaynak: `git diff --name-only 4e71056 origin/pos/03-masalar` ∩ `… origin/pos
 - Birleşme çatışma sayıları eski `git merge-tree` (3 bağımsız değişkenli) çıktısından; gerçek birleşmede Git'in rename/whitespace sezgileri farklı sonuç verebilir.
 - POS-1b ile tek başına (02b'siz) karşılaştırma yapılmadı; 02b dalı 1b'yi içerdiği için 02b kesişimi üst küme sayıldı.
 
-#### Özet sayılar
+#### İlk incelemenin sayıları
 - Blok: 19
 - Kardo maddesi: 118 (P3-17'de Kardo maddesi yok)
   - VAR: 87
@@ -1491,6 +1500,12 @@ Kaynak: `git diff --name-only 4e71056 origin/pos/03-masalar` ∩ `… origin/pos
   - PLANLI: 16 — POS-4: 2, POS-5: 1, POS-6: 6, POS-6+POS-8: 1, POS-6+POS-9: 1, POS-9+POS-6: 1, POS-7: 1, POS-10: 2, POS-1b: 1
 - Kazanan dağılımı: **biz 10** (P3-02, 07, 08, 11, 12, 13, 14, 15, 16, 17) · **Kardo 9** (P3-01, 03, 04, 05, 06, 09, 10, 18, 19) · **berabere 0**
 
+
+#### D1d sonrası sayılar
+
+- 19 blokta **15 biz, 4 Kardo**. Kardo'nun kazandığı bloklar C·P3-06, 09, 16 ve 18.
+- §6'da bulunan fiş basımı kuralını ayrı sayınca 119 madde var. POS-6 birleşimiyle 106'sı VAR, 10'u PLANLI, ikisi KISMİ ve biri EKSİK. §6 ve §7'nin önceki sürüm karşılaştırmaları tarihsel sonuçlardır.
+- D3-10 ile önceki incelemede bulunamayan iki test de eklendi. `isMine` birim testi geçti. `POS_AREA_HAS_OPEN` veritabanı koşusunu bekliyor.
 
 ### 1.D POS-4, POS-5, POS-8 sayfaları (bugünkü main)
 
@@ -2873,13 +2888,12 @@ Ortak bulgular (her blokta tekrar yazılmadı):
 
 ##### E·S-09 Çevrimdışı çalışma
 - Kaynak: `K pos/10:79, 86`; `K pos/13:72`; plan 244-245 KP-44, 862-911, 1229.
-- Kardo özellikleri ve bizdeki durum (Kardo'da çevrimdışı satış yok; yalnız gösterge):
-  - Bağlantı (çevrimiçi/çevrimdışı) göstergesi — **VAR** — `pages/pos/hooks.ts:17-29` `useOnline` (`online`/`offline` olayları), `TopBar.tsx:60-66` "Çevrimdışı" rozeti `role="status"`.
+- §6.5 düzeltmesi geçerli. Kardo’nun yerel sunucu kipi var.
+  - Bağlantı göstergesi — **VAR** — `TopBar.tsx` ve `PosShell.tsx` içindeki `StatusIndicator` çevrimiçiyken de görünür. İnternet, köprü ve cihaz için tek öncelikli uyarı gösterir.
   - Yeniden bağlanınca bekleyen işleri yeniden çekme (Kardo'da yalnız yazdırma işleri) — **VAR** (adisyon komutları için) — `commandQueue.ts` aynı `clientOpId` ile 3 kez yeniden dener, sunucu tekrarı tek uygular; test `PosScreen.test.tsx:439` "ağ hatasında komut aynı clientOpId ile yeniden denenir ve tek uygulanır"; 409'da sunucu adisyonu alınır (`PosScreen.test.tsx:418`).
 - Bizdeki fazlası (kodda): idempotent komut kuyruğu (`clientOpId`), sürüm çatışmasında sunucu hâlinin alınması, PWA kabuğu (`apps/web/public/sw.js` uygulama kabuğunu önbellekler; test `pwa.test.ts` "hizmet çalışanı API isteklerini önbelleğe almaz"). Çevrimdışı **satış** (IndexedDB, kalıcı kuyruk, çatışma ekranı) yok → **PLANLI (POS-10)**, plan 865-869, kabul 877-878 "30 dakika satış".
-- Bugün kazanan: **biz** — Kardo'nun bu konudaki tek maddesi (gösterge) bizde var; üstüne idempotent yeniden deneme kodda ve testli. (Fark küçük; asıl fark POS-10'da.)
-- Kazanmak için iş: plandaki 30 dk çevrimdışı satış; çevrimdışıyken "kuyrukta N işlem" sayacı; kalıcı (sayfa yenilenince kaybolmayan) kuyruk; Kardo gibi göstergeyi çevrimiçiyken de küçük simgeyle göstermek (bugün yalnız çevrimdışıyken görünür).
-- Kullanılabilirlik (bizim ekran): gösterge `role="status"`, simge + metin (yalnız renge dayanmıyor), uyarı rengi `ds.warnSoft`; yükseklik 32 px (dokunmatik hedef değil, yalnız bilgi). Kuyrukta bekleyen komut sayısı ekranda gösterilmiyor (`CommandQueue.pending` var, arayüzde kullanılmıyor).
+- Bugün kazanan: **Kardo** — §6.5’teki sonuç korundu. Kalıcı çevrimdışı satış kuyruğu POS-10a’ya bağlı.
+- D1-15 — çevrimdışıyken bekleyen komut sayısı üst çubukta görünür. Yetenek bildirmeyen köprü etkin gösterilmez (`PosD1a.test.tsx`, `posD1a.test.ts`).
 
 ##### E·S-10 Garson çağırma / Wi-Fi zili
 - Kaynak: `K pos/10:24, 78`; `KK yeni-panel/13:78-79`; plan 301 KP-91.
@@ -3048,8 +3062,21 @@ EKSİK ya da KISMİ kalan maddeler ve düzeltme işleri (öncelik sırasıyla):
 | D1-11 | PIN ekranı ekleri | A·S-01. Yardım/destek bağlantısı (platform ayarından). `PinScreen.tsx:91` metni "Personel PIN'leri" yerine sayfanın gerçek adı "Terminaller ve PIN'ler" olmalı. Dil seçici POS-10'da, QR girişi POS-10'da (PLANLI). | Bileşen testi: metin ve bağlantı. | XS |
 | D1-12 | İsteğe bağlı ekran klavyesi | A·S-06. Dokunmatik terminalde arama ve sayı alanları için ekran klavyesi; terminal ayarıyla açılır ya da kapanır (POS-3'ün `hideSoftKeyboard` ayarı). | Bileşen testi: ayar açıkken arama alanına odaklanınca klavye çıkar. | S |
 
+**D1a durumu** (dal `pos/d1a-satis-ekrani`; ayrıntı 1.A bloklarında):
+
+- D1-1 — POS-4 ana dalda. İptal ve zayi rapora girer, taslak çıkarma girmez (`docs/pos-4.md`, `pos-ticket-ops.e2e-spec.ts`, `apps/api/src/pos/mirror.ts`: `removedItems`, `discountTotal`, `serviceCharge`, `treatTotal`). Kalan: `tipTotal` (bahşiş) hep 0 → **POS-5** (bahşiş ödeme akışında alınır; ödeme kaydında alanı yok).
+- D1-2 **VAR** — `GET /pos/receipts`, `GET /pos/receipts/:id`; `HistoryScreen.tsx`; e2e `pos-d1a`, web `PosD1a.test.tsx`.
+- D1-3 **VAR** — ⋮ menü (PIN öncesi/sonrası), Panele dön, Terminal ayarları (yetkiyle), sürüm; `PosShell.tsx`.
+- D1-4 **VAR** — `PUT /pos/payment-methods/order`, panelde `useSortable`, satış ekranı paket sırası.
+- D1-8 **VAR** — başlıkta açılış/ürün adedi/son sipariş; uzun basma + köşe simgesi `DetailAddDialog.tsx`.
+- D1-10 **VAR** (§6.4.1 hâli) — `fastPayment`, `shortcut` (409), `confirmPayment`.
+- D1-11 **VAR** — yardım/destek, sayfa adı metni, PIN'le doğrudan giriş (`POST /pos/session/pin`). POS-10c oturum kaydı, dil seçimi, son kullanıcılar ve telefonla giriş korunur. Mesai QR’ı için bkz. A·S-01.
+- D1-12 **VAR** — `OnScreenKeyboard.tsx` (`onScreenKeyboard` ayarı); arama, müşteri, masa açılışı müşteri adı.
+- D1-13 **VAR** — `DELETE /pos/session`, çevrimdışı kuyruk. D1-14 **VAR** — `useIdleHold`. D1-15 **VAR** — `StatusIndicator`.
+- A·S-14 ek: ödeme sonrası yönlendirme `afterPayment`. A·S-13 ek: nakitte ekran tuş takımı.
+
 A·P-58F için paket fiyatı POS-7 ve D1b ile, dinamik fiyat POS-4 ile geldi.
-Bekleyenler A·P-58F (yazıcı POS-6, KDV grubu POS-9), A·S-04, A·S-14 (POS-3), A·S-10
+Bekleyenler A·P-58F (yazıcı POS-6, KDV grubu POS-9), A·S-04 (POS-6/9), A·S-14 (POS-8), A·S-10
 (tartı POS-6), A·S-13 (POS-5), A·S-15 (POS-10), A·P-169 (POS-9).
 
 **Kullanılabilirlik** (koddan; tarayıcıda bakılmadı):
@@ -3057,9 +3084,7 @@ Bekleyenler A·P-58F (yazıcı POS-6, KDV grubu POS-9), A·S-04, A·S-14 (POS-3)
 - **Dokunuş:** masasız 1 ürün + nakit tam ödeme bizde 3 dokunuş (ürün, Nakit,
   Ödemeyi al), sonraki satış için +1. Kardo'nun masalı akışında yaklaşık 7.
   Kardo'nun masasız hızlı satışı canlı görülmedi.
-- **PIN girişi:** bizde 6 dokunuş (önce ad seçiliyor), Kardo'da 5. Kardo'yu
-  geçmek için D1-11'e şu eklenebilir: PIN hesapta tekilse "PIN'le doğrudan
-  giriş".
+- **PIN girişi** — adla altı, ortak dört haneli doğrudan girişte dört dokunuş. Kardo’da beş.
 - **Klavye ve erişilebilirlik:** barkod, adet ve ödeme kısayolları var. Boş,
   yükleniyor ve hata durumları ayrı ayrı yazılmış. Ayrıntı 1.A bloklarında.
 
@@ -3134,7 +3159,7 @@ VAR; 1b'ye bakıldığı için orada görülmemişti.
 
 ### 2.5 POS-3 (#106, açık)
 
-Kapsadığı bloklar: C·P3-01…P3-19. Dal birleşince: **biz 10**, **Kardo 9**.
+İlk incelemede C·P3-01…19 için sonuç 10 biz, 9 Kardo idi. İlk düzeltmede 13 biz, 6 Kardo oldu. D1d devri ve POS-10c sonrasında **biz 15** (01–05, 07–08, 10–15, 17, 19), **Kardo 4** (06, 09, 16, 18). D3-4 ad klavyesi ve POS-10c telefon düzeni iki eksiği kapattı. D3-13 renk tabanını tamamladı, §6'daki gri fiş kuralı açık. [Uygulama ve denetim kaydı](pos-d1d.md) D3-1…13 ile Y-7'nin salon eşiğini kapsar. Aşağıdaki kabul tablosu ilk bulguları gösterir.
 
 | Kimlik | Başlık | Kapsam (blok) | Kabul ölçütü | Büyüklük |
 | --- | --- | --- | --- | --- |
@@ -3151,25 +3176,18 @@ Kapsadığı bloklar: C·P3-01…P3-19. Dal birleşince: **biz 10**, **Kardo 9**
 | D3-11 | Çok süreçte canlı olaylar | C·P3-14. Yayın süreç içi; `events.service.ts:10`'da LISTEN/NOTIFY köprüsü yok. İkinci API süreci açılmadan önce Postgres LISTEN/NOTIFY'a geçilir. | e2e: iki süreçte bir olay iki istemciye de ulaşır. | M |
 | D3-12 | Belge ile kod farkları | Planda yazanlar kodla eşleşmiyor: `/satis/salon` ayrı rota (kodda `/satis` içinde görünüm), genel `/pos/tables` ucu, "masa sürükle sıralama ve arşivi". D3-1 bunların sonuncusunu kapatır. Diğer ikisi belgede düzeltilir. | Plan ile kod aynı. | XS |
 
-PLANLI olup sonraki aşamaya düşenler:
+Sonraki aşamaya düşenler
 
 | Blok | Konu | Aşama |
 | --- | --- | --- |
-| C·P3-09 | taşı / birleştir | POS-4 |
-| C·P3-09 | çekmece | POS-6/8 |
-| C·P3-18 | müşteri ekranı, KDS, yazıcı köprüsü | POS-6 |
-| C·P3-18 | kiosk | aşaması yok, §3.7'ye bakın |
-| C·P3-19 | telefon düzeni | POS-10 |
+| C·P3-06 | Ödeme sonrası kapatma, zil numarası ve fiş sonrası renk | POS-5/6 |
+| C·P3-09 | Para çekmecesi | POS-6/8 |
+| C·P3-16 | Hesap fişi basılınca beş dakika gri | POS-6 |
+| C·P3-17 | Panel dikkat listesi, Y-7 kalanı | POS-8 |
+| C·P3-18 | Müşteri ekranı, KDS, yazıcı, zil ve ÖKC köprüsü | POS-6/9 |
+| C·P3-18 | Genel satış alanlarında klavye ayarı, kiosk | D1a, kiosk POS-10 sonrası |
 
-**Kullanılabilirlik:**
-
-- **Kroki tasarımcısı:** klavye erişimi Kardo'dan çok iyi.
-- **Canlı akış:** SSE kopunca yoklamaya düşüyor.
-- **Kilit:** sahip, süre ve "devral" görünür.
-- **Zayıf yerler:**
-  - masa aç → ürün → kaydet 5 dokunuş (D3-4);
-  - tükendi düğmesi yalnız satış ekranında (D3-8);
-  - dar ekranda açık adisyonlar paneli gizleniyor (D3-9).
+**Kullanılabilirlik** — Kroki klavyeyle düzenlenir. Kirayı elinde tutan kişi ve devralma işlemi görünür. Akış kopunca yoklama çalışır. Varsayılan kişi sorusuyla beş, sorular kapalıyken üç dokunuş gerekir. Tükendi penceresi salondan açılır. Telefonda açık adisyonlar tek çekmecede görünür. Masa taşıma ve birleştirme POS-4 ile, telefon düzeni POS-10c ve D3-9 ile tamamlandı.
 
 ## 3. İleri aşamalar (POS-4…POS-10)
 
@@ -3725,10 +3743,10 @@ listeleri 1.A…1.E içinde, olduğu gibi duruyor.
 | E·S-09 | "Kardo'da çevrimdışı satış yok; yalnız gösterge" | İki çalışma kipi var. Adres localhost ya da IP ise ve port ≥ 5000 ise yerel "KardoOffline" sunucusu kullanılıyor: API ve SignalR yerelde. Bulut gerektiren uçlar `target:'cloud'` ile ayrılıyor. Yerel sunucu internet durumunu `connectivity_changed` ile bildiriyor. İstemci kuyruğu bilinçli olarak yok (karar tarihi 2026-11-06). Göstergede üç parça var: internet, yazıcı servisi ve POS cihazı (kalp atışı 6 sn). | K kod/C:16-19, 56, 106-108, 276-287; K pos/14:62-65, 92 | **biz → Kardo** (main ve PR'lar). Bizde yerel sunucu ya da çevrimdışı satış yok (PLANLI POS-10). Gösterge KISMİ. |
 | C·P3-14 | "Canlı olaylar (WebSocket `/cable`)"; bağlantı göstergesi | Bulutta ActionCable: iki abonelik var, onay mesajları tekilleştiriliyor. Yerelde SignalR: `JoinDevice` grupları, yeniden bağlanınca gruplar ve bekleyen işler yeniden çekiliyor. Yaklaşık 20 olay tek işleyicide toplanıyor. | K kod/C:13-63 | **değişmez (biz).** Yerel sunucu maddesi E·S-09'da sayıldı; çift sayım yapılmadı. Üç parçalı gösterge A·S-02 ve E·S-09'a yazıldı. |
 | C·P3-11 | Kilit (POST/PUT/DELETE lock) | Kalp atışı 4000 ms. Bırakma 500 ms gecikmeli, adisyondan ödemeye geçerken kilit düşmesin diye. Ağ hatasında sunucunun süre sınırına (TTL) güveniliyor. 423 yanıtının sebebi ayrılıyor: `staff_lock` ekrandan atar; `tsm_lock` ve `receipt_closed` yalnız bilgi verir, ekranda kalınır. `can_override` sunucudan geliyor. Paket ve eve servis masaları kilitlenmiyor. Açık adisyona başka cihazdan kalem itilmiyor. | K kod/A:135-141; K kod/C:260-272; K pos/14:40-43 | **değişmez (biz).** Bizde kira 60 sn, yenileme 20 sn; `takeover` olayı SSE ile anında geliyor ((M) `apps/web/src/pages/pos/useLease.ts:16`; `tickets.service.ts:151`). `tsm_lock` POS-9'un işi, E·S-07'de sayılır. |
-| C·P3-16 | "Masa açık kaldıkça eşiklerde renk değişir" | Eşik süresi **son siparişten** (`last_order_time`) sayılıyor, açılıştan değil; son eşleşen renk uygulanıyor. `color_change_on_checkout_print` açıksa hesap fişi basılınca masa 5 dk gri oluyor. | K kod/A:145; K kaynak:19 | **biz → Kardo** (PR). Bizde süre en eski adisyonun açılışından sayılıyor ((M) `apps/web/src/lib/posFloor.ts:370, 388`; `FloorScreen.tsx:418`); madde KISMİ. Gri kuralı PLANLI (POS-6). |
+| C·P3-16 | "Masa açık kaldıkça eşiklerde renk değişir" | Eşik süresi **son siparişten** (`last_order_time`) sayılıyor, açılıştan değil; son eşleşen renk uygulanıyor. `color_change_on_checkout_print` açıksa hesap fişi basılınca masa 5 dk gri oluyor. | K kod/A:145; K kaynak:19 | **biz → Kardo** (PR). İlk incelemede süre en eski adisyonun açılışından sayılıyordu ((M) `apps/web/src/lib/posFloor.ts:370, 388`; `FloorScreen.tsx:418`); madde KISMİ. Gri kuralı PLANLI (POS-6). |
 | C·P3-05 | Masa Renkleri: "süre → renk" | Taban son sipariş (yukarıdaki satır). | K kod/A:145 | **değişmez (Kardo).** |
 | D·E3 | "Birleştirme: hedef yalnız açık masalar" | Masa taşıma yalnız **boş** masaya, birleştirme yalnız **dolu** masaya yapılıyor. Kalem taşıma ikisine de olur; kısmi adet taşınamıyor çünkü satırlar zaten birim. Yetki anahtarı yoksa izin var sayılıyor. 422 ya da 423'te sunucunun metni gösteriliyor. | K kod/A:107-113; K pos/14:88 | **değişmez (Kardo; PLANLI POS-4).** |
-| C·P3-10 | "Bilgi girilmezse adisyon ilk üründe açılır" | Doğrulandı: adisyon ilk kalem eklenince sunucuda yaratılıyor. Ayar açıksa açılış penceresi zorunlu ve kapatılamıyor; kişi sayısı tam sayı ≥ 1. | K kod/A:19-21, 29 | **değişmez (Kardo).** |
+| C·P3-10 | "Bilgi girilmezse adisyon ilk üründe açılır" | Doğrulandı: adisyon ilk kalem eklenince sunucuda yaratılıyor. Ayar açıksa açılış penceresi zorunlu ve kapatılamıyor; kişi sayısı tam sayı ≥ 1. | K kod/A:19-21, 29 | **değişmez (Kardo)** ilk incelemede. D3-4 sonrasında kendiliğinden iptal ve ekran klavyesiyle **biz** (§1.C). |
 | E·S-01 | KDS maddeleri | Sinyal 3 sn'de bir denetleniyor; 8 sn'den eskiyse bağlantı kopuk sayılıyor. Kopukken her 6 sn'de tam yoklama yapılıyor; kopukluk 5 sn'yi aşınca uyarı çıkıyor. Bağlantı gelince siparişler silinmeden birleştiriliyor. Aciliyet 5 dk uyarı, 10 dk geç; sayaç en eski `fired_at`'tan başlıyor. Mod A tek "Hazır" düğmesi, mod B kalem kalem onay. İptal edilen sipariş "İPTAL" rozetiyle kalıyor. Görünüm sırası korunuyor. Etkinlik akışında en çok 50 kayıt tutuluyor. Rota personel oturumu istemiyor. | K kod/C:302-351; K kaynak:59-61; K pos/14:75 | **değişmez (Kardo).** |
 | E·S-03, E·P-09 | Paket servis maddeleri | Durum makinesi sunucuda; istemci yalnız sonraki fiili gönderiyor: `approved`, `prepared`, `handover`, `delivered`, `cancel`, `reject`. 5 grup ve `other`. Adım seti platforma ve kurye türüne göre değişiyor. Hazırlama süresi yalnız dış kuryede soruluyor (MaxiJett 5–60 dk). Ödeme türü normalize edilmiyor. Gelen çağrı (`incoming_call`) müşteri aramasını dolduruyor. Red yalnız Migros'ta ayrı fiil. | K kod/D:13-30, 56-64, 72, 78; K pos/14:76-81 | **değişmez (Kardo).** Arayan numara E·S-03'e madde olarak girer (PLANLI POS-7, `docs/pos-plan.md:719`). |
 | A·S-03, A·S-11, D·E10 | "Ödenmemiş faturalar" (görevde anılan anlam) | Bu ekran Kardo'nun **kendi abonelik faturalarını** gösteriyor (iDEAL ya da Stripe ile ödeme), restoranın müşteri alacağını değil. Çizelgede bu adla madde yok; eklenmemeli. ⋮ menüsünde ayrıca yetkiyle "Cari hesaplar" ve "Yazıcıya mesaj" var. | K kod/B:177-179; K kod/C:101-103, 204; K pos/14:99 | **değişmez.** D·E10'daki "menüde değil, ödeme akışında" (`K pos/11:62`) yanlış: cari hesaplar ⋮ menüsünde yetkiyle var. |
@@ -3762,7 +3780,7 @@ listeleri 1.A…1.E içinde, olduğu gibi duruyor.
 | E·S-12 | Sürüm uyarısı | Girişte `GET version` ile semver karşılaştırması yapılıyor. Uyarı kalıcı; tıklanınca `?v=` ile sayfa yenileniyor. | K kod/C:227-229 | **değişmez.** |
 | E·S-04 | Görevler | `answer_required` ise cevap zorunlu. `image_required` ise görev POS'tan tamamlanamıyor ("mobil uygulamadan onaylayın"). | K kod/D:108-109 | **değişmez.** |
 | E·S-05 | QR Mesailer | Ekran salt okunur liste; giriş ve çıkış mobil tarafta QR ile yapılıyor. | K kod/D:105 | **değişmez.** |
-| C·P3-15 | Tükendi ekranı | Ürün ve varyant öğesi ayrı işaretleniyor. Soket listenin tamamını gönderiyor, fark değil. Aynı anda tek işlem yapılabiliyor. Arama ebeveyn ürünün adında da eşleşiyor. | K kod/D:97-102 | **değişmez (biz).** |
+| C·P3-15 | Tükendi ekranı | Ürün ve varyant öğesi ayrı işaretleniyor. Soket listenin tamamını gönderiyor, fark değil. Aynı anda tek işlem yapılabiliyor. Arama ebeveyn ürünün adında da eşleşiyor. | K kod/D:97-102 | **değişmez (biz).** Ürün adına göre seçenek araması ve tek işlem kilidi D3-8 kapsamında sınandı. |
 | D·S4 | Tutar hatalı adisyonların kaynağı | Kardo'nun kendi yorumu: tam ödemede kalem kimliği gönderilirse indirimli ya da servisli adisyon yanlışlıkla "kısmi" işaretleniyor. | K kod/B:35 | **değişmez.** Bizim "hata oluşmaz" fazlası daha anlamlı olur. |
 
 ### 6.2 Kod incelemesinden çıkan yeni Kardo maddeleri
@@ -3771,29 +3789,29 @@ Durumlar `(M)` birleşik koda göredir. "Main'de" notu ayrıca yazıldı.
 
 | Blok | Kardo maddesi | Kaynak | Bizdeki durum (kanıt) |
 | --- | --- | --- | --- |
-| A·S-06 | Haftanın gününe göre ürün başına günlük satış limiti; dolunca ürün kilitlenir; sayaç her ekleme ve silmede güncellenir | K kod/A:41 | **KISMİ.** POS-3'te elle "kalan adet" sayacı var, sıfıra inince ürün tükendi olur ((M) `apps/api/src/pos/floor-terminal.service.ts:144-152`). Her gün kendiliğinden yenilenen limit yok. Main'de hiç yok. |
+| A·S-06 | Haftanın gününe göre ürün başına günlük satış limiti; dolunca ürün kilitlenir; sayaç her ekleme ve silmede güncellenir | K kod/A:41 | **VAR** — `PosDailyLimit`, `daily-limits.service.ts`, `d1a.spec.ts`. İki terminal, 20 + 1 ve ertesi iş günü senaryoları `pos-d1a.e2e-spec.ts` içinde. |
 | A·S-06 | Masadan çıkarken taslak kalem varsa "Onayla ve çık / Sil ve çık / Vazgeç" | K kod/A:26 | **PLANLI (POS-6)**: gönder modeliyle (`docs/pos-plan.md:651`). |
 | A·S-06 | Çift dokunuş koruması: ekle tuşu 3 sn kilitli; adisyon yaratılırken ikinci istek yutuluyor | K kod/A:49 | **VAR** (başka yoldan). `clientOpId` tekrarı tek uygulanır ((M) `tickets.service.ts:533`; `apps/web/src/pages/pos/commandQueue.ts:6`). |
-| A·S-02 | Üç parçalı durum göstergesi: internet, yazıcı servisi, POS cihazı; 6 sn kalp atışı; 60 sn öncelikli uyarı | K kod/C:106-108 | **KISMİ.** Yalnız "Çevrimdışı" ve "Yeniden bağlanıyor" var ((M) `apps/web/src/pages/pos/TopBar.tsx:82, 90`). Servis göstergesi POS-6'ya, cihaz göstergesi POS-9'a bağlı. |
+| A·S-02 | Üç parçalı durum göstergesi: internet, yazıcı servisi, POS cihazı; 6 sn kalp atışı; 60 sn öncelikli uyarı | K kod/C:106-108 | **KISMİ** — `StatusIndicator` önceliği ve kuyruk sayısı `PosD1a.test.tsx` ile sınandı. Canlı sürücüler POS-6/9, sabit süreli cihaz uyarısı bekliyor. |
 | A·S-02 | Kiosk davranışı: Ctrl kombinasyonları engelli; gizli "her zaman üstte" kısayolu | K kod/C:80, 412 | **EKSİK.** Yerel kabuk yok, PWA var; planda yok. |
 | A·S-03 | Yazıcıya serbest mesaj: en çok 200 karakter, etiket yazıcısı listelenmez, masa isteğe bağlı | K kod/C:101-103; K kaynak:62 | **EKSİK.** Planda yok. |
 | A·S-03 | ⋮ menüsünde yetkiyle "Cari hesaplar" | K kod/C:204 | **PLANLI (POS-5)** (`POS_ACCOUNT_MANAGE`). |
-| A·S-11 | Adisyon detayı: açan ve kapatan, fiyat değişikliği geçmişi, ödemeler, kalan | K kod/B:198 | **KISMİ.** "Son satışlar" yalnız kapatan kişiyi ve ödeme adlarını gösteriyor. |
+| A·S-11 | Adisyon detayı: açan ve kapatan, fiyat değişikliği geçmişi, ödemeler, kalan | K kod/B:198 | **VAR** — `receipts.service.ts` ve `HistoryScreen.tsx`. Eski ve yeni fiyat, gerekçe ve yerel saat için `PosD1a.test.tsx`. |
 | A·S-11 | Kapanmış adisyonu tekrar yazdırma | K kod/B:199 | **PLANLI (POS-6).** |
-| A·S-11 | Kapanmış adisyonu yeniden açma (`activate`) | K kod/B:200 | **EKSİK.** Planda POS adisyonu için yeniden açma yok; `pos-plan.md:800` kasa oturumu için. |
-| A·P-87, A·S-12 | Yöntem başına kısayol tuşu (F1–F12); "hızlı ödeme yöntemi" bayrağı | K kod/B:46-48, 90 | **KISMİ.** Kısayollar sabit: F8 nakit, F9 kart. Hızlı ödeme bayrağı yok. |
+| A·S-11 | Kapanmış adisyonu yeniden açma (`activate`) | K kod/B:200 | **KISMİ** — yetkiliye pasif düğme (`HistoryScreen.tsx`). Gerçek yeniden açma POS-5’e bağlı. |
+| A·P-87, A·S-12 | Yöntem başına kısayol tuşu (F1–F12); "hızlı ödeme yöntemi" bayrağı | K kod/B:46-48, 90 | **VAR** — `fastPayment` ve `shortcut`. `posPaymentOrder.test.tsx`, `posD1a.test.ts` ve `pos-d1a.e2e-spec.ts`. |
 | A·P-87 | "Sadakatle kullanılamaz" yöntem bayrağı (`loyalty_allowed`) | K kod/B:187 | **EKSİK.** POS-5'te sadakat ödülüyle birlikte gelmeli. |
-| A·S-13, D·A1 | Ödeme onay penceresini atlama ayarı (`disable_payment_confirmation`) | K kod/B:56 | **KISMİ.** 1b'de onaysız tek dokunuş yalnız nakitte ve hesaplayıcı kapalıyken; kartta onay hep soruluyor. |
+| A·S-13, D·A1 | Ödeme onay penceresini atlama ayarı (`disable_payment_confirmation`) | K kod/B:56 | **VAR** — `confirmPayment` ve `payDirectly`. Kartta onay açık ve kapalı senaryoları `PosD1a.test.tsx` içinde. |
 | A·S-13 | Dörtten çok yöntemde ilk üç düğme + "Diğer ödemeler" | K kod/B:92 | **VAR** (başka yoldan). Bütün yöntemler 2 sütunlu ızgarada. |
-| A·S-14 | Açık pencere ya da tam ekran varken otomatik kilit sayacı durur | K kod/C:248 | **EKSİK.** Sayaç her durumda işliyor ((M) `apps/web/src/pages/pos/hooks.ts:36-50`). |
+| A·S-14 | Açık pencere ya da tam ekran varken otomatik kilit sayacı durur | K kod/C:248 | **VAR** — satışta `useIdleHold` (D1-14), bkz. A·S-14 ve `PosD1a.test.tsx`. |
 | A·S-14 | Kasa kapanışından sonra personel oturumu kapanır | K kod/B:156 | **PLANLI (POS-8).** |
-| A·S-15 | Sekiz arayüz dili, Hollandaca dahil; eksik anahtar Türkçeye düşer | K kod/D:113 | **KISMİ (POS-10c)** — tr ve en. İçerikte nl için D1b-5. |
+| A·S-15 | Sekiz arayüz dili, Hollandaca dahil; eksik anahtar Türkçeye düşer | K kod/D:113 | **KISMİ** — POS-10c Türkçe ve İngilizce. İçerik dillerinde Hollandaca D1b-5. |
 | A·S-01 | PIN alanı parola yöneticisi önerisini engeller | K kod/C:160-161, 237 | **VAR.** PIN ekranında metin alanı yok; tuş takımı ve klavye olayı kullanılıyor (`PinScreen.tsx`, `<input` yok). |
 | B·S2 | Alternatif grubu da hesaba katan menü tükenmesi | K kod/A:63 | **KISMİ.** (M) `catalog.service.ts:633`. |
 | B·S5 | Barkod birden çok ürüne eşleşirse seçim listesi | K kod/A:66 | **KISMİ.** (M) `tickets.service.ts:485`. |
 | B·S5 | Market kipinde çok satırlı karekodun birleştirilmesi (150 ms) | K kod/D:117 | Kapsam dışı öneriliyor: Kardo'da yalnız `business_type === 'market'`. Bilinçli dışarıda bırakıldığı belgeye yazılmalı. |
 | B·S8 | Marş kuralları: numara her zaman açık; "atla" geri alınamaz ve fiyat kalır; ödemeden ve kapatmadan önce 4 seçenekli soru; menü bileşeni ayrı marşta; `course-ready` rozeti yalnız garson cihazında | K kod/A:122-130 | **PLANLI (POS-6).** Plan yalnız üç komutu yazıyor (`pos-plan.md:208-210`); ayrıntı yok. |
-| C·P3-16 | Masa rengi son siparişten sayılır; hesap fişi basılınca 5 dk gri | K kod/A:145 | Taban **KISMİ** ((M) `posFloor.ts:388`). Gri kural **PLANLI (POS-6)**. |
+| C·P3-16 | Masa rengi son siparişten sayılır; hesap fişi basılınca 5 dk gri | K kod/A:145 | Taban D3-13 ile **VAR** (timerMinutes). Gri kural **PLANLI (POS-6)**. |
 | C·P3-11 | Paket ve eve servis masası kilitlenmez | K kod/C:261 | Doğrulanamadı: bizde paket akışı yok (POS-7). |
 | D·E1 | İkramı geri alma (rolle, kapısız) | K kod/A:81 | **EKSİK.** Plan `TREAT` yazıyor, geri almayı yazmıyor. |
 | D·E1 | Ödenmiş kalem seçilemez, silinemez; önce ödeme silinmeli | K kod/A:88; K kod/B:146 | **PLANLI (POS-5)**. Bugün ödeme adisyonu kapattığı için durum doğmuyor. |
@@ -3889,7 +3907,7 @@ yazıldı. Ardından Kardo'nun zayıflıkları geliyor.
 | 24 | Ödeme türü normalize değil; hazırlama süresi yalnız dış kuryede soruluyor | K kod/D:56, 72 | **Yok.** | POS-7: `payment_channel` (online ödendi / kapıda nakit / kapıda kart); onayda süre seçimi (10/15/20/30 dk). Kabul: raporda kanal kırılımı. |
 | 25 | KDS'te DOM'a bağlı süzme; kodda "TEMP DIAGNOSTIC" logları duruyor (sipariş kaybı izi) | K kod/C:9, 348 | **Yok** (KDS yok). | POS-6: seçili istasyon durumda tutulur. Kabul: kopma sırasında gelen sipariş kaybolmaz (e2e). |
 | 26 | Kasa: 500 TL ve bozuk para yok; açılış tutarı adet alanında; özel kurulumda kart toplamı nakde eşit; gider silme onaysız | K kod/B:154-160 | **KISMİ.** Panel küpürleri 200 TL – 0,05 TL; **500 TL bizde de yok** ((M) `apps/api/src/finance/finance.ts:98`). | POS-8: 500 TL küpürü (panelde de); açılış tutarı tutar alanı; gider silme yetki ve iz. Kabul: birim test küpür listesi; e2e gider silme 403/ok. |
-| 27 | Adisyon geçmişinde süzgeç yok | K kod/B:197 | **KISMİ** (son 24 saat ve 30 kayıt). | D1-2 (genişletildi, 6.4). |
+| 27 | Adisyon geçmişinde süzgeç yok | K kod/B:197 | **VAR** — tarih, masa, personel, yöntem, durum ve numara. | D1-2, A·S-11, `PosD1a.test.tsx`. |
 | 28 | Taşıma ve birleştirmede geri alma yok | K kod/A:110-113 | **Yok.** | POS-4 (değişmez). |
 | 29 | Masa renk kuralları dizisinin sıralı olduğu varsayılıyor | K kod/A:145 | **VAR.** Sunucu doğruluyor (1–10 kural, tekil dakika; POS-3 `settings.ts:119-133`). | Korunur. |
 
@@ -4042,7 +4060,7 @@ dahil değil.
 | E·S-09 Çevrimdışı | biz | **Kardo** | main ve PR'lar | Kardo'nun yerel sunucu kipi var; bizde PLANLI (POS-10). Gösterge KISMİ. | POS-10 + D1-15 |
 | B·S2 Menü penceresi | biz | **Kardo** | main ve PR'lar | Alternatif grubu hesaba katan menü tükenmesi KISMİ. | D2-10 (XS) |
 | B·S5 Barkod | biz | **Kardo** | main ve PR'lar | Çoklu eşleşmede seçim listesi yok (KISMİ). | D2-11 (S) |
-| C·P3-16 Masa renk zamanlayıcısı | biz | **Kardo** | yalnız PR'lar (main'de zaten Kardo) | Taban son sipariş değil (KISMİ); gri kuralı PLANLI (POS-6). | D3-13 (S) + POS-6 |
+| C·P3-16 Masa renk zamanlayıcısı | biz | **Kardo** | yalnız PR'lar (main'de zaten Kardo) | İlk incelemede taban KISMİ idi. D3-13 ile VAR, gri kuralı PLANLI (POS-6). | D3-13 (S) + POS-6 |
 
 Kardo'dan bize geçen blok yok. Düzeltilen maddelerin hiçbiri bir Kardo
 bloğundaki son açık maddeyi kapatmıyor. En yakın aday D·E6: Kardo'nun
@@ -4089,7 +4107,7 @@ ulaşılır.
 
 - E·S-09 satırı "Kardo" olur.
 - B·S2 ve B·S5 satırları "Kardo" olur, "D2-10 / D2-11 ile biz" notuyla.
-- C·P3-16 satırı "Kardo" olur, "D3-13 ile biz" notuyla.
+- C·P3-16 satırı Kardo kalır. D3-13 tamamlandı, fiş sonrası gri için POS-6 gerekir.
 - İnceleme özetleri: 1.B'de main+2b için biz 4, Kardo 19. 1.C'de biz 9,
   Kardo 10. 1.E'de biz 0, Kardo 35.
 
@@ -4689,6 +4707,12 @@ girer.
 | Y-19 | POS-10 | Satış ekranında kamera barkodu | F·K-01, B·S5. Stoktaki `BarcodeDetector` yolu satış ekranına alınır. Çift okuma kilidi, titreşim ve fener; desteklenmeyen tarayıcıda gizlenir. | Bileşen (sahte dedektör): aynı kod 1 sn içinde iki kez eklenmez. | S |
 | Y-20 | POS-5 | Personel alımı QR akışı | D·E9, D·P11. POS'ta "Personel alımı" QR'ı gösterilir. Personel `/m` ya da mobil uygulamada okutur ve puanla onaylar. Şube düzeyinde puan yetkisi ayarı eklenir. | e2e: yetersiz puan `422`; onay sonrası adisyon kapanır ve personel tüketimi raporuna düşer. | M |
 
+**D1a durumu (ikinci tur, dal `pos/d1a-satis-ekrani`):**
+
+- D1-15 eki **VAR** — çevrimdışıyken gösterge "Çevrimdışı · kuyrukta N işlem" (bekleyen komut sayısı `useTicket.pendingCount`); köprü yetenek bildirmedikçe yazıcı parçası "köprü yok" (`apps/web/src/lib/posD1a.ts` `statusSummary`); birim `posD1a.test.ts` "öncelik internet > köprü > cihaz…", bileşen `PosD1a.test.tsx` "çevrimdışıyken göstergede kuyruktaki işlem sayısı; köprü yeteneği yoksa \"köprü yok\"". Yetenek/yanıt bilgisi Y-1 (POS-6) ile dolar.
+- Y-16 **VAR** — üretimde `/satis` yanıtına Caddy `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` (`deploy/Caddyfile` `@pos`); uygulama kabuğunda satır içi betik yok, hata raporu adresi kendi alanından (`/runtime-config.js`); birim `apps/web/src/pages/pos/posCsp.test.ts`; bileşen `PosD1a.test.tsx` "sayfa yenilenince açık adisyon \"Bekleyenler\"de".
+- POS-4 ile sınır: ödeme yöntemi kısayollarından F4 (kalem işlemleri) ve F6 (adisyon işlemleri) çıkarıldı (göç `20270301000801_pos_d1a_kisayol_pos4` eski kayıtları temizler, satış ekranı ayrılmış tuşu yönteme vermez); e2e `pos-d1a` F4/F6 → 400. ⋮ menüde açık adisyonda "Adisyon işlemleri" (F6, yetkiyle) ve yöneticiye "İşlem günlüğü".
+
 ### 7.6 Oylama sayılarına etkisi
 
 **Taban:** #108 birleşmiş main = 157 blokta **21 / 1 / 135** (biz /
@@ -4712,6 +4736,8 @@ madde yok ya da yeni madde VAR.
 **Yoruma bağlı:** C·P3-17. Panel uyarısı F·P-01'de sayıldı. C·P3-17'ye
 yazılırsa blok "biz"den Kardo'ya geçer (eşik sabit, panelde yok). Y-7 bu
 riski kapatır.
+(d1d geriye dönük: eşik artık işletme ayarı `staleMinutes`; kalan panel dikkat
+listesi POS-8. Satış ekranı bloğu C·P3-17 **biz**.)
 
 #### 7.6.2 Yeni toplamlar
 
@@ -4816,6 +4842,12 @@ riski kapatır.
 ## 8. POS-4 ve POS-4b birleşince POS-4 blokları
 
 ### 8.0 Kaynak ve kapsam
+
+**D1d birleşim notu.** Aşağıdaki değerlendirme POS-4b sürümüne aittir.
+C·P3-09 ve D·E2'de sonradan ad verme artık **VAR**. D3-7 ile “Ad ver”
+işlemi açılış ayarından bağımsız çalışır (`TableContext.tsx`, `SaleScreen.tsx`,
+`PosSalonExtras.test.tsx`). İki blokta da diğer eksikler nedeniyle sonuç
+**Kardo** olarak kaldı. C·P3-10 ve C·P3-19 için güncel kanıtlar §1.C'de.
 
 - **Kod:** `pos/04b-islem-ekleri` dalı (`9e81b5f`): main'deki POS-4 (#111) +
   POS-4b'nin üç API ve iki web dalı. Atıflar `api/` = `apps/api/src/pos/`,

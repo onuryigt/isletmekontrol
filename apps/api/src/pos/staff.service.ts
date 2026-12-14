@@ -7,7 +7,7 @@
  * 5 hatalı denemede PIN 15 dakika kilitlenir; yöneticinin PIN'i yenilemesi
  * kilidi açar.
  */
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { initialsOf, membersWithAccess } from './members';
-import { PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 
@@ -26,6 +26,12 @@ const SELL = 'POS_SELL';
 const pinLocked = (until: Date) =>
   new HttpException(
     { statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: until, message: 'Çok fazla hatalı deneme: PIN 15 dakika kilitlendi. Yöneticiniz PIN\'i yenileyerek kilidi açabilir.' },
+    HttpStatus.LOCKED,
+  );
+
+const directLocked = (until: Date) =>
+  new HttpException(
+    { statusCode: 423, code: 'POS_DIRECT_PIN_LOCKED', lockedUntil: until, message: 'Çok fazla hatalı PIN: doğrudan giriş 15 dakika kapalı. Adınızı seçerek girin.' },
     HttpStatus.LOCKED,
   );
 
@@ -71,8 +77,8 @@ export class PosStaffService {
     const pinHash = await hashPassword(pin);
     await tx.posStaffPin.upsert({
       where: { membershipId },
-      create: { accountId, membershipId, pinHash, setByName },
-      update: { pinHash, setByName, failedAttempts: 0, lockedUntil: null },
+      create: { accountId, membershipId, pinHash, setByName, pinLength: pin.length },
+      update: { pinHash, setByName, failedAttempts: 0, lockedUntil: null, pinLength: pin.length },
     });
   }
 
@@ -131,16 +137,18 @@ export class PosStaffService {
   /** Terminal: PIN'i olan ve bu şubede satış yapabilen kişiler. */
   terminalStaff(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true, lockedUntil: true } });
+      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true, lockedUntil: true, pinLength: true } });
       if (!pins.length) return [];
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const members = (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch));
       const lockOf = new Map(pins.map((p) => [p.membershipId, p.lockedUntil]));
+      const lenOf = new Map(pins.map((p) => [p.membershipId, p.pinLength]));
       const now = Date.now();
       return members
         .map((m) => {
           const until = lockOf.get(m.membershipId);
-          return { membershipId: m.membershipId, name: m.fullName, initials: initialsOf(m.fullName), locked: !!until && until.getTime() > now };
+          // D1-11: hane sayısı bilinen PIN'de terminal son haneyle kendiliğinden girer.
+          return { membershipId: m.membershipId, name: m.fullName, initials: initialsOf(m.fullName), locked: !!until && until.getTime() > now, pinLength: lenOf.get(m.membershipId) ?? null };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     });
@@ -177,10 +185,56 @@ export class PosStaffService {
     });
   }
 
+  /**
+   * D1-11: ad seçmeden yalnız PIN'le giriş. PIN şubede satış yapabilen
+   * kilitsiz kişilerin hepsiyle karşılaştırılır: tek eşleşme oturum açar;
+   * birden çok eşleşmede kişi adını seçerek girer (409). Kimin denendiği
+   * bilinmediği için hatalı denemeler kişinin değil terminalin sayacına
+   * yazılır: art arda 10 hatada doğrudan giriş 15 dk kapanır (adla giriş sürer).
+   */
+  loginByPin(ctx: TerminalCtx, pin: string, now = Date.now()) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      // Paralel denemelerin aynı hata sayısını okuyup sınırı aşmasını önler.
+      await tx.$queryRaw`SELECT id FROM pos_terminals WHERE account_id = ${ctx.accountId}::uuid AND id = ${ctx.terminalId}::uuid FOR UPDATE`;
+      const term = await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { directPinFails: true, directPinLockedUntil: true } });
+      if (term?.directPinLockedUntil && term.directPinLockedUntil.getTime() > now) {
+        return { error: directLocked(term.directPinLockedUntil) };
+      }
+      const branch = { id: ctx.branchId, businessId: ctx.businessId };
+      const pins = await tx.posStaffPin.findMany({ where: { accountId: ctx.accountId } });
+      const members = pins.length ? (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch)) : [];
+      const memberOf = new Map(members.map((m) => [m.membershipId, m]));
+      const candidates = pins.filter((p) => memberOf.has(p.membershipId) && !(p.lockedUntil && p.lockedUntil.getTime() > now) && (p.pinLength === null || p.pinLength === pin.length));
+      const checks = await Promise.all(candidates.map(async (p) => ((await verifyPassword(pin, p.pinHash)) ? p : null)));
+      const hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
+      if (!hits.length) {
+        const fails = (term?.directPinFails ?? 0) + 1;
+        const lockedUntil = fails >= DIRECT_PIN_MAX_FAILS ? new Date(now + DIRECT_PIN_LOCK_MS) : null;
+        await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { directPinFails: lockedUntil ? 0 : fails, directPinLockedUntil: lockedUntil } });
+        if (lockedUntil) {
+          await audit(tx, { accountId: ctx.accountId }, { action: 'pos.direct_pin_locked', entityType: 'PosTerminal', entityId: ctx.terminalId });
+          return { error: directLocked(lockedUntil) };
+        }
+        return { error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: DIRECT_PIN_MAX_FAILS - fails, message: `PIN hatalı. ${DIRECT_PIN_MAX_FAILS - fails} deneme hakkınız kaldı.` }) };
+      }
+      if (hits.length > 1) {
+        return { error: new ConflictException({ statusCode: 409, code: 'POS_PIN_AMBIGUOUS', message: 'Bu PIN birden çok kişide tanımlı. Adınızı seçerek girin.' }) };
+      }
+      const p = hits[0];
+      const m = memberOf.get(p.membershipId)!;
+      await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now), ...(p.pinLength === null ? { pinLength: pin.length } : {}) } });
+      await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName, directPinFails: 0, directPinLockedUntil: null } });
+      return this.issue(tx, ctx, m, p.pinHash, now);
+    }).then((r) => {
+      if ('error' in r) throw r.error;
+      return r;
+    });
+  }
+
   async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number) {
     const membershipId = m.membershipId;
     const expiresAt = now + SESSION_TTL_MS;
-    const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, nonce: randomUUID() });
+    const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, i: now, nonce: randomUUID() });
     await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
     await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
     return {

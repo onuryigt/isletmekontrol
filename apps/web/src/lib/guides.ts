@@ -244,6 +244,20 @@ export const TOURS: TourDef[] = [
       { title: 'Kapsam', text: 'Şube kapsamlı bir yönetici yalnız atandığı şubeleri görür; menü ve kartlar buna göre süzülür.' },
     ],
   },
+  // POS-3 geriye dönük (D3-5): salon ve masalar için üç adımlık tur.
+  {
+    key: 'salon',
+    title: 'Salon ve masalar',
+    path: '/panel/satis-ekrani/salon',
+    section: 'Satış ve kasa',
+    summary: 'Bölüm ekleyin, masaları yerleştirin, krokiyi kaydedin.',
+    permission: 'POS_MANAGE',
+    steps: [
+      { target: '[data-tour="salon-add-area"]', title: '1. Bölüm ekleyin', text: 'Salon, Bahçe, Teras gibi bölümler satış ekranında sekme olur. Izgara boyutunu sonradan da değiştirebilirsiniz.' },
+      { target: '[data-tour="salon-add-table"]', title: '2. Masa ekleyin', text: 'Masa ilk boş hücreye düşer; sürükleyerek ya da oklarla yerleştirin. Çok masa için "Toplu masa ekle".' },
+      { target: '[data-tour="salon-save"]', title: '3. Krokiyi kaydedin', text: 'Kaydedince masalar bütün terminallerde hemen görünür. Masa sırasını üstteki listeden değiştirebilirsiniz.' },
+    ],
+  },
 ];
 
 export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {

@@ -414,6 +414,9 @@ export const AUDIT_ACTIONS = {
   'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
   'pos.payment_method_updated': 'Satış ekranı ödeme yöntemi değişti',
   'pos.payment_method_archived': 'Satış ekranı ödeme yöntemi arşivlendi',
+  // D1a: ödeme yöntemi sırası, PIN'le doğrudan girişte terminal kilidi.
+  'pos.payment_methods_reordered': 'Satış ekranı ödeme yöntemlerinin sırası değişti',
+  'pos.direct_pin_locked': 'Satış terminalinde PIN\'le doğrudan giriş hatalı denemeyle kapandı',
   // POS-2: seçenek, porsiyon, set menü, hazır not.
   'pos.option_group_created': 'Satış ekranına seçim grubu eklendi',
   'pos.option_group_updated': 'Seçim grubu değişti',
@@ -437,6 +440,7 @@ export const AUDIT_ACTIONS = {
   'pos.settings_updated': 'Satış ekranı ayarları değişti',
   'pos.profile_created': 'Terminal profili eklendi',
   'pos.profile_updated': 'Terminal profili değişti',
+  'pos.daily_limit': 'Günlük ürün sınırı değişti',
   'pos.stock_out': 'Ürün tükendi işaretlendi',
   'pos.stock_back': 'Tükendi işareti kaldırıldı',
   'pos.ticket_takeover': 'Adisyon devralındı',
@@ -471,6 +475,10 @@ export const AUDIT_ACTIONS = {
   'pos.promotion_toggled': 'Promosyon açıldı/kapatıldı',
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
+  // POS-3 geriye dönük (D3-1)
+  'pos.tables_reordered': 'Masa sırası değiştirildi',
+  'pos.table_archived': 'Masa arşivlendi',
+  'pos.table_restored': 'Masa arşivden geri alındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

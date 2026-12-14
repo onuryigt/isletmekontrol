@@ -234,6 +234,10 @@ export class ImportItemsDto {
 
 // ---- Ödeme yöntemleri ----
 
+/** D1-10: ödeme yöntemi kısayol tuşları. F2 aramaya, F4/F6 POS-4 işlem menülerine ayrılmıştır. */
+export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+export type PaymentShortcut = (typeof PAYMENT_SHORTCUTS)[number];
+
 export class CreatePaymentMethodDto {
   @IsUUID() businessId!: string;
   @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
@@ -245,6 +249,9 @@ export class CreatePaymentMethodDto {
   @IsOptional() @IsBoolean() openDrawer?: boolean;
   @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
   @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
+  // D1-10: hızlı ödeme ve kısayol tuşu
+  @IsOptional() @IsBoolean() fastPayment?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
 }
 
 export class UpdatePaymentMethodDto {
@@ -257,7 +264,10 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @IsBoolean() openDrawer?: boolean;
   @IsOptional() @IsBoolean() showChangeCalculator?: boolean;
   @IsOptional() @IsBoolean() allowCloseWithoutIntegration?: boolean;
+  @IsOptional() @IsBoolean() fastPayment?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
 }
+
 
 // ---- POS-2: seçim grupları, set menü slotları, hazır notlar ----
 
