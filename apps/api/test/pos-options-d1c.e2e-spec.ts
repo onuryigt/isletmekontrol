@@ -337,12 +337,21 @@ describe('POS-2 geriye dönük (d1c)', () => {
     });
     const report = async (slug: string, query: Record<string, string>) => (await api(A).get(`/sales-reports/${slug}`).query(query).expect(200)).body;
 
-    it('700 günlük aralık kabul edilir, 731 reddedilir; diğer raporların sınırı değişmez', async () => {
+    it('700 günlük aralık kabul edilir, 731 reddedilir, kalem dökümü 366 günle sınırlıdır', async () => {
       for (const slug of ['option-sales', 'product-options', 'set-components', 'option-groups']) await report(slug, { from: '2024-01-01', to: '2025-11-30' });
       await report('option-sales', { from: '2024-01-01', to: '2025-12-30' });
       const e = await api(A).get('/sales-reports/option-sales').query({ from: '2024-01-01', to: '2025-12-31' }).expect(400);
       expect(e.body.message).toMatch(/730/);
-      await api(A).get('/sales-reports/sell-counts').query({ from: '2024-01-01', to: '2025-11-30' }).expect(400);
+      await report('items', { from: '2024-01-01', to: '2024-12-31' });
+      const items = await api(A).get('/sales-reports/items').query({ from: '2024-01-01', to: '2025-01-01' }).expect(400);
+      expect(items.body.message).toMatch(/366/);
+    });
+
+    it('X-R00/23 satış sayılarında artık gün dahil iki yıl kabul edilir, 732 gün reddedilir', async () => {
+      await report('sell-counts', { from: '2024-01-01', to: '2025-11-30' });
+      await report('sell-counts', { from: '2024-01-01', to: '2025-12-31' });
+      const e = await api(A).get('/sales-reports/sell-counts').query({ from: '2024-01-01', to: '2026-01-01' }).expect(400);
+      expect(e.body.message).toMatch(/731/);
     });
 
     it('seçim grubu çoklu süzgeci; arama üst kalemin ürün adına da bakar; süzgeç seçeneklerinde gruplar', async () => {

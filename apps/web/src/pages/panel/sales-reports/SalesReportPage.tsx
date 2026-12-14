@@ -244,7 +244,9 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
   const slug = entry.slug;
   const longRange = slug === 'sell-counts' || (['matrix','covers'].includes(slug) && ['week','month','year'].includes(v('bucket')));
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const cap = weekly ? 7 : slug === 'ledger' || (slug === 'matrix' && (!v('bucket') || v('bucket') === 'day')) ? 92 : longRange ? 731 : 366;
+  const daily = slug === 'ledger' || (slug === 'matrix' && (!v('bucket') || v('bucket') === 'day'));
+  const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
+  const cap = weekly ? 7 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;

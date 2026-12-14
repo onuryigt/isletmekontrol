@@ -1,8 +1,10 @@
+import { ThemeProvider } from '@mui/material/styles';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { makeTheme } from '../../../theme';
 import { datePresets, reportQs, type SalesReport } from '../../../lib/salesReports';
 import { ReportComparison, ReportSelection } from './ReportComparison';
 
@@ -47,6 +49,25 @@ describe('E14 rapor denetimleri', () => {
     await waitFor(() => expect(last().get('from')).toBe('2026-01-01'));
     await userEvent.click(screen.getByText('Tarihi temizle'));
     await waitFor(() => expect(last().has('from')).toBe(false));
+  });
+
+  it.each([
+    ['option-sales', '2025-12-30', '2025-12-31'],
+    ['product-options', '2025-12-30', '2025-12-31'],
+    ['set-components', '2025-12-30', '2025-12-31'],
+    ['option-groups', '2025-12-30', '2025-12-31'],
+    ['sell-counts', '2025-12-31', '2026-01-01'],
+    ['items', '2024-12-31', '2025-01-01'],
+  ])('%s için son geçerli gün uygulanır, bir gün fazlası engellenir', async (slug, end, over) => {
+    const { api } = page(slug, ['range']);
+    const apply = await screen.findByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-01' } });
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: over } });
+    expect(apply).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: end } });
+    expect(apply).toBeEnabled();
+    await userEvent.click(apply);
+    await waitFor(() => expect(api.find('GET', '/sales-reports/' + slug).at(-1)!.query.get('to')).toBe(end));
   });
 
   it('X-R01/17–19,26–27,30 POS ve Paket, platform ve çalışan süzgeçleri', async () => {
@@ -106,6 +127,22 @@ describe('E14 rapor denetimleri', () => {
     await waitFor(() => expect(last().get('dim')).toBe('payment'));
     expect(last().has('categories')).toBe(false);
     expect(last().has('measure')).toBe(false);
+  });
+
+  it.each(['light', 'dark'] as const)('grafiğin zemini, metni, kılavuzu ve karşılaştırma renkleri SVG içinde saklanır (%s)', mode => {
+    const theme = makeTheme(mode);
+    const ds = theme.palette.ds;
+    render(<ThemeProvider theme={theme}>
+      <ReportComparison title="Satış" kind="number" labels={['A']} series={[{ name: 'Bu dönem', values: [2] }, { name: 'Önceki', values: [1] }, { name: 'Diğer', values: [3] }]}/>
+    </ThemeProvider>);
+    const svg = screen.getByRole('img', { name: 'Satış' });
+    expect(svg).toHaveStyle({ backgroundColor: ds.surface });
+    expect(svg).toHaveAttribute('fill', ds.ink);
+    expect(svg.querySelector('line')).toHaveAttribute('stroke', ds.line);
+    const colors = [...svg.querySelectorAll('g[fill]')].map(g => g.getAttribute('fill'));
+    expect(colors.slice(0, 2)).toEqual([ds.series1, ds.series0]);
+    expect(new Set(colors).size).toBe(3);
+    expect([...svg.querySelectorAll('tspan')].map(t => t.getAttribute('fill'))).toEqual(colors);
   });
 
   it('X-R03/08–11, X-R04/07–09,16–17, X-R06/04–07 ve X-R11/01–05 çoklu seri, iki eksen, çizgi ve dosya', async () => {

@@ -95,6 +95,10 @@ export type ColorMode = 'light' | 'dark';
 
 export const tokensFor = (mode: ColorMode): DesignTokens => (mode === 'dark' ? darkTokens : lightTokens);
 
+/** İkiden çok seride ek kategoriler için komşu tonları birbirinden uzak tut. */
+export const extraSeriesColor = (mode: ColorMode, index: number) =>
+  `hsl(${(30 + index * 137.5) % 360}, 60%, ${mode === 'dark' ? 66 : 38}%)`;
+
 /** Yazı aileleri: gövde Inter, başlık ve büyük rakamlar Inter Tight. */
 export const FONT_BODY = '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const FONT_DISPLAY = '"Inter Tight Variable", "Inter Tight", "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';

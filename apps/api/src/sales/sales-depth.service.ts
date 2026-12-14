@@ -118,6 +118,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
 const DAY_MS = 86_400_000;
 const MAX_ROWS = 2000;
 const EXPORT_ROWS = 50_000;
+const LEDGER_TAX_NOTE = 'Fişte KDV varsa kayıtlı tutar kullanılır. Yoksa aynı gün ve orandaki kalemler toplanıp KDV bir kez yuvarlanır. Satış sayıları raporunda ise her kalem ayrı yuvarlandığı için kuruş farkı oluşabilir.';
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
@@ -642,6 +643,15 @@ export class SalesDepthService {
         service: num(s.service), tip: num(s.tip), cancelled: num(s.cancelled), cancelledCount: num(s.cancelled_n), open: num(s.open), openCount: num(s.open_n),
       });
     }
+    const addRate = (row: Row, bp: number, base: number, vat: number) => {
+      row[`tax_${bp}`] = num(row[`tax_${bp}`]) + vat;
+      row[`base_${bp}`] = num(row[`base_${bp}`]) + base;
+      row.tax = num(row.tax) + vat;
+      row.taxBase = num(row.taxBase) + base;
+    };
+    // KDV göndermeyen kasalarda eski gün defteri kuralı geçerli. İadeleri düşüp
+    // aynı rapor satırı ve orandaki brüt toplamdan bir kez KDV ayır.
+    const estimatedGross = new Map<Row, Map<number, number>>();
     for (const t of tax) {
       const row = of(t.k);
       const { parts, delta, difference } = taxParts(t);
@@ -655,11 +665,19 @@ export class SalesDepthService {
           row.taxUnknown = num(row.taxUnknown) + part.base;
           continue;
         }
-        const bp = part.bp;
-        row[`tax_${bp}`] = num(row[`tax_${bp}`]) + part.tax;
-        row[`base_${bp}`] = num(row[`base_${bp}`]) + part.base;
-        row.tax = num(row.tax) + part.tax;
-        row.taxBase = num(row.taxBase) + part.base;
+        if (t.tax !== null) {
+          addRate(row, part.bp, part.base, part.tax);
+          continue;
+        }
+        const byRate = estimatedGross.get(row) ?? new Map<number, number>();
+        byRate.set(part.bp, (byRate.get(part.bp) ?? 0) + part.base + part.tax);
+        estimatedGross.set(row, byRate);
+      }
+    }
+    for (const [row, byRate] of estimatedGross) {
+      for (const [bp, gross] of byRate) {
+        const vat = Math.round((gross * bp) / (10_000 + bp));
+        addRate(row, bp, gross - vat, vat);
       }
     }
     for (const p of pays) of(p.k)[`pay_${String(p.method)}`] = num(p.amount);
@@ -709,7 +727,7 @@ export class SalesDepthService {
         { key: 'removed', label: 'Silinen + atık', value: num(totals.removed) + num(totals.waste), kind: 'money', hint: 'Satış tarafındaki tutar; maliyeti stok aşamasında' },
       ],
       chart: { labels: asc.map((r) => r.day), series: [{ name: 'Net ciro', values: asc.map((r) => num((r as Row).net)) }], kind: 'money' },
-      notes: ['KDV, satırın KDV dahil tutarından oranıyla ayrıştırılır. Oranı gelmeyen ya da eşlenmemiş satırlar ayrı sütundadır.', 'Silinen ürün ve atık tutarları satış fiyatıyladır; ciroya katılmaz.'],
+      notes: [LEDGER_TAX_NOTE, 'Oranı bilinmeyen tutarlar ayrı sütundadır.', 'Silinen ürün ve atık tutarları satış fiyatıyladır; ciroya katılmaz.'],
     };
   }
 
@@ -731,6 +749,7 @@ export class SalesDepthService {
     return {
       range,
       count: num(n.n),
+      notes: [LEDGER_TAX_NOTE],
       columns: [c('at', 'Saat'), c('branch', 'Şube'), c('receipt', 'Fiş no'), c('table', 'Masa'), c('guests', 'Kişi', 'number'), c('staff', 'Garson'), c('channel', 'Kanal'), c('total', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('payments', 'Ödeme'), c('status', 'Durum')],
       rows: rows.map((r) => ({
         at: r.at, branch: r.branch, receipt: r.receipt, table: r.table_name, guests: r.guest_count === null ? null : num(r.guest_count), staff: r.staff_name, channel: r.channel,

@@ -1,5 +1,8 @@
 import { Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { useRef, useState } from 'react';
+import { dsOf } from '../../../design/ds';
+import { extraSeriesColor } from '../../../design/tokens';
 import { saveBlob } from '../../../lib/download';
 import { cellText, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
 
@@ -9,7 +12,9 @@ type Series = ReportChart['series'][number] & { axis?: 'right' };
 export function ReportComparison({ title, labels, series, kind }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
   const [line, setLine] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
-  const colors = ['#3265bc', '#098362', '#bd6022', '#9c4f9b', '#88651d', '#177c94'];
+  const theme = useTheme();
+  const ds = dsOf(theme);
+  const colors = [ds.series1, ds.series0];
   const both = series.some(s => s.axis);
   const slot = Math.max(62, series.length * 13);
   const width = Math.max(650, labels.length * slot + 180);
@@ -34,23 +39,23 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
       <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>Çizgi</Button>
       <Button size="small" onClick={download}>Grafiği indir</Button>
     </Stack>
-    <Box sx={{ overflowX: 'auto', bgcolor: '#fff', borderRadius: 2 }}>
-      <svg ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill="#24344c">
+    <Box sx={{ overflowX: 'auto', bgcolor: ds.surface, borderRadius: 2 }}>
+      <svg ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill={ds.ink} style={{ backgroundColor: ds.surface }}>
         <title>{title}</title>
         <text x={12} y={20}>{title}</text>
         {[0, 0.5, 1].map(t => <g key={t}>
-          <line x1={90} x2={width-90} y1={42+t*178} y2={42+t*178} stroke="#dfe4ec"/>
+          <line x1={90} x2={width-90} y1={42+t*178} y2={42+t*178} stroke={ds.line}/>
           <text x={85} y={46+t*178} textAnchor="end">{cellText(kind, left.max-t*(left.max-left.min))}</text>
           {both && <text x={width-85} y={46+t*178}>{cellText('money', Math.round(right.max-t*(right.max-right.min)))}</text>}
         </g>)}
         {labels.map((label,i) => <text key={i} x={x(i)} y={240} textAnchor="end" transform={`rotate(-25 ${x(i)} 240)`}>{label.slice(0,16)}<title>{label}</title></text>)}
         {series.map((s,j) => {
           const complete = s.values.every(Number.isFinite);
-          const color = colors[j] ?? `hsl(${(j * 137.5) % 360},60%,38%)`;
+          const color = colors[j] ?? extraSeriesColor(theme.palette.mode, j - colors.length);
           const { y } = s.axis ? right : left;
           const size = Math.min(32, step*0.8/series.length);
           return <g key={j} fill={color}>
-            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20}>■ {s.name}{s.axis ? ' · sağ' : ''}</text>
+            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ' · sağ' : ''}</text>
             {line && complete && <polyline stroke={color} strokeWidth={2} fill="none" points={s.values.map((v,i) => x(i)+','+y(v)).join(' ')}/>}
             {s.values.map((v,i) => !Number.isFinite(v) ? null : <g key={i}>
               {line && i > 0 && !complete && Number.isFinite(s.values[i-1]) &&
