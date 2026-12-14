@@ -221,6 +221,7 @@ describe('A06 ve A16 · kasa', () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(api.find('POST', '/pos/terminal/device-pair').map(r => r.body)).toEqual(manual ? [{ proof: 'cihaz' }] : []);
+    expect(api.find('POST', '/pos/terminal/activation').map(r => r.body)).toEqual(manual ? [] : [{ code: expect.stringMatching(/^\d{6}$/) }]);
     expect(api.find('POST', '/pos/terminal/activation/status').map(r => r.body)).toEqual(manual ? [] : [{ deviceToken: 'ipt_oto' }]);
     expect(api.find('POST', '/pos/terminal/pair')).toHaveLength(0);
     expect(localStorage.getItem(POS_TERMINAL_KEY)).toBe(manual ? 'ipt_elle' : 'ipt_oto');

@@ -10,8 +10,8 @@ import { TENANT_MODELS } from '../src/db/tenant-filter';
 import { testEnv } from './helpers';
 
 /** Hesaba ait olmayan, bilinçli istisnalar. */
-const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'email_verifications', 'legal_acceptances', 'trial_claims', 'phone_verifications', '_prisma_migrations']);
-const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification', 'LegalAcceptance', 'TrialClaim', 'PhoneVerification']);
+const GLOBAL_TABLES = new Set(['users', 'password_reset_tokens', 'email_verifications', 'legal_acceptances', 'trial_claims', 'phone_verifications', '_prisma_migrations', 'pos_activations']);
+const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification', 'LegalAcceptance', 'TrialClaim', 'PhoneVerification', 'PosActivation']);
 /**
  * Platform yöneticisi tabloları (18. aşama): hesaba ait değiller ama yine de
  * RLS altında; politikaları platform yöneticisi olmayı ister.
@@ -32,6 +32,18 @@ describe('hesap ayrımı kapsamı', () => {
     await db.connect();
   });
   afterAll(() => db.end());
+
+  it('A·P-97/05,10 · hesap seçilmeden açılan istekte yalnız iki özet, süre ve kullanım işareti tutulur', async () => {
+    // Şube ve hesap bilgisi onay sırasında RLS kapsamındaki pos_terminals tablosuna yazılır.
+    const columns = ['code_hash', 'expires_at', 'token_hash', 'used'];
+    const { rows } = await db.query(`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'pos_activations'`);
+    expect(rows.map(r => r.column_name).sort()).toEqual(columns);
+    const model = Prisma.dmmf.datamodel.models.find(m => m.name === 'PosActivation');
+    expect(model?.dbName).toBe('pos_activations');
+    expect(model?.fields.map(f => f.dbName ?? f.name).sort()).toEqual(columns);
+  });
 
   it('istisna dışındaki her tablo account_id taşır, RLS açık ve zorunlu, politikası var', async () => {
     const { rows } = await db.query(`
