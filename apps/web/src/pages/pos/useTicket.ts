@@ -23,6 +23,8 @@ import type { LocalTicket } from './offline/runtime';
 import { newOpId, type PosApi } from './posApi';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
+type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;
+
 export const ONLINE_ONLY_TEXT = 'İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
 
 export interface UseTicket {
@@ -37,6 +39,14 @@ export interface UseTicket {
   /** D1-15: kuyrukta (gönderilmeyi bekleyen) komut sayısı. */
   pendingCount?: number;
   run(cmd: TicketCommand): Promise<Ticket>;
+  /**
+   * POS-10b: ödeme. `queue`: kalıcı kuyruğa yazılır (kesik, adisyonun kuyruğu
+   * dolu ya da adisyon henüz yerel); çevrimiçiyse sunucunun yanıtı beklenir.
+   * Değilse doğrudan gönderilir; yanıt kaybolursa (ağ) aynı anahtarla sunucuya
+   * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
+   * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
+   */
+  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
   /** POS-3: dışarıdan gelen güncel hal (canlı akış, kira); yalnız daha yeni sürüm alınır. */
@@ -133,7 +143,7 @@ export function useTicket(
   }, [rt, setTicketId]);
 
   const runDirect = useCallback(
-    async (cmd: TicketCommand): Promise<Ticket> => {
+    async (cmd: TicketCommand, opId: string = newOpId()): Promise<Ticket> => {
       if (rt.offline) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
       const cur = serverRef.current;
       if (cur?.localOnly) throw new ApiError(0, 'Bu adisyon henüz sunucuya ulaşmadı; bağlantı gelince yeniden deneyin.', 'POS_TICKET_LOCAL');
@@ -142,7 +152,6 @@ export function useTicket(
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
       const q = directQueue();
-      const opId = newOpId();
       setDirect((p) => [...p, { opId, cmd }]);
       try {
         return await q.run(cmd, opId);
@@ -167,7 +176,7 @@ export function useTicket(
   );
 
   const opsOf = useCallback(
-    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, queued: !inFlight(e) })),
+    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
     [inFlight],
   );
 
@@ -238,6 +247,65 @@ export function useTicket(
     [rt, runDirect, optimisticNow, setTicketId],
   );
 
+  /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
+  const queuePay = useCallback(
+    async (cmd: PayCommand, opId: string, label?: string): Promise<{ ticket: Ticket; queued: boolean }> => {
+      if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
+      const staff = rt.staff;
+      if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
+      const tid0 = idRef.current;
+      if (!tid0) throw new ApiError(400, 'Adisyon boş.', 'POS_TICKET_EMPTY');
+      const tid = rt.engine.ticketAlias(tid0);
+      const before = optimisticNow();
+      const left = typeof before.remaining === 'number' ? before.remaining : Math.max(0, before.total - (before.paidTotal ?? 0) - (before.pendingTotal ?? 0));
+      const closes = (cmd.amount ?? 0) >= left && rt.autoCloseOnPaid;
+      const { stored, outcome } = await rt.submit({
+        opId,
+        terminalId: rt.terminalId,
+        ticketId: tid,
+        kind: 'COMMAND',
+        cmd,
+        membershipId: staff.membershipId,
+        staffName: staff.name,
+        createdAt: new Date().toISOString(),
+        offline: rt.offline,
+        closes,
+      });
+      if (label) void rt.trackPayPrint(stored, label);
+      const res = await outcome;
+      if (res.status === 'ok') return { ticket: res.ticket, queued: false };
+      return { ticket: optimisticNow(), queued: true };
+    },
+    [rt, optimisticNow],
+  );
+
+  const runPay = useCallback(
+    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }> => {
+      const opId = newOpId();
+      if (o.queue) return queuePay(cmd, opId, o.label);
+      try {
+        return { ticket: await runDirect(cmd, opId), queued: false };
+      } catch (err) {
+        // Gönderilmeden reddedildi (kesik, kuyruk, yerel adisyon) ya da sunucu yanıt verdi: olduğu gibi.
+        const sent = err instanceof TypeError || (err instanceof ApiError && err.status === 0 && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
+        if (!sent) throw err;
+        // Yanıt kayboldu: yeniden denemeden önce aynı anahtarla sorulur (çift tahsilat olmasın).
+        const st = await apiRef.current.opStatus(opId).catch(() => null);
+        if (st?.applied && st.ticket) {
+          rt.noteTicket(st.ticket);
+          if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
+          return { ticket: st.ticket, queued: false };
+        }
+        if (st && !st.applied) throw err;
+        // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
+        if (o.cashFallback && rt.policy.enabled && rt.policy.allowCash) return queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining: cmd.expectedRemaining }, opId, o.label);
+        await rt.rememberLostOp({ opId, ticketId: idRef.current ?? '', label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: rt.staff?.membershipId ?? '' });
+        throw new ApiError(0, 'Ödemenin sonucu bilinmiyor: sunucuya ulaşılamadı. Kartı yeniden çekmeyin; bağlantı gelince sonuç kendiliğinden sorulup bildirilecek.', 'POS_PAY_UNKNOWN');
+      }
+    },
+    [rt, runDirect, queuePay],
+  );
+
   const switchTo = useCallback(
     (ticket: Ticket | null) => {
       if (ticket && !(ticket as LocalTicket).localOnly) rt.noteTicket(ticket);
@@ -276,5 +344,5 @@ export function useTicket(
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
   const pendingCount = ticketEntries.length + direct.length;
-  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, switchTo, adopt]);
+  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, runPay, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, runPay, switchTo, adopt]);
 }

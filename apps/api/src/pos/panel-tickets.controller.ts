@@ -50,6 +50,18 @@ export class PaymentReportQueryDto {
   @IsOptional() @IsIn(['include', 'exclude', 'only']) deleted?: 'include' | 'exclude' | 'only';
   @IsOptional() @IsString() @Length(1, 60) q?: string;
   @IsOptional() @IsIn(['json', 'csv']) format?: 'json' | 'csv';
+  /** POS-10b: çevrimdışı alınan ödemeler. */
+  @IsOptional() @IsIn(['include', 'exclude', 'only']) offline?: 'include' | 'exclude' | 'only';
+  /** POS-10b: kart "sonra eşle" durumu. */
+  @IsOptional() @IsIn(['UNMATCHED', 'MATCHED', 'NOT_FOUND']) match?: string;
+}
+
+/** POS-10b: "sonra eşle" kart ödemesinin eşlenmesi (cihaz gün sonu raporuyla karşılaştırıldı). */
+export class PanelMatchDto {
+  @IsIn(['MATCHED', 'NOT_FOUND']) result!: 'MATCHED' | 'NOT_FOUND';
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @Matches(/^\d{4}$/, { message: 'Kartın son 4 hanesi 4 rakam olmalı.' }) cardLast4?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(1, 40) authCode?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) note?: string | null;
 }
 
 @Controller('pos-admin')
@@ -79,6 +91,13 @@ export class PosPanelTicketsController {
   @RequirePermission('POS_TAKE_PAYMENT')
   addPayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PanelPaymentDto) {
     return this.panel.addPayment(access, id, dto);
+  }
+
+  @Post('tickets/:id/payments/:paymentId/match')
+  @HttpCode(200)
+  @RequirePermission('POS_PAYMENT_EDIT')
+  matchPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelMatchDto) {
+    return this.panel.matchPayment(access, id, paymentId, dto);
   }
 
   @Post('tickets/:id/payments/:paymentId/void')

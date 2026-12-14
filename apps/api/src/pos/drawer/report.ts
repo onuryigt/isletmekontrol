@@ -58,6 +58,29 @@ export async function checks(tx: Tx, p: Period, now: Date) {
     pendingVoid: pending.find(r => r.status === 'PENDING_DEVICE_VOID')?._count ?? 0, approvals, manual };
 }
 
+/**
+ * POS-10b (docs/pos-cevrimdisi.md §16): gün sonunda çevrimdışı ödemeler.
+ * `queues`: kuyruğunda gönderilmemiş ödeme bildiren cihazlar (Z alınırsa bu
+ * ödemeler güne yazılamaz, kasa farkına düşer); `payments`: o iş günü
+ * çevrimdışı alınıp işlenen ödemeler (beklenen nakde dahil); `unmatched`:
+ * eşlenecek "sonra eşle" kartlar; `diffs`: adisyona işlenemeyen nakit.
+ */
+export async function offlineChecks(tx: Tx, p: Period) {
+  const branchId = p.site.id;
+  const date = new Date(p.day);
+  const queues = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null, queuePayments: { gt: 0 } },
+    select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: { name: 'asc' } });
+  const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
+  const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true } });
+  return {
+    queues: queues.map(q => ({ terminalId: q.id, name: q.name, payments: q.queuePayments, amount: q.queuePaymentTotal, reportedAt: q.queueReportedAt })),
+    payments: { count: paid._count, amount: paid._sum.amount ?? 0 },
+    unmatched: { count: unmatched._count, amount: unmatched._sum.amount ?? 0 },
+    diffs: { count: diffs.length, kept: sum(diffs.filter(d => d.resolution === 'KEPT'), d => d.amount), refunded: sum(diffs.filter(d => d.resolution === 'REFUNDED'), d => d.amount) },
+  };
+}
+
 export async function sales(tx: Tx, p: Period) {
   return tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
     select: { id: true, externalId: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,

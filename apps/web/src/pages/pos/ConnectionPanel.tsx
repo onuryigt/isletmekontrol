@@ -9,14 +9,16 @@ import CheckIcon from '@mui/icons-material/Check';
 import BlockIcon from '@mui/icons-material/Block';
 import SendIcon from '@mui/icons-material/Send';
 import { Alert, Box, Button, Chip, Divider, Drawer, FormControlLabel, IconButton, Stack, Switch, Typography } from '@mui/material';
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 
+import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { CONN_LABEL } from './ConnectionIndicator';
 import { useOffline } from './offline/OfflineContext';
 import type { OutboxEntry, OutboxState } from './offline/outbox';
+import { PRINT_KIND_LABEL, PRINT_STATUS_LABEL } from './offline/printQueue';
 
 const STATE_LABEL: Record<OutboxState, string> = { queued: 'Kuyrukta', sending: 'Gönderiliyor', conflict: 'Çakışma', auth: 'PIN bekliyor' };
 
@@ -27,10 +29,12 @@ export const OFFLINE_OPEN = [
   'Adisyonu bekletme, başka açık adisyona geçme (son bilinen hal)',
   'Hesap isteme, müşteri, kişi sayısı, adisyon notu',
   'PIN ile giriş ve kilit (bu cihazda daha önce girmiş personel)',
+  'Nakit ödeme ve adisyon kapama (tutarla; kısmi nakit dahil): para üstü cihazda, ödeme kuyruğa yazılır, adisyon "Kapandı (kuyrukta)" (işletme ayarı kapalıysa yok)',
+  'Kart "sonra eşle": bağımsız cihazdan çekilen kart (işletme ayarı açıksa; yönetici panelde eşler)',
 ];
 export const OFFLINE_CLOSED = [
-  'Ödeme ve adisyon kapama (nakit dahil; sonraki sürümde), hesap bölme, ödeme silme / düzeltme, iade, yeniden açma',
-  'Bekleyen kart ödemeleri, cari hesaplar, sadakat ve personel puanıyla ödeme',
+  'Kart / terminal, yemek kartı, mobil ödeme; hesap bölme ve kalem bazlı ödeme; ödeme silme / düzeltme, iade, yeniden açma',
+  'Bekleyen kart ödemeleri, cari hesaplar, sadakat ve personel puanıyla ödeme, ödenmez',
   'İkram, iptal / zayi, indirim, fiyat değiştirme, servis ücreti, adisyon iptali',
   'Masa taşıma / birleştirme, ürün taşıma, garson atama, devralma',
   'Tükendi işaretleme, masa temizleme',
@@ -164,6 +168,54 @@ export function ConnectionPanel() {
           )}
         </Box>
 
+        {off.kitchen.length > 0 && (
+          <Box component="section" aria-label="Mutfağa gönderilmeyi bekleyenler">
+            <Typography component="h3" fontWeight={700} sx={{ mb: 0.5 }}>
+              Mutfağa gönderilmeyi bekleyenler
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Bu adisyonlara kesikken ürün eklendi; mutfağa henüz gitmedi.
+            </Typography>
+            {off.kitchen.map((id) => (
+              <KitchenRow key={id} ticketId={id} />
+            ))}
+          </Box>
+        )}
+
+        <Box component="section" aria-label="Yazdırma kuyruğu">
+          <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
+            Yazdırma kuyruğu ({off.prints.length})
+          </Typography>
+          {!off.prints.length ? (
+            <Typography variant="body2" color="text.secondary">
+              Çevrimdışı yapılıp yazdırması beklenen işlem yok.
+            </Typography>
+          ) : (
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5 }}>
+              {off.prints.map((j) => (
+                <Box component="li" key={j.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {PRINT_KIND_LABEL[j.kind]}: {j.label}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {timeOf(j.createdAt)}
+                      {j.status === 'waiting' ? ' · bağlantı gelince sunucuya gider' : j.status === 'none' ? ' · yazıcı tanımlı değil ya da ayar kapalı' : ''}
+                      {j.error ? ` · ${j.error}` : ''}
+                    </Typography>
+                  </Box>
+                  <Chip size="small" label={PRINT_STATUS_LABEL[j.status]} color={j.status === 'failed' ? 'error' : j.status === 'printed' ? 'success' : 'default'} variant={j.status === 'waiting' ? 'outlined' : 'filled'} />
+                  {j.status === 'failed' && (
+                    <Button size="small" variant="outlined" onClick={() => void rt.prints.retry(j.id, rt.printDriver)} disabled={off.offline} sx={{ minHeight: 40 }}>
+                      Yeniden dene
+                    </Button>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Box>
+
         <Box component="section" aria-label="Kesikken açık ve kapalı işlemler">
           <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
             Kesikken açık / kapalı
@@ -220,5 +272,42 @@ export function ConnectionPanel() {
         </Box>
       </Box>
     </Drawer>
+  );
+}
+
+/** POS-10b: kesikte eklenen ürünleri mutfağa gönder ya da gönderme (kayda geçer). */
+function KitchenRow({ ticketId }: { ticketId: string }) {
+  const off = useOffline();
+  const { rt } = off;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Box sx={{ py: 0.5 }}>
+      <Stack direction="row" spacing={1} alignItems="center">
+        <Typography sx={{ flex: 1 }} fontWeight={600}>
+          {rt.ticketName(ticketId)}
+        </Typography>
+        <Button
+          variant="contained"
+          disabled={busy || off.offline}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            rt.sendKitchen(ticketId).catch((e) => setError(errorText(e))).finally(() => setBusy(false));
+          }}
+          sx={{ minHeight: 44 }}
+        >
+          Mutfağa gönder
+        </Button>
+        <Button disabled={busy} onClick={() => rt.skipKitchen(ticketId)} sx={{ minHeight: 44 }}>
+          Gönderme
+        </Button>
+      </Stack>
+      {error && (
+        <Alert severity="error" sx={{ mt: 0.5 }}>
+          {error}
+        </Alert>
+      )}
+    </Box>
   );
 }

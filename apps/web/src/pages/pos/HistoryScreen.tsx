@@ -12,6 +12,7 @@ import type { ClosedAction } from './payment/usePayments';
 import { paymentStatus, STATUS_LABEL } from './payment/paymentModel';
 import { useStationEvents } from './kds/TerminalKitchen';
 import CloseIcon from '@mui/icons-material/Close';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
@@ -129,7 +130,7 @@ export function HistoryScreen({
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
     const d = defaultFilter(new Date(), timeZone);
-    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number);
+    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline);
   }, [filter, timeZone]);
 
   return (
@@ -148,13 +149,18 @@ export function HistoryScreen({
           </IconButton>
         </Stack>
 
-        <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(4, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
+        <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(5, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
           <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
           <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
           <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="PAID">Ödenen</MenuItem>
             <MenuItem value="CANCELLED">İptal</MenuItem>
+          </TextField>
+          <TextField size="small" select label="Çevrimdışı" slotProps={SELECT_SLOT} value={filter.offline} onChange={(e) => set({ offline: e.target.value as ReceiptFilter['offline'] })}>
+            <MenuItem value="">Tümü</MenuItem>
+            <MenuItem value="only">Yalnız çevrimdışı</MenuItem>
+            <MenuItem value="exclude">Çevrimdışı hariç</MenuItem>
           </TextField>
           <TextField size="small" select label="Masa" slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
             <MenuItem value="">Tümü</MenuItem>
@@ -248,6 +254,11 @@ function StatusChips({ row }: { row: ReceiptRow }) {
   return (
     <>
       {row.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
+      {row.offline && (
+        <Tooltip title="Çevrimdışı açıldı ya da ödemesi çevrimdışı alındı; bağlantı gelince sunucuya işlendi.">
+          <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />
+        </Tooltip>
+      )}
       {badge && (
         <Tooltip title={`Ödeme toplamı ${fmtMoney(row.paymentTotal)}, tutar ${fmtMoney(row.total)}`}>
           <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${fmtMoney(Math.abs(row.paymentDiff))}`} />
@@ -466,6 +477,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
             {d.guestCount ? ` · ${d.guestCount} kişi` : ''}
           </Typography>
           <Box sx={{ flex: 1 }} />
+          {d.offline && <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />}
           {d.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
         </Stack>
         {t.lines.length ? (
@@ -530,7 +542,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
         {t.payments.length ? (
           t.payments.map((p) => (
             <Box key={p.id}>
-              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}`, fmtMoney(p.amount))}
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}${p.offline ? ' · çevrimdışı' : ''}${p.matchStatus === 'UNMATCHED' ? ' · kart eşlenecek' : ''}`, fmtMoney(p.amount))}
               {!!p.tip && row('Bahşiş', fmtMoney(p.tip))}
               {p.tendered ? row('Alınan / para üstü', `${fmtMoney(p.tendered)} / ${fmtMoney(p.change)}`) : null}
             </Box>

@@ -1,0 +1,225 @@
+/**
+ * POS-10b: çevrimdışı nakit ödeme (docs/pos-cevrimdisi.md §8, §14, §15):
+ * kuyruğa yazılan nakit ödeme ve para üstü, "Kapandı (kuyrukta)", diğer
+ * yöntemlerin "İnternet gerekli" ile kapalı kalması, yanıtı kaybolan ödemenin
+ * tek satır olarak kalması ve ödeme çakışma ekranı (kasa farkı).
+ */
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ITEM_CAY, ITEM_TOST, offlineServer, renderPos } from './offlineTestKit';
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', { name: re }, timeout ? { timeout } : undefined);
+const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+describe('çevrimdışı nakit ödeme (POS-10b)', () => {
+  it('kesikken nakit alınır, para üstü cihazda gösterilir, adisyon "Kapandı (kuyrukta)" olur; bağlantı gelince tek ödeme satırı ve kapanmış adisyon', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    expect(await indicator(/^Bağlantı: Çevrimdışı/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00'));
+
+    // Nakit açık; kart kapalı ve nedeni yazılı.
+    expect(screen.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeDisabled();
+    const cash = screen.getByRole('button', { name: 'Nakit ile öde' });
+    await waitFor(() => expect(cash).toBeEnabled());
+    await userEvent.click(cash);
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    expect(within(dialog).getByText(/Çevrimdışı/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: '₺100,00 alındı' }));
+    expect(within(dialog).getByLabelText('Para üstü')).toHaveTextContent('₺25,00');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al \(kuyruğa\)/ }));
+
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺25,00');
+    expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
+    // Kuyruktaki kapanışta iade / yeniden açma yok.
+    expect(within(paid).queryByRole('button', { name: /İade|Yeniden aç/ })).not.toBeInTheDocument();
+    expect(srv.paymentsByOp.size).toBe(0);
+
+    srv.net.down = false;
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+    const t = [...srv.tickets.values()][0];
+    expect(t.status).toBe('PAID');
+    expect(t.payments).toHaveLength(1);
+    expect(t.payments[0]).toMatchObject({ kind: 'CASH', amount: 7500, tendered: 10000, change: 2500, offline: true });
+    const pay = srv.applied.find((c) => c.type === 'PAY')!;
+    expect(pay).toMatchObject({ mode: 'AMOUNT', amount: 7500, expectedRemaining: 7500, tendered: 10000, offline: true });
+    expect(pay.clientOpId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(pay.clientAt).toMatch(/^\d{4}-/);
+    // Kuyruk boşaldı; ikinci gönderim yok.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Bağlantı: .*kuyrukta/ })).not.toBeInTheDocument());
+    await wait(200);
+    expect(srv.applied.filter((c) => c.type === 'PAY')).toHaveLength(1);
+  });
+
+  it('çevrimdışı ayarı nakdi kapatmışsa nakit de "İnternet gerekli" ile kapalıdır', async () => {
+    const srv = offlineServer({ replay: true, allowCash: false });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    expect(await within(await screen.findByRole('list', { name: 'Kalemler' })).findByRole('button', { name: /kuyrukta/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    expect(screen.getByRole('note')).toHaveTextContent(/İnternet gerekli/);
+  });
+
+  it('yanıtı yolda kaybolan nakit ödeme: sunucuda uygulanmışsa tekrar alınmaz, tek ödeme satırı kalır', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+
+    // PAY sunucuda uygulanır, yanıt kaybolur; internet de gider.
+    let lose = true;
+    srv.loseResponses = () => lose && srv.applied.some((c) => c.type === 'PAY');
+    const cash = screen.getByRole('button', { name: 'Nakit ile öde' });
+    await waitFor(() => expect(cash).toBeEnabled());
+    await userEvent.click(cash);
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: '₺20,00 alındı' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    // Kasiyer ne olduğunu bilir: ödeme cihazda kuyrukta, tekrar almaya gerek yok.
+    expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
+    expect(srv.paymentsByOp.size).toBe(1);
+
+    lose = false;
+    srv.net.down = false;
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Bağlantı: .*kuyrukta/ })).not.toBeInTheDocument());
+    await wait(200);
+    const t = [...srv.tickets.values()][0];
+    expect(t.status).toBe('PAID');
+    expect(t.payments).toHaveLength(1);
+    expect(srv.paymentsByOp.size).toBe(1);
+  });
+
+  it('ödeme çakışması: adisyon kesinti sırasında değiştiyse ödeme sessizce düşmez; "kasa farkı" seçeneği kayıt yazar', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    const first = [...srv.tickets.values()][0];
+
+    // Bağlantı ödeme anında kopar: istek gitmez, nakit kuyruğa yazılır.
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: /^Yeni satış/ }));
+
+    // Kesinti sırasında başka cihaz adisyonu ödedi ve kapattı.
+    srv.close(first.id);
+    srv.net.down = false;
+    expect(await indicator(/çakışma/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
+    expect(within(conflict).getByText(/Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı/)).toBeInTheDocument();
+    // Ödeme için "Vazgeç" yok: para kasada ya da müşteriye iade, ikisinden biri yazılır.
+    expect(within(conflict).queryByRole('button', { name: /^Vazgeç/ })).not.toBeInTheDocument();
+    await userEvent.click(within(conflict).getByRole('button', { name: /müşteriye geri verildi/ }));
+    const confirm = within(conflict).queryByRole('button', { name: /onayla/ });
+    if (confirm) await userEvent.click(confirm);
+    await waitFor(() => expect(srv.cashDiffs).toHaveLength(1));
+    expect(srv.cashDiffs[0]).toMatchObject({ resolution: 'REFUNDED', reason: 'TICKET_CLOSED', amount: 1500, ticketId: first.id });
+    expect(srv.paymentsByOp.size).toBe(0);
+    expect(srv.applied.some((c) => c.type === 'ADD_ITEM' && c.menuItemId === ITEM_CAY)).toBe(true);
+  });
+
+  it('ödeme çakışması: kesinti sırasında adisyona başka cihazdan ürün eklendiyse alınan nakit "bu adisyona işle" ile işlenir, adisyon açık kalır', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    const first = [...srv.tickets.values()][0];
+
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: /^Yeni satış/ }));
+
+    srv.otherDevice(first.id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST });
+    srv.net.down = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
+    expect(within(conflict).getByText(/Adisyon bu arada başka cihazda değişti/)).toBeInTheDocument();
+    await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
+    const confirm = within(conflict).queryByRole('button', { name: /onayla/ });
+    if (confirm) await userEvent.click(confirm);
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+    const t = srv.tickets.get(first.id)!;
+    expect(t.status).toBe('OPEN');
+    expect(t.payments).toHaveLength(1);
+    expect(t.payments[0]).toMatchObject({ amount: 1500 });
+    expect(srv.cashDiffs).toHaveLength(0);
+  });
+
+  it('POS-8: son eşitlemede kasa kapalıysa kesikte nakit alınmaz ve nedeni yazılır', async () => {
+    const srv = offlineServer({ replay: true, drawerOpen: false });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+    await wait(300); // kasa durumu öğrenildi
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    expect(await within(await screen.findByRole('list', { name: 'Kalemler' })).findByRole('button', { name: /kuyrukta/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    expect(screen.getByRole('note')).toHaveTextContent('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz.');
+  });
+
+  it('POS-8: kuyruktaki nakit sunucuda kasa kapalı bulunursa çakışma "Kasayı başlattım, yeniden dene" ile aynı ödeme bir kez işlenir', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: /^Yeni satış/ }));
+
+    srv.drawer.open = false; // kesinti sırasında gün sonu alınmadı ama kasa kapatıldı
+    srv.net.down = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
+    expect(within(conflict).getByText(/şubede kasa başlatılmamış/)).toBeInTheDocument();
+    srv.drawer.open = true;
+    await userEvent.click(within(conflict).getByRole('button', { name: /^Kasayı başlattım, yeniden dene/ }));
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+    expect([...srv.tickets.values()][0].status).toBe('PAID');
+    expect(srv.cashDiffs).toHaveLength(0);
+  });
+
+  it('çevrimiçi açılan adisyona kesikte eklenen ürün ödeme tutarına girer (sunucunun eski "kalan"ı kullanılmaz)', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    expect(await within(screen.getByRole('list', { name: 'Kalemler' })).findByRole('button', { name: /^Tost, .*kuyrukta/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: '₺100,00 alındı' }));
+    expect(within(dialog).getByLabelText('Para üstü')).toHaveTextContent('₺25,00');
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    srv.net.down = false;
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+    expect(srv.applied.find((c) => c.type === 'PAY')).toMatchObject({ amount: 7500, expectedRemaining: 7500, tendered: 10000 });
+    expect([...srv.tickets.values()][0].status).toBe('PAID');
+  });
+});

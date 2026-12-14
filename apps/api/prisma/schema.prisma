@@ -289,6 +289,7 @@ model Account {
   posAccessGrants         PosAccessGrant[]
   posPromotions           PosPromotion[]
   posSyncReports          PosSyncReport[]
+  posCashDiffs            PosCashDiff[]
   posRefunds              PosRefund[]
   posAccountEntries       PosAccountEntry[]
   posStaffPoints          PosStaffPoints[]
@@ -484,6 +485,7 @@ model Branch {
   posBranchInfo        PosBranchInfo?
   posOrderBoards       PosOrderBoard[]
 
+  posCashDiffs PosCashDiff[]
   @@unique([accountId, id])
   @@index([accountId])
   @@index([businessId])
@@ -7165,6 +7167,12 @@ model PosTerminal {
   branch      Branch              @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   tickets     PosTicket[]
   syncReports PosSyncReport[]
+  // ---- POS-10b: terminalin son bildirdiği kuyruk (gün sonu uyarısı) ----
+  queuePending      Int       @default(0) @map("queue_pending")
+  queuePayments     Int       @default(0) @map("queue_payments")
+  queuePaymentTotal Int       @default(0) @map("queue_payment_total")
+  queueOldestAt     DateTime? @map("queue_oldest_at")
+  queueReportedAt   DateTime? @map("queue_reported_at")
   profile     PosTerminalProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
   bridge      PosTerminal?        @relation("PosTerminalBridge", fields: [bridgeTerminalId], references: [id], onDelete: SetNull)
   bridged     PosTerminal[]       @relation("PosTerminalBridge")
@@ -7754,10 +7762,25 @@ model PosTicketPayment {
   edits               Json?
   /// İade edilen tutar.
   refundedAmount      Int               @default(0) @map("refunded_amount")
+  // ---- POS-10b: çevrimdışı ödeme ----
+  /// PAY komutunun clientOpId'si (idempotentlik anahtarı; `GET /pos/ops/:clientOpId` bununla bulur).
+  clientOpId          String?           @map("client_op_id") @db.Uuid
+  /// Ödeme terminal çevrimdışıyken alındı (kuyruktan geldi).
+  offline             Boolean           @default(false)
+  /// Cihaz saatiyle ödeme anı (bilgi; `createdAt` sunucu saatidir).
+  clientAt            DateTime?         @map("client_at")
+  /// Kart "sonra eşle": UNMATCHED (eşlenecek), MATCHED (eşlendi), NOT_FOUND (cihaz kaydında yok).
+  matchStatus         String?           @map("match_status")
+  matchedAt           DateTime?         @map("matched_at")
+  matchedByName       String?           @map("matched_by_name")
+  matchNote           String?           @map("match_note")
 
   account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
 
+  @@unique([accountId, clientOpId])
+  @@index([accountId, offline])
+  @@index([matchStatus])
   @@index([accountId])
   @@index([ticketId])
   @@index([status, requestedAt])
@@ -9612,4 +9635,38 @@ model PosCashMovement {
 
   @@index([accountId, branchId, createdAt])
   @@map("pos_cash_movements")
+}
+
+/// POS-10b: çevrimdışı alınıp adisyona işlenemeyen nakit (kasa farkı). Adisyon başka cihazda
+/// kapanmışsa ya da tutar değişmişse kasiyer "müşteriye iade edildi" ya da "kasada fazla" der.
+/// Ödeme kaydı asla sessizce atılmaz: kuyruktaki ödeme ya adisyona işlenir ya buraya yazılır.
+model PosCashDiff {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  terminalId      String?   @map("terminal_id") @db.Uuid
+  ticketId        String?   @map("ticket_id") @db.Uuid
+  ticketNumber    Int?      @map("ticket_number")
+  /// Kuyruktaki PAY'in clientOpId'si (aynı fark iki kez yazılmaz).
+  clientOpId      String    @map("client_op_id") @db.Uuid
+  paymentMethodId String?   @map("payment_method_id") @db.Uuid
+  amount          Int
+  /// REFUNDED (müşteriye geri verildi) ya da KEPT (kasada fazla olarak kaldı).
+  resolution      String
+  /// Neden: TICKET_CLOSED, AMOUNT_CHANGED, OVERPAID.
+  reason          String
+  note            String?
+  membershipId    String?   @map("membership_id") @db.Uuid
+  staffName       String    @map("staff_name")
+  clientAt        DateTime? @map("client_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, clientOpId])
+  @@index([accountId])
+  @@index([branchId, createdAt])
+  @@map("pos_cash_diffs")
 }

@@ -302,13 +302,26 @@ export interface OfflineSettings {
   enabled: boolean;
   /** Çevrimdışı satış süresi (dk, 30–720): dolunca yeni adisyon açılmaz, kuyruk korunur. */
   maxMinutes: number;
-  /** Kesikken nakit ödeme ve adisyon kapama (POS-10b kullanır). */
+  /** Kesikken nakit ödeme ve adisyon kapama (POS-10b). */
   allowCash: boolean;
+  /**
+   * POS-10b: kesikken bağımsız (entegrasyonsuz) kart cihazından çekilen ödeme
+   * "sonra eşle" olarak kuyruğa yazılır; yönetici panelde eşler. Varsayılan
+   * kapalı (kartın gerçekten çekildiğini sunucu doğrulayamaz).
+   */
+  cardLater: boolean;
+  /**
+   * POS-10b: kesikken eklenip ödenmeden kalan ürünler bağlantı gelince
+   * mutfağa: AUTO (kuyruk boşalınca kendiliğinden gönder) ya da ASK (kasiyere
+   * "Mutfağa gönder" sorulur).
+   */
+  kitchenOnSync: 'AUTO' | 'ASK';
 }
 
 export const OFFLINE_MINUTES_MIN = 30;
 export const OFFLINE_MINUTES_MAX = 720;
-export const DEFAULT_OFFLINE: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true };
+export const KITCHEN_ON_SYNC = ['AUTO', 'ASK'] as const;
+export const DEFAULT_OFFLINE: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' };
 
 /** Saklanmış çevrimdışı ayarını sessizce okur: eksik ya da geçersiz alan varsayılanı alır. */
 export function readOffline(raw: unknown): OfflineSettings {
@@ -317,6 +330,8 @@ export function readOffline(raw: unknown): OfflineSettings {
   const r = raw as Record<string, unknown>;
   if (typeof r.enabled === 'boolean') out.enabled = r.enabled;
   if (typeof r.allowCash === 'boolean') out.allowCash = r.allowCash;
+  if (typeof r.cardLater === 'boolean') out.cardLater = r.cardLater;
+  if (r.kitchenOnSync === 'AUTO' || r.kitchenOnSync === 'ASK') out.kitchenOnSync = r.kitchenOnSync;
   if (Number.isInteger(r.maxMinutes) && (r.maxMinutes as number) >= OFFLINE_MINUTES_MIN && (r.maxMinutes as number) <= OFFLINE_MINUTES_MAX) out.maxMinutes = r.maxMinutes as number;
   return out;
 }

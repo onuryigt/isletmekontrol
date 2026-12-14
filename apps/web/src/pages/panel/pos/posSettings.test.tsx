@@ -141,6 +141,28 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { autoCloseOnPaid: false, defaultPaymentAmount: 'EMPTY', tipPresets: [5, 10, 20] } });
   });
 
+  it('POS-10b: çevrimdışı satış kartı nakit, kart "sonra eşle" ve mutfağa gönderme ayarını yalnız `offline` ile kaydeder', async () => {
+    const user = userEvent.setup();
+    let offline = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' as 'ASK' | 'AUTO' };
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => settings({ offline }), 'PUT /pos/settings': (r: FakeRequest) => settings({ offline: (offline = { ...offline, ...r.body.offline }) }) }) });
+    const card = await screen.findByRole('region', { name: 'Çevrimdışı satış' });
+    expect(within(card).getByRole('switch', { name: /Kesikken nakit ödeme alınsın/ })).toBeChecked();
+    await user.click(within(card).getByRole('switch', { name: /sonra eşle/ }));
+    await user.click(within(card).getByLabelText('Bağlantı gelince mutfağa gönderme'));
+    await user.click(await screen.findByRole('option', { name: 'Kendiliğinden gönder' }));
+    const minutes = within(card).getByLabelText('En uzun kesinti (dakika)');
+    await user.clear(minutes);
+    await user.type(minutes, '20');
+    expect(within(card).getByText('30 ile 720 dakika arasında olmalı.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Çevrimdışı ayarını kaydet' })).toBeDisabled();
+    await user.clear(minutes);
+    await user.type(minutes, '300');
+    await user.click(within(card).getByRole('button', { name: 'Çevrimdışı ayarını kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, offline: { enabled: true, maxMinutes: 300, allowCash: true, cardLater: true, kitchenOnSync: 'AUTO' } });
+    expect(await within(card).findByText('Çevrimdışı ayarı kaydedildi.')).toBeInTheDocument();
+  });
+
   it('profilde yalnız değişen anahtar gönderilir ve kalıtım gösterilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ [`PATCH /pos/terminal-profiles/${P1}`]: profile() }) });

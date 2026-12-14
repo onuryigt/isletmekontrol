@@ -54,6 +54,20 @@ describe('Kasa ekranı', () => {
     expect(screen.getByText('Tutarı tutmayan fiş · 4')).toBeVisible();
     expect(screen.getByText('Sayımı kaydet ve Z al')).toBeDisabled();
   });
+  it('POS-10b: cihaz kuyruğunda çevrimdışı ödeme varken Z kilitli; "bilerek kapat" ile onay gönderilir; çevrimdışı ödeme özeti görünür', async () => {
+    const offline = { queues: [{ terminalId: 'k2', name: 'Kasa 2', payments: 2, amount: 4500, reportedAt: from }], payments: { count: 3, amount: 9000 }, unmatched: { count: 1, amount: 2000 }, diffs: { count: 0, kept: 0, refunded: 0 } };
+    const { post } = show('close', { control: { ...control, offline } });
+    expect(await screen.findByText('Cihazda gönderilmemiş çevrimdışı ödeme var')).toBeVisible();
+    expect(screen.getByText(/Kasa 2 · 2 ödeme · ₺45,00/)).toBeVisible();
+    expect(screen.getByText(/Çevrimdışı alınan ödemeler: 3 · ₺90,00/)).toBeVisible();
+    expect(screen.getByText(/Eşlenecek kart/)).toBeVisible();
+    expect(screen.getByText('Sayımı kaydet ve Z al')).toBeDisabled();
+    post.mockResolvedValue({ cash: 0, card: 0, mobile: 0, totalDiff: 0, banks: [], diff: { cash: 0, card: 0, mobile: 0 }, system: { cash: 0, card: 0, mobile: 0 } });
+    fireEvent.click(screen.getByLabelText('Bekleyemiyorum, bilerek kapat'));
+    expect(screen.getByText('Sayımı kaydet ve Z al')).toBeEnabled();
+    fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ offlineQueueAck: true })));
+  });
   it('küpürler ve banka satırlarıyla kapanır, fark sonrası PIN ekranına döner', async () => {
     const { post, lock } = show('close');
     post.mockResolvedValue({ fiscalZ: { status: 'OK', expected: 501, amount: 501, difference: 0,

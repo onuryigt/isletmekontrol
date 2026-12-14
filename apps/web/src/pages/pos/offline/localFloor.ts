@@ -38,6 +38,7 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
 /** Kuyruktaki açılışları masa planına ekler (aynı kimlik zaten varsa dokunmaz). */
 export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]): FloorView | null {
   if (!floor) return floor;
+  floor = withoutClosed(floor, entries);
   const opens = entries.filter((e) => e.kind === 'OPEN' && e.open);
   if (!opens.length) return floor;
   const known = new Set([...floor.quickTickets.map((t) => t.id), ...floor.areas.flatMap((a) => a.tables.flatMap((t) => t.tickets.map((x) => x.id)))]);
@@ -60,6 +61,28 @@ export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]
         if (!add) return t;
         const tickets = [...t.tickets, ...add];
         return { ...t, tickets, state: t.state === 'EMPTY' || t.state === 'DIRTY' ? (add.some((x) => x.itemCount > 0) ? 'OPEN' : 'WAITING') : t.state, minutesOpen: t.minutesOpen ?? 0 };
+      }),
+    })),
+  };
+}
+
+/**
+ * POS-10b: ödemesi kuyrukta olup cihazda kapanan adisyonlar masa planından
+ * çıkar; masada başka adisyon kalmadıysa masa boş görünür (sunucu ödemeyi
+ * alınca masa kuralı — temizlenecek ya da boş — sunucudan gelir).
+ */
+export function withoutClosed(floor: FloorView, entries: OutboxEntry[]): FloorView {
+  const closed = new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
+  if (!closed.size) return floor;
+  return {
+    ...floor,
+    quickTickets: floor.quickTickets.filter((t) => !closed.has(t.id)),
+    areas: floor.areas.map((a) => ({
+      ...a,
+      tables: a.tables.map((t) => {
+        if (!t.tickets.some((x) => closed.has(x.id))) return t;
+        const tickets = t.tickets.filter((x) => !closed.has(x.id));
+        return tickets.length ? { ...t, tickets } : { ...t, tickets, state: 'EMPTY' as const, minutesOpen: null };
       }),
     })),
   };

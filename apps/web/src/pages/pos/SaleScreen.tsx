@@ -13,7 +13,7 @@ import { localize, useLanguage } from './terminalLanguage';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -374,15 +374,32 @@ export function SaleScreen({
 
   // POS-10a: ödeme neden şu an alınamaz.
   const ticketConflict = !!ticket.server && off.conflicts.some((e) => e.ticketId === ticket.server!.id);
+  // POS-10b: kesikken, adisyonun kuyruğu doluyken ya da adisyon henüz yerelken ödeme kalıcı kuyruğa yazılır
+  // (yalnız nakit; ayarla kart "sonra eşle"). Çakışmalı adisyonda ödeme alınmaz.
+  const queueActive = payAllowed && rt.policy.enabled && !ticketConflict && (!online || ticket.queued > 0 || !!ticket.server?.localOnly);
+  // POS-8: sunucu nakdi açık kasa olmadan almaz. Kesikken nakit yalnız son eşitlemede kasa açıksa (ya da sunucuda kasa kuralı yoksa).
+  const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
+  const drawerOk = drawerState === 'open' || drawerState === 'none';
+  const cashBlock = !drawerOk ? (drawerState === 'closed' ? 'Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.' : 'Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.') : null;
+  const cashQueued = queueActive && rt.policy.allowCash && drawerOk;
   const payHint = !payAllowed
     ? null
-    : !online
-      ? 'İnternet gerekli: ödeme bağlantı gelince alınır. Ürün eklemeye devam edebilirsiniz.'
-      : ticketConflict
-        ? 'Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).'
-        : ticket.queued > 0
-          ? 'Kuyruktaki işlemler gönderiliyor; ödeme ardından alınır.'
+    : ticketConflict
+      ? 'Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).'
+      : !online
+        ? cashQueued
+          ? `Çevrimdışı: yalnız nakit${rt.policy.cardLater ? ' ve "sonra eşle" kart' : ''} alınır; ödeme cihazda kuyruğa yazılır, bağlantı gelince gönderilir.`
+          : rt.policy.allowCash && queueActive && cashBlock
+            ? `İnternet gerekli: ${cashBlock}`
+            : 'İnternet gerekli: ödeme bağlantı gelince alınır. Ürün eklemeye devam edebilirsiniz.'
+        : ticket.queued > 0 || ticket.server?.localOnly
+          ? cashQueued
+            ? 'Kuyruktaki işlemler gönderiliyor: nakit ödeme kuyruğa yazılır; diğer yöntemler gönderim bitince.'
+            : 'Kuyruktaki işlemler gönderiliyor; ödeme ardından alınır.'
           : null;
+  useEffect(() => {
+    rt.autoCloseOnPaid = settings.autoCloseOnPaid !== false;
+  }, [rt, settings.autoCloseOnPaid]);
   const payHintRef = useRef(payHint);
   payHintRef.current = payHint;
 
@@ -404,22 +421,27 @@ export function SaleScreen({
 
   // ---- Bekleyen adisyon sayısı ----
   /** POS-10a: kesikken son bilinen açık adisyonlar + kuyruktaki yerel adisyonlar. */
+  /** POS-10b: ödemesi kuyrukta olup cihazda kapanan adisyonlar açık listelerde görünmez. */
+  const stillOpen = useCallback((list: Ticket[]) => {
+    const closedHere = rt.outbox.closedTickets();
+    return closedHere.size ? list.filter((t) => !closedHere.has(t.id)) : list;
+  }, [rt]);
   const lastKnownOpen = useCallback(async (): Promise<Ticket[]> => {
     const snap = await rt.snapshots.openTickets();
     const ids = new Set(snap.map((t) => t.id));
-    return [...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))];
-  }, [rt]);
+    return stillOpen([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]);
+  }, [rt, stillOpen]);
   const loadOpen = useCallback(async () => {
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const list = await api.listTickets('OPEN');
-      setOpenTickets([...list, ...rt.localTickets()]);
+      setOpenTickets(stillOpen([...list, ...rt.localTickets()]));
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
       if (onFatal(err)) return;
       if (classifyPosError(err) === 'network') setOpenTickets(await lastKnownOpen());
     }
-  }, [api, onFatal, rt, lastKnownOpen]);
+  }, [api, onFatal, rt, lastKnownOpen, stillOpen]);
   loadOpenRef.current = loadOpen;
   useEffect(() => {
     void loadOpen();
@@ -753,6 +775,8 @@ export function SaleScreen({
     (res: Ticket) => {
       if (res.status !== 'PAID') return;
       setPaid(res);
+      // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
+      if (res.queuedClose) setOpenTickets((list) => list.filter((x) => x.id !== res.id));
       ticket.switchTo(null);
       setSelectedLineId(null);
       void loadOpen();
@@ -775,6 +799,10 @@ export function SaleScreen({
     payAllowed,
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
+    runPay: ticket.runPay,
+    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk, cardLater: rt.policy.cardLater, cashBlock },
+    onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
+    view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
     onFatal,
     notify: setNotice,
@@ -979,7 +1007,7 @@ export function SaleScreen({
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const rows = await api.listTickets(mode);
-        const all = mode === 'OPEN' ? [...rows, ...rt.localTickets()] : rows;
+        const all = mode === 'OPEN' ? stillOpen([...rows, ...rt.localTickets()]) : rows;
         setDrawerTickets(all);
         if (mode === 'OPEN') {
           setOpenTickets(all);
@@ -998,7 +1026,7 @@ export function SaleScreen({
         setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen],
+    [api, onFatal, rt, lastKnownOpen, stillOpen],
   );
 
   const resume = useCallback(
@@ -1090,8 +1118,10 @@ export function SaleScreen({
   const backToFloor = useMemo(() => (onFloor && settings.tableSales ? () => void lease.release().then(onFloor) : undefined), [onFloor, settings.tableSales, lease]);
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
   // POS-10a: ödeme (POS-5'in bütün ödeme akışları) yalnız çevrimiçi ve adisyonun kuyruğu boşken; nedeni söylenir.
-  const payGate = (): boolean => {
+  // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
+  const payGate = (m?: Parameters<typeof payments.offlineOk>[0]): boolean => {
     if (!payHintRef.current) return true;
+    if (m && payments.offlineOk(m)) return true;
     setNotice({ severity: 'warning', text: payHintRef.current });
     return false;
   };
@@ -1100,7 +1130,7 @@ export function SaleScreen({
     if (online) return fn();
     setNotice({ severity: 'warning', text: `İnternet gerekli: ${what} bağlantı gelince yapılabilir.` });
   };
-  const quickPay: typeof payments.quick = (...args) => (!payGate() ? undefined : held ? setWaiting(true) : payments.quick(...args));
+  const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
   const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
@@ -1308,6 +1338,7 @@ export function SaleScreen({
           canPay={payAllowed}
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? 'Masa'} · ${ticketLabel(ticket.server)}` : ticket.server?.localOnly && ticket.server.tempNumber ? `Adisyon ${ticketLabel(ticket.server)}` : undefined}
           offlineHint={payHint}
+          offlineOk={payments.offlineOk}
           onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
@@ -1550,7 +1581,7 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
-      <PaidScreen ticket={paid} onNew={newSale} onRefund={payAllowed ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
+      <PaidScreen ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         mode={drawer}

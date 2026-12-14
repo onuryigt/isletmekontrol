@@ -13,7 +13,7 @@ export interface State {
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
-  control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number };
+  control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
@@ -57,3 +57,11 @@ export function kurus(text: string) {
   return (Number(units) * 100 + Number(cents.padEnd(2, '0'))) * (text.startsWith('-') ? -1 : 1);
 }
 export const decimal = (n: number) => (n / 100).toFixed(2).replace('.', ',');
+
+/** POS-10b: gün sonunda çevrimdışı ödemeler (eski sunucuda yok). */
+export interface OfflineDay {
+  queues: { terminalId: string; name: string; payments: number; amount: number; reportedAt: string | null }[];
+  payments: { count: number; amount: number };
+  unmatched: { count: number; amount: number };
+  diffs: { count: number; kept: number; refunded: number };
+}

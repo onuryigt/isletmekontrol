@@ -603,4 +603,54 @@ describe('eşitleyici (sync)', () => {
     await s.engine.drain();
     expect(s.outbox.size).toBe(0);
   });
+
+  it('POS-10b: gönderilmiş olabilecek ödeme yeniden gönderilmeden önce sunucuya sorulur; uygulanmışsa gönderilmez, uygulanmamışsa aynı clientOpId ile gider', async () => {
+    const s = setup({ offline: false });
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    await s.engine.drain();
+    const PAY = uuid();
+    // İlk gönderim sunucuda uygulanır, yanıt kaybolur.
+    const realCommand = s.srv.transport.command;
+    const sentPays: string[] = [];
+    s.srv.transport.command = async (tid, body) => {
+      if (body.type === 'PAY') sentPays.push(body.clientOpId);
+      await realCommand(tid, body);
+      throw new TypeError('Failed to fetch');
+    };
+    await s.engine.enqueue(s.base({ opId: PAY, ticketId: id, cmd: { type: 'PAY', paymentMethodId: 'pm-cash', amount: 1500, mode: 'AMOUNT', expectedRemaining: 1500 } }));
+    await s.engine.drain();
+    expect(s.outbox.byOp(PAY)!.maybeSent).toBe(true);
+    s.srv.transport.command = async (tid, body) => {
+      if (body.type === 'PAY') sentPays.push(body.clientOpId);
+      return realCommand(tid, body);
+    };
+    const asked: string[] = [];
+    (s.srv.transport as Record<string, unknown>).opStatus = async (opId: string) => {
+      asked.push(opId);
+      const t = [...s.srv.tickets.values()].find((x) => x.id === id)!;
+      return { clientOpId: opId, applied: true, ticket: t };
+    };
+    await s.engine.wake();
+    await s.engine.drain();
+    expect(asked).toEqual([PAY]);
+    expect(s.outbox.size).toBe(0);
+    expect(s.events.some((e) => e.type === 'probed' && e.applied)).toBe(true);
+    // Sorgudan sonra toplu uca ödeme bir daha gitmedi.
+    expect(sentPays).toEqual([PAY]);
+
+    // Uygulanmamış: aynı anahtarla yeniden gönderilir.
+    const PAY2 = uuid();
+    (s.srv.transport as Record<string, unknown>).opStatus = async (opId: string) => {
+      asked.push(opId);
+      return { clientOpId: opId, applied: false };
+    };
+    s.flags.offline = true;
+    await s.engine.enqueue(s.base({ opId: PAY2, ticketId: id, cmd: { type: 'PAY', paymentMethodId: 'pm-cash', amount: 500, mode: 'AMOUNT' } }));
+    await s.outbox.updateMany([s.outbox.byOp(PAY2)!.seq], () => ({ maybeSent: true }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    await s.engine.drain();
+    expect(asked).toEqual([PAY, PAY2]);
+    expect(sentPays).toEqual([PAY, PAY2]);
+  });
 });

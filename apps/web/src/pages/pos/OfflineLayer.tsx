@@ -15,7 +15,7 @@ import { ConnectionPanel } from './ConnectionPanel';
 import { useOffline } from './offline/OfflineContext';
 import { pinErrorText } from './PinScreen';
 
-type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' };
+type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel' };
 
 /** Bağlantı durumu bildirimleri birbirinin yerine geçer (eski "koptu" beklemesin). */
 const isConn = (t: Toast) => /^(Çevrimdışı:|Bağlantı geldi)/.test(t.text);
@@ -39,6 +39,9 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
           // Çakışma öne alınır ve kişi kapatana kadar durur.
           setToasts((t) => [{ key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, action: 'conflicts' }, ...t.filter((x) => x.action !== 'conflicts')]);
         else if (e.type === 'auth' && e.membershipId) askAuth(e.membershipId);
+        else if (e.type === 'kitchen')
+          // POS-10b: kesikte eklenen ürünler mutfağa gitmedi; kasiyer Bağlantı panelinden gönderir (ayar ASK).
+          setToasts((t) => [...t, { key: ++toastSeq, severity: 'warning', text: `Kesikte eklenen ürünler mutfağa gönderilmedi (${e.ticketIds.map((id) => rt.ticketName(id)).join(', ')}).`, action: 'panel' }]);
       }),
     [rt, askAuth],
   );
@@ -88,7 +91,20 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
             // Tablette dar: ortadaki PIN tuş takımını ve sağdaki adisyon panelini örtmesin.
             sx={{ minWidth: { xs: 0, md: 280 }, maxWidth: { xs: 'calc(100vw - 32px)', md: 300, lg: 560 }, fontSize: 15, alignItems: 'center' }}
             action={
-              toast.action === 'conflicts' ? (
+              toast.action === 'panel' ? (
+                <Button
+                  color="inherit"
+                  variant="outlined"
+                  size="small"
+                  onClick={() => {
+                    closeToast();
+                    off.openPanel();
+                  }}
+                  sx={{ minHeight: 40, fontWeight: 700 }}
+                >
+                  Mutfağa gönder…
+                </Button>
+              ) : toast.action === 'conflicts' ? (
                 <Button
                   color="inherit"
                   variant="outlined"

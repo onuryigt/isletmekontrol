@@ -229,7 +229,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
         {c && <History c={c} />}
 
         {form.warnings.map((w) => (
-          <Alert key={w.code} severity={w.code === 'DAY_OPEN' || w.code === 'STALE_DATA' ? 'warning' : 'info'} sx={{ mb: 1.5 }}>
+          <Alert key={w.code} severity={w.code === 'DAY_OPEN' || w.code === 'STALE_DATA' || w.code === 'POS_OFFLINE_QUEUE' || w.code === 'POS_CARD_UNMATCHED' ? 'warning' : 'info'} sx={{ mb: 1.5 }}>
             {w.message}
           </Alert>
         ))}

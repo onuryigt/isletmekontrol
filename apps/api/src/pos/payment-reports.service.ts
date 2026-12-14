@@ -10,6 +10,10 @@
  *  - pending: şubede asılı bekleyen (terminal yanıtı beklenen) ödemeler;
  *  - mismatch-count: kapanmış adisyonda başarılı ödeme toplamı ≠ adisyon
  *    toplamı olanların sayısı ("POS fişleri: 0 hatalı").
+ *  - cash-diffs (POS-10b): çevrimdışı alınıp adisyona işlenemeyen nakit
+ *    (kasa farkı: müşteriye iade / kasada fazla).
+ * POS-10b: ödemelerde "Çevrimdışı" işareti ve süzgeci (`offline`), kart
+ * "sonra eşle" durumu ve süzgeci (`match`).
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -32,8 +36,12 @@ export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', Q
 export const TIP_RULE_LABEL: Record<string, string> = { TAKER: 'Ödemeyi alan personel', WAITER: 'Masanın garsonu', POOL: 'Havuz (o gün ödeme alanlara eşit)' };
 const DELETED = ['VOIDED', 'PENDING_DEVICE_VOID'];
 
-export type PaymentReport = 'tips' | 'refunds' | 'payments' | 'unpaid' | 'pending' | 'mismatch-count';
-export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 'unpaid', 'pending', 'mismatch-count'];
+export type PaymentReport = 'tips' | 'refunds' | 'payments' | 'unpaid' | 'pending' | 'mismatch-count' | 'cash-diffs';
+export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 'unpaid', 'pending', 'mismatch-count', 'cash-diffs'];
+/** POS-10b: kart "sonra eşle" durumları. */
+export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
+export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla' };
+export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla' };
 
 export interface PaymentReportQuery {
   businessId?: string;
@@ -55,6 +63,10 @@ export interface PaymentReportQuery {
   deleted?: 'include' | 'exclude' | 'only';
   /** payments: fiş no, yetki kodu, referans, son 4 hane. */
   q?: string;
+  /** POS-10b payments: çevrimdışı alınanlar: include (varsayılan), exclude, only. */
+  offline?: 'include' | 'exclude' | 'only';
+  /** POS-10b payments: kart "sonra eşle" durumu (UNMATCHED, MATCHED, NOT_FOUND). */
+  match?: string;
 }
 
 interface Scope {
@@ -141,6 +153,8 @@ export class PosPaymentReportsService {
           return this.pending(tx, access, q, exporting);
         case 'mismatch-count':
           return this.mismatch(tx, access, q, exporting);
+        case 'cash-diffs':
+          return this.cashDiffs(tx, access, q, exporting);
       }
     });
   }
@@ -175,6 +189,12 @@ export class PosPaymentReportsService {
     if (q.bank) and.push({ bankName: { contains: q.bank.trim(), mode: 'insensitive' } });
     if (q.source) and.push({ source: q.source });
     if (q.provider) and.push({ provider: q.provider });
+    if (q.offline === 'only') and.push({ offline: true });
+    if (q.offline === 'exclude') and.push({ offline: false });
+    if (q.match) {
+      if (!MATCH_LABEL[q.match]) throw new BadRequestException(`Bilinmeyen eşleme durumu: ${q.match}`);
+      and.push({ matchStatus: q.match });
+    }
     if (q.q?.trim()) {
       const text = q.q.trim();
       const or: Prisma.PosTicketPaymentWhereInput[] = [{ authCode: { contains: text, mode: 'insensitive' } }, { referenceNo: { contains: text, mode: 'insensitive' } }, { cardLast4: text }];
@@ -238,6 +258,14 @@ export class PosPaymentReportsService {
         voidReason: p.voidReason,
         refundedAmount: p.refundedAmount,
         note: p.note,
+        // POS-10b
+        offline: p.offline,
+        offlineLabel: p.offline ? 'Çevrimdışı' : null,
+        clientAt: p.clientAt,
+        matchStatus: p.matchStatus,
+        matchLabel: p.matchStatus ? (MATCH_LABEL[p.matchStatus] ?? p.matchStatus) : null,
+        matchedByName: p.matchedByName,
+        matchNote: p.matchNote,
       })),
       totals: Object.fromEntries(byStatus.map((g) => [g.status, { count: g._count._all, amount: g._sum.amount ?? 0, tip: g._sum.tip ?? 0 }])),
       options: {
@@ -478,6 +506,46 @@ export class PosPaymentReportsService {
     };
   }
 
+  // ---- POS-10b: kasa farkı ----
+
+  private async cashDiffs(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
+    const s = await this.scope(tx, access, q);
+    // Kasa farkının iş günü yok: kaydın (sunucu) günü şubenin saat diliminde değil, UTC gün sınırıyla süzülür; aralık bir gün geniş tutulur.
+    const where: Prisma.PosCashDiffWhereInput = { branchId: { in: s.branchIds }, createdAt: { gte: asDate(addDays(s.fromDay, -1)), lt: asDate(addDays(s.toDay, 2)) } };
+    const [rows, count, sums] = await Promise.all([
+      tx.posCashDiff.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], ...this.page(q, exporting) }),
+      tx.posCashDiff.count({ where }),
+      tx.posCashDiff.groupBy({ by: ['resolution'], where, _sum: { amount: true }, _count: { _all: true } }),
+    ]);
+    const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
+    const terminalIds = [...new Set(rows.map((r) => r.terminalId).filter((x): x is string => !!x))];
+    const terminals = terminalIds.length ? await tx.posTerminal.findMany({ where: { id: { in: terminalIds } }, select: { id: true, name: true } }) : [];
+    const termName = new Map(terminals.map((t) => [t.id, t.name]));
+    return {
+      report: 'cash-diffs',
+      range: { fromDay: s.fromDay, toDay: s.toDay },
+      count,
+      rows: rows.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        clientAt: r.clientAt,
+        branchId: r.branchId,
+        branchName: branchName.get(r.branchId) ?? null,
+        ticketId: r.ticketId,
+        ticketNumber: r.ticketNumber,
+        amount: r.amount,
+        resolution: r.resolution,
+        resolutionLabel: CASH_DIFF_LABEL[r.resolution] ?? r.resolution,
+        reason: r.reason,
+        reasonLabel: CASH_DIFF_REASON_LABEL[r.reason] ?? r.reason,
+        note: r.note,
+        staffName: r.staffName,
+        terminalName: r.terminalId ? (termName.get(r.terminalId) ?? null) : null,
+      })),
+      totals: Object.fromEntries(sums.map((g) => [g.resolution, { count: g._count._all, amount: g._sum.amount ?? 0 }])),
+    };
+  }
+
   // ---- tutar hatalı ----
 
   private async mismatch(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
@@ -544,6 +612,20 @@ export const CSV_COLUMNS: Record<PaymentReport, CsvColumn<Row>[]> = {
     { header: 'Hata', value: str('failureMessage') },
     { header: 'Silen', value: str('voidedByName') },
     { header: 'Silme sebebi', value: str('voidReason') },
+    { header: 'Çevrimdışı', value: (r) => (r.offline ? 'Evet' : '') },
+    { header: 'Kart eşleme', value: str('matchLabel') },
+  ],
+  'cash-diffs': [
+    { header: 'Kayıt', value: str('createdAt') },
+    { header: 'Cihaz saati', value: str('clientAt') },
+    { header: 'Şube', value: str('branchName') },
+    { header: 'Fiş no', value: str('ticketNumber') },
+    { header: 'Tutar (TL)', value: money('amount') },
+    { header: 'Karar', value: str('resolutionLabel') },
+    { header: 'Neden', value: str('reasonLabel') },
+    { header: 'Açıklama', value: str('note') },
+    { header: 'Personel', value: str('staffName') },
+    { header: 'Terminal', value: str('terminalName') },
   ],
   tips: [
     { header: 'İş günü', value: str('businessDate') },

@@ -63,3 +63,33 @@ export class SyncReportDto {
   @IsOptional() @IsBoolean() test?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(SYNC_DETAIL_MAX, { message: `Eşitleme günlüğünde en çok ${SYNC_DETAIL_MAX} kayıt olabilir.` }) @ValidateNested({ each: true }) @Type(() => SyncLogItemDto) detail?: SyncLogItemDto[];
 }
+
+// ---- POS-10b ----
+
+export const CASH_DIFF_RESOLUTIONS = ['REFUNDED', 'KEPT'] as const;
+export const CASH_DIFF_REASONS = ['TICKET_CLOSED', 'AMOUNT_CHANGED', 'OVERPAID'] as const;
+
+/**
+ * Kuyruktaki çevrimdışı nakit ödeme adisyona işlenemediğinde (adisyon başka
+ * cihazda kapandı, tutar değişti) kasiyerin kararı: tutar müşteriye geri
+ * verildi (REFUNDED) ya da kasada fazla olarak kaldı (KEPT). `clientOpId`
+ * kuyruktaki PAY'inkidir: aynı fark iki kez yazılmaz.
+ */
+export class CashDiffDto {
+  @IsUUID() clientOpId!: string;
+  @IsOptional() @IsUUID() ticketId?: string;
+  @IsOptional() @IsUUID() paymentMethodId?: string;
+  @IsInt() @Min(1) @Max(100_000_000) amount!: number;
+  @IsIn(CASH_DIFF_RESOLUTIONS, { message: 'Karar REFUNDED ya da KEPT olmalı.' }) resolution!: (typeof CASH_DIFF_RESOLUTIONS)[number];
+  @IsIn(CASH_DIFF_REASONS, { message: 'Neden TICKET_CLOSED, AMOUNT_CHANGED ya da OVERPAID olmalı.' }) reason!: (typeof CASH_DIFF_REASONS)[number];
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)) @IsString() @Length(0, 200) note?: string;
+  @IsOptional() @IsDateString({ strict: true }) clientAt?: string;
+}
+
+/** Terminalin kuyruk özeti (bağlantı varken kuyruk değiştikçe; gün sonu uyarısı için). */
+export class QueueStatusDto {
+  @IsInt() @Min(0) @Max(100_000) pending!: number;
+  @IsInt() @Min(0) @Max(100_000) payments!: number;
+  @IsInt() @Min(0) @Max(2_000_000_000) paymentTotal!: number;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsDateString({ strict: true }) oldestAt?: string | null;
+}

@@ -82,9 +82,10 @@ export function TerminalApp({
 
   // POS-10a: çevrimdışı ayarı (eski sunucuda yok: açık, 240 dk), devralma yetkisi, deneme kipi yetkisi.
   useEffect(() => {
-    rt.setPolicy(offlinePolicyOf((settings as { offline?: unknown }).offline));
+    // Sunucu ayarı `offline` alanında (terminal ayarlarının yanında; POS-10b düzeltmesi: önceden yanlış yerden okunuyordu).
+    rt.setPolicy(offlinePolicyOf(cfg.offline ?? (settings as { offline?: unknown }).offline));
     rt.canTakeover = !!cfg.can?.takeover;
-  }, [rt, settings, cfg.can?.takeover]);
+  }, [rt, settings, cfg.offline, cfg.can?.takeover]);
   const setCanTest = off.setCanTest;
   useEffect(() => {
     rt.setStaff({ membershipId: session.staff.membershipId, name: session.staff.name });

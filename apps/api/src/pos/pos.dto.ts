@@ -591,6 +591,11 @@ export class TicketCommandDto {
   @IsOptional() @IsBoolean() restock?: boolean;
   /** İstemciden gelen cihaz doğrulamasını atlama alanı kabul edilmez (400 POS_SKIP_VALIDATION_REJECTED); yöntem ayarı geçerlidir. */
   @IsOptional() skipDeviceValidation?: unknown;
+  // ---- POS-10b: çevrimdışı ödeme ----
+  /** PAY: cihazın ödeme anında gördüğü kalan (kuruş). Sunucudaki kalan farklıysa 409 POS_OFFLINE_PAY_STALE: başka tutar sessizce alınmaz. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) expectedRemaining?: number;
+  /** PAY (yalnız kuyruktan, `offline: true`): kart bağımsız cihazdan çekildi; ödeme "sonra eşle" (UNMATCHED) yazılır, terminale gitmez. */
+  @IsOptional() @IsBoolean() matchLater?: boolean;
   // ---- POS-4b ----
   /** APPLY_PROMOTION / REMOVE_PROMOTION: elle seçilen promosyon. */
   @IsOptional() @IsUUID() promotionId?: string;

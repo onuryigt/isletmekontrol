@@ -53,6 +53,15 @@ export const TEXT = {
   pinNeverHere: /Bu cihazda çevrimdışı giriş için önce internet varken/,
   staffOfflineOk: 'çevrimdışı girebilir',
   staffOfflineNo: 'çevrimdışı giremez',
+  // POS-10b: çevrimdışı nakit ödeme
+  payCash: 'Nakit ile öde',
+  cashDialog: 'Nakit ile ödeme',
+  payQueued: /^Ödemeyi al \(kuyruğa\)/,
+  paidDialog: 'Ödeme alındı',
+  queuedClose: /Kapandı \(kuyrukta\)/,
+  changeDue: 'Verilecek para üstü',
+  change: 'Para üstü',
+  newSale: /^Yeni satış/,
 };
 
 const CONN_RE = new RegExp(`(${[TEXT.online, TEXT.weak, TEXT.offline].map(esc).join('|')})`);
@@ -93,4 +102,11 @@ export const sel = {
   panelConflicts: (page) => page.getByRole('button', { name: /^Çakışmaları aç/ }),
   /** Panelin (sağ çekmece) kapat düğmesi; bildirimlerin "Kapat"ı ile karışmasın diye çekmeceyle sınırlı. */
   panelClose: (page) => page.locator('.MuiDrawer-paper').getByRole('button', { name: 'Kapat', exact: true }),
+  // POS-10b
+  payCash: (page) => page.getByRole('button', { name: TEXT.payCash, exact: true }),
+  cashDialog: (page) => page.getByRole('dialog', { name: TEXT.cashDialog }),
+  /** Nakit diyaloğundaki hazır tutar düğmeleri ("₺200,00 alındı"). */
+  tenderButtons: (page) => sel.cashDialog(page).getByRole('button', { name: /^₺[\d.]+,\d{2} alındı$/ }),
+  payQueued: (page) => sel.cashDialog(page).getByRole('button', { name: TEXT.payQueued }),
+  paidDialog: (page) => page.getByRole('dialog', { name: TEXT.paidDialog }),
 };

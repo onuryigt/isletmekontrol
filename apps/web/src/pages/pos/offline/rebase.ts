@@ -7,7 +7,7 @@ import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
 
-export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupied' | 'rejected';
+export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupied' | 'rejected' | 'payment';
 
 export type ConflictOption =
   /** Benim değişikliğimi uygula (güncel halin üzerine). */
@@ -23,7 +23,30 @@ export type ConflictOption =
   /** Geçici ret (hesap salt okunur, şube kapalı, terminal rolü): durum düzelince yeniden dene. */
   | 'retry'
   /** Vazgeç (kayda geçer). */
-  | 'discard';
+  | 'discard'
+  // ---- POS-10b: kuyruktaki ödeme (asla vazgeçilmez; ya adisyona işlenir ya kasa farkına yazılır) ----
+  /** Alınan nakdi güncel adisyona işle (tutar aynı; yalnız güncel kalanı onaylar). */
+  | 'pay_apply'
+  /** Kalanı işle, fazlasını müşteriye iade et (fark kaydı). */
+  | 'pay_part_refunded'
+  /** Tutarın tamamı kasa farkı: müşteriye geri verildi. */
+  | 'pay_diff_refunded'
+  /** Tutarın tamamı kasa farkı: kasada fazla olarak kaldı. */
+  | 'pay_diff_kept';
+
+/** POS-10b: ödeme çakışmasının tutarları (seçenek metinleri bunlarla yazılır). */
+export interface PayConflictInfo {
+  /** Cihazda alınan (adisyona sayılacak) tutar. */
+  amount: number;
+  /** Sunucudaki güncel kalan (bilinmiyorsa null). */
+  remaining: number | null;
+  /** Ödeme anında cihazın gördüğü kalan. */
+  expectedRemaining: number | null;
+  /** Adisyon kapandı / iptal edildi / bulunamadı. */
+  closed: boolean;
+  /** POS-8: kasa başlatılmamış (yeniden deneme kasa açılınca). */
+  drawer?: boolean;
+}
 
 export interface ConflictInfo {
   kind: ConflictKind;
@@ -37,6 +60,8 @@ export interface ConflictInfo {
   /** Masa doluysa masadaki adisyon. */
   tableTicketId?: string;
   tableTicketNumber?: number;
+  /** POS-10b: ödeme çakışmasında tutarlar. */
+  pay?: PayConflictInfo;
   at: string;
 }
 
@@ -100,6 +125,7 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
 
   if (err.status <= 0 || err.status >= 500 || err.status === 408 || err.status === 429) return { action: 'retry' };
   if (err.status === 401) return { action: 'auth' };
+  if (entry.cmd?.type === 'PAY') return rebasePayment(entry.cmd, err, ticket, base, opts);
 
   if (err.code === 'TICKET_LOCKED' || err.status === 423) {
     const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;
@@ -128,6 +154,10 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
       ticket: null,
       conflict: { ...base, kind: 'table_occupied', message: `Masa başka cihazda açıldı${number ? ` (#${number})` : ''}.`, tableTicketId: id, tableTicketNumber: number, options: ['add_to_table_ticket', 'discard'] },
     };
+  }
+  if (err.code === 'DAY_CLOSED') {
+    // POS-8: gün sonu (Z) alındı; o günün adisyonuna yazılamaz.
+    return { action: 'conflict', ticket, conflict: { ...base, kind: 'closed', message: 'İş günü kapandı (gün sonu alındı): kuyruktaki işlem bu adisyona yazılamaz.', options: entry.kind === 'OPEN' ? ['discard'] : ['to_new_ticket', 'discard'] } };
   }
   if (err.code === 'TICKET_VERSION' || (err.status === 409 && ticket && entry.kind === 'COMMAND')) {
     const cmd = entry.cmd;
@@ -162,6 +192,47 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
   return { action: 'conflict', ticket, conflict: { ...base, kind: 'rejected', message: err.message || 'Sunucu bu işlemi kabul etmedi.', options: ['discard'] } };
 }
 
+/**
+ * POS-10b: kuyruktaki ödeme sunucuda uygulanamadı. Ödeme kaydı asla
+ * "Vazgeç" ile atılmaz: para kasaya girmiştir. Seçenekler:
+ * - sürüm farkı (`TICKET_VERSION`): güncel sürümle yeniden gönderilir (tutar ve
+ *   beklenen kalan aynı; sunucu kalan değiştiyse `POS_OFFLINE_PAY_STALE` verir);
+ * - kalan değişti: tutar kalanı aşmıyorsa "Alınan nakdi işle" (tutar aynı, yalnız
+ *   güncel kalan onaylanır); aşıyorsa "Kalanı işle, fazlasını iade et"; her
+ *   durumda tutarın tamamını kasa farkı (iade / kasada fazla) olarak yazmak;
+ * - adisyon kapandı, iptal, bulunamadı, ret: kasa farkı (iade / kasada fazla);
+ * - kilit, bekleyen marş, geçici ret: "Yeniden dene" (ve kilitte "Devral").
+ */
+function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpError, ticket: Ticket | null, base: { status: number; code?: string; at: string }, opts: { canTakeover: boolean }): RebaseDecision {
+  if (err.code === 'TICKET_VERSION' && ticket?.status === 'OPEN') return { action: 'resend', ticket };
+  if (err.code === 'TICKET_VERSION' && !ticket) return { action: 'resend', ticket: null };
+  const amount = cmd.amount ?? 0;
+  const d = (err.details ?? {}) as { remaining?: number; expectedRemaining?: number };
+  const closed = err.code === 'TICKET_CLOSED' || err.status === 404 || (!!ticket && ticket.status !== 'OPEN');
+  const remaining = typeof d.remaining === 'number' ? d.remaining : ticket && !closed ? (typeof ticket.remaining === 'number' ? ticket.remaining : Math.max(0, ticket.total - ticket.paidTotal)) : closed ? 0 : null;
+  const pay: PayConflictInfo = { amount, remaining, expectedRemaining: cmd.expectedRemaining ?? (typeof d.expectedRemaining === 'number' ? d.expectedRemaining : null), closed };
+  const diffs: ConflictOption[] = ['pay_diff_refunded', 'pay_diff_kept'];
+  const conflict = (message: string, options: ConflictOption[]): RebaseDecision => ({ action: 'conflict', ticket, conflict: { ...base, kind: 'payment', message, options, pay } });
+  if (err.code === 'TICKET_LOCKED' || err.status === 423) {
+    const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;
+    return conflict(`Ödeme işlenemedi: adisyonu ${lock?.name ?? 'başka bir personel'} düzenliyor.`, [...(opts.canTakeover ? (['takeover'] as const) : []), 'retry', ...diffs]);
+  }
+  // POS-8: nakit açık kasa ister; kasa başlatılınca aynı ödeme yeniden gönderilir. Gün kapandıysa yalnız kasa farkı.
+  if (err.code === 'DRAWER_REQUIRED') pay.drawer = true;
+  if (err.code === 'DRAWER_REQUIRED') return conflict('Ödeme işlenemedi: şubede kasa başlatılmamış. Kasayı başlatın (⋮ › Kasa ve vardiya), sonra "Yeniden dene"ye dokunun.', ['retry', ...diffs]);
+  if (err.code === 'DAY_CLOSED') return conflict('Ödeme işlenemedi: bu iş günü kapandı (gün sonu alındı). Alınan nakit kasa farkı olarak yazılır.', diffs);
+  if (err.code === 'POS_PENDING_COURSES') return conflict('Ödeme işlenemedi: adisyonda bekleyen marş var. Marşı gönderin ya da atlayın, sonra yeniden deneyin.', ['retry', ...diffs]);
+  if (err.status === 403 && err.code && TRANSIENT_403.has(err.code)) return conflict(err.message || 'Sunucu şu an ödemeyi kabul etmiyor.', ['retry', ...diffs]);
+  if (closed) return conflict(err.code === 'TICKET_CLOSED' ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
+  if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
+    if (remaining === 0) return conflict('Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.', diffs);
+    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? 'Adisyon bu arada başka cihazda değişti.' : 'Alınan tutar adisyonun kalanından fazla.';
+    if (remaining !== null && amount <= remaining) return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_apply', ...diffs]);
+    return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_part_refunded', ...diffs]);
+  }
+  return conflict(`Ödeme işlenemedi: ${err.message || 'sunucu kabul etmedi.'}`, diffs);
+}
+
 /** Durum düzelince geçen 403'ler: hesap salt okunur / askıda, şube kapalı, terminal rolü, modül kapalı. */
 export const TRANSIENT_403 = new Set(['ACCOUNT_READ_ONLY', 'ACCOUNT_SUSPENDED', 'POS_BRANCH_CLOSED', 'TERMINAL_ROLE', 'MODULE_DISABLED']);
 
@@ -174,6 +245,10 @@ export const OPTION_LABEL: Record<ConflictOption, string> = {
   takeover: 'Devral',
   retry: 'Yeniden dene',
   discard: 'Vazgeç',
+  pay_apply: 'Alınan nakdi bu adisyona işle',
+  pay_part_refunded: 'Kalanı işle, fazlasını müşteriye iade et',
+  pay_diff_refunded: 'Para müşteriye geri verildi (kasa farkı)',
+  pay_diff_kept: 'Para kasada kaldı (kasa farkı)',
 };
 
 /** Seçeneğin kısa açıklaması. */
@@ -185,4 +260,28 @@ export const OPTION_HINT: Record<ConflictOption, string> = {
   takeover: 'Adisyonun düzenlemesini siz alırsınız; diğer cihaz salt okunur olur.',
   retry: 'Durum düzeldiyse (hesap, şube, terminal ayarı) aynı işlem yeniden gönderilir.',
   discard: 'Kuyruktaki işlem gönderilmez; kim, ne zaman vazgeçti kayda geçer.',
+  pay_apply: 'Cihazda alınan tutar olduğu gibi adisyona işlenir; başka tutar alınmaz. Kalan varsa adisyon açık kalır.',
+  pay_part_refunded: 'Adisyonun güncel kalanı kadarı işlenir; fazlası müşteriye geri verilir ve kasa farkı olarak kaydedilir.',
+  pay_diff_refunded: 'Ödeme adisyona işlenmez; tutar müşteriye geri verildi diye kasa farkı kaydı yazılır.',
+  pay_diff_kept: 'Ödeme adisyona işlenmez; tutar kasada fazla olarak kaydedilir (gün sonunda görünür).',
 };
+
+/** POS-10b: ödeme çakışmasında seçeneğin tutarlı metni ("Alınan 120,00 ₺'yi işle; kalan 30,00 ₺ kalır"). */
+export function payOptionText(o: ConflictOption, p: PayConflictInfo, money: (k: number) => string): { label: string; hint: string } {
+  const rem = p.remaining ?? 0;
+  switch (o) {
+    case 'pay_apply':
+      return { label: `Alınan ${money(p.amount)} nakdi bu adisyona işle`, hint: p.amount === rem ? 'Adisyon kapanır. Başka tutar alınmaz.' : `Adisyon açık kalır: kalan ${money(rem - p.amount)}. Başka tutar alınmaz.` };
+    case 'pay_part_refunded':
+      return { label: `Kalanı (${money(rem)}) işle, fazlasını (${money(p.amount - rem)}) müşteriye iade et`, hint: 'Fazla tutar kasa farkı olarak kaydedilir; müşteriye nakit geri verin.' };
+    case 'pay_diff_refunded':
+      return { label: `${money(p.amount)} müşteriye geri verildi`, hint: 'Ödeme adisyona işlenmez; kasa farkı (iade) kaydı yazılır.' };
+    case 'pay_diff_kept':
+      return { label: `${money(p.amount)} kasada fazla olarak kalsın`, hint: 'Ödeme adisyona işlenmez; kasa farkı (kasada fazla) kaydı yazılır, gün sonunda görünür.' };
+    case 'retry':
+      if (p.drawer) return { label: 'Kasayı başlattım, yeniden dene', hint: 'Satış ekranında ⋮ › Kasa ve vardiya ile kasayı başlatın; ödeme aynı anahtarla yeniden gönderilir (çift tahsilat olmaz).' };
+      return { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+    default:
+      return { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+  }
+}

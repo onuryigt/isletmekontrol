@@ -5,7 +5,7 @@ import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { OpenList, Report, Result, Timeline, wrap, ZReport } from './Report';
-import { Count, decimal, Expense, kurus, localInput, State, Stats } from './types';
+import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
 type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void };
@@ -35,6 +35,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
   const [count, setCount] = useState(true);
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
+  const [queueAck, setQueueAck] = useState(false);
   const [scope, setScope] = useState('shift');
 
   const refresh = useCallback(async () => {
@@ -105,12 +106,13 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
   });
   const s = state?.session;
   const control = state?.control;
-  const blocked = control && !!(control.open.length || control.pending || control.pendingVoid || control.couriers || control.approvals);
+  const queued = control?.offline?.queues ?? [];
+  const blocked = control && !!(control.open.length || control.pending || control.pendingVoid || control.couriers || control.approvals || (queued.length && !queueAck));
   const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
   const end = () => run(async () => {
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
     setResult(await api.drawer.post<Count>('/day-end', {
-      sessionId: s?.id, reason: diffReason, print, banks: rows, carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
+      sessionId: s?.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
     }));
   });
@@ -206,6 +208,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
                 ÖKC ile eşlenmemiş adisyonlar · {state.unmatched.length}
                 {state.unmatched.map(row => <Typography variant="body2" key={row.id}>#{row.number} · {row.reason}</Typography>)}
               </Alert>}
+              {control.offline && <OfflineChecks data={control.offline} ack={queueAck} onAck={setQueueAck} t={t}/>}
               {blocked && <Alert severity="warning">{t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
               {expenseList}<Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>
               <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
@@ -234,4 +237,23 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
       <Button disabled={busy} onClick={result ? lock : dismiss}>{result ? t('PIN ekranına dön','Return to PIN') : t('Kapat','Close')}</Button>
     </DialogActions>
   </Dialog>;
+}
+
+/** POS-10b: gün sonunda çevrimdışı ödemeler (docs/pos-cevrimdisi.md §16). */
+function OfflineChecks({ data, ack, onAck, t }: { data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
+  const { queues, payments, unmatched, diffs } = data;
+  if (!queues.length && !payments.count && !unmatched.count && !diffs.count) return null;
+  return <Stack spacing={1}>
+    {!!queues.length && <Alert severity="error" role="alert">
+      <b>{t('Cihazda gönderilmemiş çevrimdışı ödeme var','Unsent offline payments on a device')}</b>
+      {queues.map(q => <Typography variant="body2" key={q.terminalId}>{q.name} · {q.payments} {t('ödeme','payments')} · {fmtMoney(q.amount)}</Typography>)}
+      <Typography variant="body2">{t('Cihazı internete bağlayıp kuyruğun gitmesini bekleyin. Z alınırsa bu ödemeler bu güne yazılamaz; cihazda kasa farkı olarak kaydedilir.','Connect the device and wait for its queue. After Z these payments cannot be written to this day and become cash differences.')}</Typography>
+      <FormControlLabel control={<Checkbox checked={ack} onChange={e => onAck(e.target.checked)}/>} label={t('Bekleyemiyorum, bilerek kapat','Close anyway')}/>
+    </Alert>}
+    {(!!payments.count || !!unmatched.count || !!diffs.count) && <Alert severity={unmatched.count ? 'warning' : 'info'}>
+      {!!payments.count && <Typography variant="body2">{t('Çevrimdışı alınan ödemeler','Offline payments')}: {payments.count} · {fmtMoney(payments.amount)} ({t('beklenen tutara dahil','included in expected')})</Typography>}
+      {!!unmatched.count && <Typography variant="body2">{t('Eşlenecek kart ("sonra eşle")','Cards to match')}: {unmatched.count} · {fmtMoney(unmatched.amount)}</Typography>}
+      {!!diffs.count && <Typography variant="body2">{t('Kasa farkı (çevrimdışı)','Offline cash differences')}: {t('kasada fazla','kept')} {fmtMoney(diffs.kept)} · {t('iade','refunded')} {fmtMoney(diffs.refunded)}</Typography>}
+    </Alert>}
+  </Stack>;
 }

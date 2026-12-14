@@ -65,6 +65,7 @@ export function TicketPanel({
   isDraft,
   headerAction,
   offlineHint,
+  offlineOk,
   confirmPayment,
   fKeys,
   onPayScreen,
@@ -116,6 +117,8 @@ export function TicketPanel({
   // ---- POS-10a ----
   /** Ödeme şu an alınamaz (internet yok / kuyruk gönderiliyor): düğmeler kapalı, neden yazılı. */
   offlineHint?: string | null;
+  /** POS-10b: kesikken bu yöntemle ödeme kuyruğa yazılabilir (nakit; ayarla kart "sonra eşle"): düğmesi `offlineHint`e rağmen açık. */
+  offlineOk?(m: Method | null): boolean;
   // ---- POS-5 ----
   /** Yöntem → kısayol (F1–F12); verilmezse F8 nakit / F9 kart. */
   confirmPayment?: boolean;
@@ -441,7 +444,7 @@ export function TicketPanel({
                     key={m.id}
                     variant={primary ? 'contained' : 'outlined'}
                     color={primary ? 'primary' : 'inherit'}
-                    disabled={!hasLines || busy || locked || !!payBlocked || !!offlineHint || (partlyPaid && remaining === 0)}
+                    disabled={!hasLines || busy || locked || !!payBlocked || (!!offlineHint && !offlineOk?.(m)) || (partlyPaid && remaining === 0)}
                     onClick={() => onPay(m)}
                     aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
                     startIcon={fast ? <BoltIcon aria-hidden /> : undefined}

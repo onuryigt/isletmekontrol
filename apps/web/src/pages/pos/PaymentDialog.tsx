@@ -8,6 +8,7 @@
  * da "Terminale gönder"); bahşiş varsa çekilecek tutar ayrıca yazılır.
  */
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
@@ -18,6 +19,7 @@ import { cashSuggestions, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, ty
 import { cashChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
+import { ticketLabel } from './offline/labels';
 import { useSystemKeyboardHidden } from './OnScreenKeyboard';
 import { applyKey, Numpad } from './QuantityDialogs';
 
@@ -37,6 +39,10 @@ export interface PayStep {
   confirm?: boolean;
   /** Bölme bilgisi: "Kişi 2/3". */
   label?: string | null;
+  /** POS-10b: ödeme cihazdaki kuyruğa yazılacak (bağlantı yok ya da adisyonun kuyruğu dolu). */
+  offline?: boolean;
+  /** POS-10b: kart bağımsız cihazdan çekilir, panelde "sonra eşle". */
+  matchLater?: boolean;
 }
 
 export interface PayConfirm {
@@ -130,10 +136,17 @@ export function PaymentDialog({
               {s.mode !== 'FULL' ? ` · ${MODE_LABEL[s.mode]} ödeme` : ''}
               {s.label ? ` · ${s.label}` : ''}
             </Typography>
-            {s.confirm && !cash && (
+            {s.confirm && !cash && !s.offline && (
               <Typography sx={{ fontWeight: 600, mb: 1 }} role="alert">
                 Emin misiniz? Bu ödeme kayda geçer.
               </Typography>
+            )}
+            {s.offline && (
+              <Alert severity="warning" icon={<CloudOffIcon />} sx={{ mb: 2 }} role="status">
+                {s.matchLater
+                  ? 'Çevrimdışı: kartı bağımsız POS cihazından çekin. Ödeme "sonra eşle" olarak bu cihazda kuyruğa yazılır; yönetici panelde cihaz raporuyla eşler.'
+                  : 'Çevrimdışı: ödeme bu cihazda kuyruğa yazılır, bağlantı gelince sunucuya gönderilir. Para üstünü şimdi verin.'}
+              </Alert>
             )}
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: tip ? 0.5 : 2 }}>
               <Typography color="text.secondary">Ödenecek</Typography>
@@ -215,7 +228,9 @@ export function PaymentDialog({
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'
                   ? `${fmtMoney(need)} tutarını nakit alın.`
-                  : terminal
+                  : s.matchLater
+                    ? `Çekilecek: ${fmtMoney(need)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
+                    : terminal
                     ? `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.`
                     : `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. ${method.kind === 'MEAL_CARD' ? 'Yemek kartı' : 'Kart'} cihazından çekin; cihaz onayladıktan sonra onaylayın.`}
               </Alert>
@@ -241,7 +256,7 @@ export function PaymentDialog({
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? 'Ödemeyi al' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
             </Stack>
@@ -272,8 +287,13 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
             <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
               Ödeme alındı
             </Typography>
+            {ticket.queuedClose && (
+              <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={{ textAlign: 'left', fontSize: 16 }}>
+                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı; bağlantı gelince sunucuya gönderilir, fiş o zaman basılır. Adisyon açık listelerden çıktı.
+              </Alert>
+            )}
             <Typography color="text.secondary" sx={{ fontSize: 18 }}>
-              Fiş #{ticket.number} · {fmtMoney(ticket.total)}
+              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total)}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
               {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
               {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}

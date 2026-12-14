@@ -741,6 +741,13 @@ export interface TicketPayment {
   refundedAmount?: number;
   edited?: boolean;
   lineShares?: { lineId: string; quantity: number; amount: number }[] | null;
+  // ---- POS-10b ----
+  /** Ödeme terminal çevrimdışıyken alındı (sunucu işareti). */
+  offline?: boolean;
+  /** Kart "sonra eşle": UNMATCHED / MATCHED / NOT_FOUND. */
+  matchStatus?: string | null;
+  /** Cihazdaki kuyrukta, sunucuya henüz ulaşmadı (yalnız iyimser görünümde). */
+  queued?: boolean;
 }
 
 /** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. */
@@ -833,6 +840,11 @@ export interface Ticket {
   canClose?: boolean;
   /** POS-4b: elle/kuponla seçilen promosyonlar. */
   selectedPromotionIds?: string[];
+  // ---- POS-10a/10b ----
+  /** Adisyon terminal çevrimdışıyken açıldı (sunucu işareti). */
+  offline?: boolean;
+  /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
+  queuedClose?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
   needsGuestCount?: boolean;
 }
@@ -917,6 +929,10 @@ export type TicketCommand =
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
   mode?: PayMode;
+  /** POS-10b: çevrimdışı ödemede cihazın gördüğü kalan; sunucudaki kalan farklıysa 409 POS_OFFLINE_PAY_STALE (sessizce başka tutar alınmaz). */
+  expectedRemaining?: number;
+  /** POS-10b: kart bağımsız cihazdan çekildi, panelde "sonra eşle" (yalnız çevrimdışı). */
+  matchLater?: boolean;
   tip?: number;
   lines?: { lineId: string; quantity?: number }[];
   partyId?: string;

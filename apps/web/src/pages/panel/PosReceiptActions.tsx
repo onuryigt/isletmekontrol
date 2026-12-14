@@ -48,6 +48,7 @@ import {
   lineRemoveBlocker,
   PANEL_PAY_KINDS,
   PAYMENT_SOURCE_TEXT,
+  MATCH_TEXT,
   PAYMENT_STATUS_TEXT,
   payKindText,
   POS_ADMIN_TICKET_INVALIDATE,
@@ -138,6 +139,8 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
         <StatusBadge status={st.status} label={st.label} />
         {(t.reopenCount ?? 0) > 0 && <StatusBadge status="behind" label={`${t.reopenCount} kez yeniden açıldı`} />}
         {t.partyName && <StatusBadge status="info" label={`Cari: ${t.partyName}`} />}
+        {(t.offline || t.payments.some((p) => p.offline)) && <StatusBadge status="info" label="Çevrimdışı" />}
+        {t.payments.some((p) => p.matchStatus === 'UNMATCHED') && <StatusBadge status="behind" label="Kart ödemesi eşlenecek (Ödeme raporları)" />}
       </Stack>
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' }, gap: 2, m: 0 }}>
         <Fact label="Toplam" value={fmtMoney(t.total)} />
@@ -209,7 +212,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     <TableCell>
                       {p.name}
                       <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                        {[payKindText(p.kind), p.bankName, p.cardLast4 ? `•••• ${p.cardLast4}` : null, p.note, p.voidReason ? `Silme sebebi: ${p.voidReason}` : null, p.edited ? 'Düzenlendi' : null].filter(Boolean).join(' · ')}
+                        {[payKindText(p.kind), p.bankName, p.cardLast4 ? `•••• ${p.cardLast4}` : null, p.note, p.voidReason ? `Silme sebebi: ${p.voidReason}` : null, p.edited ? 'Düzenlendi' : null, p.offline ? `Çevrimdışı alındı${p.clientAt ? ` (${fmtDateTime(p.clientAt)})` : ''}` : null, p.matchStatus ? `Kart: ${MATCH_TEXT[p.matchStatus]?.label ?? p.matchStatus}` : null].filter(Boolean).join(' · ')}
                       </Box>
                     </TableCell>
                     <TableCell>

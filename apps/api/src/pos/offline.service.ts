@@ -13,12 +13,15 @@
  * `report`: cihazın eşitleme günlüğü özeti (kopma/dönüş, sayılar, test kipi)
  * saklanır, terminalin `lastSyncAt`'i güncellenir ve işlem kaydına yazılır.
  */
-import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
-import { ReplayDto, SyncReportDto } from './offline.dto';
+import { CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
+import { clientTime } from './offline-time';
+import { jobView } from './printing/print-queue.service';
+import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { PosTicketsService, type TicketView } from './tickets.service';
@@ -53,6 +56,14 @@ export function replayError(e: HttpException): ReplayError {
   return { status, ...(typeof code === 'string' ? { code } : {}), message: text, ...(Object.keys(rest).length ? { details: rest } : {}) };
 }
 
+/** POS-8 `pos_check_drawer` tetikleyicisinin hatası → istemcinin çakışma kuralının anladığı 409. */
+export function drawerGate(e: unknown): ReplayError | null {
+  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
+  if (e.message.includes('POS8_DRAWER_REQUIRED')) return { status: 409, code: 'DRAWER_REQUIRED', message: 'Nakit işlem için kasayı başlatın.' };
+  if (e.message.includes('POS8_DAY_CLOSED')) return { status: 409, code: 'DAY_CLOSED', message: 'Bu iş günü kapandı.' };
+  return null;
+}
+
 @Injectable()
 export class PosOfflineService {
   private readonly log = new Logger('PosOffline');
@@ -83,6 +94,12 @@ export class PosOfflineService {
         if (ticketId) failed.add(ticketId);
         if (e instanceof HttpException) {
           results.push({ opId, status: 'error', error: replayError(e) });
+          continue;
+        }
+        // POS-8 veritabanı kuralı (tek uçta `DrawerErrors` çevirir): kasa kapalı / gün kapandı → 409, kuyruk durmaz.
+        const gate = drawerGate(e);
+        if (gate) {
+          results.push({ opId, status: 'error', error: gate });
           continue;
         }
         this.log.error(`Kuyruk işlemi uygulanamadı (terminal ${ctx.terminalId}, işlem ${opId}): ${(e as Error)?.stack ?? e}`);
@@ -139,6 +156,95 @@ export class PosOfflineService {
         meta: { terminal: ctx.terminalName, staff: ctx.staffName, reportId: row.id, ...counts, test: !!dto.test, startedAt: dto.startedAt, endedAt: dto.endedAt ?? null },
       });
       return { id: row.id, duplicate: false };
+    });
+  }
+
+  // ---- POS-10b ----
+
+  /**
+   * `GET /pos/ops/:clientOpId`: bu anahtarla işlem sunucuda uygulandı mı.
+   * Yanıtı kaybolan (zaman aşımı, sayfa yenileme) ödeme yeniden denenmeden
+   * önce sorulur: uygulandıysa adisyonun güncel hali ve (ödemeyse) ödeme
+   * satırı döner; uygulanmadıysa `applied: false` (aynı anahtarla gönderilmesi
+   * güvenlidir: sunucu tekrarı yine tek uygular). Kasa farkı yazıldıysa o da.
+   * Bu işlemden doğan yazdırma işleri (`dedupeKey` = `<clientOpId>:…`) durumlarıyla.
+   */
+  async opStatus(ctx: StaffCtx, clientOpId: string) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const ev = await tx.posTicketEvent.findUnique({
+        where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } },
+        select: { ticketId: true, type: true, createdAt: true, offline: true, ticket: { select: { branchId: true } } },
+      });
+      const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
+      const jobs = await tx.posPrintJob.findMany({ where: { branchId: ctx.branchId, dedupeKey: { startsWith: `${clientOpId}:` } }, orderBy: { createdAt: 'asc' } });
+      const names = new Map((await tx.posPrinter.findMany({ where: { id: { in: [...new Set(jobs.map((j) => j.printerId))] } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+      const printJobs = jobs.map((j) => jobView(j, names.get(j.printerId) ?? null));
+      const cashDiff = diff && diff.branchId === ctx.branchId ? { id: diff.id, amount: diff.amount, resolution: diff.resolution, reason: diff.reason, createdAt: diff.createdAt } : null;
+      // Başka şubenin işlemi görünmez (aynı hesapta da).
+      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      const ticket = await this.tickets.viewIn(tx, ctx, ev.ticketId);
+      const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, kind: true, name: true, amount: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
+      return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+    });
+  }
+
+  /**
+   * Kasa farkı: kuyruktaki nakit ödeme adisyona işlenemedi (adisyon kapandı,
+   * tutar değişti) ya da fazlası işlenemedi. Aynı `clientOpId` ile ikinci istek
+   * ilk kaydı döner. Ödeme o anahtarla zaten işlendiyse (OVERPAID dışında) 409:
+   * aynı para hem adisyona hem farka yazılmaz.
+   */
+  async cashDiff(ctx: StaffCtx, dto: CashDiffDto) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const seen = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } } });
+      if (seen) return { diff: seen, duplicate: true };
+      const paid = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { id: true, amount: true } });
+      if (paid && dto.reason !== 'OVERPAID') {
+        throw new ConflictException({ statusCode: 409, code: 'POS_OP_APPLIED', message: 'Bu ödeme adisyona zaten işlenmiş; kasa farkı yazılmadı.', paymentId: paid.id, amount: paid.amount });
+      }
+      let ticketNumber: number | null = null;
+      if (dto.ticketId) {
+        const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { branchId: true, number: true } });
+        if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
+        ticketNumber = t.number;
+      }
+      const diff = await tx.posCashDiff.create({
+        data: {
+          accountId: ctx.accountId,
+          businessId: ctx.businessId,
+          branchId: ctx.branchId,
+          terminalId: ctx.terminalId,
+          ticketId: dto.ticketId ?? null,
+          ticketNumber,
+          clientOpId: dto.clientOpId,
+          paymentMethodId: dto.paymentMethodId ?? null,
+          amount: dto.amount,
+          resolution: dto.resolution,
+          reason: dto.reason,
+          note: dto.note?.trim() || null,
+          membershipId: ctx.membershipId,
+          staffName: ctx.staffName,
+          clientAt: clientTime(dto.clientAt),
+        },
+      });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
+        action: 'pos.offline_cash_diff',
+        entityType: 'PosCashDiff',
+        entityId: diff.id,
+        meta: { terminal: ctx.terminalName, staff: ctx.staffName, ticketNumber, amount: dto.amount, resolution: dto.resolution, reason: dto.reason, clientOpId: dto.clientOpId },
+      });
+      return { diff, duplicate: false };
+    });
+  }
+
+  /** Terminalin kuyruk özeti: gün sonunda "cihazda gönderilmemiş ödeme var" uyarısı buradan. */
+  async queueStatus(ctx: StaffCtx, dto: QueueStatusDto) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.posTerminal.update({
+        where: { id: ctx.terminalId },
+        data: { queuePending: dto.pending, queuePayments: dto.payments, queuePaymentTotal: dto.paymentTotal, queueOldestAt: dto.oldestAt ? new Date(dto.oldestAt) : null, queueReportedAt: new Date(), ...(dto.pending === 0 ? { lastSyncAt: new Date() } : {}) },
+      });
+      return { ok: true };
     });
   }
 }

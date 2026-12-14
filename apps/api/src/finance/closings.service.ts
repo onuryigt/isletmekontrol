@@ -40,6 +40,7 @@ import {
   coveredBranch,
   dayEnd,
   dayKey,
+  dayStart,
   dbDate,
   ensureCategories,
   expenseDays,
@@ -292,7 +293,8 @@ export class ClosingsService {
         })
       : [];
     const hasTillSales = !!till && (till.receipts > 0 || till.net !== 0);
-    return closingWarnings({
+    const pos = await posOfflineWarnings(tx, branch, day);
+    return [...closingWarnings({
       now: this.now(),
       dayEnd: dayEnd(branch, day),
       salesModuleOn: useTill,
@@ -301,7 +303,7 @@ export class ClosingsService {
       hasTillSales,
       manualIgnored: hasTillSales && !!manual,
       staleAfterHours: settings.staleAfterHours,
-    });
+    }), ...pos];
   }
 
   private perms(access: Access, branch: { id: string; businessId: string }) {
@@ -554,7 +556,7 @@ export class ClosingsService {
 
       const submit = !!dto.submit || editingSubmitted;
       if (dto.submit && !editingSubmitted) {
-        const blocking = d.warnings.filter((w) => w.code === 'DAY_OPEN' || w.code === 'STALE_DATA');
+        const blocking = d.warnings.filter((w) => w.code === 'DAY_OPEN' || w.code === 'STALE_DATA' || w.code === 'POS_OFFLINE_QUEUE');
         if (blocking.length && !dto.acknowledgeWarnings) {
           throw new ConflictException({ statusCode: 409, code: 'CLOSING_WARNINGS', message: blocking[0].message, warnings: blocking.map((w) => ({ code: w.code, message: w.message })) });
         }
@@ -733,7 +735,8 @@ export class ClosingsService {
       if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
       const open = d.warnings.find((w) => w.code === 'DAY_OPEN');
       if (open) throw new ConflictException({ statusCode: 409, code: 'CLOSING_DAY_OPEN', message: 'Bu iş günü henüz bitmedi: kapanış gün bittikten sonra onaylanabilir.' });
-      const stale = d.warnings.find((w) => w.code === 'STALE_DATA');
+      // POS-10b: cihazda gönderilmemiş çevrimdışı ödeme de bayat veri gibi gerekçeyle aşılır.
+      const stale = d.warnings.find((w) => w.code === 'STALE_DATA') ?? d.warnings.find((w) => w.code === 'POS_OFFLINE_QUEUE');
       const reason = clean(dto.reason);
       if (stale && !(dto.overrideStale && reason)) {
         throw new ConflictException({ statusCode: 409, code: 'CLOSING_STALE_DATA', message: `${stale.message} Yine de onaylamak için gerekçe yazın.` });
@@ -981,4 +984,53 @@ export class ClosingsService {
     }
     return out;
   }
+}
+
+/** Kuruşu "₺1.234,50" yazar (uyarı metinleri için). */
+const money = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(k / 100);
+
+/**
+ * POS-10b (docs/pos-cevrimdisi.md §16): gün sonu kapanışında satış ekranının
+ * çevrimdışı ödemeleri.
+ *
+ * - `POS_OFFLINE_QUEUE`: şubenin bir cihazı kuyruğunda gönderilmemiş ödeme
+ *   olduğunu bildirdi (bağlantı varken her kuyruk değişikliğinde
+ *   `POST /pos/terminal/queue-status`). Sunucu, hiç geri bağlanmayan cihazın
+ *   kuyruğunu bilemez: uyarı yalnız son bildirimi gösterir. Onay gerekçe ister.
+ * - `POS_OFFLINE_PAYMENTS`: bu iş günü çevrimdışı alınıp eşitlenen ödemeler
+ *   (sayı ve tutar; nakit kasaya girmiştir, sayıma dahildir).
+ * - `POS_CARD_UNMATCHED`: "sonra eşle" kart ödemeleri (panelde eşlenmeli).
+ * - `POS_CASH_DIFFS`: adisyona işlenemeyen çevrimdışı nakit (kasa farkı).
+ */
+async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promise<ClosingWarning[]> {
+  const out: ClosingWarning[] = [];
+  const terminals = await tx.posTerminal.findMany({ where: { branchId: branch.id, revokedAt: null, queuePayments: { gt: 0 } }, select: { name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true } });
+  if (terminals.length) {
+    const list = terminals.map((t) => `${t.name}: ${t.queuePayments} ödeme (${money(t.queuePaymentTotal)})`).join(', ');
+    out.push({
+      code: 'POS_OFFLINE_QUEUE',
+      message: `Satış ekranında gönderilmemiş çevrimdışı ödeme var (${list}). Cihazı internete bağlayıp kuyruğun boşalmasını bekleyin; yoksa kasa sayımı sistemle tutmayabilir.`,
+      blocksApproval: true,
+    });
+  }
+  const date = dbDate(day);
+  const offline = await tx.posTicketPayment.aggregate({
+    where: { offline: true, status: 'SUCCESS', ticket: { branchId: branch.id, businessDate: date } },
+    _count: true,
+    _sum: { amount: true },
+  });
+  if (offline._count) {
+    out.push({ code: 'POS_OFFLINE_PAYMENTS', message: `Bu gün ${offline._count} ödeme çevrimdışı alındı (${money(offline._sum.amount ?? 0)}); bağlantı gelince sisteme işlendi ve sistem tutarına dahil.`, blocksApproval: false });
+  }
+  const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId: branch.id, businessDate: date } }, _count: true, _sum: { amount: true } });
+  if (unmatched._count) {
+    out.push({ code: 'POS_CARD_UNMATCHED', message: `${unmatched._count} kart ödemesi (${money(unmatched._sum.amount ?? 0)}) çevrimdışıyken bağımsız cihazdan çekildi ve eşlenmeyi bekliyor (Satış ekranı › Ödeme raporları › Ödemeler, süzgeç "Kart eşleme: Eşlenecek").`, blocksApproval: false });
+  }
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: dayStart(branch, day), lt: dayEnd(branch, day) } }, select: { amount: true, resolution: true } });
+  if (diffs.length) {
+    const kept = diffs.filter((d) => d.resolution === 'KEPT').reduce((a, d) => a + d.amount, 0);
+    const refunded = diffs.filter((d) => d.resolution === 'REFUNDED').reduce((a, d) => a + d.amount, 0);
+    out.push({ code: 'POS_CASH_DIFFS', message: `Çevrimdışı alınıp adisyona işlenemeyen nakit: kasada fazla ${money(kept)}, müşteriye iade ${money(refunded)} (${diffs.length} kayıt).`, blocksApproval: false });
+  }
+  return out;
 }

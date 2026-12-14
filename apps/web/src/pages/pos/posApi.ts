@@ -10,7 +10,7 @@ import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, 
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
-import type { OpenBody, ReplayOp, ReplayResult } from './offline/sync';
+import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from './offline/sync';
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
@@ -102,6 +102,15 @@ export function createPosApi(deps: PosApiDeps) {
     replay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/replay', { ops }, staff()),
     /** Kesinti / deneme kipi sonrası eşitleme raporu. */
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
+    // ---- POS-10b: çevrimdışı ödeme ----
+    /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
+    opStatus: (clientOpId: string) => api.get<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
+    /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı. */
+    cashDiff: (body: CashDiffBody) => api.post<unknown>('/pos/offline/cash-diffs', body, staff()),
+    /** Kuyruk özeti (gün sonu uyarısı). */
+    queueStatus: (body: { pending: number; payments: number; paymentTotal: number; oldestAt: string | null }) => api.post<unknown>('/pos/terminal/queue-status', body, staff()),
+    /** POS-6: hatalı yazdırma işini yeniden dene. */
+    retryPrintJob: (id: string) => api.post<unknown>(`/pos/print/jobs/${encodeURIComponent(id)}/retry`, {}, staff()),
     // ---- POS-3 ----
     settings: () => api.get<TerminalSettings>('/pos/terminal/settings', staff()),
     floor: () => api.get<FloorView>('/pos/floor', staff()),

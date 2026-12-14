@@ -337,4 +337,40 @@ describe('ödeme raporları', () => {
     expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('sekme')).toBe('cari');
     expect(screen.getByRole('button', { name: 'CSV indir' })).toBeEnabled();
   });
+
+  it('POS-10b: çevrimdışı işareti ve süzgeci; "sonra eşle" kart ödemesi eşlenir; kasa farkı sekmesi', async () => {
+    const user = userEvent.setup();
+    const offlineCard = { ...payment, id: 'p9', ticketId: 'tk9', ticketNumber: 43, status: 'SUCCESS', statusLabel: 'Başarılı', failureMessage: null, amount: 9_000, tip: 0, source: 'MANUAL', sourceLabel: 'Elle', offline: true, clientAt: '2026-12-12T09:58:00.000Z', matchStatus: 'UNMATCHED', matchLabel: 'Eşlenecek' };
+    const { api } = renderApp('/panel/satis-ekrani/odeme-raporlari?bas=2026-12-01&bit=2026-12-13', {
+      ...signedIn,
+      routes: routes({
+        'GET /pos-admin/reports/payments': { report: 'payments', count: 1, rows: [offlineCard], totals: { SUCCESS: { count: 1, amount: 9_000, tip: 0 } } },
+        'POST /pos-admin/tickets/tk9/payments/p9/match': { ticket: {} },
+        'GET /pos-admin/reports/cash-diffs': { report: 'cash-diffs', count: 1, rows: [{ id: 'd1', createdAt: '2026-12-12T11:00:00.000Z', clientAt: '2026-12-12T10:40:00.000Z', branchName: 'Kadıköy', terminalName: 'Kasa 1', ticketNumber: 44, amount: 2_000, resolution: 'KEPT', resolutionLabel: 'Kasada fazla', reason: 'TICKET_CLOSED', reasonLabel: 'Adisyon başka cihazda kapandı', staffName: 'Ayşe Yılmaz' }], totals: { KEPT: { count: 1, amount: 2_000 } } },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Ödemeler' });
+    expect(within(table).getByText('Çevrimdışı')).toBeInTheDocument();
+    expect(within(table).getByText('Kart: Eşlenecek')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Çevrimdışı'));
+    await user.click(await screen.findByRole('option', { name: 'Yalnız çevrimdışı alınanlar' }));
+    await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('offline') === 'only')).toBe(true));
+    expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('cevrimdisi')).toBe('only');
+
+    await user.click(within(await screen.findByRole('table', { name: 'Ödemeler' })).getByRole('button', { name: /^Kart ödemesini eşle: fiş 43/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kart ödemesini eşle' });
+    await user.type(within(dialog).getByLabelText('Son 4 hane'), '4242');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/pos-admin/tickets/tk9/payments/p9/match')).toHaveLength(1));
+    expect(api.find('POST', '/pos-admin/tickets/tk9/payments/p9/match')[0].body).toEqual({ result: 'MATCHED', cardLast4: '4242' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kart ödemesini eşle' })).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('tab', { name: 'Kasa farkı' }));
+    const diffs = await screen.findByRole('table', { name: 'Kasa farkı' });
+    expect(within(diffs).getByText('Kasada fazla')).toBeInTheDocument();
+    expect(within(diffs).getByText('Adisyon başka cihazda kapandı')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Özet' })).toHaveTextContent('1 kayıt · ₺20,00');
+    expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('sekme')).toBe('kasa-farki');
+  });
 });
