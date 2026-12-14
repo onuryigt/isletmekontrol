@@ -156,7 +156,7 @@ export function PosOpsRulesPage() {
                     </Box>
                   </Stack>
                 )}
-                {tab === 'odeme' && <PaymentPolicyTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
+                {tab === 'odeme' && <PaymentPolicyTab key={data.business.id} data={data} onDirtyChange={setRulesDirty} />}
               </Box>
             </>
           )}

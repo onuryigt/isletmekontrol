@@ -647,12 +647,13 @@ export class PosTicketsService {
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
       }
       const { others: _o, floor: _f, ...rest } = res;
+      const announced = this.announce(ctx, rest);
+      if (res.duplicate) return announced;
+      // POS-5: kart terminali işlem bittikten sonra çağrılır, sonuç ikinci işlemde uygulanır.
+      if (after.charges.length || after.voids.length || after.refunds.length) return this.afterCommand(ctx, id, after, rest);
       // POS-4b: ürün eklenince onu kapsayan elle kampanyalar (Kardo "Kampanya seçiniz"); terminal seçtirir.
-      if (dto.type === 'ADD_ITEM' && !res.duplicate && !livePayments(res.ticket).length) return { ...this.announce(ctx, rest), campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
-      if (res.duplicate || (!after.charges.length && !after.voids.length && !after.refunds.length)) return this.announce(ctx, rest);
-      // POS-5: kart terminali işlem bittikten sonra çağrılır; sonuç ikinci işlemde uygulanır.
-      this.announce(ctx, rest);
-      return this.afterCommand(ctx, id, after, rest);
+      if (dto.type === 'ADD_ITEM' && !livePayments(res.ticket).length) return { ...announced, campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
+      return announced;
     } catch (e) {
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);

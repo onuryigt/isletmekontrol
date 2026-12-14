@@ -1,5 +1,66 @@
 # POS-5: Ödeme, hesap bölme, iade
 
+## Sekiz noktada birleşim denetimi için uygulama planı
+
+1. D·E7, D·S4 kapsamında kampanya seçimini, ilk canlı ödemede fiyatın korunmasını, indirim tavanını ve fazla ödemeyi denetle.
+2. D·E7…9 kapsamında kampanya yanıtını, mutfak komutlarını ve kart işlemlerinin iki ayrı veritabanı işlemine ayrıldığını sına.
+3. D·E1…7, D·E9 için çoklu fiyat değişikliği, sadakat, iptal ve birleştirme korumalarını sına.
+4. D·S1…4, D·P12…15 için satış kaydında ikramı, sadakati, KDV'yi ve kupon bilgisini karşılaştır.
+5. D·P2, D·A1 için terminalde şube kuralını, cari ayarını ve ödeme sebeplerini denetle.
+6. D·P12…15, D·S3 için sağlayıcı ve denetleyici kayıtları ile rapor yolu önceliğini sına.
+7. A·S-12/13, D·E7…9 için marş uyarısını ve kısayollar dahil ödeme biçimini sına.
+8. D·P2, D·A1, D·E7 için şema ve göçleri karşılaştır, Ödeme sekmesiyle kaydedilmemiş kural değişikliklerini birlikte sına.
+
+### Denetim sonucu ve varsayımlar
+
+Çalışma ağacındaki `d379052` ile `origin/pos/05-odeme-mac` aynı kayıttı.
+Karşılaştırmada ilk yazarın yerel `origin/pos/05-odeme` kaydı (`d0990ab`)
+ve göçler için `origin/main` (`eebaef0`) kullanıldı. Satırlar bu denetim sonrasına aittir.
+
+| Nokta | Sonuç ve kanıt | Test |
+| --- | --- | --- |
+| 1 | Sağlam. `tickets.service.ts:1349–1360` güncel ödeme satırlarına bakar. Canlı ödeme yoksa seçili kampanyalar değerlendirilir. Ortak `pricing.ts:205–212` hesabı indirim tavanını korur. Ödenen ve bekleyen toplamı bir kuruş aşarsa 409 `TICKET_OVERPAID` döner. | `tickets-payment.spec.ts:68–99` |
+| 2 | Düzeltildi. `tickets.service.ts:644–656` yinelenen komutu ayırır, çekim, iptal ve iadeye kampanya yanıtından önce bakar. Çekim işlem dışında, sonucu ikinci işlemdedir (`:667–722`). `apply` varsayılan kuyruğu ve iki ayrı komut dalını korur (`:1127,1172–1179`). | `tickets-payment.spec.ts:68–87,109–153` |
+| 3 | Düzeltildi. `ticket-ops.ts:621` plan öncesinde **seçilen her kalemi** denetler. Fiyatı zaten aynı olan kısmen ödenmiş bir kalem de tüm isteği 409 `LINE_PAID` ile durdurur. Sadakatle elle indirim 422 alır. İptal ve birleşimin iki tarafı yalnız canlı ödemeyle engellenir (`:531–532,664,723,1067–1070`). | `tickets-payment.spec.ts:167–193`, `pos-payments.e2e-spec.ts:117` |
+| 4 | Sağlam. `mirror.ts:104–109,164–205` ödenmez ve personel puanını ikrama, sadakati indirime yazar. Net tutar ve KDV düşer, kupon adı ve sebebi kalır. | `mirror.spec.ts:164–177` |
+| 5 | Sağlam. `ops-admin.service.ts:601–632,683–693` cari ayarını, yerinde onaycıyı, şubeye özel kuralı ve ortak silme/düzeltme sebeplerini birlikte döndürür. | `pos5-registration.spec.ts:13` |
+| 6 | Sağlam. `pos.parts.ts:52–63` kart sağlayıcısını, servisleri ve denetleyicileri kaydeder. Özel raporlar `panel-tickets.controller.ts:121` genel yolundan önce gelir. | `pos5-registration.spec.ts:48` |
+| 7 | Bilinçli farklı. D1a, `payQuick` ve `payScreen` yerine `quickPay` ve `showPayment` kullanır. Düğmeler ve tuşlar aynı marş denetiminden geçer (`SaleScreen.tsx:721,979–982,1005–1013,1162–1177`). `usePayments.tsx:176–180,228,358,460` ödeme biçimini gönderir ve pencereye seçilen adımı verir. | `PosD1a.test.tsx:397,426,693–696`, `PaymentScreen.test.tsx:281,315,362,453,512,539` |
+| 8 | Düzeltildi. Ödeme sekmesi ortak `setRulesDirty` durumunu kullanır (`PosOpsRulesPage.tsx:94–97,159`). `schema.prisma:7451–7579,7581–7670,7716` iki karşılaştırma kaydındaki adisyon ve kalem alanlarını koruyor. Ana dalın tüm göçleri ve ayrıca POS-5'in `0700` ve `0710` göçleri var. | `posPayments.test.tsx:129`, `pos-payments.e2e-spec.ts:190` |
+
+**Sonraki aşamalar.** Bugün ürün ekleme kart işi üretmiyor. İki sonucun
+birlikte geldiği durum birim testinde oluşturuldu. Kart işi varsa önce
+sonuçlandırılmalı. Canlı ödeme varken yeni kampanya önerilmemeli.
+`0700` göçüne hızlı ödeme ve kısayol sütunlarını geri eklemeyin.
+D1a bunları `0800` göçünde oluşturuyor. Yeni göç gerekmedi, bant
+`pos-devir.md:102` içinde kayıtlı.
+
+**Kardo'ya göre görünür fazlamız.** Kasiyer bekleyen marş için işlem
+seçeneklerini ve kısmi ödemeden sonra güncel kalanı görür. Kapanışta
+kuruş farkı denetlenir. Bu denetim çizelgedeki sayfa oylarını değiştirmedi.
+
+### Yerel doğrulama
+
+Node 22 ile API ve web tür denetimi geçti. POS birim testlerinde 41 dosyada
+357 test, ilgili web koşusunda 6 dosyada 133 test geçti. Web koşusunda
+`PosTicketOps.test.tsx` içinde React `act` uyarıları görüldü.
+
+```sh
+npm run typecheck
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects unit --testPathPattern='src/pos/')
+(cd apps/web && npx --offline vitest run src/pages/pos/PosD1a.test.tsx src/pages/pos/payment/ src/pages/panel/pos/posPayments.test.tsx src/pages/panel/pos/posOps.test.tsx src/pages/pos/PosTicketOps.test.tsx --maxWorkers=3)
+git diff --check
+```
+
+### Yapılmayanlar
+
+- PostgreSQL ve port gerektiren e2e koşusu yöneticiye bırakıldı. `pos-payments.e2e-spec.ts` içinde başka hesabın yöntemiyle ödeme, toplu fiyat değişikliğinde işlemin geri çevrilmesi ve göç alanlarının birlikte okunması sınanıyor. Yönetici, test kümesinin `TEST_ADMIN_URL` değişkeni tanımlıyken aşağıdaki komutu çalıştırabilir.
+- Gerçek terminal ve dış hizmet kullanılmadı. Cihazda doğrulama için gerçek sürücü, cihaz erişimi ve sağlayıcı bilgileri gerekir. Bu denetimde mevcut sahte sürücü kullanıldı.
+
+```sh
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects db --testPathPattern='test/pos-')
+```
+
 ## D1 birleşimi için uygulama planı
 
 1. A·P-87/88 ve D·A1 için yöntem sırasını, kısayol tekilliğini, arşivi ve ödeme ayarlarını birleştir.

@@ -94,6 +94,11 @@ describe('POS-5 ödeme', () => {
     const foreign = (await k.kit.api(B, B).get('/pos/payment-methods').query({ businessId: B.businessId }).expect(200)).body.methods[0].id;
     const res = await api.put('/pos/payment-methods/order').send({ businessId: k.A.businessId, ids: [foreign] }).expect(400);
     expect(res.body.code).toBe('POS_PAYMENT_METHOD_INVALID');
+    const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    const failed = await cmd(k.M(), t, { type: 'PAY', paymentMethodId: foreign, mode: 'FULL' }, 400);
+    expect(failed.code).toBe('POS_PAYMENT_METHOD_INVALID');
+    expect(k.fake.calls).toHaveLength(0);
+    expect((await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body).toMatchObject({ version: t.version, payments: [] });
   });
 
   it('kalem bazlı (ITEMS) ödeme ödenen adedi işaretler; ödenmiş kalem korunur (409 LINE_PAID); fazla ödeme 422', async () => {
@@ -107,6 +112,13 @@ describe('POS-5 ödeme', () => {
     // Ödenmiş adedi aşan işlem 409; ödenmemiş adet iptal edilebilir.
     expect((await cmd(k.M(), (await k.M().post(`/pos/tickets/${t.id}/lock`).send({ takeover: true }).expect(200)).body.ticket, { type: 'VOID_LINE', lineId: cay.id, reason: 'Yanlış giriş' }, 409)).code).toBe('LINE_PAID');
     let m = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    // İkinci kalemin fiyatı aynı olsa da kısmen ödendiği için ilk kalem de değişmez.
+    const first = m.lines.find((l: any) => l.menuItemId === k.items.kebap);
+    const change = await cmd(k.M(), m, { type: 'PRICE_OVERRIDE', lineIds: [first.id, cay.id], unitPrice: paidCay.unitPrice, reason: 'Fiyat hatalı' }, 409);
+    expect(change).toMatchObject({ code: 'LINE_PAID', lineId: cay.id });
+    const current = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    expect(current.version).toBe(m.version);
+    expect(current.lines.find((l: any) => l.id === first.id).unitPrice).toBe(first.unitPrice);
     expect((await cmd(k.M(), m, { type: 'TREAT', lineId: cay.id, reason: 'İşletme ikramı' }, 409)).code).toBe('LINE_PAID');
     expect((await cmd(k.M(), m, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'ITEMS', lines: [{ lineId: cay.id, quantity: 2 }] }, 409)).code).toBe('LINE_PAID');
     m = (await cmd(k.M(), m, { type: 'VOID_LINE', lineId: cay.id, quantity: 1, reason: 'Yanlış giriş' })).ticket;
@@ -174,6 +186,18 @@ describe('POS-5 ödeme', () => {
     const lineId = t.lines[0].id;
     t = (await cmd(k.M(), t, { type: 'PAY', mode: 'ITEMS', lines: [{ lineId, quantity: 2 }], paymentMethodId: k.methods.cash.id, tip: 101 })).ticket;
     expect(t).toMatchObject({ paidTotal: 17333, remaining: 8666, tipTotal: 101 });
+    // Aynı kayıtta ödeme, kupon, indirim tavanı ve mutfak alanları okunabilmeli.
+    const saved = await k.db.query(`
+      SELECT t.selected_promo_ids, t.discount_max_amount, t.tip_total, t.bill_printed_at,
+             l.paid_amount, l.discount_max_amount AS line_cap, l.course, p.qr_payload
+      FROM pos_tickets t
+      JOIN pos_ticket_lines l ON l.account_id = t.account_id AND l.ticket_id = t.id
+      JOIN pos_ticket_payments p ON p.account_id = t.account_id AND p.ticket_id = t.id
+      WHERE t.account_id = $1 AND t.id = $2 AND l.id = $3
+    `, [k.A.accountId, t.id, lineId]);
+    expect(saved.rows).toEqual([expect.objectContaining({
+      selected_promo_ids: [coupon.id], discount_max_amount: 1001, tip_total: 101, paid_amount: 17333, line_cap: null, qr_payload: null,
+    })]);
     expect((await cmd(k.M(), t, { type: 'REMOVE_PROMOTION', promotionId: coupon.id }, 409)).code).toBe('POS_TICKET_PAID');
     expect((await cmd(k.M(), t, { type: 'PRICE_OVERRIDE', lineIds: [lineId], unitPrice: 9000 }, 409)).code).toBe('LINE_PAID');
     t = (await cmd(k.M(), t, { type: 'PAY', mode: 'FULL', paymentMethodId: k.methods.card.id })).ticket;

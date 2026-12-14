@@ -450,11 +450,11 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(row);
     expect(await within(pick).findByText('Cari limiti aşılıyor: kalan limit ₺10,00.')).toBeInTheDocument();
     expect(within(pick).getByRole('button', { name: 'Yetkili onayıyla yaz' })).toBeInTheDocument();
-    expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-limit', amount: 6000 });
+    expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-limit', mode: 'FULL', amount: 6000 });
 
     await userEvent.click(within(pick).getByRole('button', { name: /^Ahmet Usta/ }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
-    expect(srv.pays()[1]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-ok' });
+    expect(srv.pays()[1]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-ok', mode: 'FULL' });
   });
 
   it('ödenmez yetkisizken görünmez; yetkiyle sebep zorunlu pencere açılır', async () => {

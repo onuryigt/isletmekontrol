@@ -617,12 +617,13 @@ async function priceOverride(env: OpsEnv) {
   if (dto.unitPrice === undefined) throw bad('POS_COMMAND_INVALID', 'Yeni fiyatı girin.');
   const unitPrice = dto.unitPrice;
   const rows = ids.map((id) => topLine(env, id));
+  // Fiyat planında atlanacak olsa bile ödenmiş bir kalem seçildiyse isteğin tamamını reddet.
+  for (const row of rows) paidGuard(row, Number(row.quantity));
   const plan = planPriceChange(rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, unitPrice: row.unitPrice, quantity: Number(row.quantity), treat: row.treat, row })), unitPrice);
   if (!plan.changes.length) {
     const first = plan.skipped[0];
     throw bad(SKIP_CODE[first.reason], first.message, { skippedLines: plan.skipped });
   }
-  for (const { line } of plan.changes) paidGuard(line.row, line.quantity);
   const r = await takeReason(env, 'PRICE');
   const what = plan.changes.length === 1 ? plan.changes[0].line.name : `${plan.changes.length} kalem`;
   const summary = `Fiyat: ${what} → ${tl(unitPrice)} · ${r.reason}`;

@@ -423,7 +423,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F3');
     expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
     await userEvent.click(buttons[0]);
-    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 }));
+    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 }));
     expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).not.toBeInTheDocument();
     expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
   });
@@ -433,7 +433,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     renderPos(off.routes);
     await addTea();
     await userEvent.keyboard('{F9}');
-    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, amount: 1500 }));
+    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, mode: 'FULL', amount: 1500 }));
     expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument();
   });
 
@@ -690,7 +690,10 @@ describe('D1a ve ana dal birlikte', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.keyboard('{F3}');
     await userEvent.click(await screen.findByRole('button', { name: /Yeni satış/ }));
-    expect(s.commands[1].body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 1500 });
+    const pays = s.commands.filter(req => req.body.type === 'PAY');
+    expect(pays).toHaveLength(1);
+    expect(pays[0].body).toMatchObject({ paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 });
+    expect(pays[0].body).not.toHaveProperty('lines');
     expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
     expect(api.find('DELETE', '/pos/session')).toHaveLength(1);
   });

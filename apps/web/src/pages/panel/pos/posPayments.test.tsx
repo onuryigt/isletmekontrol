@@ -126,6 +126,21 @@ const opsData = (policy: Partial<OpsAdmin['policy']> = {}): OpsAdmin => ({
 });
 
 describe('işletme ödeme ayarları', () => {
+  it('Ödeme sekmesinden çıkarken değişiklik sorulur, vazgeçilen değişiklik sonraki sekmeyi kilitlemez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/islem-kurallari?sekme=odeme', {
+      ...signedIn, routes: routes({ 'GET /pos/ops': opsData({ accountsEnabled: false }) }),
+    });
+    await user.click(await screen.findByRole('switch', { name: 'Cari hesap (veresiye) açık' }));
+    await user.click(screen.getByRole('tab', { name: 'Servis ücreti ve indirim' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kaydedilmemiş değişiklikler' });
+    await user.click(within(dialog).getByRole('button', { name: 'Değişiklikleri at' }));
+    await screen.findByRole('region', { name: 'Servis ücreti' });
+    await user.click(screen.getByRole('tab', { name: 'Ödeme' }));
+    expect(await screen.findByRole('switch', { name: 'Cari hesap (veresiye) açık' })).not.toBeChecked();
+    expect(api.find('PUT', '/pos/ops/policy')).toHaveLength(0);
+  });
+
   it('cari hesap ve bahşiş dağıtımı kaydedilir; servis ücreti olduğu gibi gider', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/islem-kurallari?sekme=odeme', {

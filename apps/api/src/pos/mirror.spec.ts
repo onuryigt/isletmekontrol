@@ -161,16 +161,17 @@ describe('POS-5 ödemelerin satış kaydı', () => {
   });
 });
 
-it('kupon adı, ikram, sadakat payı ve bahşiş aynı satışa birer kez yansır', () => {
+it.each(['UNPAID', 'STAFF_POINTS'] as const)('kupon adı, %s ikramı, sadakat payı ve bahşiş aynı satışa birer kez yansır', kind => {
   const item = line({ id: 'a', quantity: 1, unitPrice: 11000 });
   const pricing = priceTicket([{ ...item, id: 'a', parentLineId: null }], { promoAmount: 1100 });
   const promoNotes = [{ name: 'Örnek kupon', scope: 'TICKET', applied: true }];
   const base = { createdAt: closed, takenByMembershipId: null, takenByName: 'Kasa' };
   const sale = ticketToSale({ ...ticket, promoNotes, tipTotal: 73 }, [item], [
     { ...base, kind: 'LOYALTY', name: 'Puan', amount: 1100, allocation: [{ lineId: 'a', amount: 1100 }] },
-    { ...base, kind: 'UNPAID', name: 'Ödenmez', amount: 2200, allocation: [{ lineId: 'a', amount: 2200 }] },
+    { ...base, kind, name: 'İkram', amount: 2200, allocation: [{ lineId: 'a', amount: 2200 }] },
     { ...base, kind: 'CASH', name: 'Nakit', amount: 6600 },
   ], null, pricing);
-  expect(sale).toMatchObject({ total: 6600, taxTotal: 600, discountTotal: 2200, discountName: 'Örnek kupon', treatTotal: 2200, tipTotal: 73 });
+  expect(sale).toMatchObject({ total: 6600, taxTotal: 600, discountTotal: 2200, discountName: 'Örnek kupon', discountReason: 'Promosyon', treatTotal: 2200, tipTotal: 73 });
+  expect(sale.items[0].total).toBe(sale.total);
   expect(sale.payments).toEqual([expect.objectContaining({ amount: 6600 })]);
 });
