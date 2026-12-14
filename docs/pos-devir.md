@@ -197,6 +197,8 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | POS-1b, POS-2b, POS-3 | `pos/01b…`, `pos/02b…`, `pos/03-masalar` → `pos/03b-birlesim` | #105–107 kapandı, #108 | main'de |
 | POS-4 adisyon işlemleri, onay, promosyon | `pos/04-islemler` | #111 | main'de |
 | CI bellek düzeltmesi | `fix/ci-tsc-bellek` | #113 | main'de |
+| Devir belgesi | `pos/00g-devir` | #114 | main'de |
+| Vergi/kimlik no doğrulama kitaplığı (A1) | `pos/a1-vergi-no-ve-derleme-bellegi` | #116 | main'de |
 | POS-5 ödeme, bölme, iade, cari | `pos/05-odeme` | — | sürüyor |
 | POS-4b işlem ekleri | `pos/04b-islem-ekleri` (henüz uzakta yok) | — | sürüyor (bildirildi, dal görülmedi) |
 | D1a satış ekranı düzeltmeleri | `pos/d1a-satis-ekrani` | — | sürüyor |
