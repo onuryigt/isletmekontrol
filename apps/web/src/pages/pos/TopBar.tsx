@@ -54,6 +54,7 @@ export function TopBar({
   onFloor,
   onStockOut,
   hideTicketButtons,
+  connection,
   menu,
 }: {
   branchName: string;
@@ -75,6 +76,8 @@ export function TopBar({
   onStockOut?(): void;
   /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
   hideTicketButtons?: boolean;
+  /** POS-10a: bağlantı göstergesi (verilirse eski "Çevrimdışı / Yeniden bağlanıyor" rozetlerinin yerine). */
+  connection?: ReactNode;
   /** POS-5: ⋮ menüsü (Bekleyen ödemeler, Cari hesaplar…; yetkiye göre). */
   menu?: { label: string; onClick(): void }[];
 }) {
@@ -106,9 +109,10 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
-      {shell?.status && <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} />}
-      {!shell?.status && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
-      {!shell?.status && !online && (
+      {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
+      {shell?.status ? <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} internet={connection} /> : connection}
+      {!shell?.status && !connection && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
+      {!shell?.status && !connection && !online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -116,7 +120,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      {!shell?.status && online && liveStatus === 'polling' && (
+      {!shell?.status && !connection && online && liveStatus === 'polling' && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
@@ -124,7 +128,14 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
-      <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+      {online ? (
+        <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+      ) : (
+        // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
+        <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
+          <TopButton disabled color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} aria-label={t('Paket servis (İnternet gerekli)', 'Delivery (internet required)')} />
+        </Box>
+      )}
       {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} />}
       {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
       {!hideTicketButtons && (

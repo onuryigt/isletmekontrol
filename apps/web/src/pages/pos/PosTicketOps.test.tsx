@@ -612,7 +612,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     try {
       await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
       const menu = await screen.findByRole('dialog', { name: 'Çay' });
-      expect(within(menu).getByText(/^Bağlantı yok: bu işlem sunucu kararı ister/)).toBeInTheDocument();
+      expect(within(menu).getByText(/^İnternet gerekli: bu işlem sunucu kararı ister/)).toBeInTheDocument();
       expect(within(menu).getByRole('menuitem', { name: /^İkram/ })).toBeDisabled();
     } finally {
       Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });

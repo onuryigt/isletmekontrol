@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Connectivity, type ConnSnapshot } from './connectivity';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+function make(probe: () => Promise<unknown>, extra: { browserOnline?: boolean } = {}) {
+  const c = new Connectivity({ probe, ...extra });
+  const seen: ConnSnapshot['state'][] = [];
+  c.subscribe((s) => seen.push(s.state));
+  c.start();
+  return { c, seen };
+}
+
+describe('bağlantı durumu (connectivity, §4)', () => {
+  it('"Wi-Fi var internet yok": bir istek ağ hatası alınca hemen yoklanır, 1,5 sn sonra ikinci başarısız yoklamayla ≤ 5 sn içinde çevrimdışı', async () => {
+    let up = true;
+    const probe = vi.fn(async () => {
+      if (!up) throw new TypeError('Failed to fetch');
+    });
+    const { c, seen } = make(probe);
+    expect(c.state).toBe('online');
+    up = false;
+    c.reportFailure();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(c.state).toBe('weak'); // ilk hata doğrulanıyor
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(c.state).toBe('offline');
+    expect(seen).toEqual(['weak', 'offline']);
+    expect(c.snapshot().reason).toMatch(/internet kesik/);
+
+    // Çevrimdışıyken 3 sn'de bir yoklanır; dönünce durum değişir.
+    up = true;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(c.state).not.toBe('offline');
+    expect(c.snapshot().lastOnlineAt).not.toBeNull();
+  });
+
+  it('gerçek isteğin başarısı (sunucu yanıtı) bekleyen hatayı siler; son 30 sn karışık sonuç "zayıf", sonra çevrimiçi', async () => {
+    const { c } = make(async () => undefined);
+    c.reportFailure();
+    await vi.advanceTimersByTimeAsync(0);
+    c.reportSuccess(100);
+    expect(c.state).toBe('weak');
+    await vi.advanceTimersByTimeAsync(30_100);
+    expect(c.state).toBe('online');
+  });
+
+  it('yavaş yoklama (> 2 sn) ve kopuk canlı akış "Bağlantı zayıf"; tarayıcı çevrimdışıysa hemen çevrimdışı', async () => {
+    const { c } = make(async () => {
+      await new Promise((r) => setTimeout(r, 2500));
+    });
+    void c.probeNow();
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(c.state).toBe('weak');
+    expect(c.snapshot().reason).toMatch(/yavaş/);
+
+    const fast = make(async () => undefined).c;
+    fast.setLive('live');
+    expect(fast.state).toBe('online');
+    fast.setLive('polling');
+    expect(fast.state).toBe('weak');
+    fast.setBrowserOnline(false);
+    expect(fast.state).toBe('offline');
+    fast.setBrowserOnline(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fast.state).toBe('weak'); // akış hâlâ kopuk
+  });
+
+  it('deneme kipi: /api istekleri gerçek kesinti gibi TypeError ile düşer, durum çevrimdışı; bitince yoklanır', async () => {
+    const probe = vi.fn(async () => undefined);
+    const { c } = make(probe);
+    const raw = vi.fn(async () => new Response('{}', { status: 200 }));
+    const f = c.wrapFetch(raw as unknown as typeof fetch, '/api');
+    c.setTestMode(true);
+    expect(c.state).toBe('offline');
+    expect(c.snapshot().testMode).toBe(true);
+    await expect(f('/api/pos/terminal')).rejects.toBeInstanceOf(TypeError);
+    expect(raw).not.toHaveBeenCalled();
+    // API dışı istekler etkilenmez.
+    await f('/assets/x.js');
+    expect(raw).toHaveBeenCalledTimes(1);
+    c.setTestMode(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state).toBe('online');
+    await f('/api/pos/terminal');
+    expect(raw).toHaveBeenCalledTimes(2);
+  });
+
+  it('sarılı fetch her yanıtı başarı, ağ hatasını başarısızlık sayar; asılı istek zaman aşımına uğrar', async () => {
+    const c = new Connectivity({ probe: async () => Promise.reject(new TypeError('x')), requestTimeoutMs: 1000 });
+    c.start();
+    const failing = c.wrapFetch((async () => {
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch, '/api');
+    await expect(failing('/api/pos/menu/terminal')).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state).toBe('weak');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(c.state).toBe('offline');
+
+    const hanging = c.wrapFetch(((_: unknown, init?: RequestInit) =>
+      new Promise((_r, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))) as typeof fetch, '/api');
+    const p = hanging('/api/pos/floor');
+    const check = expect(p).rejects.toThrow('Sunucu zamanında yanıt vermedi.');
+    await vi.advanceTimersByTimeAsync(1000);
+    await check;
+
+    const ok = c.wrapFetch((async () => new Response(null, { status: 404 })) as typeof fetch, '/api');
+    await ok('/api/health');
+    expect(c.state).toBe('weak'); // sunucuya ulaşıldı; son 30 sn karışık
+  });
+});

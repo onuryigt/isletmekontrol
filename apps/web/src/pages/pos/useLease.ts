@@ -4,6 +4,11 @@
  * düzenliyorsa ekran salt okunur olur ve kimin, hangi terminalde
  * düzenlediği gösterilir; yetkili kişi "Devral" ile alır. Adisyondan
  * çıkınca kira bırakılır. Devralma bildirimi canlı akıştan gelir.
+ *
+ * POS-10a: kesikken kira yerelde tutulur (salt okunura düşülmez; yenileme
+ * denenmez); bağlantı gelince hemen yeniden alınır. Bu arada başka cihaz
+ * almışsa salt okunur şeridi çıkar ve kuyruktaki işlemler çakışma ekranına
+ * düşer.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -11,6 +16,7 @@ import { ApiError } from '../../api/client';
 import type { Ticket } from '../../lib/pos';
 import type { TicketLock } from '../../lib/posFloor';
 import type { LiveHub } from './floorHooks';
+import { useOfflineOptional } from './offline/OfflineContext';
 import type { PosApi } from './posApi';
 
 export const LEASE_RENEW_MS = 20_000;
@@ -43,6 +49,10 @@ export function useLease(
   const held = useRef<string | null>(null);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const off = useOfflineOptional();
+  const offlineRef = useRef(!!off?.offline);
+  offlineRef.current = !!off?.offline;
+  const connState = off?.conn.state;
 
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
@@ -76,7 +86,7 @@ export function useLease(
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!readOnlyRef.current) void acquire(id);
+      if (!readOnlyRef.current && !offlineRef.current) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
       clearInterval(renew);
@@ -86,6 +96,14 @@ export function useLease(
       }
     };
   }, [id, api, acquire]);
+
+  // POS-10a: bağlantı geri geldi: kira hemen yeniden alınır (yerelde tutulan kira sunucuda düşmüş olabilir).
+  const prevConn = useRef(connState);
+  useEffect(() => {
+    const was = prevConn.current;
+    prevConn.current = connState;
+    if (id && was === 'offline' && connState && connState !== 'offline') void acquire(id);
+  }, [connState, id, acquire]);
 
   // Devralındı: salt okunura düş.
   useEffect(
@@ -134,5 +152,5 @@ export function useLease(
     return saved.ticket;
   }, [api]);
 
-  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)) };
+  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }

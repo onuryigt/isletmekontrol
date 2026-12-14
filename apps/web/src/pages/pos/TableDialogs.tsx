@@ -12,6 +12,7 @@ import { fmtMoney } from '../../lib/format';
 import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
 import { GuestNameField } from './GuestNameField';
 import { Initials, QtyStepper, useFocusRing } from './ui';
+import { ticketLabel } from './offline/labels';
 
 /** Masa açılışı ya da düzenleme: kişi sayısı ve müşteri adı. */
 export function GuestDialog({
@@ -171,10 +172,10 @@ export function TicketChooser({
                   onClick={() => onPick(t)}
                   autoFocus={i === 0}
                   sx={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', textAlign: 'left', gap: 0.25, p: 1.5, borderRadius: '10px', border: `1px solid ${ds.line2}`, ...ring }}
-                  aria-label={`Adisyon #${t.number}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
                 >
                   <Typography fontWeight={700}>
-                    #{t.number}
+                    {ticketLabel(t)}
                     {t.customerName ? ` · ${t.customerName}` : ''}
                   </Typography>
                   <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>

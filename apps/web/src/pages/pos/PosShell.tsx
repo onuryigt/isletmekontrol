@@ -168,10 +168,24 @@ function StatusList({ status, bridgeName }: { status: StatusParts; bridgeName?: 
  * Üst çubuktaki durum göstergesi: her şey yolundayken üç küçük simge;
  * sorun varken öncelikli (internet > köprü > cihaz) tek uyarı.
  */
-export function StatusIndicator({ status, bridgeName }: { status: StatusParts; bridgeName?: string | null }) {
+export function StatusIndicator({ status, bridgeName, internet }: { status: StatusParts; bridgeName?: string | null; /** POS-10a: internet parçası olarak bağlantı göstergesi (kuyruk, çakışma, panel). */ internet?: ReactNode }) {
+  if (internet) {
+    // İnternet durumu, kuyruk ve çakışmalar bağlantı göstergesinde; burada yalnız köprü ve cihaz (uyarı ya da simge).
+    return (
+      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flex: 'none' }}>
+        {internet}
+        <StatusIndicatorParts status={{ ...status, internet: 'ok', queued: 0 }} bridgeName={bridgeName} devicesOnly />
+      </Stack>
+    );
+  }
+  return <StatusIndicatorParts status={status} bridgeName={bridgeName} />;
+}
+
+function StatusIndicatorParts({ status, bridgeName, devicesOnly = false }: { status: StatusParts; bridgeName?: string | null; devicesOnly?: boolean }) {
   const ds = useDs();
   const { en, t } = useLanguage();
   const sum = statusSummary(status, { bridge: bridgeName });
+  if (devicesOnly) sum.parts = sum.parts.filter((p) => p.key !== 'internet');
   const title = sum.parts.map((p) => `${p.label}: ${p.text}`).join(' · ');
   if (sum.alert) {
     const Icon = sum.alert.part === 'internet' ? (status.internet === 'offline' ? WifiOffIcon : SyncProblemIcon) : ICON[sum.alert.part];
@@ -203,7 +217,7 @@ export function StatusIndicator({ status, bridgeName }: { status: StatusParts; b
   }
   return (
     <Tooltip title={title}>
-      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`${t('Çevrimiçi', 'Online')} · ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none' }}>
+      <Stack direction="row" spacing={0.5} alignItems="center" role="status" aria-label={`${devicesOnly ? t('Cihazlar', 'Devices') : t('Çevrimiçi', 'Online')} · ${title}`} sx={{ px: 1, height: 32, borderRadius: '8px', flex: 'none' }}>
         {sum.parts.map((p) => {
           const Icon = ICON[p.key];
           return <Icon key={p.key} aria-hidden sx={{ fontSize: 18, color: p.state === 'ok' ? ds.good : ds.ink3, opacity: p.state === 'none' ? 0.45 : 1 }} />;

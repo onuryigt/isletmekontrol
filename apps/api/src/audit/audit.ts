@@ -484,6 +484,8 @@ export const AUDIT_ACTIONS = {
   'pos.tables_reordered': 'Masa sırası değiştirildi',
   'pos.table_archived': 'Masa arşivlendi',
   'pos.table_restored': 'Masa arşivden geri alındı',
+  // POS-10a
+  'pos.offline_sync': 'Satış terminali çevrimdışı kuyruğu eşitledi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

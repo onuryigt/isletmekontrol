@@ -5,13 +5,24 @@
  * - 401 POS_TERMINAL_NOT_PAIRED: anahtar silinir, eşleme ekranına dönülür.
  * - 401 POS_SESSION_REQUIRED: ekran kilitlenir (PIN).
  * - 403 MODULE_DISABLED: tam ekran açıklama.
+ *
+ * POS-10a: çevrimdışı çalışma (docs/pos-cevrimdisi.md). Bağlantı izleyicisi,
+ * kalıcı kuyruk ve eşitleyici burada kurulur; açılışta sunucuya ulaşılamazsa
+ * ekran son bilinen hallerle (IndexedDB) çevrimdışı kipte açılır; PIN girişi
+ * cihazdaki kayıtla yapılabilir; kesikken eşleme kaldırılamaz.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { API_BASE } from '../../config';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { readStaffSession, readTerminalToken, writeStaffSession, writeTerminalToken } from '../../lib/posTerminal';
 import { useSession } from '../../lib/session';
 import { usePosLive } from './floorHooks';
+import type { ConnectivityOptions } from './offline/connectivity';
+import { OfflineProvider } from './offline/OfflineContext';
+import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPin } from './offline/offlinePin';
+import { OfflineRuntime } from './offline/runtime';
+import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
@@ -29,51 +40,115 @@ export interface PosScreenProps {
   fetchImpl?: typeof fetch;
   /** Hareketsizlikte kilit süresi (ms); verilmezse terminal ayarı (POS-3, varsayılan 5 dk). */
   idleMs?: number;
-  /** Komut yeniden deneme bekleme süreleri (testlerde kısaltılır). */
+  /** Komut yeniden deneme bekleme süreleri (testlerde kısaltılır); kuyrukta ilk değer bekleme tabanıdır. */
   retryDelays?: number[];
+  // ---- POS-10a (testler) ----
+  /** undefined: tarayıcının IndexedDB'si; null: bellek. */
+  idbFactory?: IDBFactory | null;
+  /** Çevrimdışı PIN türetme turu (testlerde düşük). */
+  pinIterations?: number;
+  /** Bağlantı izleyicisi süreleri (testlerde kısaltılır). */
+  connectivity?: Partial<Omit<ConnectivityOptions, 'probe'>>;
 }
 
-export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: PosScreenProps & { liveBackoffMs?: number[] }) {
+export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
   const [homeError, setHomeError] = useState<unknown>(null);
+  /** Açılış son bilinen halle yapıldı (sunucuya ulaşılamadı). */
+  const [homeOffline, setHomeOffline] = useState(false);
   const [moduleError, setModuleError] = useState<unknown>(null);
   const [reload, setReload] = useState(0);
+  const [available, setAvailable] = useState<Record<string, OfflineAvailability>>({});
 
   const tokenRef = useRef(deviceToken);
   tokenRef.current = deviceToken;
   const sessionRef = useRef(session?.sessionToken ?? null);
   sessionRef.current = session?.sessionToken ?? null;
 
-  const api = useMemo(
-    () => createPosApi({ fetchImpl, getDeviceToken: () => tokenRef.current, getSessionToken: () => sessionRef.current }),
-    [fetchImpl],
+  const rt = useMemo(
+    () =>
+      new OfflineRuntime({
+        fetchImpl,
+        apiBase: API_BASE,
+        idbFactory,
+        backoffBaseMs: retryDelays?.[0],
+        connectivity,
+        getDeviceToken: () => tokenRef.current,
+        getSessionToken: () => sessionRef.current,
+      }),
+    // Çalışma ortamı ekranla bir kez kurulur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
+  useEffect(() => {
+    rt.start();
+    return () => rt.stop();
+  }, [rt]);
+  const conn = useSyncExternalStore(
+    useCallback((fn: () => void) => rt.conn.subscribe(fn), [rt]),
+    () => rt.conn.snapshot(),
+  );
+  const offline = conn.state === 'offline';
+
+  const api = useMemo(() => createPosApi({ fetchImpl: rt.fetch, getDeviceToken: () => tokenRef.current, getSessionToken: () => sessionRef.current }), [rt]);
+
+  // Sekmede açık oturum (sayfa yenilendi): kuyruğun jetonu ve personeli.
+  useEffect(() => {
+    if (session) rt.registerSession(session);
+    // yalnız açılışta
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const lock = useCallback((userInitiated = false) => {
-    if (!userInitiated && sessionRef.current) void api.logout().catch(() => undefined);
+    // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa iptal ertelenir
+    // (kuyruk o jetonla gönderilince / bağlantı gelince yapılır); kuyruk ve jeton kaydı kalır.
+    const token = sessionRef.current;
+    const member = rt.staff?.membershipId;
+    if (token && member && rt.hasQueuedFor(member)) rt.revokeOnLock(member, token);
+    else if (!userInitiated && token) void api.logout().catch(() => undefined);
     writeStaffSession(null);
     sessionRef.current = null;
+    rt.onLock(); // kuyrukta işi olmayan personelin jetonu da silinir
     setSession(null);
     setReload((n) => n + 1); // personel listesi (kilitli PIN'ler) tazelensin
-  }, [api]);
+  }, [rt, api]);
 
   // D1-13: "Kilitle" ve hareketsizlik kilidi oturumu sunucuda da bitirir;
   // ağ yoksa ekran yine kilitlenir, bitirme isteği ilk bağlantıda gönderilir.
   const isNetwork = useCallback((err: unknown) => classifyPosError(err) === 'network', []);
   const userLock = useCallback(() => {
     const token = sessionRef.current;
+    const member = rt.staff?.membershipId;
+    // POS-10a: kuyrukta işi varsa iptali çalışma ortamı erteler (lock içinde); yoksa D1-13 yolu.
+    const deferred = !!(token && member && rt.hasQueuedFor(member));
     lock(true);
-    if (token) void endSession(token, api.endSession, isNetwork);
-  }, [lock, api, isNetwork]);
+    if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
+  }, [lock, api, isNetwork, rt]);
+  const flushing = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
     if (!deviceToken) return;
-    const flush = () => void flushSessionEnds(api.endSession, isNetwork);
+    // Tek uçuş: tarayıcının "online" olayı ve bağlantı izleyicisi aynı anda tetikleyebilir.
+    const flush = () => {
+      if (flushing.current) return;
+      flushing.current = flushSessionEnds(api.endSession, isNetwork).finally(() => {
+        flushing.current = null;
+      });
+    };
     flush();
     window.addEventListener('online', flush);
-    return () => window.removeEventListener('online', flush);
-  }, [api, deviceToken, isNetwork]);
+    // POS-10a: "Wi-Fi var internet yok" sonrası dönüş de (tarayıcının online olayı gelmez).
+    let was = rt.conn.state;
+    const off = rt.conn.subscribe((s) => {
+      if (was === 'offline' && s.state !== 'offline') flush();
+      was = s.state;
+    });
+    return () => {
+      window.removeEventListener('online', flush);
+      off();
+    };
+  }, [api, deviceToken, isNetwork, rt]);
 
   const unpair = useCallback(() => {
     clearSessionEnds();
@@ -81,11 +156,12 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
     writeStaffSession(null);
     tokenRef.current = null;
     sessionRef.current = null;
+    void rt.forgetDevice();
     setDeviceToken(null);
     setSession(null);
     setHome(null);
     setHomeError(null);
-  }, []);
+  }, [rt]);
 
   const onFatal = useCallback(
     (err: unknown): boolean => {
@@ -114,37 +190,110 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
       (h) => {
         if (stopped) return;
         setHome(h);
+        setHomeOffline(false);
         setModuleError(null);
+        rt.setTerminal(h.terminal.id);
+        void rt.snapshots.save('home', h);
       },
-      (err) => {
+      async (err) => {
         if (stopped) return;
-        if (!onFatal(err)) setHomeError(err);
+        if (onFatal(err)) return;
+        if (classifyPosError(err) === 'network') {
+          // POS-10a: son bilinen halle çevrimdışı açılış.
+          const [snap, settings] = await Promise.all([rt.snapshots.load('home'), rt.snapshots.load('settings')]);
+          if (stopped) return;
+          if (snap) {
+            rt.setTerminal(snap.terminal.id);
+            setHome((cur) => cur ?? (settings ? { ...snap, settings } : snap));
+            setHomeOffline(true);
+            return;
+          }
+        }
+        setHomeError(err);
       },
     );
     return () => {
       stopped = true;
     };
-  }, [api, deviceToken, reload, onFatal]);
+  }, [api, deviceToken, reload, onFatal, rt]);
+
+  // Çevrimdışı açıldıysa bağlantı gelince terminal bilgisi tazelenir.
+  const prevState = useRef(conn.state);
+  useEffect(() => {
+    const was = prevState.current;
+    prevState.current = conn.state;
+    if (homeOffline && was === 'offline' && conn.state !== 'offline') setReload((n) => n + 1);
+  }, [homeOffline, conn.state]);
+
+  // PIN ekranı: bu cihazda kimin çevrimdışı girebileceği.
+  const terminalId = home?.terminal.id;
+  useEffect(() => {
+    if (session || !terminalId) return;
+    let stopped = false;
+    void offlineAvailability(rt.db, terminalId).then((a) => {
+      if (!stopped) setAvailable(a);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [session, terminalId, rt, reload, offline]);
 
   // POS-3: canlı akış (personel girişliyken).
-  const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl, backoffMs: liveBackoffMs });
+  const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl: rt.fetch, backoffMs: liveBackoffMs });
+  useEffect(() => {
+    rt.conn.setLive(session && home ? live.status : null);
+  }, [rt, live.status, session, home]);
 
-  const onSession = useCallback((s: StaffSession) => {
-    if (sessionRef.current) return;
-    if (home) {
-      const key = 'ik.pos.recent.' + home.terminal.id;
+  const onSession = useCallback(
+    (s: StaffSession) => {
+      if (sessionRef.current) return;
+      if (home) {
+        const key = 'ik.pos.recent.' + home.terminal.id;
+        try {
+          const old: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
+          localStorage.setItem(key, JSON.stringify([s.staff.membershipId, ...old.filter((id) => id !== s.staff.membershipId)].slice(0, 3)));
+        } catch {
+          /* Tarayıcı saklamaya izin vermedi. */
+        }
+      }
+      writeStaffSession(s);
+      sessionRef.current = s.sessionToken;
+      rt.registerSession(s);
+      setSession(s);
+    },
+    [rt, home],
+  );
+
+  /** Çevrimiçi PIN girişi; başarılıysa cihazda çevrimdışı giriş kaydı yenilenir (düz PIN/jeton saklanmaz). */
+  const loginOnline = useCallback(
+    async (membershipId: string, pin: string): Promise<StaffSession> => {
+      const s = await api.login(membershipId, pin);
+      const tid = rt.terminalId;
+      if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations }).catch(() => undefined);
+      return s;
+    },
+    [api, rt, pinIterations],
+  );
+
+  /** PIN ekranının girişi: sunucuya ulaşılamıyorsa cihazdaki kayıtla. */
+  const login = useCallback(
+    async (membershipId: string, pin: string): Promise<StaffSession> => {
+      const staff = home?.staff.find((x) => x.membershipId === membershipId) ?? { membershipId, name: '', initials: '' };
+      const local = () => offlineLogin(rt.db, rt.terminalId, staff, pin);
+      if (rt.offline) return local();
       try {
-        const old: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
-        localStorage.setItem(key, JSON.stringify([s.staff.membershipId, ...old.filter(id => id !== s.staff.membershipId)].slice(0, 3)));
-      } catch { /* Tarayıcı saklamaya izin vermedi. */ }
-    }
-    writeStaffSession(s);
-    sessionRef.current = s.sessionToken;
-    setSession(s);
-  }, [home]);
+        return await loginOnline(membershipId, pin);
+      } catch (err) {
+        if (classifyPosError(err) === 'network') return local();
+        throw err;
+      }
+    },
+    [home, rt, loginOnline],
+  );
 
+  let screen: ReactNode;
   if (moduleError) {
-    return (
+    screen = (
       <ModuleDisabledScreen
         error={moduleError}
         onRetry={() => {
@@ -153,10 +302,8 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
         }}
       />
     );
-  }
-
-  if (!deviceToken) {
-    return (
+  } else if (!deviceToken) {
+    screen = (
       <PairScreen
         onPair={async (code) => {
           const res = await api.pair(code);
@@ -167,16 +314,27 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
         }}
       />
     );
+  } else if (!home) {
+    if (homeError) {
+      const network = classifyPosError(homeError) === 'network' || offline;
+      const queued = rt.outbox.size;
+      const note = network
+        ? 'Bu cihazda çevrimdışı açılış için kayıtlı veri yok: internet varken satış ekranı bir kez açılmalı. İnternet yokken eşleme kaldırılamaz.'
+        : queued
+          ? `Kuyrukta gönderilmemiş ${queued} işlem var; gönderilene kadar eşleme kaldırılamaz.`
+          : null;
+      screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
+    } else screen = <LoadingScreen />;
+  } else if (!session) {
+    screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
+  } else {
+    screen = <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
-  if (!home) {
-    if (homeError) return <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={unpair} />;
-    return <LoadingScreen />;
-  }
-
-  if (!session) {
-    return <PinScreen api={api} key={reload} home={home} login={api.login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} />;
-  }
-
-  return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
+  return (
+    <OfflineProvider rt={rt}>
+      {screen}
+      {deviceToken && home && <OfflineLayer login={loginOnline} />}
+    </OfflineProvider>
+  );
 }

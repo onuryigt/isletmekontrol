@@ -1,0 +1,141 @@
+/**
+ * POS-10a: çakışma ekranı. Kuyruktaki bir işlem sunucuda uygulanamadığında
+ * (adisyon başka cihazda değişti, kapandı, kilitli, masa doluydu, ürün
+ * reddedildi) ne olduğunu düz Türkçeyle, hangi ürünlerin beklediğini ve
+ * seçenekleri gösterir (docs/pos-cevrimdisi.md §3). Hiçbir şey sessizce
+ * düşmez: "Vazgeç" de onay ister ve eşitleme günlüğüne yazılır.
+ */
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { useId, useState } from 'react';
+
+import { errorText } from '../../components/common';
+import { useDs } from '../../design/ds';
+import { FONT_DISPLAY } from '../../design/tokens';
+import { timeOf } from '../../lib/format';
+import { useOffline } from './offline/OfflineContext';
+import type { OutboxEntry } from './offline/outbox';
+import { type ConflictOption, OPTION_HINT, OPTION_LABEL } from './offline/rebase';
+
+export function ConflictDialog() {
+  const off = useOffline();
+  const titleId = useId();
+  const { conflicts } = off;
+  return (
+    <Dialog open={off.conflictsOpen && conflicts.length > 0} onClose={off.closeConflicts} aria-labelledby={titleId} fullWidth maxWidth="sm" scroll="paper">
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
+        Çakışma: {conflicts.length} işlem gönderilemedi
+      </DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Bu işlemler bağlantı yokken yapıldı; gönderilince sunucudaki hal farklı çıktı. Her biri için ne yapılacağını seçin. Seçim yapılana kadar o adisyonun sonraki işlemleri bekler, diğer adisyonlar gönderilmeye devam eder.
+        </Typography>
+        <Stack spacing={2}>
+          {conflicts.map((e) => (
+            <ConflictCard key={e.seq} entry={e} />
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={off.closeConflicts} sx={{ minHeight: 48 }}>
+          Sonra karar ver
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function ConflictCard({ entry }: { entry: OutboxEntry }) {
+  const off = useOffline();
+  const ds = useDs();
+  const { rt } = off;
+  const c = entry.conflict!;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConflictOption | null>(null);
+  const affected = off.entries.filter((x) => x.ticketId === entry.ticketId);
+  const items = affected.filter((x) => x.kind === 'COMMAND');
+  const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || entry.kind === 'OPEN';
+  const hasItems = items.some((x) => x.cmd?.type === 'ADD_ITEM');
+  const options = c.options.filter((o) => o !== 'to_new_ticket' || hasItems);
+  const name = rt.ticketName(entry.ticketId);
+
+  const pick = async (o: ConflictOption) => {
+    if ((o === 'discard' || o === 'keep_server') && confirm !== o) {
+      setConfirm(o);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await rt.engine.resolve(entry.seq, o);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  const dropCount = confirm === 'discard' && ticketLevel ? affected.length : 1;
+  return (
+    <Box component="section" aria-label={`Çakışma: ${name}`} sx={{ p: 1.5, borderRadius: '12px', border: `1px solid ${ds.critSoft}`, bgcolor: ds.surface }}>
+      <Stack direction="row" spacing={1} alignItems="flex-start">
+        <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography fontWeight={700}>{name}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{c.message}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Ne oldu: {entry.staffName}, {timeOf(entry.createdAt)} saatinde "{rt.describe(entry)}" yaptı; sunucu bunu uygulamadı.
+          </Typography>
+        </Box>
+      </Stack>
+      {items.length > 0 && (
+        <Box sx={{ mt: 1 }}>
+          <Typography variant="body2" fontWeight={600}>
+            Bekleyen işlemler ({items.length}):
+          </Typography>
+          <Box component="ul" sx={{ m: 0, pl: 3 }}>
+            {items.map((x) => (
+              <Typography component="li" variant="body2" key={x.seq}>
+                {rt.describe(x)} · {x.staffName} · {timeOf(x.createdAt)}
+              </Typography>
+            ))}
+          </Box>
+        </Box>
+      )}
+      <Typography variant="body2" fontWeight={600} sx={{ mt: 1.5, mb: 0.75 }}>
+        Ne yapabilirsiniz:
+      </Typography>
+      {error && (
+        <Alert severity="error" sx={{ mb: 1 }}>
+          {error}
+        </Alert>
+      )}
+      {confirm && (
+        <Alert severity="warning" sx={{ mb: 1 }}>
+          {confirm === 'discard'
+            ? `${dropCount} işlem gönderilmeyecek. Kim, ne zaman vazgeçti eşitleme günlüğüne yazılır. Onaylamak için yeniden dokunun.`
+            : 'Sizin değişikliğiniz düşecek, diğer cihazdaki hal kalacak. Onaylamak için yeniden dokunun.'}
+        </Alert>
+      )}
+      <Box sx={{ display: 'grid', gap: 1 }}>
+        {options.map((o) => (
+          <Button
+            key={o}
+            variant={o === options[0] ? 'contained' : 'outlined'}
+            color={o === 'discard' ? 'error' : 'primary'}
+            disabled={busy}
+            onClick={() => void pick(o)}
+            sx={{ minHeight: 52, justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', py: 0.75 }}
+          >
+            <Box component="span" sx={{ fontWeight: 700 }}>
+              {confirm === o ? `${OPTION_LABEL[o]}: onayla` : OPTION_LABEL[o]}
+            </Box>
+            <Box component="span" sx={{ fontSize: 12, fontWeight: 400, opacity: 0.85, textTransform: 'none' }}>
+              {OPTION_HINT[o]}
+            </Box>
+          </Button>
+        ))}
+      </Box>
+    </Box>
+  );
+}

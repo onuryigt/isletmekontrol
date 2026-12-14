@@ -10,6 +10,8 @@ import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, 
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
+import type { OpenBody, ReplayOp, ReplayResult } from './offline/sync';
+import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
 export interface TerminalWork {
@@ -26,7 +28,7 @@ export interface PosApiDeps {
   getSessionToken(): string | null;
 }
 
-export type CommandBody = TicketCommand & { clientOpId: string; version: number };
+export type CommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
 
 export function createPosApi(deps: PosApiDeps) {
   const api = createApi({
@@ -93,6 +95,13 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    // ---- POS-10a: çevrimdışı ----
+    /** İstemci kimlikli açılış (`id`, `offline`, `clientAt`, `tempNumber`). */
+    openTicketRaw: (body: OpenBody) => api.post<TicketResult>('/pos/tickets', body, staff()),
+    /** Kuyruğun toplu yeniden oynatılması (en çok 100 işlem, sırayla). */
+    replay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/replay', { ops }, staff()),
+    /** Kesinti / deneme kipi sonrası eşitleme raporu. */
+    syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-3 ----
     settings: () => api.get<TerminalSettings>('/pos/terminal/settings', staff()),
     floor: () => api.get<FloorView>('/pos/floor', staff()),
@@ -179,7 +188,8 @@ export function classifyPosError(err: unknown): PosErrorKind {
   if (!(err instanceof ApiError)) return err instanceof TypeError ? 'network' : 'other';
   if (err.status === 0) return 'network';
   if (err.code === 'POS_TERMINAL_NOT_PAIRED') return 'unpaired';
-  if (err.code === 'POS_SESSION_REQUIRED' || (err.status === 401 && err.code !== 'POS_PIN_INVALID' && err.code !== 'POS_QR_EXPIRED')) return 'session';
+  // POS-10a: cihazdaki çevrimdışı PIN kaydının hataları (kayıt yok, süresi doldu) oturum düşmesi değildir.
+  if (err.code === 'POS_SESSION_REQUIRED' || (err.status === 401 && err.code !== 'POS_PIN_INVALID' && err.code !== 'POS_QR_EXPIRED' && !err.code?.startsWith('POS_OFFLINE_'))) return 'session';
   if (err.code === 'MODULE_DISABLED') return 'module';
   if (err.code === 'ACCOUNT_READ_ONLY' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'POS_BRANCH_CLOSED' || err.code === 'POS_NOT_ALLOWED') return 'blocked';
   return 'other';

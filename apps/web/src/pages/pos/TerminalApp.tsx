@@ -14,14 +14,19 @@ import { errorText } from '../../components/common';
 import { Box } from '@mui/material';
 import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
+import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
 import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
-import { useIdleHold, useIdleLock, useOnline } from './hooks';
-import { newOpId, type PosApi } from './posApi';
+import { useIdleHold, useIdleLock } from './hooks';
+import { ConnectionIndicator } from './ConnectionIndicator';
+import { withLocalTickets } from './offline/localFloor';
+import { useOffline } from './offline/OfflineContext';
+import { offlinePolicyOf } from './offline/runtime';
+import { classifyPosError, newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
@@ -32,7 +37,6 @@ import { TerminalTools } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
-import { readCachedPackage } from '../../lib/posTerminal';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
 import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
@@ -63,7 +67,9 @@ export function TerminalApp({
   retryDelays?: number[];
 }) {
   const ds = useDs();
-  const online = useOnline();
+  const off = useOffline();
+  const rt = off.rt;
+  const online = !off.offline;
   const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
@@ -72,8 +78,41 @@ export function TerminalApp({
   const tableSales = settings.tableSales && sells;
   const floor = useFloor(api, live, fatal, tableSales);
   const membershipId = session.staff.membershipId;
+  const floorView = useMemo(() => withLocalTickets(floor.floor, off.entries), [floor.floor, off.entries]);
 
+  // POS-10a: çevrimdışı ayarı (eski sunucuda yok: açık, 240 dk), devralma yetkisi, deneme kipi yetkisi.
+  useEffect(() => {
+    rt.setPolicy(offlinePolicyOf((settings as { offline?: unknown }).offline));
+    rt.canTakeover = !!cfg.can?.takeover;
+  }, [rt, settings, cfg.can?.takeover]);
+  const setCanTest = off.setCanTest;
+  useEffect(() => {
+    rt.setStaff({ membershipId: session.staff.membershipId, name: session.staff.name });
+    // Deneme kipi yöneticiye (onay yetkisi olan) açık; işlem ayarı hiç alınamadıysa herkese.
+    void rt.snapshots.load('ops').then((o) => setCanTest(o ? !!o.can.approve : true));
+  }, [rt, session.staff.membershipId, session.staff.name, setCanTest]);
+
+  // D1-14 (kuyruk kısmı): kuyruktaki işlem gönderilirken hareketsizlik kilidi bekler. Kesikte kuyruk
+  // boşalamaz: kilit yine düşer (§6), yoksa kesinti boyunca cihaz açık kalırdı.
+  // D1-14 ile POS-10a: kuyruktaki işlem gönderilirken kilit bekler; kesikte kuyruk boşalamaz, kilit yine düşer (§6).
   useIdleLock(onLock, idleMs ?? settings.autoLockSec * 1000, true);
+  useIdleHold(off.pending > 0 && off.conn.state !== 'offline');
+
+  // POS-10a: satış paketi cihazda yoksa açılışta (masa planındayken de) bir kez indirilir; yoksa
+  // satış ekranı hiç açılmadan kesinti başlarsa çevrimdışı katalog boş kalır (§5 anlık görüntüler).
+  useEffect(() => {
+    if (readCachedPackage(home.terminal.id)) return;
+    let stopped = false;
+    api.menu().then(
+      (p) => {
+        if (!stopped && p && Array.isArray(p.items) && !readCachedPackage(home.terminal.id)) writeCachedPackage(p);
+      },
+      () => undefined,
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [api, home.terminal.id]);
 
   const [view, setView] = useState<View>(() => (tableSales && settings.startPage === 'TABLES' ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
   // Ayar sonradan gelirse (ilk açılış) açılış sayfası bir kez uygulanır.
@@ -111,9 +150,22 @@ export function TerminalApp({
   }, [floor]);
   const goQuick = useCallback(() => setView({ kind: 'sale', ticket: null, key: ++viewSeq }), []);
 
+  /** POS-10a: kesikken son bilinen hal (ya da kuyruktaki yerel adisyon). */
+  const lastKnown = useCallback(
+    async (id: string): Promise<Ticket | null> => {
+      const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
+      if (open) return rt.localTicket(open);
+      return rt.engine.knownTicket(id) ?? (await rt.snapshots.ticket(id));
+    },
+    [rt],
+  );
+
   const openTicket = useCallback(
     async (t: { id: string }) => {
+      const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
+      if (local) return setView({ kind: 'sale', ticket: rt.localTicket(local), key: ++viewSeq });
       try {
+        if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(t.id);
         if (fresh.status !== 'OPEN') {
           setNotice({ severity: 'warning', text: `Adisyon #${fresh.number} artık açık değil.` });
@@ -122,23 +174,51 @@ export function TerminalApp({
         }
         setView({ kind: 'sale', ticket: fresh, key: ++viewSeq });
       } catch (err) {
-        if (!onFatal(err)) setNotice({ severity: 'error', text: errorText(err) });
+        if (onFatal(err)) return;
+        if (classifyPosError(err) === 'network') {
+          const known = await lastKnown(t.id);
+          if (known) {
+            setView({ kind: 'sale', ticket: known, key: ++viewSeq });
+            return;
+          }
+          setNotice({ severity: 'warning', text: 'Bu adisyonun son hali cihazda yok; internet gelince açılabilir.' });
+          return;
+        }
+        setNotice({ severity: 'error', text: errorText(err) });
       }
     },
-    [api, floor, onFatal],
+    [api, floor, onFatal, rt, lastKnown],
   );
 
   const createTicket = useCallback(
     async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
       setOpenBusy(true);
       setOpenError(null);
+      const opts = { tableId: table.id, ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
+      // POS-10a: kesikken masa yerelde açılır (istemci kimliği + geçici numara), bağlantı gelince sunucuya gider.
+      const openLocal = async () => {
+        const area = floor.floor?.areas.find((a) => a.tables.some((x) => x.id === table.id));
+        const t = await rt.openLocal({ ...opts, tableName: table.name, areaName: area?.name ?? null });
+        setOpening(null);
+        setChooser(null);
+        setView({ kind: 'sale', ticket: t, key: ++viewSeq });
+      };
       try {
-        const res = await api.openTableTicket(newOpId(), { tableId: table.id, ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) });
+        if (rt.offline) return await openLocal();
+        const res = await api.openTableTicket(newOpId(), opts);
         setOpening(null);
         setChooser(null);
         setView({ kind: 'sale', ticket: res.ticket, key: ++viewSeq });
       } catch (err) {
         if (onFatal(err)) return setOpening(null);
+        if (classifyPosError(err) === 'network' && rt.policy.enabled) {
+          try {
+            await openLocal();
+          } catch (e) {
+            setOpenError(errorText(e));
+          }
+          return;
+        }
         if (err instanceof ApiError && err.code === 'TABLE_OCCUPIED') {
           // Başka terminal aynı anda açtı: güncel masayı göster.
           setOpening(null);
@@ -152,7 +232,7 @@ export function TerminalApp({
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, settings.askGuestCount, settings.askCustomerName],
+    [api, floor, onFatal, rt, settings.askGuestCount, settings.askCustomerName],
   );
 
   const startTable = useCallback(
@@ -176,6 +256,7 @@ export function TerminalApp({
 
   const clean = useCallback(
     async (table: FloorTable) => {
+      if (rt.offline) return setNotice({ severity: 'warning', text: 'İnternet gerekli: masa temizleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.' });
       try {
         await api.cleanTable(table.id);
         void floor.refresh();
@@ -183,7 +264,7 @@ export function TerminalApp({
         if (!onFatal(err)) setNotice({ severity: 'error', text: errorText(err) });
       }
     },
-    [api, floor, onFatal],
+    [api, floor, onFatal, rt],
   );
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
@@ -236,8 +317,9 @@ export function TerminalApp({
 
   // ---- D1-3 / D1-15: kabuk (⋮ menü, durum göstergesi) ----
   const status = useMemo<StatusParts>(
-    () => ({ internet: !online ? 'offline' : live.status === 'polling' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none' }),
-    [online, live.status, cfg.bridge],
+    // POS-10a: internet parçası gerçek bağlantı durumundan (yoklama + canlı akış + istekler) ve kalıcı kuyruktan.
+    () => ({ internet: off.conn.state === 'offline' ? 'offline' : off.conn.state === 'weak' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none', queued: off.pending }),
+    [off.conn.state, off.pending, cfg.bridge],
   );
   const [drawerView, setDrawerView] = useState<DrawerView>();
   const shell = useMemo<PosShell>(
@@ -246,12 +328,13 @@ export function TerminalApp({
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
+  // POS-10a: kesikken `online` false: taşıma/birleştirme "İnternet gerekli" ile kapalı.
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
   const floorMoves = useFloorMoves({
     api,
     ops: opsState.ops,
-    floor: floor.floor,
+    floor: floorView,
     floorLoading: floor.loading,
     floorError: floor.error,
     now: floor.now,
@@ -264,7 +347,7 @@ export function TerminalApp({
     onClean: (t) => void clean(t),
   });
 
-  const openCount = useMemo(() => (floor.floor ? floor.floor.areas.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.tickets.length, 0), 0) + floor.floor.quickTickets.length : 0), [floor.floor]);
+  const openCount = useMemo(() => (floorView ? floorView.areas.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.tickets.length, 0), 0) + floorView.quickTickets.length : 0), [floorView]);
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
@@ -300,10 +383,11 @@ export function TerminalApp({
             onLock={onLock}
             hideTicketButtons
             onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
+            connection={<ConnectionIndicator />}
           />
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
-              floor={floor.floor}
+              floor={floorView}
               loading={floor.loading}
               error={floor.error}
               now={floor.now}
@@ -369,7 +453,7 @@ export function TerminalApp({
           }}
           onNew={() => {
             const t = chooser.table;
-            const area = floor.floor?.areas.find((a) => a.tables.some((x) => x.id === t.id));
+            const area = floorView?.areas.find((a) => a.tables.some((x) => x.id === t.id));
             setChooser(null);
             if (area) startTable(t, area);
           }}

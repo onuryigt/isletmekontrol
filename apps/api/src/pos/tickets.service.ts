@@ -17,6 +17,10 @@
  * satırla birlikte silinir ve adedi üst satırın adediyle değişir; doğrudan
  * hedeflenemez.
  *
+ * POS-10a: çevrimdışı kuyruk — açılışta istemci kimliği (`id`), `offline`,
+ * `clientAt`, `tempNumber`; komutta `offline`, `clientAt` (olaya yazılır). Toplu
+ * yeniden oynatma `offline.service.ts`te ve bu sınıfın `open`/`command`ını kullanır.
+ *
  * POS-4: ikram, iptal/zayi, indirim, servis ücreti, fiyat değiştirme, adisyon
  * iptali, masa taşıma/birleştirme, kalem taşıma (bkz. ticket-ops.ts). Toplamlar
  * `pricing.priceTicket` ile hesaplanır. Kayda geçmiş (taslak olmayan) kalem
@@ -178,6 +182,10 @@ export function ticketView(t: TicketRow) {
     cancel: t.status === 'CANCELLED' && (t.cancelReason || t.cancelledByName) ? { reason: t.cancelReason, note: t.cancelNote, byName: t.cancelledByName } : null,
     mergedIntoId: t.mergedIntoId,
     ticketNote: t.ticketNote,
+    // POS-10a: çevrimdışı açıldı mı, cihazdaki geçici numara, cihaz saatiyle açılış.
+    offline: t.offline,
+    offlineNumber: t.offlineNumber,
+    clientOpenedAt: t.clientOpenedAt,
     // POS-5: ödeme, bölme, iade
     pendingTotal: sums.pending,
     remaining,
@@ -344,6 +352,21 @@ const lockedError = (t: TicketRow, held: NonNullable<ReturnType<typeof lockView>
 const sentError = (line: { id: string; name: string }) =>
   new BadRequestException({ statusCode: 400, code: 'POS_LINE_SENT', lineId: line.id, message: `${line.name} kayda geçti; çıkarmak için iptal ya da zayi seçin.` });
 
+/** 409 POS_TICKET_ID_TAKEN: istemcinin ürettiği adisyon kimliği başka bir işlemle kullanılmış. */
+const idTakenError = () =>
+  new ConflictException({ statusCode: 409, code: 'POS_TICKET_ID_TAKEN', message: 'Bu adisyon kimliği başka bir işlemde kullanılmış; adisyon yeni kimlikle açılmalı.' });
+
+/** POS-10a: cihaz saati en çok bu kadar ileride olabilir; fazlası sunucu saatine çekilir (reddedilmez). */
+export const CLIENT_CLOCK_SKEW_MS = 5 * 60_000;
+
+/** Kuyruktan gelen işlemin cihaz saati: yoksa ya da bozuksa null, 5 dk'dan çok ilerideyse şimdiki an. */
+export function clientTime(raw: string | undefined | null, now = Date.now()): Date | null {
+  if (!raw) return null;
+  const at = new Date(raw).getTime();
+  if (!Number.isFinite(at)) return null;
+  return new Date(at > now + CLIENT_CLOCK_SKEW_MS ? now : at);
+}
+
 const roleError = (role: TerminalRole, what: string) =>
   new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
 
@@ -470,6 +493,9 @@ export class PosTicketsService {
       return this.announce(ctx, await this.db.run({ accountId: ctx.accountId }, async (tx) => {
         const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
         if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+        // POS-10a: istemci kimliği başka bir işlemle kullanılmışsa açılmaz (başka hesaptaki kimlik
+        // görünmez; o durumda oluşturma birincil anahtardan düşer, aşağıdaki catch aynı hatayı verir).
+        if (dto.id && (await tx.posTicket.findUnique({ where: { id: dto.id }, select: { id: true } }))) throw idTakenError();
         const cfg = await this.settingsFor(tx, ctx);
         if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
         let table: { id: string; name: string } | null = null;
@@ -491,13 +517,24 @@ export class PosTicketsService {
         // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
         const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
+        const clientAt = clientTime(dto.clientAt);
         const t = await tx.posTicket.create({
           data: {
+            // POS-10a: kuyruktan gelen adisyon istemcinin kimliğiyle açılır (komutlar o kimliği hedefler).
+            ...(dto.id ? { id: dto.id } : {}),
             accountId: ctx.accountId,
             businessId: ctx.businessId,
             branchId: ctx.branchId,
             terminalId: ctx.terminalId,
+            // Gerçek numarayı her zaman sunucu verir; cihazdaki geçici numara `offlineNumber`da kalır.
             number: (max._max.number ?? 0) + 1,
+            // `openedAt` bilerek sunucu saatidir (varsayılan): adisyon sunucuya ulaştığında açılmış sayılır.
+            // Açık adisyonun satış kaydı ve iş günü kapanışta `closedAt`'e göre yeniden belirlenir; masa
+            // süresi/renk ve "son kapananlar" sunucu saatine göre çalışır. Cihaz saati güvenilir değildir
+            // (kayabilir), bu yüzden yalnız bilgi olarak `clientOpenedAt`ta saklanır.
+            offline: !!dto.offline,
+            offlineNumber: dto.tempNumber ?? null,
+            clientOpenedAt: clientAt,
             orderType: table ? 'DINE_IN' : 'TAKEAWAY',
             openedByMembershipId: ctx.membershipId,
             openedByName: ctx.staffName,
@@ -520,17 +557,26 @@ export class PosTicketsService {
             ticketId: t.id,
             clientOpId: dto.clientOpId,
             type: 'OPEN',
-            payload: { orderType: t.orderType, ...(table ? { tableId: table.id, tableName: table.name } : {}), ...(dto.guestCount ? { guestCount: dto.guestCount } : {}), ...(t.customerName ? { customerName: t.customerName } : {}) },
+            payload: {
+              orderType: t.orderType,
+              ...(table ? { tableId: table.id, tableName: table.name } : {}),
+              ...(dto.guestCount ? { guestCount: dto.guestCount } : {}),
+              ...(t.customerName ? { customerName: t.customerName } : {}),
+              ...(dto.tempNumber ? { tempNumber: dto.tempNumber } : {}),
+            },
             versionAfter: 1,
             terminalId: ctx.terminalId,
             membershipId: ctx.membershipId,
             actorName: ctx.staffName,
+            offline: !!dto.offline,
+            clientAt,
           },
         });
         return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
       }));
     } catch (e) {
-      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
+      // Aynı işlem aynı anda iki kez geldiyse ilki açtı; değilse istemci kimliği başkasınındır.
+      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, dto.id ? idTakenError : undefined);
       throw e;
     }
   }
@@ -623,11 +669,11 @@ export class PosTicketsService {
     return res;
   }
 
-  private async byOp(ctx: StaffCtx, clientOpId: string) {
+  private async byOp(ctx: StaffCtx, clientOpId: string, missing?: () => Error) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true } });
-      if (!seen) throw new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
-      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true, type: true, payload: true } });
+      if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
+      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
     });
   }
 
@@ -1125,9 +1171,9 @@ export class PosTicketsService {
     dto: TicketCommandDto,
     approver: OpsEnv['approver'] = null,
     after: AfterOps = emptyAfter(),
-  ): Promise<{ ticket: TicketView; duplicate: boolean; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
-    const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
-    if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+  ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
+    const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
+    if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
     // POS-4b: taşıma geri almada öbür adisyon olay kaydından bulunur.
@@ -1185,6 +1231,8 @@ export class PosTicketsService {
         if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', 'Adet, adet adet seçim sayısına eşit olmalı.');
         if (!units) {
           payload = await this.addItem(tx, ctx, t, dto, effects);
+          // POS-10a: eklenen/birleşen üst kalemler (istemcinin geçici kalem kimliklerini eşlemesi için).
+          payload.lineIds = [payload.lineId];
           Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
           break;
         }
@@ -1194,7 +1242,7 @@ export class PosTicketsService {
           logs.push(await this.addItem(tx, ctx, cur, { ...dto, quantity: 1, options: u.options, components: u.components, note: u.note, units: undefined }, effects));
         }
         Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
-        payload = { menuItemId: dto.menuItemId ?? null, quantity: units.length, units: logs };
+        payload = { menuItemId: dto.menuItemId ?? null, quantity: units.length, units: logs, lineIds: [...new Set(logs.map((l) => l.lineId as string))] };
         break;
       }
       case 'UPDATE_LINE': {
@@ -1317,11 +1365,11 @@ export class PosTicketsService {
     }
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
-    const done = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
+    const done = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()) });
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
-    return { ticket, duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
+    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
   }
 
   /** `ticket-ops` için yardımcılar. */
@@ -1387,6 +1435,8 @@ export class PosTicketsService {
         actorName: ctx.staffName,
         amount: ev.amount ?? null,
         approvalId: ev.approvalId ?? null,
+        offline: ev.offline ?? false,
+        clientAt: ev.clientAt ?? null,
       },
     });
 
@@ -1568,6 +1618,26 @@ export function autoServiceCharge(policy: { serviceChargeType: string; serviceCh
   return policy.serviceChargeAuto && policy.serviceChargeType !== 'NONE' && policy.serviceChargeValue > 0 && policy.serviceChargeOrderTypes.includes(orderType)
     ? { serviceChargeType: policy.serviceChargeType, serviceChargeValue: policy.serviceChargeValue }
     : {};
+}
+
+/**
+ * POS-10a: ADD_ITEM'in eklediği ya da birleştirdiği üst kalemler, eklenme sırasıyla
+ * (`units`'te aynı seçimli adetler tek kalem: ilk görünüş sırası). Tekrar gelen
+ * (duplicate) istekte kayıtlı olay yükünden okunur. İstemci kuyruktaki geçici
+ * kalem kimliklerini (`tmp-<clientOpId>[-k]`) bunlarla eşler.
+ */
+export function addedLines(ev: { type: string; payload: unknown }): { addedLineIds?: string[] } {
+  if (ev.type !== 'ADD_ITEM') return {};
+  const p = (ev.payload ?? {}) as { lineIds?: unknown; lineId?: unknown; units?: { lineId?: unknown }[] };
+  const ids = Array.isArray(p.lineIds)
+    ? p.lineIds
+    : Array.isArray(p.units)
+      ? [...new Set(p.units.map((u) => u.lineId))]
+      : p.lineId
+        ? [p.lineId]
+        : [];
+  const out = ids.filter((x): x is string => typeof x === 'string');
+  return out.length ? { addedLineIds: out } : {};
 }
 
 /** POS-4b: komut yanıtında "Geri al" önerisi (hangi komut, hangi olay, hangi adisyona, ne zamana kadar). */

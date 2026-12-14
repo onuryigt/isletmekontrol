@@ -7,6 +7,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtDuration, fmtMoney, minutesBetween, timeOf } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
+import { ticketLabel } from './offline/labels';
 import { displayNumberSx } from './ui';
 
 export type DrawerMode = 'OPEN' | 'RECENT';
@@ -71,7 +72,7 @@ export function TicketsDrawer({
                 <Box component="li" key={t.id} sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Stack direction="row" spacing={1} alignItems="baseline">
-                      <Typography fontWeight={700}>#{t.number}</Typography>
+                      <Typography fontWeight={700}>{ticketLabel(t)}</Typography>
                       <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{fmtMoney(t.total)}</Typography>
                       {cancelled && (
                         <Typography variant="caption" sx={{ color: ds.crit, fontWeight: 600 }}>
@@ -91,7 +92,7 @@ export function TicketsDrawer({
                     )}
                   </Box>
                   {open && (
-                    <Button variant="contained" onClick={() => onResume(t)} aria-label={`Adisyon #${t.number} devam et`}>
+                    <Button variant="contained" onClick={() => onResume(t)} aria-label={`Adisyon ${ticketLabel(t)} devam et`}>
                       Devam et
                     </Button>
                   )}

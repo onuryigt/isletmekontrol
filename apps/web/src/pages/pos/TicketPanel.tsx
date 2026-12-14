@@ -24,6 +24,7 @@ import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { LineAmount, LineBadges, lineOpsText, RemovedList, SelectedPromotions, SentMark, TotalsBreakdown } from './TicketOpsView';
+import { QueuedBadge } from './QueuedBadge';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 import { useLongPress } from './useLongPress';
 
@@ -63,6 +64,7 @@ export function TicketPanel({
   onLineActions,
   isDraft,
   headerAction,
+  offlineHint,
   confirmPayment,
   fKeys,
   onPayScreen,
@@ -111,6 +113,9 @@ export function TicketPanel({
   isDraft?(line: ViewLine): boolean;
   /** Başlıktaki ek düğme (adisyon işlemleri). */
   headerAction?: ReactNode;
+  // ---- POS-10a ----
+  /** Ödeme şu an alınamaz (internet yok / kuyruk gönderiliyor): düğmeler kapalı, neden yazılı. */
+  offlineHint?: string | null;
   // ---- POS-5 ----
   /** Yöntem → kısayol (F1–F12); verilmezse F8 nakit / F9 kart. */
   confirmPayment?: boolean;
@@ -247,12 +252,13 @@ export function TicketPanel({
                       } else onSelectLine(selected ? null : l.id);
                     }}
                     disabled={l.pending || locked}
-                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
+                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
                     <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>
                       {l.name}
                       {l.sent && <SentMark />}
+                      {l.queued && <QueuedBadge />}
                     </Typography>
                     {pendingLines?.includes(l.id) && <Typography component="span" color="warning.main" fontWeight={700}>{t('Onay bekliyor', 'Pending approval')}</Typography>}
                     <LineBadges line={l} />
@@ -415,7 +421,7 @@ export function TicketPanel({
             {t('Bu terminal ödeme almaz. Hesabı isteyin, ödeme kasada alınır.', 'Request the bill here. Take payment at the register.')}
           </Typography>
         ) : settled && onCloseTicket ? (
-          <Button variant="contained" color="success" fullWidth onClick={onCloseTicket} disabled={busy || locked || pending > 0} sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
+          <Button variant="contained" color="success" fullWidth onClick={onCloseTicket} disabled={busy || locked || pending > 0 || !!offlineHint} sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
             Adisyonu kapat
           </Button>
         ) : methods.length || onPayScreen ? (
@@ -435,7 +441,7 @@ export function TicketPanel({
                     key={m.id}
                     variant={primary ? 'contained' : 'outlined'}
                     color={primary ? 'primary' : 'inherit'}
-                    disabled={!hasLines || busy || locked || !!payBlocked || (partlyPaid && remaining === 0)}
+                    disabled={!hasLines || busy || locked || !!payBlocked || !!offlineHint || (partlyPaid && remaining === 0)}
                     onClick={() => onPay(m)}
                     aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
                     startIcon={fast ? <BoltIcon aria-hidden /> : undefined}
@@ -464,7 +470,7 @@ export function TicketPanel({
                 <Button
                   variant={sorted.length ? 'outlined' : 'contained'}
                   color={sorted.length ? 'inherit' : 'primary'}
-                  disabled={!ticket?.id || !hasLines || busy}
+                  disabled={!ticket?.id || !hasLines || busy || !!offlineHint}
                   onClick={onPayScreen}
                   aria-label="Ödeme ekranı"
                   aria-keyshortcuts="F7"
@@ -482,6 +488,11 @@ export function TicketPanel({
           </Typography>
         )}
 
+        {canPay && offlineHint && hasLines && (
+          <Typography variant="body2" role="note" sx={{ mt: 1, color: ds.warn, fontWeight: 600, textAlign: 'center' }}>
+            {offlineHint}
+          </Typography>
+        )}
         {footer ?? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
             <Button variant="outlined" color="inherit" onClick={onHold} disabled={!hasLines || busy} sx={{ borderColor: ds.line2, minHeight: 44 }}>

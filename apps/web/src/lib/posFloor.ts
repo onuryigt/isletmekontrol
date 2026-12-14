@@ -432,6 +432,8 @@ export interface FloorTicket {
   billRequestedAt: string | null;
   payingAt: string | null;
   lock: TicketLock | null;
+  /** POS-10a: çevrimdışı açılmış (sunucuya henüz ulaşmamış) adisyonun geçici numarası (`number` 0). */
+  tempNumber?: number;
 }
 
 export interface FloorTable {

@@ -841,6 +841,8 @@ export interface Ticket {
 export interface TicketResult {
   ticket: Ticket;
   duplicate: boolean;
+  /** POS-10a: ADD_ITEM'in eklediği / birleştirdiği üst kalemler, sırayla (tekrar gelen istekte de). */
+  addedLineIds?: string[];
   /** POS-4b: ADD_ITEM sonrası eklenen ürünü kapsayan elle kampanyalar ("Kampanya seçiniz"). */
   campaignChoices?: ManualPromotion[];
   /** POS-4b: komutun olay kimliği ve sonucu (ör. PRICE_OVERRIDE `changed/skipped/skippedLines`). */

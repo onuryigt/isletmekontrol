@@ -513,30 +513,33 @@ describe('ekran klavyesi (D1-12)', () => {
 });
 
 describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
-  it('çevrimdışıyken göstergede kuyruktaki işlem sayısı; köprü yeteneği yoksa "köprü yok"', async () => {
-    let release: () => void = () => undefined;
-    let hold = true;
-    const gate = () => (hold ? new Promise<void>((r) => (release = r)) : Promise.resolve());
-    const api = renderPos(server().routes, { signedIn: true, gate, idleMs: 1500 });
+  it('çevrimdışıyken göstergede kuyruktaki işlem sayısı (POS-10a göstergesi); köprü yeteneği yoksa "köprü yok"; kesikte kilit düşer, oturum iptali kuyruk gidince', async () => {
+    const api = renderPos(server().routes, { signedIn: true, idleMs: 1500 });
     const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    expect(within(await screen.findByRole('list', { name: 'Bağlantı durumu' })).getByText(/köprü yok/)).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     act(() => {
       window.dispatchEvent(new Event('offline'));
     });
     await userEvent.click(tea);
-    expect(await screen.findByText('Çevrimdışı · kuyrukta 1 işlem')).toBeInTheDocument();
+    // D1-15 + POS-10a: tek gösterge; internet parçası bağlantı göstergesi (açılış + ekleme = 2 işlem).
+    expect(await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/ })).toBeInTheDocument();
+    // D1-14 ile §6: kesikte kuyruk boşalamaz, hareketsizlik kilidi yine düşer; oturum iptali ertelenir (kuyruk o jetonla gidecek).
     vi.useFakeTimers();
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
-    expect(api.find('DELETE', '/pos/session')).toHaveLength(0);
-    expect(screen.getByText('Çevrimdışı · kuyrukta 1 işlem')).toBeInTheDocument();
     vi.useRealTimers();
-    hold = false;
+    expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
+    expect(api.find('DELETE', '/pos/session')).toHaveLength(0);
+    online.mockReturnValue(true);
     act(() => {
       window.dispatchEvent(new Event('online'));
-      release();
     });
-    await waitFor(() => expect(screen.queryByText(/kuyrukta/)).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
-    expect(within(await screen.findByRole('list', { name: 'Bağlantı durumu' })).getByText(/köprü yok/)).toBeInTheDocument();
+    // Bağlantı gelince kuyruk gider, ardından oturum sunucuda biter.
+    await waitFor(() => expect(api.find('POST', '/pos/tickets').length).toBeGreaterThan(0));
+    await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
+    online.mockRestore();
   });
 
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {

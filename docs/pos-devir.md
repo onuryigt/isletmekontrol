@@ -45,7 +45,7 @@ günceller.**
 | `docs/pos-plan.md` | Ana plan. §3 mimari kararlar, §4 aşamalar (POS-1…10, her birinde kapsam, kabul, test ve "Kardo ekleri"), §5 izlenebilirlik (KP maddeleri), §6 53–56 çakışma kuralları, §7 sahte sağlayıcılar. |
 | `docs/pos-kardo-cizelge.md` | Kardo ile sayfa sayfa karşılaştırma ve oylama. 1. bölüm bloklar (A·…F·), §2 bitmiş aşamaların düzeltme işleri (D1-…, D2-…, D3-…), §3 ileri aşama fazlaları ve plan eksikleri, §4 oylama ve riskler, §6 Kardo kaynak kodu düzeltmeleri, §7 canlı yakalama ve mobil uygulamalar. Güncel dağılım: §7.6. |
 | `docs/pos-1.md`, `pos-1b.md`, `pos-2.md`, `pos-2b.md`, `pos-3.md`, `pos-4.md` | Biten aşamaların belgeleri: ne yapıldı, ekranlar, Kardo karşılaştırması, Yapılmayanlar, testler. Bundan sonraki aşamalar `docs/pos-N.md` adıyla eklenir. |
-| `docs/pos-cevrimdisi.md` | Henüz yok. POS-10a dalı ekleyecek. |
+| `docs/pos-cevrimdisi.md` | Çevrimdışı çalışma (POS-10a/10b): kuyruk, gösterge, çakışma, çevrimdışı PIN, Playwright testleri (`apps/web/e2e/`). |
 | `origin/kardo-canli-inceleme:docs/kardo-inceleme/` | Kardo canlı inceleme ve kod incelemesi; atıf biçimi `K pos/NN:satır`, `K kod/X:satır`. |
 | `origin/kardo-kayitlari:docs/kardo-kayitlari/` | Kardo panel envanteri ve `site-semasi-eslesme.md` (231 sayfa, atıf `ESL:satır`). |
 
@@ -103,7 +103,8 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`–`0802` (satış ekranı, ayrılmış tuşlar ve günlük sınır), d1b `0820` (katalog) ve `0821` (davet PIN’i), d1c `0840` (`20270301000840_pos_2_geriye_donuk_secenekler`), d1d `0860` | dalda, d1d `20270301000860_pos_3_renk_tabani` |
 | `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
 | `…1000`–`1099` | POS-6 | dalda, `1000` ve `1020` |
-| `…1100` | POS-10a | dalda |
+| `…1100` | POS-10a | dalda (#125) |
+| `…1150`–`1199` | POS-10b | dalda |
 | `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |
 | `…1300`–`1399` | POS-8 kasa vardiyası ve gün sonu | dalda, `1300` |
 | `…1400`–`1499` | POS-9 ÖKC ve satış e-belgesi | dalda, `1400` ve gün sonu bağlantısı `1410` |

@@ -1378,6 +1378,17 @@ Sale → rapor" zinciri.
 - **Bağımlılık:** POS-4, POS-5; mobil kısmı 53. paket.
 - **Kardo'dan iyi:** Kardo POS bir WebView kabuğu; bizde çevrimdışı satış,
   çatışma ekranı ve onayın kim/nasıl verildiği kayıtlı.
+- **Durum (POS-10a, `pos/10a-cevrimdisi-kuyruk`):** çevrimdışı kısmı öne
+  alındı ve ikiye bölündü. POS-10a: kalıcı kuyruk (IndexedDB), toplu yeniden
+  oynatma (`POST /pos/replay`), istemci kimlikli adisyon/masa açma, üç durumlu
+  gösterge ve sayaç, çakışma ekranı, kesikken açılış, çevrimdışı PIN, deneme
+  kipi ve eşitleme raporu, işletme ayarı `offline`. POS-10b: kesikken nakit
+  ödeme, kasa/gün sonu uzlaşması, yazdırma kuyruğu sözleşmesi, raporda
+  işaret. Kabul ölçütü (30 dk kesinti, çift kalem yok) Playwright e ile
+  denenir. Plan–çizelge çelişkisi: kesikken yalnız nakit alınır; kart,
+  terminal, yemek kartı, cari, sadakat, ödeme silme ve iade kapalıdır.
+  Ayrıntı: `docs/pos-cevrimdisi.md`. Uzaktan onay ve el terminali POS-10'da
+  kalır.
 
 - **Kardo karşılaştırması ekleri:**
   - *Kapsam:* uzaktan onay kanalları: yönetici uygulamasına push (53. paket),

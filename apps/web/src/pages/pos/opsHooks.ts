@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { TerminalOps } from '../../lib/posTicketOps';
 import type { LiveHub } from './floorHooks';
-import type { PosApi } from './posApi';
+import { useOfflineOptional } from './offline/OfflineContext';
+import { classifyPosError, type PosApi } from './posApi';
 
 export interface OpsState {
   ops: TerminalOps | null;
@@ -28,6 +29,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
 
+  const rt = useOfflineOptional()?.rt;
   const refresh = useCallback(async () => {
     try {
       const next = await api.ops();
@@ -35,6 +37,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         setOps(next);
         setSupported(true);
         setError(null);
+        void rt?.snapshots.save('ops', next); // POS-10a: kesikken menüler (kapalı düğmeler) yine çizilir
         return next;
       }
       return null;
@@ -44,12 +47,20 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         setOps(null);
         return null;
       }
-      if (!fatalRef.current(err)) setError(err);
+      if (fatalRef.current(err)) return null;
+      if (rt && classifyPosError(err) === 'network') {
+        const snap = await rt.snapshots.load('ops');
+        if (snap) {
+          setOps((cur) => cur ?? snap);
+          return snap;
+        }
+      }
+      setError(err);
       return null;
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, rt]);
 
   useEffect(() => {
     if (!enabled) return;

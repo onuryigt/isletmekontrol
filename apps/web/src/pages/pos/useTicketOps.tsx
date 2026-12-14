@@ -6,7 +6,8 @@
  *
  * POS-4 komutları sunucu kararı ister (sebep, yetki, limit, onay): komut
  * kuyruğuna girer ama yalnız çevrimiçiyken gönderilir; bağlantı yokken
- * düğmeler açıklamayla kapalıdır. 403 POS_APPROVAL_REQUIRED gelince onay
+ * düğmeler "İnternet gerekli" açıklamasıyla kapalıdır (POS-10a: kalıcı
+ * kuyruğa yazılmazlar). 403 POS_APPROVAL_REQUIRED gelince onay
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
@@ -120,7 +121,7 @@ export function localAction(type: TicketCommand['type']): ApprovalRequest['actio
   return map[type];
 }
 
-const OFFLINE_TEXT = 'Bağlantı yok: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
+const OFFLINE_TEXT = 'İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
 const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 
 let flowSeq = 0;

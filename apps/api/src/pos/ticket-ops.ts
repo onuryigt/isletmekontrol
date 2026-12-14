@@ -56,6 +56,9 @@ export interface EventInfo {
   payload: Record<string, unknown>;
   amount?: number | null;
   approvalId?: string | null;
+  /** POS-10a: çevrimdışı yapılan işlem ve cihaz saati (yalnız komutun kendi olayında). */
+  offline?: boolean;
+  clientAt?: Date | null;
 }
 
 /** `apply`ın işlemlere açtığı yardımcılar. */

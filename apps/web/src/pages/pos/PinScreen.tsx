@@ -2,7 +2,9 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import LockIcon from '@mui/icons-material/Lock';
-import { Alert, Box, Button, ButtonBase, Link, Stack, Typography } from '@mui/material';
+import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { TerminalQr } from './TerminalQr';
@@ -16,6 +18,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
+import { NO_RECORD_TEXT, type OfflineAvailability } from './offline/offlinePin';
 import { MoreMenu, PANEL_HELP, shellNav } from './PosShell';
 import { SUPPORT_PHONE } from '../../config';
 import { displayNumberSx, Initials, useFocusRing } from './ui';
@@ -25,9 +28,19 @@ export const PIN_MAX = 6;
 
 type Staff = TerminalHome['staff'][number];
 
+/** POS-10a: çevrimdışı giriş bilgisi. */
+export interface PinOfflineInfo {
+  /** Sunucuya ulaşılamıyor: giriş cihazdaki kayıtla yapılır. */
+  active: boolean;
+  /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
+  available: Record<string, OfflineAvailability>;
+}
+
 /** PIN hatasını ekranda gösterilecek metne çevirir. */
 export function pinErrorText(err: unknown): string {
   if (err instanceof ApiError) {
+    // POS-10a: cihazdaki çevrimdışı giriş kaydının hataları kendi metnini taşır.
+    if (err.code?.startsWith('POS_OFFLINE_')) return err.message;
     const d = (err.details ?? {}) as { attemptsLeft?: number; lockedUntil?: string };
     if (err.code === 'POS_PIN_INVALID') {
       if (typeof d.attemptsLeft === 'number') return `PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`;
@@ -60,6 +73,7 @@ export function PinScreen({
   directLogin,
   onSession,
   onFatal,
+  offline,
 }: {
   api?: PosApi;
   home: TerminalHome;
@@ -69,6 +83,8 @@ export function PinScreen({
   onSession(s: StaffSession): void;
   /** Genel hatalar (eşleme düştü, modül kapalı): true dönerse ele alındı. */
   onFatal(err: unknown): boolean;
+  /** POS-10a: çevrimdışı giriş. */
+  offline?: PinOfflineInfo;
 }) {
   const ds = useDs();
   const now = useClock();
@@ -101,6 +117,11 @@ export function PinScreen({
         </Box>
         <MoreMenu locked />
       </Box>
+      {offline?.active && (
+        <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
+          <b>Çevrimdışı giriş.</b> Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. Satış sürer, işlemler kuyruğa yazılır.
+        </Alert>
+      )}
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
         {!selected && recent.length > 0 && <Stack alignItems="center">
           <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
@@ -117,18 +138,19 @@ export function PinScreen({
             autoLength={selected.pinLength ?? null}
             onSession={onSession}
             onFatal={onFatal}
+            offline={offline}
           />
-        ) : direct ? (
+        ) : direct && !offline?.active ? (
           <Box sx={{ width: '100%', maxWidth: 1180, display: 'grid', gap: { xs: 4, md: 5 }, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 360px' }, alignItems: 'start' }}>
             <Box sx={{ order: { xs: 2, md: 1 } }}>
-              <StaffPicker staff={home.staff} onPick={setSelected} />
+              <StaffPicker staff={home.staff} onPick={setSelected} offline={offline} />
             </Box>
             <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
               <PinPad title={t("PIN'inizi girin", 'Enter your PIN')} subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={onSession} onFatal={onFatal} />
             </Box>
           </Box>
         ) : (
-          <StaffPicker staff={home.staff} onPick={setSelected} />
+          <StaffPicker staff={home.staff} onPick={setSelected} offline={offline} />
         )}
         {api && <TerminalQr api={api} onSession={onSession} />}
       </Box>
@@ -160,7 +182,7 @@ function HelpFooter() {
   );
 }
 
-function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void }) {
+function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Staff): void; offline?: PinOfflineInfo }) {
   const ds = useDs();
   const ring = useFocusRing();
   const { t } = useLanguage();
@@ -177,15 +199,19 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
         {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
       <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
-        {staff.map((s) => (
+        {staff.map((s) => {
+          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: 'Bu cihazda çevrimdışı kaydı yok' }) : null;
+          return (
           <li key={s.membershipId}>
             <ButtonBase
               onClick={() => onPick(s)}
-              aria-label={s.locked ? `${s.name} (PIN kilitli)` : s.name}
+              aria-label={`${s.locked ? `${s.name} (PIN kilitli)` : s.name}${avail ? (avail.ok ? ', çevrimdışı girebilir' : `, çevrimdışı giremez: ${avail.reason}`) : ''}`}
               sx={{
                 width: '100%',
+                height: '100%', // aynı satırdaki kartlar eşit boyda (çevrimdışı notu satır sayısı farklı olabilir)
                 minHeight: 132,
                 flexDirection: 'column',
+                justifyContent: 'flex-start',
                 gap: 1.25,
                 p: 2,
                 borderRadius: '14px',
@@ -209,9 +235,17 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
                   </Typography>
                 </Stack>
               )}
+              {avail && (
+                // Simge metnin içinde: uzun neden birkaç satıra bölününce simge ilk satırda kalır, metin ortalanır.
+                <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.35, color: avail.ok ? ds.good : ds.ink3 }}>
+                  {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} />}
+                  {avail.ok ? 'Çevrimdışı girebilir' : avail.reason}
+                </Typography>
+              )}
             </ButtonBase>
           </li>
-        ))}
+          );
+        })}
       </Box>
     </Box>
   );
@@ -228,6 +262,7 @@ function PinPad({
   autoLength,
   onSession,
   onFatal,
+  offline,
 }: {
   /** Adla giriş: kişi; doğrudan girişte yok. */
   staff?: Staff;
@@ -239,10 +274,12 @@ function PinPad({
   autoLength?: number | null;
   onSession(s: StaffSession): void;
   onFatal(err: unknown): boolean;
+  offline?: PinOfflineInfo;
 }) {
   const auto = autoLength ?? PIN_MAX;
   const ds = useDs();
   const ring = useFocusRing();
+  const short = useMediaQuery('(max-height: 860px)');
   const { t } = useLanguage();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -297,7 +334,8 @@ function PinPad({
   }, [press, onBack]);
 
   return (
-    <Stack alignItems="center" spacing={2.5} sx={{ width: '100%', maxWidth: 380 }}>
+    // Kısa ekranda (768 px tablet + çevrimdışı şeridi) tuş takımı katlanmanın altına düşmesin: aralık ve tuş boyu küçülür.
+    <Stack alignItems="center" spacing={short ? 1.25 : 2.5} sx={{ width: '100%', maxWidth: 380 }}>
       {onBack && (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
           <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label="Personel seçimine dön" sx={{ minHeight: 44 }}>
@@ -340,6 +378,11 @@ function PinPad({
         ))}
       </Box>
       <Box sx={{ minHeight: 48, width: '100%' }}>
+        {!error && offline?.active && staff && !offline.available[staff.membershipId] && (
+          <Alert severity="info" role="note">
+            {NO_RECORD_TEXT}
+          </Alert>
+        )}
         {error && (
           <Alert severity="error" role="alert">
             {error}
@@ -359,6 +402,7 @@ function PinPad({
               aria-label={isOk ? t('Giriş', 'Sign in') : isBack ? t('Son haneyi sil', 'Delete last digit') : k}
               sx={{
                 height: 72,
+                '@media (max-height: 860px)': { height: 60 },
                 borderRadius: '14px',
                 fontFamily: FONT_DISPLAY,
                 fontSize: isOk ? 18 : 28,
